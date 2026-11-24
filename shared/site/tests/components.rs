@@ -933,6 +933,33 @@ const BROKEN_SAYS: &[&str] = &[
     "`broken.html` does not compile",
 ];
 
+/// A page name is capped at `MAX_PAGE_NAME_BYTES`: at the cap it loads,
+/// one byte over is a load error on that field, so a proxy that bounds a
+/// path segment more loosely never meets a name it cannot route.
+#[test]
+fn a_page_name_over_the_cap_is_refused_and_one_at_it_loads() {
+    let manifest = |name: &str| {
+        format!(
+            "[[component]]\nname = \"p\"\n[component.page]\nname = \"{name}\"\n\
+             title = \"T\"\ntemplate = \"ok.html\"\n[component.data]\n\
+             file = \"ok.json\"\nfields = {{ n = \"integer\" }}\n"
+        )
+    };
+    let files = [
+        ("ok.html", "<p class=\"site-ok\">ok</p>"),
+        ("ok.json", "{\"n\": 1}"),
+    ];
+    let cap = mae_site::components::MAX_PAGE_NAME_BYTES;
+    assert!(load(&manifest(&"a".repeat(cap)), &files).is_ok());
+    let errs = load(&manifest(&"a".repeat(cap + 1)), &files).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert_eq!(errs[0].field, "page.name");
+    assert!(
+        errs[0].to_string().contains("longer than 64 bytes"),
+        "{errs:?}"
+    );
+}
+
 #[test]
 fn every_load_error_is_reported_at_once_naming_component_and_field() {
     let manifest = BROKEN_MANIFEST;

@@ -64,7 +64,7 @@ use minijinja::{AutoEscape, Environment, Error, ErrorKind, State, UndefinedBehav
 use serde::Serialize;
 
 pub use clean::{attribute_problem, is_component_class, CLASS_PREFIX, HEAD_META_NAMES};
-pub use manifest::{MAX_COMPONENTS, MAX_FILE_BYTES};
+pub use manifest::{MAX_COMPONENTS, MAX_FILE_BYTES, MAX_PAGE_NAME_BYTES};
 pub use shape::{iso_date, FieldType, IsoDate, Shape, MAX_DATA_BYTES, MAX_DATA_ITEMS};
 
 use crate::address::{segment, Addressing};

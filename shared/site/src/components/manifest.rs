@@ -188,6 +188,13 @@ pub(super) fn named_files(text: &str) -> BTreeSet<String> {
     out
 }
 
+/// The longest page name a component may emit, in bytes: a component
+/// name's cap. A page name is one path segment of every address the page
+/// has (`/kb/<kb-id>/site/<name>`), and a proxy in front of the site bounds
+/// a segment too (the browser client's, at 512); a name the daemon accepts
+/// must fit every hop, so the daemon sets the smaller, documented bound.
+pub const MAX_PAGE_NAME_BYTES: usize = 64;
+
 /// A component name: `[a-z0-9][a-z0-9-]*`, at most 64. It appears in logs
 /// and in served asset names.
 fn valid_name(s: &str) -> bool {
@@ -422,6 +429,13 @@ fn page(
                 format!("`{n}` is not one URL segment of letters, digits, `-`, `_`, `.` or `~`, and not all dots"),
             );
         }
+    }
+    if name.as_ref().is_some_and(|n| n.len() > MAX_PAGE_NAME_BYTES) {
+        f.err(
+            e,
+            "name",
+            format!("is longer than {MAX_PAGE_NAME_BYTES} bytes"),
+        );
     }
     let title = f.string("title", true, e);
     if title.as_deref().is_some_and(|t| t.trim().is_empty()) {
