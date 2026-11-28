@@ -150,9 +150,11 @@ impl KbStore for CozoKbStore {
     fn delete_node(&self, id: &str) -> Result<(), KbStoreError> {
         // `:rm` (not `:delete`): `:rm` removes whole rows.
         let script = format!(
-            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_META_FROM_RM_SCRIPT,
+            Self::PROP_LINKS_FROM_RM_SCRIPT,
+            Self::DRAWER_LINKS_FROM_RM_SCRIPT,
             Self::META_MEMBERS_RM_SCRIPT,
             Self::ATTACHMENTS_RM_SCRIPT,
         );
@@ -366,7 +368,7 @@ impl KbStore for CozoKbStore {
             r#"
             { ?[src, dst, rel_type] := src = $src, dst = $dst, *links{src, dst, rel_type}
               :rm links {src, dst, rel_type} }
-            { ?[src, dst, rel_type, origin] := src = $src, dst = $dst, *link_meta{src, dst, rel_type, origin}
+            { ?[src, dst, rel_type, origin] := src = $src, dst = $dst, origin = 'body', *link_meta{src, dst, rel_type, origin}
               :rm link_meta {src, dst, rel_type, origin} }
             "#,
             btree_params([("src", dv_str(src)), ("dst", dv_str(dst))]),

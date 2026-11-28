@@ -53,6 +53,22 @@ impl CozoKbStore {
     /// `[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha]`.
     pub(super) const LINK_META_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha] <- $rows
             :put link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json, body_sha}"#;
+    /// Bulk upsert into `prop_links` (ADR-121 D5.4), `links`' columns.
+    pub(super) const PROP_LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
+            :put prop_links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Remove every `prop_links` row of node `$id`.
+    pub(super) const PROP_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *prop_links{src, dst, rel_type}
+            :rm prop_links {src, dst, rel_type}"#;
+    /// Bulk upsert into `drawer_body_links` from `[src, dst, rel_type, body_sha]` rows.
+    pub(super) const DRAWER_LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, body_sha] <- $rows
+            :put drawer_body_links {src, dst, rel_type => body_sha}"#;
+    /// Remove every `drawer_body_links` row of node `$id`.
+    pub(super) const DRAWER_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *drawer_body_links{src, dst, rel_type}
+            :rm drawer_body_links {src, dst, rel_type}"#;
+    /// Remove the body-origin `link_meta` rows of node `$id`, leaving its
+    /// property-origin ones.
+    pub(super) const LINK_META_BODY_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, origin = 'body', *link_meta{src, dst, rel_type, origin}
+            :rm link_meta {src, dst, rel_type, origin}"#;
     /// Remove every `link_meta` row of node `$id`.
     pub(super) const LINK_META_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, *link_meta{src, dst, rel_type, origin}
             :rm link_meta {src, dst, rel_type, origin}"#;
@@ -264,7 +280,7 @@ impl CozoKbStore {
             .iter()
             .map(|l| (l.src.as_str(), l.dst.as_str(), l.rel_type.as_str()))
             .collect();
-        let meta_rows: Vec<DataValue> = nodes
+        let mut meta_rows: Vec<DataValue> = nodes
             .iter()
             .flat_map(|n| {
                 let sha = Self::body_sha(&n.body);
@@ -277,6 +293,35 @@ impl CozoKbStore {
                     .collect::<Vec<_>>()
             })
             .collect();
+        // Property edges are derived, never copied (ADR-121 D5.4): every
+        // node's, with their `link_meta` and drawer-only body rows. A drawer
+        // row is kept only for a copied `links` row it names.
+        let (mut prop_rows, mut drawer_rows) = (Vec::new(), Vec::new());
+        for n in nodes {
+            let sha = Self::body_sha(&n.body);
+            let props = Self::derived_prop_links(n);
+            for e in &props.edges {
+                let (link, meta) = Self::edge_row_values(&n.id, e, DataValue::from(now), &sha);
+                prop_rows.push(link);
+                meta_rows.push(meta);
+            }
+            drawer_rows.extend(
+                props
+                    .drawer_only
+                    .iter()
+                    .filter(|(d, r)| copied.contains(&(n.id.as_str(), d.as_str(), r.as_str())))
+                    .map(|k| Self::drawer_row(&n.id, k, &sha)),
+            );
+        }
+        for (script, rows) in [
+            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),
+            (Self::DRAWER_LINK_BULK_SCRIPT, drawer_rows),
+        ] {
+            if !rows.is_empty() {
+                self.run_mut_params(script, btree_params([("rows", DataValue::List(rows))]))
+                    .map_err(cozo_err)?;
+            }
+        }
         if !meta_rows.is_empty() {
             self.run_mut_params(
                 Self::LINK_META_BULK_SCRIPT,

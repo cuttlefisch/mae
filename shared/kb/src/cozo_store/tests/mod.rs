@@ -26,6 +26,7 @@ mod kb_store_impl_tests;
 mod kind_row_tests;
 mod link_meta_tests;
 mod links_tests;
+mod prop_links_tests;
 mod query_plan_guard_tests;
 mod query_plan_tests;
 mod rederive_tests;
