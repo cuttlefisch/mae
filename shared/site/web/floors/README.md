@@ -36,6 +36,9 @@ view.destroy(); // removes the view and its window listeners
   pure `fit(projectedBounds(camera, w, h, depths), stageW, stageH)`, and refits
   when the stage resizes. A fresh mount is drawn in its final pose at once;
   later camera and focus changes ease, and the stairs follow them each frame.
+- A selection lights its whole placement chain down (what it rests on, and
+  so on, to the bottom floor), but only one hop up and one hop along every
+  other relation, so a host does not light everything above it.
 - Opacity is per element (D7a): `opacity(model, selected, focus, filters)` is
   exported pure, with the tiers in `TIERS`.
 - Labels are set with `textContent`, never `innerHTML`.

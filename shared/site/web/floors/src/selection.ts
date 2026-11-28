@@ -33,11 +33,28 @@ export function ties(model: FloorModel, selected: string | null): Ties {
     if (l.from === selected) tie(l.to, { from: l.from, to: l.to, kind: "link", rel: l.rel });
     else if (l.to === selected) tie(l.from, { from: l.from, to: l.to, kind: "link", rel: l.rel });
   }
-  for (const [node, targets] of Object.entries(model.anchors)) {
-    for (const t of targets) {
-      if (node === selected || t === selected) {
-        tie(node === selected ? t : node, { from: node, to: t, kind: "anchor", rel: "rests-on" });
+  // Down the placement chain, all the way: what the selection rests on, what that
+  // rests on, and so on (how it is mounted). Each node is visited once, so a
+  // cycle in a malformed model ends, and no chain is followed further than the
+  // stack has floors. Up the chain (what rests on the selection), one hop only.
+  let frontier = [selected];
+  const down = new Set([selected]);
+  for (let depth = 0; depth < model.floors.length && frontier.length > 0; depth++) {
+    const next: string[] = [];
+    for (const node of frontier) {
+      for (const t of model.anchors[node] ?? []) {
+        tie(t, { from: node, to: t, kind: "anchor", rel: "rests-on" });
+        if (!down.has(t)) {
+          down.add(t);
+          next.push(t);
+        }
       }
+    }
+    frontier = next;
+  }
+  for (const [node, targets] of Object.entries(model.anchors)) {
+    if (!down.has(node) && targets.includes(selected)) {
+      tie(node, { from: node, to: selected, kind: "anchor", rel: "rests-on" });
     }
   }
   for (const c of model.columns) {

@@ -137,6 +137,17 @@ for (const engine of ENGINES) {
       await p.evaluate(() => window.view.select("m:svc-db"));
       let m = await p.evaluate(measure);
       assertStairsOnCircles(m, "at the default camera");
+      // The placement chain is lit all the way down to the room, each hop a stair.
+      const chain = m.stairs.map((s) => `${s.from}>${s.to}`);
+      for (const hop of [
+        "m:svc-db>m:vm-db",
+        "m:vm-db>m:hv-2",
+        "m:hv-2>i:srv-2",
+        "i:srv-2>i:rack-1",
+        "i:rack-1>i:room-a",
+      ]) {
+        assert.ok(chain.includes(hop), `the stair ${hop} is not drawn`);
+      }
       const apart = Math.hypot(m.circle.svc.x - m.circle.vm.x, m.circle.svc.y - m.circle.vm.y);
       assert.ok(apart > 40, `a node and what it rests on are only ${apart.toFixed(1)} px apart`);
 
