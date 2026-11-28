@@ -1,6 +1,6 @@
 # ADR-116: Node version history is complete, attributed, tamper-evident, retained by policy, and rolled back through the write path
 
-**Status:** Proposed (design). *Built (2026-11-28 correction; this line said "nothing here is built"):* P1 (the shared module), P2 (daemon recording: handoff, destructive-act and named checkpoints) and P3 (`kb/history.list|get|diff|verify`, signed heads). Not built: P4 (rollback), P5 (retention: nothing is pruned), P6 (editor-local KBs).
+**Status:** Proposed (design). *Built (2026-11-28 correction; this line said "nothing here is built"):* P1 (the shared module), P2 (daemon recording: handoff, destructive-act and named checkpoints), P3 (`kb/history.list|get|diff|verify`, signed heads) and P4 (`kb/history.rollback` at a member-signed request, per Amendment 2). Not built: P5 (retention: nothing is pruned), P6 (editor-local KBs).
 **Amends:** ADR-106. Its D2 (versions are written only when an authored ingest destroys content) is
 superseded by D2 here. Its D1 (a local, non-synced audit trail) stands, and D1 here says where that
 trail lives for a hosted KB. Its "no pruning" stance gives way to D5's explicit, audited retention
