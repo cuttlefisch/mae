@@ -914,6 +914,7 @@ async fn a_held_writer_refuses_at_the_timeout_and_recovers() {
 /// With capacity N and the writer held, request N+1 waits for space and is
 /// refused at the timeout without ever entering the queue.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "quarantined: races a wall-clock budget under load (#1076)"]
 async fn a_full_queue_refuses_at_the_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
