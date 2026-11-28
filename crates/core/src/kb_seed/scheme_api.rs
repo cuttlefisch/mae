@@ -871,6 +871,55 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "shell",
         ),
         (
+            "append-line!",
+            "(append-line! PATH LINE)",
+            "Append LINE and a newline to the file PATH as one write, durable (fdatasync) when it returns; #t. A file it creates is 0600 and its directory is synced too. Never follows a symlink at PATH; refuses a LINE holding a line break. For append-only logs (JSONL).",
+            "(append-line! \"/var/tmp/run/log.jsonl\" (json-encode '((\"event\" . \"attempt\"))))",
+            "file-io",
+        ),
+        (
+            "sha256",
+            "(sha256 DATA)",
+            "Lower-case hex SHA-256 of DATA: a string (its UTF-8 bytes) or a bytevector.",
+            "(sha256 \"abc\") ; => \"ba7816bf...\"",
+            "string-utils",
+        ),
+        (
+            "sha256-file",
+            "(sha256-file PATH)",
+            "Lower-case hex SHA-256 of the file at PATH, read in chunks.",
+            "(sha256-file \"/var/tmp/run/evidence.txt\")",
+            "file-io",
+        ),
+        (
+            "iso8601->seconds",
+            "(iso8601->seconds STR)",
+            "Unix seconds of an RFC 3339 date-time with Z or an offset, or of a YYYY-MM-DD date (midnight UTC); a fraction is floored. A time without an offset is refused.",
+            "(iso8601->seconds \"2026-11-28T16:00:00+01:00\") ; => 1795878000",
+            "string-utils",
+        ),
+        (
+            "seconds->iso8601",
+            "(seconds->iso8601 N)",
+            "Unix seconds N as an RFC 3339 UTC date-time: YYYY-MM-DDTHH:MM:SSZ.",
+            "(seconds->iso8601 1795878000) ; => \"2026-11-28T15:00:00Z\"",
+            "string-utils",
+        ),
+        (
+            "iso8601-duration->seconds",
+            "(iso8601-duration->seconds STR)",
+            "Seconds in an ISO-8601 duration, PnW or PnDTnHnMnS with integers (a day is 86400 s). Years and months are refused: their length depends on the date they start from.",
+            "(iso8601-duration->seconds \"P30D\") ; => 2592000",
+            "string-utils",
+        ),
+        (
+            "org-tables",
+            "(org-tables TEXT)",
+            "The org tables in TEXT (typically a KB node's body), read by MAE's org parser with the KB's parse options. One alist per table: name (#+NAME or #f), headlines (the headline titles it sits under, outermost first), line (its first row's 1-based line), header (the first row's cells when a rule follows it, else #f), rows (each ((line . N) (cells . (STRING ...))), cells trimmed with links and markup as written). Rule rows are not rows.",
+            "(org-tables (list-ref (kb-get \"flow:dns\") 3))",
+            "string-utils",
+        ),
+        (
             "process-run",
             "(process-run ARGV ENV TIMEOUT-MS [CWD])",
             "Run one program without a shell. ARGV is a list of strings whose first is an absolute path (no PATH lookup); ENV is the complete environment as (NAME . VALUE) strings (nothing inherited); TIMEOUT-MS is 1..=600000; CWD defaults to /; stdin is empty. At the deadline the program's whole process group is killed, as is anything it leaves running. Returns an alist: status (exited | signalled | timed-out | spawn-failed), exit, signal, error, stdout and stderr as bytevectors (exact bytes, 1 MiB each at most), stdout-truncated, stderr-truncated, output-abandoned, elapsed-ms. Blocks until done. Shell tier.",
@@ -2157,6 +2206,30 @@ mod tests {
         (
             "scheme/runtime/misc_primitives.rs",
             include_str!("../../../scheme/src/runtime/misc_primitives.rs"),
+        ),
+        (
+            "scheme/runtime/evidence_prims.rs",
+            include_str!("../../../scheme/src/runtime/evidence_prims.rs"),
+        ),
+        (
+            "scheme/runtime/evidence_prims_tests.rs",
+            include_str!("../../../scheme/src/runtime/evidence_prims_tests.rs"),
+        ),
+        (
+            "scheme/runtime/iso_dates.rs",
+            include_str!("../../../scheme/src/runtime/iso_dates.rs"),
+        ),
+        (
+            "scheme/runtime/iso_dates_tests.rs",
+            include_str!("../../../scheme/src/runtime/iso_dates_tests.rs"),
+        ),
+        (
+            "scheme/runtime/org_tables.rs",
+            include_str!("../../../scheme/src/runtime/org_tables.rs"),
+        ),
+        (
+            "scheme/runtime/org_tables_tests.rs",
+            include_str!("../../../scheme/src/runtime/org_tables_tests.rs"),
         ),
         (
             "scheme/runtime/process_run.rs",
