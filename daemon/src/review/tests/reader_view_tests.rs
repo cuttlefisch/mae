@@ -660,3 +660,13 @@ async fn a_member_the_kb_does_not_admit_is_refused_as_such_not_as_a_reader() {
         "a mesh session told the KB has review on: {r}"
     );
 }
+
+/// kb/fetch_artifact reads its `kb_id`: a `doc` from another KB beside it
+/// changes nothing, the reader is refused for the KB it names.
+#[tokio::test]
+async fn a_reader_cannot_fetch_an_artifact_by_naming_another_kbs_document() {
+    let env = estate().await;
+    let p = json!({"kb_id": KB, "doc": "kbc:kb-other", "content_hash": "00", "model": "m", "chunk_version": 1});
+    let r = collab(&env, &env.viewer, "kb/fetch_artifact", p).await;
+    assert!(refused(&r), "{r}");
+}

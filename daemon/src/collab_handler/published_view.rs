@@ -145,10 +145,10 @@ pub(crate) async fn is_reader(
     let Ok(coll) = load_collection(doc_store, kb_id).await else {
         return false;
     };
-    match member_role(doc_store, kb_id, &coll, principal).await.0 {
-        None => return false,
-        Some(role) if role.includes(SyncRole::Editor) => return false,
-        Some(_) => {}
+    // A non-member is no reader: the access check below refuses it.
+    let role = member_role(doc_store, kb_id, &coll, principal).await.0;
+    if role.is_some_and(|r| r.includes(SyncRole::Editor)) {
+        return false;
     }
     let read = kb_access_with_coll(
         doc_store,
@@ -174,21 +174,22 @@ pub(crate) fn refusal(kb_id: &str) -> McpError {
     ))
 }
 
-/// The KB a request reaches: the KB of the document it names, else its
-/// `kb_id`. The document comes first: the `sync/*` handlers serve the
-/// document and never read `kb_id`, so a reader naming a KB document with
-/// some other `kb_id` beside it is judged on the document's KB.
-fn kb_named(params: &serde_json::Value) -> Option<String> {
+/// Every KB a request names: the KB of its `doc`, and its `kb_id`. A
+/// handler reads one or the other (`sync/*` the document, `kb/fetch_artifact`
+/// the id), so the request is judged on both: naming a second KB beside the
+/// one a handler serves changes nothing.
+fn kbs_named(params: &serde_json::Value) -> Vec<String> {
     let doc_kb = params
         .get("doc")
         .and_then(|v| v.as_str())
         .and_then(super::delivery_gate::kb_of);
-    doc_kb.or_else(|| {
-        params
-            .get("kb_id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-    })
+    let id_kb = params
+        .get("kb_id")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let mut kbs: Vec<String> = doc_kb.into_iter().chain(id_kb).collect();
+    kbs.dedup();
+    kbs
 }
 
 /// The dispatcher's chokepoint for the `Refused` methods that are served in
@@ -216,12 +217,13 @@ pub(super) async fn refuse_reader(
     if shared || reader_view(method) != ReaderView::Refused {
         return None;
     }
-    let kb_id = kb_named(params)?;
-    if !is_reader(doc_store, &kb_id, principal, transport).await {
-        return None;
+    for kb_id in kbs_named(params) {
+        if is_reader(doc_store, &kb_id, principal, transport).await {
+            info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");
+            return Some(JsonRpcResponse::error(id.clone(), refusal(&kb_id)));
+        }
     }
-    info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");
-    Some(JsonRpcResponse::error(id.clone(), refusal(&kb_id)))
+    None
 }
 
 /// The declaration for the collab method named `name`, `None` for a name the

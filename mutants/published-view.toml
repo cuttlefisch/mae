@@ -24,19 +24,8 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P1: an editor is no reader"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/published_view.rs"
-find = '''        Some(role) if role.includes(SyncRole::Editor) => return false,'''
-replace = '''        Some(role) if role.includes(SyncRole::Owner) => return false,'''
-
-[[mutant]]
-id = "published-view/stranger-is-a-reader"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_stranger_is_refused_as_a_non_member_not_as_a_reader)"
-ref = "P1: a non-member is no reader (no review oracle)"
-[[mutant.edit]]
-file = "daemon/src/collab_handler/published_view.rs"
-find = '''        None => return false,'''
-replace = '''        None => {}'''
+find = '''    if role.is_some_and(|r| r.includes(SyncRole::Editor)) {'''
+replace = '''    if role.is_some_and(|r| r.includes(SyncRole::Owner)) {'''
 
 [[mutant]]
 id = "published-view/sync-not-refused"
@@ -215,22 +204,17 @@ find = '''            Some(&(g, until, reader)) if g == generation && now_unix()
 replace = '''            Some(&(_, _, reader)) => reader,'''
 
 [[mutant]]
-id = "published-view/kb-id-before-doc"
+id = "published-view/one-named-kb-only"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_reader_cannot_sync_a_kb_document)"
-ref = "review: the document's KB decides, not a kb_id beside it"
+filter = "test(a_reader_cannot_fetch_an_artifact_by_naming_another_kbs_document) | test(a_reader_cannot_sync_a_kb_document)"
+ref = "review: a request is judged on every KB it names"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/published_view.rs"
-find = '''    let doc_kb = params
-        .get("doc")'''
-replace = '''    let doc_kb = params
-        .get("kb_id")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .or_else(|| params.get("doc").and_then(|v| v.as_str()).and_then(super::delivery_gate::kb_of));
-    let _unused = params
-        .get("doc")'''
+find = '''    kbs.dedup();
+    kbs'''
+replace = '''    kbs.truncate(1);
+    kbs'''
 
 [[mutant]]
 id = "published-view/reader-without-access"
