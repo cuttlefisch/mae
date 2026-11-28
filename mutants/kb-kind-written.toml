@@ -104,3 +104,13 @@ ref = "a node with no :KIND: is a note, never a node of kind \"\""
 file = "shared/kb/src/lib.rs"
 find = '''        if written.trim().is_empty() {'''
 replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-kind-written/e2e-decrypt-kind-fixed"
+runner = "daemon"
+filter = "test(a_decrypted_node_keeps_its_kind_as_written)"
+ref = "an E2E node decrypted for a live query keeps its document's kind"
+[[mutant.edit]]
+file = "daemon/src/lazy_fetch_client.rs"
+find = '''            node.set_kind_written(&kind);'''
+replace = '''            let _ = kind;'''
