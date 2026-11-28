@@ -298,9 +298,11 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   (`site_cache_kbs` KBs at a time), so a raised cap costs one derivation per change, not one per
   page.
 - **`kb/query.my_kbs` lists the caller's own KBs.** It takes no `kb_id` and answers
-  `{"kbs": [{"kb_id", "title", "role", "encryption"}]}`, sorted by `kb_id`: every KB on this daemon
-  the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`, the same
-  strings as membership; `title` is the KB's name, or `null`. A permissive KB the caller has not
+  `{"kbs": [{"kb_id", "title", "role", "encryption", "review_enabled"}]}`, sorted by `kb_id`: every KB
+  on this daemon the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`,
+  the same strings as membership; `title` is the KB's name, or `null`. `review_enabled` says whether
+  publication review (ADR-113) is on, never for an E2E KB, and reads as `true` if the policy cannot
+  be read; a client routes on it, but it is not what keeps drafts from a reader. A permissive KB the caller has not
   joined is not listed, and nothing about other members is returned. Unlike the mTLS `kb/list`,
   it reads the stored KB set, so it answers the same after a restart.
 - **A malformed parameter is refused, not ignored.** A `kb/query.*` parameter that is missing,
