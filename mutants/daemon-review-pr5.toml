@@ -450,3 +450,14 @@ find = '''    let members = members_of(store, kb_id, &request_id).await?;
     if !listed(&g.policy.approvers, who) {'''
 replace = '''    let members = members_of(store, kb_id, &request_id).await?;
     if false && !listed(&g.policy.approvers, who) {'''
+
+[[mutant]]
+id = "daemon-review-pr5/enter-into-force-author-gate-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_author_approver_puts_a_set_in_force_only_acknowledged)"
+ref = "D3 at entry into force: an author does not put their own set in force unacknowledged"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let ovr = author_gate(store, &members, who, params).await?;'''
+replace = '''    let ovr = serde_json::Value::Null;'''
