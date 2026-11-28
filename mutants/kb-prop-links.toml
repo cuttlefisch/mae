@@ -149,3 +149,18 @@ ref = "bulk_import derives property edges, never copies or drops them"
 file = "shared/kb/src/cozo_store/db.rs"
 find = '''            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),'''
 replace = '''            (Self::PROP_LINK_BULK_SCRIPT, Vec::new()),'''
+
+[[mutant]]
+id = "kb-prop-links/union-body-without-match-key"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_union_reading_counts_each_fact_once)"
+ref = "D5.5: a body fact is compared through the match key too"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''            continue;
+        }
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {'''
+replace = '''            continue;
+        }
+        if seen.insert((l.src.clone(), l.dst.clone(), l.rel_type.clone())) {'''

@@ -156,8 +156,17 @@ fn every_write_path_keeps_prop_links_the_derivation() {
 fn the_union_reading_counts_each_fact_once() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store_at(&tmp.path().join("kb"));
+    // Each relation written in two spellings the match key folds together,
+    // one pair per direction: the body's `owned_by` against the drawer's
+    // `owned-by`, and the body's `uses-lib` against the drawer's `uses_lib`.
     let mut n = shop_node();
-    n.body.push_str("Also [[id:team:x?rel=owned-by][X]].\n");
+    n.properties.clear();
+    n.properties
+        .insert("owned-by".into(), "[[id:team:x][X]]".into());
+    n.properties
+        .insert("uses_lib".into(), "[[id:lib:q][q]]".into());
+    n.body
+        .push_str("Also [[id:team:x?rel=owned_by][X]] and [[id:lib:q?rel=uses-lib][q]].\n");
     store.insert_node(&n).unwrap();
     let key = |v: Vec<Link>| {
         let mut v: Vec<Row> = v.into_iter().map(|l| (l.src, l.dst, l.rel_type)).collect();
@@ -176,8 +185,9 @@ fn the_union_reading_counts_each_fact_once() {
             .unwrap()),
         vec![
             r("svc:cart", "host:a", "runs_on"),
+            r("svc:cart", "lib:q", "uses-lib"),
             r("svc:cart", "svc:pay", "references"),
-            r("svc:cart", "team:x", "owned-by"),
+            r("svc:cart", "team:x", "owned_by"),
         ]
     );
     assert_eq!(
