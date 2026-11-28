@@ -1,0 +1,70 @@
+# append-line!, sha256, sha256-file (crates/scheme/src/runtime/evidence_prims.rs),
+# each guarantee pinned by a test in evidence_prims_tests.rs.
+
+[[mutant]]
+id = "evidence-prims/creator-not-append"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(concurrent_appenders_never_tear_or_lose_a_line)"
+ref = "both open paths append, so a creator cannot overwrite a landed line"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''    o.append(true).create_new(create_new);'''
+replace = '''    o.write(true).create_new(create_new);'''
+
+[[mutant]]
+id = "evidence-prims/two-writes"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(concurrent_appenders_never_tear_or_lose_a_line)"
+ref = "a line and its newline are one write"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''    f.write_all(&record)?;'''
+replace = '''    f.write_all(&record[..record.len() - 1])?;
+    std::thread::yield_now();
+    f.write_all(b"\n")?;'''
+
+[[mutant]]
+id = "evidence-prims/follows-symlinks"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_symlink_at_the_path_is_never_followed)"
+ref = "a symlink at PATH is never followed"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''        o.mode(0o600).custom_flags(libc::O_NOFOLLOW);'''
+replace = '''        o.mode(0o600);'''
+
+[[mutant]]
+id = "evidence-prims/world-readable"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(append_line_appends_each_line_to_a_private_file)"
+ref = "a created log is 0600"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''        o.mode(0o600).custom_flags(libc::O_NOFOLLOW);'''
+replace = '''        o.mode(0o644).custom_flags(libc::O_NOFOLLOW);'''
+
+[[mutant]]
+id = "evidence-prims/line-break-allowed"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_line_break_is_refused)"
+ref = "a LINE holding a line break is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''    if line.contains(['\n', '\r']) {'''
+replace = '''    if false && line.contains(['\n', '\r']) {'''
+
+[[mutant]]
+id = "evidence-prims/hash-stale-chunk"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(sha256_file_streams_the_whole_file)"
+ref = "only the bytes read are hashed"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/evidence_prims.rs"
+find = '''        h.update(&buf[..n]);'''
+replace = '''        h.update(&buf);'''

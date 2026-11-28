@@ -1602,6 +1602,10 @@
       "source": "scheme/src/runtime/kb_queries.rs"
     },
     {
+      "name": "append-line!",
+      "source": "scheme/src/runtime/evidence_prims.rs"
+    },
+    {
       "name": "autoload",
       "source": "scheme/src/runtime/io_packages.rs"
     },
@@ -2316,6 +2320,14 @@
     {
       "name": "set-theme",
       "source": "scheme/src/runtime/keybindings.rs"
+    },
+    {
+      "name": "sha256",
+      "source": "scheme/src/runtime/evidence_prims.rs"
+    },
+    {
+      "name": "sha256-file",
+      "source": "scheme/src/runtime/evidence_prims.rs"
     },
     {
       "name": "shell-command",

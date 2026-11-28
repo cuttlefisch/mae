@@ -624,6 +624,7 @@ Source: `shared/syntax/src/lib.rs`
 | `agenda-remove!` | `scheme/src/runtime/shell_agenda.rs` |
 | `ai-tool-param!` | `scheme/src/runtime/kb_queries.rs` |
 | `ai-tool-require!` | `scheme/src/runtime/kb_queries.rs` |
+| `append-line!` | `scheme/src/runtime/evidence_prims.rs` |
 | `autoload` | `scheme/src/runtime/io_packages.rs` |
 | `bind-context-keymap` | `scheme/src/runtime/keybindings.rs` |
 | `buffer-apply-update` | `scheme/src/runtime/test_primitives.rs` |
@@ -803,6 +804,8 @@ Source: `shared/syntax/src/lib.rs`
 | `set-option-save!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-status` | `scheme/src/runtime/keybindings.rs` |
 | `set-theme` | `scheme/src/runtime/keybindings.rs` |
+| `sha256` | `scheme/src/runtime/evidence_prims.rs` |
+| `sha256-file` | `scheme/src/runtime/evidence_prims.rs` |
 | `shell-command` | `scheme/src/runtime/misc_primitives.rs` |
 | `shell-cwd` | `scheme/src/runtime/state_sync_inject.rs` |
 | `shell-read-output` | `scheme/src/runtime/state_sync_inject.rs` |

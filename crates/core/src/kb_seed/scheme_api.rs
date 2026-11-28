@@ -870,6 +870,27 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "(shell-command \"date\") ; => \"Mon May 12 ...\"",
             "shell",
         ),
+        (
+            "append-line!",
+            "(append-line! PATH LINE)",
+            "Append LINE and a newline to the file PATH as one write, durable (fdatasync) when it returns; #t. A file it creates is 0600 and its directory is synced too. Never follows a symlink at PATH; refuses a LINE holding a line break. For append-only logs (JSONL).",
+            "(append-line! \"/var/tmp/run/log.jsonl\" (json-encode '((\"event\" . \"attempt\"))))",
+            "file-io",
+        ),
+        (
+            "sha256",
+            "(sha256 DATA)",
+            "Lower-case hex SHA-256 of DATA: a string (its UTF-8 bytes) or a bytevector.",
+            "(sha256 \"abc\") ; => \"ba7816bf...\"",
+            "string-utils",
+        ),
+        (
+            "sha256-file",
+            "(sha256-file PATH)",
+            "Lower-case hex SHA-256 of the file at PATH, read in chunks.",
+            "(sha256-file \"/var/tmp/run/evidence.txt\")",
+            "file-io",
+        ),
         // Agenda
         (
             "agenda-add!",
@@ -2150,6 +2171,14 @@ mod tests {
         (
             "scheme/runtime/misc_primitives.rs",
             include_str!("../../../scheme/src/runtime/misc_primitives.rs"),
+        ),
+        (
+            "scheme/runtime/evidence_prims.rs",
+            include_str!("../../../scheme/src/runtime/evidence_prims.rs"),
+        ),
+        (
+            "scheme/runtime/evidence_prims_tests.rs",
+            include_str!("../../../scheme/src/runtime/evidence_prims_tests.rs"),
         ),
         (
             "scheme/runtime/shell_agenda.rs",
