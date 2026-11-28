@@ -90,8 +90,8 @@ filter = "test(a_pruned_or_tampered_target_is_refused)"
 ref = "a tampered target is refused"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_history.rs"
-find = '''    if verify_chain(&kb_id, &node_id, &h[..=at], None, Some(&key)).is_err() {'''
-replace = '''    if false && verify_chain(&kb_id, &node_id, &h[..=at], None, Some(&key)).is_err() {'''
+find = '''    if verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {'''
+replace = '''    if false && verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {'''
 
 [[mutant]]
 id = "history-rollback/not-broadcast"

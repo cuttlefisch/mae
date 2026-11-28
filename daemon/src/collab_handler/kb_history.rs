@@ -149,13 +149,14 @@ async fn checkpoint(
 /// The history methods, routed from one dispatch arm (ADR-116 D7).
 pub(super) async fn dispatch(
     method: Method,
-    doc_store: &DocStore,
-    auth_principal: Option<&str>,
-    transport: Transport,
+    (doc_store, broadcaster): (&DocStore, &SharedBroadcaster),
+    who: (u64, Option<&str>, Transport),
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
+    let (_, auth_principal, transport) = who;
     let result = match method {
+        Method::KbHistoryRollback => rollback(doc_store, broadcaster, who, params).await,
         Method::KbHistoryCheckpoint => {
             checkpoint(doc_store, auth_principal, transport, params).await
         }
@@ -468,21 +469,6 @@ async fn verify(
 /// version.
 pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 300;
 
-/// `kb/history.rollback {kb_id, node_id, seq, base_seq, author, author_pubkey,
-/// epoch, issued_at, sig}`, as a JSON-RPC answer.
-pub(super) async fn rollback_response(
-    doc_store: &DocStore,
-    broadcaster: &SharedBroadcaster,
-    who: (u64, Option<&str>, Transport),
-    id: serde_json::Value,
-    params: &serde_json::Value,
-) -> JsonRpcResponse {
-    match rollback(doc_store, broadcaster, who, params).await {
-        Ok(v) => JsonRpcResponse::success(id, v),
-        Err(e) => JsonRpcResponse::error(id, e),
-    }
-}
-
 /// ADR-116 D6 + Amendment 2: restore a node to an earlier version at a
 /// member-signed request. Every check comes before anything is written.
 async fn rollback(
@@ -492,80 +478,9 @@ async fn rollback(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
-    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Edit).await?;
-    let coll = load_collection(doc_store, &kb_id)
-        .await
-        .map_err(McpError::from)?;
-    let sender = super::content_verify::OpSender::session(auth_principal, transport);
-    let request = super::content_verify::verify_rollback_op(
-        doc_store,
-        (&kb_id, &node_id),
-        params,
-        sender,
-        &coll,
-    )
-    .await
-    .map_err(McpError::from)?;
-    let now = now_unix();
-    if now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {
-        return Err(McpError::invalid_transition(
-            format!(
-                "the rollback request was issued at {}, more than {ROLLBACK_WINDOW_SECS} s from the daemon's clock ({now})",
-                request.op.issued_at
-            ),
-            "requested",
-            "rollback",
-            Some("request_expired"),
-        ));
-    }
-    let h = load(doc_store, &kb_id, &node_id).await?;
-    let latest = h.last().map_or(0, |e| e.seq);
-    if latest != request.op.base_seq {
-        return Err(McpError::stale_version(
-            format!(
-                "the request was made from version {}, but the latest is {latest}",
-                request.op.base_seq
-            ),
-            &node_id,
-            &latest.to_string(),
-        ));
-    }
-    let at = h
-        .iter()
-        .position(|e| e.seq == request.op.seq)
-        .ok_or_else(|| {
-            McpError::doc_not_found(format!("there is no version {}", request.op.seq))
-        })?;
-    let key = kb_key(doc_store, &kb_id)
-        .await?
-        .ok_or_else(|| McpError::e2e_unsupported(format!("KB '{kb_id}' has no history key")))?;
-    let refuse = |reason: &str, why: String| {
-        McpError::invalid_transition(why, "requested", "rollback", Some(reason))
-    };
-    if verify_chain(&kb_id, &node_id, &h[..=at], None, Some(&key)).is_err() {
-        return Err(refuse(
-            "target_unverified",
-            format!(
-                "version {} does not verify: it is not restored",
-                request.op.seq
-            ),
-        ));
-    }
-    let target = match h[at].node() {
-        Some(Ok(n)) => n,
-        Some(Err(_)) => {
-            return Err(refuse(
-                "target_unverified",
-                "the version's content is unreadable".into(),
-            ))
-        }
-        None => {
-            return Err(refuse(
-                "target_pruned",
-                format!("version {} was pruned: its content is gone", request.op.seq),
-            ))
-        }
-    };
+    let who = (auth_principal, transport);
+    let request = verified_request(doc_store, (&kb_id, &node_id), who, params).await?;
+    let target = restore_target(doc_store, &kb_id, &node_id, &request).await?;
     let author = request.op.author.clone();
     let (listed, update, wal_seq) = doc_store
         .history_rollback(&kb_id, &node_id, &target, request)
@@ -600,4 +515,96 @@ async fn rollback(
     out["requested_by"] = serde_json::json!(author);
     out["request_verified"] = serde_json::json!(true);
     Ok(out)
+}
+
+/// The request behind a rollback, verified: `Edit` on the KB, the signed
+/// request (signature, author, membership, role, epoch) and its time window.
+async fn verified_request(
+    doc_store: &DocStore,
+    (kb_id, node_id): (&str, &str),
+    (auth_principal, transport): (Option<&str>, Transport),
+    params: &serde_json::Value,
+) -> Result<mae_sync::kb::history::RestoreRequest, McpError> {
+    gate(doc_store, kb_id, auth_principal, transport, KbOp::Edit).await?;
+    let coll = load_collection(doc_store, kb_id)
+        .await
+        .map_err(McpError::from)?;
+    let sender = super::content_verify::OpSender::session(auth_principal, transport);
+    let request = super::content_verify::verify_rollback_op(
+        doc_store,
+        (kb_id, node_id),
+        params,
+        sender,
+        &coll,
+    )
+    .await
+    .map_err(McpError::from)?;
+    let now = now_unix();
+    if now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {
+        return Err(McpError::invalid_transition(
+            format!(
+                "the rollback request was issued at {}, more than {ROLLBACK_WINDOW_SECS} s from the daemon's clock ({now})",
+                request.op.issued_at
+            ),
+            "requested",
+            "rollback",
+            Some("request_expired"),
+        ));
+    }
+    Ok(request)
+}
+
+/// The version a verified request restores, refused unless the request's
+/// base is the latest version, and the version's chain verifies and it holds
+/// content.
+async fn restore_target(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    request: &mae_sync::kb::history::RestoreRequest,
+) -> Result<mae_sync::kb::MaterializedNode, McpError> {
+    let h = load(doc_store, kb_id, node_id).await?;
+    let latest = h.last().map_or(0, |e| e.seq);
+    if latest != request.op.base_seq {
+        return Err(McpError::stale_version(
+            format!(
+                "the request was made from version {}, but the latest is {latest}",
+                request.op.base_seq
+            ),
+            node_id,
+            &latest.to_string(),
+        ));
+    }
+    let at = h
+        .iter()
+        .position(|e| e.seq == request.op.seq)
+        .ok_or_else(|| {
+            McpError::doc_not_found(format!("there is no version {}", request.op.seq))
+        })?;
+    let key = kb_key(doc_store, kb_id)
+        .await?
+        .ok_or_else(|| McpError::e2e_unsupported(format!("KB '{kb_id}' has no history key")))?;
+    let refuse = |reason: &str, why: String| {
+        McpError::invalid_transition(why, "requested", "rollback", Some(reason))
+    };
+    if verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {
+        return Err(refuse(
+            "target_unverified",
+            format!(
+                "version {} does not verify: it is not restored",
+                request.op.seq
+            ),
+        ));
+    }
+    match h[at].node() {
+        Some(Ok(n)) => Ok(n),
+        Some(Err(_)) => Err(refuse(
+            "target_unverified",
+            "the version's content is unreadable".into(),
+        )),
+        None => Err(refuse(
+            "target_pruned",
+            format!("version {} was pruned: its content is gone", request.op.seq),
+        )),
+    }
 }

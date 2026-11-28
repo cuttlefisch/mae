@@ -2081,23 +2081,14 @@ async fn handle_doc_request_inner(
             .await
         }
 
-        Method::KbHistoryRollback => {
-            kb_history::rollback_response(
-                doc_store,
-                broadcaster,
-                (session_id, auth_principal, transport),
-                id,
-                &params,
-            )
-            .await
-        }
-
         m @ (Method::KbHistoryCheckpoint
         | Method::KbHistoryList
         | Method::KbHistoryGet
         | Method::KbHistoryDiff
-        | Method::KbHistoryVerify) => {
-            kb_history::dispatch(m, doc_store, auth_principal, transport, id, &params).await
+        | Method::KbHistoryVerify
+        | Method::KbHistoryRollback) => {
+            let who = (session_id, auth_principal, transport);
+            kb_history::dispatch(m, (doc_store, broadcaster), who, id, &params).await
         }
 
         Method::KbNodeUpdate => {

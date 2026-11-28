@@ -94,6 +94,15 @@ pub(super) fn now() -> u64 {
         .as_secs()
 }
 
+/// A new member `name` at `role`, and its epoch.
+async fn member(h: &mut Hv, k: &Keys, name: &str, role: &str) -> (Key, u64) {
+    let who = super::collab_handler_hub_verify_tests::key(name);
+    let add = kb_member_msg("kb/add_member", KB, &who.fp, Some(role));
+    assert!(h.call(k.owner.bearer(), add).await.error.is_none());
+    let epoch = h.epoch(&who).await;
+    (who, epoch)
+}
+
 /// Every refusal names its reason and writes nothing: neither a version nor
 /// a change to the page.
 #[tokio::test]
@@ -105,14 +114,10 @@ async fn each_refused_restore_writes_nothing() {
     let mut forged = request(&k.bob, be, 1, 3, t);
     forged["params"]["seq"] = serde_json::json!(2);
     let stranger = super::collab_handler_hub_verify_tests::key("mallory");
-    let vic = super::collab_handler_hub_verify_tests::key("vic");
-    let add = kb_member_msg("kb/add_member", KB, &vic.fp, Some("viewer"));
-    assert!(h.call(k.owner.bearer(), add).await.error.is_none());
-    let ve = h.epoch(&vic).await;
-    let rex = super::collab_handler_hub_verify_tests::key("rex");
-    let add = kb_member_msg("kb/add_member", KB, &rex.fp, Some("editor"));
-    assert!(h.call(k.owner.bearer(), add).await.error.is_none());
-    let re = h.epoch(&rex).await;
+    let ((vic, ve), (rex, re)) = (
+        member(&mut h, &k, "vic", "viewer").await,
+        member(&mut h, &k, "rex", "editor").await,
+    );
     let rm = kb_member_msg("kb/remove_member", KB, &rex.fp, None);
     assert!(h.call(k.owner.bearer(), rm).await.error.is_none());
     let cases: Vec<(&str, Session<'_>, serde_json::Value, &str)> = vec![
