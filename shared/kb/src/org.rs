@@ -176,12 +176,44 @@ fn file_level_node(header: &FileHeader, id: String, body: String) -> Node {
 /// Heading-level ids are parsed by `parse_org_multi`.
 pub fn parse_org(content: &str) -> Option<Node> {
     let header = parse_file_header(content);
-    let id = header.file_id.clone()?;
+    // Which drawer is the file's, and where its front matter ends, is
+    // mae-org's call (#1075). This module's header scan takes an `:ID:` from
+    // a drawer anywhere before the first headline, and `body_after_header`
+    // skips a drawer only on line 1, so a drawer after a blank line, a comment
+    // or a keyword was stored as body text, `:ID:` included. A buffer
+    // mae-org finds no file node in, or a different one, identifies nothing.
+    let (id, start) = crate::org_ingest::file_node_start(content)?;
+    if header.file_id.as_deref() != Some(id.as_str()) {
+        return None;
+    }
     // The store form of mae-org (#854): the link query stays in the body, so
-    // a node-buffer save keeps the node's typed edges. The segmentation is
-    // still this module's until the node-buffer save moves (#941 PR4).
-    let body = crate::org_ingest::store_body(&body_after_header(content));
+    // a node-buffer save keeps the node's typed edges. The rest of the body is
+    // still this module's cut until the node-buffer save moves (#941 PR4): it
+    // runs to the end of the text, nested headlines included.
+    let body = crate::org_ingest::store_body(&body_from(content, start));
     Some(file_level_node(&header, id, body))
+}
+
+/// `content` from byte `start` on, in [`body_after_header`]'s form: whole
+/// lines joined with `\n`, ending with one when `content` does. `start` not at
+/// a line start (mae-org's body spans start at one) is taken as it is.
+fn body_from(content: &str, start: usize) -> String {
+    let Some(head) = content.get(..start) else {
+        return String::new();
+    };
+    if !head.is_empty() && !head.ends_with('\n') {
+        return content[start..].to_string();
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let i = head.matches('\n').count();
+    if i >= lines.len() {
+        return String::new();
+    }
+    let mut out = lines[i..].join("\n");
+    if content.ends_with('\n') {
+        out.push('\n');
+    }
+    out
 }
 
 /// Parse an org file into zero or more nodes: the file itself (if it
