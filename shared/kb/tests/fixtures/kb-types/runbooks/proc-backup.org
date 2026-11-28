@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: proc:backup
+:KIND: procedure
+:COVERS: [[id:host:rack-a1][rack-a1]] [[id:7a1e0000-0000-4000-8000-000000000001][vm-web-1]]
+:END:
+#+title: Backup
+
+* Steps
+Snapshot, copy off-site, verify a restore.

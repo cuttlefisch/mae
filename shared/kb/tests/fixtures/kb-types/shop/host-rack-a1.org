@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID: host:rack-a1
+:KIND: host
+:STATUS: Active
+:OS: Debian 13
+:SERIAL: SN-1001
+:MODEL: R-200
+:OWNED_BY: [[id:team:platform][platform]]
+:COVERED_BY: [[id:proc:patching][patching]] [[id:proc:backup][backup]]
+:END:
+#+title: rack-a1
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| UBICACIÓN | Room 1 |
+| Reviewed | 2026-06-01 |

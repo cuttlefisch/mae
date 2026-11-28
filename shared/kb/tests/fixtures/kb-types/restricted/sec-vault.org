@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: sec:vault
+:KIND: note
+:END:
+#+title: Vault policy
+
+Not readable by the test reader.

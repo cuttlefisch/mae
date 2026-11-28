@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: svc:recommendations
+:KIND: service
+:STATUS: Planned
+:NAME_ID: recommendations
+:OWNED_BY: [[id:team:storefront][storefront]]
+:PROPOSAL: proposed
+:END:
+#+title: recommendations
+
+* Runbook
+Restart, then check the health endpoint.

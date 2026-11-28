@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000005
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-15
+:HOSTED_ON: [[id:host:rack-a1][rack-a1]] [[id:host:rack-a2][rack-a2]]
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: vm-batch

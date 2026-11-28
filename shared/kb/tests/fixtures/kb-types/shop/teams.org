@@ -1,0 +1,14 @@
+#+title: Teams
+
+* Platform
+:PROPERTIES:
+:ID: team:platform
+:KIND: team
+:END:
+
+* Storefront
+:PROPERTIES:
+:ID: team:storefront
+:KIND: team
+:OWNED_BY: [[id:team:platform][platform]]
+:END:

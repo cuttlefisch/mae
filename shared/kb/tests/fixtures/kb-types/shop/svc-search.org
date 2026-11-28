@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: svc:search
+:KIND: service
+:STATUS: Active
+:NAME_ID: search
+:OWNED_BY: [[id:team:storefront][storefront]]
+:DEPENDENCY_OF: [[id:svc:catalog][catalog]]
+:END:
+#+title: search
+
+* Runbook
+Restart, then check the health endpoint.
