@@ -123,7 +123,7 @@ pub async fn dispatch(
     match method {
         "kb/query.capabilities" => capabilities(doc_store, &kb_id, principal).await,
         // ADR-113 D5: a revision, whatever its state, by its id.
-        "kb/query.get" if params.get("revision").is_some_and(|v| !v.is_null()) => {
+        "kb/query.get" if names_revision(params) => {
             crate::review::query_get_revision(
                 doc_store,
                 &kb_id,
@@ -192,6 +192,12 @@ pub async fn dispatch(
     }
 }
 
+/// Whether a `kb/query.get` names a revision (ADR-113 D5) rather than a
+/// view of the node.
+fn names_revision(params: &Value) -> bool {
+    params.get("revision").is_some_and(|v| !v.is_null())
+}
+
 /// `kb/query.*` for a reader of a review-enabled KB (ADR-113 Amendment 5 P4).
 /// Deny by default: the methods that carry no node content, and the published
 /// reads; every other method, the working view included, is refused. The
@@ -216,7 +222,7 @@ async fn reader_dispatch(
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, kb_id, principal, params).await
         }
-        "kb/query.get" if params.get("revision").is_some_and(|v| !v.is_null()) => {
+        "kb/query.get" if names_revision(params) => {
             crate::review::query_get_revision(
                 doc_store,
                 kb_id,

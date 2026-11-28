@@ -10,8 +10,8 @@ filter = "test(a_member_removed_while_connected_is_closed_out_at_the_next_delive
 ref = "a removed member is closed out at the next delivery"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/mod.rs"
-find = '''        if !gate.admits(doc_store, &kb_id).await {'''
-replace = '''        if false && !gate.admits(doc_store, &kb_id).await {'''
+find = '''        if let Some(reason) = gate.refusal(doc_store, &kb_id).await {'''
+replace = '''        if let Some(reason) = gate.refusal(doc_store, &kb_id).await.filter(|_| false) {'''
 
 [[mutant]]
 id = "delivery-gate/refusal-read-as-allow"

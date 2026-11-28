@@ -26,6 +26,8 @@ async fn estate() -> Env {
     into_force(&env, &rq).await;
     retitle(&env, "n1", DRAFT).await;
     retitle(&env, "n2", DRAFT).await;
+    // The draft frozen for review: a revision no reader may see.
+    request(&env, &env.editor, &["n1"]).await.unwrap();
     env
 }
 
@@ -247,7 +249,10 @@ async fn review_reads_serve_a_reader_only_as_a_performer() {
     let e = call(&env, &env.editor, "kb/review.status", p)
         .await
         .unwrap();
-    assert_eq!(e["draft"], true);
+    assert!(
+        e["draft"].is_boolean(),
+        "the editor sees the working copy's fields: {e}"
+    );
 }
 
 /// On a KB with review off, the viewer is no reader: nothing changes.
@@ -327,6 +332,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/history.get",
     "kb/history.diff",
     "kb/history.verify",
+    "kb/history.rollback",
     "kb/collection_op",
     "kb/claim_lease",
     "kb/fetch_artifact",
@@ -426,4 +432,27 @@ async fn a_reader_fetches_only_published_blobs() {
         "only the draft does"
     );
     assert!(may(&env.store, KB, &env.editor, &drafted).await);
+}
+
+/// A non-member is no reader: on a review-enabled KB it gets the refusal any
+/// non-member gets, never `published_view_only`, which would tell it the KB
+/// has review on.
+#[tokio::test]
+async fn a_stranger_is_refused_as_a_non_member_not_as_a_reader() {
+    let env = estate().await;
+    for (m, p) in [
+        ("kb/node_fetch", json!({"kb_id": KB, "node_id": "n1"})),
+        ("kb/history.list", json!({"kb_id": KB, "node_id": "n1"})),
+    ] {
+        let r = collab(&env, &env.stranger, m, p).await;
+        assert_eq!(kind_of(&r), "not_member", "{m}: {r}");
+    }
+    let g = call(
+        &env,
+        &env.stranger,
+        "kb/query.get",
+        json!({"kb_id": KB, "node_id": "n1"}),
+    )
+    .await;
+    assert_eq!(err_kind(g), "not_member");
 }

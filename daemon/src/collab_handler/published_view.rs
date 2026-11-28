@@ -89,6 +89,7 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         | Method::KbShare
         | Method::KbNodeUpdate
         | Method::KbHistoryCheckpoint
+        | Method::KbHistoryRollback
         | Method::KbCollectionOp
         | Method::KbClaimLease
         | Method::KbAddMember
