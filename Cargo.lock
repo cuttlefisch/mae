@@ -3499,6 +3499,7 @@ dependencies = [
  "mae-ai",
  "mae-core",
  "mae-kb",
+ "mae-org",
  "mae-sync",
  "parking_lot 0.13.0",
  "proptest",

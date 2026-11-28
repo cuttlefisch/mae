@@ -1300,6 +1300,7 @@
         "mae-ai",
         "mae-core",
         "mae-kb",
+        "mae-org",
         "mae-sync"
       ],
       "public_items": [
@@ -2224,6 +2225,10 @@
     {
       "name": "open-file",
       "source": "scheme/src/runtime/editor_ops.rs"
+    },
+    {
+      "name": "org-tables",
+      "source": "scheme/src/runtime/org_tables.rs"
     },
     {
       "name": "point",

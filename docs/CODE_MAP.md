@@ -71,6 +71,7 @@ graph TD
     mae_scheme --> mae_ai
     mae_scheme --> mae_core
     mae_scheme --> mae_kb
+    mae_scheme --> mae_org
     mae_scheme --> mae_sync
     mae_scheme_extra --> mae_scheme
     mae_shell --> mae_mcp
@@ -780,6 +781,7 @@ Source: `shared/syntax/src/lib.rs`
 | `module-loaded?` | `scheme/src/runtime/io_packages.rs` |
 | `module-version` | `scheme/src/runtime/io_packages.rs` |
 | `open-file` | `scheme/src/runtime/editor_ops.rs` |
+| `org-tables` | `scheme/src/runtime/org_tables.rs` |
 | `point` | `scheme/src/runtime/state_sync_inject.rs` |
 | `point-max` | `scheme/src/runtime/state_sync_inject.rs` |
 | `point-min` | `scheme/src/runtime/state_sync_inject.rs` |

@@ -912,6 +912,13 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "(iso8601-duration->seconds \"P30D\") ; => 2592000",
             "string-utils",
         ),
+        (
+            "org-tables",
+            "(org-tables TEXT)",
+            "The org tables in TEXT (typically a KB node's body), read by MAE's org parser with the KB's parse options. One alist per table: name (#+NAME or #f), headlines (the headline titles it sits under, outermost first), line (its first row's 1-based line), header (the first row's cells when a rule follows it, else #f), rows (each ((line . N) (cells . (STRING ...))), cells trimmed with links and markup as written). Rule rows are not rows.",
+            "(org-tables (list-ref (kb-get \"flow:dns\") 3))",
+            "string-utils",
+        ),
         // Agenda
         (
             "agenda-add!",
@@ -2208,6 +2215,14 @@ mod tests {
         (
             "scheme/runtime/iso_dates_tests.rs",
             include_str!("../../../scheme/src/runtime/iso_dates_tests.rs"),
+        ),
+        (
+            "scheme/runtime/org_tables.rs",
+            include_str!("../../../scheme/src/runtime/org_tables.rs"),
+        ),
+        (
+            "scheme/runtime/org_tables_tests.rs",
+            include_str!("../../../scheme/src/runtime/org_tables_tests.rs"),
         ),
         (
             "scheme/runtime/shell_agenda.rs",
