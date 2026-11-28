@@ -30,7 +30,7 @@ mod seed_update;
 #[path = "storage_writer.rs"]
 mod writer;
 
-pub use history::{Checkpoint, Listed};
+pub use history::{AfterCut, Checkpoint, Listed};
 pub use seed_record::{SeedNodeRow, SeedRecord};
 pub use seed_update::{SeedRemoved, SeedUpdate, SeedUpdateNode};
 pub use writer::{inspect_store, CheckpointPolicy, StorageHealth, StoreInspection};
@@ -81,6 +81,14 @@ pub enum StorageError {
     UnsignedNodeListChange {
         kb_id: String,
     },
+    /// A write that restores a version names `base_seq` as the node's latest
+    /// version, and the latest is now `latest` (ADR-116 Amendment 2). Checked
+    /// in the write's own transaction, so two restores from the same base
+    /// cannot both land. Refused whole, before it is logged.
+    HistoryMoved {
+        base_seq: u64,
+        latest: u64,
+    },
 }
 
 /// What a refused switch to E2E would have left readable.
@@ -112,6 +120,10 @@ impl std::fmt::Display for StorageError {
                 f,
                 "KB '{kb_id}': a node could not be removed: whether it holds a \
                  publication-review revision could not be checked"
+            ),
+            Self::HistoryMoved { base_seq, latest } => write!(
+                f,
+                "the restore was asked from version {base_seq}, but the latest version is {latest}"
             ),
             Self::UnsignedNodeListChange { kb_id } => write!(
                 f,
@@ -744,9 +756,9 @@ impl StorageBackend for SqliteBackend {
         // ADR-116 D2: a version the update cuts (a handoff) commits with it, or
         // neither does.
         let written = history::cut_for(&conn, doc_name, by).and_then(|()| {
-            Ok(editor_record::write_attributed(
-                &conn, doc_name, update, client_id, by,
-            )?)
+            let id = editor_record::write_attributed(&conn, doc_name, update, client_id, by)?;
+            history::cut_after(&conn, doc_name, by)?;
+            Ok(id)
         });
         let id = match written {
             Ok(id) => editor_record::commit_or_rollback(&conn, Ok(id))
@@ -1814,6 +1826,8 @@ mod tests {
             name: None,
             summary: None,
             restored_from: None,
+            request: None,
+            if_changed: false,
         });
         s
     }
@@ -1900,6 +1914,8 @@ mod tests {
             name: None,
             summary: None,
             restored_from: None,
+            request: None,
+            if_changed: false,
         }
     }
 

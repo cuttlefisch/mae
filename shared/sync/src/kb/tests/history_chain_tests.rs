@@ -45,7 +45,9 @@ fn alice() -> Vec<Editor> {
 
 /// A draft of `kind` holding `node`, made valid for position `seq`.
 fn draft(kind: VersionKind, seq: u64, node: MaterializedNode) -> Draft {
-    let kind = if kind == VersionKind::Rollback && seq == 1 {
+    // A rollback restores version 1 having seen the version before it, so it
+    // needs at least two versions before it.
+    let kind = if kind == VersionKind::Rollback && seq < 3 {
         VersionKind::Edit
     } else {
         kind
@@ -59,6 +61,8 @@ fn draft(kind: VersionKind, seq: u64, node: MaterializedNode) -> Draft {
         summary: seq.is_multiple_of(2).then(|| format!("change {seq}")),
         name: (kind == VersionKind::Named).then(|| format!("v{seq}")),
         restored_from: (kind == VersionKind::Rollback).then_some(1),
+        request: (kind == VersionKind::Rollback)
+            .then(|| RestoreRequest::for_test(KB, NODE, 1, seq - 1)),
         content: Some(node),
     }
 }
@@ -482,6 +486,7 @@ fn seal_refuses_what_verification_would_reject() {
             Draft {
                 kind: VersionKind::Rollback,
                 restored_from: Some(2),
+                request: None,
                 ..base()
             },
         ),

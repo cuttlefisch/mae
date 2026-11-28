@@ -572,6 +572,10 @@
           "kind": "mod"
         },
         {
+          "name": "rollback_op",
+          "kind": "mod"
+        },
+        {
           "name": "VERSION",
           "kind": "const"
         }

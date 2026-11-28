@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use super::codec::{entry_preimage, is_genesis, Writer};
 use super::{
     decode_content, encode_content, Editor, Hash, HistoryEntry, HistoryKey, MaterializedNode,
-    VersionKind, GENESIS,
+    RestoreRequest, VersionKind, GENESIS,
 };
 
 /// What a caller supplies for a new version; [`seal`] adds the sequence and
@@ -20,6 +20,8 @@ pub struct Draft {
     pub summary: Option<String>,
     pub name: Option<String>,
     pub restored_from: Option<u64>,
+    /// Set exactly on a `Rollback`: the request it carries out.
+    pub request: Option<RestoreRequest>,
     /// The node after the edits the version covers. `None` exactly on a
     /// `Pruned` audit entry.
     pub content: Option<MaterializedNode>,
@@ -60,6 +62,8 @@ pub enum Broken {
     /// A combination [`seal`] never writes (a `Named` version with no name, a
     /// `Pruned` audit entry holding content, unsorted editors …).
     Shape,
+    /// A rollback's signed request does not verify (ADR-116 Amendment 2).
+    Request,
     /// The chain does not end at the head it was checked against.
     Head,
 }
@@ -74,6 +78,7 @@ impl Broken {
             Self::Content => "content",
             Self::ContentHash => "content_hash",
             Self::Shape => "shape",
+            Self::Request => "request",
             Self::Head => "head",
         }
     }
@@ -118,6 +123,7 @@ pub fn seal(
         summary: draft.summary,
         name: draft.name,
         restored_from: draft.restored_from,
+        request: draft.request,
         content,
         content_hash,
         prev_hash: prev.map_or(GENESIS, |p| p.entry_hash),
@@ -125,6 +131,9 @@ pub fn seal(
     };
     if let Some(why) = shape_fault(&entry) {
         return Err(SealError(why.to_string()));
+    }
+    if entry.request.as_ref().is_some_and(|r| !r.verifies()) {
+        return Err(SealError("the restore request does not verify".into()));
     }
     entry.entry_hash = entry.compute_hash();
     Ok(entry)
@@ -158,6 +167,26 @@ fn shape_fault(e: &HistoryEntry) -> Option<&'static str> {
     }
     if e.restored_from.is_some_and(|s| s == 0 || s >= e.seq) {
         return Some("a rollback restores an earlier version");
+    }
+    if (e.kind == VersionKind::Rollback) != e.request.is_some() {
+        return Some("a signed request is set exactly on a rollback");
+    }
+    if let Some(r) = &e.request {
+        let op = &r.op;
+        if op.kb_id != e.kb_id || op.node_id != e.node_id || Some(op.seq) != e.restored_from {
+            return Some("the request names another node or version than the rollback");
+        }
+        if op.base_seq >= e.seq {
+            return Some("the request was made before the rollback, from an earlier version");
+        }
+        // The restore is one write that lands only while `base_seq` is the
+        // latest version, and cuts at most the state before it and itself:
+        // an old request cannot be appended later as if just made.
+        if e.seq > op.base_seq.saturating_add(2) {
+            return Some(
+                "the rollback is more than two versions after the version its request saw",
+            );
+        }
     }
     if e.wal_from > e.wal_to {
         return Some("the WAL range is reversed");
@@ -200,6 +229,9 @@ pub fn verify_chain(
         }
         if e.compute_hash() != e.entry_hash {
             return Err(fail(Broken::EntryHash));
+        }
+        if e.request.as_ref().is_some_and(|r| !r.verifies()) {
+            return Err(fail(Broken::Request));
         }
         if let (Some(bytes), Some(key)) = (&e.content, key) {
             let node = decode_content(bytes).map_err(|_| fail(Broken::Content))?;

@@ -1169,20 +1169,7 @@ pub(crate) async fn route_authenticated_request(
             if principal.credential == oauth_self_issue::Credential::IdpUnbound {
                 return unbound_answer(rpc.id, &rpc.method);
             }
-            // ADR-113 E9: `kb/review.*` on this listener, for any bearer
-            // principal the KB admits; the module applies its own gate.
-            let answer = if mae_daemon::review::is_review_method(&rpc.method) {
-                mae_daemon::review::dispatch(&rpc.method, &params, store, principal, limits).await
-            } else {
-                mae_daemon::kb_query::dispatch(
-                    &rpc.method,
-                    &params,
-                    store,
-                    Some(&principal.principal),
-                    limits,
-                )
-                .await
-            };
+            let answer = answer_rpc(&rpc.method, &params, store, principal, limits).await;
             let rpc_response = match answer {
                 Ok(result) => mae_mcp::protocol::JsonRpcResponse::success(rpc.id, result),
                 Err(e) => mae_mcp::protocol::JsonRpcResponse::error(rpc.id, e),
@@ -1217,6 +1204,29 @@ pub(crate) async fn route_authenticated_request(
         // JSON-RPC error response around.
         (None, _, _) => probe_answer(principal, config),
     }
+}
+
+/// One authenticated method's answer, by family: `kb/review.*` (ADR-113 E9,
+/// for any bearer principal the KB admits; the module applies its own
+/// gate), the history reads (ADR-116 D7, gated as on `/ws`), else
+/// `kb/query.*`.
+async fn answer_rpc(
+    method: &str,
+    params: &serde_json::Value,
+    store: &DocStore,
+    principal: &ValidatedPrincipal,
+    limits: mae_daemon::kb_query::KbQueryLimits,
+) -> Result<serde_json::Value, mae_mcp::protocol::McpError> {
+    let who = &principal.principal;
+    if mae_daemon::review::is_review_method(method) {
+        return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
+    }
+    if let Some(read) =
+        mae_daemon::collab_handler::history_https_read(method, params, store, who).await
+    {
+        return read;
+    }
+    mae_daemon::kb_query::dispatch(method, params, store, Some(who), limits).await
 }
 
 /// The bare probe's answer: who the token resolved to, and how they signed in.
