@@ -386,9 +386,11 @@ pub struct Node {
     /// Human-readable title shown at the top of the KB buffer.
     pub title: String,
     pub kind: NodeKind,
-    /// The kind as written, when it is not `kind`'s own spelling: a domain
-    /// kind (`procedimiento`) or another case (`Task`) that `kind`'s lossy
-    /// enum cannot hold (ADR-114 D1). Read it through [`Node::kind_str`],
+    /// The kind as written (ADR-114 D1), when it is known: `kind` is its
+    /// lossy enum, which cannot hold a domain kind (`procedimiento`) or
+    /// another case (`Task`). `Some` even when it is the enum's own
+    /// spelling; `None` means not known, as for a node read from a store
+    /// row, which holds only the enum. Read it through [`Node::kind_str`],
     /// which ignores it once `kind` no longer resolves from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind_written: Option<String>,
@@ -514,15 +516,36 @@ impl Node {
 
     /// [`Node::with_kind_written`] in place.
     /// An empty or blank written kind is no kind: the node is a `note`,
-    /// written as `note`.
+    /// written as `note`. To change a node's kind, set it through here: an
+    /// assignment of `kind` to the enum a stale written kind resolves to
+    /// (`procedimiento` to `Note`) is indistinguishable from no change.
     pub fn set_kind_written(&mut self, written: &str) {
         if written.trim().is_empty() {
             self.kind = NodeKind::Note;
-            self.kind_written = None;
+            self.kind_written = Some(NodeKind::Note.as_str().to_string());
             return;
         }
         self.kind = NodeKind::from_str_lossy(written);
-        self.kind_written = (written != self.kind.as_str()).then(|| written.to_string());
+        self.kind_written = Some(written.to_string());
+    }
+
+    /// Learn the kind as written from this node's own document when it is
+    /// not known (a node read from a store row). The one write path does
+    /// this before an edit, and the node buffer before it shows a node, so
+    /// what the user sees and what an edit compares against is the
+    /// document's kind, not the row's enum.
+    #[cfg(feature = "crdt")]
+    pub fn hydrate_kind_from_doc(&mut self) {
+        if self.kind_written.is_some() {
+            return;
+        }
+        let Some(bytes) = &self.crdt_doc else { return };
+        let Ok(doc) = mae_sync::kb::KbNodeDoc::from_bytes(bytes) else {
+            return;
+        };
+        if let Some(k) = doc.kind().filter(|k| !k.trim().is_empty()) {
+            self.set_kind_written(&k);
+        }
     }
 
     /// The kind to write anywhere a kind is stored as text: the written form

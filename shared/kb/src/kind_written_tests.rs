@@ -189,7 +189,11 @@ fn a_node_without_a_kind_is_written_as_note_never_as_empty() {
         .find(|n| n.id == "n:plain")
         .unwrap();
     assert_eq!(node.kind, NodeKind::Note);
-    assert_eq!(node.kind_written, None);
+    assert_eq!(
+        node.kind_written.as_deref(),
+        Some("note"),
+        "known: no kind is note"
+    );
     assert_eq!(node.kind_str(), "note");
     assert_eq!(node.to_crdt_doc().unwrap().kind().as_deref(), Some("note"));
     assert!(crate::export::node_to_org(&node).contains(":KIND: note\n"));
@@ -216,7 +220,60 @@ fn kind_str_follows_a_direct_assignment_of_kind() {
     let w = Node::new("b", "B", NodeKind::Note, "").with_kind_written("task");
     assert_eq!(w.kind, NodeKind::Task);
     assert_eq!(
-        w.kind_written, None,
-        "the enum's own spelling keeps nothing extra"
+        w.kind_written.as_deref(),
+        Some("task"),
+        "a written kind is known even when it is the enum's spelling"
     );
+}
+
+/// Review finding: a node read from a store row does not know its kind, so a
+/// change from a domain kind back to the enum it resolves to (`procedimiento`
+/// to `note`, `Task` to `task`) looked like no change and was dropped. Once
+/// the write path learns the kind from the document, and a written kind is
+/// known even when it is the enum's spelling, the change is written.
+#[test]
+fn a_change_back_to_the_enum_kind_a_domain_kind_resolves_to_is_written() {
+    for (from, to) in [
+        ("procedimiento", "note"),
+        ("Task", "task"),
+        ("Concept", "note"),
+    ] {
+        for hydrate in [true, false] {
+            let mut daemon = daemon_doc(from);
+            let mut peer =
+                KbNodeDoc::from_bytes_with_client_id(&daemon.encode_state(), 30).unwrap();
+            let mut n = row_loaded(&daemon);
+            if hydrate {
+                n.hydrate_kind_from_doc();
+                assert_eq!(n.kind_str(), from, "the document's kind, learned");
+            }
+            n.set_kind_written(to);
+            let editor = editor_edits_title(&mut daemon, &mut peer, n);
+            for d in [&daemon, &peer, &editor] {
+                assert_eq!(
+                    d.kind().as_deref(),
+                    Some(to),
+                    "{from} -> {to}, hydrated: {hydrate}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hydration_learns_an_unknown_kind_from_the_document_and_never_overrides_a_known_one() {
+    let doc = daemon_doc("procedimiento");
+    let mut unknown = row_loaded(&doc);
+    assert_eq!(unknown.kind_str(), "note", "the row's enum");
+    unknown.hydrate_kind_from_doc();
+    assert_eq!(unknown.kind_str(), "procedimiento");
+
+    let mut known = row_loaded(&doc);
+    known.set_kind_written("paso");
+    known.hydrate_kind_from_doc();
+    assert_eq!(known.kind_str(), "paso", "an edit already in hand wins");
+
+    let mut no_doc = Node::new("x", "X", NodeKind::Note, "");
+    no_doc.hydrate_kind_from_doc();
+    assert_eq!(no_doc.kind_written, None);
 }

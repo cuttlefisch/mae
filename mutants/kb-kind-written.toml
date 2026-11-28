@@ -114,3 +114,26 @@ ref = "an E2E node decrypted for a live query keeps its document's kind"
 file = "daemon/src/lazy_fetch_client.rs"
 find = '''            node.set_kind_written(&kind);'''
 replace = '''            let _ = kind;'''
+
+[[mutant]]
+id = "kb-kind-written/no-hydration"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_buffer_shows_the_documents_kind_and_a_change_to_note_is_stored)"
+ref = "the node buffer shows the document's kind, not a store row's enum"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/node_buffer.rs"
+find = '''        node.hydrate_kind_from_doc();
+        let text = mae_kb::export::node_to_org(&node);'''
+replace = '''        let text = mae_kb::export::node_to_org(&node);'''
+
+[[mutant]]
+id = "kb-kind-written/enum-spelling-unknown"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_change_back_to_the_enum_kind_a_domain_kind_resolves_to_is_written)"
+ref = "a written kind is known even when it is the enum's own spelling"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        self.kind_written = Some(written.to_string());'''
+replace = '''        self.kind_written = (written != self.kind.as_str()).then(|| written.to_string());'''

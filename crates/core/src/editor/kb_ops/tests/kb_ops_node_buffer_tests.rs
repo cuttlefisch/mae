@@ -364,3 +364,40 @@ fn a_domain_kind_in_the_buffer_is_stored_as_written_and_survives_a_no_op_save() 
         "procedimiento"
     );
 }
+
+/// Review finding: a node read from a store row carries only the row's enum,
+/// so the buffer showed `:KIND: note` for a node whose document says
+/// `procedimiento`. The buffer shows the document's kind, and changing it to
+/// `note` is a real change.
+#[test]
+fn the_buffer_shows_the_documents_kind_and_a_change_to_note_is_stored() {
+    let (mut editor, _d) = editor_with_node();
+    let mut doc =
+        mae_sync::kb::KbNodeDoc::new_with_client_id("note:doc-kind", "Doc kind", "Body.\n", &[], 5);
+    let _ = doc.set_kind(Some("procedimiento"));
+    // As a store row gives it: the enum, the document's bytes, no written kind.
+    let mut node = mae_kb::Node::new(
+        "note:doc-kind",
+        "Doc kind",
+        mae_kb::NodeKind::Note,
+        "Body.\n",
+    );
+    node.crdt_doc = Some(doc.encode_state());
+    assert_eq!(node.kind_written, None);
+    editor.kb.primary.insert(node);
+
+    editor.kb_edit_node("note:doc-kind").unwrap();
+    let idx = editor.active_buffer_idx();
+    let text = active_text(&editor);
+    assert!(text.contains(":KIND: procedimiento\n"), "{text}");
+    replace_text(
+        &mut editor,
+        idx,
+        &text.replace(":KIND: procedimiento", ":KIND: note"),
+    );
+    assert!(editor.kb_save_node_buffer(idx));
+    assert_eq!(
+        editor.kb.primary.get("note:doc-kind").unwrap().kind_str(),
+        "note"
+    );
+}
