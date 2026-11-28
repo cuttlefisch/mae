@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.227] - 2026-11-28
+
+
+
+
+### Features
+
+- *(crypto)* Maerollback/v1, a member-signed restore request (ADR-116 Amendment 2 R1) ([a97edf0](https://github.com/cuttlefisch/mae/commit/a97edf035aee06171bd9a4d95752b848ee949b17))
+- *(history)* A rollback entry carries its member-signed request (ADR-116 Amendment 2 R3) ([2696526](https://github.com/cuttlefisch/mae/commit/269652627ebb447bd83a39f644b8016789eb8ca5))
+- *(daemon)* Kb/history.rollback, restored at a member's signed request ([d25fa35](https://github.com/cuttlefisch/mae/commit/d25fa3572dcf1cffbf94eafeb82a2187330af55a))
+- *(daemon)* Kb/history.checkpoint {if_changed} ([59dde9e](https://github.com/cuttlefisch/mae/commit/59dde9ea6f5cea7d4e253c3fa414198764e8d124))
+- *(crypto)* Mae-crypto 0.5.0, the browser signs a restore request ([f48df85](https://github.com/cuttlefisch/mae/commit/f48df85a188827f416dd0ddcf402f4ffb148839a))
+- *(daemon)* History reads over HTTPS, and the P4 fixture ([7e425dc](https://github.com/cuttlefisch/mae/commit/7e425dca6d9a0397d968bf62d8eb29a8a1eda82d))
+
+### Bug Fixes
+
+- *(daemon)* A restore is one write, checked and recorded in one transaction ([99f8815](https://github.com/cuttlefisch/mae/commit/99f8815a078398b6a28a58a61c48908e278affbf))
+- *(daemon)* A restore's version is read back under the document's lock ([cf3666f](https://github.com/cuttlefisch/mae/commit/cf3666f84a3b5e27c7a89ded0478ea4a3c9e7909))
+
+### Refactor
+
+- *(daemon)* Shorter rollback handler, history dispatch and HTTPS router ([ab7d5bd](https://github.com/cuttlefisch/mae/commit/ab7d5bdfe20c44c2be5ddcbab7c81354a59ffddf))
+- *(daemon)* Base_seq is checked in the restore's transaction only ([d1afd03](https://github.com/cuttlefisch/mae/commit/d1afd03a1ae20ed4ea53a8e509e8d2671c1943c9))
+
+### Documentation
+
+- *(adr-116)* Amendment 2, a restore requested with a member-signed op ([984556f](https://github.com/cuttlefisch/mae/commit/984556fd8c4d0a8ae231d08343702b8560425882))
+- *(adr-116)* P4 is built ([b9ef2ec](https://github.com/cuttlefisch/mae/commit/b9ef2ecf62eb9e8f1366d75d70dc05f4c9d07ca5))
+
+### Testing
+
+- *(daemon)* The manifest verifier itself refuses an unsigned change ([b87a57b](https://github.com/cuttlefisch/mae/commit/b87a57b9208c4c0bf13d61c8c32d24fc2a79cb05))
+
 ## [0.14.226] - 2026-11-28
 
 
@@ -17,6 +50,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* ADR-121 first-version test KB and oracle ([069394f](https://github.com/cuttlefisch/mae/commit/069394f38ecb2928aa1306598b3a5ceb9643ba25))
+
+### Miscellaneous
+
+- Bump version to 0.14.226 ([3574937](https://github.com/cuttlefisch/mae/commit/357493750f7a2bfe013c34b25cb389e403fc7222))
 
 ## [0.14.225] - 2026-11-28
 
