@@ -449,10 +449,27 @@ Out of scope here:
 ### Visualisation is a separate decision
 
 A stacked "floors" view of a typed KB (one floor per ordered facet value, each a 2D layout) belongs
-to the web core's graph module and gets its own ADR. This ADR owes it a stable read contract:
-- each node's facet values and their order;
-- the relations a type marks as crossing facet values;
-- the overlays (aspects) a type declares.
+to the web core's graph module (ADR-119). It gets its own ADR, owned by ADR-119's owner, after the
+web core's hierarchical-view work. **This ADR owes that view one read contract, and it is the only
+seam between them.** Neither side edits the other's files.
+
+`mae_kb::types::floor_model(kb, type, facet) -> FloorModel`, served by the web core as JSON under the
+KB's ordinary access check (ADR-119: authorized per request, derived per KB and view):
+
+- `floors`: the facet's value nodes in `:ORDER:`, each `{id, label, order}`;
+- `nodes`: each node of the type's kinds, `{id, kind, floor, facets, kb}`. `floor` is the node's
+  value of that facet (implied by its kind, D4), or absent for kinds outside the facet, such as
+  aspect kinds. A node never has two floors;
+- `crossing`: the relations the type marks `:CROSSES_FACET: <facet>`, each `{name, inverse}`. Their
+  edges and references are fetched on demand through D8's path spec, never shipped whole;
+- `overlays`: the kinds and relations the type marks `:OVERLAY:`, each `{name, kinds, relations}`;
+- `unresolvable`: the count of cross-KB targets the reader cannot see, per floor, with no ids (D10:
+  no existence oracle).
+
+The contract is versioned (`floor_model/1`), and the view ignores fields it does not know. Its
+golden fixtures are generated from a test KB in `mae-kb` and checked in beside the web core's
+tests. A change to the shape changes the fixtures in the same PR. The layout, camera and rendering
+are entirely the view's own.
 
 ## First version
 
@@ -514,7 +531,9 @@ Owner's scope cut, from the first real user:
 - **T8:** Classifier rules and reviewed proposals.
 - **T9:** The usability-test runner, if T6 has not already built it.
 - **T10:** D14's authoring core (`kb-propose-node`, the MCP tool, the schema export for forms and
-  capture templates). It needs open decision 6 settled.
+  capture templates, with golden fixtures for the browser editor's renderer). It needs open
+  decision 6 settled.
+- **T11:** The `floor_model/1` read contract and its golden fixtures, for the floors view's ADR.
 
 ## Adversarial tests (principle #14)
 
@@ -557,4 +576,16 @@ Owner's scope cut, from the first real user:
    - a separate proposals area outside the KB's nodes.
 
    This ADR leans to the reserved property, as the smallest change that works in every KB. It needs
-   the owner-only clearing rule of D12.
+   the owner-only clearing rule of D12. The first user agrees and adds what a proposed node must
+   do:
+   - **visible everywhere, with a clear marker**, so authors find it instead of creating a
+     duplicate;
+   - **excluded by default** from active counts, from views that list accepted content, and from
+     published output (the ADR-119 export, and ADR-113's published view);
+   - **references to it reported** as `unaccepted-value`, or as `unaccepted-target` for a non-value
+     node;
+   - **acceptance recorded as an act**, with who and when. In a daemon KB that is ADR-113's signed
+     event log. Without a daemon it is the node's history entry (ADR-116), which records the editor
+     but proves nothing against a writer who controls the store. The ADR says so;
+   - **rejection kept**: a rejected proposal stays as a rejected record with its reason, so the same
+     value is not proposed again (D11's rule, applied to nodes).
