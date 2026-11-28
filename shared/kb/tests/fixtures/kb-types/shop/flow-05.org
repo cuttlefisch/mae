@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: 7f100000-0000-4000-8000-000000000005
+:KIND: flow
+:FROM: svc:ledger
+:TO: svc:payments
+:END:
+#+title: flow 5

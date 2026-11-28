@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: 7f100000-0000-4000-8000-000000000001
+:KIND: flow
+:FROM: svc:checkout
+:TO: svc:payments
+:END:
+#+title: flow 1
+
+#+NAME: ports
+| proto | port | app |
+|-------+------+-----|
+| tcp | 443 | https |

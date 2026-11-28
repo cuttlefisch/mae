@@ -103,6 +103,8 @@ pub(super) struct Hv {
     pub store: Arc<DocStore>,
     pub bc: SharedBroadcaster,
     pub docs: HashSet<String>,
+    /// The store's database, for a test that alters rows directly.
+    pub backend: Arc<SqliteBackend>,
 }
 
 /// The KB's owner and its two editors.
@@ -119,11 +121,12 @@ pub(super) struct Keys {
 /// session without a key, as a KB shared before the amendment was.
 pub(super) async fn hv(require_signed: bool, oplog: bool, keyed_share: bool) -> (Hv, Keys) {
     let backend = Arc::new(SqliteBackend::open_memory().unwrap());
-    let store = DocStore::new(backend, 500).with_require_signed_content_ops(require_signed);
+    let store = DocStore::new(backend.clone(), 500).with_require_signed_content_ops(require_signed);
     let mut h = Hv {
         store: Arc::new(store),
         bc: test_broadcaster(),
         docs: HashSet::new(),
+        backend,
     };
     let k = Keys {
         owner: key("owner"),

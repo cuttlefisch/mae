@@ -233,6 +233,9 @@ pub enum InternalWriter {
     /// `mae-daemon kb member add|remove`, run by the operator on a KB this
     /// daemon owns.
     OperatorMembership,
+    /// `kb/history.rollback` (ADR-116 D6, Amendment 2): the daemon writes the
+    /// restored content; the member who asked signed the request.
+    HistoryRollback,
 }
 
 impl InternalWriter {
@@ -245,6 +248,7 @@ impl InternalWriter {
             Self::Scheduler => "scheduler",
             Self::Seed => "kb-seed",
             Self::OperatorMembership => "kb-member-cli",
+            Self::HistoryRollback => "history-rollback",
         }
     }
 }
@@ -308,6 +312,9 @@ pub struct EditStamp {
     /// A version of the node cut in the same transaction, before this write
     /// (ADR-116 D2: a handoff).
     pub checkpoint: Option<crate::storage::Checkpoint>,
+    /// A version cut in the same transaction, after this write (ADR-116
+    /// Amendment 2: a rollback), only while its base is the latest version.
+    pub after: Option<crate::storage::AfterCut>,
 }
 
 impl EditStamp {
@@ -318,6 +325,7 @@ impl EditStamp {
             pending: PendingChange::default(),
             resets_origin: false,
             checkpoint: None,
+            after: None,
         }
     }
 }

@@ -1,0 +1,18 @@
+:PROPERTIES:
+:ID: host:rack-a7
+:KIND: host
+:STATUS: Active
+:OS: Debian
+:SERIAL: SN-1007
+:MODEL: R-300
+:ASSET_TAG: AT-4
+:OWNED_BY: [[id:team:platform][platform]]
+:COVERED_BY: [[id:proc:patching][patching]]
+:END:
+#+title: rack-a7
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| UBICACIÓN | Room 3 |
+| Reviewed | 2026-09-01 |

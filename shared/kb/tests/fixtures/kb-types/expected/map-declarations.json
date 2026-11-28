@@ -1,0 +1,27 @@
+{
+  "map_in": [
+    {
+      "kb": "shop",
+      "type": "type:shop-map",
+      "facet": "layer"
+    }
+  ],
+  "tied": [
+    {
+      "kb": "runbooks",
+      "type": "type:runbooks",
+      "ties_to": "type:shop-map@1",
+      "covers": "covers",
+      "origins": [
+        "property"
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "kb": "partner2",
+      "type": "type:bare",
+      "why": "no :MAP: declaration: a declaration error, never inferred from content (D16)"
+    }
+  ]
+}

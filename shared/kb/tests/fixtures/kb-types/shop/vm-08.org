@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000008
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-18
+:HOSTED_ON: [[id:host:rack-a2][rack-a2]]
+:OWNED_BY: [[id:team:platform][platform]]
+:IDENTITY: vm_id=VM-18 hosted_on=host:rack-a1
+:END:
+#+title: vm-moved

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: note:cdn-followup
+:KIND: note
+:END:
+#+title: CDN follow-up
+
+Revisit [[id:decision:cdn][the CDN decision]] next quarter.

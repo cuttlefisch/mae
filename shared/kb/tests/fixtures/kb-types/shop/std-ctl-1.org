@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: std:ctl-1
+:KIND: note
+:END:
+#+title: Control 1 (local copy)
+
+Local reading of control 1.

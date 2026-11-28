@@ -35,6 +35,10 @@ const CONTENT_MAGIC: &[u8] = b"maenode/v1";
 /// its content hash.
 const ATTACHMENTS_MAGIC: &[u8] = b"attachments";
 const ENTRY_MAGIC: &[u8] = b"maehistory/v1";
+/// Opens the `request` section, which only a rollback has (ADR-116
+/// Amendment 2): as with `attachments`, every entry written before the field
+/// existed encodes, and so hashes, exactly as before.
+const REQUEST_MAGIC: &[u8] = b"restore-request";
 
 #[derive(Default)]
 pub(super) struct Writer(pub(super) Vec<u8>);
@@ -333,6 +337,12 @@ pub(super) fn entry_preimage(e: &HistoryEntry) -> Vec<u8> {
     w.opt_str(e.name.as_deref());
     w.opt_u64(e.restored_from);
     w.bytes(&e.content_hash);
+    if let Some(r) = &e.request {
+        w.bytes(REQUEST_MAGIC);
+        w.bytes(&r.op.canonical_bytes());
+        w.bytes(&r.sig);
+        w.bytes(&r.author_pubkey);
+    }
     w.0
 }
 

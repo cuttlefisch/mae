@@ -4,7 +4,7 @@
 use super::method_authz::Method;
 use super::*;
 use crate::storage::StorageError;
-use mae_sync::kb::history::{verify_chain, HistoryEntry, HistoryKey, VersionKind};
+use mae_sync::kb::history::{verify_chain, HistoryEntry, HistoryKey};
 use mae_sync::kb::MaterializedNode;
 
 /// The longest name a version may carry, in characters.
@@ -79,11 +79,17 @@ fn checkpoint_params(params: &serde_json::Value) -> Result<(String, String, Stri
     Ok((kb_id, node_id, name))
 }
 
-/// `kb/history.checkpoint {kb_id, node_id, name}`: cut a named version of the
-/// node as it stands. Needs `Edit` on the KB; refused for an E2E KB, whose
-/// content the daemon cannot read. The requester is recorded in the
-/// version's summary: naming is an act, not an edit, so it does not make them
-/// one of the version's editors.
+/// `kb/history.checkpoint {kb_id, node_id, name, if_changed?}`: cut a named
+/// version of the node as it stands. Needs `Edit` on the KB; refused for an
+/// E2E KB, whose content the daemon cannot read. The requester is recorded in
+/// the version's summary: naming is an act, not an edit, so it does not make
+/// them one of the version's editors.
+///
+/// A named version is written even when nothing changed, unless
+/// `if_changed: true`: then, when the content equals the latest version's,
+/// nothing is written and the answer is the latest version as it stands
+/// (whatever its kind or name), with `cut: false`. A written version answers
+/// `cut: true`.
 async fn checkpoint(
     doc_store: &DocStore,
     auth_principal: Option<&str>,
@@ -91,16 +97,45 @@ async fn checkpoint(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id, name) = checkpoint_params(params)?;
+    let if_changed = match params.get("if_changed") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| {
+            McpError::invalid_params("if_changed", "if_changed is true or false".into())
+        })?,
+    };
     gate(doc_store, &kb_id, auth_principal, transport, KbOp::Edit).await?;
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
     ));
+    let answer = |e: &HistoryEntry, pruned: bool, cut: bool| {
+        let mut v = record_json(e, pruned);
+        v["cut"] = serde_json::json!(cut);
+        v
+    };
     match doc_store
-        .history_checkpoint(&kb_id, &node_id, VersionKind::Named, Some(name), summary)
+        .history_name(&kb_id, &node_id, name, summary, if_changed)
         .await
     {
-        Ok(Some(entry)) => Ok(entry_json(&entry)),
+        Ok(Some(entry)) => Ok(answer(&entry, entry.is_pruned(), true)),
+        Ok(None) if if_changed => {
+            // `None` also means no history key: never answer "unchanged" then.
+            if kb_key(doc_store, &kb_id).await?.is_none() {
+                return Err(McpError::e2e_unsupported(format!(
+                    "KB '{kb_id}' keeps no version history on the daemon"
+                )));
+            }
+            let latest = doc_store
+                .history_page(&kb_id, &node_id, None, 1)
+                .await
+                .map_err(|e| McpError::internal_fault(format!("checkpoint: {e}")))?;
+            match latest.first() {
+                Some(l) => Ok(answer(&l.entry, l.pruned, false)),
+                None => Err(McpError::internal_fault(
+                    "a named version was not written".into(),
+                )),
+            }
+        }
         Ok(None) => Err(McpError::internal_fault(
             "a named version was not written".into(),
         )),
@@ -114,13 +149,14 @@ async fn checkpoint(
 /// The history methods, routed from one dispatch arm (ADR-116 D7).
 pub(super) async fn dispatch(
     method: Method,
-    doc_store: &DocStore,
-    auth_principal: Option<&str>,
-    transport: Transport,
+    (doc_store, broadcaster): (&DocStore, &SharedBroadcaster),
+    who: (u64, Option<&str>, Transport),
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
+    let (_, auth_principal, transport) = who;
     let result = match method {
+        Method::KbHistoryRollback => rollback(doc_store, broadcaster, who, params).await,
         Method::KbHistoryCheckpoint => {
             checkpoint(doc_store, auth_principal, transport, params).await
         }
@@ -136,6 +172,27 @@ pub(super) async fn dispatch(
         Ok(v) => JsonRpcResponse::success(id, v),
         Err(e) => JsonRpcResponse::error(id, e),
     }
+}
+
+/// The history READS on the HTTPS listener (ADR-116 D7, beside
+/// `kb/review.*`): `list`, `get`, `diff` and `verify`, for the bearer
+/// principal, gated as on `/ws` (`Read`, at the hub). `None` for any other
+/// method, so the caller falls through: the writes (`checkpoint`, and
+/// `rollback`, which carries a member-signed request) stay on the session.
+pub async fn https_read(
+    method: &str,
+    params: &serde_json::Value,
+    doc_store: &DocStore,
+    principal: &str,
+) -> Option<Result<serde_json::Value, McpError>> {
+    let (who, hub) = (Some(principal), Transport::Hub);
+    Some(match method {
+        "kb/history.list" => list(doc_store, who, hub, params).await,
+        "kb/history.get" => get(doc_store, who, hub, params).await,
+        "kb/history.diff" => diff(doc_store, who, hub, params).await,
+        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        _ => return None,
+    })
 }
 
 /// What every history method needs: `op` on the KB, and a KB whose content
@@ -403,4 +460,141 @@ async fn verify(
         "kb_id": kb_id, "ok": failures.is_empty(), "nodes": 1, "versions": h.len(),
         "failures": failures, "head": null, "head_checked": false, "signed_head": null,
     }))
+}
+
+/// The window (seconds, either way of the daemon clock) a signed rollback
+/// request is accepted in (ADR-116 Amendment 2 R2): long enough for a clock
+/// a few minutes off, short enough that a captured request goes stale. A
+/// replay inside it fails `base_seq` anyway, since the restore cuts a newer
+/// version.
+pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 300;
+
+/// ADR-116 D6 + Amendment 2: restore a node to an earlier version at a
+/// member-signed request. Every check comes before anything is written.
+async fn rollback(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    (session_id, auth_principal, transport): (u64, Option<&str>, Transport),
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, McpError> {
+    let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
+    let who = (auth_principal, transport);
+    let request = verified_request(doc_store, (&kb_id, &node_id), who, params).await?;
+    let target = restore_target(doc_store, &kb_id, &node_id, &request).await?;
+    let author = request.op.author.clone();
+    let (listed, update, wal_seq) = doc_store
+        .history_rollback(&kb_id, &node_id, &target, request)
+        .await
+        .map_err(|e| match e {
+            // A restore from the same base landed first (checked in the write).
+            StorageError::HistoryMoved { latest, .. } => {
+                McpError::stale_version(e.to_string(), &node_id, &latest.to_string())
+            }
+            e => McpError::internal_fault(format!("rollback: {e}")),
+        })?;
+
+    broadcaster
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .broadcast(&EditorEvent::SyncUpdate {
+            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),
+            update_base64: update_to_base64(&update),
+            wal_seq,
+            content_header: None,
+        });
+    // Broadcast first: the restore is committed whatever the read back says.
+    let Some(listed) = listed else {
+        return Err(McpError::internal_fault(
+            "the restore was applied, but its version could not be read back".into(),
+        ));
+    };
+    let entry = &listed.entry;
+    info!(session = session_id, kb_id = %kb_id, node_id = %node_id, seq = entry.seq,
+        restored_from = ?entry.restored_from, requested_by = %author, "kb/history.rollback");
+    let mut out = record_json(entry, listed.pruned);
+    out["requested_by"] = serde_json::json!(author);
+    out["request_verified"] = serde_json::json!(true);
+    Ok(out)
+}
+
+/// The request behind a rollback, verified: `Edit` on the KB, the signed
+/// request (signature, author, membership, role, epoch) and its time window.
+async fn verified_request(
+    doc_store: &DocStore,
+    (kb_id, node_id): (&str, &str),
+    (auth_principal, transport): (Option<&str>, Transport),
+    params: &serde_json::Value,
+) -> Result<mae_sync::kb::history::RestoreRequest, McpError> {
+    gate(doc_store, kb_id, auth_principal, transport, KbOp::Edit).await?;
+    let coll = load_collection(doc_store, kb_id)
+        .await
+        .map_err(McpError::from)?;
+    let sender = super::content_verify::OpSender::session(auth_principal, transport);
+    let request = super::content_verify::verify_rollback_op(
+        doc_store,
+        (kb_id, node_id),
+        params,
+        sender,
+        &coll,
+    )
+    .await
+    .map_err(McpError::from)?;
+    let now = now_unix();
+    if now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {
+        return Err(McpError::invalid_transition(
+            format!(
+                "the rollback request was issued at {}, more than {ROLLBACK_WINDOW_SECS} s from the daemon's clock ({now})",
+                request.op.issued_at
+            ),
+            "requested",
+            "rollback",
+            Some("request_expired"),
+        ));
+    }
+    Ok(request)
+}
+
+/// The version a verified request restores, refused unless the version's
+/// chain verifies and it holds content.
+async fn restore_target(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    request: &mae_sync::kb::history::RestoreRequest,
+) -> Result<mae_sync::kb::MaterializedNode, McpError> {
+    // `base_seq` is checked in the restore's own transaction, where it holds
+    // (`StorageError::HistoryMoved`), not here, where it could change after.
+    let h = load(doc_store, kb_id, node_id).await?;
+    let at = h
+        .iter()
+        .position(|e| e.seq == request.op.seq)
+        .ok_or_else(|| {
+            McpError::doc_not_found(format!("there is no version {}", request.op.seq))
+        })?;
+    let key = kb_key(doc_store, kb_id)
+        .await?
+        .ok_or_else(|| McpError::e2e_unsupported(format!("KB '{kb_id}' has no history key")))?;
+    let refuse = |reason: &str, why: String| {
+        McpError::invalid_transition(why, "requested", "rollback", Some(reason))
+    };
+    if verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {
+        return Err(refuse(
+            "target_unverified",
+            format!(
+                "version {} does not verify: it is not restored",
+                request.op.seq
+            ),
+        ));
+    }
+    match h[at].node() {
+        Some(Ok(n)) => Ok(n),
+        Some(Err(_)) => Err(refuse(
+            "target_unverified",
+            "the version's content is unreadable".into(),
+        )),
+        None => Err(refuse(
+            "target_pruned",
+            format!("version {} was pruned: its content is gone", request.op.seq),
+        )),
+    }
 }

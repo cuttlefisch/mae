@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: svc:storefront-api
+:KIND: service
+:STATUS: Active
+:NAME_ID: storefront-api
+:ZONE: public
+:OWNED_BY: [[id:team:storefront][storefront]]
+:DEPENDS_ON: [[id:svc:payments][payments]] [[id:svc:recommendations][recommendations]]
+:END:
+#+title: storefront-api
+
+* Runbook
+Restart, then check the health endpoint.

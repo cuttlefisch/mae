@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: std:ctl-2
+:KIND: note
+:END:
+#+title: Control 2
+
+Control 2, second edition.
