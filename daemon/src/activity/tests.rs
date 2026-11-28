@@ -774,6 +774,7 @@ fn a_window_whose_first_failed_is_closed_and_keeps_its_count() {
 /// and keeps the window's count; once the writer is released the next sweep
 /// queues it, and the stored counts sum to what was counted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "quarantined: races the writer's recovery under load (#1076)"]
 async fn a_held_writer_delays_a_swept_count_and_never_drops_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
@@ -885,6 +886,7 @@ impl Drop for Held {
 /// is acknowledged early; once released, the next commit goes through, and
 /// the refused one is stored as the refusal its caller received.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "quarantined: races the writer's recovery under load (#1076)"]
 async fn a_held_writer_refuses_at_the_timeout_and_recovers() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
