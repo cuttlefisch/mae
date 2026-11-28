@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: 7f100000-0000-4000-8000-000000000003
+:KIND: flow
+:FROM: svc:catalog
+:TO: svc:search
+:NO_NETWORK: local socket
+:END:
+#+title: flow 3
+
+#+NAME: ports
+| proto | port | app |
+|-------+------+-----|
+| tcp | 9200 | search |

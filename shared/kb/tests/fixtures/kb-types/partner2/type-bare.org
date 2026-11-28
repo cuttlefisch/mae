@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: type:bare
+:KIND: kb-type
+:TYPE_VERSION: 1
+:END:
+#+title: A type that says nothing about the map

@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID: host:rack-a4
+:KIND: host
+:STATUS: [[id:lifecycle:retired][retired]]
+:ASSET_TAG: AT-4
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: rack-a4
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| UBICACIÓN | Room 2 |
+| Reviewed | last spring |

@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: reg:decisions
+:KIND: register
+:END:
+#+title: Decision register
+
+#+NAME: decisions
+| id | title | state |
+|----+-------+-------|
+| decision:dns-split | Split DNS | Decided |
+| decision:cdn | Use a CDN | Open |

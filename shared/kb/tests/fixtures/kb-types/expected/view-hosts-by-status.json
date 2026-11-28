@@ -1,0 +1,28 @@
+{
+  "view": "hosts-by-status",
+  "groups": [
+    {
+      "group": "lifecycle:active",
+      "nodes": [
+        "host:rack-a1",
+        "host:rack-a2",
+        "host:rack-a3",
+        "host:rack-a5",
+        "host:rack-a7"
+      ]
+    },
+    {
+      "group": "lifecycle:retired",
+      "nodes": [
+        "host:rack-a4"
+      ]
+    },
+    {
+      "group": null,
+      "unresolved": true,
+      "nodes": [
+        "host:rack-a6"
+      ]
+    }
+  ]
+}

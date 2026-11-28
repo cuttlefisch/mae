@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: svc-index
+:KIND: index
+:END:
+#+title: Services
+
+- [[id:svc:checkout][checkout]]
+- [[id:svc:payments][payments]]
+- [[id:svc:ledger][ledger]]
+- [[id:svc:catalog][catalog]]
+- [[id:svc:search][search]]
+- [[id:svc:storefront-api][storefront-api]]
+- [[id:svc:recommendations][recommendations]]

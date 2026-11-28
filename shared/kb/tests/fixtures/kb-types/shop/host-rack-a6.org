@@ -1,0 +1,16 @@
+:PROPERTIES:
+:ID: host:rack-a6
+:KIND: host
+:STATUS: decommissioned
+:OS: os:future-os
+:SERIAL: SN-1006
+:MODEL: R-300
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: rack-a6
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| UBICACIÓN | Room 3 |
+| Reviewed | 2026-09-01 |

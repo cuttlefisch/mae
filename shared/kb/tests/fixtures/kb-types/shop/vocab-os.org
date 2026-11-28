@@ -1,0 +1,41 @@
+#+title: Operating systems
+
+* Debian 13
+:PROPERTIES:
+:ID: os:debian-13
+:KIND: os
+:ALIASES: Debian
+:EOS: 2030-06-30
+:END:
+
+* Debian 13 slim
+:PROPERTIES:
+:ID: os:debian-13-slim
+:KIND: os
+:ALIASES: Debian
+:EOS: 2030-06-30
+:END:
+
+* Alpine 3.22
+:PROPERTIES:
+:ID: os:alpine-3-22
+:KIND: os
+:EOS: 2027-05-01
+:END:
+
+* Future OS 1
+:PROPERTIES:
+:ID: os:future-os
+:KIND: os
+:EOS: 2031-01-01
+:PROPOSAL: proposed
+:END:
+
+* Dbian 13
+:PROPERTIES:
+:ID: os:dbian-13
+:KIND: os
+:EOS: 2030-06-30
+:PROPOSAL: rejected
+:PROPOSAL_REASON: duplicate of os:debian-13
+:END:
