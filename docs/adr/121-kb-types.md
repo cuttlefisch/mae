@@ -156,6 +156,23 @@ is a query-only grouping (ADR-114's deferred `broader`), not inheritance.
    them is a finding.
 7. **Machine-authored typed edges** are ADR-101 structured edges with provenance and review. A type
    never makes a machine write into prose.
+8. **A bare id in a property is a typed reference, read by the type and never projected.** Authors
+   and generators often write `:TO: svc:payments` rather than a link. Projecting bare values as edges
+   would guess. An id-shaped value can be an external identifier (a VM or provider resource id), so
+   the projection would mint false edges. Projecting only the keys a type declares would let the
+   type shape the graph (D1). Instead:
+   - a property declared `ref(KIND)` whose value is a bare id is a **typed reference** that the type
+     layer reads at query time;
+   - D8's traversal core walks the union of `links` edges and typed references, and labels each
+     result step with its source;
+   - checks apply to references as they do to edges (`dangling`, `range`, `cardinality`);
+   - the `links` relation and every type-unaware surface (backlinks, the graph view, Emacs) do not
+     see a reference until it is written as a link;
+   - a `ref-form` check reports each bare reference, and migration (D11) proposes rewriting it as
+     `[[id:…]]` through the write path, so a KB moves to links by review, never silently.
+
+   A multi-valued property (several refs or enum values in one value) declares its separator in the
+   kind's property schema, because a MAE property holds one string.
 
 ### D6. Checks are declarations from a closed vocabulary, compiled by MAE to read-only queries
 
@@ -351,5 +368,7 @@ The structure experiment's tasks become the first native type's acceptance tests
    use `-`, and property keys are commonly `UPPER_SNAKE`.
 3. **Where owner-only enforcement of `kb-type` notes lands first:** the daemon's write authorisation
    (with ADR-117), or an editor-side refusal as a first cut that is documented as not a boundary.
-4. **Draft requirement R3 asked for kind inheritance.** This ADR keeps ADR-114's rejection and offers
+4. **Bare-id references (D5.8):** should references be read in place (this ADR's recommendation, so
+   existing KBs work at adoption), or should adoption require rewriting them as links first?
+5. **Draft requirement R3 asked for kind inheritance.** This ADR keeps ADR-114's rejection and offers
    `:INCLUDES:` (property schemas only) instead.
