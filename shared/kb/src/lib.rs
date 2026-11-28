@@ -611,10 +611,9 @@ impl Node {
     #[cfg(feature = "crdt")]
     fn write_v2_fields(&self, doc: &mut mae_sync::kb::KbNodeDoc) {
         // ADR-114 D1: never the enum's spelling over a document's domain kind.
+        // An unchanged kind writes no op: `set_kind` skips an equal value.
         if let Some(kind) = self.kind_for_existing_doc(doc.kind().as_deref()) {
-            if doc.kind().as_deref() != Some(kind) {
-                let _ = doc.set_kind(Some(kind));
-            }
+            let _ = doc.set_kind(Some(kind));
         }
         let _ = doc.set_todo_state(self.todo_state.as_deref());
         let _ = doc.set_priority(self.priority.map(|c| c.to_string()).as_deref());

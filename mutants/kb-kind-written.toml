@@ -25,17 +25,6 @@ find = '''            Some(e) if self.kind_written.is_none() && NodeKind::from_s
 replace = '''            Some(e) if false && NodeKind::from_str_lossy(e) == self.kind => {'''
 
 [[mutant]]
-id = "kb-kind-written/no-op-kind-set"
-runner = "editor"
-targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
-filter = "test(an_unchanged_kind_writes_no_kind_op)"
-ref = "an unchanged kind writes no op"
-[[mutant.edit]]
-file = "shared/kb/src/lib.rs"
-find = '''            if doc.kind().as_deref() != Some(kind) {'''
-replace = '''            if true {'''
-
-[[mutant]]
 id = "kb-kind-written/stale-written-kind-wins"
 runner = "editor"
 targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
