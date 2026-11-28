@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID:       floor-model
+:END:
+#+title: Floor model
+
+#+begin_src json
+{
+  "schema": "floor_model/1",
+  "kb": "estate",
+  "floors": [
+    { "id": "f:site", "label": "Site", "order": 0 }
+  ],
+  "nodes": [
+    { "id": "i:room-a", "kind": "room", "label": "Room A", "floor": "f:site" }
+  ]
+}
+#+end_src
