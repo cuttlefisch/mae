@@ -534,6 +534,7 @@ impl Node {
     /// that does not carry its written kind (one read from a store row,
     /// which holds only the enum) must not overwrite a document's domain
     /// kind with the enum's spelling just because the two resolve alike.
+    #[cfg(feature = "crdt")]
     fn kind_for_existing_doc(&self, existing: Option<&str>) -> Option<&str> {
         match existing {
             Some(e) if self.kind_written.is_none() && NodeKind::from_str_lossy(e) == self.kind => {

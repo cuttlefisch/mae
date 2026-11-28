@@ -13,6 +13,9 @@ const ID: &str = "proc:backup";
 fn daemon_doc(kind: &str) -> KbNodeDoc {
     let mut d = KbNodeDoc::new_with_client_id(ID, "Backup", "Steps.\n", &[], 10);
     let _ = d.set_kind(Some(kind));
+    // With a source, so a node read from it carries the document's source
+    // rather than a caller's fallback, and a no-op save is really a no-op.
+    let _ = d.set_source(Some(NodeSource::Federation.as_str()));
     d
 }
 
@@ -100,20 +103,32 @@ fn an_explicit_kind_change_is_written() {
 
 #[test]
 fn an_unchanged_kind_writes_no_kind_op() {
-    // Editing only the title of a row-loaded node must not touch the kind at
-    // all: a no-op set still costs an op every peer applies.
-    let daemon = daemon_doc("procedimiento");
-    let mut kb = KnowledgeBase::new();
-    let n = row_loaded(&daemon);
-    let before = daemon.state_vector();
-    let update = kb.upsert_with_crdt(n, 20).unwrap();
-    let mut probe = KbNodeDoc::from_bytes(&daemon.encode_state()).unwrap();
-    probe.apply_update(&update).unwrap();
-    assert_eq!(
-        probe.state_vector(),
-        before,
-        "title unchanged, kind unchanged: nothing written"
-    );
+    // Saving a node whose kind did not change must not touch the kind at
+    // all: a no-op set still costs an op every peer applies. Both kinds of
+    // editor node: one read from a store row (no written kind) and one read
+    // from the document (its written kind, equal to the document's).
+    for from_row in [true, false] {
+        let daemon = daemon_doc("procedimiento");
+        let n = if from_row {
+            row_loaded(&daemon)
+        } else {
+            let mut n = Node::from_crdt_doc(&daemon, NodeKind::Note, NodeSource::Federation);
+            n.crdt_doc = Some(daemon.encode_state());
+            assert_eq!(n.kind_written.as_deref(), Some("procedimiento"));
+            n
+        };
+        let mut kb = KnowledgeBase::new();
+        let before = daemon.state_vector();
+        let update = kb.upsert_with_crdt(n, 20).unwrap();
+        let mut probe = KbNodeDoc::from_bytes(&daemon.encode_state()).unwrap();
+        probe.apply_update(&update).unwrap();
+        assert_eq!(
+            probe.state_vector(),
+            before,
+            "from a {}: nothing changed, nothing written",
+            if from_row { "row" } else { "document" }
+        );
+    }
 }
 
 #[test]
