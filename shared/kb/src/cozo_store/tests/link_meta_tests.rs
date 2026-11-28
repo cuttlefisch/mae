@@ -174,77 +174,86 @@ fn every_write_path_leaves_link_meta_exactly_the_derived_edges() {
     assert!(raw_links(&store).is_empty());
 }
 
-#[test]
-fn seeded_random_writes_never_leave_a_link_meta_row_without_its_derivation() {
-    // A seeded xorshift: deterministic, and no dependency on an RNG crate's API.
-    struct Rng(u64);
-    impl Rng {
-        fn random_range(&mut self, r: std::ops::Range<usize>) -> usize {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            r.start + (self.0 % (r.end - r.start) as u64) as usize
+/// A seeded xorshift: deterministic, and no dependency on an RNG crate's API.
+struct Rng(u64);
+
+impl Rng {
+    fn random_range(&mut self, r: std::ops::Range<usize>) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        r.start + (self.0 % (r.end - r.start) as u64) as usize
+    }
+
+    fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
+        xs[self.random_range(0..xs.len())]
+    }
+}
+
+const IDS: [&str; 3] = ["n0", "n1", "n2"];
+const TARGETS: [&str; 5] = ["n0", "n1", "n2", "x", "y"];
+const RELS: [&str; 3] = ["references", "depends-on", "cites"];
+
+/// One random write: a delete, a `remove_link`, or a rewrite of a node with
+/// up to four links behind multi-byte text.
+fn random_write(store: &CozoKbStore, rng: &mut Rng) {
+    let id = rng.pick(&IDS);
+    match rng.random_range(0..10) {
+        0 => store.delete_node(id).unwrap(),
+        1 => store.remove_link(id, rng.pick(&TARGETS)).unwrap(),
+        _ => {
+            let mut body = String::new();
+            for _ in 0..rng.random_range(0..5) {
+                let (dst, rel) = (rng.pick(&TARGETS), rng.pick(&RELS));
+                body.push_str(&format!("é [[id:{dst}?rel={rel}][{dst}]] "));
+            }
+            store
+                .insert_node(&Node::new(id, id, NodeKind::Note, body))
+                .unwrap();
         }
     }
+}
+
+/// Every meta row has its links row, and every derived edge of a stored
+/// node that `links` still holds has its meta row (`remove_link` drops a
+/// stored edge without editing the body).
+fn assert_meta_follows_derivation(store: &CozoKbStore, seed: u64) {
+    let links = raw_links(store);
+    for m in raw_meta(store) {
+        assert!(
+            links.contains(&m),
+            "seed {seed}: meta {m:?} without its links row"
+        );
+    }
+    for id in IDS {
+        let Some(n) = store.get_node(id).unwrap() else {
+            continue;
+        };
+        let mut want: Vec<(String, String)> = CozoKbStore::derived_links(&n)
+            .into_iter()
+            .filter(|(d, r, _, _)| links.contains(&(id.to_string(), d.clone(), r.clone())))
+            .map(|(d, r, _, _)| (d, r))
+            .collect();
+        let mut got: Vec<(String, String)> = store
+            .link_meta_from(id)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.dst, m.rel_type))
+            .collect();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want, "seed {seed}: node {id}");
+    }
+}
+
+#[test]
+fn seeded_random_writes_never_leave_a_link_meta_row_without_its_derivation() {
     let (_t, store) = store();
-    let ids = ["n0", "n1", "n2"];
-    let targets = ["n0", "n1", "n2", "x", "y"];
-    let rels = ["references", "depends-on", "cites"];
     for seed in 0..6u64 {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1));
         for _ in 0..40 {
-            let id = ids[rng.random_range(0..ids.len())];
-            match rng.random_range(0..10) {
-                0 => {
-                    store.delete_node(id).unwrap();
-                }
-                1 => {
-                    let dst = targets[rng.random_range(0..targets.len())];
-                    store.remove_link(id, dst).unwrap();
-                }
-                _ => {
-                    let mut body = String::new();
-                    for _ in 0..rng.random_range(0..5) {
-                        let dst = targets[rng.random_range(0..targets.len())];
-                        let rel = rels[rng.random_range(0..rels.len())];
-                        body.push_str(&format!("é [[id:{dst}?rel={rel}][{dst}]] "));
-                    }
-                    store
-                        .insert_node(&Node::new(id, id, NodeKind::Note, body))
-                        .unwrap();
-                }
-            }
-            // Every meta row has its links row, and every derived edge of a
-            // stored node that `links` still holds has its meta row
-            // (`remove_link` drops a stored edge without editing the body).
-            let links = raw_links(&store);
-            for m in raw_meta(&store) {
-                assert!(
-                    links.contains(&m),
-                    "seed {seed}: meta {m:?} without its links row"
-                );
-            }
-            for id in ids {
-                if let Some(n) = store.get_node(id).unwrap() {
-                    let want: Vec<(String, String)> = CozoKbStore::derived_links(&n)
-                        .into_iter()
-                        .filter(|(d, r, _, _)| {
-                            links.contains(&(id.to_string(), d.clone(), r.clone()))
-                        })
-                        .map(|(d, r, _, _)| (d, r))
-                        .collect();
-                    let mut got: Vec<(String, String)> = store
-                        .link_meta_from(id)
-                        .unwrap()
-                        .into_iter()
-                        .map(|m| (m.dst, m.rel_type))
-                        .collect();
-                    let mut want_sorted = want.clone();
-                    want_sorted.sort();
-                    got.sort();
-                    assert_eq!(got, want_sorted, "seed {seed}: node {id}");
-                }
-            }
+            random_write(&store, &mut rng);
+            assert_meta_follows_derivation(&store, seed);
         }
     }
 }
