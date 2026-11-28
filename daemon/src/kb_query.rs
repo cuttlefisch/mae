@@ -343,6 +343,22 @@ pub(crate) async fn trusted_encryption(
 /// `title` is the collection's name (often the `kb_id` itself), `null` when
 /// empty. `role` is `null` only for an unauthenticated (loopback) caller, which
 /// `kb_access` blanket-allows; the HTTPS listener always has a principal.
+/// `review_enabled` says whether publication review is on (ADR-113), so a
+/// client can send a reader to the published view; never for an E2E KB, which
+/// review does not serve. It is a hint for routing, not the control.
+/// Whether publication review is on for `kb_id`. A policy that cannot be
+/// read reads as on, so a client errs towards the published view.
+async fn review_enabled(doc_store: &DocStore, kb_id: &str) -> bool {
+    let kb = kb_id.to_string();
+    let on = doc_store
+        .review_read(move |c| crate::review::store::policy(c, &kb).map(|p| p.review_enabled))
+        .await;
+    on.unwrap_or_else(|e| {
+        tracing::warn!(kb_id, error = %e, "kb/query.my_kbs: review policy unreadable; reported as on");
+        true
+    })
+}
+
 async fn my_kbs(doc_store: &DocStore, principal: Option<&str>) -> Result<Value, McpError> {
     let mut kbs = Vec::new();
     for kb_id in doc_store.list_collection_ids().await {
@@ -374,11 +390,14 @@ async fn my_kbs(doc_store: &DocStore, principal: Option<&str>) -> Result<Value, 
             None => None,
         };
         let name = coll.name();
+        let encryption = trusted_encryption(doc_store, &kb_id, &coll).await;
+        let review = encryption != Encryption::E2e && review_enabled(doc_store, &kb_id).await;
         kbs.push(json!({
             "kb_id": kb_id,
             "title": (!name.is_empty()).then_some(name),
             "role": role.map(|r| r.as_str()),
-            "encryption": trusted_encryption(doc_store, &kb_id, &coll).await.as_str(),
+            "encryption": encryption.as_str(),
+            "review_enabled": review,
         }));
     }
     Ok(json!({ "kbs": kbs }))
