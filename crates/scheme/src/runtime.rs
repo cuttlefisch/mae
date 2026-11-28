@@ -43,6 +43,7 @@ mod keybindings;
 mod lsp_dap;
 mod misc_primitives;
 mod org_tables;
+mod process_run;
 mod shell_agenda;
 mod state_sync_apply;
 mod state_sync_apply2;
@@ -64,6 +65,7 @@ use keybindings::register_keybinding_fns;
 use lsp_dap::register_lsp_dap_fns;
 use misc_primitives::register_misc_primitive_fns;
 use org_tables::register_org_tables_fn;
+use process_run::register_process_run_fn;
 use shell_agenda::register_shell_agenda_fns;
 use test_primitives::register_test_primitive_fns;
 
@@ -644,6 +646,7 @@ impl SchemeRuntime {
         register_evidence_fns(&mut vm);
         register_iso_date_fns(&mut vm);
         register_org_tables_fn(&mut vm);
+        register_process_run_fn(&mut vm);
         register_test_primitive_fns(&mut vm, &shared);
 
         // Register default values for state-injected variables
