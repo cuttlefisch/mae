@@ -26,6 +26,7 @@ pub mod identity_challenge;
 pub mod manifest_op;
 pub mod member;
 pub mod rng;
+pub mod rollback_op;
 
 /// This crate's version: the contract mae-crypto-wasm reports and the
 /// `mae-crypto-vX.Y.Z` tags name (the two crates move together).
