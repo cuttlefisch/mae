@@ -725,8 +725,8 @@ pub struct PropertyEdges {
 /// Links are read exactly as the body derivation reads them (the semantics'
 /// links, [`is_edge`]), so web, mail and file links and `ROAM_REFS` are
 /// never edges; the key replaces any `?rel=`. Deterministic: the node's
-/// properties by key, then the body in document order; per `(dst, rel)` a
-/// row with a span wins, else the last.
+/// properties by key, then the body in document order; per `(dst, rel)` the
+/// last, so a body drawer's (with a span) over the node's own.
 pub fn property_edges(
     id: &str,
     properties: &HashMap<String, String>,
@@ -756,14 +756,14 @@ pub fn property_edges(
     }
 }
 
-/// Keep one row per `(dst, rel_type)`: a row with a span replaces one
-/// without; otherwise the later row wins.
+/// Keep one row per `(dst, rel_type)`, the later winning. The node's own
+/// properties are pushed before the body's drawers, so a row with a span
+/// replaces one without.
 fn push_property_edge(out: &mut Vec<EdgeRowFull>, row: EdgeRowFull) {
     match out
         .iter_mut()
         .find(|e| e.dst == row.dst && e.rel_type == row.rel_type)
     {
-        Some(existing) if existing.span.is_some() && row.span.is_none() => {}
         Some(existing) => *existing = row,
         None => out.push(row),
     }

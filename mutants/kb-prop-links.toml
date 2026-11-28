@@ -1,0 +1,151 @@
+# ADR-121 T1: property links are edges in prop_links, never in links; a body
+# row that is the same written link as a property row is counted once.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-prop-links/written-into-links"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_write_stores_property_edges_beside_links_never_in_them)"
+ref = "D5.4: property edges never reach links (rollback is exact only so)"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            Self::PROP_LINK_BULK_SCRIPT.replace("$rows", "$prop_rows"),'''
+replace = '''            Self::LINK_BULK_SCRIPT.replace("$rows", "$prop_rows"),'''
+
+[[mutant]]
+id = "kb-prop-links/foreign-drawer-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(a_nested_nodes_drawer_is_not_this_nodes)"
+ref = "D5.2: a drawer with another node's :ID: is that node's"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''    let (from_body, ranges) = drawer_value_edges(body, |ids| ids.iter().all(|i| i == id));'''
+replace = '''    let (from_body, ranges) = drawer_value_edges(body, |_| true);'''
+
+[[mutant]]
+id = "kb-prop-links/non-relation-value-counts-as-duplicate"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(a_body_edge_with_any_other_occurrence_is_not_a_duplicate)"
+ref = "T1 amendment: a link under a key naming no relation stays a body edge"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        .filter_map(|(r, rel)| rel.map(|_| r))'''
+replace = '''        .map(|(r, _)| r)'''
+
+[[mutant]]
+id = "kb-prop-links/any-occurrence-makes-a-duplicate"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(a_body_edge_with_any_other_occurrence_is_not_a_duplicate)"
+ref = "T1 amendment: a body edge also written in prose is a fact of its own"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''            .all(inside)'''
+replace = '''            .any(inside)'''
+
+[[mutant]]
+id = "kb-prop-links/reserved-key-is-a-relation"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(property_rel_folds_and_refuses) | test(own_drawer_links_are_edges_named_by_their_key)"
+ref = "D5.1: node fields and ROAM_REFS are never edges"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''    (!NOT_EDGE_KEYS.contains(&rel.as_str()) && mae_org::is_valid_rel(&rel)).then_some(rel)'''
+replace = '''    mae_org::is_valid_rel(&rel).then_some(rel)'''
+
+[[mutant]]
+id = "kb-prop-links/rederive-skips-props"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_store_derived_by_version_3_gains_property_edges_on_open_and_links_stay_byte_identical)"
+ref = "DERIVATION_VERSION 4: every store gains its property edges on open"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            plan.props(
+                &node,
+                stored.prop_created.remove(&node.id).unwrap_or_default(),
+            );'''
+replace = '''            let _ = stored.prop_created.remove(&node.id);'''
+
+[[mutant]]
+id = "kb-prop-links/delete-keeps-props"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_keeps_prop_links_the_derivation)"
+ref = "delete_node removes a node's property rows"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            Self::PROP_LINKS_FROM_RM_SCRIPT,'''
+replace = '''            Self::META_MEMBERS_RM_SCRIPT,'''
+
+[[mutant]]
+id = "kb-prop-links/remove-link-drops-property-meta"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_keeps_prop_links_the_derivation)"
+ref = "remove_link removes a body edge's meta, never a property edge's"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''src = $src, dst = $dst, origin = 'body', *link_meta{src, dst, rel_type, origin}'''
+replace = '''src = $src, dst = $dst, *link_meta{src, dst, rel_type, origin}'''
+
+[[mutant]]
+id = "kb-prop-links/stale-drawer-row-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(after_an_older_binary_rewrote_a_body_stale_rows_are_not_read_and_the_next_open_rederives)"
+ref = "a drawer row derived from another body is never read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                *fresh == s(r, 3)'''
+replace = '''                !fresh.is_empty()'''
+
+[[mutant]]
+id = "kb-prop-links/union-counts-drawer-link-twice"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_union_reading_counts_each_fact_once)"
+ref = "T1 amendment: a reader of both relations counts a drawer link once"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''        if drawer_dups.contains(&(l.src.clone(), l.dst.clone(), l.rel_type.clone())) {'''
+replace = '''        if drawer_dups.is_empty() && drawer_dups.contains(&(l.src.clone(), l.dst.clone(), l.rel_type.clone())) {'''
+
+[[mutant]]
+id = "kb-prop-links/union-without-match-key"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_union_reading_counts_each_fact_once)"
+ref = "D5.5: relations compare through the match key before deduplication"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''    for l in props {
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {'''
+replace = '''    for l in props {
+        if seen.insert((l.src.clone(), l.dst.clone(), l.rel_type.clone())) {'''
+
+[[mutant]]
+id = "kb-prop-links/orphans-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_next_open_collects_the_property_rows_of_a_node_an_older_binary_deleted)"
+ref = "the rederive pass collects property rows of nodes an older binary deleted"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''             { ?[src, dst, rel_type] := *prop_links{src, dst, rel_type}, not *nodes{id: src} \'''
+replace = '''             { ?[src, dst, rel_type] := *prop_links{src, dst, rel_type}, not *nodes{id: src}, false \'''
+
+[[mutant]]
+id = "kb-prop-links/bulk-import-skips-props"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_bulk_import_derives_property_edges)"
+ref = "bulk_import derives property edges, never copies or drops them"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),'''
+replace = '''            (Self::PROP_LINK_BULK_SCRIPT, Vec::new()),'''
