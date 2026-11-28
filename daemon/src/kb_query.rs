@@ -114,7 +114,8 @@ pub async fn dispatch(
     let kb_id = required_str(params, "kb_id")?.to_string();
     // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
     // view only, whatever it asks for.
-    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal).await {
+    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await
+    {
         return reader_dispatch(method, params, doc_store, &kb_id, principal, limits).await;
     }
     member_dispatch(method, params, doc_store, &kb_id, principal, limits).await
@@ -231,7 +232,12 @@ async fn reader_dispatch(
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
     match method {
-        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal).await,
+        "kb/query.capabilities" => {
+            // A reader's search is refused (the derived queries, first phase).
+            let mut c = capabilities(doc_store, kb_id, principal).await?;
+            c["searchable"] = json!(false);
+            Ok(c)
+        }
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, kb_id, principal, params).await

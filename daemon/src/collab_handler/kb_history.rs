@@ -222,7 +222,7 @@ async fn gate(
     // ADR-113 Amendment 5: history is every version, drafts included, so a
     // reader of a review-enabled KB is refused it, the same for every node.
     // Here, the gate both surfaces share, so `/ws` and HTTPS answer alike.
-    if super::published_view::is_reader(doc_store, kb_id, auth_principal).await {
+    if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {
         return Err(super::published_view::refusal(kb_id));
     }
     if let Some(c) = &coll {

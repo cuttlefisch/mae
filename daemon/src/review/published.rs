@@ -173,12 +173,46 @@ pub async fn reader_may_fetch_blob(
     sha: &str,
 ) -> bool {
     use crate::collab_handler::published_view::is_reader;
-    if !is_reader(store, kb_id, Some(principal)).await {
+    if !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {
         return true;
     }
-    let (kb, sha) = (kb_id.to_string(), sha.to_string());
-    store
-        .review_read(move |c| store::published_blob(c, &kb, &sha))
+    published_blob_set(store, kb_id)
         .await
-        .unwrap_or(false)
+        .is_some_and(|set| set.contains(sha))
+}
+
+/// The blobs `kb_id`'s published revisions reference, from the cache while
+/// no review event has been appended since it was computed. `None` when a
+/// read fails: the caller refuses.
+async fn published_blob_set(
+    store: &DocStore,
+    kb_id: &str,
+) -> Option<std::sync::Arc<std::collections::BTreeSet<String>>> {
+    let kb = kb_id.to_string();
+    let head = store
+        .review_read(move |c| Ok(store::last_event(c, &kb)?.map_or(0, |e| e.seq)))
+        .await
+        .ok()?;
+    let cached = store
+        .published_blobs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(kb_id)
+        .cloned();
+    if let Some((_, set)) = cached.filter(|(seq, _)| *seq == head) {
+        return Some(set);
+    }
+    let kb = kb_id.to_string();
+    let set = std::sync::Arc::new(
+        store
+            .review_read(move |c| store::published_blobs(c, &kb))
+            .await
+            .ok()?,
+    );
+    let mut cache = store
+        .published_blobs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache.insert(kb_id.to_string(), (head, std::sync::Arc::clone(&set)));
+    Some(set)
 }

@@ -78,6 +78,10 @@ pub enum SaveIntentResult {
 }
 
 /// Thread-safe document store with per-document locking.
+/// The blobs a KB's published revisions reference, and the review event
+/// they were computed at (ADR-113 Amendment 5).
+pub(crate) type PublishedBlobs = (u64, Arc<BTreeSet<String>>);
+
 pub struct DocStore {
     docs: RwLock<HashMap<String, Arc<Mutex<DocEntry>>>>,
     storage: Arc<dyn StorageBackend>,
@@ -143,6 +147,10 @@ pub struct DocStore {
     /// collection document, its anchor, its blocklist
     /// ([`Self::kb_access_generation`]).
     kb_access_generations: std::sync::Mutex<HashMap<String, u64>>,
+    /// KB → the blobs its published revisions reference (ADR-113 Amendment
+    /// 5), under the review event it was computed at: what a reader may
+    /// download. Only a review event changes which revisions are published.
+    pub(crate) published_blobs: std::sync::Mutex<HashMap<String, PublishedBlobs>>,
     /// The live site's derived KBs (ADR-119 D6, first step).
     site_cache: crate::site_cache::SiteCache,
     /// Per-KB LOCAL self-protection blocklist (ADR-039 A2, #162): principals this
@@ -424,6 +432,7 @@ impl DocStore {
             change_tx: std::sync::OnceLock::new(),
             kb_generations: std::sync::Mutex::new(HashMap::new()),
             kb_access_generations: std::sync::Mutex::new(HashMap::new()),
+            published_blobs: std::sync::Mutex::new(HashMap::new()),
             site_cache: crate::site_cache::SiteCache::default(),
             kb_blocklists: RwLock::new(HashMap::new()),
             derive_cache: RwLock::new(HashMap::new()),

@@ -78,15 +78,19 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         | Method::KbQuerySearch
         | Method::KbQueryGraph => Refused,
 
+        // `kb/list` leaves a reader out of its draft-inclusive `node_count`;
+        // `capabilities` tells a reader search is off.
         Method::KbList
         | Method::KbLeave
         | Method::KbQueryCapabilities
         | Method::KbQueryMyWrappedKey
         | Method::KbQuerySelfToken => NoContent,
+        // KB metadata, with no access check of their own (#1082): no node
+        // content, and the collection subscription `kb/register` makes is
+        // closed to a reader by the delivery gate.
+        Method::KbRegister | Method::KbUnregister => NoContent,
 
-        Method::KbRegister
-        | Method::KbUnregister
-        | Method::KbShare
+        Method::KbShare
         | Method::KbNodeUpdate
         | Method::KbHistoryCheckpoint
         | Method::KbHistoryRollback
@@ -121,13 +125,20 @@ pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
 }
 
 /// Whether `principal` is a reader of `kb_id` now (A5 P1): a MEMBER below
-/// `editor`, on a plaintext KB with review on. A non-member is not a reader:
-/// the access gates refuse it, and answering it `published_view_only` would
-/// tell it the KB has review on. The loopback operator (no principal) is
+/// `editor` whom the KB admits to read over `transport`, on a plaintext KB
+/// with review on. Anyone the KB does not admit (a non-member, a blocked or
+/// expired member, a transport the KB refuses) is not a reader: the access
+/// gates refuse it with their own kind, and answering it
+/// `published_view_only` would tell it the KB has review on. The loopback operator (no principal) is
 /// trusted for every KB and is not a reader. A collection that cannot be read
 /// makes no reader: every path that serves content needs the collection too,
 /// and refuses without it, with its own kind (`kb_not_found`, …).
-pub(crate) async fn is_reader(doc_store: &DocStore, kb_id: &str, principal: Option<&str>) -> bool {
+pub(crate) async fn is_reader(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    transport: Transport,
+) -> bool {
     let Some(principal) = principal else {
         return false;
     };
@@ -138,6 +149,17 @@ pub(crate) async fn is_reader(doc_store: &DocStore, kb_id: &str, principal: Opti
         None => return false,
         Some(role) if role.includes(SyncRole::Editor) => return false,
         Some(_) => {}
+    }
+    let read = kb_access_with_coll(
+        doc_store,
+        kb_id,
+        Some(principal),
+        KbOp::Read,
+        transport,
+        Some(&coll),
+    );
+    if !matches!(read.await, Ok(AccessDecision::Allow)) {
+        return false;
     }
     if kb_is_e2e(doc_store, kb_id, &coll).await {
         return false;
@@ -152,15 +174,21 @@ pub(crate) fn refusal(kb_id: &str) -> McpError {
     ))
 }
 
-/// The KB a request names: its `kb_id`, or the KB of the document it names.
+/// The KB a request reaches: the KB of the document it names, else its
+/// `kb_id`. The document comes first: the `sync/*` handlers serve the
+/// document and never read `kb_id`, so a reader naming a KB document with
+/// some other `kb_id` beside it is judged on the document's KB.
 fn kb_named(params: &serde_json::Value) -> Option<String> {
-    if let Some(kb) = params.get("kb_id").and_then(|v| v.as_str()) {
-        return Some(kb.to_string());
-    }
-    params
+    let doc_kb = params
         .get("doc")
         .and_then(|v| v.as_str())
-        .and_then(super::delivery_gate::kb_of)
+        .and_then(super::delivery_gate::kb_of);
+    doc_kb.or_else(|| {
+        params
+            .get("kb_id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    })
 }
 
 /// The dispatcher's chokepoint for the `Refused` methods that are served in
@@ -171,7 +199,7 @@ pub(super) async fn refuse_reader(
     doc_store: &DocStore,
     method: Method,
     params: &serde_json::Value,
-    principal: Option<&str>,
+    (principal, transport): (Option<&str>, Transport),
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     // Enforced where they are served, which the HTTPS listener shares: one
@@ -189,7 +217,7 @@ pub(super) async fn refuse_reader(
         return None;
     }
     let kb_id = kb_named(params)?;
-    if !is_reader(doc_store, &kb_id, principal).await {
+    if !is_reader(doc_store, &kb_id, principal, transport).await {
         return None;
     }
     info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");

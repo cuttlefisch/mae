@@ -98,6 +98,11 @@ async fn a_reader_cannot_sync_a_kb_document() {
             )
             .await;
             assert!(refused(&r), "{m} {doc}: {r}");
+            // A `kb_id` naming another KB beside the document changes nothing:
+            // the document's KB decides.
+            let other = json!({"doc": doc, "kb_id": "kb-other", "state_vector": ""});
+            let r = collab(&env, &env.viewer, m, other).await;
+            assert!(refused(&r), "{m} {doc} with another kb_id: {r}");
         }
     }
     // The editor syncs the collection (a node document is `kb/node_fetch`'s
@@ -432,6 +437,13 @@ async fn a_reader_fetches_only_published_blobs() {
         "only the draft does"
     );
     assert!(may(&env.store, KB, &env.editor, &drafted).await);
+    // Published later (a new review event): the cache is decided again.
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    assert!(
+        may(&env.store, KB, &env.viewer, &drafted).await,
+        "now a published revision references it"
+    );
 }
 
 /// A non-member is no reader: on a review-enabled KB it gets the refusal any
@@ -590,5 +602,61 @@ async fn the_reader_view_fixture_is_what_the_daemon_answers() {
     assert_eq!(
         pinned, fixture,
         "regenerate {path} with MAE_BLESS_FIXTURES=1"
+    );
+}
+
+/// `kb/list` gives a reader no node count (it counts unapproved nodes), and
+/// `capabilities` tells it search is off; the editor gets both as stored.
+#[tokio::test]
+async fn a_readers_kb_metadata_carries_no_draft_count() {
+    let env = estate().await;
+    let reg = json!({"kb_id": KB, "name": "Review", "node_count": 3});
+    let r = collab(&env, &env.owner, "kb/register", reg).await;
+    assert!(r.get("error").is_none(), "{r}");
+    let entry = |v: &Value| {
+        let kbs = v["result"]["kbs"].as_array().unwrap();
+        kbs.iter().find(|k| k["kb_id"] == KB).cloned().unwrap()
+    };
+    let reader = entry(&collab(&env, &env.viewer, "kb/list", json!({})).await);
+    assert!(reader.get("node_count").is_none(), "{reader}");
+    let editor = entry(&collab(&env, &env.editor, "kb/list", json!({})).await);
+    assert_eq!(editor["node_count"], 3, "{editor}");
+    let caps = json!({"kb_id": KB});
+    let c = call(&env, &env.viewer, "kb/query.capabilities", caps.clone())
+        .await
+        .unwrap();
+    assert_eq!(c["searchable"], false);
+    let c = call(&env, &env.editor, "kb/query.capabilities", caps)
+        .await
+        .unwrap();
+    assert_eq!(c["searchable"], true);
+}
+
+/// A member the KB does not admit over this transport (the KB is hub-only;
+/// this is a mesh session) is no reader: its sync is refused as the transport
+/// is, never as `published_view_only`, which would tell it review is on.
+#[tokio::test]
+async fn a_member_the_kb_does_not_admit_is_refused_as_such_not_as_a_reader() {
+    let env = estate().await;
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "sync/full_state",
+        "params": {"doc": format!("kbc:{KB}")}});
+    let session = (
+        Some(env.viewer.as_str()),
+        None,
+        mae_sync::kb::Transport::P2p,
+    );
+    let r = crate::collab_handler::tests::dispatch_session(
+        &env.store,
+        &test_broadcaster(),
+        session,
+        msg,
+        &mut HashSet::new(),
+    )
+    .await;
+    let r = serde_json::to_value(&r).unwrap();
+    assert!(r.get("error").is_some(), "{r}");
+    assert!(
+        !refused(&r),
+        "a mesh session told the KB has review on: {r}"
     );
 }

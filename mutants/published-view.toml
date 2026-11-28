@@ -57,8 +57,8 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P4: a reader's join sends no document"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_membership.rs"
-find = '''    if !super::published_view::is_reader(doc_store, kb_id, principal).await {'''
-replace = '''    if true || !super::published_view::is_reader(doc_store, kb_id, principal).await {'''
+find = '''    if !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {'''
+replace = '''    if true || !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {'''
 
 [[mutant]]
 id = "published-view/node-fetch-working"
@@ -68,8 +68,8 @@ filter = "test(a_reader_fetches_the_published_revision_only)"
 ref = "P4: node_fetch serves a reader the published revision"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_content.rs"
-find = '''    if super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {'''
+find = '''    if super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {'''
+replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {'''
 
 [[mutant]]
 id = "published-view/history-served"
@@ -79,8 +79,8 @@ filter = "test(a_reader_is_refused_history)"
 ref = "P4: history is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_history.rs"
-find = '''    if super::published_view::is_reader(doc_store, kb_id, auth_principal).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, kb_id, auth_principal).await {'''
+find = '''    if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {'''
+replace = '''    if false && super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {'''
 
 [[mutant]]
 id = "published-view/query-working"
@@ -90,8 +90,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: kb/query serves a reader the published view"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal).await {'''
-replace = '''    if false && collab_handler::published_view::is_reader(doc_store, &kb_id, principal).await {'''
+find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await'''
+replace = '''    if false && collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await'''
 
 [[mutant]]
 id = "published-view/working-view-served"
@@ -178,8 +178,8 @@ filter = "test(a_reader_fetches_only_published_blobs)"
 ref = "P4: a reader fetches only published blobs"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    if !is_reader(store, kb_id, Some(principal)).await {'''
-replace = '''    if true || !is_reader(store, kb_id, Some(principal)).await {'''
+find = '''    if !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {'''
+replace = '''    if true || !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {'''
 
 [[mutant]]
 id = "published-view/delivery-not-closed"
@@ -211,5 +211,67 @@ filter = "test(review_switched_on_closes_a_viewers_documents_at_the_next_deliver
 ref = "P5: the reader verdict is decided again under a new generation"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/delivery_gate.rs"
-find = '''            Some(&(g, reader)) if g == generation => reader,'''
-replace = '''            Some(&(_, reader)) => reader,'''
+find = '''            Some(&(g, until, reader)) if g == generation && now_unix() < until => reader,'''
+replace = '''            Some(&(_, _, reader)) => reader,'''
+
+[[mutant]]
+id = "published-view/kb-id-before-doc"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_cannot_sync_a_kb_document)"
+ref = "review: the document's KB decides, not a kb_id beside it"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''    let doc_kb = params
+        .get("doc")'''
+replace = '''    let doc_kb = params
+        .get("kb_id")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or_else(|| params.get("doc").and_then(|v| v.as_str()).and_then(super::delivery_gate::kb_of));
+    let _unused = params
+        .get("doc")'''
+
+[[mutant]]
+id = "published-view/reader-without-access"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_member_the_kb_does_not_admit_is_refused_as_such_not_as_a_reader)"
+ref = "review: only a member the KB admits is a reader (no review oracle)"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''    if !matches!(read.await, Ok(AccessDecision::Allow)) {'''
+replace = '''    if false && !matches!(read.await, Ok(AccessDecision::Allow)) {'''
+
+[[mutant]]
+id = "published-view/kb-list-draft-count"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_readers_kb_metadata_carries_no_draft_count)"
+ref = "review: kb/list gives a reader no draft-inclusive count"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''                        m.remove("node_count");'''
+replace = '''                        let _ = m.get("node_count");'''
+
+[[mutant]]
+id = "published-view/capabilities-searchable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_readers_kb_metadata_carries_no_draft_count)"
+ref = "review: capabilities tells a reader search is off"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            c["searchable"] = json!(false);'''
+replace = '''            let _ = &c["searchable"];'''
+
+[[mutant]]
+id = "published-view/blob-cache-never-refreshed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_fetches_only_published_blobs)"
+ref = "review: the published blob set is decided again after a review event"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    if let Some((_, set)) = cached.filter(|(seq, _)| *seq == head) {'''
+replace = '''    if let Some((_, set)) = cached.filter(|_| true) {'''

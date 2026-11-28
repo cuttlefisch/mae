@@ -1829,13 +1829,13 @@ async fn refused_up_front(
     doc_store: &DocStore,
     method: method_authz::Method,
     params: &serde_json::Value,
-    (session_id, principal): (u64, Option<&str>),
+    (session_id, principal, transport): (u64, Option<&str>, Transport),
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     if let Some(resp) = method_authz::authorize_named_doc(session_id, method, params, id) {
         return Some(resp);
     }
-    published_view::refuse_reader(doc_store, method, params, principal, id).await
+    published_view::refuse_reader(doc_store, method, params, (principal, transport), id).await
 }
 
 /// Handle document-level methods directly (without editor tool dispatch).
@@ -1925,7 +1925,7 @@ async fn handle_doc_request_inner(
     };
 
     // The chokepoints that run before any handler (see `refused_up_front`).
-    let who = (session_id, auth_principal);
+    let who = (session_id, auth_principal, transport);
     if let Some(resp) = refused_up_front(doc_store, method, &params, who, &id).await {
         return resp;
     }
