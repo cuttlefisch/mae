@@ -314,3 +314,85 @@ async fn recording_an_anchor_ends_a_memoized_allow() {
     store.set_kb_anchor("kbz", key).await.unwrap();
     assert!(!gate.admits(&store, "kbz").await, "the log now governs");
 }
+
+/// Every message the session sends until it is quiet for 300 ms.
+async fn drain(pipe: &mut Pipe) {
+    while next(pipe, 300).await.is_some() {}
+}
+
+/// Send `msg` and return its reply, past any notifications delivered first.
+async fn call(pipe: &mut Pipe, msg: serde_json::Value) -> serde_json::Value {
+    let mut m = send(pipe, msg).await;
+    while m.get("id").is_none() {
+        m = next(pipe, 5_000).await.expect("a reply");
+    }
+    m
+}
+
+/// The owner sets `member`'s role in `kbg`.
+async fn set_role(k: &Kb, member: &str, role: &str) {
+    let msg = kb_member_msg("kb/add_member", "kbg", member, Some(role));
+    let mut docs = HashSet::new();
+    let r = dispatch_as(
+        &k.store,
+        &k.bc,
+        Some("owner"),
+        Some(&k.owner),
+        msg,
+        &mut docs,
+    )
+    .await;
+    assert!(r.error.is_none(), "{role}: {:?}", r.error);
+}
+
+/// A write on the open session: list a node.
+fn list_node(node: &str) -> serde_json::Value {
+    serde_json::json!({"jsonrpc":"2.0","id":1,"method":"kb/collection_node_add",
+        "params":{"kb_id":"kbg","node_id":node,"title":node}})
+}
+
+/// M3: an editor demoted to viewer while connected keeps the session and
+/// keeps reading (no `doc_closed`, deliveries continue), and its next write
+/// on that same session is refused as `role_forbidden`; promoted back, it
+/// writes again. On both a governed and an ungoverned session. Kills: a role
+/// read once at join and memoized, and a demotion treated as a removal.
+#[tokio::test]
+async fn an_editor_demoted_while_connected_keeps_reading_and_cannot_write() {
+    for governed in [false, true] {
+        let k = kb().await;
+        set_role(&k, &k.bob, "editor").await;
+        let (mut bob, mut carol) = joined(&k, governed).await;
+        let r = call(&mut bob, list_node("m3-a")).await;
+        assert!(r.get("error").is_none(), "an editor writes: {r}");
+        drain(&mut bob).await;
+        drain(&mut carol).await;
+
+        set_role(&k, &k.bob, "viewer").await;
+        assert_eq!(
+            got(&mut bob, "kbc:kbg").await,
+            "update",
+            "the demotion is delivered: governed {governed}"
+        );
+        let r = call(&mut bob, list_node("m3-b")).await;
+        assert_eq!(
+            r["error"]["data"]["kind"], "role_forbidden",
+            "governed {governed}: {r}"
+        );
+        assert_eq!(
+            r["error"]["data"]["required"], "editor",
+            "governed {governed}: {r}"
+        );
+        k.bc.lock().unwrap().broadcast(&update("kbc:kbg"));
+        assert_eq!(
+            got(&mut bob, "kbc:kbg").await,
+            "update",
+            "still a reader: governed {governed}"
+        );
+        drain(&mut carol).await;
+
+        set_role(&k, &k.bob, "editor").await;
+        drain(&mut bob).await;
+        let r = call(&mut bob, list_node("m3-c")).await;
+        assert!(r.get("error").is_none(), "promoted back, writes again: {r}");
+    }
+}
