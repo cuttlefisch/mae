@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000009
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-19
+:HOSTED_ON: [[id:host:rack-a2][rack-a2]]
+:OWNED_BY: [[id:team:platform][platform]]
+:IDENTITY: vm_id=VM-19 hosted_on=host:rack-a1
+:IDENTITY_ALIASES: 2026-10-01 vm_id=VM-19 hosted_on=host:rack-a2
+:END:
+#+title: vm-moved-recorded

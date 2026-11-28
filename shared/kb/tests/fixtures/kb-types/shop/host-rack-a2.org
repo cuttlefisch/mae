@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID: host:rack-a2
+:KIND: host
+:STATUS: lifecycle:active
+:OS: os:alpine-3-22
+:SERIAL: SN-1002
+:MODEL: R-200
+:OWNED_BY: [[id:team:platform][platform]]
+:REVIEWED: 2025-01-15
+:END:
+#+title: rack-a2
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| Ubicación | Room 1 |
+| Reviewed | 2025-01-15 |

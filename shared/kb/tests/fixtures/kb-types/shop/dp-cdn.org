@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dp:cdn
+:KIND: decision-page
+:DECISION: decision:cdn
+:DECISION_STATE: Open
+:END:
+#+title: CDN

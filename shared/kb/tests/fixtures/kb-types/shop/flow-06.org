@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: 7f100000-0000-4000-8000-000000000006
+:KIND: flow
+:FROM: [[id:svc:search][search]]
+:TO: [[id:svc:catalog][catalog]]
+:END:
+#+title: flow 6
+
+#+NAME: ports
+| proto | port | app |
+|-------+------+-----|
+| udp | 53 | dns |
+| udp | 443 | https |

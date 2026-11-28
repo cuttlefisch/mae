@@ -1,0 +1,20 @@
+{
+  "refuse": [
+    {
+      "kbs": [
+        "shop",
+        "shop-copy"
+      ],
+      "kb_id": "0b000000-0000-4000-8000-000000000000",
+      "why": "two KBs declaring the same KB_ID are never federated together; both are named"
+    }
+  ],
+  "allow": [
+    [
+      "shop",
+      "partner",
+      "partner2",
+      "restricted"
+    ]
+  ]
+}

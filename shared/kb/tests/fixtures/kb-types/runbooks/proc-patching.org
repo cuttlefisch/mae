@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: proc:patching
+:KIND: procedure
+:COVERS: [[id:host:rack-a1][rack-a1]] [[id:host:rack-a3][rack-a3]] [[id:host:rack-a5][rack-a5]] [[id:host:rack-a7][rack-a7]]
+:END:
+#+title: Patching
+
+* Steps
+Apply updates, reboot, verify.

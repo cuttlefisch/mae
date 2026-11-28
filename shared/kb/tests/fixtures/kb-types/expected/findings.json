@@ -1,0 +1,860 @@
+{
+  "as_of": "2026-12-01",
+  "reader": "may read shop, partner and partner2; may not read restricted",
+  "kb_ids": "declared in each KB's kb.org (:KB_ID:), never assigned by the harness",
+  "suppressions": [
+    {
+      "node": "allow:checkout-ledger",
+      "state": "active",
+      "suppresses": "forbidden-path from svc:checkout to svc:ledger",
+      "reason": "checkout settles refunds through the ledger",
+      "author": null
+    },
+    {
+      "node": "7f100000-0000-4000-8000-000000000002",
+      "state": "active",
+      "suppresses": "unique duplicate-flow between flow 1 and flow 2 (same-as)",
+      "reason": null,
+      "author": null
+    },
+    {
+      "node": "allow:storefront-ledger",
+      "state": "proposed",
+      "suppresses": "nothing until accepted",
+      "reason": "storefront needs refund status",
+      "author": null
+    }
+  ],
+  "type": "type:shop-map",
+  "findings": [
+    {
+      "check": "identified-by",
+      "class": "duplicate-identity",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000001",
+      "location": {
+        "file": "shop/vm-01.org",
+        "line": 5,
+        "line_sha256": "35134b40a86f926d7e778b555e9e7c3fd89ac0ad5a0c37cbe643333df887094f"
+      },
+      "related": [
+        "7a1e0000-0000-4000-8000-000000000006"
+      ]
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000002",
+      "location": {
+        "file": "shop/vm-02.org",
+        "line": 6,
+        "line_sha256": "1d5055bb7986eab1537b2621d4301b118e72e1180266a5d0cba9fea7284b8867"
+      }
+    },
+    {
+      "check": "order",
+      "class": "not-up",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/vm-03.org",
+        "line": 6,
+        "line_sha256": "1eef4b16cb332fdb803e08e8f720c9f681c9c799bc7e74bf9088fe9e944a6cde"
+      },
+      "related": [
+        "svc:checkout"
+      ],
+      "note": "a platform node hosted on a service-layer node points up"
+    },
+    {
+      "check": "range",
+      "class": "range",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/vm-03.org",
+        "line": 6,
+        "line_sha256": "1eef4b16cb332fdb803e08e8f720c9f681c9c799bc7e74bf9088fe9e944a6cde"
+      },
+      "related": [
+        "svc:checkout"
+      ]
+    },
+    {
+      "check": "dangling",
+      "class": "dangling",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000004",
+      "location": {
+        "file": "shop/vm-04.org",
+        "line": 6,
+        "line_sha256": "7743e700c23f7ef269dc3127ca2944fa9a4006410797dce120713432e14c9ba4"
+      },
+      "related": [
+        "host:rack-a9"
+      ]
+    },
+    {
+      "check": "cardinality",
+      "class": "cardinality",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000005",
+      "location": {
+        "file": "shop/vm-05.org",
+        "line": 6,
+        "line_sha256": "f7111bbf4711fb7b9d254e790473488ff19aebfa34428719b6034c3e36b5e3a9"
+      },
+      "note": "hosted-on is 1..1; two written"
+    },
+    {
+      "check": "identified-by",
+      "class": "duplicate-identity",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000006",
+      "location": {
+        "file": "shop/vm-06.org",
+        "line": 5,
+        "line_sha256": "35134b40a86f926d7e778b555e9e7c3fd89ac0ad5a0c37cbe643333df887094f"
+      },
+      "related": [
+        "7a1e0000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "check": "identified-by",
+      "class": "identity-changed",
+      "dated": false,
+      "node": "7a1e0000-0000-4000-8000-000000000008",
+      "location": {
+        "file": "shop/vm-08.org",
+        "line": 8,
+        "line_sha256": "e117084b321de03424f05e1d8714a8f5afcb3950b88ea0c2048294c1a460892a"
+      },
+      "related": [
+        "host:rack-a1",
+        "host:rack-a2"
+      ],
+      "note": "recorded on rack-a1, now on rack-a2, and no alias records the move"
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000001",
+      "location": {
+        "file": "shop/flow-01.org",
+        "line": 4,
+        "line_sha256": "43ff9f6155809990ee55d6168b56d9436a296a5860a0a421dee1fd4868dfb8b8"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000001",
+      "location": {
+        "file": "shop/flow-01.org",
+        "line": 5,
+        "line_sha256": "cbb17cdbe5212835ce556945cfb9c5521d3cee647de065028492b00552e7ad8d"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000002",
+      "location": {
+        "file": "shop/flow-02.org",
+        "line": 4,
+        "line_sha256": "43ff9f6155809990ee55d6168b56d9436a296a5860a0a421dee1fd4868dfb8b8"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000002",
+      "location": {
+        "file": "shop/flow-02.org",
+        "line": 5,
+        "line_sha256": "cbb17cdbe5212835ce556945cfb9c5521d3cee647de065028492b00552e7ad8d"
+      }
+    },
+    {
+      "check": "one-of",
+      "class": "flow-network",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/flow-03.org",
+        "line": 6,
+        "line_sha256": "a0031016272e1aa2be8940e35940a7ad56f39e4fb28a01403e5bf5c6cb11e7e5"
+      },
+      "note": "both groups present"
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/flow-03.org",
+        "line": 4,
+        "line_sha256": "44bd845cd6b9ab85d48c5e856f9ddafcdea8eafbf7a6a197ca64b5788bdf76a2"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/flow-03.org",
+        "line": 5,
+        "line_sha256": "23f474d35b96564471cc9b4d5520d105bbd191758e9bd5e023d262ad2b78f5a1"
+      }
+    },
+    {
+      "check": "unique",
+      "class": "duplicate-flow",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000003",
+      "location": {
+        "file": "shop/flow-03.org",
+        "line": 4,
+        "line_sha256": "44bd845cd6b9ab85d48c5e856f9ddafcdea8eafbf7a6a197ca64b5788bdf76a2"
+      },
+      "related": [
+        "7f100000-0000-4000-8000-000000000004"
+      ]
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000004",
+      "location": {
+        "file": "shop/flow-04.org",
+        "line": 4,
+        "line_sha256": "44bd845cd6b9ab85d48c5e856f9ddafcdea8eafbf7a6a197ca64b5788bdf76a2"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000004",
+      "location": {
+        "file": "shop/flow-04.org",
+        "line": 5,
+        "line_sha256": "23f474d35b96564471cc9b4d5520d105bbd191758e9bd5e023d262ad2b78f5a1"
+      }
+    },
+    {
+      "check": "unique",
+      "class": "duplicate-flow",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000004",
+      "location": {
+        "file": "shop/flow-04.org",
+        "line": 4,
+        "line_sha256": "44bd845cd6b9ab85d48c5e856f9ddafcdea8eafbf7a6a197ca64b5788bdf76a2"
+      },
+      "related": [
+        "7f100000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "check": "one-of",
+      "class": "flow-network",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000005",
+      "location": {
+        "file": "shop/flow-05.org",
+        "line": 2,
+        "line_sha256": "85283a32910392fd44b598472f8d99a3f90d84955ae4cc3a915ff0ae64113784"
+      },
+      "note": "neither group present"
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000005",
+      "location": {
+        "file": "shop/flow-05.org",
+        "line": 4,
+        "line_sha256": "8476c72476e77f7212d40305f6165db27d19052aac3d88d264254674af17e863"
+      }
+    },
+    {
+      "check": "ref-form",
+      "class": "ref-form",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000005",
+      "location": {
+        "file": "shop/flow-05.org",
+        "line": 5,
+        "line_sha256": "cbb17cdbe5212835ce556945cfb9c5521d3cee647de065028492b00552e7ad8d"
+      }
+    },
+    {
+      "check": "value-in-when",
+      "class": "transport-mismatch",
+      "dated": false,
+      "node": "7f100000-0000-4000-8000-000000000006",
+      "location": {
+        "file": "shop/flow-06.org",
+        "line": 13,
+        "line_sha256": "ecd9db8f1234848d24d77b82832ba66ddd5ced3575aa4be99d9b1e6fe80873a7"
+      }
+    },
+    {
+      "check": "dangling",
+      "class": "ambiguous-target",
+      "dated": false,
+      "node": "audit-links",
+      "location": {
+        "file": "shop/audit-links.org",
+        "line": 8,
+        "line_sha256": "b8c847473d4b54343c0e0d25d31cf7bd58694a189eeb2417e1541ee8a5f2a618"
+      },
+      "related": [
+        "std:ctl-2"
+      ],
+      "note": "absent from its own KB, present in partner and partner2"
+    },
+    {
+      "check": "dangling",
+      "class": "dangling",
+      "dated": false,
+      "node": "audit-links",
+      "location": {
+        "file": "shop/audit-links.org",
+        "line": 10,
+        "line_sha256": "a7fe4ad6b5531f1664e8b049ff5bba2f5e3d60268a4ab91060e630a2777372d0"
+      },
+      "related": [
+        "std:ctl-3"
+      ]
+    },
+    {
+      "check": "unresolvable",
+      "class": "unresolvable",
+      "dated": false,
+      "node": "audit-links",
+      "location": {
+        "file": "shop/audit-links.org",
+        "line": 11,
+        "line_sha256": "75fce2e4f0ff49389da07eae71a08d0e03c097c996be3d730562dedf22f1a7cf"
+      },
+      "related": [
+        "sec:vault"
+      ],
+      "note": "exists, in a KB the reader cannot read"
+    },
+    {
+      "check": "unresolvable",
+      "class": "unresolvable",
+      "dated": false,
+      "node": "audit-links",
+      "location": {
+        "file": "shop/audit-links.org",
+        "line": 12,
+        "line_sha256": "bf19e02437458b09c911d1bc84458933812cc6863b32a8646240ee7d0a1a626d"
+      },
+      "related": [
+        "sec:missing"
+      ],
+      "note": "does not exist, in a KB the reader cannot read: indistinguishable from sec:vault"
+    },
+    {
+      "check": "agrees-with",
+      "class": "state-disagrees",
+      "dated": false,
+      "node": "dp:dns",
+      "location": {
+        "file": "shop/dp-dns.org",
+        "line": 5,
+        "line_sha256": "097d7494c0c153105d07b6c6a829eec7d9ac5ac24af72faa2c968511302265cb"
+      },
+      "related": [
+        "reg:decisions"
+      ],
+      "note": "home is the register row decision:dns-split, state Decided"
+    },
+    {
+      "check": "identified-by",
+      "class": "duplicate-identity",
+      "dated": false,
+      "node": "host:rack-a1",
+      "location": {
+        "file": "shop/host-rack-a1.org",
+        "line": 6,
+        "line_sha256": "26dc376d61d2501e6c52a7ecfaedba7cb87c3fbd5044a03d27a1d0d6452a6983"
+      },
+      "related": [
+        "host:rack-a3"
+      ]
+    },
+    {
+      "check": "covers",
+      "class": "not-covered",
+      "dated": false,
+      "node": "host:rack-a2",
+      "location": {
+        "file": "shop/host-rack-a2.org",
+        "line": 2,
+        "line_sha256": "5bab48ae86ac965d13023d704aa8ee5e134c1d8d7580712adcfcb3c951562777"
+      },
+      "related": [
+        "proc:patching"
+      ]
+    },
+    {
+      "check": "fresh",
+      "class": "stale-review",
+      "dated": true,
+      "node": "host:rack-a2",
+      "location": {
+        "file": "shop/host-rack-a2.org",
+        "line": 17,
+        "line_sha256": "e4aa1b43933bc45be4c8d19ddd6fbe9282380455ba64caa60ad6b4bdca5f8356"
+      },
+      "note": "as of 2026-12-01, validity 365d"
+    },
+    {
+      "check": "location",
+      "class": "misplaced",
+      "dated": false,
+      "node": "host:rack-a2",
+      "location": {
+        "file": "shop/host-rack-a2.org",
+        "line": 9,
+        "line_sha256": "d7f32bd33b24f892fd2a0c584f04f4ca3eb0dc35f119d16a7ae0965e6a994a5e"
+      },
+      "note": "Reviewed is declared in table:details; also found in the drawer"
+    },
+    {
+      "check": "identified-by",
+      "class": "duplicate-identity",
+      "dated": false,
+      "node": "host:rack-a3",
+      "location": {
+        "file": "shop/host-rack-a3.org",
+        "line": 5,
+        "line_sha256": "26dc376d61d2501e6c52a7ecfaedba7cb87c3fbd5044a03d27a1d0d6452a6983"
+      },
+      "related": [
+        "host:rack-a1"
+      ]
+    },
+    {
+      "check": "inverse-consistent",
+      "class": "reciprocal-missing",
+      "dated": false,
+      "node": "host:rack-a3",
+      "location": {
+        "file": "shop/host-rack-a3.org",
+        "line": 2,
+        "line_sha256": "defb05adf3a2803c232c4e955ac06640b5d7d4e710ca9a2ca69a27c8f71ebfc3"
+      },
+      "related": [
+        "proc:patching"
+      ],
+      "note": "patching covers rack-a3; rack-a3 writes no covered-by"
+    },
+    {
+      "check": "value-type",
+      "class": "value-type",
+      "dated": false,
+      "node": "host:rack-a4",
+      "location": {
+        "file": "shop/host-rack-a4.org",
+        "line": 14,
+        "line_sha256": "4aeee7395949ab56e38f406fefb0eb1ab098a908e8b2216ab89c5fe9e86031cd"
+      },
+      "note": "not a date; fresh is not evaluated on it"
+    },
+    {
+      "check": "cardinality",
+      "class": "cardinality",
+      "dated": false,
+      "node": "host:rack-a5",
+      "location": {
+        "file": "shop/host-rack-a5.org",
+        "line": 2,
+        "line_sha256": "ae74944ed8914f4b589c153c8d1118b6eb274e72dc95018daa7f6611ab31047f"
+      },
+      "note": "owned-by is 1..1; none written"
+    },
+    {
+      "check": "identified-by",
+      "class": "identity-missing",
+      "dated": false,
+      "node": "host:rack-a5",
+      "location": {
+        "file": "shop/host-rack-a5.org",
+        "line": 2,
+        "line_sha256": "ae74944ed8914f4b589c153c8d1118b6eb274e72dc95018daa7f6611ab31047f"
+      }
+    },
+    {
+      "check": "required",
+      "class": "required",
+      "dated": false,
+      "node": "host:rack-a5",
+      "location": {
+        "file": "shop/host-rack-a5.org",
+        "line": 9,
+        "line_sha256": "ff5fdcdf02a280c5be90fa0050974183a645ba97637f0a4e52bf78decf11435b"
+      },
+      "note": "field Ubicación missing"
+    },
+    {
+      "check": "in-vocabulary",
+      "class": "not-in-vocabulary",
+      "dated": false,
+      "node": "host:rack-a6",
+      "location": {
+        "file": "shop/host-rack-a6.org",
+        "line": 4,
+        "line_sha256": "1db600866308030f093e477f9e87900ade7ca2a03801546d6b4f08367105bf85"
+      }
+    },
+    {
+      "check": "in-vocabulary",
+      "class": "unaccepted-value",
+      "dated": false,
+      "node": "host:rack-a6",
+      "location": {
+        "file": "shop/host-rack-a6.org",
+        "line": 5,
+        "line_sha256": "6c956338a47781fe563616018ec2202ea9cd33faa46e805f9b5a933f3a352a39"
+      }
+    },
+    {
+      "check": "identified-by",
+      "class": "id-conflict",
+      "dated": false,
+      "node": "host:rack-a7",
+      "location": {
+        "file": "shop/host-rack-a7.org",
+        "line": 8,
+        "line_sha256": "da212b7da9ff555b21fb658a11f1f32246844eb95c53d3849544fc5f2764a8bd"
+      },
+      "related": [
+        "host:rack-a4"
+      ],
+      "note": "its first tuple (serial, model) is unique, but its asset tag is rack-a4's identity"
+    },
+    {
+      "check": "in-vocabulary",
+      "class": "ambiguous-value",
+      "dated": false,
+      "node": "host:rack-a7",
+      "location": {
+        "file": "shop/host-rack-a7.org",
+        "line": 5,
+        "line_sha256": "96c6775a425d4048de816a1d976a1499f1293bcd24ce31dfcece2ac3f0ff0d59"
+      },
+      "related": [
+        "os:debian-13",
+        "os:debian-13-slim"
+      ],
+      "note": "an alias of two values: never picked"
+    },
+    {
+      "check": "dangling",
+      "class": "dangling",
+      "dated": false,
+      "node": "note:cdn-followup",
+      "location": {
+        "file": "shop/note-cdn-followup.org",
+        "line": 7,
+        "line_sha256": "5b34362529fa3820ce08856dfd75c61c7fe75f146aa341e83d57e6c17707bee1"
+      },
+      "related": [
+        "decision:cdn"
+      ],
+      "note": "a register row is not a node: a link to it is broken on every surface; migration proposes promotion"
+    },
+    {
+      "check": "in-vocabulary",
+      "class": "unaccepted-target",
+      "dated": false,
+      "node": "svc-index",
+      "location": {
+        "file": "shop/svc-index.org",
+        "line": 13,
+        "line_sha256": "be07e445d4a809c7dd673a7689306ada3e652fecc5d30aee35daa10b9bd67dd5"
+      },
+      "related": [
+        "svc:recommendations"
+      ]
+    },
+    {
+      "check": "acyclic",
+      "class": "cycle",
+      "dated": false,
+      "node": "svc:ledger",
+      "location": {
+        "file": "shop/svc-ledger.org",
+        "line": 7,
+        "line_sha256": "0f30c8117e9629eef78090131476bd44fd2c359059e915bbcef8711870fe04bd"
+      },
+      "related": [
+        "svc:payments"
+      ],
+      "note": "one finding per strongly connected component, on its smallest id"
+    },
+    {
+      "check": "reachable-from",
+      "class": "unreachable",
+      "dated": false,
+      "node": "svc:orphan",
+      "location": {
+        "file": "shop/svc-orphan.org",
+        "line": 2,
+        "line_sha256": "bc7f13842e5ba98c3059d7b35ae4ad0f8a367f250bd2c382c3b832d8b7a11c36"
+      },
+      "related": [
+        "svc-index"
+      ]
+    },
+    {
+      "check": "unresolvable",
+      "class": "unresolvable",
+      "dated": false,
+      "node": "svc:orphan",
+      "location": {
+        "file": "shop/svc-orphan.org",
+        "line": 13,
+        "line_sha256": "0ac638231ab99fd28f9215ee57de1cdc33561ebd3cb802588c97f4a17448a26e"
+      },
+      "related": [
+        "sec:vault"
+      ]
+    },
+    {
+      "check": "has-heading",
+      "class": "missing-section",
+      "dated": false,
+      "node": "svc:payments",
+      "location": {
+        "file": "shop/svc-payments.org",
+        "line": 2,
+        "line_sha256": "c7f62e4e13b85229eb55aaa2fb066f8c31211b8f22317b0dcb2680fba85a0307"
+      },
+      "note": "no * Runbook"
+    },
+    {
+      "check": "pattern",
+      "class": "pattern",
+      "dated": false,
+      "node": "svc:payments",
+      "location": {
+        "file": "shop/svc-payments.org",
+        "line": 5,
+        "line_sha256": "930ac9c49394bd15c13b179bf48c7659deb5cf9617d242de241b202d6209c41e"
+      }
+    },
+    {
+      "check": "forbidden-path",
+      "class": "forbidden-dependency",
+      "dated": false,
+      "node": "svc:storefront-api",
+      "location": {
+        "file": "shop/svc-storefront-api.org",
+        "line": 8,
+        "line_sha256": "5a939af70fed120163ef81067da6ddf12609de9af1d35e7f295e7dbe026051b6"
+      },
+      "related": [
+        "svc:payments",
+        "svc:ledger"
+      ]
+    },
+    {
+      "check": "in-vocabulary",
+      "class": "unaccepted-target",
+      "dated": false,
+      "node": "svc:storefront-api",
+      "location": {
+        "file": "shop/svc-storefront-api.org",
+        "line": 8,
+        "line_sha256": "5a939af70fed120163ef81067da6ddf12609de9af1d35e7f295e7dbe026051b6"
+      },
+      "related": [
+        "svc:recommendations"
+      ]
+    },
+    {
+      "check": "kind-declared",
+      "class": "undeclared-kind",
+      "dated": false,
+      "node": "svc:typo",
+      "location": {
+        "file": "shop/svc-typo.org",
+        "line": 3,
+        "line_sha256": "b3c11940eedc17aaa233844b2243f94b0ef5189b5467d86e212d08d10c568a32"
+      }
+    },
+    {
+      "check": "domain",
+      "class": "domain",
+      "dated": false,
+      "node": "team:storefront",
+      "location": {
+        "file": "shop/teams.org",
+        "line": 13,
+        "line_sha256": "76f6d56cc92ef9c4d26b789f0cdb6b22c5adf4247f7f2cc187e79fd6b33ff1b6"
+      },
+      "related": [
+        "team:platform"
+      ]
+    }
+  ],
+  "must_not_fire": [
+    {
+      "node": "host:rack-a2",
+      "check": "identified-by",
+      "why": "same model as rack-a1, different serial"
+    },
+    {
+      "node": "host:rack-a4",
+      "check": "identified-by",
+      "why": "identified by its second tuple"
+    },
+    {
+      "node": "host:rack-a1",
+      "check": "required",
+      "why": "UBICACIÓN matches the declared Ubicación (NFC + case fold)"
+    },
+    {
+      "node": "host:rack-a3",
+      "check": "in-vocabulary",
+      "why": "'live' is an alias of lifecycle:active"
+    },
+    {
+      "node": "host:rack-a1",
+      "check": "fresh",
+      "why": "reviewed 2026-06-01, within 365 days of 2026-12-01"
+    },
+    {
+      "node": "host:rack-a4",
+      "check": "covers",
+      "why": "retired: not in the active set"
+    },
+    {
+      "node": "host:rack-a6",
+      "check": "covers",
+      "why": "status does not resolve, so not in the active set"
+    },
+    {
+      "node": "7a1e0000-0000-4000-8000-000000000007",
+      "check": "identified-by",
+      "why": "VM-11 on another host is a different tuple"
+    },
+    {
+      "node": "7a1e0000-0000-4000-8000-000000000001",
+      "check": "ref-form",
+      "why": "a link"
+    },
+    {
+      "node": "host:rack-a1",
+      "check": "ref-form",
+      "why": "vocabulary values written as labels are not ref-form (assumption Q3)"
+    },
+    {
+      "node": "svc:checkout",
+      "check": "forbidden-path",
+      "why": "allowlisted by allow:checkout-ledger"
+    },
+    {
+      "node": "svc:checkout",
+      "check": "has-heading",
+      "why": "has * Runbook"
+    },
+    {
+      "node": "svc:search",
+      "check": "inverse-consistent",
+      "why": "depends-on is not reciprocal-required"
+    },
+    {
+      "node": "svc:typo",
+      "check": "reachable-from",
+      "why": "its kind is undeclared, so it is not a service"
+    },
+    {
+      "node": "7f100000-0000-4000-8000-000000000001",
+      "check": "unique",
+      "why": "flow 2 is same-as flow 1"
+    },
+    {
+      "node": "7f100000-0000-4000-8000-000000000002",
+      "check": "unique",
+      "why": "same-as flow 1"
+    },
+    {
+      "node": "7f100000-0000-4000-8000-000000000004",
+      "check": "one-of",
+      "why": "only no_network"
+    },
+    {
+      "node": "7f100000-0000-4000-8000-000000000006",
+      "check": "ref-form",
+      "why": "links"
+    },
+    {
+      "node": "dp:cdn",
+      "check": "agrees-with",
+      "why": "Open = Open"
+    },
+    {
+      "node": "dp:dns",
+      "check": "ref-form",
+      "why": "a register record has no node to link to"
+    },
+    {
+      "node": "audit-links",
+      "check": "dangling",
+      "why": "std:ctl-1 resolves in its own KB first"
+    },
+    {
+      "node": "host:rack-a4",
+      "check": "fresh",
+      "why": "the value is not a date (value-type reports it)"
+    },
+    {
+      "node": "audit-links",
+      "check": "dangling",
+      "why": "sec:missing is unresolvable, never dangling: no existence oracle"
+    },
+    {
+      "node": "7a1e0000-0000-4000-8000-000000000009",
+      "check": "identified-by",
+      "why": "the move is recorded in IDENTITY_ALIASES"
+    },
+    {
+      "node": "7a1e0000-0000-4000-8000-000000000008",
+      "check": "identified-by",
+      "why": "duplicate-identity: (VM-18, rack-a2) is unique; only identity-changed fires"
+    },
+    {
+      "node": "host:rack-a1",
+      "check": "inverse-consistent",
+      "why": "covered-by written for both procedures"
+    },
+    {
+      "node": "host:rack-a3",
+      "check": "in-vocabulary",
+      "why": "no OS written; nothing to resolve"
+    },
+    {
+      "node": "os:dbian-13",
+      "check": "in-vocabulary",
+      "why": "a rejected value nobody uses yields nothing"
+    }
+  ]
+}
