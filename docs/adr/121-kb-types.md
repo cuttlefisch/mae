@@ -151,7 +151,8 @@ display order.** The columns are:
 - `property`: a key;
 - `required`: yes or no;
 - `value`: `string`, `int`, `date`, `bool`, `pattern(…)` or `ref(KIND)`;
-- `location`: `drawer` or `table:NAME`. **Every property has exactly one location.** The `location`
+- `location`: `drawer` or `table:NAME`. **Every property has exactly one location.** Absent, it is
+  `drawer` for the kind's main table, and the table itself for a field-table schema. The `location`
   check (D6) reports a key found elsewhere or in two places;
 - `form`: for a `ref`, what a writer writes: `link` (the default), `id` or `label`. Readers accept
   all three; pickers and generated forms write the declared form;
