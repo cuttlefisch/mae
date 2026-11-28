@@ -513,7 +513,14 @@ impl Node {
     }
 
     /// [`Node::with_kind_written`] in place.
+    /// An empty or blank written kind is no kind: the node is a `note`,
+    /// written as `note`.
     pub fn set_kind_written(&mut self, written: &str) {
+        if written.trim().is_empty() {
+            self.kind = NodeKind::Note;
+            self.kind_written = None;
+            return;
+        }
         self.kind = NodeKind::from_str_lossy(written);
         self.kind_written = (written != self.kind.as_str()).then(|| written.to_string());
     }

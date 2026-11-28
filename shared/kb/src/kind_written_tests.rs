@@ -178,6 +178,32 @@ fn the_org_round_trip_keeps_the_written_kind() {
 }
 
 #[test]
+fn a_node_without_a_kind_is_written_as_note_never_as_empty() {
+    // Found by running the damage audit on real stores: a node with no
+    // `:KIND:` reached `with_kind_written("")`, so its written kind was ""
+    // and a minted document or an export would have carried an empty kind.
+    let text = ":PROPERTIES:\n:ID: n:plain\n:END:\n#+title: Plain\n\nBody.\n";
+    let node = crate::org_ingest::parse_file(text)
+        .nodes
+        .into_iter()
+        .find(|n| n.id == "n:plain")
+        .unwrap();
+    assert_eq!(node.kind, NodeKind::Note);
+    assert_eq!(node.kind_written, None);
+    assert_eq!(node.kind_str(), "note");
+    assert_eq!(node.to_crdt_doc().unwrap().kind().as_deref(), Some("note"));
+    assert!(crate::export::node_to_org(&node).contains(":KIND: note\n"));
+    for blank in ["", " ", "\t"] {
+        assert_eq!(
+            Node::new("b", "B", NodeKind::Task, "")
+                .with_kind_written(blank)
+                .kind_str(),
+            "note"
+        );
+    }
+}
+
+#[test]
 fn kind_str_follows_a_direct_assignment_of_kind() {
     let mut n = Node::new("a", "A", NodeKind::Note, "").with_kind_written("procedimiento");
     assert_eq!(n.kind_str(), "procedimiento");

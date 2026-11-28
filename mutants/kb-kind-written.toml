@@ -93,3 +93,14 @@ ref = "a node-buffer save stores the buffer's kind as written"
 file = "crates/core/src/editor/kb_ops/node_buffer.rs"
 find = '''            n.kind_written = parsed.kind_written;'''
 replace = ''''''
+
+[[mutant]]
+id = "kb-kind-written/empty-kind-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_node_without_a_kind_is_written_as_note_never_as_empty)"
+ref = "a node with no :KIND: is a note, never a node of kind \"\""
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if written.trim().is_empty() {'''
+replace = '''        if false {'''
