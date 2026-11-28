@@ -744,15 +744,28 @@ impl CozoKbStore {
                 );
                 return Ok(());
             }
+            // A relation with an index cannot be replaced: both come off, and
+            // the steps that follow put them back.
             let _ = self.run_mut("::fts drop nodes:fts");
+            let _ = self.run_mut("::index drop nodes:kind_key");
             if let Err(e) = self.run_mut(Self::NODES_KIND_COLUMNS_MIGRATION) {
                 // The FTS ensure step that follows recreates the dropped index.
                 tracing::warn!(error = %e, "nodes kind-column migration failed; store left unmigrated");
                 return Ok(());
             }
         }
+        // The index makes the heal below a lookup of the rows that need it,
+        // not a scan of every row (and its CRDT bytes) on every open. Cozo
+        // maintains it on every `:put`, an older binary's included.
+        if let Err(e) = self.run_mut("::index create nodes:kind_key {kind_key}") {
+            let msg = e.to_string();
+            if !msg.contains("already exists") && !msg.contains("conflicts with") {
+                tracing::warn!(error = %e, "nodes kind_key index could not be created");
+                return Ok(());
+            }
+        }
         if let Err(e) = self.run_mut(
-            "?[id, kind_key] := *nodes{id, kind, kind_key: old}, old = '', kind_key = kind \
+            "?[id, kind_key] := *nodes:kind_key{kind_key: '', id}, *nodes{id, kind}, kind_key = kind \
              :update nodes {id => kind_key}",
         ) {
             tracing::warn!(error = %e, "nodes kind_key heal failed");

@@ -120,6 +120,7 @@ impl CozoKbStore {
             Some(doc) => (doc.clone(), true),
             None => (vec![], false),
         };
+        let (kind_written, kind_key) = Self::kind_columns(node);
         Ok(vec![
             dv_str(&node.id),
             dv_str(&node.title),
@@ -145,8 +146,8 @@ impl CozoKbStore {
             // fall back to `now` only for a node that has never carried one.
             DataValue::from(node.created_at.unwrap_or(now)), // created_at
             DataValue::from(now),                            // updated_at
-            dv_str(&Self::kind_columns(node).0),             // kind_written
-            dv_str(&Self::kind_columns(node).1),             // kind_key
+            dv_str(&kind_written),                           // kind_written
+            dv_str(&kind_key),                               // kind_key
         ])
     }
     /// Build the parameter map for [`Self::NODE_PUT_SCRIPT`] from a node.

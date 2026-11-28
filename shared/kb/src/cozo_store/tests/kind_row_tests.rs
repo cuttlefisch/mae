@@ -132,7 +132,12 @@ fn write_pre_kind_store(path: &std::path::Path) -> Vec<Vec<DataValue>> {
     store
         .insert_node(&Node::new("b", "Beta", NodeKind::Task, "Another body.\n"))
         .unwrap();
+    // A node that carries CRDT bytes: the migration must carry them over.
+    let mut with_doc = Node::new("d", "Delta", NodeKind::Note, "doc body\n");
+    with_doc.crdt_doc = Some(vec![0x01, 0x02, 0x00, 0xff, 0x7f]);
+    store.insert_node(&with_doc).unwrap();
     store.run_mut("::fts drop nodes:fts").unwrap();
+    store.run_mut("::index drop nodes:kind_key").unwrap();
     store
         .run_mut(
             "?[id, title, kind, body, tags_json, todo_state, priority, source, source_version, \
@@ -192,11 +197,18 @@ fn a_store_made_before_the_kind_columns_gains_them_with_every_row_intact_once() 
 
     // Idempotent: a second open changes nothing.
     let store = CozoKbStore::open(&path).unwrap();
-    let again = pre_kind_rows(&store);
+    let again: Vec<Vec<DataValue>> = pre_kind_rows(&store)
+        .into_iter()
+        .filter(|r| r[0].get_str() != Some("c"))
+        .collect();
     assert_eq!(
-        &again[..2],
-        &before[..],
+        again, before,
         "the migrated rows are unchanged by a second open"
+    );
+    assert_eq!(
+        store.get_node("d").unwrap().unwrap().crdt_doc.as_deref(),
+        Some(&[0x01u8, 0x02, 0x00, 0xff, 0x7f][..]),
+        "CRDT bytes are carried over"
     );
     assert_eq!(kind_cols(&store, "c").1, "paso");
 }
@@ -230,4 +242,64 @@ fn an_older_binarys_write_works_on_a_migrated_store_and_its_reset_key_heals_on_o
         "the key heals from the enum"
     );
     assert_eq!(kind_cols(&store, "q").2, "lesson");
+}
+
+#[test]
+fn a_written_kind_that_does_not_resolve_to_the_rows_enum_is_not_believed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
+    store
+        .insert_node(&Node::new("x", "x", NodeKind::Task, "b\n"))
+        .unwrap();
+    // A row whose columns disagree: the enum says task, the written kind
+    // resolves to note. Never written by MAE; the reader must not trust it.
+    store
+        .run_mut(
+            "?[id, kind_written] <- [['x', 'procedimiento']] :update nodes {id => kind_written}",
+        )
+        .unwrap();
+    let n = store.get_node("x").unwrap().unwrap();
+    assert_eq!(n.kind_written, None);
+    assert_eq!(
+        n.kind_str(),
+        "task",
+        "the row's enum wins over a written kind that contradicts it"
+    );
+}
+
+#[test]
+fn a_damaged_nodes_relation_is_left_exactly_as_it_was() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    let cols_before = {
+        let store = CozoKbStore::open(&path).unwrap();
+        store.run_mut("::fts drop nodes:fts").unwrap();
+        store.run_mut("::index drop nodes:kind_key").unwrap();
+        store
+            .run_mut(
+                r#"?[id, title] <- [["bad", "x"]] :replace nodes {id: String => title: String}"#,
+            )
+            .unwrap();
+        // As fts_migration_tests' damaged store: an index still exists, so the
+        // schema's own FTS create short-circuits and only the migrations touch
+        // this relation.
+        store
+            .run_mut("::fts create nodes:fts { extractor: title, tokenizer: Simple, filters: [Lowercase] }")
+            .unwrap();
+        store.run_immut("::columns nodes").unwrap().rows
+    };
+    let store = CozoKbStore::open(&path).expect("a damaged store still opens");
+    assert_eq!(
+        store.run_immut("::columns nodes").unwrap().rows,
+        cols_before
+    );
+    assert_eq!(
+        store
+            .run_immut("?[id, title] := *nodes{id, title}")
+            .unwrap()
+            .rows
+            .len(),
+        1,
+        "its row is untouched"
+    );
 }
