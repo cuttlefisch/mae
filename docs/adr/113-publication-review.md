@@ -1386,17 +1386,18 @@ How the declarations are enforced:
 
 | Surface | Path | Declaration | A reader gets |
 |---|---|---|---|
-| collab | `kb/join` | `NoContent` | Admitted, with role, epoch and policy. **No** `kbc:` or node-doc subscription, and the collection is not sent, because it lists every node's id and title, unapproved ones included. |
+| collab | `kb/join` | `Published` | Admitted, with its epoch. **No** `kbc:` or node-doc subscription, and the collection is not sent, because it lists every node's id and title, unapproved ones included. The answer says `published_view_only: true` and `review_enabled: true`; every other member's join says `published_view_only: false` and whether review is on, so a client with a stale KB list still learns it at join. |
 | collab | `sync/state_vector`, `full_state`, `diff`, `resync`, `awareness` on a `kbc:` or node doc | `Refused` | `published_view_only` |
 | collab | deliveries of `kbc:` and node-doc updates | `Refused` | Nothing. A session already subscribed (a demotion, or review switched on) gets `session/doc_closed` with reason `published_view_only` at the next delivery. The session stays open (M3's rule). |
-| collab | `kb/node_fetch` | `Published` | The in-force revision's frozen source, else `node_not_in_kb`. |
+| collab | `kb/node_fetch` | `Published` | The in-force revision as `kb/query.get` gives it (no CRDT state, no subscription), with `published_view_only: true`; else `node_not_in_kb`. |
 | collab | `kb/history.*` | `Refused` | `published_view_only` |
-| collab | `kb/fetch_artifact` | `Refused` | `published_view_only`. An artifact is keyed by a content hash, and the working copy's hash is an oracle. |
+| collab | `kb/fetch_artifact` | `Refused` | `published_view_only`. An artifact is keyed by a content hash, and the working copy's hash is an oracle. A request is judged on every KB it names (its `doc`'s and its `kb_id`), so naming a second KB beside the one a handler serves changes nothing. |
 | collab | writes (`sync/update`, `kb/node_update`, node add/remove, …) | already `role_forbidden` | unchanged |
-| collab | `kb/list`, membership and policy methods | `NoContent` | unchanged |
-| HTTPS / collab | `kb/query.my_kbs`, `capabilities`, `my_wrapped_key` | `NoContent` | unchanged; `my_kbs` reports `review_enabled` |
+| collab | `kb/list`, membership and policy methods | `NoContent` | unchanged, except that `kb/list` gives a reader no `node_count` (it counts unapproved nodes). `kb/register`/`kb/unregister` carry no node content; they have no access check of their own (#1082), and the collection subscription `kb/register` makes is closed to a reader by the delivery gate. |
+| HTTPS / collab | `kb/query.my_kbs`, `capabilities`, `my_wrapped_key` | `NoContent` | unchanged; `my_kbs` reports `review_enabled`, and `capabilities` tells a reader `searchable: false` |
 | HTTPS / collab | `kb/query.get` | `Published` | Published by default. `view: "working"` gets `published_view_only`. `revision: <id>` works for a published revision only; any other id answers as an unknown one. |
-| HTTPS / collab | `kb/query.list`, `search`, `links`, `titles`, `graph`, `neighborhood`, `agenda`, `health` | `Published` | Derived from published revisions only. Counts, orphans, backlinks and agenda items are those of the published set. |
+| HTTPS / collab | `kb/query.list` | `Published` | The published revisions only, with the same paging. |
+| HTTPS / collab | `kb/query.search`, `links`, `titles`, `graph`, `neighborhood`, `agenda`, `health` | `Refused` (first phase) | `published_view_only`. Each is derived from the working copy; refused until a published derivation exists (the owner, 2026-11-28: refused in the first phase; opening them is its own change, with its own tests). |
 | HTTPS / collab | `kb/query.revisions` | `Published` | Published revisions only. A revision in review, rejected or withdrawn is not listed. |
 | HTTPS | `kb/review.status` | `Refused` (reader not a performer) | Its `draft` flag is the oracle P2 forbids. A performer on an open request for the node gets the status without `draft`. |
 | HTTPS | `kb/review.pending` | `Published` | Only the requests the reader acts on. |
@@ -1406,6 +1407,10 @@ How the declarations are enforced:
 | HTTPS | the live site (ADR-119 L1) | unchanged | It already serves no review-enabled KB. Serving the published view there is ADR-119's L3. |
 | P2P mesh | replication to a peer daemon | `Refused` | A peer whose principal is a reader is not replicated a review-enabled KB's documents, and is told why. |
 | future | `/mcp` (ADR-118), the change feed (ADR-074 A1), exports | must declare | Refused until declared (P3). |
+
+**A reader is a member the KB admits.** A member the KB refuses (blocked, expired, a transport the KB
+does not allow) is no reader: it gets that refusal's own kind, never `published_view_only`, which would
+tell it review is on. A non-member is never a reader for the same reason.
 
 ### P5. Mid-session and policy changes
 
