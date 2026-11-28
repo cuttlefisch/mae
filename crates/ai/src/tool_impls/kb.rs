@@ -186,7 +186,7 @@ pub fn execute_kb_search(
             serde_json::json!({
                 "id": node.id,
                 "title": node.title,
-                "kind": node.kind.as_str(),
+                "kind": node.kind_str(),
                 "instance": instance,
                 "excerpt": kb_excerpt(&node.body, 160),
             })
@@ -2602,7 +2602,7 @@ pub fn execute_kb_vector_search(
             serde_json::json!({
                 "id": node.id,
                 "title": node.title,
-                "kind": node.kind.as_str(),
+                "kind": node.kind_str(),
                 "instance": instance,
                 "excerpt": kb_excerpt(&node.body, 160),
             })

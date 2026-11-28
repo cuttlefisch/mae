@@ -337,3 +337,67 @@ fn a_node_buffer_has_an_image_base_dir_so_images_can_resolve() {
     );
     let _ = tmp;
 }
+
+/// ADR-114 D1: a domain kind typed into the node buffer reaches the stored
+/// node as written, and a no-op save of that node keeps it. Before, the
+/// buffer's `:KIND:` was read through the lossy enum, so `procedimiento`
+/// was stored as `note`.
+#[test]
+fn a_domain_kind_in_the_buffer_is_stored_as_written_and_survives_a_no_op_save() {
+    let (mut editor, _d) = editor_with_node();
+    editor.kb_edit_node("note:editable").unwrap();
+    let idx = editor.active_buffer_idx();
+    let edited = active_text(&editor).replace(":KIND: concept", ":KIND: procedimiento");
+    replace_text(&mut editor, idx, &edited);
+    assert!(editor.kb_save_node_buffer(idx));
+    let node = editor.kb.primary.get("note:editable").unwrap();
+    assert_eq!(node.kind_str(), "procedimiento");
+
+    // Open again: the buffer shows the written kind, and saving it unchanged
+    // keeps it.
+    editor.kb_edit_node("note:editable").unwrap();
+    let idx = editor.active_buffer_idx();
+    assert!(active_text(&editor).contains(":KIND: procedimiento\n"));
+    assert!(editor.kb_save_node_buffer(idx));
+    assert_eq!(
+        editor.kb.primary.get("note:editable").unwrap().kind_str(),
+        "procedimiento"
+    );
+}
+
+/// Review finding: a node read from a store row carries only the row's enum,
+/// so the buffer showed `:KIND: note` for a node whose document says
+/// `procedimiento`. The buffer shows the document's kind, and changing it to
+/// `note` is a real change.
+#[test]
+fn the_buffer_shows_the_documents_kind_and_a_change_to_note_is_stored() {
+    let (mut editor, _d) = editor_with_node();
+    let mut doc =
+        mae_sync::kb::KbNodeDoc::new_with_client_id("note:doc-kind", "Doc kind", "Body.\n", &[], 5);
+    let _ = doc.set_kind(Some("procedimiento"));
+    // As a store row gives it: the enum, the document's bytes, no written kind.
+    let mut node = mae_kb::Node::new(
+        "note:doc-kind",
+        "Doc kind",
+        mae_kb::NodeKind::Note,
+        "Body.\n",
+    );
+    node.crdt_doc = Some(doc.encode_state());
+    assert_eq!(node.kind_written, None);
+    editor.kb.primary.insert(node);
+
+    editor.kb_edit_node("note:doc-kind").unwrap();
+    let idx = editor.active_buffer_idx();
+    let text = active_text(&editor);
+    assert!(text.contains(":KIND: procedimiento\n"), "{text}");
+    replace_text(
+        &mut editor,
+        idx,
+        &text.replace(":KIND: procedimiento", ":KIND: note"),
+    );
+    assert!(editor.kb_save_node_buffer(idx));
+    assert_eq!(
+        editor.kb.primary.get("note:doc-kind").unwrap().kind_str(),
+        "note"
+    );
+}

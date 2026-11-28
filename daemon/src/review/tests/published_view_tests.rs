@@ -199,3 +199,40 @@ fn shape(expected: &Value, actual: &Value, at: &str) {
         ),
     }
 }
+
+/// `kb/query.my_kbs` reports `review_enabled`, so a client can route a reader
+/// to the published view: off until the owner enables review, then on for
+/// every member, whatever its role. Kills: a field read from the wrong KB or
+/// never from the policy.
+#[tokio::test]
+async fn my_kbs_reports_whether_review_is_on() {
+    let env = env().await;
+    let other = "kb-other";
+    add_kb(&env.store, other, &env.owner, &env.editor, &env.viewer).await;
+    let flags = |v: &Value| -> Vec<(String, bool)> {
+        let mut out: Vec<_> = v["kbs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| {
+                (
+                    k["kb_id"].as_str().unwrap().to_string(),
+                    k["review_enabled"].as_bool().expect("a bool"),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let my = |who: String| {
+        let env = &env;
+        async move { call(env, &who, "kb/query.my_kbs", json!({})).await.unwrap() }
+    };
+    let off = vec![(other.to_string(), false), (KB.to_string(), false)];
+    assert_eq!(flags(&my(env.viewer.clone()).await), off);
+    enable(&env).await;
+    let on = vec![(other.to_string(), false), (KB.to_string(), true)];
+    for who in [env.viewer.clone(), env.editor.clone(), env.owner.clone()] {
+        assert_eq!(flags(&my(who).await), on, "only the KB with review on");
+    }
+}
