@@ -21,8 +21,8 @@ filter = "test(a_nested_nodes_drawer_is_not_this_nodes)"
 ref = "D5.2: a drawer with another node's :ID: is that node's"
 [[mutant.edit]]
 file = "shared/kb/src/org_ingest.rs"
-find = '''    let (from_body, ranges) = drawer_value_edges(body, |ids| ids.iter().all(|i| i == id));'''
-replace = '''    let (from_body, ranges) = drawer_value_edges(body, |_| true);'''
+find = '''        drawer_value_edges(body, |ids| ids.iter().all(|i| i == id))'''
+replace = '''        drawer_value_edges(body, |_| true)'''
 
 [[mutant]]
 id = "kb-prop-links/non-relation-value-counts-as-duplicate"
@@ -164,3 +164,25 @@ find = '''            continue;
 replace = '''            continue;
         }
         if seen.insert((l.src.clone(), l.dst.clone(), l.rel_type.clone())) {'''
+
+[[mutant]]
+id = "kb-prop-links/fast-path-skips-every-body"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(an_id_less_headline_drawer_in_the_body_is_this_nodes)"
+ref = "the no-drawer fast path skips only bodies with no :PROPERTIES: line"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''    let (from_body, ranges) = if may_hold_drawer(body) {'''
+replace = '''    let (from_body, ranges) = if false {'''
+
+[[mutant]]
+id = "kb-prop-links/fast-path-case-sensitive"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(a_lower_case_or_indented_drawer_is_still_read)"
+ref = "Org reads :properties: in any case, so the fast path must too"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        .any(|w| w.eq_ignore_ascii_case(b":PROPERTIES:"))'''
+replace = '''        .any(|w| w == b":PROPERTIES:")'''

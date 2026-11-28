@@ -174,3 +174,19 @@ fn the_derivation_is_deterministic() {
         assert_eq!(derive(&p, ""), first);
     }
 }
+
+/// Org reads a drawer opener as `^[ \t]*:PROPERTIES:[ \t]*$` in any case
+/// (mae-org's `is_properties_open`): the derivation, and its fast path for
+/// bodies with no drawer, read a lower-case and an indented one too.
+#[test]
+fn a_lower_case_or_indented_drawer_is_still_read() {
+    for body in [
+        "* Part\n:properties:\n:uses: [[id:lib:z][z]]\n:end:\n",
+        "* Part\n  :Properties:  \n  :USES: [[id:lib:z][z]]\n  :END:\n",
+        "* Part\n\t:PROPERTIES:\n\t:USES: [[id:lib:z][z]]\n\t:END:\n",
+    ] {
+        let p = derive(&[], body);
+        assert_eq!(facts(&p), pairs(&[("lib:z", "uses")]), "{body:?}");
+        assert_eq!(p.drawer_only, pairs(&[("lib:z", "references")]), "{body:?}");
+    }
+}

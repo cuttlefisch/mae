@@ -743,10 +743,19 @@ pub fn property_edges(
         }
     }
     own.push_str(":END:\n");
-    for e in drawer_value_edges(&own, |_| true).0 {
-        push_property_edge(&mut edges, EdgeRowFull { span: None, ..e });
+    if !keys.is_empty() {
+        for e in drawer_value_edges(&own, |_| true).0 {
+            push_property_edge(&mut edges, EdgeRowFull { span: None, ..e });
+        }
     }
-    let (from_body, ranges) = drawer_value_edges(body, |ids| ids.iter().all(|i| i == id));
+    // Most bodies hold no drawer: no `:PROPERTIES:` line, no property edge,
+    // no duplicate, and no second parse of the body (the rederive pass pays
+    // this per node).
+    let (from_body, ranges) = if may_hold_drawer(body) {
+        drawer_value_edges(body, |ids| ids.iter().all(|i| i == id))
+    } else {
+        (Vec::new(), Vec::new())
+    };
     for e in from_body {
         push_property_edge(&mut edges, e);
     }
@@ -754,6 +763,14 @@ pub fn property_edges(
         edges,
         drawer_only: drawer_only_rows(body_edges, &ranges),
     }
+}
+
+/// Whether `text` may hold a property drawer: it has `:PROPERTIES:` in any
+/// case, which every drawer's first line does.
+fn may_hold_drawer(text: &str) -> bool {
+    text.as_bytes()
+        .windows(b":PROPERTIES:".len())
+        .any(|w| w.eq_ignore_ascii_case(b":PROPERTIES:"))
 }
 
 /// Keep one row per `(dst, rel_type)`, the later winning. The node's own
