@@ -70,7 +70,7 @@ replace = '''    .await
 id = "manifest-op/unsigned-admitted"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(with_the_switch_on_a_node_list_change_must_be_signed)"
+filter = "test(the_verifier_refuses_an_unsigned_change_with_the_switch_on)"
 ref = "G2: the switch refuses an unsigned change"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/content_verify.rs"
