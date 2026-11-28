@@ -14,6 +14,11 @@ fn token(node: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxToken> {
         .find(|t| t.kind() == kind)
 }
 
+fn span_of_token(t: &SyntaxToken) -> crate::Span {
+    let r = t.text_range();
+    crate::Span::new(r.start().into(), r.end().into())
+}
+
 fn child(node: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxNode> {
     node.children().find(|c| c.kind() == kind)
 }
@@ -133,6 +138,10 @@ pub struct Property {
     pub key: String,
     /// The value, trimmed.
     pub value: String,
+    /// The value's UTF-8 byte span in the source, half-open: its `VALUE`
+    /// token. An empty value is the zero-length span just after the key's
+    /// closing colon.
+    pub value_span: crate::Span,
     /// The `NODE_PROPERTY` node; the key as written is its `NAME` token.
     pub node: SyntaxNode,
 }
@@ -184,8 +193,28 @@ impl PropertyDrawer {
             .filter(|n| n.kind() == NODE_PROPERTY)
             .filter_map(|node| {
                 let key = canonical_key(token(&node, NAME)?.text());
-                let value = token(&node, VALUE).map_or_else(String::new, |t| t.text().to_string());
-                Some(Property { key, value, node })
+                let value_token = token(&node, VALUE);
+                let value = value_token
+                    .as_ref()
+                    .map_or_else(String::new, |t| t.text().to_string());
+                let value_span = match &value_token {
+                    Some(t) => span_of_token(t),
+                    None => {
+                        let at = node
+                            .children_with_tokens()
+                            .filter_map(|e| e.into_token())
+                            .filter(|t| t.kind() == COLON)
+                            .last()
+                            .map_or(node.text_range().start(), |t| t.text_range().end());
+                        crate::Span::new(at.into(), at.into())
+                    }
+                };
+                Some(Property {
+                    key,
+                    value,
+                    value_span,
+                    node,
+                })
             })
             .collect()
     }

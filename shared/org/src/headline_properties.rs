@@ -26,6 +26,9 @@ pub struct HeadlineProperty {
     pub key_as_written: String,
     /// The value as Org reads it (trimmed).
     pub value: String,
+    /// The value's UTF-8 byte span in the text, half-open; an empty value is
+    /// the zero-length span just after the key's closing colon.
+    pub value_span: Span,
 }
 
 /// A headline that has a property drawer, and that drawer's lines.
@@ -66,6 +69,7 @@ pub fn headline_properties(
                         key_as_written: p.key_as_written(),
                         key: p.key,
                         value: p.value,
+                        value_span: p.value_span,
                     })
                     .collect(),
             })
