@@ -1,0 +1,419 @@
+{
+  "contract": "floor_model/1",
+  "type": "type:shop-map",
+  "facet": "layer",
+  "floors": [
+    {
+      "id": "layer:physical",
+      "label": "Physical",
+      "order": 1
+    },
+    {
+      "id": "layer:platform",
+      "label": "Platform",
+      "order": 2
+    },
+    {
+      "id": "layer:service",
+      "label": "Service",
+      "order": 3
+    }
+  ],
+  "nodes": [
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000001",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000002",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000003",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000004",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000005",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000006",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000007",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000008",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000009",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a1",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a2",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a3",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a4",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a5",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a6",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a7",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "svc:catalog",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:checkout",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:ledger",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:orphan",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:payments",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:recommendations",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "proposed": true,
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:search",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:storefront-api",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    }
+  ],
+  "tied": [
+    {
+      "kb": "0b000000-0000-4000-8000-000000000004",
+      "type": "type:runbooks",
+      "covers": "covers",
+      "nodes": [
+        {
+          "id": "proc:backup",
+          "kind": "procedure",
+          "facets": {
+            "layer": [
+              "layer:physical",
+              "layer:platform"
+            ]
+          }
+        },
+        {
+          "id": "proc:patching",
+          "kind": "procedure",
+          "facets": {
+            "layer": [
+              "layer:physical"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "tie_links": [
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:backup",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:backup",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a3",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a5",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a7",
+      "rel": "covers",
+      "origin": "property"
+    }
+  ],
+  "covered_by": {
+    "7a1e0000-0000-4000-8000-000000000001": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:backup"
+      }
+    ],
+    "host:rack-a1": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:backup"
+      },
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a3": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a5": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a7": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ]
+  },
+  "crossing": [
+    {
+      "name": "hosted-on",
+      "inverse": "hosts"
+    },
+    {
+      "name": "runs-on",
+      "inverse": "runs"
+    }
+  ],
+  "overlays": [
+    {
+      "name": "coverage",
+      "kinds": [
+        "procedure"
+      ],
+      "relations": [
+        "covers"
+      ]
+    }
+  ],
+  "some_hidden": true
+}

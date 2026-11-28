@@ -1,0 +1,20 @@
+:PROPERTIES:
+:ID: svc:checkout
+:KIND: service
+:STATUS: Active
+:NAME_ID: checkout
+:ZONE: public
+:OWNED_BY: [[id:team:storefront][storefront]]
+:RUNS_ON: [[id:7a1e0000-0000-4000-8000-000000000001][vm-web-1]]
+:DEPENDS_ON: [[id:svc:payments][payments]] [[id:svc:catalog][catalog]]
+:END:
+#+title: checkout
+
+* Runbook
+Restart, then check the health endpoint.
+
+* Contacts
+:PROPERTIES:
+:ESCALATION: [[id:team:platform][platform]]
+:END:
+Page the platform team.

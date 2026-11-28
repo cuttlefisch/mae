@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: svc:typo
+:KIND: servise
+:STATUS: Active
+:NAME_ID: typo
+:OWNED_BY: [[id:team:storefront][storefront]]
+:END:
+#+title: typo
+
+* Runbook
+Restart, then check the health endpoint.

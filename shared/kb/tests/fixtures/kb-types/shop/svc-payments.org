@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: svc:payments
+:KIND: service
+:STATUS: Active
+:NAME_ID: Payments
+:ZONE: internal
+:OWNED_BY: [[id:team:storefront][storefront]]
+:DEPENDS_ON: [[id:svc:ledger][ledger]]
+:END:
+#+title: payments
+
+Payments has no runbook yet.

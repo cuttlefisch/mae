@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dp:dns
+:KIND: decision-page
+:DECISION: decision:dns-split
+:DECISION_STATE: Open
+:END:
+#+title: DNS split

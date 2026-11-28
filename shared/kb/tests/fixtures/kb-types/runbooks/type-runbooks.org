@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID: type:runbooks
+:KIND: kb-type
+:TYPE_VERSION: 1
+:MAP: tied
+:TIES_TO: type:shop-map@1
+:COVERS: covers
+:COVERS_ORIGINS: property
+:END:
+#+title: Runbooks
+
+* Kind procedure
+:PROPERTIES:
+:DECL: kind
+:NAME: procedure
+:DERIVED_FACET_LAYER: covers
+:END:

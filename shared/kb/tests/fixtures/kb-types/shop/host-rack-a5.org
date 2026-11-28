@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: host:rack-a5
+:KIND: host
+:STATUS: Active
+:COVERED_BY: [[id:proc:patching][patching]]
+:END:
+#+title: rack-a5
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| Reviewed | 2026-09-01 |

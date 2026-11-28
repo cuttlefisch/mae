@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.226] - 2026-11-28
+
+
+
+
+### Documentation
+
+- *(adr)* ADR-121 KB types, a declared schema layer over the one projection ([37e5598](https://github.com/cuttlefisch/mae/commit/37e55987c1db5c62b9050e0a698e3f523370b7db))
+- *(adr)* ADR-121 D16, a type is in a system map or tied to one ([dfe833d](https://github.com/cuttlefisch/mae/commit/dfe833d1b0f5d5054a10a2c30e18b9e598e90c69))
+- *(adr)* ADR-121 the floors view's seam: anchors, regions, quantity, coverage paths, edge attributes ([22636e3](https://github.com/cuttlefisch/mae/commit/22636e31883d93a67eec325c45986177ee4c9aed))
+- *(adr)* ADR-121 D5.4 states the measured reason against new columns on links ([b6a911e](https://github.com/cuttlefisch/mae/commit/b6a911ed43fe3cb895a55b37ccb1e32eb97344b5))
+
+### Testing
+
+- *(kb)* ADR-121 first-version test KB and oracle ([069394f](https://github.com/cuttlefisch/mae/commit/069394f38ecb2928aa1306598b3a5ceb9643ba25))
+
 ## [0.14.225] - 2026-11-28
 
 
@@ -30,6 +46,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.224 ([7463f7e](https://github.com/cuttlefisch/mae/commit/7463f7e34c9ba04bca937929bc6067304f087856))
+- Bump version to 0.14.225 ([fc813f4](https://github.com/cuttlefisch/mae/commit/fc813f4ed87d95b99084c855df13c192f78b69a0))
 
 ## [0.14.223] - 2026-11-28
 
