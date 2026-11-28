@@ -367,3 +367,71 @@ read its content.
   ciphertext refused for another entry's hash, and a chain that still verifies afterwards.
 - **H-E2:** the editor's switch flow, which re-encrypts every version.
 - **H-E3:** the relayed switch (A4), with a hold keeping its content and reported.
+
+## Amendment 2 (proposed, 2026-11-28): a restore is requested with a member-signed op
+
+**The owner's decision (2026-11-28):** the member who restores a page signs the request with their own
+key. D6 has the daemon write the restored content with its own key and record the requester as an
+editor. That leaves "X asked to restore v12" attested only by the daemon. A reviewer of an
+official record must be able to verify it from X's key.
+
+### R1. The request
+
+`maerollback/v1` is canonical bytes over `kb_id`, `node_id`, `seq` (the version to restore),
+`base_seq` (the latest version the requester saw, so a restore cannot land on a state the requester
+never saw), `author_pubkey`, `epoch` and `issued_at`. It is built the way `maemanifest/v1` is, and
+the author is derived from the public key. It is signed with the member key: in the browser through
+mae-crypto 0.5.0's `sign_rollback_op` / `rollback_op_canonical_bytes`, with the same held-key and
+WebCrypto paths as the manifest ops; in the editor with its identity key.
+
+### R2. The method
+
+`kb/history.rollback {kb_id, node_id, request: {…header, sig}}` replaces D6's `{kb_id, node_id, seq}`.
+The daemon refuses, each with its own error kind, unless all of these hold:
+- the signature verifies;
+- the author is the session's principal, and holds Edit on the KB under the one derivation
+  (`kb_access`);
+- the epoch is the author's current one (the write fence);
+- `issued_at` is within the request window (±5 minutes of the daemon clock);
+- the request has not been applied before (its hash is unique);
+- `base_seq` is still the node's latest version;
+- the target verifies and is not pruned.
+
+A signed request is required on every surface, whether or not `require_signed_content_ops` is set.
+There is one rule, and no unsigned restore.
+
+### R3. The record
+
+The restored content is written as D6 says: by the daemon's own mutation path, as a character diff,
+fenced, and seen by every session. The rollback version's entry carries the request. That needs one
+new field, so entries become `maehistory/v2`:
+- v2 is v1 plus `request` (the canonical bytes, the signature and the public key), present exactly
+  on a rollback;
+- each entry names its own version, so every existing v1 entry keeps its encoding and its hash, and
+  a chain may mix them;
+- verification checks the request's signature inside the chain.
+
+The record shows the two acts apart:
+- `editors` holds `{kind: internal}`: the daemon applied the content;
+- `requested_by` holds the author's fingerprint, with `request_verified`.
+
+A reviewer reads "applied by the daemon at X's verified request", never "edited by X".
+
+### R4. Proven by
+
+- **Attacker cases.** Each is refused and writes nothing:
+  - a forged or re-signed request;
+  - an author who is not the session principal;
+  - a removed member;
+  - a viewer;
+  - a stale epoch;
+  - a replayed request, and one outside the window;
+  - a `base_seq` behind the latest version;
+  - a pruned or tampered target.
+- **Write path.** A second, joined session receives the restore.
+- **Chains.**
+  - A v1 chain still verifies unchanged.
+  - A mixed v1/v2 chain verifies.
+  - Altering any byte of a v2 request fails verification.
+- **Fixture.** A fixture pins the request bytes and the reply for mae-web.
+- **Mutants.** One declared mutant per refusal.
