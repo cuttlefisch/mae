@@ -589,6 +589,23 @@ impl DocStore {
         name: Option<String>,
         summary: Option<String>,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
+        self.history_cut_with(kb_id, node_id, kind, name, summary, None, None)
+            .await
+    }
+
+    /// [`Self::history_checkpoint`] with a rollback's `restored_from` and
+    /// request.
+    #[allow(clippy::too_many_arguments)]
+    async fn history_cut_with(
+        &self,
+        kb_id: &str,
+        node_id: &str,
+        kind: mae_sync::kb::history::VersionKind,
+        name: Option<String>,
+        summary: Option<String>,
+        restored_from: Option<u64>,
+        request: Option<mae_sync::kb::history::RestoreRequest>,
+    ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
         let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
         if !self.has_durable_doc(&doc_name).await {
             return Err(StorageError::DurableDocMissing(doc_name));
@@ -609,11 +626,71 @@ impl DocStore {
             content,
             name,
             summary,
-            restored_from: None,
-            request: None,
+            restored_from,
+            request,
         };
         let now = ((self.clock)() / 1000) as i64;
         self.storage.history_cut(cp, now).await
+    }
+
+    /// ADR-116 D6 + Amendment 2: restore node `node_id` to `target` (a
+    /// verified version's content) at the member-signed `request`.
+    /// 1. The current state is kept as a version first, if it is not the
+    ///    latest already.
+    /// 2. The target is written as the daemon's OWN write, a character diff
+    ///    of every field (`KbNodeDoc::assign`, ADR-092), through
+    ///    `apply_update`, so the epoch fence, the WAL, history and every peer
+    ///    see it like any edit.
+    /// 3. A `rollback` version is cut, always, carrying the request.
+    ///
+    /// Returns that version and the update (for the caller to broadcast).
+    /// Refused before anything is written if `assign` cannot reproduce the
+    /// target's attachments, as the seed refuses.
+    pub async fn history_rollback(
+        &self,
+        kb_id: &str,
+        node_id: &str,
+        target: &mae_sync::kb::MaterializedNode,
+        request: mae_sync::kb::history::RestoreRequest,
+    ) -> Result<(mae_sync::kb::history::HistoryEntry, Vec<u8>, u64), StorageError> {
+        use mae_sync::kb::history::VersionKind;
+        self.history_checkpoint(kb_id, node_id, VersionKind::Edit, None, None)
+            .await?;
+        let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
+        let (state, _) = self.encode_state_and_sv(&doc_name).await?;
+        let mut doc = mae_sync::kb::KbNodeDoc::from_bytes(&state)
+            .map_err(|e| StorageError::Sqlite(format!("{doc_name}: {e}")))?;
+        let update = doc.assign(target);
+        if doc.attachments() != target.attachments {
+            return Err(StorageError::Sqlite(format!(
+                "{doc_name}: the version's attachments cannot be restored onto the node; nothing was written"
+            )));
+        }
+        let by = crate::doc_editors::Attribution::Internal(
+            crate::doc_editors::InternalWriter::HistoryRollback,
+        );
+        let wal = self
+            .apply_update(&doc_name, &update, None, by)
+            .await?
+            .wal_seq;
+        let seq = request.op.seq;
+        let summary = Some(format!(
+            "restored v{seq} at the request of {}",
+            request.op.author
+        ));
+        let entry = self
+            .history_cut_with(
+                kb_id,
+                node_id,
+                VersionKind::Rollback,
+                None,
+                summary,
+                Some(seq),
+                Some(request),
+            )
+            .await?
+            .ok_or_else(|| StorageError::Sqlite("a rollback version was not written".into()))?;
+        Ok((entry, update, wal))
     }
 
     /// Whether any version in `kb_id`'s history still holds content (ADR-116).

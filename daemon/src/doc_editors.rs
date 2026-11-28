@@ -233,6 +233,9 @@ pub enum InternalWriter {
     /// `mae-daemon kb member add|remove`, run by the operator on a KB this
     /// daemon owns.
     OperatorMembership,
+    /// `kb/history.rollback` (ADR-116 D6, Amendment 2): the daemon writes the
+    /// restored content; the member who asked signed the request.
+    HistoryRollback,
 }
 
 impl InternalWriter {
@@ -245,6 +248,7 @@ impl InternalWriter {
             Self::Scheduler => "scheduler",
             Self::Seed => "kb-seed",
             Self::OperatorMembership => "kb-member-cli",
+            Self::HistoryRollback => "history-rollback",
         }
     }
 }

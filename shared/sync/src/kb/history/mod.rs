@@ -144,7 +144,7 @@ impl VersionKind {
     /// repeats the previous version's: a name, or a review freeze, is a
     /// reference someone holds, not a change of content.
     pub fn always_cut(self) -> bool {
-        matches!(self, Self::Named | Self::ReviewFreeze)
+        matches!(self, Self::Named | Self::ReviewFreeze | Self::Rollback)
     }
 
     /// Whether retention may never prune a version of this kind (ADR-116 D5):

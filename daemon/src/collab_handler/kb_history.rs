@@ -404,3 +404,130 @@ async fn verify(
         "failures": failures, "head": null, "head_checked": false, "signed_head": null,
     }))
 }
+
+/// The window (seconds, either way of the daemon clock) a signed rollback
+/// request is accepted in (ADR-116 Amendment 2 R2): long enough for a clock
+/// a few minutes off, short enough that a captured request goes stale. A
+/// replay inside it fails `base_seq` anyway, since the restore cuts a newer
+/// version.
+pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 300;
+
+/// `kb/history.rollback {kb_id, node_id, seq, base_seq, author, author_pubkey,
+/// epoch, issued_at, sig}`, as a JSON-RPC answer.
+pub(super) async fn rollback_response(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    who: (u64, Option<&str>, Transport),
+    id: serde_json::Value,
+    params: &serde_json::Value,
+) -> JsonRpcResponse {
+    match rollback(doc_store, broadcaster, who, params).await {
+        Ok(v) => JsonRpcResponse::success(id, v),
+        Err(e) => JsonRpcResponse::error(id, e),
+    }
+}
+
+/// ADR-116 D6 + Amendment 2: restore a node to an earlier version at a
+/// member-signed request. Every check comes before anything is written.
+async fn rollback(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    (session_id, auth_principal, transport): (u64, Option<&str>, Transport),
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, McpError> {
+    let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
+    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Edit).await?;
+    let coll = load_collection(doc_store, &kb_id)
+        .await
+        .map_err(McpError::from)?;
+    let sender = super::content_verify::OpSender::session(auth_principal, transport);
+    let request = super::content_verify::verify_rollback_op(
+        doc_store,
+        (&kb_id, &node_id),
+        params,
+        sender,
+        &coll,
+    )
+    .await
+    .map_err(McpError::from)?;
+    let now = now_unix();
+    if now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {
+        return Err(McpError::invalid_transition(
+            format!(
+                "the rollback request was issued at {}, more than {ROLLBACK_WINDOW_SECS} s from the daemon's clock ({now})",
+                request.op.issued_at
+            ),
+            "requested",
+            "rollback",
+            Some("request_expired"),
+        ));
+    }
+    let h = load(doc_store, &kb_id, &node_id).await?;
+    let latest = h.last().map_or(0, |e| e.seq);
+    if latest != request.op.base_seq {
+        return Err(McpError::stale_version(
+            format!(
+                "the request was made from version {}, but the latest is {latest}",
+                request.op.base_seq
+            ),
+            &node_id,
+            &latest.to_string(),
+        ));
+    }
+    let at = h
+        .iter()
+        .position(|e| e.seq == request.op.seq)
+        .ok_or_else(|| {
+            McpError::doc_not_found(format!("there is no version {}", request.op.seq))
+        })?;
+    let key = kb_key(doc_store, &kb_id)
+        .await?
+        .ok_or_else(|| McpError::e2e_unsupported(format!("KB '{kb_id}' has no history key")))?;
+    let refuse = |reason: &str, why: String| {
+        McpError::invalid_transition(why, "requested", "rollback", Some(reason))
+    };
+    if verify_chain(&kb_id, &node_id, &h[..=at], None, Some(&key)).is_err() {
+        return Err(refuse(
+            "target_unverified",
+            format!(
+                "version {} does not verify: it is not restored",
+                request.op.seq
+            ),
+        ));
+    }
+    let target = match h[at].node() {
+        Some(Ok(n)) => n,
+        Some(Err(_)) => {
+            return Err(refuse(
+                "target_unverified",
+                "the version's content is unreadable".into(),
+            ))
+        }
+        None => {
+            return Err(refuse(
+                "target_pruned",
+                format!("version {} was pruned: its content is gone", request.op.seq),
+            ))
+        }
+    };
+    let author = request.op.author.clone();
+    let (entry, update, wal_seq) = doc_store
+        .history_rollback(&kb_id, &node_id, &target, request)
+        .await
+        .map_err(|e| McpError::internal_fault(format!("rollback: {e}")))?;
+    broadcaster
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .broadcast(&EditorEvent::SyncUpdate {
+            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),
+            update_base64: update_to_base64(&update),
+            wal_seq,
+            content_header: None,
+        });
+    info!(session = session_id, kb_id = %kb_id, node_id = %node_id, seq = entry.seq,
+        restored_from = ?entry.restored_from, requested_by = %author, "kb/history.rollback");
+    let mut out = entry_json(&entry);
+    out["requested_by"] = serde_json::json!(author);
+    out["request_verified"] = serde_json::json!(true);
+    Ok(out)
+}

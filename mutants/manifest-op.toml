@@ -21,8 +21,14 @@ filter = "test(a_signed_change_must_be_the_sessions_exact_and_current)"
 ref = "G1: the signature verifies"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/content_verify.rs"
-find = '''    if !op.verify(&sig, &pubkey) {'''
-replace = '''    if op.verify(&[], &pubkey) {'''
+find = '''    if !op.verify(&sig, &pubkey) {
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "signed manifest op rejected'''
+replace = '''    if op.verify(&[], &pubkey) {
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "signed manifest op rejected'''
 
 [[mutant]]
 id = "manifest-op/another-sessions-op"
@@ -32,8 +38,8 @@ filter = "test(a_signed_change_must_be_the_sessions_exact_and_current)"
 ref = "G1, F4: a session sends only its own ops"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/content_verify.rs"
-find = '''        if principal != op.author {'''
-replace = '''        if principal.is_empty() {'''
+find = '''        Some(principal) if principal != author => Err(Refusal::new('''
+replace = '''        Some(principal) if principal.is_empty() => Err(Refusal::new('''
 
 [[mutant]]
 id = "manifest-op/stale-epoch-admitted"
@@ -43,8 +49,22 @@ filter = "test(a_signed_change_must_be_the_sessions_exact_and_current)"
 ref = "G1, ADR-023: the epoch fence"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/content_verify.rs"
-find = '''    if member.epoch != op.epoch {'''
+find = '''    if member.epoch != epoch {'''
 replace = '''    if member.epoch != member.epoch {'''
+
+[[mutant]]
+id = "manifest-op/signer-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_signed_change_must_be_the_sessions_exact_and_current)"
+ref = "G1: a manifest op goes through the shared signer checks"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''    .await?;
+    Ok(Some(op.author))'''
+replace = '''    .await
+    .ok();
+    Ok(Some(op.author))'''
 
 [[mutant]]
 id = "manifest-op/unsigned-admitted"

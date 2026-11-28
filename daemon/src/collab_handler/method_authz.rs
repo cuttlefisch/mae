@@ -60,6 +60,7 @@ pub(super) enum Method {
     KbNodeFetch,
     KbNodeUpdate,
     KbHistoryCheckpoint,
+    KbHistoryRollback,
     KbHistoryList,
     KbHistoryGet,
     KbHistoryDiff,
@@ -124,6 +125,7 @@ impl Method {
             "kb/node_fetch" => Self::KbNodeFetch,
             "kb/node_update" => Self::KbNodeUpdate,
             "kb/history.checkpoint" => Self::KbHistoryCheckpoint,
+            "kb/history.rollback" => Self::KbHistoryRollback,
             "kb/history.list" => Self::KbHistoryList,
             "kb/history.get" => Self::KbHistoryGet,
             "kb/history.diff" => Self::KbHistoryDiff,
@@ -221,6 +223,7 @@ impl DocScope {
             | Method::KbNodeFetch
             | Method::KbNodeUpdate
             | Method::KbHistoryCheckpoint
+            | Method::KbHistoryRollback
             | Method::KbHistoryList
             | Method::KbHistoryGet
             | Method::KbHistoryDiff

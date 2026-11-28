@@ -70,7 +70,12 @@ fn content_header(author: &Key, node: &str, epoch: u64, update: &[u8]) -> serde_
     })
 }
 
-fn node_update(author: &Key, node: &str, epoch: u64, update: &[u8]) -> serde_json::Value {
+pub(super) fn node_update(
+    author: &Key,
+    node: &str,
+    epoch: u64,
+    update: &[u8],
+) -> serde_json::Value {
     let mut params = serde_json::json!({"kb_id": KB, "node_id": node,
         "update": update_to_base64(update)});
     for (k, v) in content_header(author, node, epoch, update)

@@ -2080,6 +2080,17 @@ async fn handle_doc_request_inner(
             .await
         }
 
+        Method::KbHistoryRollback => {
+            kb_history::rollback_response(
+                doc_store,
+                broadcaster,
+                (session_id, auth_principal, transport),
+                id,
+                &params,
+            )
+            .await
+        }
+
         m @ (Method::KbHistoryCheckpoint
         | Method::KbHistoryList
         | Method::KbHistoryGet
