@@ -27,6 +27,7 @@ use mae_crypto::identity_challenge::{self as ic, Challenge, ChallengeRefusal, Cl
 use mae_crypto::manifest_op::{ManifestAction, ManifestHeaderError, ManifestOp};
 use mae_crypto::member::{self, MemberKey};
 use mae_crypto::rng;
+use mae_crypto::rollback_op::{RollbackHeaderError, RollbackOp};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -60,11 +61,13 @@ pub enum Op {
     VerifyOp = 20,
     SignManifestOp = 21,
     ManifestOpCanonicalBytes = 22,
+    SignRollbackOp = 23,
+    RollbackOpCanonicalBytes = 24,
 }
 
 impl Op {
     /// Every operation, in ABI order.
-    pub const ALL: [Op; 22] = [
+    pub const ALL: [Op; 24] = [
         Op::Version,
         Op::Generate,
         Op::ImportSeed,
@@ -87,6 +90,8 @@ impl Op {
         Op::VerifyOp,
         Op::SignManifestOp,
         Op::ManifestOpCanonicalBytes,
+        Op::SignRollbackOp,
+        Op::RollbackOpCanonicalBytes,
     ];
 
     pub fn from_u32(n: u32) -> Option<Op> {
@@ -147,6 +152,16 @@ impl From<ManifestHeaderError> for ApiError {
             ManifestHeaderError::EmptyField(_) => Self::new("empty-field", e),
             ManifestHeaderError::NulInField(_) => Self::new("nul-in-field", e),
             ManifestHeaderError::TitleOnRemove => Self::new("title-on-remove", e),
+        }
+    }
+}
+
+impl From<RollbackHeaderError> for ApiError {
+    fn from(e: RollbackHeaderError) -> Self {
+        match e {
+            RollbackHeaderError::EmptyField(_) => Self::new("empty-field", e),
+            RollbackHeaderError::NulInField(_) => Self::new("nul-in-field", e),
+            RollbackHeaderError::SeqNotBeforeBase => Self::new("seq-not-before-base", e),
         }
     }
 }
@@ -215,6 +230,8 @@ fn run(op: Op, r: &[u8]) -> Result<String, ApiError> {
         Op::VerifyOp => verify_op(r),
         Op::SignManifestOp => sign_manifest_op(r),
         Op::ManifestOpCanonicalBytes => manifest_op_canonical_bytes(r),
+        Op::SignRollbackOp => sign_rollback_op(r),
+        Op::RollbackOpCanonicalBytes => rollback_op_canonical_bytes(r),
     }
 }
 
@@ -966,5 +983,135 @@ fn manifest_op_canonical_bytes(r: &[u8]) -> Result<String, ApiError> {
     out(&Unsigned {
         canonical: STANDARD.encode(op.canonical_bytes()),
         header: manifest_header(&op, public),
+    })
+}
+
+// ---- rollback requests (ADR-116 Amendment 2, R1) ----
+
+/// A restore request's fields, as `sign_rollback_op` and
+/// `rollback_op_canonical_bytes` take them: restore version `seq` of the
+/// node, seen with `base_seq` as its latest version.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollbackReq<'a> {
+    /// `sign_rollback_op` only: the held key.
+    #[serde(default)]
+    key: Option<u32>,
+    /// `rollback_op_canonical_bytes` only: the signing key's public half.
+    #[serde(borrow, default)]
+    author_pubkey: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    kb_id: Cow<'a, str>,
+    #[serde(borrow)]
+    node_id: Cow<'a, str>,
+    seq: u64,
+    base_seq: u64,
+    /// Decimal text, as `sign_op`'s.
+    #[serde(borrow)]
+    epoch: Cow<'a, str>,
+    issued_at: u64,
+}
+
+/// The request `req` names for the key whose fingerprint is `author`, checked
+/// as the daemon checks it (ids present, no NUL, `1 <= seq < base_seq`).
+fn rollback_op(req: &RollbackReq, author: String) -> Result<RollbackOp, ApiError> {
+    let op = RollbackOp {
+        kb_id: req.kb_id.to_string(),
+        node_id: req.node_id.to_string(),
+        seq: req.seq,
+        base_seq: req.base_seq,
+        author,
+        epoch: decimal_u64("epoch", &req.epoch)?,
+        issued_at: req.issued_at,
+    };
+    op.check()?;
+    Ok(op)
+}
+
+/// The params `kb/history.rollback` reads, so the client sends them as they
+/// are and shows what was signed.
+#[derive(Serialize)]
+struct RollbackHeader {
+    kb_id: String,
+    node_id: String,
+    seq: u64,
+    base_seq: u64,
+    author: String,
+    epoch: String,
+    issued_at: u64,
+    author_pubkey: String,
+}
+
+fn rollback_header(op: &RollbackOp, public: [u8; 32]) -> RollbackHeader {
+    RollbackHeader {
+        kb_id: op.kb_id.clone(),
+        node_id: op.node_id.clone(),
+        seq: op.seq,
+        base_seq: op.base_seq,
+        author: op.author.clone(),
+        epoch: op.epoch.to_string(),
+        issued_at: op.issued_at,
+        author_pubkey: STANDARD.encode(public),
+    }
+}
+
+/// `sign_rollback_op`: a restore request signed by the held key, whose
+/// fingerprint is the author. The module builds the signed bytes itself from
+/// the parsed fields; it never signs bytes a caller supplies.
+fn sign_rollback_op(r: &[u8]) -> Result<String, ApiError> {
+    let req: RollbackReq = parse(r)?;
+    if req.author_pubkey.is_some() {
+        return Err(ApiError::new(
+            "bad-request",
+            "author_pubkey belongs to rollback_op_canonical_bytes",
+        ));
+    }
+    let handle = req
+        .key
+        .ok_or_else(|| ApiError::new("bad-request", "sign_rollback_op needs key"))?;
+    let (op, sig, public) = held(handle, |k| {
+        let op = rollback_op(&req, k.fingerprint())?;
+        let sig = op.sign_with(k);
+        Ok::<_, ApiError>((op, sig, k.public_key()))
+    })??;
+    #[derive(Serialize)]
+    struct Signed {
+        #[serde(flatten)]
+        header: RollbackHeader,
+        sig: String,
+    }
+    out(&Signed {
+        header: rollback_header(&op, public),
+        sig: STANDARD.encode(sig),
+    })
+}
+
+/// `rollback_op_canonical_bytes`: the exact bytes the daemon verifies, for a
+/// key held outside the module, and the params to send with the signature.
+fn rollback_op_canonical_bytes(r: &[u8]) -> Result<String, ApiError> {
+    let req: RollbackReq = parse(r)?;
+    if req.key.is_some() {
+        return Err(ApiError::new(
+            "bad-request",
+            "key belongs to sign_rollback_op",
+        ));
+    }
+    let pubkey = req.author_pubkey.as_deref().ok_or_else(|| {
+        ApiError::new(
+            "bad-request",
+            "rollback_op_canonical_bytes needs author_pubkey",
+        )
+    })?;
+    let public = *bytes32("author_pubkey", pubkey)?;
+    let op = rollback_op(&req, member::fingerprint(&public))?;
+    #[derive(Serialize)]
+    struct Unsigned {
+        canonical: String,
+        #[serde(flatten)]
+        header: RollbackHeader,
+    }
+    out(&Unsigned {
+        canonical: STANDARD.encode(op.canonical_bytes()),
+        header: rollback_header(&op, public),
     })
 }

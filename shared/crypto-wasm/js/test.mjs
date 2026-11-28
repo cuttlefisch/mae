@@ -42,6 +42,7 @@ const OPS = new Map([
   ['backupSeal', 10], ['backupOpen', 11], ['backupParams', 12], ['contentKeyGenerate', 13],
   ['contentSeal', 14], ['contentOpen', 15], ['contentWrap', 16], ['contentUnwrap', 17], ['signOp', 18],
   ['opCanonicalBytes', 19], ['verifyOp', 20], ['signManifestOp', 21], ['manifestOpCanonicalBytes', 22],
+  ['signRollbackOp', 23], ['rollbackOpCanonicalBytes', 24],
 ]);
 const FAST = { m: 19456, t: 2, p: 1 };
 const ISS = 'https://idp.example.com';
@@ -227,6 +228,19 @@ check(wasmBytes.length <= SIZE_BUDGET, `size ${wasmBytes.length} > budget ${SIZE
     check(codeOf(() => m.signManifestOp({ key: k.key, ...mop, title: 'a\0b' })) === 'nul-in-field', 'a NUL in the title is refused');
     check(codeOf(() => m.signManifestOp({ key: k.key, ...mop, action: 'remove' })) === 'title-on-remove', 'a titled removal is refused');
     check(codeOf(() => m.signManifestOp({ key: k.key, ...mop, action: 'rename' })) === 'bad-request', 'an unknown action is refused');
+
+    // ADR-116 Amendment 2: a restore request, the pinned vector of mae-crypto's rollback_op tests.
+    const rop = { kb_id: 'kb-alpha', node_id: 'concept:buffer', seq: 3, base_seq: 12, epoch: '7', issued_at: 1790000000 };
+    const rs = m.signRollbackOp({ key: k.key, ...rop });
+    check(Buffer.from(rs.sig, 'base64').toString('hex') === '7e49f96717f1e2b2abe8c957bcc66c6a144781cc8692983c568c033842ea93f7fb6365355cea1a9910ebc7d26912f9093c55c618018c1de0b36def70afd0bb01',
+      'signRollbackOp: the pinned vector');
+    check(rs.author === k.fingerprint && rs.seq === 3 && rs.base_seq === 12, 'signRollbackOp: returns what it signed');
+    const ru = m.rollbackOpCanonicalBytes({ ...rop, author_pubkey: k.public_key });
+    const rsig = Buffer.from(await crypto.subtle.sign({ name: 'Ed25519' }, priv, Buffer.from(ru.canonical, 'base64')));
+    check(rsig.toString('base64') === rs.sig, 'WebCrypto over rollbackOpCanonicalBytes: the pinned vector');
+    check(codeOf(() => m.signRollbackOp({ key: k.key, ...rop, seq: 12 })) === 'seq-not-before-base', 'restoring the latest is refused');
+    check(codeOf(() => m.signRollbackOp({ key: k.key, ...rop, seq: 0 })) === 'seq-not-before-base', 'version 0 is refused');
+    check(codeOf(() => m.signRollbackOp({ key: k.key, ...rop, node_id: 'x\0y' })) === 'nul-in-field', 'a NUL in the node id is refused');
   }
   // And a signature verifies over exactly the challenge bytes.
   const signed = w.map(result).find((r) => r.ok && r.result.body);
