@@ -345,6 +345,10 @@ pub struct ApplyResult {
     pub update: Vec<u8>,
     /// The WAL sequence ID assigned to this update.
     pub wal_seq: u64,
+    /// A restore's rollback version, read back under the document's lock
+    /// (every cut of the node takes it, so it is the node's latest then).
+    /// `None` for any other write, or if it could not be read back.
+    pub cut: Option<crate::storage::Listed>,
 }
 
 /// May this access bring a DURABLE document into existence? (ADR-105.)
@@ -703,15 +707,16 @@ impl DocStore {
     ///    request, is cut after it.
     ///
     /// All of it commits or none does. Refused, with nothing written, if the
-    /// target's attachments cannot be restored. Returns that version and the
-    /// update (for the caller to broadcast).
+    /// target's attachments cannot be restored. Returns that version (`None`
+    /// only if it could not be read back: the restore stands), the update and
+    /// its WAL id, for the caller to broadcast whatever the version read says.
     pub async fn history_rollback(
         &self,
         kb_id: &str,
         node_id: &str,
         target: &mae_sync::kb::MaterializedNode,
         request: mae_sync::kb::history::RestoreRequest,
-    ) -> Result<(crate::storage::Listed, Vec<u8>, u64), StorageError> {
+    ) -> Result<(Option<crate::storage::Listed>, Vec<u8>, u64), StorageError> {
         use mae_sync::kb::history::VersionKind;
         let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
         if !self.has_durable_doc(&doc_name).await {
@@ -741,14 +746,7 @@ impl DocStore {
             after: Box::new(after),
         };
         let applied = self.apply_patch(&doc_name, patch, None, by.into()).await?;
-        // The version this write cut: the rollback covering its WAL id. A
-        // later write may have cut another since the lock was released.
-        let recent = self.storage.history_page(kb_id, node_id, None, 3).await?;
-        let entry = recent
-            .into_iter()
-            .find(|l| l.entry.kind == VersionKind::Rollback && l.entry.wal_to == applied.wal_seq)
-            .ok_or_else(|| StorageError::Sqlite("the rollback version was not found".into()))?;
-        Ok((entry, applied.update, applied.wal_seq))
+        Ok((applied.cut, applied.update, applied.wal_seq))
     }
 
     /// Whether any version in `kb_id`'s history still holds content (ADR-116).
@@ -1653,9 +1651,6 @@ impl DocStore {
         client_id: Option<u64>,
         by: impl Into<Writer<'_>>,
     ) -> Result<ApplyResult, StorageError> {
-        // Validate before touching storage.
-        validate_update(update)
-            .map_err(|e| StorageError::Sqlite(format!("invalid update: {e}")))?;
         self.apply_patch(doc_name, Patch::Bytes(update), client_id, by.into())
             .await
     }
@@ -1669,6 +1664,12 @@ impl DocStore {
         client_id: Option<u64>,
         by: Writer<'_>,
     ) -> Result<ApplyResult, StorageError> {
+        // Validate before touching storage (a restore's update is computed,
+        // and validated, under the lock).
+        if let Patch::Bytes(update) = &patch {
+            validate_update(update)
+                .map_err(|e| StorageError::Sqlite(format!("invalid update: {e}")))?;
+        }
         // A collection write holds its KB's switch gate first (lock order:
         // `doc_store_e2e_switch`), so a review request and a switch serialize.
         let switch = self.collection_switch_gate(doc_name).await;
@@ -1681,7 +1682,7 @@ impl DocStore {
         #[cfg(test)]
         Self::pause_at(&self.pauses.apply).await;
         let kb = switch.as_ref().map(|(k, _)| k.as_str());
-        let (should_compact, wal_id, update) = {
+        let (should_compact, wal_id, update, cut) = {
             let mut doc = entry.lock().await;
             self.apply_locked(doc_name, &mut doc, kb, patch, client_id, by)
                 .await?
@@ -1700,13 +1701,14 @@ impl DocStore {
         Ok(ApplyResult {
             update,
             wal_seq: wal_id,
+            cut,
         })
     }
 
     /// Apply, measure, log — all under the document's lock (held by the
     /// caller), so no other update interleaves and no reader sees a state that
-    /// is then taken back. Returns whether to compact, the WAL id and the
-    /// update applied.
+    /// is then taken back. Returns whether to compact, the WAL id, the
+    /// update applied, and a restore's rollback version read back.
     ///
     /// @ai-caution: [sync] The size check measures the document AFTER applying,
     /// never "size before + update length": yrs holds an update whose
@@ -1720,7 +1722,7 @@ impl DocStore {
         patch: Patch<'_>,
         client_id: Option<u64>,
         by: Writer<'_>,
-    ) -> Result<(bool, u64, Vec<u8>), StorageError> {
+    ) -> Result<(bool, u64, Vec<u8>, Option<crate::storage::Listed>), StorageError> {
         // ADR-116 D2: decided before the update lands, since the version a
         // handoff cuts is the node as the previous session left it.
         let mut stamp = self.stamp(by);
@@ -1766,7 +1768,28 @@ impl DocStore {
         // Force compaction at WAL entry hard limit.
         let forced = self.max_wal_entries > 0 && doc.update_count >= self.max_wal_entries;
         let compact = forced || doc.update_count >= self.compact_threshold;
-        Ok((compact, wal_id, update))
+        let cut = match &stamp.after {
+            Some(a) => self.cut_read_back(&a.checkpoint).await,
+            None => None,
+        };
+        Ok((compact, wal_id, update, cut))
+    }
+
+    /// The node's latest version, which under the document's lock is the one
+    /// this write just cut. A read that fails is logged: the write stands.
+    async fn cut_read_back(&self, cp: &Checkpoint) -> Option<crate::storage::Listed> {
+        match self
+            .storage
+            .history_page(&cp.kb_id, &cp.node_id, None, 1)
+            .await
+        {
+            Ok(page) => page.into_iter().next(),
+            Err(e) => {
+                warn!(kb_id = %cp.kb_id, node_id = %cp.node_id, error = %e,
+                    "rollback: committed, but its version could not be read back");
+                None
+            }
+        }
     }
 
     /// A restore's version, of the node as the restore leaves it, which must
@@ -2276,6 +2299,7 @@ impl DocStore {
         Ok(ApplyResult {
             update: update.to_vec(),
             wal_seq: wal_id,
+            cut: None,
         })
     }
 

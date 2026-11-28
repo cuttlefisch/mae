@@ -577,7 +577,7 @@ async fn rollback(
             }
             e => McpError::internal_fault(format!("rollback: {e}")),
         })?;
-    let entry = &listed.entry;
+
     broadcaster
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -587,6 +587,13 @@ async fn rollback(
             wal_seq,
             content_header: None,
         });
+    // Broadcast first: the restore is committed whatever the read back says.
+    let Some(listed) = listed else {
+        return Err(McpError::internal_fault(
+            "the restore was applied, but its version could not be read back".into(),
+        ));
+    };
+    let entry = &listed.entry;
     info!(session = session_id, kb_id = %kb_id, node_id = %node_id, seq = entry.seq,
         restored_from = ?entry.restored_from, requested_by = %author, "kb/history.rollback");
     let mut out = record_json(entry, listed.pruned);

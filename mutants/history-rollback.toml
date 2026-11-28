@@ -209,3 +209,14 @@ ref = "the module refuses a restore of nothing before signing"
 file = "shared/crypto-wasm/src/api.rs"
 find = '''    op.check().map(|()| op).map_err(ApiError::from)'''
 replace = '''    Ok(op)'''
+
+[[mutant]]
+id = "history-rollback/version-not-read-back"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_signed_restore_is_applied_broadcast_and_recorded)"
+ref = "second review of P4: the version is read back under the lock"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            Some(a) => self.cut_read_back(&a.checkpoint).await,'''
+replace = '''            Some(a) => { let _ = a; None }'''

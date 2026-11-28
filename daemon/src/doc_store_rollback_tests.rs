@@ -86,8 +86,8 @@ async fn two_restores_from_one_base_land_once() {
         store.history_rollback(KB, NODE, &t2, request(2, 3)),
     );
     let (won, lost) = match (a, b) {
-        (Ok(w), Err(l)) => (w.0.entry, l),
-        (Err(l), Ok(w)) => (w.0.entry, l),
+        (Ok(w), Err(l)) => (w.0.expect("its version").entry, l),
+        (Err(l), Ok(w)) => (w.0.expect("its version").entry, l),
         other => panic!("exactly one must land: {other:?}"),
     };
     assert!(
