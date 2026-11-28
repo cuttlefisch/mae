@@ -698,6 +698,8 @@ Source: `shared/syntax/src/lib.rs`
 | `get-option` | `scheme/src/runtime/state_sync_inject_kb.rs` |
 | `get-selection` | `scheme/src/runtime/state_sync_inject.rs` |
 | `goto-char` | `scheme/src/runtime/test_primitives.rs` |
+| `iso8601->seconds` | `scheme/src/runtime/iso_dates.rs` |
+| `iso8601-duration->seconds` | `scheme/src/runtime/iso_dates.rs` |
 | `kb-add-link!` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-add-member` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-add-meta-member!` | `scheme/src/runtime/kb_primitives.rs` |
@@ -796,6 +798,7 @@ Source: `shared/syntax/src/lib.rs`
 | `remove-hook!` | `scheme/src/runtime/keybindings.rs` |
 | `require-feature` | `scheme/src/runtime/io_packages.rs` |
 | `run-command` | `scheme/src/runtime/editor_ops.rs` |
+| `seconds->iso8601` | `scheme/src/runtime/iso_dates.rs` |
 | `set-buffer-kind-replaceable!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-display-rule!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-group-name` | `scheme/src/runtime/editor_ops.rs` |

@@ -32,6 +32,7 @@ use crate::vm::Vm;
 mod editor_ops;
 mod evidence_prims;
 mod io_packages;
+mod iso_dates;
 mod kb_crud;
 mod kb_export;
 mod kb_graph_view;
@@ -51,6 +52,7 @@ mod test_primitives;
 use editor_ops::register_editor_ops_fns;
 use evidence_prims::register_evidence_fns;
 use io_packages::register_io_package_fns;
+use iso_dates::register_iso_date_fns;
 use kb_crud::{register_kb_crud_fns, register_kb_property_fns};
 use kb_export::register_kb_export_fns;
 use kb_graph_view::register_kb_graph_view_fns;
@@ -638,6 +640,7 @@ impl SchemeRuntime {
         register_kb_export_fns(&mut vm, &shared);
         register_misc_primitive_fns(&mut vm, &shared);
         register_evidence_fns(&mut vm);
+        register_iso_date_fns(&mut vm);
         register_test_primitive_fns(&mut vm, &shared);
 
         // Register default values for state-injected variables

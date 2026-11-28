@@ -891,6 +891,27 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "(sha256-file \"/var/tmp/run/evidence.txt\")",
             "file-io",
         ),
+        (
+            "iso8601->seconds",
+            "(iso8601->seconds STR)",
+            "Unix seconds of an RFC 3339 date-time with Z or an offset, or of a YYYY-MM-DD date (midnight UTC); a fraction is floored. A time without an offset is refused.",
+            "(iso8601->seconds \"2026-11-28T16:00:00+01:00\") ; => 1795878000",
+            "string-utils",
+        ),
+        (
+            "seconds->iso8601",
+            "(seconds->iso8601 N)",
+            "Unix seconds N as an RFC 3339 UTC date-time: YYYY-MM-DDTHH:MM:SSZ.",
+            "(seconds->iso8601 1795878000) ; => \"2026-11-28T15:00:00Z\"",
+            "string-utils",
+        ),
+        (
+            "iso8601-duration->seconds",
+            "(iso8601-duration->seconds STR)",
+            "Seconds in an ISO-8601 duration, PnW or PnDTnHnMnS with integers (a day is 86400 s). Years and months are refused: their length depends on the date they start from.",
+            "(iso8601-duration->seconds \"P30D\") ; => 2592000",
+            "string-utils",
+        ),
         // Agenda
         (
             "agenda-add!",
@@ -2179,6 +2200,14 @@ mod tests {
         (
             "scheme/runtime/evidence_prims_tests.rs",
             include_str!("../../../scheme/src/runtime/evidence_prims_tests.rs"),
+        ),
+        (
+            "scheme/runtime/iso_dates.rs",
+            include_str!("../../../scheme/src/runtime/iso_dates.rs"),
+        ),
+        (
+            "scheme/runtime/iso_dates_tests.rs",
+            include_str!("../../../scheme/src/runtime/iso_dates_tests.rs"),
         ),
         (
             "scheme/runtime/shell_agenda.rs",

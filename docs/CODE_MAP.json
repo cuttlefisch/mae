@@ -1898,6 +1898,14 @@
       "source": "scheme/src/runtime/test_primitives.rs"
     },
     {
+      "name": "iso8601->seconds",
+      "source": "scheme/src/runtime/iso_dates.rs"
+    },
+    {
+      "name": "iso8601-duration->seconds",
+      "source": "scheme/src/runtime/iso_dates.rs"
+    },
+    {
       "name": "kb-add-link!",
       "source": "scheme/src/runtime/kb_primitives.rs"
     },
@@ -2288,6 +2296,10 @@
     {
       "name": "run-command",
       "source": "scheme/src/runtime/editor_ops.rs"
+    },
+    {
+      "name": "seconds->iso8601",
+      "source": "scheme/src/runtime/iso_dates.rs"
     },
     {
       "name": "set-buffer-kind-replaceable!",

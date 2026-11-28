@@ -68,3 +68,36 @@ ref = "only the bytes read are hashed"
 file = "crates/scheme/src/runtime/evidence_prims.rs"
 find = '''        h.update(&buf[..n]);'''
 replace = '''        h.update(&buf);'''
+
+[[mutant]]
+id = "evidence-prims/months-accepted"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(calendar_or_malformed_durations_are_refused)"
+ref = "a duration in months is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/iso_dates.rs"
+find = '''    take(date, &[('W', 604_800), ('D', 86_400)])?;'''
+replace = '''    take(date, &[('W', 604_800), ('M', 2_592_000), ('D', 86_400)])?;'''
+
+[[mutant]]
+id = "evidence-prims/designator-order"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(calendar_or_malformed_durations_are_refused)"
+ref = "designators come in order, each at most once"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/iso_dates.rs"
+find = '''            next += pos + 1;'''
+replace = '''            let _ = pos;'''
+
+[[mutant]]
+id = "evidence-prims/duration-overflow"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(calendar_or_malformed_durations_are_refused)"
+ref = "an overflowing duration is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/iso_dates.rs"
+find = '''            let secs = n.checked_mul(units[next + pos].1).ok_or_else(bad)?;'''
+replace = '''            let secs = n.wrapping_mul(units[next + pos].1);'''
