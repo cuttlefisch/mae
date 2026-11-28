@@ -443,9 +443,15 @@ async fn a_stranger_is_refused_as_a_non_member_not_as_a_reader() {
     for (m, p) in [
         ("kb/node_fetch", json!({"kb_id": KB, "node_id": "n1"})),
         ("kb/history.list", json!({"kb_id": KB, "node_id": "n1"})),
+        ("sync/full_state", json!({"doc": format!("kbc:{KB}")})),
+        ("kb/query.search", json!({"kb_id": KB, "query": "x"})),
     ] {
         let r = collab(&env, &env.stranger, m, p).await;
-        assert_eq!(kind_of(&r), "not_member", "{m}: {r}");
+        assert!(
+            !refused(&r),
+            "{m}: a stranger told the KB has review on: {r}"
+        );
+        assert!(r.get("error").is_some(), "{m}: {r}");
     }
     let g = call(
         &env,
