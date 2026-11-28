@@ -1,0 +1,19 @@
+# The registry lookup scans once (#1067). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-registry/find-by-uuid-quadratic"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(registry_find_by_uuid_compares_each_entry_at_most_once)"
+ref = "#1067: a nested lookup inside the scan, the regression the old timing test was meant to catch"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            lookup_work::bump();
+            i.uuid == uuid'''
+replace = '''            lookup_work::bump();
+            let _ = self.instances.iter().filter(|j| {
+                #[cfg(test)]
+                lookup_work::bump();
+                j.uuid == i.uuid
+            }).count();
+            i.uuid == uuid'''
