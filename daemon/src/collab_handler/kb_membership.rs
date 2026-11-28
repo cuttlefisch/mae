@@ -234,6 +234,24 @@ pub(super) async fn handle_kb_join(
         }
     }
 
+    // ADR-113 Amendment 5: a reader of a review-enabled KB is admitted but
+    // sent no document. The collection lists every node's id and title,
+    // unapproved ones included, so it is not sent either.
+    if super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {
+        let epoch = match load_collection(doc_store, &kb_id).await {
+            Ok(coll) => join_epoch(doc_store, &kb_id, &coll, auth_principal).await,
+            Err(_) => None,
+        };
+        info!(session = session_id, kb_id = %kb_id, "kb/join: a reader, published view only");
+        return JsonRpcResponse::success(
+            id,
+            serde_json::json!({
+                "kb_id": kb_id, "principal": auth_principal, "epoch": epoch,
+                "nodes": [], "review_enabled": true, "published_view_only": true,
+            }),
+        );
+    }
+
     // Read the collection doc.
     let collection_doc = format!("kbc:{kb_id}");
     let (collection_state, _sv) = match doc_store.encode_state_and_sv(&collection_doc).await {
@@ -300,11 +318,23 @@ pub(super) async fn handle_kb_join(
         "nodes": joined.nodes,
         "principal": auth_principal,
         "epoch": epoch,
+        "review_enabled": joined_review_enabled(doc_store, &kb_id).await,
+        "published_view_only": false,
     });
     if let Some(next) = joined.next_after {
         result["next_after"] = serde_json::json!(next);
     }
     JsonRpcResponse::success(id, result)
+}
+
+/// Whether publication review is on for a KB a member joined in full: never
+/// for an E2E KB, which review does not serve (ADR-113 Amendment 5).
+async fn joined_review_enabled(doc_store: &DocStore, kb_id: &str) -> bool {
+    let e2e = match load_collection(doc_store, kb_id).await {
+        Ok(coll) => kb_is_e2e(doc_store, kb_id, &coll).await,
+        Err(_) => false,
+    };
+    !e2e && super::published_view::review_on(doc_store, kb_id).await
 }
 
 /// ADR-022 Amendment 1 E2: which nodes one `kb/join` reply carries.

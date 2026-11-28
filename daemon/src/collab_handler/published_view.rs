@@ -1,0 +1,203 @@
+//! ADR-113 Amendment 5: a reader of a review-enabled KB has the published view
+//! only, on every surface.
+//!
+//! A **reader** is a member whose role on a KB with publication review on is
+//! below `editor` (P1). A reader receives only content derived from published
+//! revisions, and nothing from which it could tell that a draft exists (P2).
+//!
+//! Deny by default (P3): every method the collab dispatcher routes declares,
+//! in [`reader_view`], how it honours the published view. The match is
+//! exhaustive with no `_` arm, so a new method cannot compile without a
+//! declaration. Each declaration is enforced where the method is served:
+//! - `Refused` methods that name a KB document are refused here, at the
+//!   dispatcher's chokepoint ([`refuse_reader`]);
+//! - the history methods, the derived `kb/query.*` methods and the published
+//!   reads are enforced in the module that serves them, which the HTTPS
+//!   listener shares (`kb_history`, `kb_query`), so one rule covers both
+//!   surfaces;
+//! - deliveries are enforced by the delivery gate.
+//!
+//! @ai-caution: [authz] Never add a read path for KB content without a
+//! declaration here and a reader test. A reader must never be the one to find
+//! out that a path was missed.
+
+use super::method_authz::Method;
+use super::*;
+
+/// How a surface honours the published view for a reader (A5 P3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReaderView {
+    /// It serves a reader the published derivation.
+    Published,
+    /// A reader gets `published_view_only`, the same answer whatever the
+    /// address.
+    Refused,
+    /// It carries no node content: membership, policy, the caller's own key.
+    NoContent,
+    /// A write or an administrative act: a reader (below editor) is already
+    /// refused it by its role gate.
+    RoleGated,
+    /// It cannot reach a KB document at all (`DocScope::NonKbDocOnly`,
+    /// `Enumerates`).
+    NotKb,
+}
+
+/// The declaration for each collab method. Exhaustive by construction.
+pub(super) fn reader_view(m: Method) -> ReaderView {
+    use ReaderView::*;
+    match m {
+        Method::SyncStateVector
+        | Method::SyncAwareness
+        | Method::SyncFullState
+        | Method::SyncDiff
+        | Method::SyncResync => Refused,
+        Method::SyncUpdate => RoleGated,
+
+        Method::SyncShare
+        | Method::DocsList
+        | Method::DocsContent
+        | Method::DocsStats
+        | Method::DocsMetadata
+        | Method::DocsSaveIntent
+        | Method::DocsSaveCommitted
+        | Method::DocsDelete
+        | Method::DebugStats => NotKb,
+
+        // The join admits a reader but sends it no document (kb_membership).
+        Method::KbJoin => Published,
+        Method::KbNodeFetch | Method::KbQueryGet | Method::KbQueryList => Published,
+
+        Method::KbHistoryList
+        | Method::KbHistoryGet
+        | Method::KbHistoryDiff
+        | Method::KbHistoryVerify
+        // Keyed by a content hash: the working copy's hash is an oracle.
+        | Method::KbFetchArtifact
+        // Derived from the working copy until a published derivation exists
+        // (the owner, 2026-11-28: refused in the first phase).
+        | Method::KbQuerySearch
+        | Method::KbQueryGraph => Refused,
+
+        Method::KbList
+        | Method::KbLeave
+        | Method::KbQueryCapabilities
+        | Method::KbQueryMyWrappedKey
+        | Method::KbQuerySelfToken => NoContent,
+
+        Method::KbRegister
+        | Method::KbUnregister
+        | Method::KbShare
+        | Method::KbNodeUpdate
+        | Method::KbHistoryCheckpoint
+        | Method::KbCollectionOp
+        | Method::KbClaimLease
+        | Method::KbAddMember
+        | Method::KbRemoveMember
+        | Method::KbCollectionNodeAdd
+        | Method::KbCollectionNodeRemove
+        | Method::KbSetPolicy
+        | Method::KbBlockPrincipal
+        | Method::KbUnblockPrincipal
+        | Method::KbBlocklist
+        | Method::KbSetGovernance
+        | Method::KbRevoke
+        | Method::KbListPending
+        | Method::KbApproveMember => RoleGated,
+    }
+}
+
+/// Whether publication review is on for `kb_id`. A policy that cannot be read
+/// reads as on: fail closed.
+pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
+    let kb = kb_id.to_string();
+    let on = doc_store
+        .review_read(move |c| crate::review::store::policy(c, &kb).map(|p| p.review_enabled))
+        .await;
+    on.unwrap_or_else(|e| {
+        warn!(kb_id, error = %e, "published view: review policy unreadable; read as on");
+        true
+    })
+}
+
+/// Whether `principal` is a reader of `kb_id` now (A5 P1): a MEMBER below
+/// `editor`, on a plaintext KB with review on. A non-member is not a reader:
+/// the access gates refuse it, and answering it `published_view_only` would
+/// tell it the KB has review on. The loopback operator (no principal) is
+/// trusted for every KB and is not a reader. A collection that cannot be read
+/// makes no reader: every path that serves content needs the collection too,
+/// and refuses without it, with its own kind (`kb_not_found`, …).
+pub(crate) async fn is_reader(doc_store: &DocStore, kb_id: &str, principal: Option<&str>) -> bool {
+    let Some(principal) = principal else {
+        return false;
+    };
+    let Ok(coll) = load_collection(doc_store, kb_id).await else {
+        return false;
+    };
+    match member_role(doc_store, kb_id, &coll, principal).await.0 {
+        None => return false,
+        Some(role) if role.includes(SyncRole::Editor) => return false,
+        Some(_) => {}
+    }
+    if kb_is_e2e(doc_store, kb_id, &coll).await {
+        return false;
+    }
+    review_on(doc_store, kb_id).await
+}
+
+/// The refusal a reader gets, whatever it asked for.
+pub(crate) fn refusal(kb_id: &str) -> McpError {
+    McpError::published_view_only(format!(
+        "KB '{kb_id}' shows readers its published pages only; this needs the editor role"
+    ))
+}
+
+/// The KB a request names: its `kb_id`, or the KB of the document it names.
+fn kb_named(params: &serde_json::Value) -> Option<String> {
+    if let Some(kb) = params.get("kb_id").and_then(|v| v.as_str()) {
+        return Some(kb.to_string());
+    }
+    params
+        .get("doc")
+        .and_then(|v| v.as_str())
+        .and_then(super::delivery_gate::kb_of)
+}
+
+/// The dispatcher's chokepoint for the `Refused` methods that are served in
+/// this module's caller (`sync/*` on a KB document, `kb/fetch_artifact`). The
+/// history and query methods are enforced where they are served (see the
+/// module header). `None` lets the request through to its own gate.
+pub(super) async fn refuse_reader(
+    doc_store: &DocStore,
+    method: Method,
+    params: &serde_json::Value,
+    principal: Option<&str>,
+    id: &serde_json::Value,
+) -> Option<JsonRpcResponse> {
+    // Enforced where they are served, which the HTTPS listener shares: one
+    // place per rule, never a second copy here.
+    let shared = matches!(
+        method,
+        Method::KbHistoryList
+            | Method::KbHistoryGet
+            | Method::KbHistoryDiff
+            | Method::KbHistoryVerify
+            | Method::KbQuerySearch
+            | Method::KbQueryGraph
+    );
+    if shared || reader_view(method) != ReaderView::Refused {
+        return None;
+    }
+    let kb_id = kb_named(params)?;
+    if !is_reader(doc_store, &kb_id, principal).await {
+        return None;
+    }
+    info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");
+    Some(JsonRpcResponse::error(id.clone(), refusal(&kb_id)))
+}
+
+/// The declaration for the collab method named `name`, `None` for a name the
+/// dispatcher does not route. For the test that sweeps every method.
+#[cfg(test)]
+pub(crate) fn declaration(name: &str) -> Option<ReaderView> {
+    Method::parse(name).map(reader_view)
+}

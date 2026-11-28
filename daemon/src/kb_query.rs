@@ -112,6 +112,11 @@ pub async fn dispatch(
         return my_kbs(doc_store, principal).await;
     }
     let kb_id = required_str(params, "kb_id")?.to_string();
+    // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
+    // view only, whatever it asks for.
+    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal).await {
+        return reader_dispatch(method, params, doc_store, &kb_id, principal, limits).await;
+    }
     // ADR-113 D5: `view` (`list` reads it in `dispatch_scanning`).
     let published = method == "kb/query.get" && crate::review::published::wants_published(params)?;
 
@@ -184,6 +189,67 @@ pub async fn dispatch(
         "kb/query.graph" => graph(doc_store, &kb_id, principal, limits.max_scan_nodes).await,
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, &kb_id, principal).await,
         other => dispatch_scanning(other, params, doc_store, &kb_id, principal, limits).await,
+    }
+}
+
+/// `kb/query.*` for a reader of a review-enabled KB (ADR-113 Amendment 5 P4).
+/// Deny by default: the methods that carry no node content, and the published
+/// reads; every other method, the working view included, is refused. The
+/// derived methods (search, graph, links, titles, neighbourhood, agenda,
+/// health) are refused until a published derivation exists (the owner,
+/// 2026-11-28). `kb/query.revisions` and `get {revision}` hold readers to
+/// published revisions themselves (`review::reads`).
+async fn reader_dispatch(
+    method: &str,
+    params: &Value,
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    limits: KbQueryLimits,
+) -> Result<Value, McpError> {
+    let refused = || Err(collab_handler::published_view::refusal(kb_id));
+    let working = params.get("view").and_then(Value::as_str) == Some("working");
+    let p = crate::review::published::wants_published(params);
+    match method {
+        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal).await,
+        "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
+        "kb/query.revisions" => {
+            crate::review::query_revisions(doc_store, kb_id, principal, params).await
+        }
+        "kb/query.get" if params.get("revision").is_some_and(|v| !v.is_null()) => {
+            crate::review::query_get_revision(
+                doc_store,
+                kb_id,
+                principal,
+                params,
+                limits.max_body_bytes,
+            )
+            .await
+        }
+        "kb/query.get" | "kb/query.list" if working => refused(),
+        "kb/query.get" => {
+            p?;
+            let node_id = required_node_id(params)?;
+            let get = crate::review::published::get;
+            match get(doc_store, kb_id, &node_id, principal, limits.max_body_bytes).await? {
+                Some(v) => Ok(v),
+                None => refused(),
+            }
+        }
+        "kb/query.list" => {
+            p?;
+            let n = limits.max_scan_nodes;
+            let after = optional_str(params, "after")?;
+            let limit = optional_count(params, "limit")?
+                .map_or(n, |l| l.min(n))
+                .max(1);
+            let list = crate::review::published::list(doc_store, kb_id, after, limit, principal);
+            match list.await? {
+                Some(v) => Ok(v),
+                None => refused(),
+            }
+        }
+        _ => refused(),
     }
 }
 

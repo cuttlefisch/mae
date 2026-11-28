@@ -650,11 +650,13 @@ pub(super) async fn set_policy(
     let signer = signer(store)?;
     let (kb, params, who) = (kb_id.to_string(), params.clone(), who.clone());
     let at = store.now_ms() as i64;
-    flatten(
-        store
-            .review_write(move |c| write_policy(c, &signer, (&kb, &params, &who, &op), at))
-            .await,
-    )
+    let written = store
+        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &who, &op), at))
+        .await;
+    // Visible now: who is a reader (ADR-113 Amendment 5) may have changed, so
+    // every cached access decision for the KB is decided again.
+    store.note_review_policy_change(kb_id);
+    flatten(written)
 }
 
 /// `set_policy`'s write: the change against the stored row, E8 on it, the

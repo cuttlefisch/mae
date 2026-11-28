@@ -32,6 +32,7 @@ mod kb_history;
 mod kb_id_guard;
 pub mod kb_lease;
 mod kb_membership;
+pub(crate) mod published_view;
 pub use kb_membership::{
     operator_change_membership, operator_change_membership_live, operator_list_members,
     OperatorMemberOp,
@@ -288,14 +289,14 @@ async fn deliver_event<W: AsyncWrite + Unpin>(
         .doc_id()
         .and_then(|d| delivery_gate::kb_of(d).map(|kb| (d, kb)))
     {
-        if !gate.admits(doc_store, &kb_id).await {
+        if let Some(reason) = gate.refusal(doc_store, &kb_id).await {
             let docs = gate.closing(session_docs, &kb_id, doc);
             delivery_gate::close_docs(doc_store, broadcaster, session.id, session_docs, &docs)
                 .await;
-            info!(session = session.id, kb_id = %kb_id, closed = docs.len(),
-                "delivery: read access lost, KB documents closed (not_member)");
+            info!(session = session.id, kb_id = %kb_id, closed = docs.len(), reason,
+                "delivery: KB documents closed");
             for d in &docs {
-                let notice = governor::doc_closed(d, "not_member");
+                let notice = governor::doc_closed(d, reason);
                 if governor::write_json(writer, &notice, timeout)
                     .await
                     .is_err()
@@ -1907,6 +1908,13 @@ async fn handle_doc_request_inner(
     // One chokepoint, keyed on the address TYPE (ADR-105 D1), for the methods
     // that name a caller-supplied document but cannot authorize a KB one.
     if let Some(resp) = method_authz::authorize_named_doc(session_id, method, &params, &id) {
+        return resp;
+    }
+    // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
+    // view only.
+    if let Some(resp) =
+        published_view::refuse_reader(doc_store, method, &params, auth_principal, &id).await
+    {
         return resp;
     }
 

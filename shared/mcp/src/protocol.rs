@@ -656,6 +656,19 @@ impl McpError {
         )
     }
 
+    /// A reader of a review-enabled KB asked for what only an editor sees:
+    /// the working copy, a draft, a document's sync, its history (ADR-113
+    /// Amendment 5). The same answer whatever the address, so it reveals
+    /// nothing about what exists.
+    pub fn published_view_only(message: String) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "published_view_only",
+            serde_json::json!({ "required": "editor" }),
+        )
+    }
+
     /// Publication review is off for this KB (ADR-113 D3).
     pub fn review_not_enabled(message: String) -> Self {
         Self::kinded(-32603, message, "review_not_enabled", serde_json::json!({}))
@@ -972,6 +985,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "upload_timeout",
     "attachment_busy",
     "review_not_enabled",
+    "published_view_only",
     "stale_version",
     "invalid_transition",
     "not_approver",

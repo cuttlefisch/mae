@@ -396,3 +396,45 @@ async fn an_editor_demoted_while_connected_keeps_reading_and_cannot_write() {
         assert!(r.get("error").is_none(), "promoted back, writes again: {r}");
     }
 }
+
+/// ADR-113 Amendment 5: publication review switched on while a viewer's
+/// session is open closes its KB documents at the next delivery, with reason
+/// `published_view_only` (a reader receives no document's sync), and nothing
+/// after. On both a governed and an ungoverned session. Kills: a policy
+/// change that does not move the access generation (the memoized allow would
+/// keep delivering drafts), and a reader treated as a member.
+#[tokio::test]
+async fn review_switched_on_closes_a_viewers_documents_at_the_next_delivery() {
+    for governed in [false, true] {
+        let k = kb().await;
+        let (mut bob, _carol) = joined(&k, governed).await;
+        let owner = crate::oauth_self_issue::ValidatedPrincipal {
+            principal: k.owner.clone(),
+            audience: vec![],
+            expires_at: u64::MAX,
+            issuer: "https://idp.example".into(),
+            subject: "sub-owner".into(),
+            credential: crate::oauth_self_issue::Credential::IdpBound,
+            kind: crate::oauth_self_issue::PrincipalKind::Person,
+            sign_in: None,
+        };
+        let on =
+            serde_json::json!({"kb_id": "kbg", "review_enabled": true, "code_prefixes": ["PRO"]});
+        let limits = crate::kb_query::KbQueryLimits::default();
+        crate::review::dispatch("kb/review.set_policy", &on, &k.store, &owner, limits)
+            .await
+            .unwrap();
+        k.bc.lock().unwrap().broadcast(&update("kbc:kbg"));
+        assert_eq!(
+            got(&mut bob, "kbc:kbg").await,
+            "closed:published_view_only",
+            "governed {governed}"
+        );
+        k.bc.lock().unwrap().broadcast(&update("kbc:kbg"));
+        assert_eq!(
+            got(&mut bob, "kbc:kbg").await,
+            "nothing",
+            "governed {governed}"
+        );
+    }
+}

@@ -952,6 +952,13 @@ impl DocStore {
         *g.entry(kb_id.to_string()).or_insert(0) += 1;
     }
 
+    /// After KB `kb_id`'s publication-review policy changed: who is a reader
+    /// of it (ADR-113 Amendment 5) is an input of every access decision that
+    /// serves content, so its access generation moves.
+    pub fn note_review_policy_change(&self, kb_id: &str) {
+        self.note_access_change(kb_id);
+    }
+
     /// KB `kb_id`'s access generation: it moves whenever anything that
     /// decides who may read the KB changes (the collection document, the
     /// anchor, the blocklist). Take it BEFORE the access decision it vouches

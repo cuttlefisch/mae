@@ -214,6 +214,13 @@ pub(super) async fn status(
     params: &Value,
 ) -> Result<Value, McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
+    // ADR-113 Amendment 5: `draft` is an oracle, so a reader is refused the
+    // status unless it is a reviewer or approver, who gets it without the
+    // working copy's fields.
+    let performer = g.reader() && performs(&g, who);
+    if g.reader() && !performer {
+        return Err(crate::collab_handler::published_view::refusal(kb_id));
+    }
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
         revs,
@@ -266,7 +273,7 @@ pub(super) async fn status(
         .iter()
         .map(|r| revision_entry(r, &revs, request_of(&reqs, r), &notes, (&signed, &imports)))
         .collect();
-    Ok(json!({
+    let mut out = json!({
         "kb_id": kb_id,
         "node_id": node_id,
         "doc_code": code,
@@ -277,7 +284,20 @@ pub(super) async fn status(
         "approved": approved,
         "in_force": in_force,
         "revisions": entries,
-    }))
+    });
+    if performer {
+        // The working copy's fields are absent, not null: a client reads an
+        // absent `draft` as unknown.
+        let m = out.as_object_mut().expect("an object");
+        m.remove("draft");
+        m.remove("working_version");
+    }
+    Ok(out)
+}
+
+/// A reader who is a reviewer or approver of the KB (by member or group).
+fn performs(g: &super::Gated, who: &ValidatedPrincipal) -> bool {
+    super::acts::listed(&g.policy.reviewers, who) || super::acts::listed(&g.policy.approvers, who)
 }
 
 /// `kb/review.pending {kb_id, cursor?, limit?}` (D8, E9): the KB's open
@@ -290,6 +310,11 @@ pub(super) async fn pending(
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
+    // ADR-113 Amendment 5: open requests are drafts, so only a reader who
+    // acts on them (a reviewer or approver) sees them.
+    if g.reader() && !performs(&g, who) {
+        return Err(crate::collab_handler::published_view::refusal(kb_id));
+    }
     let after = cursor_position(params)?;
     let limit = page_limit(params, limits)?;
     let kb = kb_id.to_string();
@@ -478,7 +503,7 @@ pub(super) async fn revisions(
     let g = gate(store, kb_id, principal, false).await?;
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
-        revs,
+        mut revs,
         reqs,
         code,
         notes,
@@ -486,7 +511,13 @@ pub(super) async fn revisions(
         imports,
         ..
     } = node_record(store, kb_id, &node_id).await?;
-    if !g.coll.has_node(&node_id) && revs.is_empty() {
+    // ADR-113 Amendment 5: a reader sees published revisions only, and a node
+    // with none answers as a missing one.
+    let reader = g.reader() && !g.names_member(principal);
+    if reader {
+        revs.retain(|r| super::PUBLISHED_STATES.contains(&r.state.as_str()));
+    }
+    if (reader || !g.coll.has_node(&node_id)) && revs.is_empty() {
         return Err(node_not_in_kb());
     }
     let entries: Vec<Value> = revs
@@ -511,6 +542,19 @@ pub(super) async fn get_revision(
     let g = gate(store, kb_id, principal, false).await?;
     let revision_id = required_str(params, "revision")?;
     let named_node = optional_str(params, "node_id")?;
+    if g.reader() && !g.names_member(principal) {
+        // ADR-113 Amendment 5: a draft's revision answers as an unknown one.
+        let (kb, id) = (kb_id.to_string(), revision_id.to_string());
+        let state = store
+            .review_read(move |c| Ok(store::revision(c, &kb, &id)?.map(|r| r.state)))
+            .await
+            .map_err(storage_fault)?;
+        if !state.is_some_and(|s| super::PUBLISHED_STATES.contains(&s.as_str())) {
+            return Err(McpError::unknown_revision(
+                "no such revision in this KB".into(),
+            ));
+        }
+    }
     revision_reply(store, &g, kb_id, revision_id, named_node, max_body_bytes).await
 }
 
