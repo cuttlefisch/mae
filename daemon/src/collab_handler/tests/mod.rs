@@ -57,6 +57,7 @@ mod collab_handler_hub_verify_tests;
 mod collab_handler_kb_lifecycle_tests;
 mod collab_handler_kb_list_isolation_tests;
 mod collab_handler_kb_query_mtls_tests;
+mod collab_handler_kb_register_tests;
 mod collab_handler_kb_share_ownership_tests;
 mod collab_handler_keyauth_principal_tests;
 mod collab_handler_lease_race_tests;
