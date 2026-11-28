@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: svc:orphan
+:KIND: service
+:STATUS: Active
+:NAME_ID: orphan
+:OWNED_BY: [[id:team:storefront][storefront]]
+:END:
+#+title: orphan
+
+* Runbook
+Restart, then check the health endpoint.
+
+See [[id:sec:vault?kb=0b000000-0000-4000-8000-000000000003][the vault policy]].

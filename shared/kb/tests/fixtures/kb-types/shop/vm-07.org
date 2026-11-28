@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000007
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-11
+:HOSTED_ON: [[id:host:rack-a2][rack-a2]]
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: vm-web-1b

@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: allow:storefront-ledger
+:KIND: allowance
+:ALLOWS: [[id:svc:storefront-api][storefront-api]] [[id:svc:ledger][ledger]]
+:REASON: proposed by an agent: storefront needs refund status
+:PROPOSAL: proposed
+:PROPOSAL_REASON: storefront needs refund status
+:END:
+#+title: Storefront may reach the ledger

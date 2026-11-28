@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: host:rack-a3
+:KIND: host
+:STATUS: live
+:SERIAL: SN-1001
+:MODEL: R-200
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: rack-a3
+
+#+NAME: details
+| field | value |
+|-------+-------|
+| UBICACIÓN | Room 2 |
+| Reviewed | 2026-09-01 |

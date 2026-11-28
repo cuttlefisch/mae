@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000003
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-13
+:HOSTED_ON: [[id:svc:checkout][checkout]]
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: vm-db

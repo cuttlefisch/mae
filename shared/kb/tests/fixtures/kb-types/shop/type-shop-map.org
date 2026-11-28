@@ -1,0 +1,429 @@
+#+title: Shop map
+:PROPERTIES:
+:ID: type:shop-map
+:KIND: kb-type
+:TYPE_VERSION: 1
+:END:
+
+* Vocabulary layer
+:PROPERTIES:
+:DECL: kind
+:NAME: layer
+:VOCABULARY: closed
+:FACET: ordered
+:END:
+** Physical
+:PROPERTIES:
+:ID: layer:physical
+:ORDER: 1
+:END:
+** Platform
+:PROPERTIES:
+:ID: layer:platform
+:ORDER: 2
+:END:
+** Service
+:PROPERTIES:
+:ID: layer:service
+:ORDER: 3
+:END:
+
+* Vocabulary lifecycle
+:PROPERTIES:
+:DECL: kind
+:NAME: lifecycle
+:VOCABULARY: closed
+:END:
+** Planned
+:PROPERTIES:
+:ID: lifecycle:planned
+:ORDER: 1
+:END:
+** Active
+:PROPERTIES:
+:ID: lifecycle:active
+:ORDER: 2
+:ALIASES: live
+:END:
+** Retired
+:PROPERTIES:
+:ID: lifecycle:retired
+:ORDER: 3
+:END:
+
+* Vocabulary proto
+:PROPERTIES:
+:DECL: kind
+:NAME: proto
+:VOCABULARY: closed
+:END:
+** tcp
+:PROPERTIES:
+:ID: proto:tcp
+:END:
+** udp
+:PROPERTIES:
+:ID: proto:udp
+:END:
+
+* Vocabulary decision-state
+:PROPERTIES:
+:DECL: kind
+:NAME: decision-state
+:VOCABULARY: closed
+:END:
+** Open
+:PROPERTIES:
+:ID: decision-state:open
+:END:
+** Evaluating
+:PROPERTIES:
+:ID: decision-state:evaluating
+:END:
+** Decided
+:PROPERTIES:
+:ID: decision-state:decided
+:END:
+** Superseded
+:PROPERTIES:
+:ID: decision-state:superseded
+:END:
+
+* Vocabulary os
+:PROPERTIES:
+:DECL: kind
+:NAME: os
+:VOCABULARY: open
+:END:
+| property | required | value |
+|----------+----------+-------|
+| eos      | yes      | date  |
+
+* Kind team
+:PROPERTIES:
+:DECL: kind
+:NAME: team
+:END:
+
+* Kind host
+:PROPERTIES:
+:DECL: kind
+:NAME: host
+:FACET_LAYER: layer:physical
+:IDENTIFIED_BY: (serial model) (asset_tag)
+:END:
+| property  | required | value          |
+|-----------+----------+----------------|
+| status    | yes      | ref(lifecycle) |
+| os        | no       | ref(os)        |
+| serial    | no       | string         |
+| model     | no       | string         |
+| asset_tag | no       | string         |
+#+NAME: details
+| field     | required | value                |
+|-----------+----------+----------------------|
+| Ubicación | yes      | string               |
+| Reviewed  | yes      | date                 |
+
+* Kind vm
+:PROPERTIES:
+:DECL: kind
+:NAME: vm
+:FACET_LAYER: layer:platform
+:IDENTIFIED_BY: (vm_id hosted_on)
+:END:
+| property | required | value          |
+|----------+----------+----------------|
+| status   | yes      | ref(lifecycle) |
+| vm_id    | yes      | string         |
+
+* Kind service
+:PROPERTIES:
+:DECL: kind
+:NAME: service
+:FACET_LAYER: layer:service
+:END:
+| property | required | value                     |
+|----------+----------+---------------------------|
+| status   | yes      | ref(lifecycle)            |
+| name_id  | yes      | pattern(^[a-z][a-z0-9-]*$) |
+| zone     | no       | string                    |
+
+* Kind flow
+:PROPERTIES:
+:DECL: kind
+:NAME: flow
+:END:
+| property   | required | value  |
+|------------+----------+--------|
+| no_network | no       | string |
+#+NAME: ports
+| column | required | value                         |
+|--------+----------+-------------------------------|
+| proto  | yes      | ref(proto)                    |
+| port   | yes      | pattern(^[0-9]+(-[0-9]+)?$)   |
+| app    | yes      | string                        |
+
+* Kind procedure
+:PROPERTIES:
+:DECL: kind
+:NAME: procedure
+:DERIVED_FACET_LAYER: covers
+:END:
+
+* Kind allowance
+:PROPERTIES:
+:DECL: kind
+:NAME: allowance
+:END:
+| property | required | value  |
+|----------+----------+--------|
+| reason   | yes      | string |
+
+* Kind register
+:PROPERTIES:
+:DECL: kind
+:NAME: register
+:END:
+#+NAME: decisions
+| column | required | value                                           |
+|--------+----------+-------------------------------------------------|
+| id     | yes      | record-id                                       |
+| title  | yes      | string                                          |
+| state  | yes      | ref(decision-state)                             |
+
+* Kind decision-page
+:PROPERTIES:
+:DECL: kind
+:NAME: decision-page
+:END:
+| property       | required | value          |
+|----------------+----------+----------------|
+| decision       | yes      | ref(register)  |
+| decision_state | yes      | string         |
+
+* Relation hosted-on
+:PROPERTIES:
+:DECL: relation
+:NAME: hosted-on
+:INVERSE: hosts
+:DOMAIN: vm
+:RANGE: host
+:CARDINALITY: 1..1
+:RULES: not-up
+:CROSSES_FACET: layer
+:END:
+
+* Relation runs-on
+:PROPERTIES:
+:DECL: relation
+:NAME: runs-on
+:INVERSE: runs
+:DOMAIN: service
+:RANGE: vm
+:CARDINALITY: 0..n
+:RULES: not-up
+:CROSSES_FACET: layer
+:END:
+
+* Relation depends-on
+:PROPERTIES:
+:DECL: relation
+:NAME: depends-on
+:INVERSE: dependency-of
+:DOMAIN: service
+:RANGE: service
+:CARDINALITY: 0..n
+:RULES: acyclic
+:END:
+
+* Relation owned-by
+:PROPERTIES:
+:DECL: relation
+:NAME: owned-by
+:INVERSE: owns
+:DOMAIN: host vm service
+:RANGE: team
+:CARDINALITY: 1..1
+:END:
+
+* Relation covers
+:PROPERTIES:
+:DECL: relation
+:NAME: covers
+:INVERSE: covered-by
+:DOMAIN: procedure
+:RANGE: host vm
+:CARDINALITY: 0..n
+:RECIPROCAL: required
+:OVERLAY: coverage
+:END:
+
+* Relation flow-from
+:PROPERTIES:
+:DECL: relation
+:NAME: from
+:DOMAIN: flow
+:RANGE: vm service
+:CARDINALITY: 1..1
+:END:
+
+* Relation flow-to
+:PROPERTIES:
+:DECL: relation
+:NAME: to
+:DOMAIN: flow
+:RANGE: vm service
+:CARDINALITY: 1..1
+:END:
+
+* Relation same-as
+:PROPERTIES:
+:DECL: relation
+:NAME: same-as
+:DOMAIN: flow
+:RANGE: flow
+:CARDINALITY: 0..1
+:END:
+
+* Relation allows
+:PROPERTIES:
+:DECL: relation
+:NAME: allows
+:DOMAIN: allowance
+:RANGE: service
+:CARDINALITY: 2..2
+:END:
+
+* Check service-runbook
+:PROPERTIES:
+:DECL: check
+:CHECK: has-heading
+:KINDS: service
+:HEADING: Runbook
+:CLASS: missing-section
+:SEVERITY: warning
+:END:
+
+* Check flow-network
+:PROPERTIES:
+:DECL: check
+:CHECK: one-of
+:KINDS: flow
+:GROUPS: (table:ports) (no_network)
+:CLASS: flow-network
+:SEVERITY: error
+:END:
+
+* Check udp-apps
+:PROPERTIES:
+:DECL: check
+:CHECK: value-in-when
+:KINDS: flow
+:TABLE: ports
+:WHEN: proto = udp
+:THEN: app in (dns ntp syslog)
+:CLASS: transport-mismatch
+:SEVERITY: error
+:END:
+
+* Check host-review
+:PROPERTIES:
+:DECL: check
+:CHECK: fresh
+:KINDS: host
+:FIELD: Reviewed
+:VALIDITY: 365d
+:CLASS: stale-review
+:SEVERITY: warning
+:END:
+
+* Check decision-state
+:PROPERTIES:
+:DECL: check
+:CHECK: agrees-with
+:KINDS: decision-page
+:VALUE: decision_state
+:HOME: decision -> state
+:CLASS: state-disagrees
+:SEVERITY: error
+:END:
+
+* Check unique-flow
+:PROPERTIES:
+:DECL: check
+:CHECK: unique
+:KINDS: flow
+:TUPLE: from to
+:EXCEPT: same-as
+:CLASS: duplicate-flow
+:SEVERITY: error
+:END:
+
+* Check public-to-ledger
+:PROPERTIES:
+:DECL: check
+:CHECK: forbidden-path
+:FROM: service where zone = public
+:TO: svc:ledger
+:OVER: depends-on
+:ALLOWLIST: allowance
+:CLASS: forbidden-dependency
+:SEVERITY: error
+:END:
+
+* Check services-indexed
+:PROPERTIES:
+:DECL: check
+:CHECK: reachable-from
+:KINDS: service
+:ROOT: svc-index
+:OVER: any
+:CLASS: unreachable
+:SEVERITY: warning
+:END:
+
+* Check patching-covers-active-hosts
+:PROPERTIES:
+:DECL: check
+:CHECK: covers
+:SOURCE: proc:patching
+:OVER: covers
+:SET: host where status = lifecycle:active
+:CLASS: not-covered
+:SEVERITY: error
+:END:
+
+* View hosts-by-status
+:PROPERTIES:
+:DECL: view
+:SELECT: host
+:GROUP_BY: status
+:SORT: title
+:TEMPLATE: index
+:STORE: hosts-index
+:END:
+
+* Test what-checkout-runs-on
+:PROPERTIES:
+:DECL: test
+:AUDIENCE: operator
+:PURPOSE: impact
+:QUESTION: Which physical host does the checkout service ultimately run on?
+:QUERY: checkout host
+:TARGETS: host:rack-a1
+:ENTRY: svc-index
+:HELD_OUT: no
+:END:
+
+* Test what-depends-on-payments
+:PROPERTIES:
+:DECL: test
+:AUDIENCE: developer
+:PURPOSE: impact
+:QUESTION: Which services stop if payments stops?
+:QUERY: payments dependents
+:TARGETS: svc:checkout svc:storefront-api svc:ledger
+:ENTRY: svc-index
+:HELD_OUT: yes
+:END:

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: std:ctl-1
+:KIND: note
+:END:
+#+title: Control 1
+
+Control 1 text.

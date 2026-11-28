@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: allow:checkout-ledger
+:KIND: allowance
+:ALLOWS: [[id:svc:checkout][checkout]] [[id:svc:ledger][ledger]]
+:REASON: checkout settles refunds through the ledger
+:END:
+#+title: Checkout may reach the ledger

@@ -1,0 +1,411 @@
+{
+  "contract": "floor_model/1",
+  "type": "type:shop-map",
+  "facet": "layer",
+  "floors": [
+    {
+      "id": "layer:physical",
+      "label": "Physical",
+      "order": 1
+    },
+    {
+      "id": "layer:platform",
+      "label": "Platform",
+      "order": 2
+    },
+    {
+      "id": "layer:service",
+      "label": "Service",
+      "order": 3
+    }
+  ],
+  "nodes": [
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000001",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000002",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000003",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000004",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000005",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000006",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000007",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000008",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7a1e0000-0000-4000-8000-000000000009",
+      "kind": "vm",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000001",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000002",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000003",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000004",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000005",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "7f100000-0000-4000-8000-000000000006",
+      "kind": "flow",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "allow:checkout-ledger",
+      "kind": "allowance",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "allow:storefront-ledger",
+      "kind": "allowance",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {},
+      "proposed": true
+    },
+    {
+      "id": "dp:cdn",
+      "kind": "decision-page",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "dp:dns",
+      "kind": "decision-page",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "host:rack-a1",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a2",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a3",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a4",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a5",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a6",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "host:rack-a7",
+      "kind": "host",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "proc:backup",
+      "kind": "procedure",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {
+        "layer": [
+          "layer:physical",
+          "layer:platform"
+        ]
+      }
+    },
+    {
+      "id": "proc:patching",
+      "kind": "procedure",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      }
+    },
+    {
+      "id": "reg:decisions",
+      "kind": "register",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "svc:catalog",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:checkout",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:ledger",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:orphan",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:payments",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:recommendations",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "proposed": true
+    },
+    {
+      "id": "svc:search",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "svc:storefront-api",
+      "kind": "service",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      }
+    },
+    {
+      "id": "team:platform",
+      "kind": "team",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    },
+    {
+      "id": "team:storefront",
+      "kind": "team",
+      "kb": "0b000000-0000-4000-8000-000000000000",
+      "facets": {}
+    }
+  ],
+  "crossing": [
+    {
+      "name": "hosted-on",
+      "inverse": "hosts"
+    },
+    {
+      "name": "runs-on",
+      "inverse": "runs"
+    }
+  ],
+  "overlays": [
+    {
+      "name": "coverage",
+      "kinds": [
+        "procedure"
+      ],
+      "relations": [
+        "covers"
+      ]
+    }
+  ],
+  "some_hidden": true
+}

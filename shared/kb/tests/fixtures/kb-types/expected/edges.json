@@ -1,0 +1,645 @@
+{
+  "rule": "every KB link in a property value is an edge, rel = the key lower-cased (ASCII); ROAM_REFS and node-field keys are not edges; web links are never edges; bare ids are never edges",
+  "edges": [
+    {
+      "kb": "shop",
+      "src": "allow:checkout-ledger",
+      "dst": "svc:checkout",
+      "rel": "allows",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "allow:checkout-ledger",
+      "dst": "svc:ledger",
+      "rel": "allows",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "allow:storefront-ledger",
+      "dst": "svc:storefront-api",
+      "rel": "allows",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "allow:storefront-ledger",
+      "dst": "svc:ledger",
+      "rel": "allows",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "std:ctl-1",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "std:ctl-2",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "std:ctl-2",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "std:ctl-3",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "sec:vault",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "audit-links",
+      "dst": "sec:missing",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7f100000-0000-4000-8000-000000000002",
+      "dst": "7f100000-0000-4000-8000-000000000001",
+      "rel": "same_as",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7f100000-0000-4000-8000-000000000006",
+      "dst": "svc:search",
+      "rel": "from",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7f100000-0000-4000-8000-000000000006",
+      "dst": "svc:catalog",
+      "rel": "to",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a1",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a1",
+      "dst": "proc:patching",
+      "rel": "covered_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a1",
+      "dst": "proc:backup",
+      "rel": "covered_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a2",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a3",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a4",
+      "dst": "lifecycle:retired",
+      "rel": "status",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a4",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a5",
+      "dst": "proc:patching",
+      "rel": "covered_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a6",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a7",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "host:rack-a7",
+      "dst": "proc:patching",
+      "rel": "covered_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "note:cdn-followup",
+      "dst": "decision:cdn",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:backup",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:backup",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:patching",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:patching",
+      "dst": "host:rack-a3",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:patching",
+      "dst": "host:rack-a5",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "proc:patching",
+      "dst": "host:rack-a7",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:catalog",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:catalog",
+      "dst": "svc:search",
+      "rel": "depends-on",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:checkout",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:checkout",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "runs_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:checkout",
+      "dst": "svc:payments",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:checkout",
+      "dst": "svc:catalog",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:checkout",
+      "dst": "team:platform",
+      "rel": "escalation",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:checkout",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:payments",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:ledger",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:catalog",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:search",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:storefront-api",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc-index",
+      "dst": "svc:recommendations",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:ledger",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:ledger",
+      "dst": "svc:payments",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:orphan",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:orphan",
+      "dst": "sec:vault",
+      "rel": "references",
+      "origin": "body",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:payments",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:payments",
+      "dst": "svc:ledger",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:recommendations",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:search",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:search",
+      "dst": "svc:catalog",
+      "rel": "dependency_of",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:storefront-api",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:storefront-api",
+      "dst": "svc:payments",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:storefront-api",
+      "dst": "svc:recommendations",
+      "rel": "depends_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "svc:typo",
+      "dst": "team:storefront",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "team:storefront",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000001",
+      "dst": "host:rack-a1",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000001",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000001",
+      "dst": "proc:backup",
+      "rel": "covered_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000002",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000003",
+      "dst": "svc:checkout",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000003",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000004",
+      "dst": "host:rack-a9",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000004",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000005",
+      "dst": "host:rack-a1",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000005",
+      "dst": "host:rack-a2",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000005",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000006",
+      "dst": "host:rack-a1",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000006",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000007",
+      "dst": "host:rack-a2",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000007",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000008",
+      "dst": "host:rack-a2",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000008",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000009",
+      "dst": "host:rack-a2",
+      "rel": "hosted_on",
+      "origin": "property",
+      "default_visible": true
+    },
+    {
+      "kb": "shop",
+      "src": "7a1e0000-0000-4000-8000-000000000009",
+      "dst": "team:platform",
+      "rel": "owned_by",
+      "origin": "property",
+      "default_visible": true
+    }
+  ],
+  "not_edges": [
+    {
+      "kb": "shop",
+      "src": "svc:catalog",
+      "dst": "svc:checkout",
+      "rel": "roam_refs",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "shop",
+      "src": "svc:catalog",
+      "dst": "https://example.org/catalog",
+      "why": "web link"
+    }
+  ]
+}

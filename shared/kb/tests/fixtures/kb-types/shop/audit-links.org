@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: audit-links
+:KIND: note
+:END:
+#+title: Audit links
+
+- [[id:std:ctl-1][control 1]]
+- [[id:std:ctl-2][control 2]]
+- [[id:std:ctl-2?kb=0b000000-0000-4000-8000-000000000002][control 2 in partner2]]
+- [[id:std:ctl-3][control 3]]
+- [[id:sec:vault?kb=0b000000-0000-4000-8000-000000000003][the vault policy]]
+- [[id:sec:missing?kb=0b000000-0000-4000-8000-000000000003][a policy that does not exist]]

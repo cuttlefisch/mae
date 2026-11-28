@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: 7a1e0000-0000-4000-8000-000000000004
+:KIND: vm
+:STATUS: Active
+:VM_ID: VM-14
+:HOSTED_ON: [[id:host:rack-a9][rack-a9]]
+:OWNED_BY: [[id:team:platform][platform]]
+:END:
+#+title: vm-cache

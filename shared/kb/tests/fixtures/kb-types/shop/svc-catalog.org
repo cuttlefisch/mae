@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: svc:catalog
+:KIND: service
+:STATUS: Active
+:NAME_ID: catalog
+:OWNED_BY: [[id:team:storefront][storefront]]
+:ROAM_REFS: [[id:svc:checkout][checkout]]
+:DOCS: [[https://example.org/catalog][docs]]
+:END:
+#+title: catalog
+
+Catalog uses [[id:svc:search?rel=depends-on][search]] for lookups.
+
+* Runbook
+Restart, then check the health endpoint.

@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: svc:ledger
+:KIND: service
+:STATUS: Active
+:NAME_ID: ledger
+:OWNED_BY: [[id:team:storefront][storefront]]
+:DEPENDS_ON: [[id:svc:payments][payments]]
+:END:
+#+title: ledger
+
+* Runbook
+Restart, then check the health endpoint.
