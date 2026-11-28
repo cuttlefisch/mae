@@ -78,6 +78,10 @@ pub struct Checkpoint {
     /// Set exactly on a rollback: the member-signed request it carries out
     /// (ADR-116 Amendment 2).
     pub request: Option<RestoreRequest>,
+    /// Skip the cut when the content equals the previous version's, even for
+    /// a kind that is always written: `kb/history.checkpoint {if_changed}`,
+    /// for a client that names a version on every page leave.
+    pub if_changed: bool,
 }
 
 pub(super) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Error> {
@@ -460,8 +464,8 @@ fn editors_after(
 /// session.
 /// Returns `None` without writing when the content equals the previous
 /// version's and the cut is not one that is always written (a no-op save adds
-/// nothing, D2; a named version or a review freeze is always written),
-/// and when the KB's history key is released: an E2E KB is not versioned.
+/// nothing, D2; a named version or a review freeze is always written, unless
+/// it asks `if_changed`), and when the KB's history key is released: an E2E KB is not versioned.
 pub(super) fn cut_in_txn(
     conn: &sqlite::Connection,
     doc_name: &str,
@@ -475,7 +479,7 @@ pub(super) fn cut_in_txn(
     let wal_from = prev.as_ref().map_or(0, |p| p.wal_to);
     let wal_to = editor_record::high_water(conn, doc_name)?.max(wal_from);
     mark_session(conn, &cp.kb_id, &cp.node_id, wal_to)?;
-    if !cp.kind.always_cut()
+    if (!cp.kind.always_cut() || cp.if_changed)
         && prev
             .as_ref()
             .is_some_and(|p| p.content_hash == key.content_hash(&cp.content))

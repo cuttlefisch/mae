@@ -589,12 +589,37 @@ impl DocStore {
         name: Option<String>,
         summary: Option<String>,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
-        self.history_cut_with(kb_id, node_id, kind, name, summary, None, None)
+        self.history_cut_with(kb_id, node_id, kind, name, summary, None, None, false)
             .await
     }
 
+    /// A named version (`kb/history.checkpoint`), skipped when the node's
+    /// content equals its latest version's when `if_changed` is set.
+    pub async fn history_name(
+        &self,
+        kb_id: &str,
+        node_id: &str,
+        name: String,
+        summary: Option<String>,
+        if_changed: bool,
+    ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
+        use mae_sync::kb::history::VersionKind;
+        let kind = VersionKind::Named;
+        self.history_cut_with(
+            kb_id,
+            node_id,
+            kind,
+            Some(name),
+            summary,
+            None,
+            None,
+            if_changed,
+        )
+        .await
+    }
+
     /// [`Self::history_checkpoint`] with a rollback's `restored_from` and
-    /// request.
+    /// request, and a checkpoint's `if_changed`.
     #[allow(clippy::too_many_arguments)]
     async fn history_cut_with(
         &self,
@@ -605,6 +630,7 @@ impl DocStore {
         summary: Option<String>,
         restored_from: Option<u64>,
         request: Option<mae_sync::kb::history::RestoreRequest>,
+        if_changed: bool,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
         let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
         if !self.has_durable_doc(&doc_name).await {
@@ -628,6 +654,7 @@ impl DocStore {
             summary,
             restored_from,
             request,
+            if_changed,
         };
         let now = ((self.clock)() / 1000) as i64;
         self.storage.history_cut(cp, now).await
@@ -687,6 +714,7 @@ impl DocStore {
                 summary,
                 Some(seq),
                 Some(request),
+                false,
             )
             .await?
             .ok_or_else(|| StorageError::Sqlite("a rollback version was not written".into()))?;
@@ -875,6 +903,7 @@ impl DocStore {
             summary: None,
             restored_from: None,
             request: None,
+            if_changed: false,
         }))
     }
 

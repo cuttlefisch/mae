@@ -4,7 +4,7 @@
 use super::method_authz::Method;
 use super::*;
 use crate::storage::StorageError;
-use mae_sync::kb::history::{verify_chain, HistoryEntry, HistoryKey, VersionKind};
+use mae_sync::kb::history::{verify_chain, HistoryEntry, HistoryKey};
 use mae_sync::kb::MaterializedNode;
 
 /// The longest name a version may carry, in characters.
@@ -79,11 +79,17 @@ fn checkpoint_params(params: &serde_json::Value) -> Result<(String, String, Stri
     Ok((kb_id, node_id, name))
 }
 
-/// `kb/history.checkpoint {kb_id, node_id, name}`: cut a named version of the
-/// node as it stands. Needs `Edit` on the KB; refused for an E2E KB, whose
-/// content the daemon cannot read. The requester is recorded in the
-/// version's summary: naming is an act, not an edit, so it does not make them
-/// one of the version's editors.
+/// `kb/history.checkpoint {kb_id, node_id, name, if_changed?}`: cut a named
+/// version of the node as it stands. Needs `Edit` on the KB; refused for an
+/// E2E KB, whose content the daemon cannot read. The requester is recorded in
+/// the version's summary: naming is an act, not an edit, so it does not make
+/// them one of the version's editors.
+///
+/// A named version is written even when nothing changed, unless
+/// `if_changed: true`: then, when the content equals the latest version's,
+/// nothing is written and the answer is the latest version as it stands
+/// (whatever its kind or name), with `cut: false`. A written version answers
+/// `cut: true`.
 async fn checkpoint(
     doc_store: &DocStore,
     auth_principal: Option<&str>,
@@ -91,16 +97,45 @@ async fn checkpoint(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id, name) = checkpoint_params(params)?;
+    let if_changed = match params.get("if_changed") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| {
+            McpError::invalid_params("if_changed", "if_changed is true or false".into())
+        })?,
+    };
     gate(doc_store, &kb_id, auth_principal, transport, KbOp::Edit).await?;
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
     ));
+    let answer = |e: &HistoryEntry, pruned: bool, cut: bool| {
+        let mut v = record_json(e, pruned);
+        v["cut"] = serde_json::json!(cut);
+        v
+    };
     match doc_store
-        .history_checkpoint(&kb_id, &node_id, VersionKind::Named, Some(name), summary)
+        .history_name(&kb_id, &node_id, name, summary, if_changed)
         .await
     {
-        Ok(Some(entry)) => Ok(entry_json(&entry)),
+        Ok(Some(entry)) => Ok(answer(&entry, entry.is_pruned(), true)),
+        Ok(None) if if_changed => {
+            // `None` also means no history key: never answer "unchanged" then.
+            if kb_key(doc_store, &kb_id).await?.is_none() {
+                return Err(McpError::e2e_unsupported(format!(
+                    "KB '{kb_id}' keeps no version history on the daemon"
+                )));
+            }
+            let latest = doc_store
+                .history_page(&kb_id, &node_id, None, 1)
+                .await
+                .map_err(|e| McpError::internal_fault(format!("checkpoint: {e}")))?;
+            match latest.first() {
+                Some(l) => Ok(answer(&l.entry, l.pruned, false)),
+                None => Err(McpError::internal_fault(
+                    "a named version was not written".into(),
+                )),
+            }
+        }
         Ok(None) => Err(McpError::internal_fault(
             "a named version was not written".into(),
         )),

@@ -103,3 +103,25 @@ ref = "a joined session receives the restore"
 file = "daemon/src/collab_handler/kb_history.rs"
 find = '''            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),'''
 replace = '''            buffer_name: String::new(),'''
+
+[[mutant]]
+id = "history-rollback/if-changed-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(if_changed_names_a_version_only_when_the_content_moved)"
+ref = "checkpoint {if_changed}: an unchanged node names nothing"
+[[mutant.edit]]
+file = "daemon/src/storage_history.rs"
+find = '''    if (!cp.kind.always_cut() || cp.if_changed)'''
+replace = '''    if !cp.kind.always_cut()'''
+
+[[mutant]]
+id = "history-rollback/unchanged-reported-as-cut"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(if_changed_names_a_version_only_when_the_content_moved)"
+ref = "checkpoint {if_changed}: the answer says nothing was cut"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''                Some(l) => Ok(answer(&l.entry, l.pruned, false)),'''
+replace = '''                Some(l) => Ok(answer(&l.entry, l.pruned, true)),'''

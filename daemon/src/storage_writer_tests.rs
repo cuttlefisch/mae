@@ -162,6 +162,7 @@ fn version(t: usize, i: usize) -> Checkpoint {
         summary: None,
         restored_from: None,
         request: None,
+        if_changed: false,
     }
 }
 
