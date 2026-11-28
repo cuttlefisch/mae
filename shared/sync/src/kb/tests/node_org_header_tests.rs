@@ -119,3 +119,26 @@ fn rebirth_keeps_the_creation_time_and_the_version() {
         assert_eq!(reborn.version(), doc.version());
     }
 }
+
+/// Every constructor dates the node. Before 2026-11-28 `new_with_client_id`
+/// alone stamped nothing, so a page created through it (a browser's first
+/// write, an editor node's first share) carried no age. Kills: that
+/// constructor skipping the stamp again.
+#[test]
+fn every_constructor_stamps_a_creation_time() {
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let collab = KbNodeDoc::new_with_client_id("n", "T", "B", &[], 7);
+    let stamped = collab
+        .created_at()
+        .expect("the collaborative constructor dates the node");
+    assert!(stamped >= before && stamped <= before + 60, "{stamped}");
+    assert!(KbNodeDoc::new("n", "T", "B", &[]).created_at().is_some());
+    for t in [0, 1_600_000_000] {
+        let given = KbNodeDoc::new_with_client_id_created_at("n", "T", "B", &[], 7, t);
+        assert_eq!(given.created_at(), Some(t));
+        assert_eq!(given.client_id(), 7, "the client id is the one given");
+    }
+}
