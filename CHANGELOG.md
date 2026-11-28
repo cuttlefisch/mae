@@ -2,10 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.224] - 2026-11-28
+## [0.14.225] - 2026-11-28
 
 
 
+
+### Features
+
+- *(daemon)* Kb/query.my_kbs reports review_enabled ([a040658](https://github.com/cuttlefisch/mae/commit/a040658ad7c4db226d7fde02282446e3e079100f))
 
 ### Bug Fixes
 
@@ -21,6 +25,11 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* The no-op kind test covers a node read from its document ([a62e5ae](https://github.com/cuttlefisch/mae/commit/a62e5aec391bf79f2af6f9491e53062ede5c3e76))
+- *(daemon)* An editor demoted while connected keeps reading and cannot write ([ae57de9](https://github.com/cuttlefisch/mae/commit/ae57de9ab0fa1cc3ce3c9b6130143a0d7d77fa5c))
+
+### Miscellaneous
+
+- Bump version to 0.14.224 ([7463f7e](https://github.com/cuttlefisch/mae/commit/7463f7e34c9ba04bca937929bc6067304f087856))
 
 ## [0.14.223] - 2026-11-28
 
