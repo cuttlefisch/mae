@@ -240,8 +240,14 @@ facet is one of two kinds, and is never typed by hand:
    equal (owner's decision). `DEPENDS_ON`, `depends_on` and `depends-on` are one relation, and the
    declared name is its canonical spelling.
 6. **What a relation declares:** name, inverse, direction, domain kinds, range kinds, cardinality,
-   rules (D6), `:RECIPROCAL: required` when both directions must be written, `:CROSSES_FACET:` and
-   `:OVERLAY:` (Visualisation).
+   rules (D6), `:RECIPROCAL: required` when both directions must be written, `:PLACEMENT: true` for
+   a placement relation (hosted-on, located-in), `:CROSSES_FACET:` and `:OVERLAY:` (Visualisation).
+   A relation may also declare **edge attributes**, a schema for ADR-030 query keys its links
+   already carry (`[[id:fw-2?rel=changes&plateau=lifecycle:active][fw-2]]`). Each attribute has a
+   name, a value type (a `ref` to a vocabulary is typical: one value node per plateau), and checks,
+   as a property does (D4, D6). The attributes are already in the projection (`link_meta.attrs`), so
+   declaring them interprets an edge and never shapes it (D1). Any relation may declare one: a
+   project's `changes` carries the plateau it moves a component to, and so can a planned binding.
 7. **Inverses are query-time equivalence, never stored twice.** `:HOSTED_ON:` on the guest and
    `:HOSTS:` on the host are one fact.
 8. **A bare id or label in a relation property is a typed reference** (owner's decision): read by
@@ -589,9 +595,18 @@ designs and records. Those are never on a floor. Every type declares which it is
   value of that facet are placed on floors. Its aspects stay overlays on a floor's nodes.
 - `:MAP: tied`, with:
   - `:TIES_TO:` the map type (and version) it ties into;
-  - `:COVERS:` its covering relation, the one declared relation whose targets it is drawn linking
-    into, with the origins that count (`body`, `property`, `reference`). Only that relation draws:
-    body links and passing mentions never do.
+  - `:COVERS:` its covering path, a D6.1 path spec over declared relations (`covers`, or
+    `has-step, covers` for a procedure composed of steps, which covers the union of its steps'
+    targets). It also names the origins that count (`body`, `property`, `reference`). The depth is
+    bounded and the walk cycle-safe. Only this path draws: body links and passing mentions never do;
+  - `:MAP_GROUP:` the off-stack group it is drawn in (`documents`, `systems`), so platforms,
+    systems and projects sit in their own column apart from the documents' rail. The view reads the
+    group from the declaration and never infers it.
+
+  Platforms, systems and projects are such a tied type: their covering path is `comprises`
+  (many-to-many into components on any floor), with `part-of`, `depends-on` and `changes` declared
+  inside the type. Whether a service offered to people is a map node or a tied node is left to the
+  structure experiment's tasks; both fit.
 
   A tied type's kinds derive their facet values through `:COVERS:` (D4). A tied type may live in
   its own KB: a procedures KB ties into a components KB on the same daemon, resolved by D10.
@@ -608,16 +623,20 @@ read contract, `floor_model/1`. Neither side edits the other's files.
 served as JSON under the KB's ordinary access check:
 - `floors`: the facet's value nodes in `:ORDER:`, each `{id, label, order}`;
 - `nodes`: each node of the map type's kinds with an implied value of the facet, `{id, kind, kb,
-  floor, facets, proposed?}`.
+  floor, facets, quantity?, proposed?}`. `quantity` is a group atom's count, an `int` property of a
+  kind the type marks `:GROUP_OF: <kind>` (twenty access switches modelled as one atom). The
+  `:GROUP_OF:` kind names the unit.
   - `floor` is the implied facet value.
   - `facets` holds every implied and derived value.
   - `proposed: true` marks a proposed node (D15).
 - `tied`: the **off-stack** groups, one per tied KB and type the reader may read, `{kb, type,
-  covers, nodes: [{id, kind, facets, proposed?}]}`.
+  group, covers, nodes: [{id, kind, facets, proposed?}]}`. `group` is the type's `:MAP_GROUP:`.
   - They are drawn beside the stack, never inside a floor's 2D map.
   - `facets` holds each node's derived set (a procedure covering a host and a VM has two layers).
-- `tie_links`: `{src_kb, src, dst, rel, origin}`, from each tied node to each map node it reaches by
-  its type's `:COVERS:` relation, with the declared origins only.
+- `tie_links`: `{src_kb, src, dst, rel, origin, via}`, from each tied node to each map node its
+  type's `:COVERS:` path reaches, with the declared origins only. `via` lists the intermediate nodes
+  the path went through (the step a procedure covers it through), empty for a direct link, so an
+  inspector can show "covered via step X".
   - The view draws each link from the tied node's off-stack point to the map node on its floor,
     crossing floors as needed.
 - `covered_by`: the reverse index, `{dst: [{src_kb, src}]}`, for every map node, across the tied KBs
@@ -626,8 +645,14 @@ served as JSON under the KB's ordinary access check:
     covers it. Those are the view's behaviours; the contract supplies both directions.
   - A tied KB or link the reader cannot read is never listed. It sets `some_hidden`, like any other
     unresolvable link.
-- `crossing`: relations marked `:CROSSES_FACET:`, `{name, inverse}`. Their edges are fetched on demand
-  through D8, never shipped whole;
+- `anchors`: `{node: [target, …]}`, each map node's placement links one hop down, by the relations
+  marked `:PLACEMENT: true`. They ship up front, for every node, because the view aligns each floor
+  over the one below at layout time.
+- `regions`: `[{id, kind, floor, members}]`, the modelled sets drawn as hulls (a cluster). A region
+  is a node of a kind the type marks `:REGION: <member relation>`; its members are what that relation
+  names. The view never invents a grouping.
+- `crossing`: relations marked `:CROSSES_FACET:`, `{name, inverse}`. Their other edges are fetched on
+  demand through D8, never shipped whole;
 - `overlays`: what is marked `:OVERLAY:`, `{name, kinds, relations}`;
 - `some_hidden`: one boolean. It is true when any link from a node in the model resolves
   `unresolvable`, for whatever reason. It is computed only from links in nodes the reader can already
@@ -836,6 +861,12 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
 - **H13:** a table's kind marker. **Fixed:** D5.9.
 - **H14:** D10's resolution order. **Fixed:** D10.
 - **New:** a KB has no identity that survives a copy. **Fixed:** D10's `:KB_ID:` declaration.
+- **The floors view's seam, from its design draft (2026-11-28):** placement anchors up front,
+  modelled regions, a group's quantity, coverage through a composition path with its provenance, an
+  off-stack group label per tied type, and edge attributes on any relation. **Added:** D5.6's edge
+  attributes and placement marker; D16's `:COVERS:` path and `:MAP_GROUP:`; `floor_model/1`'s
+  `anchors`, `regions`, `quantity`, `group` and `via`. The test estate that exercises them extends
+  the shop world and lands with T11.
 - **Map placement, owner's decision (2026-11-28):** types are in a system map or tied to it, and
   tied ones stay outside the stacked floors and link into them by a declared covering relation.
   **Added:** D16, and `floor_model/1`'s `tied`, `tie_links` and `covered_by`. Tied kinds left
