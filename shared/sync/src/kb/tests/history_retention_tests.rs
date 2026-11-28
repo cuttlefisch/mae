@@ -32,7 +32,7 @@ fn history(n: u64, kind_of: impl Fn(u64) -> VersionKind) -> Vec<HistoryEntry> {
     let mut out: Vec<HistoryEntry> = Vec::new();
     for seq in 1..=n {
         let kind = match kind_of(seq) {
-            VersionKind::Rollback if seq == 1 => VersionKind::Edit,
+            VersionKind::Rollback if seq < 3 => VersionKind::Edit,
             k => k,
         };
         let d = Draft {
@@ -44,6 +44,8 @@ fn history(n: u64, kind_of: impl Fn(u64) -> VersionKind) -> Vec<HistoryEntry> {
             summary: None,
             name: (kind == VersionKind::Named).then(|| format!("v{seq}")),
             restored_from: (kind == VersionKind::Rollback).then_some(1),
+            request: (kind == VersionKind::Rollback)
+                .then(|| RestoreRequest::for_test("kb", "n", 1, seq - 1)),
             content: (kind != VersionKind::Pruned)
                 .then(|| KbNodeDoc::new("n", &format!("t{seq}"), "", &[]).materialize()),
         };

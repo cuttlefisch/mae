@@ -154,6 +154,19 @@ export class MaeCrypto {
   manifestOpCanonicalBytes(request: ManifestOpRequest & { author_pubkey: B64 }): UnsignedManifestOp;
 
   /**
+   * Signs a request to restore version `seq` of a node (ADR-116 Amendment 2) with a held key; the
+   * module builds the signed message itself ('maerollback/v1') and the author is the key's own
+   * fingerprint. Send the result's fields as the params of `kb/history.rollback`. The daemon accepts
+   * it within five minutes of `issued_at`, and only while `base_seq` is still the node's latest
+   * version, so a replay is refused. Refusals: 'empty-field', 'nul-in-field',
+   * 'seq-not-before-base' (`seq` is 0 or not before `base_seq`), 'bad-request' (a non-canonical
+   * epoch), 'no-key'.
+   */
+  signRollbackOp(request: RollbackOpRequest & { key: KeyHandle }): SignedRollbackOp;
+  /** The exact bytes a restore request signs, for a key held outside the module (as `opCanonicalBytes`). */
+  rollbackOpCanonicalBytes(request: RollbackOpRequest & { author_pubkey: B64 }): UnsignedRollbackOp;
+
+  /**
    * The key's seed, sealed under the passphrase: envelope v1 text. The module NFC-normalises the
    * passphrase; it must then have at least 12 characters ('passphrase-weak').
    */
@@ -235,6 +248,40 @@ export interface SignedManifestOp extends ManifestOpFields {
 }
 
 export interface UnsignedManifestOp extends ManifestOpFields {
+  /** The bytes to sign. */
+  canonical: B64;
+}
+
+export interface RollbackOpRequest {
+  kb_id: string;
+  node_id: string;
+  /** The version to restore. */
+  seq: number;
+  /** The latest version the person saw; it must still be the latest when the daemon applies it. */
+  base_seq: number;
+  /** The author's epoch in the KB, as canonical decimal text. */
+  epoch: string;
+  /** Unix seconds; defaults to this host's clock. */
+  issued_at?: number;
+}
+
+/** What was signed: the params `kb/history.rollback` reads. */
+export interface RollbackOpFields {
+  kb_id: string;
+  node_id: string;
+  seq: number;
+  base_seq: number;
+  author: string;
+  epoch: string;
+  issued_at: number;
+  author_pubkey: B64;
+}
+
+export interface SignedRollbackOp extends RollbackOpFields {
+  sig: B64;
+}
+
+export interface UnsignedRollbackOp extends RollbackOpFields {
   /** The bytes to sign. */
   canonical: B64;
 }
