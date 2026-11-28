@@ -1,0 +1,139 @@
+# ADR-114 D1 (A1): a node's kind is kept as written, end to end. Before, every
+# CRDT write set the kind from NodeKind's lossy enum, overwriting a domain kind
+# with "note" on every peer. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-kind-written/crdt-write-from-enum"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_domain_kind_survives_an_editor_write_on_three_peers)"
+ref = "ADR-114 D1: the bug itself, write_v2_fields setting the enum's spelling"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if let Some(kind) = self.kind_for_existing_doc(doc.kind().as_deref()) {'''
+replace = '''        if let Some(kind) = Some(self.kind.as_str()) {'''
+
+[[mutant]]
+id = "kb-kind-written/row-loaded-node-overwrites"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_domain_kind_survives_an_editor_write_on_three_peers)"
+ref = "a node read from a store row (enum only) leaves a document's domain kind alone"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''            Some(e) if self.kind_written.is_none() && NodeKind::from_str_lossy(e) == self.kind => {'''
+replace = '''            Some(e) if false && NodeKind::from_str_lossy(e) == self.kind => {'''
+
+[[mutant]]
+id = "kb-kind-written/stale-written-kind-wins"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(kind_str_follows_a_direct_assignment_of_kind) | test(an_explicit_kind_change_is_written)"
+ref = "an assignment of kind is never overridden by a stale written form"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''            Some(w) if NodeKind::from_str_lossy(w) == self.kind => w,'''
+replace = '''            Some(w) => w,'''
+
+[[mutant]]
+id = "kb-kind-written/doc-read-drops-written"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_org_round_trip_keeps_the_written_kind)"
+ref = "a node read from a document keeps the document's kind"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if let Some(k) = doc.kind() {
+            self.set_kind_written(&k);
+        }'''
+replace = '''        if let Some(k) = doc.kind() {
+            self.kind = NodeKind::from_str_lossy(&k);
+        }'''
+
+[[mutant]]
+id = "kb-kind-written/ingest-from-enum"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_new_document_minted_from_text_carries_the_written_kind)"
+ref = "ingest keeps the kind the text wrote"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        .with_kind_written(written_kind)'''
+replace = '''        .with_kind_written(NodeKind::from_str_lossy(written_kind).as_str())'''
+
+[[mutant]]
+id = "kb-kind-written/export-from-enum"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_org_round_trip_keeps_the_written_kind)"
+ref = "export writes the kind as written"
+[[mutant.edit]]
+file = "shared/kb/src/export.rs"
+find = '''    out.push_str(&format!(":KIND: {}\n", node.kind_str()));'''
+replace = '''    out.push_str(&format!(":KIND: {}\n", node.kind.as_str()));'''
+
+[[mutant]]
+id = "kb-kind-written/legacy-drawer-kind-lossy"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_org_round_trip_keeps_the_written_kind)"
+ref = "the node buffer's parser keeps a drawer :KIND: as written"
+[[mutant.edit]]
+file = "shared/kb/src/org.rs"
+find = '''                            kind = Some(v.to_string());'''
+replace = '''                            kind = Some(NodeKind::from_str_lossy(v).as_str().to_string());'''
+
+[[mutant]]
+id = "kb-kind-written/node-buffer-drops-written"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_domain_kind_in_the_buffer_is_stored_as_written_and_survives_a_no_op_save)"
+ref = "a node-buffer save stores the buffer's kind as written"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/node_buffer.rs"
+find = '''            n.kind_written = parsed.kind_written;'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-kind-written/empty-kind-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_node_without_a_kind_is_written_as_note_never_as_empty)"
+ref = "a node with no :KIND: is a note, never a node of kind \"\""
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if written.trim().is_empty() {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-kind-written/e2e-decrypt-kind-fixed"
+runner = "daemon"
+filter = "test(a_decrypted_node_keeps_its_kind_as_written)"
+ref = "an E2E node decrypted for a live query keeps its document's kind"
+[[mutant.edit]]
+file = "daemon/src/lazy_fetch_client.rs"
+find = '''            node.set_kind_written(&kind);'''
+replace = '''            let _ = kind;'''
+
+[[mutant]]
+id = "kb-kind-written/no-hydration"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_buffer_shows_the_documents_kind_and_a_change_to_note_is_stored)"
+ref = "the node buffer shows the document's kind, not a store row's enum"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/node_buffer.rs"
+find = '''        node.hydrate_kind_from_doc();
+        let text = mae_kb::export::node_to_org(&node);'''
+replace = '''        let text = mae_kb::export::node_to_org(&node);'''
+
+[[mutant]]
+id = "kb-kind-written/enum-spelling-unknown"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_change_back_to_the_enum_kind_a_domain_kind_resolves_to_is_written)"
+ref = "a written kind is known even when it is the enum's own spelling"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        self.kind_written = Some(written.to_string());'''
+replace = '''        self.kind_written = (written != self.kind.as_str()).then(|| written.to_string());'''

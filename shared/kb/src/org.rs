@@ -160,8 +160,10 @@ pub(crate) fn body_after_header(content: &str) -> String {
 /// two of three call sites.
 fn file_level_node(header: &FileHeader, id: String, body: String) -> Node {
     let title = header.file_title.clone().unwrap_or_else(|| id.clone());
-    let kind = header.kind.unwrap_or(NodeKind::Note);
-    let mut node = Node::new(id, title, kind, body).with_tags(header.file_tags.clone());
+    let mut node = Node::new(id, title, NodeKind::Note, body).with_tags(header.file_tags.clone());
+    if let Some(written) = header.kind.as_deref() {
+        node.set_kind_written(written);
+    }
     if !header.aliases.is_empty() {
         node = node.with_aliases(header.aliases.iter().map(|s| s.as_str()));
     }
@@ -283,8 +285,8 @@ struct FileHeader {
     file_header_end: usize,
     /// All property drawer key-value pairs (lowercased keys, excluding ID).
     file_properties: HashMap<String, String>,
-    /// NodeKind from `:KIND:` or `#+KIND:` property.
-    kind: Option<NodeKind>,
+    /// `:KIND:` or `#+KIND:` as written, trimmed (ADR-114 D1).
+    kind: Option<String>,
     /// Aliases from `:ALIASES:` or `#+ALIASES:` property.
     aliases: Vec<String>,
     /// TODO state from `#+TODO_STATE:` (ADR-092 D3).
@@ -308,7 +310,7 @@ struct FileHeader {
 struct KeywordSink<'a> {
     file_title: &'a mut Option<String>,
     file_tags: &'a mut Vec<String>,
-    kind: &'a mut Option<NodeKind>,
+    kind: &'a mut Option<String>,
     aliases: &'a mut Vec<String>,
     todo_state: &'a mut Option<String>,
     priority: &'a mut Option<char>,
@@ -325,7 +327,7 @@ fn apply_keyword(key: &str, value: &str, sink: KeywordSink<'_>) {
                 }
             }
         }
-        "kind" => *sink.kind = Some(NodeKind::from_str_lossy(value.trim())),
+        "kind" => *sink.kind = Some(value.trim().to_string()),
         "aliases" => *sink.aliases = split_commas(value),
         // ADR-092 D3: `node_to_org` emits both of these, and until now nothing
         // read either back — so a node lost its todo state and priority simply
@@ -397,7 +399,7 @@ fn parse_file_header(content: &str) -> FileHeader {
                         if key.eq_ignore_ascii_case("ID") {
                             file_id = Some(v.to_string());
                         } else if key.eq_ignore_ascii_case("KIND") {
-                            kind = Some(NodeKind::from_str_lossy(v));
+                            kind = Some(v.to_string());
                         } else if key.eq_ignore_ascii_case("ALIASES") {
                             aliases = v
                                 .split(',')
