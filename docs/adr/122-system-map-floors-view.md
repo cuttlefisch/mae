@@ -1,7 +1,7 @@
 # ADR-122: The system map's floors view: flat 2D floors, stacked in 2.5D, with documents beside the stack
 
-**Status:** Proposed (design). Nothing here is built. The owner's decisions of 2026-11-28 are recorded in D1, D6,
-D7 and D10.
+**Status:** Proposed (design). Nothing here is built. The owner's decisions of 2026-11-28 are recorded in D1, D5a,
+D6, D7, D7a and D10.
 
 **Depends on:**
 - ADR-121 D16 and its read contract `floor_model/1`, the seam. This ADR reads that contract and never edits ADR-121.
@@ -114,6 +114,18 @@ job.
   service spanning layers it should not. The map shows the model's defects; it never hides them.
 - **Crossing edges (`crossing`)** are fetched on demand through ADR-121 D8, never shipped whole.
 
+### D5a. A component that spans layers is a column (owner's decision)
+
+A service or component realised on several floors (a `realises` chain, one atom per layer role, ADR-121's
+model unchanged) is drawn **as one column through those floors**: a disc on each floor it spans, joined
+through their axis.
+
+- **The discs are floor geometry,** in each floor's SVG at the atom's coordinates.
+- **The column is drawn on the overlay** (D11), camera-facing, between the discs' projected centres: the same
+  mechanism as the links between floors. A shape crossing the CSS-transformed planes would be sliced by them
+  and flatten under orbit, as a prototype showed.
+- **The model is unchanged.** The view derives the column from the chain and never stores one.
+
 ### D6. Documents and systems beside the stack; their placement is a strategy (owner's decision)
 
 Tied KBs are drawn **beside** the stack, in the off-stack groups that `tied[].group` (`:MAP_GROUP:`) names, for
@@ -156,6 +168,19 @@ example a documents column and a systems column. The view never infers a group.
 - **Labels** face the camera and keep a minimum size.
 - **Presets:** isometric, top-down onto the focused floor, and side view. Yaw snaps to 90° steps when released near
   one.
+
+### D7a. Opacity follows attention, per element (owner's decision)
+
+As the reader moves through the map, elements grow more opaque or more transparent by their relevance. This is
+a pure function of the selection, the focused floor and the filters, tested as data. The order, most opaque
+first:
+1. the selection and everything it is tied to (links, columns, covering entries), opaque on every floor;
+2. the focused floor's other elements;
+3. the context floors' elements, faded;
+4. elements a filter excludes, nearly transparent but never removed, so the layout never shifts.
+
+Opacity is decided **per element, never per floor**: fading a whole floor would fade the selection on it, as
+the prototype showed.
 
 ### D8. Floor renderers by kind: the address map
 
@@ -272,7 +297,9 @@ The estate is a company with two sites, in several KBs:
   - stability (one added VM moves nothing else beyond the bound);
   - rotation (2D coordinates identical at every camera angle);
   - access (nothing from the restricted KB appears, and `some_hidden` is true);
-  - each placement strategy's positions (deterministic, stable under one added entry).
+  - each placement strategy's positions (deterministic, stable under one added entry);
+  - opacity (for a given selection, focus and filters, each element's tier is as D7a orders it, and the
+    selection is opaque on every floor).
 - **Tasks with known answers** (ADR-121 D13):
   - which VMs stop if this rack loses power;
   - is any address used twice;
@@ -295,8 +322,8 @@ tests at size. It never gates: only the hand-written estate's oracle gates.
   - floors under CSS 3D;
   - the camera (D7), focus and context, and the minimap;
   - the shared selection (D10) and the linked 2D views (D1), with the table as the accessible fallback.
-- **F3.** Links between floors (D5) and the off-stack groups with both shipped placement strategies (D6), including
-  the coverage-gap highlight.
+- **F3.** Links between floors (D5), spanning columns (D5a), per-element opacity (D7a), and the off-stack groups with
+  both shipped placement strategies (D6), including the coverage-gap highlight.
 - **F4.** The address-map floor renderer (D8) and the plateau control (D9).
 - **F5.** The benchmark job on real GPUs, and re-rasterizing at rest if text blurs.
 
