@@ -157,7 +157,7 @@ fn node_to_value(node: &mae_kb::Node) -> Value {
     Value::list(vec![
         Value::string(node.id.clone()),
         Value::string(node.title.clone()),
-        Value::string(node.kind.as_str()),
+        Value::string(node.kind_str()),
         Value::string(node.body.clone()),
         Value::list(
             node.tags
@@ -373,7 +373,7 @@ pub(super) fn register_kb_crud_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>
                         out.push(Value::list(vec![
                             Value::string(node.id.clone()),
                             Value::string(node.title.clone()),
-                            Value::string(node.kind.as_str()),
+                            Value::string(node.kind_str()),
                             instance.clone(),
                         ]));
                     }

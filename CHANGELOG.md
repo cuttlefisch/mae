@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.225] - 2026-11-28
+
+
+
+
+### Features
+
+- *(daemon)* Kb/query.my_kbs reports review_enabled ([a040658](https://github.com/cuttlefisch/mae/commit/a040658ad7c4db226d7fde02282446e3e079100f))
+
+### Bug Fixes
+
+- *(kb)* Keep a node's kind as written instead of overwriting it with note ([7948d18](https://github.com/cuttlefisch/mae/commit/7948d186ffaf4bd09623de54687c293638880962))
+- *(kb)* A node with no kind is written as note, never as an empty kind ([66c0d14](https://github.com/cuttlefisch/mae/commit/66c0d148df75aa8d6b9fae77b5b42ee74f7b2337))
+- *(daemon)* An E2E node decrypted for a live query keeps its kind ([4ed309c](https://github.com/cuttlefisch/mae/commit/4ed309ce3e330e1c75428bf3ad82ec1144a1f59c))
+- *(kb)* A change back to an enum kind is written; surfaces show the written kind ([159eac1](https://github.com/cuttlefisch/mae/commit/159eac16935f38168873e642dca09a281c843be6))
+
+### Refactor
+
+- *(kb)* Drop a redundant unchanged-kind check ([b4be5d9](https://github.com/cuttlefisch/mae/commit/b4be5d901b0822693220967b932fde3a8a2295ae))
+
+### Testing
+
+- *(kb)* The no-op kind test covers a node read from its document ([a62e5ae](https://github.com/cuttlefisch/mae/commit/a62e5aec391bf79f2af6f9491e53062ede5c3e76))
+- *(daemon)* An editor demoted while connected keeps reading and cannot write ([ae57de9](https://github.com/cuttlefisch/mae/commit/ae57de9ab0fa1cc3ce3c9b6130143a0d7d77fa5c))
+
+### Miscellaneous
+
+- Bump version to 0.14.224 ([7463f7e](https://github.com/cuttlefisch/mae/commit/7463f7e34c9ba04bca937929bc6067304f087856))
+
 ## [0.14.223] - 2026-11-28
 
 
@@ -10,6 +39,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(kb)* Every node constructor dates the node; fixtures for a new page and history reads ([3c68cbf](https://github.com/cuttlefisch/mae/commit/3c68cbf26e322b6d4bedb6899b03fc1f463a8d1b))
+
+### Miscellaneous
+
+- Bump version to 0.14.223 ([f431767](https://github.com/cuttlefisch/mae/commit/f431767a878c54634e08120411adb78b250bc685))
 
 ## [0.14.222] - 2026-11-28
 

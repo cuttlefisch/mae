@@ -209,7 +209,7 @@ pub async fn dispatch(
                 Some(node) => json!({
                     "id": node.id,
                     "title": node.title,
-                    "kind": node.kind.as_str(),
+                    "kind": node.kind_str(),
                     "body": node.body,
                     "tags": node.tags,
                 }),

@@ -16,7 +16,8 @@ const NODE: &str = "lit:n";
 /// An org-roam id link with a description — the form MAE's writer rewrites.
 const LITERAL_BODY: &str =
     "See [[id:lit:other][the other note]] for context.\n\nSecond paragraph.\n";
-/// A `kind` outside `NodeKind`'s 14 values — MAE's writer folds it to `note`.
+/// A `kind` outside `NodeKind`'s 14 values. MAE's writer folded it to `note`
+/// until ADR-114 D1; it now keeps it as written.
 const LITERAL_KIND: &str = "decision";
 
 fn instance() -> mae_kb::federation::KbInstance {
@@ -132,10 +133,13 @@ fn without_the_marker_an_unchanged_save_rewrites_a_literal_node() {
         before,
         "the save wrote the doc"
     );
+    // ADR-114 D1: the kind is no longer one of the things the save destroys
+    // (it used to fold every unknown kind to `note`). The body rewrite below
+    // still is, which is what keeps the guard needed.
     assert_eq!(
         after.kind().as_deref(),
-        Some("note"),
-        "MAE folds an unknown kind to `note`"
+        Some(LITERAL_KIND),
+        "the kind survives the save as written"
     );
     // Pinned to what MAE actually writes (measured), not merely "differs": an
     // oracle of "changed somehow" would also pass on unrelated churn.

@@ -88,7 +88,11 @@ impl LazyFetchClient {
         if doc.title().is_empty() && doc.body().is_empty() {
             return None;
         }
-        let node = Node::new(node_id, doc.title(), NodeKind::Note, doc.body());
+        let mut node = Node::new(node_id, doc.title(), NodeKind::Note, doc.body());
+        // ADR-114 D1: the document's kind as written, not a fixed `note`.
+        if let Some(kind) = doc.kind() {
+            node.set_kind_written(&kind);
+        }
         let mut cache_entry = node.clone();
         cache_entry.id = Self::cache_key(principal, node_id);
         self.cache.put(cache_entry);
@@ -160,6 +164,26 @@ mod tests {
             0,
             "a failed decrypt must never populate the cache"
         );
+    }
+
+    #[test]
+    fn a_decrypted_node_keeps_its_kind_as_written() {
+        let client = LazyFetchClient::new(10);
+        let key = ContentKey::generate();
+        let mut node = mae_sync::kb::KbNodeDoc::new_with_client_id("p:x", "", "", &[], 7);
+        let mut state = Vec::new();
+        for pt in [
+            node.encode_state(),
+            node.set_title("Wipe"),
+            node.set_kind(Some("procedimiento")),
+        ] {
+            let (_id, outer) = op_set::seal_op(&state, &key, &pt, 7).unwrap();
+            state = op_set::merge(&state, &outer).unwrap();
+        }
+        let got = client
+            .decrypt_and_cache("p", "p:x", &encoding::update_to_base64(&state), &key)
+            .unwrap();
+        assert_eq!(got.kind_str(), "procedimiento");
     }
 
     #[test]

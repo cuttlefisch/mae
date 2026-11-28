@@ -775,6 +775,9 @@ impl Editor {
         }
         let before = existing.body.len();
         let mut updated = existing;
+        // ADR-114 D1: compare an edit against the document's kind, not the
+        // row's enum, so a change back to an enum kind is a change.
+        updated.hydrate_kind_from_doc();
         mutate(&mut updated);
         self.kb_refuse_oversized_body(id, before, updated.body.len())?;
 
