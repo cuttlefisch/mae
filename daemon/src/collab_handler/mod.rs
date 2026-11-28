@@ -1820,6 +1820,24 @@ async fn deny_kb_doc_read(
     }
 }
 
+/// The refusals that run before any handler:
+/// - a caller-supplied document a method cannot authorize as a KB one, keyed
+///   on the address TYPE (ADR-105 D1);
+/// - a reader of a review-enabled KB asking for what only an editor sees
+///   (ADR-113 Amendment 5).
+async fn refused_up_front(
+    doc_store: &DocStore,
+    method: method_authz::Method,
+    params: &serde_json::Value,
+    (session_id, principal): (u64, Option<&str>),
+    id: &serde_json::Value,
+) -> Option<JsonRpcResponse> {
+    if let Some(resp) = method_authz::authorize_named_doc(session_id, method, params, id) {
+        return Some(resp);
+    }
+    published_view::refuse_reader(doc_store, method, params, principal, id).await
+}
+
 /// Handle document-level methods directly (without editor tool dispatch).
 /// `auth_principal` (key fingerprint / psk:<keyid>) is the authoritative subject
 /// for KB access control (ADR-018); `auth_label` is display/attribution only.
@@ -1906,16 +1924,9 @@ async fn handle_doc_request_inner(
         );
     };
 
-    // One chokepoint, keyed on the address TYPE (ADR-105 D1), for the methods
-    // that name a caller-supplied document but cannot authorize a KB one.
-    if let Some(resp) = method_authz::authorize_named_doc(session_id, method, &params, &id) {
-        return resp;
-    }
-    // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
-    // view only.
-    if let Some(resp) =
-        published_view::refuse_reader(doc_store, method, &params, auth_principal, &id).await
-    {
+    // The chokepoints that run before any handler (see `refused_up_front`).
+    let who = (session_id, auth_principal);
+    if let Some(resp) = refused_up_front(doc_store, method, &params, who, &id).await {
         return resp;
     }
 

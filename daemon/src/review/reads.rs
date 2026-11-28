@@ -213,14 +213,7 @@ pub(super) async fn status(
     who: &ValidatedPrincipal,
     params: &Value,
 ) -> Result<Value, McpError> {
-    let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    // ADR-113 Amendment 5: `draft` is an oracle, so a reader is refused the
-    // status unless it is a reviewer or approver, who gets it without the
-    // working copy's fields.
-    let performer = g.reader() && performs(&g, who);
-    if g.reader() && !performer {
-        return Err(crate::collab_handler::published_view::refusal(kb_id));
-    }
+    let (g, performer) = reader_gate(store, kb_id, who).await?;
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
         revs,
@@ -295,6 +288,23 @@ pub(super) async fn status(
     Ok(out)
 }
 
+/// The gate of `status` and `pending`, with ADR-113 Amendment 5's rule: both
+/// carry drafts (the `draft` flag, the open requests), so a reader is refused
+/// them unless it reviews or approves on this KB. `true`: the caller is such
+/// a performer, whose status leaves out the working copy's fields.
+async fn reader_gate(
+    store: &DocStore,
+    kb_id: &str,
+    who: &ValidatedPrincipal,
+) -> Result<(super::Gated, bool), McpError> {
+    let g = gate(store, kb_id, Some(&who.principal), true).await?;
+    let performer = g.reader() && performs(&g, who);
+    if g.reader() && !performer {
+        return Err(crate::collab_handler::published_view::refusal(kb_id));
+    }
+    Ok((g, performer))
+}
+
 /// A reader who is a reviewer or approver of the KB (by member or group).
 fn performs(g: &super::Gated, who: &ValidatedPrincipal) -> bool {
     super::acts::listed(&g.policy.reviewers, who) || super::acts::listed(&g.policy.approvers, who)
@@ -309,12 +319,7 @@ pub(super) async fn pending(
     params: &Value,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
-    let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    // ADR-113 Amendment 5: open requests are drafts, so only a reader who
-    // acts on them (a reviewer or approver) sees them.
-    if g.reader() && !performs(&g, who) {
-        return Err(crate::collab_handler::published_view::refusal(kb_id));
-    }
+    let (g, _) = reader_gate(store, kb_id, who).await?;
     let after = cursor_position(params)?;
     let limit = page_limit(params, limits)?;
     let kb = kb_id.to_string();

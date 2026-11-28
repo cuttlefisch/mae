@@ -117,6 +117,20 @@ pub async fn dispatch(
     if collab_handler::published_view::is_reader(doc_store, &kb_id, principal).await {
         return reader_dispatch(method, params, doc_store, &kb_id, principal, limits).await;
     }
+    member_dispatch(method, params, doc_store, &kb_id, principal, limits).await
+}
+
+/// `kb/query.*` about one KB, for anyone but a reader: every view, as the
+/// KB's access gates allow.
+async fn member_dispatch(
+    method: &str,
+    params: &Value,
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    limits: KbQueryLimits,
+) -> Result<Value, McpError> {
+    let kb_id = kb_id.to_string();
     // ADR-113 D5: `view` (`list` reads it in `dispatch_scanning`).
     let published = method == "kb/query.get" && crate::review::published::wants_published(params)?;
 

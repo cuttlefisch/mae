@@ -57,8 +57,8 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P4: a reader's join sends no document"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_membership.rs"
-find = '''    if super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {'''
+find = '''    if !super::published_view::is_reader(doc_store, kb_id, principal).await {'''
+replace = '''    if true || !super::published_view::is_reader(doc_store, kb_id, principal).await {'''
 
 [[mutant]]
 id = "published-view/node-fetch-working"
@@ -146,7 +146,7 @@ ref = "P4: status's draft flag is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
 find = '''    if g.reader() && !performer {'''
-replace = '''    if false && !performer {'''
+replace = '''    if false && !performer && g.reader() {'''
 
 [[mutant]]
 id = "published-view/performer-sees-draft"
@@ -167,8 +167,8 @@ filter = "test(review_reads_serve_a_reader_only_as_a_performer)"
 ref = "P4: open requests are refused to a non-performer reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''    if g.reader() && !performs(&g, who) {'''
-replace = '''    if false && !performs(&g, who) {'''
+find = '''    let (g, _) = reader_gate(store, kb_id, who).await?;'''
+replace = '''    let g = gate(store, kb_id, Some(&who.principal), true).await?;'''
 
 [[mutant]]
 id = "published-view/draft-blob-served"

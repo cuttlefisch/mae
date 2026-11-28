@@ -135,14 +135,9 @@ pub(super) async fn handle_kb_join(
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
     let who = (session_id, Attribution::session(auth_principal, transport));
-    let kb_id = match params["kb_id"].as_str() {
-        Some(s) => s.to_string(),
-        None => {
-            return JsonRpcResponse::error(
-                id,
-                McpError::invalid_params("kb_id", "missing 'kb_id' field".to_string()),
-            );
-        }
+    let Some(kb_id) = params["kb_id"].as_str().map(str::to_string) else {
+        let e = McpError::invalid_params("kb_id", "missing 'kb_id' field".to_string());
+        return JsonRpcResponse::error(id, e);
     };
     info!(session = session_id, kb_id = %kb_id, "kb/join");
 
@@ -234,22 +229,8 @@ pub(super) async fn handle_kb_join(
         }
     }
 
-    // ADR-113 Amendment 5: a reader of a review-enabled KB is admitted but
-    // sent no document. The collection lists every node's id and title,
-    // unapproved ones included, so it is not sent either.
-    if super::published_view::is_reader(doc_store, &kb_id, auth_principal).await {
-        let epoch = match load_collection(doc_store, &kb_id).await {
-            Ok(coll) => join_epoch(doc_store, &kb_id, &coll, auth_principal).await,
-            Err(_) => None,
-        };
-        info!(session = session_id, kb_id = %kb_id, "kb/join: a reader, published view only");
-        return JsonRpcResponse::success(
-            id,
-            serde_json::json!({
-                "kb_id": kb_id, "principal": auth_principal, "epoch": epoch,
-                "nodes": [], "review_enabled": true, "published_view_only": true,
-            }),
-        );
+    if let Some(answer) = reader_join(doc_store, &kb_id, auth_principal).await {
+        return JsonRpcResponse::success(id, answer);
     }
 
     // Read the collection doc.
@@ -318,23 +299,46 @@ pub(super) async fn handle_kb_join(
         "nodes": joined.nodes,
         "principal": auth_principal,
         "epoch": epoch,
-        "review_enabled": joined_review_enabled(doc_store, &kb_id).await,
-        "published_view_only": false,
     });
+    add_view_flags(doc_store, &kb_id, &mut result).await;
     if let Some(next) = joined.next_after {
         result["next_after"] = serde_json::json!(next);
     }
     JsonRpcResponse::success(id, result)
 }
 
-/// Whether publication review is on for a KB a member joined in full: never
-/// for an E2E KB, which review does not serve (ADR-113 Amendment 5).
-async fn joined_review_enabled(doc_store: &DocStore, kb_id: &str) -> bool {
+/// ADR-113 Amendment 5: a reader of a review-enabled KB is admitted but sent
+/// no document. The collection lists every node's id and title, unapproved
+/// ones included, so it is not sent either. `None` for anyone else.
+async fn reader_join(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+) -> Option<serde_json::Value> {
+    if !super::published_view::is_reader(doc_store, kb_id, principal).await {
+        return None;
+    }
+    let epoch = match load_collection(doc_store, kb_id).await {
+        Ok(coll) => join_epoch(doc_store, kb_id, &coll, principal).await,
+        Err(_) => None,
+    };
+    info!(kb_id = %kb_id, "kb/join: a reader, published view only");
+    Some(serde_json::json!({
+        "kb_id": kb_id, "principal": principal, "epoch": epoch,
+        "nodes": [], "review_enabled": true, "published_view_only": true,
+    }))
+}
+
+/// A full join's answer says whether publication review is on (never for an
+/// E2E KB, which review does not serve) and that it is no reader's.
+async fn add_view_flags(doc_store: &DocStore, kb_id: &str, result: &mut serde_json::Value) {
     let e2e = match load_collection(doc_store, kb_id).await {
         Ok(coll) => kb_is_e2e(doc_store, kb_id, &coll).await,
         Err(_) => false,
     };
-    !e2e && super::published_view::review_on(doc_store, kb_id).await
+    let on = !e2e && super::published_view::review_on(doc_store, kb_id).await;
+    result["review_enabled"] = serde_json::json!(on);
+    result["published_view_only"] = serde_json::json!(false);
 }
 
 /// ADR-022 Amendment 1 E2: which nodes one `kb/join` reply carries.
