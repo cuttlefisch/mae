@@ -9,10 +9,12 @@ use super::*;
 // --- KB protocol methods ---
 
 /// #1082: a KB's metadata entry (its name and node count in `kb/list`) is set
-/// or removed only by someone who may edit that KB, and only for a KB that
-/// exists. Until this, any authenticated session could relabel or unlist any
-/// KB, create entries for ids that name no KB, and subscribe to any KB's
-/// collection. The loopback operator is admitted, as by every `kb_access` gate.
+/// or removed only by someone who may edit that KB, and, for an
+/// authenticated caller, only for a KB that exists (so after `kb/share`).
+/// Until this, any authenticated session could relabel or unlist any KB,
+/// create entries for ids that name no KB, and subscribe to any KB's
+/// collection. The loopback operator is admitted unchecked, as by every
+/// `kb_access` gate, and so may still register an id that names no KB.
 async fn require_kb_edit(
     doc_store: &DocStore,
     kb_id: &str,

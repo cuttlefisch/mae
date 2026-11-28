@@ -68,27 +68,38 @@ async fn entries(k: &Kb) -> Vec<(String, String)> {
     v
 }
 
-/// A viewer and a stranger may neither relabel nor unlist the KB, nobody may
-/// register an id that names no KB, and each refusal changes no entry; an
-/// editor may relabel it.
+fn kind(r: &JsonRpcResponse) -> String {
+    let e = r.error.as_ref().expect("a refusal");
+    e.data.as_deref().map_or(String::new(), |d| {
+        d["kind"].as_str().unwrap_or("").to_string()
+    })
+}
+
+/// A viewer (`role_forbidden`) and a stranger (`not_member`) may neither
+/// relabel nor unlist the KB; nobody may register or unregister an id that
+/// names no KB (`kb_not_found`); each refusal changes no entry. An editor may
+/// relabel and unlist it.
 #[tokio::test]
 async fn only_an_editor_of_an_existing_kb_changes_its_registration() {
     let k = kb().await;
     let original = vec![("kbr".to_string(), "Original".to_string())];
-    for who in [fp("viewer"), fp("stranger")] {
-        assert!(
-            register(&k, &who, "kbr", "Hijacked").await.error.is_some(),
-            "{who} relabels"
+    for (who, want) in [
+        (fp("viewer"), "role_forbidden"),
+        (fp("stranger"), "not_member"),
+    ] {
+        assert_eq!(
+            kind(&register(&k, &who, "kbr", "Hijacked").await),
+            want,
+            "relabel"
         );
-        assert!(
-            unregister(&k, &who, "kbr").await.error.is_some(),
-            "{who} unlists"
-        );
-        assert_eq!(entries(&k).await, original, "{who}: nothing changed");
+        assert_eq!(kind(&unregister(&k, &who, "kbr").await), want, "unlist");
+        assert_eq!(entries(&k).await, original, "{want}: nothing changed");
     }
     for who in [fp("editor"), fp("stranger")] {
         let r = register(&k, &who, "kb-that-does-not-exist", "Ghost").await;
-        assert!(r.error.is_some(), "{who} registers an id naming no KB");
+        assert_eq!(kind(&r), "kb_not_found", "register an id naming no KB");
+        let r = unregister(&k, &who, "kb-that-does-not-exist").await;
+        assert_eq!(kind(&r), "kb_not_found", "unregister an id naming no KB");
     }
     assert_eq!(
         entries(&k).await,
