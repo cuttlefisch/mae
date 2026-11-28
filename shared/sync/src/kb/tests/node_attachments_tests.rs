@@ -11,6 +11,12 @@ use yrs::{Any, Doc, Map, ReadTxn, Text, Transact};
 use super::*;
 use crate::kb::history::{decode_content, encode_content};
 
+/// One creation time for every document a test compares by version (#1073):
+/// `version()` hashes the whole materialized node, `created_at` included, so
+/// two documents built either side of a clock tick differ for that reason
+/// alone.
+const CREATED: i64 = 1_790_000_000;
+
 /// The NAME rule, collisions, the sweep's reader and the per-entry type check.
 #[path = "node_attachment_names_tests.rs"]
 mod names;
@@ -148,7 +154,7 @@ fn the_version_moves_on_replace_rename_and_remove_and_not_on_a_no_op() {
 #[test]
 fn equal_text_with_different_maps_is_a_different_version() {
     let make = |size: u64, media: &str| {
-        let mut n = KbNodeDoc::new_with_client_id("n", "T", "B", &[], 7);
+        let mut n = KbNodeDoc::new_with_client_id_created_at("n", "T", "B", &[], 7, CREATED);
         let a = AttachmentRef::new(sha(1), size, media).unwrap();
         let _ = n.set_attachment("d.png", &a).unwrap();
         n.version()
@@ -169,7 +175,7 @@ proptest! {
         b in prop::collection::btree_map(0u8..4, 0u8..3, 0..4),
     ) {
         let doc = |m: &BTreeMap<u8, u8>, rev: bool| {
-            let mut n = KbNodeDoc::new_with_client_id("n", "T", "B", &[], 7);
+            let mut n = KbNodeDoc::new_with_client_id_created_at("n", "T", "B", &[], 7, CREATED);
             let mut items: Vec<_> = m.iter().collect();
             if rev { items.reverse(); }
             for (name, h) in items {
