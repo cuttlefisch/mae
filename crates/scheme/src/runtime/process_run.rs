@@ -61,6 +61,8 @@ pub struct Spec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ending {
     Exited(i32),
+    /// Unix only: no signals elsewhere.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Signalled(i32),
     TimedOut,
     /// The program could not be started (not found, not executable, …).
@@ -220,7 +222,17 @@ fn has_exited(child: &mut std::process::Child) -> std::io::Result<bool> {
         return Err(std::io::Error::last_os_error());
     }
     // SAFETY: reading the pid field of the siginfo waitid filled.
-    Ok(unsafe { info.si_pid() } != 0)
+    if unsafe { info.si_pid() } == 0 {
+        return Ok(false);
+    }
+    // Only an exit counts. macOS's waitid reports a stopped (or continued)
+    // child even when asked for WEXITED alone; Linux does not. Measured on
+    // the macOS CI leg: a stopped program was taken for exited and killed at
+    // once, instead of at its deadline.
+    Ok(matches!(
+        info.si_code,
+        libc::CLD_EXITED | libc::CLD_KILLED | libc::CLD_DUMPED
+    ))
 }
 
 /// Elsewhere there is no process group to protect: `try_wait` reaps, and
