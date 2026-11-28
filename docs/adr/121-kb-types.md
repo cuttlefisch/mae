@@ -59,7 +59,9 @@ editor, the daemon and the browser:
 - one headline per kind, relation, facet, view, check and test;
 - each declaration's fields in the headline's property drawer;
 - list-valued fields, such as a kind's properties, in an org table under the headline, read through
-  the org-tables projection.
+  the one table derivation. That derivation moves from `crates/scheme` into mae-org, beside its
+  link view, so the editor, the daemon and the browser read tables through it. Org's special rows
+  (`/ # ! $`) are refused in a type note, never interpreted.
 
 ```org
 #+title: Service map
