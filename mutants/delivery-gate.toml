@@ -82,3 +82,36 @@ find = '''        drop(anchors);
         Ok(())'''
 replace = '''        drop(anchors);
         Ok(())'''
+
+[[mutant]]
+id = "delivery-gate/demotion-closes-the-session"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_editor_demoted_while_connected_keeps_reading_and_cannot_write)"
+ref = "M3: a demoted editor is still a reader; delivery needs Read, not Edit"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/delivery_gate.rs"
+find = '''        kb_access(doc_store, kb_id, principal, KbOp::Read, transport).await,'''
+replace = '''        kb_access(doc_store, kb_id, principal, KbOp::Edit, transport).await,'''
+
+[[mutant]]
+id = "delivery-gate/demoted-editor-still-writes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_editor_demoted_while_connected_keeps_reading_and_cannot_write)"
+ref = "M3: a node-list change on an open session is gated on the role as it is now"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    let decision = kb_access(doc_store, &kb_id, auth_principal, KbOp::Edit, transport).await;'''
+replace = '''    let decision = kb_access(doc_store, &kb_id, auth_principal, KbOp::Read, transport).await;'''
+
+[[mutant]]
+id = "delivery-gate/my-kbs-review-flag-constant"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(my_kbs_reports_whether_review_is_on)"
+ref = "my_kbs's review_enabled is read from the KB's policy"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        let review = encryption != Encryption::E2e && review_enabled(doc_store, &kb_id).await;'''
+replace = '''        let review = encryption != Encryption::E2e && review_enabled(doc_store, "kb-review").await;'''
