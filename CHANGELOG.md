@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.223] - 2026-11-28
+
+
+
+
+### Bug Fixes
+
+- *(kb)* Every node constructor dates the node; fixtures for a new page and history reads ([3c68cbf](https://github.com/cuttlefisch/mae/commit/3c68cbf26e322b6d4bedb6899b03fc1f463a8d1b))
+
 ## [0.14.222] - 2026-11-28
 
 
@@ -9,10 +18,10 @@ All notable changes to this project will be documented in this file.
 
 ### Features
 
+- *(scheme)* Process-run, an external program with no shell and a time limit that holds ([66cf0bc](https://github.com/cuttlefisch/mae/commit/66cf0bc06139006e8c592c140b8c3039b8a5e91a))
 - *(scheme)* Append-line! for durable append-only logs, and sha256 / sha256-file ([5eced5c](https://github.com/cuttlefisch/mae/commit/5eced5c3e25eda547b64e4245b426713f3bc8609))
 - *(scheme)* ISO-8601 instants and durations as integer seconds ([7ed7376](https://github.com/cuttlefisch/mae/commit/7ed7376172aff57eb805aba1137bdbe8af80e56c))
 - *(scheme)* Org-tables, the org tables of a note read by MAE's org parser ([b90a84d](https://github.com/cuttlefisch/mae/commit/b90a84d6bb7a7b4e6bc5d15c4a4e82aa842529ad))
-- *(scheme)* Process-run, an external program with no shell and a time limit that holds ([66cf0bc](https://github.com/cuttlefisch/mae/commit/66cf0bc06139006e8c592c140b8c3039b8a5e91a))
 
 ### Bug Fixes
 
@@ -27,6 +36,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.221 ([d412407](https://github.com/cuttlefisch/mae/commit/d4124078b5fc3a09b8615b72b30006babdab1bcc))
+- Bump version to 0.14.222 ([983ee0b](https://github.com/cuttlefisch/mae/commit/983ee0b835783c96b2c67efd43a55b5178402bc8))
 
 ## [0.14.220] - 2026-11-28
 
