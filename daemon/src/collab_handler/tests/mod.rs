@@ -46,6 +46,7 @@ mod collab_handler_governance_quorum_tests;
 mod collab_handler_governor_tests;
 mod collab_handler_history_page_tests;
 mod collab_handler_history_read_tests;
+mod collab_handler_history_rollback_fixture_tests;
 mod collab_handler_history_rollback_tests;
 mod collab_handler_history_tests;
 mod collab_handler_hub_verify_anchor_tests;

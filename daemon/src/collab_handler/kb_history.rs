@@ -173,6 +173,27 @@ pub(super) async fn dispatch(
     }
 }
 
+/// The history READS on the HTTPS listener (ADR-116 D7, beside
+/// `kb/review.*`): `list`, `get`, `diff` and `verify`, for the bearer
+/// principal, gated as on `/ws` (`Read`, at the hub). `None` for any other
+/// method, so the caller falls through: the writes (`checkpoint`, and
+/// `rollback`, which carries a member-signed request) stay on the session.
+pub async fn https_read(
+    method: &str,
+    params: &serde_json::Value,
+    doc_store: &DocStore,
+    principal: &str,
+) -> Option<Result<serde_json::Value, McpError>> {
+    let (who, hub) = (Some(principal), Transport::Hub);
+    Some(match method {
+        "kb/history.list" => list(doc_store, who, hub, params).await,
+        "kb/history.get" => get(doc_store, who, hub, params).await,
+        "kb/history.diff" => diff(doc_store, who, hub, params).await,
+        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        _ => return None,
+    })
+}
+
 /// What every history method needs: `op` on the KB, and a KB whose content
 /// the daemon can read. An E2E KB's history is client-side (D7). Returns the
 /// KB's body format, which decides where a version's aliases come from.

@@ -125,3 +125,28 @@ ref = "checkpoint {if_changed}: the answer says nothing was cut"
 file = "daemon/src/collab_handler/kb_history.rs"
 find = '''                Some(l) => Ok(answer(&l.entry, l.pruned, false)),'''
 replace = '''                Some(l) => Ok(answer(&l.entry, l.pruned, true)),'''
+
+[[mutant]]
+id = "history-rollback/https-reads-not-routed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(history_reads_are_served_over_https_and_writes_are_not)"
+ref = "D7: the history reads are served on the HTTPS listener"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''        "kb/history.list" => list(doc_store, who, hub, params).await,'''
+replace = '''        "kb/history.list-x" => list(doc_store, who, hub, params).await,'''
+
+[[mutant]]
+id = "history-rollback/https-serves-checkpoint"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(history_reads_are_served_over_https_and_writes_are_not)"
+ref = "D7: a write is not served on the HTTPS listener"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        _ => return None,'''
+replace = '''        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        "kb/history.checkpoint" => checkpoint(doc_store, who, hub, params).await,
+        _ => return None,'''

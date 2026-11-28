@@ -1171,8 +1171,20 @@ pub(crate) async fn route_authenticated_request(
             }
             // ADR-113 E9: `kb/review.*` on this listener, for any bearer
             // principal the KB admits; the module applies its own gate.
+            let who = &principal.principal;
             let answer = if mae_daemon::review::is_review_method(&rpc.method) {
                 mae_daemon::review::dispatch(&rpc.method, &params, store, principal, limits).await
+            } else if let Some(read) =
+                // ADR-116 D7: the history reads, gated as on `/ws`.
+                mae_daemon::collab_handler::history_https_read(
+                    &rpc.method,
+                    &params,
+                    store,
+                    who,
+                )
+                .await
+            {
+                read
             } else {
                 mae_daemon::kb_query::dispatch(
                     &rpc.method,

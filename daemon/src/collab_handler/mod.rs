@@ -29,6 +29,7 @@ mod kb_artifacts;
 mod kb_content;
 mod kb_governance;
 mod kb_history;
+pub use kb_history::https_read as history_https_read;
 mod kb_id_guard;
 pub mod kb_lease;
 mod kb_membership;

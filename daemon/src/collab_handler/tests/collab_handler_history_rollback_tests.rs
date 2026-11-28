@@ -10,7 +10,7 @@ use super::*;
 use mae_sync::kb::KbNodeDoc;
 use mae_sync::rollback_op::RollbackOp;
 
-const PAGE: &str = "8a1d7c2e-3b4f-4a5e-9c6d-0e1f2a3b4c5d";
+pub(super) const PAGE: &str = "8a1d7c2e-3b4f-4a5e-9c6d-0e1f2a3b4c5d";
 
 fn node_doc() -> String {
     mae_sync::kb_node_doc_name(KB, PAGE)
@@ -48,7 +48,7 @@ async fn versions(h: &Hv) -> u64 {
 
 /// The page with versions "A" (1), "B" (2) and "C" (3, named, the latest),
 /// on a KB that requires signed content ops. Returns bob's and carol's epochs.
-async fn page() -> (Hv, Keys, u64, u64) {
+pub(super) async fn page() -> (Hv, Keys, u64, u64) {
     let (mut h, k) = hv(true, true, true).await;
     let (be, ce) = (h.epoch(&k.bob).await, h.epoch(&k.carol).await);
     retitle(&mut h, &k.bob, be, "A").await;
@@ -63,7 +63,13 @@ async fn page() -> (Hv, Keys, u64, u64) {
 }
 
 /// A signed rollback request by `who`, as `sign_rollback_op`'s result is sent.
-fn request(who: &Key, epoch: u64, seq: u64, base_seq: u64, issued_at: u64) -> serde_json::Value {
+pub(super) fn request(
+    who: &Key,
+    epoch: u64,
+    seq: u64,
+    base_seq: u64,
+    issued_at: u64,
+) -> serde_json::Value {
     let op = RollbackOp {
         kb_id: KB.into(),
         node_id: PAGE.into(),
@@ -81,7 +87,7 @@ fn request(who: &Key, epoch: u64, seq: u64, base_seq: u64, issued_at: u64) -> se
     }})
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -103,6 +109,12 @@ async fn each_refused_restore_writes_nothing() {
     let add = kb_member_msg("kb/add_member", KB, &vic.fp, Some("viewer"));
     assert!(h.call(k.owner.bearer(), add).await.error.is_none());
     let ve = h.epoch(&vic).await;
+    let rex = super::collab_handler_hub_verify_tests::key("rex");
+    let add = kb_member_msg("kb/add_member", KB, &rex.fp, Some("editor"));
+    assert!(h.call(k.owner.bearer(), add).await.error.is_none());
+    let re = h.epoch(&rex).await;
+    let rm = kb_member_msg("kb/remove_member", KB, &rex.fp, None);
+    assert!(h.call(k.owner.bearer(), rm).await.error.is_none());
     let cases: Vec<(&str, Session<'_>, serde_json::Value, &str)> = vec![
         ("unsigned", k.bob.bearer(), unsigned, "signature_required"),
         (
@@ -121,6 +133,12 @@ async fn each_refused_restore_writes_nothing() {
             "a non-member",
             stranger.bearer(),
             request(&stranger, 0, 1, 3, t),
+            "not_member",
+        ),
+        (
+            "a removed editor",
+            rex.bearer(),
+            request(&rex, re, 1, 3, t),
             "not_member",
         ),
         (
@@ -156,6 +174,7 @@ async fn each_refused_restore_writes_nothing() {
     ];
     for (name, session, msg, want) in cases {
         let r = h.call(session, msg).await;
+        assert!(r.error.is_some(), "{name} was applied: {:?}", r.result);
         assert_eq!(error_kind(&r), want, "{name}: {:?}", r.error);
     }
     assert_eq!(versions(&h).await, 3, "no version was cut");
@@ -217,7 +236,9 @@ async fn a_signed_restore_is_applied_broadcast_and_recorded() {
     assert_eq!(versions(&h).await, 4);
 }
 
-/// A pruned or tampered target is refused; nothing is written.
+/// A pruned or tampered target is refused; nothing is written. The tamper is
+/// the one the chain exists for: version 1's row given version 2's content,
+/// which still decodes, so only the chain check can refuse it.
 #[tokio::test]
 async fn a_pruned_or_tampered_target_is_refused() {
     let (mut h, k, be, _) = page().await;
@@ -227,7 +248,19 @@ async fn a_pruned_or_tampered_target_is_refused() {
             "UPDATE kb_node_history SET {sql} WHERE kb_id = '{KB}' AND node_id = '{PAGE}' AND seq = 1"
         ))
     };
-    set("content = X'00'");
+    set(&format!(
+        "content = (SELECT content FROM kb_node_history WHERE kb_id = '{KB}' AND node_id = '{PAGE}' AND seq = 2)"
+    ));
+    let swapped = h.store.history_list(KB, PAGE).await.unwrap();
+    assert_eq!(
+        swapped[0]
+            .node()
+            .expect("content")
+            .expect("it decodes")
+            .title,
+        "B",
+        "the substituted content reads as a real version"
+    );
     let r = h
         .call(k.bob.bearer(), request(&k.bob, be, 1, 3, now()))
         .await;

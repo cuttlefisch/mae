@@ -377,25 +377,35 @@ official record must be able to verify it from X's key.
 
 ### R1. The request
 
-`maerollback/v1` is canonical bytes over `kb_id`, `node_id`, `seq` (the version to restore),
-`base_seq` (the latest version the requester saw, so a restore cannot land on a state the requester
-never saw), `author_pubkey`, `epoch` and `issued_at`. It is built the way `maemanifest/v1` is, and
-the author is derived from the public key. It is signed with the member key: in the browser through
+`maerollback/v1` is canonical bytes over the domain tag, `kb_id`, `node_id`, `seq` (the version to
+restore), `base_seq` (the latest version the requester saw, so a restore cannot land on a state the
+requester never saw), `author`, `epoch` and `issued_at`, each NUL-terminated. It is built the way
+`maemanifest/v1` is: `author` is the signing key's fingerprint, and a signature verifies only when
+`author_pubkey`'s fingerprint is `author`. A request with `seq` 0, or `seq` not before `base_seq`,
+cannot be encoded. It is signed with the member key: in the browser through
 mae-crypto 0.5.0's `sign_rollback_op` / `rollback_op_canonical_bytes`, with the same held-key and
 WebCrypto paths as the manifest ops; in the editor with its identity key.
 
 ### R2. The method
 
-`kb/history.rollback {kb_id, node_id, request: {…header, sig}}` replaces D6's `{kb_id, node_id, seq}`.
-The daemon refuses, each with its own error kind, unless all of these hold:
-- the signature verifies;
-- the author is the session's principal, and holds Edit on the KB under the one derivation
-  (`kb_access`);
-- the epoch is the author's current one (the write fence);
-- `issued_at` is within the request window (±5 minutes of the daemon clock);
-- the request has not been applied before (its hash is unique);
-- `base_seq` is still the node's latest version;
-- the target verifies and is not pruned.
+`kb/history.rollback {kb_id, node_id, seq, base_seq, author, author_pubkey, epoch, issued_at, sig}`
+replaces D6's `{kb_id, node_id, seq}`. The fields are flat, as a manifest op's are, and are exactly
+what `sign_rollback_op` returns. The daemon refuses, each with its own error kind, unless all of
+these hold, checked in this order:
+- the session holds Edit on the KB (`kb_access`);
+- the request is signed (`signature_required`) and the signature verifies (`signature_invalid`);
+- the author is the session's principal (`not_author`), a member (`not_member`) with the editor role
+  (`role_forbidden`), at its current epoch (`epoch_fenced`). These are the same checks, in one
+  helper, as a signed manifest op's;
+- `issued_at` is within ±5 minutes of the daemon clock (`invalid_transition`, reason
+  `request_expired`);
+- `base_seq` is still the node's latest version (`stale_version`);
+- the target's chain verifies (`invalid_transition`, reason `target_unverified`) and it is not
+  pruned (reason `target_pruned`).
+
+There is no table of applied requests. The rollback cuts a new version, so a replayed request names a
+`base_seq` that is no longer the latest and is refused as `stale_version`. That holds for every
+request the window admits.
 
 A signed request is required on every surface, whether or not `require_signed_content_ops` is set.
 There is one rule, and no unsigned restore.
@@ -403,13 +413,17 @@ There is one rule, and no unsigned restore.
 ### R3. The record
 
 The restored content is written as D6 says: by the daemon's own mutation path, as a character diff,
-fenced, and seen by every session. The rollback version's entry carries the request. That needs one
-new field, so entries become `maehistory/v2`:
-- v2 is v1 plus `request` (the canonical bytes, the signature and the public key), present exactly
-  on a rollback;
-- each entry names its own version, so every existing v1 entry keeps its encoding and its hash, and
-  a chain may mix them;
+fenced, and seen by every session. If the latest version does not already cover the current state,
+an edit version is cut first. The rollback version's entry carries the request. Entries stay
+`maehistory/v1`, with one optional section:
+- the `restore-request` section (the request's fields, the signature and the public key) is appended
+  to an entry's hashed encoding only when the entry has a request, so every existing entry keeps its
+  encoding and its hash (pinned by a test against a hash recorded before the change);
+- a sealed entry with a request must be a rollback, and a rollback must carry one;
 - verification checks the request's signature inside the chain.
+
+An edit that lands while the restore is applied merges with it, as any concurrent edit does. The
+rollback version records the content as it then stands.
 
 The record shows the two acts apart:
 - `editors` holds `{kind: internal}`: the daemon applied the content;
@@ -430,8 +444,8 @@ A reviewer reads "applied by the daemon at X's verified request", never "edited 
   - a pruned or tampered target.
 - **Write path.** A second, joined session receives the restore.
 - **Chains.**
-  - A v1 chain still verifies unchanged.
-  - A mixed v1/v2 chain verifies.
-  - Altering any byte of a v2 request fails verification.
+  - An entry without a request keeps its pinned hash.
+  - A chain with and without requests verifies.
+  - Altering any byte of a request fails verification.
 - **Fixture.** A fixture pins the request bytes and the reply for mae-web.
 - **Mutants.** One declared mutant per refusal.
