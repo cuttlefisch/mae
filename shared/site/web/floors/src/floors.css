@@ -8,6 +8,8 @@
   display: grid;
   grid-template-columns: auto 1fr auto;
   grid-template-areas: "list stage rail" "list stage aside";
+  grid-template-rows: auto 1fr;
+  height: 100%;
   gap: 12px;
   color: var(--floors-ink);
 }
@@ -36,6 +38,9 @@
   top: 50%;
   transform-style: preserve-3d;
   transition: transform 0.25s ease;
+}
+.mae-floors.is-instant .mae-floors-stack {
+  transition: none;
 }
 .mae-floors-floor {
   position: absolute;

@@ -18,6 +18,24 @@ describe("parseModel", () => {
     expect(m.some_hidden).toBe(true);
   });
 
+  it("leaves an absent optional field out, never as a key holding undefined", () => {
+    const undefinedKeys: string[] = [];
+    const walk = (v: unknown, at: string): void => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}[${i}]`));
+      else if (typeof v === "object" && v !== null)
+        for (const [k, x] of Object.entries(v)) {
+          if (x === undefined) undefinedKeys.push(`${at}.${k}`);
+          walk(x, `${at}.${k}`);
+        }
+    };
+    const m = example();
+    walk(m, "model");
+    expect(undefinedKeys).toEqual([]);
+    // The example does leave some out, so the walk saw the case it guards.
+    expect(m.nodes.some((n) => !("page" in n))).toBe(true);
+    expect(m.floors.some((f) => !("page" in f))).toBe(true);
+  });
+
   it("refuses another schema, so an unknown version is never drawn", () => {
     for (const schema of ["floor_model/2", "floor_model/0", undefined]) {
       expect(() => parseModel({ ...exampleDoc(), schema })).toThrow(ModelError);

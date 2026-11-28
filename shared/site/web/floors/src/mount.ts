@@ -9,21 +9,13 @@ import { parseModel, type FloorModel } from "./model";
 import { layoutFloors, type FloorLayout } from "./layout";
 import { opacity, ties, type Filters } from "./selection";
 import { fixedColumn, type RailStrategy } from "./rail";
+import { clampCamera, fit, ISOMETRIC, projectedBounds, type Camera } from "./camera";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** Pixels per grid cell on a floor. */
-const CELL = 64;
+const CELL = 96;
 /** Pixels between floors in the stack. */
 const GAP = 120;
-
-export interface Camera {
-  /** Degrees around the vertical axis. */
-  yaw: number;
-  /** Degrees from top-down (0) towards a side view (75 at most). */
-  tilt: number;
-}
-
-export const ISOMETRIC: Camera = { yaw: -45, tilt: 55 };
 
 export interface FloorsOptions {
   onSelect?: (id: string | null) => void;
@@ -57,10 +49,6 @@ function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
   return e;
 }
 
-export function clampCamera(c: Camera): Camera {
-  return { yaw: ((c.yaw % 360) + 360) % 360, tilt: Math.min(75, Math.max(0, c.tilt)) };
-}
-
 /**
  * Mount the floors view of `doc` in `root`. `doc` is the floor_model/1 JSON as
  * read (or an already parsed model): it is admitted through `parseModel` here,
@@ -70,7 +58,7 @@ export function clampCamera(c: Camera): Camera {
 export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = {}): FloorsHandle {
   const model: FloorModel = parseModel(doc);
   const layout: FloorLayout = layoutFloors(model);
-  const floors = [...model.floors].sort((a, b) => a.order - b.order);
+  const floors = [...model.floors].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
   let selected: string | null = null;
   let focused: string | null = null;
   let camera = ISOMETRIC;
@@ -93,12 +81,19 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   const w = layout.width * CELL;
   const h = layout.height * CELL;
 
+  // Floors are spaced by rank, not by `order`, so a gap in the orders leaves no gap.
+  const rank = new Map(floors.map((f, i) => [f.id, i]));
+  const depths = floors.map((_, i) => (i - (floors.length - 1) / 2) * GAP);
   for (const f of floors) {
     const plane = el("div", "mae-floors-floor");
     plane.dataset.floor = f.id;
     plane.style.width = `${w}px`;
     plane.style.height = `${h}px`;
-    plane.style.transform = `translateZ(${f.order * GAP}px)`;
+    // Centred on the stack's origin, in the plane and in depth, so the camera
+    // turns the stack about its middle and the stage never clips one end.
+    plane.style.left = `${-w / 2}px`;
+    plane.style.top = `${-h / 2}px`;
+    plane.style.transform = `translateZ(${(rank.get(f.id)! - (floors.length - 1) / 2) * GAP}px)`;
     const s = svg("svg", { width: w, height: h, viewBox: `0 0 ${w} ${h}` });
     for (const r of model.regions.filter((x) => x.floor === f.id)) {
       const cs = r.members.map((m) => layout.cells.get(m)).filter((c) => c !== undefined);
@@ -197,8 +192,10 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     aside.append(list);
   }
 
+  // A node's centre is its circle's, not its group's: the group's box takes in
+  // the label under the circle, and a stair must end on the circle.
   const centre = (e: Element): { x: number; y: number } => {
-    const r = e.getBoundingClientRect();
+    const r = (e.querySelector("circle") ?? e).getBoundingClientRect();
     const o = stage.getBoundingClientRect();
     return { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top };
   };
@@ -232,6 +229,8 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
         y2: q.y,
       });
       line.dataset.rel = s.rel;
+      line.dataset.from = s.from;
+      line.dataset.to = s.to;
       overlay.append(line);
     }
   }
@@ -239,8 +238,11 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   function apply(): void {
     const c = clampCamera(camera);
     // The focused floor eases towards top-down while the reader works in it.
-    const tilt = focused === null ? c.tilt : c.tilt * 0.4;
-    stack.style.transform = `rotateX(${tilt}deg) rotateZ(${c.yaw}deg)`;
+    const turned = { yaw: c.yaw, tilt: focused === null ? c.tilt : c.tilt * 0.4 };
+    const f = fit(projectedBounds(turned, w, h, depths), stage.clientWidth, stage.clientHeight);
+    stack.style.transform =
+      `translate(${f.dx}px, ${f.dy}px) scale(${f.scale}) ` +
+      `rotateX(${turned.tilt}deg) rotateZ(${turned.yaw}deg)`;
     const op = opacity(model, selected, focused, options.filters ?? {});
     const reach = new Set(
       [...ties(model, selected).ids]
@@ -269,7 +271,11 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
 
   // Orbit: drag on the stage turns the camera, live.
   let drag: { x: number; y: number; cam: Camera } | null = null;
-  const down = (e: PointerEvent) => (drag = { x: e.clientX, y: e.clientY, cam: camera });
+  const down = (e: PointerEvent) => {
+    drag = { x: e.clientX, y: e.clientY, cam: camera };
+    // A drag follows the pointer directly; the eased transition is for jumps.
+    view.classList.add("is-instant");
+  };
   const move = (e: PointerEvent) => {
     if (!drag) return;
     camera = clampCamera({
@@ -278,7 +284,29 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     });
     apply();
   };
-  const up = () => (drag = null);
+  const up = () => {
+    drag = null;
+    view.classList.remove("is-instant");
+  };
+  // The stack's transform eases (floors.css), so while it moves the stairs are
+  // redrawn every frame from where the nodes are, and once more when it stops.
+  let frame = 0;
+  const follow = () => {
+    drawOverlay();
+    frame = requestAnimationFrame(follow);
+  };
+  const settle = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    drawOverlay();
+  };
+  stack.addEventListener("transitionrun", () => {
+    if (frame === 0) frame = requestAnimationFrame(follow);
+  });
+  stack.addEventListener("transitionend", settle);
+  stack.addEventListener("transitioncancel", settle);
+  const resized = typeof ResizeObserver === "function" ? new ResizeObserver(() => apply()) : null;
+  resized?.observe(stage);
   const key = (e: KeyboardEvent) => {
     const i = focused === null ? -1 : floors.findIndex((f) => f.id === focused);
     if (e.key === "PageUp") handle.focus(floors[Math.min(floors.length - 1, i + 1)]?.id ?? null);
@@ -306,11 +334,19 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
       apply();
     },
     destroy() {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       view.remove();
     },
   };
+  // The first pose is applied without the transition, then committed by a style
+  // read, so a fresh mount never animates up from a flat stack (apply's own
+  // layout read flushes style while the transform is still unset).
+  view.classList.add("is-instant");
   apply();
+  void getComputedStyle(stack).transform;
+  view.classList.remove("is-instant");
   return handle;
 }

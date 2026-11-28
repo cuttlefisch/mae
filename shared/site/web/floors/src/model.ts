@@ -144,6 +144,11 @@ function strings(v: unknown, where: string): string[] {
   return v as string[];
 }
 
+/** `{[k]: v}`, or no key at all when `v` is undefined (exactOptionalPropertyTypes). */
+function opt<K extends string, V>(k: K, v: V | undefined): Partial<Record<K, V>> {
+  return v === undefined ? {} : ({ [k]: v } as Record<K, V>);
+}
+
 function page(v: unknown, where: string): Page | undefined {
   if (v === undefined) return undefined;
   if (!isObj(v)) throw new ModelError(`${where}: "page" must be {kb, node_id}`);
@@ -170,7 +175,7 @@ function floorOf(v: unknown, i: number): Floor {
     id: str(v, "id", w),
     label: str(v, "label", w),
     order: v.order as number,
-    page: page(v.page, w),
+    ...opt("page", page(v.page, w)),
   };
 }
 
@@ -193,10 +198,10 @@ function nodeOf(v: unknown, i: number): MapNode {
     if (!STATUSES.includes(v.status as string)) throw new ModelError(`${w}: unknown "status"`);
     n.status = v.status as Status;
   }
-  n.state = state(v.state, w);
+  Object.assign(n, opt("state", state(v.state, w)));
   if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
   if (v.proposed !== undefined) n.proposed = v.proposed === true;
-  n.page = page(v.page, w);
+  Object.assign(n, opt("page", page(v.page, w)));
   return n;
 }
 
@@ -298,8 +303,8 @@ export function parseModel(doc: unknown): FloorModel {
         kind: str(o, "kind", w),
         label: str(o, "label", w),
         about: strings(o.about, `${w}.about`),
-        state: state(o.state, w),
-        page: page(o.page, w),
+        ...opt("state", state(o.state, w)),
+        ...opt("page", page(o.page, w)),
       };
     }),
     unanchored: list(doc, "unanchored", "model").map((v, i) => {
@@ -320,7 +325,7 @@ export function parseModel(doc: unknown): FloorModel {
             id: str(t, "id", wn),
             kind: str(t, "kind", wn),
             label: str(t, "label", wn),
-            page: page(t.page, wn),
+            ...opt("page", page(t.page, wn)),
           };
         }),
       };

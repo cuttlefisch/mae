@@ -4,11 +4,13 @@ export { parseModel, ModelError, SCHEMA, type FloorModel } from "./model";
 export { layoutFloors, type FloorLayout, type Cell } from "./layout";
 export { opacity, ties, TIERS, type Filters, type Stair, type Ties } from "./selection";
 export { fixedColumn, type RailStrategy, type RailPlace } from "./rail";
+export { mount, type FloorsHandle, type FloorsOptions } from "./mount";
 export {
-  mount,
   clampCamera,
+  fit,
   ISOMETRIC,
+  projectedBounds,
+  type Bounds,
   type Camera,
-  type FloorsHandle,
-  type FloorsOptions,
-} from "./mount";
+  type Fit,
+} from "./camera";
