@@ -74,6 +74,96 @@ pub(super) async fn status(env: &Env, node: &str) -> Value {
 
 pub(super) const NOW: &str = "2000-01-01T00:00:00.000Z";
 
+/// Putting an approved set in force is an approver's act: a person not on the
+/// approver list (the editor who requested it, the owner, someone in another
+/// group) is refused `not_approver`, and an agent `agent_forbidden`, with
+/// nothing put in force; the listed approver then succeeds, so each refusal
+/// was the list's. Kills an `enter_into_force` without the approver check.
+#[tokio::test]
+async fn only_a_listed_approver_puts_a_set_in_force() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    let (rq, revs) = requested(&env, &["n1"]).await;
+    let approve = json!({"kb_id": KB, "revision_id": revs[0]});
+    as_(&env, &approver(&env), "kb/review.approve", approve)
+        .await
+        .unwrap();
+    let p = json!({"kb_id": KB, "request_id": rq, "effective_at": NOW});
+    let refused = [
+        (
+            signed_in(&env.editor, &["editors"], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.owner, &[], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.viewer, &["someone-else"], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.viewer, &["approvers"], PrincipalKind::Agent),
+            "agent_forbidden",
+        ),
+    ];
+    for (who, want) in refused {
+        let r = as_(&env, &who, "kb/review.enter_into_force", p.clone()).await;
+        assert_eq!(err_kind(r), want, "{}", who.principal);
+        assert_eq!(
+            status(&env, "n1").await["in_force"],
+            Value::Null,
+            "nothing in force"
+        );
+    }
+    as_(&env, &approver(&env), "kb/review.enter_into_force", p)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&env, "n1").await["in_force"]["revision_id"],
+        json!(revs[0])
+    );
+}
+
+/// An approver who is an author of the set may not put it in force on their
+/// own say: the editor who edited and requested it, on the approver list, is
+/// refused `author_cannot_approve`, with nothing in force, until they
+/// acknowledge the self-approval; and a person in the approvers group who is
+/// no member of the KB is refused before any act. Kills an entry into force
+/// that skips the author gate.
+#[tokio::test]
+async fn an_author_approver_puts_a_set_in_force_only_acknowledged() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    let (rq, revs) = requested(&env, &["n1"]).await;
+    let approve = json!({"kb_id": KB, "revision_id": revs[0]});
+    as_(&env, &approver(&env), "kb/review.approve", approve)
+        .await
+        .unwrap();
+    let p = json!({"kb_id": KB, "request_id": rq, "effective_at": NOW});
+    let stranger = signed_in(&env.stranger, &["approvers"], PrincipalKind::Person);
+    let r = as_(&env, &stranger, "kb/review.enter_into_force", p.clone()).await;
+    assert_eq!(err_kind(r), "not_member");
+    let author = signed_in(&env.editor, &["approvers"], PrincipalKind::Person);
+    let r = as_(&env, &author, "kb/review.enter_into_force", p.clone()).await;
+    assert_eq!(err_kind(r), "author_cannot_approve");
+    assert_eq!(
+        status(&env, "n1").await["in_force"],
+        Value::Null,
+        "nothing in force"
+    );
+    let mut ack = p;
+    ack["acknowledge_self_approval"] = json!(true);
+    ack["override_reason"] = json!("Sole approver on duty.");
+    as_(&env, &author, "kb/review.enter_into_force", ack)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&env, "n1").await["in_force"]["revision_id"],
+        json!(revs[0])
+    );
+}
+
 /// Approve then enter into force; a second revision supersedes the first.
 /// Kills: the pointer not moving, the previous revision left in force, the
 /// revision number not assigned.
