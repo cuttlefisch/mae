@@ -4,6 +4,7 @@
 
 use super::util::{btree_params, cozo_err, dv_str, parse_link_row};
 use super::*;
+use crate::LinkMeta;
 
 impl CozoKbStore {
     /// The graph edges a node's body declares -- the ONE derivation every
@@ -22,6 +23,91 @@ impl CozoKbStore {
         crate::org_ingest::edge_rows(node.edges().iter())
     }
 
+    /// [`Self::derived_links`] with each row's `display` and `link_meta`
+    /// payload (ADR-121 D5.4), from the same collapse.
+    pub fn derived_links_full(node: &Node) -> Vec<crate::org_ingest::EdgeRowFull> {
+        crate::org_ingest::edge_rows_full(node.edges().iter())
+    }
+
+    /// `link_meta`'s definition (ADR-121 D5.4). `origin` is part of the key:
+    /// one fact may be written both in the body and in a drawer, and each
+    /// origin keeps its own span.
+    pub(super) const LINK_META_DDL: &'static str = r#":create link_meta {
+                src: String,
+                dst: String,
+                rel_type: String,
+                origin: String
+                =>
+                span_start: Int?,
+                span_end: Int?,
+                attrs_json: String
+            }"#;
+
+    /// One derived edge's `links` row and its `link_meta` row.
+    pub(super) fn edge_row_values(
+        src: &str,
+        e: &crate::org_ingest::EdgeRowFull,
+        created_at: DataValue,
+    ) -> (DataValue, DataValue) {
+        let span = |i: Option<usize>| i.map_or(DataValue::Null, |v| DataValue::from(v as i64));
+        let attrs: Vec<serde_json::Value> = e
+            .attrs
+            .iter()
+            .map(|(k, v)| serde_json::json!([k, v]))
+            .collect();
+        let link = DataValue::List(vec![
+            dv_str(src),
+            dv_str(&e.dst),
+            dv_str(&e.rel_type),
+            dv_str(&e.display),
+            DataValue::from(e.weight),
+            DataValue::from(e.confidence),
+            created_at,
+        ]);
+        let meta = DataValue::List(vec![
+            dv_str(src),
+            dv_str(&e.dst),
+            dv_str(&e.rel_type),
+            dv_str(e.origin),
+            span(e.span.map(|s| s.0)),
+            span(e.span.map(|s| s.1)),
+            dv_str(&serde_json::Value::Array(attrs).to_string()),
+        ]);
+        (link, meta)
+    }
+
+    /// The `link_meta` of `src`'s body edges, joined with `links` so a row
+    /// without its `links` row (one an older binary left) is never read.
+    pub fn link_meta_from(&self, src: &str) -> Result<Vec<LinkMeta>, KbStoreError> {
+        let rows = self
+            .run_immut_params(
+                "?[dst, rel_type, origin, span_start, span_end, attrs_json] := \
+                 *links{src: $src, dst, rel_type}, \
+                 *link_meta{src: $src, dst, rel_type, origin, span_start, span_end, attrs_json}, \
+                 origin = 'body' \
+                 :order dst, rel_type",
+                btree_params([("src", dv_str(src))]),
+            )
+            .map_err(cozo_err)?
+            .rows;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let s = |i: usize| r[i].get_str().unwrap_or("").to_string();
+                let n = |i: usize| r[i].get_int().map(|v| v as usize);
+                let attrs: Vec<(String, String)> =
+                    serde_json::from_str::<Vec<(String, String)>>(&s(5)).unwrap_or_default();
+                LinkMeta {
+                    dst: s(0),
+                    rel_type: s(1),
+                    origin: s(2),
+                    span: n(3).zip(n(4)),
+                    attrs,
+                }
+            })
+            .collect())
+    }
+
     /// The `meta_members` rows a node's body declares: its `#+TRANSCLUDE:`
     /// members `(member, role)`, in document order (ADR-112 O4).
     pub fn derived_members(node: &Node) -> Vec<(String, String)> {
@@ -37,20 +123,11 @@ impl CozoKbStore {
     pub(super) fn write_node_atomically(&self, node: &Node) -> Result<(), KbStoreError> {
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
-        let link_rows: Vec<DataValue> = Self::derived_links(node)
-            .into_iter()
-            .map(|(dst, rel_type, weight, confidence)| {
-                DataValue::List(vec![
-                    dv_str(&node.id),
-                    dv_str(&dst),
-                    dv_str(&rel_type),
-                    dv_str(""),
-                    DataValue::from(weight),
-                    DataValue::from(confidence),
-                    now.clone(),
-                ])
-            })
-            .collect();
+        let (link_rows, meta_rows): (Vec<DataValue>, Vec<DataValue>) =
+            Self::derived_links_full(node)
+                .iter()
+                .map(|e| Self::edge_row_values(&node.id, e, now.clone()))
+                .unzip();
         let member_rows: Vec<DataValue> = Self::derived_members(node)
             .into_iter()
             .enumerate()
@@ -65,6 +142,7 @@ impl CozoKbStore {
             .collect();
         let mut params = node_params;
         params.insert("link_rows".into(), DataValue::List(link_rows));
+        params.insert("meta_rows".into(), DataValue::List(meta_rows));
         params.insert("member_rows".into(), DataValue::List(member_rows));
         params.insert(
             "attachment_rows".into(),
@@ -78,10 +156,12 @@ impl CozoKbStore {
         // then saw "database is locked".
         #[allow(unused_mut)]
         let mut script = format!(
-            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::NODE_PUT_SCRIPT,
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_BULK_SCRIPT.replace("$rows", "$link_rows"),
+            Self::LINK_META_FROM_RM_SCRIPT,
+            Self::LINK_META_BULK_SCRIPT.replace("$rows", "$meta_rows"),
             Self::META_MEMBERS_RM_SCRIPT,
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$member_rows"),
             Self::ATTACHMENTS_RM_SCRIPT,
@@ -165,8 +245,11 @@ impl CozoKbStore {
         links: &[(String, String, f64, f64)],
     ) -> Result<(), KbStoreError> {
         self.run_mut_params(
-            r#"?[src, dst, rel_type] := src = $id, *links{src, dst, rel_type}
-               :rm links {src, dst, rel_type}"#,
+            &format!(
+                "{{ {} }}\n{{ {} }}",
+                Self::LINKS_FROM_RM_SCRIPT,
+                Self::LINK_META_FROM_RM_SCRIPT
+            ),
             btree_params([("id", dv_str(src))]),
         )
         .map_err(cozo_err)?;

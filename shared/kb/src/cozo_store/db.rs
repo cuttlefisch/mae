@@ -35,6 +35,13 @@ impl CozoKbStore {
     /// `update_links_for_node`, which re-derives only body links as `related_to`).
     pub(super) const LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
             :put links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Bulk upsert into `link_meta` (ADR-121 D5.4) from a `$rows` list of
+    /// `[src, dst, rel_type, origin, span_start, span_end, attrs_json]`.
+    pub(super) const LINK_META_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin, span_start, span_end, attrs_json] <- $rows
+            :put link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json}"#;
+    /// Remove every `link_meta` row of node `$id`.
+    pub(super) const LINK_META_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, *link_meta{src, dst, rel_type, origin}
+            :rm link_meta {src, dst, rel_type, origin}"#;
     /// Remove every outgoing link of node `$id`.
     pub(super) const LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *links{src, dst, rel_type}
             :rm links {src, dst, rel_type}"#;
@@ -195,6 +202,14 @@ impl CozoKbStore {
         nodes: &[Node],
         links: &[Link],
     ) -> Result<(usize, usize), KbStoreError> {
+        // The rows below are copied, not derived: nothing writes their
+        // `link_meta` (ADR-121 D5.4). Dropping the derivation stamp makes the
+        // store's next open re-derive them, as it would after an upgrade.
+        self.run_mut_params(
+            "?[key] <- [[$key]] :rm instance_meta {key}",
+            btree_params([("key", dv_str(super::rederive::DERIVATION_VERSION_KEY))]),
+        )
+        .map_err(cozo_err)?;
         let now = self.now_epoch();
         if !nodes.is_empty() {
             let mut rows = Vec::with_capacity(nodes.len());

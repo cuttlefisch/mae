@@ -100,6 +100,7 @@ fn parsed_link(l: &SemanticLink) -> ParsedLink {
         weight: l.weight,
         confidence: l.confidence,
         attrs: l.attrs.clone(),
+        span: Some((l.span.start as usize, l.span.end as usize)),
     }
 }
 
@@ -622,12 +623,56 @@ pub type EdgeRow = (String, String, f64, f64);
 /// first-occurrence order. The one collapse rule, used by
 /// `CozoKbStore::derived_links` and by [`declare_edges`]'s check.
 pub fn edge_rows<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<EdgeRow> {
-    let mut out: Vec<EdgeRow> = Vec::new();
+    edge_rows_full(edges)
+        .into_iter()
+        .map(|e| (e.dst, e.rel_type, e.weight, e.confidence))
+        .collect()
+}
+
+/// Where a stored edge came from (ADR-121 D5.4): the `origin` of its
+/// `link_meta` row.
+pub const ORIGIN_BODY: &str = "body";
+
+/// One stored edge with everything ADR-121 D5.4 keeps about it: the
+/// `links` row's payload, its `display`, and its `link_meta` row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeRowFull {
+    pub dst: String,
+    pub rel_type: String,
+    pub weight: f64,
+    pub confidence: f64,
+    /// The link's description when it has one that differs from its target;
+    /// empty otherwise (a stored empty `display` reads back as none).
+    pub display: String,
+    pub origin: &'static str,
+    /// Byte range of the winning link in the body it was derived from.
+    pub span: Option<(usize, usize)>,
+    /// ADR-030's unrecognised query keys, in source order.
+    pub attrs: Vec<(String, String)>,
+}
+
+/// [`edge_rows`] with each row's metadata, from the same collapse: the
+/// metadata of a row is always that of the link whose payload it holds.
+pub fn edge_rows_full<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<EdgeRowFull> {
+    let mut out: Vec<EdgeRowFull> = Vec::new();
     for l in edges {
-        let row = (l.target.clone(), l.rel_type.clone(), l.weight, l.confidence);
+        let row = EdgeRowFull {
+            dst: l.target.clone(),
+            rel_type: l.rel_type.clone(),
+            weight: l.weight,
+            confidence: l.confidence,
+            display: if l.display == l.target {
+                String::new()
+            } else {
+                l.display.clone()
+            },
+            origin: ORIGIN_BODY,
+            span: l.span,
+            attrs: l.attrs.clone(),
+        };
         match out
             .iter_mut()
-            .find(|(d, r, _, _)| *d == l.target && *r == l.rel_type)
+            .find(|e| e.dst == l.target && e.rel_type == l.rel_type)
         {
             Some(existing) => *existing = row,
             None => out.push(row),
@@ -824,6 +869,7 @@ pub fn declare_edges(body: &str, wanted: &[WantedEdge]) -> Option<Declared> {
         weight: WantedEdge::unit(w.weight),
         confidence: WantedEdge::unit(w.confidence),
         attrs: Vec::new(),
+        span: None,
     }));
     let got = edges_of_body(&out);
     let same = same_edge_rows;
