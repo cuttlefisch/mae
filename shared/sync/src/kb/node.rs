@@ -226,7 +226,56 @@ impl KbNodeDoc {
         tags: &[String],
         created: i64,
     ) -> Self {
-        let doc = new_doc();
+        Self::fill(new_doc(), id, title, body, tags, Some(created))
+    }
+
+    /// Create a new KB node document with a specific client ID for collaborative use.
+    ///
+    /// Stamped with its creation time like every other constructor: before
+    /// 2026-11-28 this one alone left `created` out, so a page created through
+    /// it (a browser's first write, an editor node's first share) carried no
+    /// age.
+    pub fn new_with_client_id(
+        id: &str,
+        title: &str,
+        body: &str,
+        tags: &[String],
+        client_id: u64,
+    ) -> Self {
+        Self::new_with_client_id_created_at(id, title, body, tags, client_id, unix_now())
+    }
+
+    /// [`Self::new_with_client_id`] with the creation time given.
+    pub fn new_with_client_id_created_at(
+        id: &str,
+        title: &str,
+        body: &str,
+        tags: &[String],
+        client_id: u64,
+        created: i64,
+    ) -> Self {
+        Self::fill(
+            new_doc_with_client_id(client_id),
+            id,
+            title,
+            body,
+            tags,
+            Some(created),
+        )
+    }
+
+    /// The one construction every constructor shares (principle #8): the
+    /// schema's root map and its containers, and the creation stamp. `None`
+    /// only for [`Self::reborn`] of a node authored before the stamp existed,
+    /// which stays undated rather than gaining a date its content never had.
+    fn fill(
+        doc: Doc,
+        id: &str,
+        title: &str,
+        body: &str,
+        tags: &[String],
+        created: Option<i64>,
+    ) -> Self {
         {
             let root = doc.get_or_insert_map("node");
             let mut txn = doc.transact_mut();
@@ -251,42 +300,9 @@ impl KbNodeDoc {
             root.insert(&mut txn, PROPS_KEY, MapPrelim::default());
             // Stamped once, here, and never moved — node age is a fact about the
             // node, not about the last time something wrote it.
-            Self::stamp_created_at(&root, &mut txn, created);
-        }
-        Self { doc }
-    }
-
-    /// Create a new KB node document with a specific client ID for collaborative use.
-    pub fn new_with_client_id(
-        id: &str,
-        title: &str,
-        body: &str,
-        tags: &[String],
-        client_id: u64,
-    ) -> Self {
-        let doc = new_doc_with_client_id(client_id);
-        {
-            let root = doc.get_or_insert_map("node");
-            let mut txn = doc.transact_mut();
-
-            root.insert(&mut txn, ID_KEY, id);
-            root.insert(&mut txn, TITLE_KEY, TextPrelim::new(title));
-            root.insert(&mut txn, BODY_KEY, TextPrelim::new(body));
-
-            let tags_arr = root.insert(&mut txn, TAGS_KEY, ArrayPrelim::default());
-            for tag in tags {
-                tags_arr.push_back(&mut txn, tag.as_str());
+            if let Some(created) = created {
+                Self::stamp_created_at(&root, &mut txn, created);
             }
-
-            root.insert(&mut txn, LINKS_KEY, ArrayPrelim::default());
-            root.insert(&mut txn, META_KEY, MapPrelim::default());
-            // ADR-093 + ADR-033: seed the v2 containers EAGERLY. Creating a nested
-            // container lazily on first write is unsafe under concurrency — two
-            // peers each insert their own fresh map/array at the same key, one
-            // wins, and the loser's entries are silently dropped. Same reasoning as
-            // COLL_LEASE_KEY in collection_core.rs.
-            root.insert(&mut txn, ALIASES_KEY, ArrayPrelim::default());
-            root.insert(&mut txn, PROPS_KEY, MapPrelim::default());
         }
         Self { doc }
     }
@@ -973,8 +989,17 @@ impl KbNodeDoc {
     /// not reborn, as a copy that could miss an entry could delete an image.
     pub fn reborn(&self, client_id: u64) -> Result<Self, UnwalkableAttachments> {
         let mat = self.materialize();
-        let mut doc =
-            Self::new_with_client_id(&mat.id, &mat.title, &mat.body, &mat.tags, client_id);
+        // The creation time is a fact about the node, not about this lineage:
+        // the reborn node keeps it (or stays undated), so its `version`, which
+        // digests `created_at`, does not move with no content change.
+        let mut doc = Self::fill(
+            new_doc_with_client_id(client_id),
+            &mat.id,
+            &mat.title,
+            &mat.body,
+            &mat.tags,
+            mat.created_at,
+        );
         // Every v2 field, or the reborn node quietly loses metadata across the
         // boundary -- the same defect #656 had on the fresh-lineage path, which
         // is what makes this worth writing out rather than trusting `new`.
@@ -997,14 +1022,6 @@ impl KbNodeDoc {
         // the sweep needs. Not through `set_attachment` either, whose
         // collision rule would drop one of a pair two peers bound concurrently.
         let _ = doc.copy_raw_attachments(self)?;
-        // The creation time is a fact about the node, not about this lineage:
-        // without it the reborn node reads as undated and its `version` (which
-        // digests `created_at`) changes although no content did.
-        if let Some(created) = mat.created_at {
-            let root = doc.doc.get_or_insert_map("node");
-            let mut txn = doc.doc.transact_mut();
-            Self::stamp_created_at(&root, &mut txn, created);
-        }
         Ok(doc)
     }
 
