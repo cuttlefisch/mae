@@ -77,6 +77,57 @@ pub(super) const NOW: &str = "2000-01-01T00:00:00.000Z";
 /// Approve then enter into force; a second revision supersedes the first.
 /// Kills: the pointer not moving, the previous revision left in force, the
 /// revision number not assigned.
+/// Putting an approved set in force is an approver's act: a person not on the
+/// approver list (the editor who requested it, the owner, someone in another
+/// group) is refused `not_approver`, and an agent `agent_forbidden`, with
+/// nothing put in force; the listed approver then succeeds, so each refusal
+/// was the list's. Kills an `enter_into_force` without the approver check.
+#[tokio::test]
+async fn only_a_listed_approver_puts_a_set_in_force() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    let (rq, revs) = requested(&env, &["n1"]).await;
+    let approve = json!({"kb_id": KB, "revision_id": revs[0]});
+    as_(&env, &approver(&env), "kb/review.approve", approve)
+        .await
+        .unwrap();
+    let p = json!({"kb_id": KB, "request_id": rq, "effective_at": NOW});
+    let refused = [
+        (
+            signed_in(&env.editor, &["editors"], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.owner, &[], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.viewer, &["someone-else"], PrincipalKind::Person),
+            "not_approver",
+        ),
+        (
+            signed_in(&env.viewer, &["approvers"], PrincipalKind::Agent),
+            "agent_forbidden",
+        ),
+    ];
+    for (who, want) in refused {
+        let r = as_(&env, &who, "kb/review.enter_into_force", p.clone()).await;
+        assert_eq!(err_kind(r), want, "{}", who.principal);
+        assert_eq!(
+            status(&env, "n1").await["in_force"],
+            Value::Null,
+            "nothing in force"
+        );
+    }
+    as_(&env, &approver(&env), "kb/review.enter_into_force", p)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&env, "n1").await["in_force"]["revision_id"],
+        json!(revs[0])
+    );
+}
+
 #[tokio::test]
 async fn approve_then_enter_into_force_then_supersede() {
     let env = env().await;

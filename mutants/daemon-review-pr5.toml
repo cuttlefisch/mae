@@ -437,3 +437,16 @@ ref = "D3: the approval that puts a set in force checks every member's authors"
 file = "daemon/src/review/acts.rs"
 find = '''    let checked = set.unwrap_or_else(|| vec![rev.clone()]);'''
 replace = '''    let checked = vec![rev.clone()];'''
+
+[[mutant]]
+id = "daemon-review-pr5/enter-into-force-not-approver-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_listed_approver_puts_a_set_in_force)"
+ref = "D4: entry into force is an approver's act"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let members = members_of(store, kb_id, &request_id).await?;
+    if !listed(&g.policy.approvers, who) {'''
+replace = '''    let members = members_of(store, kb_id, &request_id).await?;
+    if false && !listed(&g.policy.approvers, who) {'''
