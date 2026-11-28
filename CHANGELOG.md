@@ -2,7 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.228] - 2026-11-28
+
+
+
+
+### Testing
+
+- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
+- *(daemon)* Quarantine two activity tests that race recovery (#1076) ([cb59297](https://github.com/cuttlefisch/mae/commit/cb59297396fb5a6928332d9a73fcc215f98489f8))
+- *(daemon)* Only a listed approver puts a set in force ([cef6562](https://github.com/cuttlefisch/mae/commit/cef6562b17acced72906e8e9ef1398a0603148f1))
+- *(daemon)* An author approver puts a set in force only acknowledged ([0a77668](https://github.com/cuttlefisch/mae/commit/0a77668e8e656474daedb7f6f15a701dae8c9210))
+
 ## [0.14.227] - 2026-11-28
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.227 ([0390e99](https://github.com/cuttlefisch/mae/commit/0390e99296bd23e577c15214c332b79c557772d4))
+
+## [mae-crypto-v0.5.0] - 2026-11-28
 
 
 
