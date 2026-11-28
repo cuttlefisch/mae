@@ -112,6 +112,7 @@ pub use kb_identity::{KbTarget, PRIMARY_NAME_ALIASES};
 pub use org::{IngestReport, OrgParseResult, ParsedLink};
 pub use query::{CozoQueryLayer, FederatedQuery, InMemoryQueryLayer, KbQueryLayer};
 pub use query_off_thread::OffThreadQueryLayer;
+pub use store::{top_hubs, HUB_COUNT};
 pub use store::{
     AgendaFilter, Block, BrokenLinkInfo, BrokenLinkReason, HealthReport, IntegrityError, KbStore,
     KbStoreError, Link, MetaMember, NodeVersion, ReimportStaleFile, SubGraph, VectorHit,

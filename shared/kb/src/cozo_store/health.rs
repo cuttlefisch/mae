@@ -124,9 +124,7 @@ impl CozoKbStore {
             .collect();
 
         // Hub nodes (highest in-degree, top 10)
-        let mut hubs: Vec<(String, usize)> = self.compute_in_degree_map()?.into_iter().collect();
-        hubs.sort_by_key(|h| std::cmp::Reverse(h.1));
-        hubs.truncate(10);
+        let hubs = crate::top_hubs(self.compute_in_degree_map()?.into_iter().collect());
 
         Ok(HealthReport {
             total_nodes,
