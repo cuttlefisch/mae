@@ -93,7 +93,7 @@ pub async fn verify_node_op(
             "signed content op rejected: the signature does not verify, or its key is not the author's",
         ));
     }
-    refuse_foreign_author(&signed, sender)?;
+    refuse_foreign_author("content op", &signed.op.author, sender)?;
     verify_content_op_with_coll(doc_store, kb_id, &signed, coll).await?;
     Ok(Some(signed))
 }
@@ -136,23 +136,113 @@ pub(crate) async fn verify_manifest_op(
             "signed manifest op rejected: the signature does not verify, or its key is not the author's",
         ));
     }
-    if let Some(principal) = sender.originator() {
-        if principal != op.author {
-            return Err(Refusal::new(
-                RefusalKind::NotAuthor,
-                format!(
-                    "manifest op signed by {} sent by session {principal}: a session may send only \
-                     ops it authored (ADR-036 Amendment 1 F4)",
-                    op.author
-                ),
-            ));
-        }
+    let manifest = SignedAs {
+        noun: "manifest op",
+        needs: "changing the node list",
+    };
+    check_signer(
+        doc_store,
+        (kb_id, coll),
+        sender,
+        (&op.author, op.epoch),
+        manifest,
+    )
+    .await?;
+    Ok(Some(op.author))
+}
+
+/// ADR-116 Amendment 2 (R2): the member-signed request behind a
+/// `kb/history.rollback`, checked as a manifest op is (signature, the session
+/// as author, `Edit` at the author's own epoch) except that it is ALWAYS
+/// required: there is no unsigned restore, whatever
+/// `require_signed_content_ops` says. The time window and `base_seq` are the
+/// caller's, which knows the clock and the node's history.
+pub(crate) async fn verify_rollback_op(
+    doc_store: &DocStore,
+    (kb_id, node_id): (&str, &str),
+    params: &serde_json::Value,
+    sender: OpSender<'_>,
+    coll: &KbCollectionDoc,
+) -> Result<mae_sync::kb::history::RestoreRequest, Refusal> {
+    if params.get("sig").is_none() {
+        return Err(Refusal::new(
+            RefusalKind::SignatureRequired,
+            "a restore is requested with a member-signed op (ADR-116 Amendment 2)",
+        ));
     }
-    let members = author_membership(doc_store, kb_id, coll, &op.author).await;
-    let Some(member) = members.get(&op.author) else {
+    let malformed = || {
+        Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "malformed signed rollback request",
+        )
+    };
+    let (author, pubkey, epoch, issued_at, sig) = manifest_header(params).ok_or_else(malformed)?;
+    let seq_of = |k: &str| params.get(k).and_then(serde_json::Value::as_u64);
+    let op = mae_sync::rollback_op::RollbackOp {
+        kb_id: kb_id.to_string(),
+        node_id: node_id.to_string(),
+        seq: seq_of("seq").ok_or_else(malformed)?,
+        base_seq: seq_of("base_seq").ok_or_else(malformed)?,
+        author,
+        epoch,
+        issued_at,
+    };
+    if let Err(e) = op.check() {
+        // Named for what it is, not as a bad signature (it never verifies).
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            format!("malformed signed rollback request: {e}"),
+        ));
+    }
+    if !op.verify(&sig, &pubkey) {
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "signed rollback request rejected: the signature does not verify, or its key is not the author's",
+        ));
+    }
+    let rollback = SignedAs {
+        noun: "rollback request",
+        needs: "restoring a page",
+    };
+    check_signer(
+        doc_store,
+        (kb_id, coll),
+        sender,
+        (&op.author, op.epoch),
+        rollback,
+    )
+    .await?;
+    Ok(mae_sync::kb::history::RestoreRequest {
+        op,
+        sig,
+        author_pubkey: pubkey,
+    })
+}
+
+/// What a signed request is, for its refusals: its noun, and what the
+/// editor role lets it do.
+pub(crate) struct SignedAs {
+    pub noun: &'static str,
+    pub needs: &'static str,
+}
+
+/// The checks a signed manifest op and a signed rollback request share once
+/// the signature verifies: the session is the author (F4), and the author is
+/// a member with `Edit` at its own current epoch (F2, ADR-023). One copy, so
+/// the two cannot drift apart.
+async fn check_signer(
+    doc_store: &DocStore,
+    (kb_id, coll): (&str, &KbCollectionDoc),
+    sender: OpSender<'_>,
+    (author, epoch): (&str, u64),
+    what: SignedAs,
+) -> Result<(), Refusal> {
+    refuse_foreign_author(what.noun, author, sender)?;
+    let members = author_membership(doc_store, kb_id, coll, author).await;
+    let Some(member) = members.get(author) else {
         return Err(Refusal::new(
             RefusalKind::NotMember,
-            "signed manifest op rejected: not a member",
+            format!("signed {} rejected: not a member", what.noun),
         ));
     };
     if !member.role.includes(SyncRole::Editor) {
@@ -160,19 +250,22 @@ pub(crate) async fn verify_manifest_op(
             RefusalKind::RoleForbidden {
                 required: SyncRole::Editor,
             },
-            "signed manifest op rejected: changing the node list needs the editor role",
+            format!(
+                "signed {} rejected: {} needs the editor role",
+                what.noun, what.needs
+            ),
         ));
     }
-    if member.epoch != op.epoch {
+    if member.epoch != epoch {
         return Err(Refusal::new(
             RefusalKind::EpochFenced {
                 current_epoch: member.epoch,
-                caller_epoch: Some(op.epoch),
+                caller_epoch: Some(epoch),
             },
-            "signed manifest op rejected: a stale epoch",
+            format!("signed {} rejected: a stale epoch", what.noun),
         ));
     }
-    Ok(Some(op.author))
+    Ok(())
 }
 
 /// A manifest op header: author, key, epoch, issue time, signature.
@@ -239,15 +332,15 @@ fn signed_op(
     })
 }
 
-/// Step 3 (F4): a session cannot author for another member.
-fn refuse_foreign_author(signed: &SignedContentOp, sender: OpSender<'_>) -> Result<(), Refusal> {
+/// Step 3 (F4): a session cannot author for another member. Every signed
+/// request (content op, manifest op, rollback request) is checked here.
+fn refuse_foreign_author(noun: &str, author: &str, sender: OpSender<'_>) -> Result<(), Refusal> {
     match sender.originator() {
-        Some(principal) if principal != signed.op.author => Err(Refusal::new(
+        Some(principal) if principal != author => Err(Refusal::new(
             RefusalKind::NotAuthor,
             format!(
-                "content op signed by {} sent by session {principal}: a session may send only \
-                 ops it authored (ADR-036 Amendment 1 F4)",
-                signed.op.author
+                "{noun} signed by {author} sent by session {principal}: a session may send only \
+                 what it authored (ADR-036 Amendment 1 F4)"
             ),
         )),
         _ => Ok(()),

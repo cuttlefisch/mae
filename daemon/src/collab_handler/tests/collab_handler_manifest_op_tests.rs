@@ -309,3 +309,24 @@ fn the_helper_signs_what_the_verifier_checks() {
     let sig = mae_sync::encoding::base64_to_update(h["sig"].as_str().unwrap()).unwrap();
     assert!(op.verify(&sig, &a.pk));
 }
+
+/// G2 at the verifier itself: with the switch on, an unsigned node-list
+/// change is refused there as `signature_required`, not left to the node-list
+/// guard behind it (which refuses it too, so the end-to-end test cannot tell
+/// which layer did). Kills a verifier that admits it.
+#[tokio::test]
+async fn the_verifier_refuses_an_unsigned_change_with_the_switch_on() {
+    let (h, k) = hv(true, false, true).await;
+    let coll = load_collection(&h.store, KB).await.unwrap();
+    let sender = super::super::content_verify::OpSender::session(Some(&k.bob.fp), Transport::Hub);
+    let change = (KB, "concept:u", ManifestAction::Add, "U");
+    let got = super::super::content_verify::verify_manifest_op(
+        &h.store,
+        change,
+        &serde_json::json!({"kb_id": KB, "node_id": "concept:u", "title": "U"}),
+        sender,
+        &coll,
+    )
+    .await;
+    assert_eq!(got.map_err(|r| r.kind), Err(RefusalKind::SignatureRequired));
+}

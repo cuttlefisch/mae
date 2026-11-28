@@ -10,6 +10,7 @@ pub mod awareness;
 pub use mae_crypto::content_crypto;
 /// ADR-036 Amendment 2: a signed change to a KB's node list.
 pub use mae_crypto::manifest_op;
+pub use mae_crypto::rollback_op;
 pub mod content_ops;
 pub mod encoding;
 pub mod kb;
