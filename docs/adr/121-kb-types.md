@@ -231,8 +231,12 @@ facet is one of two kinds, and is never typed by hand:
      typed `links` rows that no body declares, so property edges stored in `links` would have stayed
      visible after a rollback, on surfaces with no filter. Keeping them out of `links` is what makes
      rollback exact. A newer binary rederives all three on its next open.
-   - **Rejected:** new columns on `links`, because an older binary's `:put` would then name the wrong
-     column set; and property edges in `links`, for the rollback reason above.
+   - **Rejected:** new columns on `links`; and property edges in `links`, for the rollback reason
+     above. On new columns, measured on Cozo 0.7 (memory and SQLite engines): an older binary's
+     `:put` that omits a column with a declared default is accepted, but it resets that column to
+     its default on a row that already had a value. An older binary would therefore silently blank
+     the metadata of every edge it rewrote. A sibling relation it never touches avoids that, and its
+     stale rows are detected (`body_sha`). An earlier draft said such a `:put` is refused; it is not.
    - Readers join `link_meta` with the relation its origin names, so a row an older binary left
      behind is never read.
    - Spans are bytes into the node's stored org text (ADR-087).
@@ -703,8 +707,9 @@ Revised after the owner named multi-KB integration and views as important.
 - **Raw Datalog or Scheme in shared types:** KB-carried code without a sandbox.
 - **Declared-only property edges:** the type would shape the graph. The owner chose all properties,
   with D1's separate relation and typed reading instead.
-- **New columns on `links`, or property edges in `links`:** either breaks rollback to an older
-  binary (D5.4).
+- **New columns on `links`, or property edges in `links`:** an older binary silently resets a new
+  column on every row it rewrites, and its rederive pass keeps typed property edges visible after a
+  rollback (D5.4).
 - **Links to register rows:** two surfaces would disagree about one link (D5.9).
 - **A per-floor count of hidden targets:** an existence oracle.
 - **Composing browser content on the server:** nobody would sign it.
