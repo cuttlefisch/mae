@@ -337,3 +337,30 @@ fn a_node_buffer_has_an_image_base_dir_so_images_can_resolve() {
     );
     let _ = tmp;
 }
+
+/// ADR-114 D1: a domain kind typed into the node buffer reaches the stored
+/// node as written, and a no-op save of that node keeps it. Before, the
+/// buffer's `:KIND:` was read through the lossy enum, so `procedimiento`
+/// was stored as `note`.
+#[test]
+fn a_domain_kind_in_the_buffer_is_stored_as_written_and_survives_a_no_op_save() {
+    let (mut editor, _d) = editor_with_node();
+    editor.kb_edit_node("note:editable").unwrap();
+    let idx = editor.active_buffer_idx();
+    let edited = active_text(&editor).replace(":KIND: concept", ":KIND: procedimiento");
+    replace_text(&mut editor, idx, &edited);
+    assert!(editor.kb_save_node_buffer(idx));
+    let node = editor.kb.primary.get("note:editable").unwrap();
+    assert_eq!(node.kind_str(), "procedimiento");
+
+    // Open again: the buffer shows the written kind, and saving it unchanged
+    // keeps it.
+    editor.kb_edit_node("note:editable").unwrap();
+    let idx = editor.active_buffer_idx();
+    assert!(active_text(&editor).contains(":KIND: procedimiento\n"));
+    assert!(editor.kb_save_node_buffer(idx));
+    assert_eq!(
+        editor.kb.primary.get("note:editable").unwrap().kind_str(),
+        "procedimiento"
+    );
+}

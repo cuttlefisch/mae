@@ -89,7 +89,7 @@ pub fn node_to_org(node: &Node) -> String {
     // `:KIND:` is what `parse_file_header` reads back. Without it, exporting a
     // `concept:` node and re-importing it made it a `Note` — the kind was parsed
     // IN and never written OUT.
-    out.push_str(&format!(":KIND: {}\n", node.kind.as_str()));
+    out.push_str(&format!(":KIND: {}\n", node.kind_str()));
     // **Sorted, because `properties` is a `HashMap`.** Unordered iteration made
     // the serialized form nondeterministic: two saves of an unmodified node
     // produced different text, which for the ADR-092 D3 edit surface means a

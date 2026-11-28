@@ -164,6 +164,7 @@ impl Editor {
             n.body = parsed.body;
             n.tags = parsed.tags;
             n.kind = parsed.kind;
+            n.kind_written = parsed.kind_written;
             n.todo_state = parsed.todo_state;
             n.priority = parsed.priority;
             n.aliases = parsed.aliases;
