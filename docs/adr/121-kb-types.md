@@ -1,17 +1,22 @@
 # ADR-121: KB types are a declared schema layer over the one projection
 
-**Status:** Proposed (design), 2026-11-28. Nothing here is built. Open decisions for the owner are
-listed at the end. The content of the first native type is not fixed here. A separate structure
-experiment decides it, and that experiment's measures become the type's acceptance tests (D13).
+**Status:** Proposed (design), 2026-11-28. Nothing here is built.
+- The owner's six decisions are recorded as decided (2026-11-28, see the end).
+- The first adversarial review's findings are answered in the review record at the end. A second,
+  smaller batch on the web core's seams is still to come.
+- The first native type's content is not fixed here. A separate structure experiment decides it,
+  and its measures become that type's acceptance tests (D13).
+
 **Extends:** ADR-114 (declared kinds), a **prerequisite**: a type's kinds are ADR-114 vocabulary
 entries, and the lossy kind enum cannot carry them. Also ADR-030 (inline typed links), ADR-112 D4/D6
 (the parse depends on text and declared data, never on code; KB-carried code is a later, sandboxed
 layer) and ADR-029 (the CRDT is truth and Cozo a projection).
 **Relates to:** ADR-101 (structured edges and their review lifecycle), ADR-092 (one write path),
 ADR-104 (a compiled catalog with reserved names), ADR-105 (KB ids), ADR-113 (review), ADR-116
-(history), ADR-119 (web core listings), ADR-068 (cross-KB links as bridges), ADR-087 (stored
-positions are bytes).
-**Evidence:** `docs/research/121-kb-types-study.md`.
+(history), ADR-117 (access), ADR-119 (web core), ADR-100 (browser edit surface), ADR-068 (cross-KB
+links as bridges), ADR-087 (stored positions are bytes).
+**Evidence:** `docs/research/121-kb-types-study.md`; the first-version test KB in
+`shared/kb/tests/fixtures/kb-types/`.
 
 ## Context
 
@@ -23,7 +28,8 @@ reinvents and in scripts that do not travel:
 - what an index lists.
 
 The owner asked (2026-11-28) for built-in KB types, some shipped natively and some declared by users,
-as a first-class feature with "top-tier" traversal and search.
+as a first-class feature with "top-tier" traversal and search. Multi-KB integration and views were
+named as important for the first version.
 
 The study found that MAE already holds most of the substrate, partly dead:
 - an inline typed-link grammar (ADR-030);
@@ -31,70 +37,77 @@ The study found that MAE already holds most of the substrate, partly dead:
 - a `node_types` relation whose required fields are all empty;
 - seeded Datalog `views`;
 - a health report;
-- a `(kb-add-rel-type!)` primitive that cannot write.
+- a `(kb-add-rel-type!)` primitive that cannot write (#1060).
 
-Nothing is declared per KB, and nothing travels with one. Links inside property drawers are not
+Nothing is declared per KB, and nothing travels with one. A KB has no identity of its own that
+survives a copy or a clone: the registry's id is per machine, the store's `instance_id` is per store
+file, and ADR-105's `kb_id` exists only once a KB is shared. Links inside property drawers are not
 edges. Traversal is untyped and undirected. Federated search concatenates per-KB rankings. ADR-030's
-inline form also turns out to break Emacs and org-roam: both read `id:x?rel=r` as the literal id
-`x?rel=r`.
+inline form breaks Emacs and org-roam: both read `id:x?rel=r` as the literal id `x?rel=r`.
 
 ## Decision
 
 ### D1. A type interprets the projection; it never shapes it
 
 A KB type is a schema that MAE reads **over** the one canonical projection: nodes, properties,
-ADR-114 kinds, and the `links` relation derived by `Node::edges()`. A type adds no projector, no
-derivation rule and no stored rows on nodes. Adopting a type, changing it or removing it therefore
-never re-projects anything. It recomputes findings, views and query results, which are all derived.
-Two peers on different type versions still hold the same graph, as ADR-112 D4 requires.
+ADR-114 kinds, and the edges derived by `Node::edges()`. A type adds no projector, no derivation
+rule and no stored rows on nodes. Adopting a type, changing it or removing it therefore never
+re-projects anything. It recomputes findings, views and query results, which are all derived. Two
+peers on different type versions hold the same graph, as ADR-112 D4 requires. This invariant covers
+every node except the type note's own nodes (its vocabulary values), which arrive and leave with it.
 
-There is one consequence for the link grammar, decided in D5 independently of any type: property
-links become edges for every KB, typed or not.
+**The default reading of the graph is filtered; the graph is not.** D5 makes property links edges in
+every KB. A surface that knows nothing about types counts by default:
+- every edge whose `origin` is `body`;
+- the property edges whose relation a pinned type declares (inverses included).
+
+This covers backlinks, the graph view, the health report's hubs, orphans and broken links, and any
+in-degree prior in search. Other property edges are shown on request, through the option
+`kb_show_property_edges` (`declared` by default, or `all`). Without this filter, a KB whose drawers
+carry template or document links would see those targets become its largest hubs on upgrade, and
+nothing on those surfaces says that an edge came from a property.
 
 ### D2. A type is data: an org note, never evaluated
 
 A type is a node of kind `kb-type` inside the KB. It therefore replicates, keeps history (ADR-116),
-exports, and passes review (ADR-113) like any node. Its structure is org that mae-org reads in the
-editor, the daemon and the browser:
-- one headline per kind, relation, facet, view, check and test;
+exports, and passes review (ADR-113) like any node. Its structure is org:
+- one headline per kind, vocabulary, relation, check, view and test;
 - each declaration's fields in the headline's property drawer;
-- list-valued fields, such as a kind's properties, in an org table under the headline, read through
-  the one table derivation. That derivation moves from `crates/scheme` into mae-org, beside its
-  link view, so the editor, the daemon and the browser read tables through it. Org's special rows
-  (`/ # ! $`) are refused in a type note, never interpreted.
+- list-valued fields in an org table under the headline. Tables are read through the one table
+  derivation, which moves from `crates/scheme` into mae-org beside its link view, so the editor, the
+  daemon and the browser read tables the same way. Org's special rows (`/ # ! $`) are refused in a
+  type note, never interpreted.
+
+An org table splits cells on `|`, so a pattern that needs alternation is written with Org's `\vert`.
+A closed list of values is a vocabulary (D4), never an alternation.
 
 ```org
-#+title: Service map
-:PROPERTIES:
-:ID: type:service-map
-:KIND: kb-type
-:TYPE_VERSION: 1
-:END:
 * Kind service
 :PROPERTIES:
 :DECL: kind
 :NAME: service
-:FACET_LAYER: layer:services
+:FACET_LAYER: layer:service
 :END:
-| property | required | value          |
-|----------+----------+----------------|
-| status   | yes      | ref(lifecycle) |
-| owner    | yes      | ref(team)      |
+| property | required | value          | location | form |
+|----------+----------+----------------+----------+------|
+| status   | yes      | ref(lifecycle) | drawer   | link |
+| name_id  | yes      | pattern(^[a-z][a-z0-9-]*$) | drawer | |
+#+NAME: labels
+| property | lang | label  | help                      |
+|----------+------+--------+---------------------------|
+| status   | en   | Status | Where the service is in its lifecycle |
+| status   | es   | Estado | En qué punto de su ciclo de vida está |
 * Vocabulary lifecycle
 :PROPERTIES:
 :DECL: kind
 :NAME: lifecycle
 :VOCABULARY: closed
+:FACET: ordered
 :END:
 ** Planned
 :PROPERTIES:
 :ID: lifecycle:planned
 :ORDER: 1
-:END:
-** Active
-:PROPERTIES:
-:ID: lifecycle:active
-:ORDER: 2
 :END:
 * Relation depends-on
 :PROPERTIES:
@@ -108,9 +121,12 @@ editor, the daemon and the browser:
 :END:
 ```
 
-Nothing in a type is evaluated. mae-scheme gets read and write primitives over the same data:
-`(kb-type NAME)` returns it as an association list, and a `define-kb-type` helper writes the note
-through the write path. The note stays the truth, and Scheme is a way to author it.
+Nothing in a type is evaluated. Selectors and conditions are a small declared grammar (D6.1), not
+code. The type note's reader, the schema export and the composition rules (D14) live in a pure
+crate with no I/O, `mae-kbtypes` (it depends on mae-org only), so the editor, the daemon and the
+browser run the same code. mae-scheme gets read and write primitives over the same data: `(kb-type
+NAME)` returns it as an association list, and a `define-kb-type` helper writes the note through the
+write path.
 
 ### D3. Native types are a frozen, versioned catalog; a KB pins what it uses
 
@@ -119,473 +135,645 @@ through the write path. The note stays the truth, and Scheme is a way to author 
   never edits one.
 - **Adopting** a type: a KB's `kb-type` note names it (`:EXTENDS: native:service-map@1`) or declares
   its own.
-- **Extending** a type adds kinds, relations, facets, views, checks and tests.
-- **Overriding** an inherited declaration is an explicit `:REPLACES:` entry naming it, and MAE
-  reports it. An override is never silent shadowing (ADR-104 records why silent shadowing misleads).
+- **A pinned version the binary does not have is a declaration error.** Type features (checks,
+  views, typed traversal, authoring) are refused for that KB, and the report says why. Nothing falls
+  back to an older version or to no type.
+- **Extending** a type adds kinds, vocabularies, relations, checks, views and tests. **Overriding** an
+  inherited declaration is an explicit `:REPLACES:` entry, reported. It is never silent shadowing.
 - A KB may hold several types, provided their names do not clash. A clash is a declaration error,
-  shown where the type is edited, resolved by ADR-114 D3's tiered precedence, and never by insertion
-  order.
+  resolved by ADR-114 D3's tiered precedence, never by insertion order.
 
-### D4. Kinds carry property schemas; reuse is structural, never behavioural
+### D4. Kinds carry property schemas; vocabularies are kinds; facets are implied or derived
 
-A type's kinds are ADR-114 vocabulary entries: id, labels, aliases, and at most one behaviour class.
-Each also carries a property schema, one row per property:
-- **name**: a property key;
-- **required**: yes or no;
-- **value type**: `string`, `int`, `date`, `bool`, `pattern(…)` or `ref(KIND)`. A `ref` written as an
-  id link is also an edge (D5); written as a bare id or a label, it is a typed reference (D5.8);
-- **cardinality**: for a `ref`, with a declared separator when one property holds several values.
+**Property schema.** A type's kinds are ADR-114 vocabulary entries: id, labels, aliases, and at most
+one behaviour class. Each also carries a property schema, one row per property. **Row order is
+display order.** The columns are:
+- `property`: a key;
+- `required`: yes or no;
+- `value`: `string`, `int`, `date`, `bool`, `pattern(…)` or `ref(KIND)`;
+- `location`: `drawer` or `table:NAME`. **Every property has exactly one location.** The `location`
+  check (D6) reports a key found elsewhere or in two places;
+- `form`: for a `ref`, what a writer writes: `link` (the default), `id` or `label`. Readers accept
+  all three; pickers and generated forms write the declared form;
+- `separator`: for a multi-valued `ref`, because a MAE property holds one string.
 
-**Vocabularies are kinds, and each value is a node** (owner's decision, 2026-11-28: a value can then
-be transcluded, linked and given its own facts, such as a release's end-of-support date). There is
-no `enum(…)` value type. An enumerated property is a `ref` to a vocabulary kind:
-- a value node is a file node or a headline node with an `:ID:`, so a small vocabulary stays one
-  editable file;
-- a property may hold the value's id, a link to it, or its label. A label resolves through ADR-114
-  D3's match key over the vocabulary's ids, labels and aliases: an id beats a label, a label beats
-  an alias, and a tie is `ambiguous`. Nothing is picked by insertion order;
-- `:VOCABULARY: closed` means only accepted values count. `open` means a value that is not yet there
-  may be proposed as a new value node (see Authoring), and until the owner accepts it, uses of it are
-  reported as `unaccepted-value`;
-- **facets** are vocabularies whose value nodes carry an `:ORDER:` when the facet is ordered. A kind
-  states its facet values (`:FACET_LAYER: layer:services`): a facet value is implied by the kind,
-  not set per note, and a note never holds two values of one facet;
-- a native type ships its closed vocabularies (layers, lifecycle stages) as value nodes in the
-  type's catalog entry, frozen with its version.
-
-**Keys inside tables** (a key-value table's `Field | Value` rows) compare through ADR-114 D3's
-function (NFC, then case fold). Table keys may be non-ASCII, unlike drawer keys
-(`node_property.rs`).
+Labels and help text are an optional `labels` table: `property | lang | label | help`, one row per
+language. A form falls back from the reader's language to the type's default language, then to the
+key.
 
 A kind may `:INCLUDES:` another kind's property schema, which copies the rows. It does not inherit
-behaviour or class, so ADR-114's rejection of kind inheritance stands. "Every `vm` is also a `host`"
-is a query-only grouping (ADR-114's deferred `broader`), not inheritance.
+behaviour or class (ADR-114's rejection of kind inheritance stands).
+
+**Vocabularies are kinds, and each value is a node** (owner's decision). There is no `enum(…)` value
+type. An enumerated property is a `ref` to a vocabulary kind:
+- **Membership:** a value node belongs to a vocabulary by being a child headline of that
+  vocabulary's heading in a type note, or by carrying `:KIND: <vocabulary>` anywhere in the KB. A
+  value node is a file node or a headline node with an `:ID:`.
+- **Resolution:** a property may hold the value's id, a link to it, or its label. A label resolves
+  through ADR-114 D3's match key over the vocabulary's ids, labels and aliases. An id beats a label
+  and a label beats an alias. A tie within a tier is `ambiguous-value` (D6), never a pick.
+- **Open and closed:** `:VOCABULARY: closed` admits only the values present. `open` admits proposed
+  values (D15), and their uses are reported `unaccepted-value` until accepted.
+- **Native vocabularies:** a native type ships its closed vocabularies (layers, lifecycle stages) as
+  value nodes in its catalog entry, frozen with its version.
+
+**Keys inside tables** compare through ADR-114 D3's function (NFC, then case fold), so `UBICACIÓN`
+matches a declared `Ubicación`. Table keys may be non-ASCII. Drawer keys stay ASCII
+(`node_property.rs`).
+
+**Facets** are vocabularies, ordered when their value nodes carry `:ORDER:`. A node's value of a
+facet is one of two kinds, and is never typed by hand:
+- **Implied by its kind** (`:FACET_LAYER: layer:service`): single-valued. Only an implied facet
+  places a node on a floor (Visualisation).
+- **Derived through a declared relation** (`:DERIVED_FACET_LAYER: covers`): the set of the facet
+  values of what the node reaches by that relation. A procedure that covers a host and a VM has
+  layers {physical, platform}. Derived facets drive views and filters; they never place a node on a
+  floor.
 
 ### D5. Typed links: two authored forms, one projection, and a position on every edge
 
-1. **Property form (new, recommended for structural relations).** Every KB link in a property value
-   projects as an edge. The relation is the property key, folded through the relation match key
-   (D5.4). The edge's `origin` is `property`.
+1. **Property form (recommended for structural relations).** Every KB link in a property value
+   projects as an edge, in every KB. Its relation is the property key, stored lower-cased (ASCII), as
+   `owned_by`. Its `origin` is `property`.
 
    ```org
    :DEPENDS_ON: [[id:svc:payments][payments]] [[id:svc:catalog][catalog]]
    ```
 
-   The form stays readable as text in Emacs and org-roam, and org-roam indexes these links by
-   default (since 2.2). It shows cardinality at a glance, and the fact lives on the node it describes.
-   Keys excluded from edges: `ROAM_REFS` (as org-roam excludes it), and the reserved keys of
-   `node_property.rs`.
-2. **Inline form (ADR-030, unchanged).** `[[id:x?rel=depends-on][x]]` is for relations stated in
-   prose. Its `origin` is `body`. The ADR records that Emacs cannot follow it.
-3. **The edge row** gains:
-   - `origin`: `body` or `property`;
-   - `span`: the byte range of the link in the node's org source, so a finding can cite a line;
-   - `attrs`: the ADR-030 attributes, currently parsed and dropped;
-   - `display`, currently written empty.
+   The form stays readable in Emacs and org-roam, and org-roam indexes these links by default (since
+   2.2). The exclusions: `ROAM_REFS` (as org-roam excludes it), the reserved keys of
+   `node_property.rs`, and web, mail and file links (never edges).
+2. **Drawers of headlines that are not nodes.** A headline without an `:ID:` is part of its enclosing
+   node's body. Links in its drawer are edges of that node, with origin `property` and the drawer's
+   key as relation, by the same rule as the node's own drawer.
+3. **Inline form (ADR-030, unchanged).** `[[id:x?rel=depends-on][x]]` is for relations stated in
+   prose, with origin `body`. Emacs cannot follow it, and this ADR says so.
+4. **Edge metadata goes in a sibling relation.** `link_meta {src, dst, rel_type => origin,
+   span_start, span_end, attrs_json}` is written in the same transaction as `links`, and `links`
+   keeps its schema, with its existing `display` column now filled.
+   - An older binary that opens the store rederives at its own `DERIVATION_VERSION` (the check is
+     `!=`), keeps writing `links` with its own script, and never reads `link_meta`. A newer binary
+     rederives both on its next open.
+   - New columns on `links` were rejected: an older binary's `:put` would then name the wrong column
+     set.
+   - Spans are bytes into the node's stored org text (ADR-087).
+5. **Relation match key.** Relation names compare through a fold: ASCII lower-case, with `_` and `-`
+   equal (owner's decision). `DEPENDS_ON`, `depends_on` and `depends-on` are one relation, and the
+   declared name is its canonical spelling.
+6. **What a relation declares:** name, inverse, direction, domain kinds, range kinds, cardinality,
+   rules (D6), `:RECIPROCAL: required` when both directions must be written, `:CROSSES_FACET:` and
+   `:OVERLAY:` (Visualisation).
+7. **Inverses are query-time equivalence, never stored twice.** `:HOSTED_ON:` on the guest and
+   `:HOSTS:` on the host are one fact.
+8. **A bare id or label in a relation property is a typed reference** (owner's decision): read by
+   the type layer at query time, never projected.
+   - Projecting bare values would guess, since an id-shaped value can be an external identifier.
+     Projecting only declared keys would let the type shape the graph.
+   - D8 walks edges and references together, labelling each step's source, and checks apply to both.
+   - Type-unaware surfaces (backlinks, the graph view, Emacs) see a reference only once it is written
+     as a link.
+   - `ref-form` (D6) reports it, and migration (D11) proposes the link.
+9. **Tables a type declares are fields and records, read at query time.** A type declares a table
+   under a kind, by `#+NAME` or headline path. The schema table's first header cell says which:
+   `field` or `column`.
+   - A **field table** (`field | value` rows) holds more fields of the note.
+   - A **record table** holds repeated records with typed columns. It belongs to one note (a
+     service's port list) or is a register (one row per item, the item's id in a declared column).
+   - **A register row is addressable by the type layer and its checks only.** A bare reference may
+     name it. **A link may not:** no node has that id, so the projection, the health report and
+     backlinks report it broken, and the type's `dangling` check agrees with them. An item that is
+     linked must be a node. Migration (D11) proposes promoting every row that a link or a reference
+     names.
+   - References made in prose by naming an item are not read in the first version.
+10. **Machine-authored typed edges** are ADR-101 structured edges with provenance and review.
+11. **Editor surfaces write links into properties through the properties panel's picker only.**
+    Dropping a link into a drawer as text is refused (ADR-100's link rule), and the picker writes the
+    schema's declared form.
 
-   This extends the one derivation (`Node::edges` → `derived_links`). It is not a second projector,
-   and it bumps `DERIVATION_VERSION`.
-4. **Relation match key.** Relation names compare through a fold: ASCII lower-case, with `_` and `-`
-   equal. `DEPENDS_ON`, `depends_on` and `depends-on` are therefore one relation. The declared name is
-   the canonical spelling.
-5. **What a relation declares:** name, inverse, direction (directed or symmetric), domain kinds,
-   range kinds, cardinality per end, and rules from a closed set (D6).
-6. **Inverses are query-time equivalence, never stored twice.** `:HOSTED_ON:` written on the guest
-   and `:HOSTS:` written on the host are one fact. Writing both is allowed. A contradiction between
-   them is a finding.
-7. **Machine-authored typed edges** are ADR-101 structured edges with provenance and review. A type
-   never makes a machine write into prose.
-8. **A bare id in a property is a typed reference, read by the type and never projected.** Authors
-   and generators often write `:TO: svc:payments` rather than a link. Projecting bare values as edges
-   would guess. An id-shaped value can be an external identifier (a VM or provider resource id), so
-   the projection would mint false edges. Projecting only the keys a type declares would let the
-   type shape the graph (D1). Instead:
-   - a property declared `ref(KIND)` whose value is a bare id is a **typed reference** that the type
-     layer reads at query time;
-   - D8's traversal core walks the union of `links` edges and typed references, and labels each
-     result step with its source;
-   - checks apply to references as they do to edges (`dangling`, `range`, `cardinality`);
-   - the `links` relation and every type-unaware surface (backlinks, the graph view, Emacs) do not
-     see a reference until it is written as a link;
-   - a `ref-form` check reports each bare reference, and migration (D11) proposes rewriting it as
-     `[[id:…]]` through the write path, so a KB moves to links by review, never silently.
+### D6. Checks are declarations from a closed vocabulary, compiled to read-only queries
 
-   A multi-valued property (several refs or enum values in one value) declares its separator in the
-   kind's property schema, because a MAE property holds one string.
-9. **Tables a type declares are read as fields and records, at query time, like references.** A type
-   may declare a table under a kind, by `#+NAME` or headline path:
-   - a **field table** (`Field | Value` rows) holds more fields of the note, typed by the kind's
-     schema;
-   - a **record table** holds repeated records. Its column schema names each column's value type,
-     and it either belongs to one note (a service's port list) or is a register (one row per item,
-     with the item's id in a declared column).
-
-   Records in a register are addressable: a reference to `decision:x` may resolve to a register row.
-   Checks and traversal read records; the `links` relation does not, for the same reasons as D5.8.
-   Migration may propose promoting register rows to nodes, which this ADR recommends for any item
-   that is referenced often.
-
-   References made in prose by naming an item (`decision:x` in a sentence) are not read in the first
-   version. Writing them as links is the recommended form, and a declared mention pattern is
-   deferred.
-
-### D6. Checks are declarations from a closed vocabulary, compiled by MAE to read-only queries
-
-A shared type holds no Datalog and no Scheme: either would be KB-carried code, ADR-112 D6 layer 3,
+A shared type holds no Datalog and no Scheme: either would be KB-carried code (ADR-112 D6 layer 3),
 which needs a sandbox and owner signing that do not exist. Checks are parameterised instances of a
-closed set. A check applies to properties, field-table cells, record-table cells and headings alike.
+closed set, over properties, field cells, record cells and headings alike. The set was tested against
+a real model KB's whole inventory (about forty rules across eleven scripts): every rule mapped to a
+check type below, or is listed as local.
 
-The set was tested against a real model KB's whole rule inventory, about forty rules across eleven
-scripts. Every rule mapped to a check type below, or is listed as local.
-
-- **Presence**
-  - `required`: a property, field or cell is present;
-  - `has-heading`: a heading path exists in the note (template sections);
-  - `one-of`: exactly one of several property groups is present;
-  - `identified-by`: an ordered list of identity tuples. At least one tuple is fully present; the
-    first present one is the identity, unique KB-wide across every kind that uses it, and the others
-    corroborate. A conflict between tuples is `id-conflict`.
-- **Values**
+- **Presence:** `required`; `has-heading` (a heading path exists); `one-of` (exactly one of several
+  groups); `location` (a property only in its declared location).
+- **Identity:** `identified-by`, an ordered list of identity tuples.
+  - **The identity is the first tuple present when the node was created, and it is recorded.** The
+    authoring core (D14) writes `:IDENTITY:` (`key=value` pairs) at creation. For an existing node,
+    migration proposes it.
+  - A later change to an identity tuple is an **alias event**, recorded in `:IDENTITY_ALIASES:`
+    (`DATE key=value …` entries separated by ` ; `). A VM that moves host keeps its identity.
+  - The check compares each node's current and aliased tuples with everyone else's:
+    - `duplicate-identity` is reported on every holder;
+    - `id-conflict` on the node whose tuples name different identities;
+    - `identity-missing` when no tuple is present;
+    - `identity-changed` when the current tuple differs from the recorded one and no alias records
+      the change.
+  - A tuple with a multi-valued member is a `cardinality` finding only; its identity is not
+    evaluated.
+- **Values:**
   - `value-type`;
-  - `pattern`: a regular expression, run by a linear-time engine with a size limit;
-  - `in-vocabulary`: a reference resolves to an accepted value of its vocabulary;
-  - `value-in-when`: a conditional set, such as "if cell A is X, cell B is one of S";
-  - `fresh`: a dated value is within its declared validity.
-- **References**
+  - `pattern` (a linear-time regex engine with a size limit);
+  - `in-vocabulary`, whose classes are `not-in-vocabulary`, `ambiguous-value`, `unaccepted-value`
+    and `unaccepted-target`;
+  - `value-in-when` (a condition over one row);
+  - `fresh` (a date within its validity).
+- **References:**
   - `cardinality`, `domain`, `range`;
-  - `dangling`: a target that does not exist;
-  - `unresolvable`: a target in a KB that is unavailable or not accessible, which is never reported
-    as dangling;
-  - `ref-form`: a reference written as a bare id or label rather than a link (D5.8);
-  - `inverse-consistent`: both directions are written, and they agree;
-  - `agrees-with`: a value stated in one place equals the value at its declared home (a state
-    written in a page equals the state in its register row).
-- **Uniqueness**
-  - `unique`: over a property or a tuple, scoped to a kind, several kinds or the KB, with exceptions
-    named by a declared relation ("unless marked equal to another").
-- **Graph** (over relation sets, with D8's path spec)
-  - `acyclic`;
-  - `order`: over an ordered facet, `not-up` (the target's order ≤ the source's) or `max-span N`;
-  - `forbidden-path`: no path from a source set to a target set, except allowlist entries. Each
-    entry is a node with a reason;
-  - `reachable-from`: every node of a set is reachable from a root;
-  - `covers`: the set reached through a relation contains the set a selector names.
-- **Declarations**
-  - `kind-declared`: ADR-114 strict mode.
+  - `dangling`;
+  - `ambiguous-target` (D10);
+  - `unresolvable` (D10; never reported as dangling);
+  - `ref-form`: a **relation** property written as a bare id or label. It never fires on a
+    vocabulary-valued property, whose label is an intended form, or on a reference to a register
+    row, which cannot be a link;
+  - `inverse-consistent`: for a relation declared `:RECIPROCAL: required`, each edge's inverse is
+    written on the other node;
+  - `agrees-with`: a value equals the value at its declared home, compared as resolved values.
+- **Uniqueness:** `unique` over a property or a tuple, scoped to one kind, several kinds or the KB,
+  with exceptions named by a declared relation.
+- **Graph** (with D8's path spec):
+  - `acyclic`: one finding per strongly connected component, on its smallest id, with the others in
+    `related`;
+  - `order` (`not-up`: the target's order ≤ the source's; or `max-span N`);
+  - `forbidden-path` (except allowlist entries);
+  - `reachable-from`;
+  - `covers`.
+- **Declarations:** `kind-declared` (ADR-114 strict mode).
 
-MAE compiles each to a bounded, read-only query. A graph check that exceeds its budget reports
-`not-evaluated`. It never passes silently. A new check type is a MAE release, as a new SHACL core
-constraint is a spec revision.
+**Suppressions are the owner's** (principle #16). An allowlist entry and an exception relation
+silence a finding as effectively as deleting the check, so:
+- they follow D12's owner-only rule;
+- a suppression proposed by anyone else (D15) suppresses nothing until accepted;
+- every report lists every suppression: active and proposed, with what it suppresses, its reason,
+  and its author where history records one (D15's act record).
+
+**Time.** Every report carries an explicit evaluation instant, an input that defaults to now. Checks
+relative to it (`fresh`) are classed **dated**. They are excluded from strict mode and, by default,
+from any gate. The same corpus and instant always give the same report.
+
+**Budgets.** A graph check that exceeds its budget reports `not-evaluated`. It never passes silently.
 
 **Local only, never in a shared type:**
-- a check that compares a page with what its generator produces;
-- heuristics over prose (a structured state against wording in the body);
+- comparing a page with what its generator produces;
+- heuristics over prose;
 - text-pattern detectors.
 
-These run in the user layer, at the privileged tier that `(kb-raw-query)` already requires. The
-shared fix for a prose heuristic is to make the claim structured, which turns it into `agrees-with`.
+These run in the user layer, at the privileged tier `(kb-raw-query)` requires. The shared fix for a
+prose heuristic is to make the claim structured, which turns it into `agrees-with`.
 
-A **finding** is `{check, class, severity, kb, node, location, message, related}`, shaped after a
-SHACL validation report.
-- **Location:**
-  - for an edge, a reference or a cell, its byte span;
-  - for a property, its key;
-  - for a heading, its path.
-- **Line and hash:** a finding's line and its hash (SHA-256 of the line's UTF-8 bytes, without the
-  newline) are computed at report time:
-  - in an attached KB (ADR-110), from the source file on disk;
-  - in a native KB, from the stored text. MAE re-renders a property drawer from the property map, so
-    a drawer line's hash is defined over that rendering. This ADR documents that a hand-formatted
-    drawer and its rendering can differ.
-- **Surfaces:** a findings buffer, an MCP tool and a Scheme primitive all read one report.
-- Findings are derived and never written into nodes.
+**A finding** is `{check, class, severity, dated, kb, node, location, message, related}`, shaped
+after a SHACL validation report.
+- **Location:** a byte span for an edge, reference or cell; a key for a property; a path for a
+  heading.
+- **Line and hash:** the line and its hash (SHA-256 of the line's UTF-8 bytes, without the newline)
+  are computed at report time:
+  - from the source file on disk in an attached KB (ADR-110);
+  - from the stored text in a native KB, where a drawer line's hash is over MAE's rendering of the
+    drawer.
+- **Surfaces:** one report, read by a findings buffer, an MCP tool and a Scheme primitive. Findings
+  are never written into nodes.
 
-### D7. Views are derived; storing one is opt-in and single-writer
+#### D6.1 Selectors and conditions
 
-A view is a selector plus grouping, sort and a template name:
-- the selector draws on kinds, facet values, relations and traversals from the D8 path spec;
-- the template renders in the editor (a buffer), in the web core (an ADR-119 listing component) and
-  in export.
+```
+selector := target [ "where" cond ]
+target   := KIND { KIND } | "any" | NODE-ID
+cond     := term { "and" term }
+term     := [ "not" ] atom
+atom     := field ("=" | "!=") value | field "in" "(" value { value } ")"
+          | field ("<" | "<=" | ">" | ">=") value | "has" field | "(" cond ")"
+field    := KEY [ "->" KEY ]
+value    := NODE-ID | WORD | "\"" text "\""
+path     := "over" REL { "," REL } [ "inverse" ] [ "depth" N ]
+```
 
-Views are not stored in node text, so "never hand-edited" holds by construction. A materialised copy
-(for Emacs readers or a plain-git export) is opt-in per view:
-- it lives in a delimited region of one designated note;
-- one writer produces it: the daemon, or the single editor when `daemon_mode = off`;
-- each regeneration is one edit group.
+- **Comparison:**
+  - vocabulary values compare as resolved value nodes (`Active`, `live` and `lifecycle:active` are
+    equal);
+  - a value that does not resolve equals nothing and is reported, never silently selected or
+    dropped;
+  - ordered comparisons are defined only on an ordered vocabulary, a date or an int.
+- **Logic:** there is no `or`. `and` with `not` covers every combination, and compiled queries stay
+  conjunctive.
+- **Fields:** `->` follows one reference (`decision -> state`). A table rule's `:WHEN:` and `:THEN:`
+  range over the columns of one row.
+- **Compilation:** each selector compiles to one non-recursive rule; a path is the only recursion,
+  bounded by depth. Nothing compiles to `:put` or `:rm`. A parse error is a declaration error on
+  the type note's line.
 
-Regeneration by every peer is forbidden, because concurrent regenerations interleave in one `YText`.
-Stored copies are in the first version: KBs read from files (git, PDF exports, Emacs) need their
-indexes on disk.
+### D7. Views are derived; storing one is opt-in and has one named writer
 
-### D8. Typed traversal is one core, with parity across surfaces
+A view is a selector, plus grouping, sort and a template:
+- a node whose grouping value does not resolve goes into a marked unresolved group, never dropped;
+- proposed nodes are excluded unless the view asks for them (D15);
+- a view may span KBs (D10), and each node then carries its KB;
+- it renders in the editor (a buffer), in the web core (an ADR-119 listing component) and in export.
 
-A **path spec** is relations (inverse-resolved), a direction, a depth bound, kind and facet filters,
-and an optional KB scope. One core in `mae-kb` (`graph_query.rs`) evaluates it over the store query
-layer and returns:
-- **paths**, not endpoints (today's `shortest_path` returns only `[from, to]`);
-- **reachable sets**;
-- **cycles**, as strongly connected components over a relation set;
-- **impact**, the reverse closure.
+Views are not stored in node text, so "never hand-edited" holds by construction. A stored copy (for
+git, PDF export and Emacs readers) is opt-in per view, in a delimited region of one designated note,
+written as one edit group per regeneration, by **one writer**:
+- in a daemon KB, the daemon;
+- in an attached KB, only on an explicit command, or by a writer identity named in the KB's
+  configuration. Never on open or save. Two machines regenerating one file in git would produce a
+  merge conflict in a generated note.
 
-The core is reached through a Scheme primitive, an MCP tool and a command (principle #3). A backend
-that cannot see relation types (today's in-memory `KnowledgeBase`) **refuses** a typed path spec and
-never answers it untyped. The choice between a Rust walk and Cozo recursive rules is made by
-measurement on the real function, not assumed.
+Generators the owner runs outside MAE remain the owner's tooling.
+
+### D8. Typed traversal and resolution are one core, with parity across surfaces
+
+A **path spec** (D6.1) is relations (inverse-resolved), a direction, a depth bound, kind and facet
+filters, and a KB scope. One core in `mae-kb` evaluates it over each KB's store and returns:
+- paths, not endpoints;
+- reachable sets;
+- cycles (strongly connected components);
+- impact (the reverse closure).
+
+**Every target is resolved by one resolver** (D10), which checks, traversal and views all use. It
+takes an **access predicate**: the editor passes "this KB is registered and readable", and the daemon
+passes its own per-principal `kb_access` (ADR-117). The core is reached through a Scheme primitive,
+an MCP tool and a command (principle #3).
+
+A backend that cannot see relation types (today's in-memory `KnowledgeBase`) **refuses** a typed path
+spec and never answers it untyped. Federated reads that go through it today move to the store
+layer. A Rust walk versus Cozo recursive rules is chosen by measuring the real function.
 
 ### D9. Search uses the structure as filters first; ranking changes wait on a measured study
 
-- **Filters (deterministic, no tuning):** kind or class, facet values, property values, "within the
-  typed neighbourhood of node N" (a D8 reachable set) and KB.
-- **Federated ranking** fuses per-KB result lists by rank (reciprocal rank fusion, which ADR-061 F2
-  already uses) instead of concatenating them. It does not merge them by score: the per-KB rankers
-  (Tantivy BM25, and the in-memory term scorer) produce scores that cannot be compared. This is a
-  prerequisite for any cross-KB rank claim.
-- **Ranking priors** may be declared per kind, but they default to neutral (1.0). A non-neutral
-  default ships only with the measured study (D13) that justifies it.
-- **Glossary synonyms** (query expansion from a declared `abbreviates`/`synonym-of` relation) come
-  after that study.
+- **Filters (deterministic):** kind or class, facet values (implied and derived), property values,
+  "within the typed neighbourhood of node N", and KB.
+- **Federated ranking** fuses per-KB lists by rank (reciprocal rank fusion, as ADR-061 F2), never by
+  score: Tantivy BM25 and the in-memory scorer's scores cannot be compared.
+- **Ranking priors** default to neutral (1.0) until the measured study (D13) justifies one.
+  Synonym expansion comes after that study.
 
-### D10. Federation: KB-qualified targets, resolved at query time
+### D10. Federation: a KB declares its identity; targets resolve own-KB first, under access
 
-- A cross-KB link may name its KB with the ADR-030 attribute `kb=<kb-id>` (ADR-105 ids), which the
-  grammar already preserves: `[[id:svc:payments?kb=4f1c…][payments]]`. An unqualified target
-  resolves in its own KB first, then across the federated KBs the reader can see.
-  - The qualifier is optional. It is required only when an id resolves in more than one KB: an
-    unqualified target that does is reported `ambiguous-target`, never resolved by KB order.
-  - UUID ids rarely need it; namespaced ids often do (two KBs that both carry one standard's
-    controls under the same prefix).
-- Whole-KB copies (a test store seeded from another KB, an offline copy) share ids on purpose.
-  Federating two KBs with the same instance identity is refused.
-- A type spans several KBs when each pins the same type version. A KB whose pin differs is reported,
-  not reconciled.
-- Resolution happens at query time, per hop, under the reader's access to each KB (ADR-117). A target
-  the reader cannot see is `unresolvable`, which is no existence oracle (ADR-115's rule).
-- A shared cross-KB edge index is deferred, with ADR-102's escalation rule: build one only if the
-  structure experiment's cross-KB cost misses a stated bar. The proposed bar, until the experiment
-  measures it:
-  - a typed traversal of depth ≤ 3 across the federation, p95 < 200 ms at about 3,500 nodes in two
-    to eight KBs;
-  - a faceted view, p95 < 500 ms.
-
-  These are benchmarks, never gating tests.
+- **A KB declares its own identity in its content.** A node of kind `kb-declaration`, with id
+  `kb:<KB_ID>`, carries `:KB_ID:` (a UUID). It travels with the files, survives a clone or an export,
+  and is bound to the daemon's `kb_id` when the KB is shared (ADR-105). For a KB without one,
+  migration proposes one (D11), as it proposes everything else. A KB with no declaration can still
+  be read, but no other KB can name it in a qualified target.
+- **Same-identity copies** (a test store seeded from another KB, an offline copy) share `:KB_ID:` on
+  purpose. Federating two KBs with the same `:KB_ID:` is refused, with both named.
+- **Qualified targets:** `[[id:svc:payments?kb=<KB_ID>][payments]]`, through the ADR-030 attribute the
+  grammar already preserves.
+- **Unqualified targets resolve in their own KB first.** That is deliberate and wins with no report.
+  Only an id absent from its own KB is looked up among the other KBs the reader may read:
+  - in exactly one, it resolves;
+  - in two or more, it is `ambiguous-target`, never resolved by KB order;
+  - in none, it is `dangling`.
+- **Under access:** a target in a KB the reader may not read is `unresolvable`, whether it exists
+  there or not, and identically when the KB is merely unavailable. There is no existence oracle
+  (ADR-115).
+- **Pins:** a type spans several KBs when each pins the same version. A differing pin is reported.
+- **Limits of the first version:**
+  - federation covers the KBs registered in the editor, plus what `remote_hub.rs` already reads. An
+    MCP client cannot yet search a hub at all (ADR-111);
+  - cross-KB views in the web core need an ADR-119 amendment (derivation and cache keyed by the KB
+    set and the reader's access, authorised per KB per request), owned by ADR-119's owner;
+  - a shared cross-KB index stays deferred (ADR-102's rule). Its proposed bar is a typed traversal
+    of depth ≤ 3 across the federation at p95 < 200 ms for about 3,500 nodes in two to eight KBs,
+    and a faceted view at p95 < 500 ms. These are benchmarks, never gates.
 
 ### D11. Versions are immutable; adoption and change propose, never rewrite
 
-- A type version is immutable. A KB pins it, so a type that adds a required property is a new
-  version.
-- When a KB moves to the new version, MAE reports nodes that lack the property as `required`
-  findings. It never writes a default.
-- Migration is driven by **declared classifier rules** that produce **proposals**. The signals are
-  file path, existing `:KIND:` or role, id prefix, a field-table value, tags, title pattern and
-  heading presence. Rules apply in declared order, and the first that matches wins.
-  - A node no rule places goes into a reported **residue** for a human. It is never guessed. In the
-    measured publication KB, path alone placed 98.6% of nodes; the residue was its top-level hub
-    pages.
-  - Proposals are applied as follows:
-  - kind and property proposals are reviewed and applied as one revertible edit group through
-    ADR-092's write path (ADR-114 D6's precedent);
-  - edge proposals are ADR-101 `pending` structured edges.
-- Nothing is applied without review, and a rejected proposal is recorded so it is not proposed again.
+- A type version is immutable and pinned. A new required property arrives as `required` findings,
+  never a default.
+- Migration runs **declared classifier rules** in order (file path, existing kind or role, id prefix,
+  a field value, tags, title pattern, heading presence). The first match wins. A node no rule places
+  is reported as **residue** for a human, never guessed. In one measured KB, path alone placed 98.6%
+  of nodes.
+- Migration proposes:
+  - kinds;
+  - links for bare references;
+  - promotion to a node of every register row that something names;
+  - a recorded `:IDENTITY:` for existing nodes;
+  - a `kb-declaration` node, for a KB that has none (D10).
+- Node and property proposals apply as one revertible edit group through ADR-092's write path.
+  Machine-proposed edges are ADR-101 `pending` structured edges.
+- Nothing applies without review, and a rejected proposal is kept, so it is not proposed again
+  (D15).
 
-### D12. Editing a type is the owner's act (principle #16)
+### D12. The owner edits types, suppressions and acceptance (principle #16)
 
-A type's checks bound what an agent's edits get flagged for. A check the agent can delete bounds
-nothing. In a shared KB:
-- creating, editing or retiring a `kb-type` note takes the Owner role (ADR-018), enforced where
-  writes are authorised, as ADR-114 D2 already requires for the kind vocabulary;
-- an agent may propose a type change for review (ADR-113) and never apply one;
-- strict mode, which refuses a write that a check would flag, is the owner's per-KB opt-in, and it
-  is set per writer class:
-  - the recommended setting refuses for machine writers (an agent principal, ADR-117 Amendment 1's
-    definition, and generators running through the agent surface);
-  - for people, it writes and reports the finding.
+A check bounds what an agent's edits get flagged for, and one the agent can delete or suppress bounds
+nothing. In a shared KB, these take the Owner role (ADR-018):
+- creating, editing or retiring a `kb-type` note;
+- writing a suppression (an allowlist entry, an exception relation);
+- accepting or rejecting a proposal (D15).
 
-  A KB whose files live in git may also gate commits on the findings report. That gate is the
-  project's own tooling, outside MAE.
+An agent may propose any of them and never apply one.
+
+**Enforcement, first cut (owner's decision):** the editor refuses, which is documented as **not a
+boundary**. Daemon enforcement comes with ADR-117. In a KB with signed content, clearing a proposal
+needs daemon enforcement before the browser offers it.
+
+**Strict mode**, which refuses a write that a check would flag, is the owner's per-KB opt-in, set per
+writer class:
+- recommended: refuse for machine writers (an agent principal, ADR-117 Amendment 1), flag for
+  people;
+- dated checks never take part;
+- strict mode applies only to writes made through MAE. A KB in git may gate its commits on the
+  report, which is its own tooling.
 
 ### D13. A type ships with its usability tests, and MAE runs them
 
-A type's test headlines are **tasks**: `{id, audience, purpose, question, query, targets, source}`.
-A declared share of tasks is **held out**: used to judge a structure, never to tune it.
-
-The runner measures:
+A type's test headlines are **tasks**: `{id, audience, purpose, question, query, targets, source}`,
+with a declared held-out share that judges a structure and never tunes it. The runner measures:
 - **navigation success**: a target reached from the entry point within a hop budget (default 6),
   following links and generated views only;
-- **direct success**: success without revisiting a node, tree testing's "direct";
+- **direct success**: success with no revisited node;
 - **first choice**: the first hop lies on a shortest path to a target;
 - **search**: the first target's rank for `query`, reported as MRR and success@3.
 
-These are deterministic numbers over a fixed corpus, so they can pin regressions. Timings are
-benchmarks and never gate. A human tree test is documented as a protocol, not automated.
-
-The structure experiment's tasks become the first native type's acceptance tests, in this format.
+Each run takes the evaluation instant as input, so its numbers are deterministic and can pin
+regressions. Timings are benchmarks and never gate. A human tree test is a documented protocol.
 
 ### D14. Authoring: one flow, one core, every surface
 
-Every surface asks in its own way and produces the same thing. The surfaces are the AI helper, the
-browser editor, Scheme and the editor. One core in `mae-kb` does the work, reached as a Scheme
-primitive (`(kb-propose-node KIND FIELDS)`) and an MCP tool, and the forms and capture templates
-are generated from the kind's schema. The core:
+The surfaces are the AI helper, the browser editor, Scheme (`(kb-propose-node KIND FIELDS)`), the
+editor and an MCP tool. **Composition** (fields → the node's org bytes) and the **schema export**
+(what a form needs: order, labels and help per language, value types, locations, write forms,
+separators, vocabularies) live in `mae-kbtypes`. They therefore run in the browser too, so the
+browser composes and signs its own bytes like any edit. **A server never composes content on a
+browser's behalf.** Until the browser build exists, browser authoring is not offered.
 
+The steps:
 1. **Choose the kind**, from the KB's types.
-2. **Identify first:** asks the kind's `identified-by` tuples and looks them up before anything is
-   written, so a duplicate is caught at creation. The lookup is advisory: two peers can still create
-   the same thing concurrently, and `identified-by` then reports it.
-3. **Populate:** vocabularies offer their accepted values, nearest first (match key, then fuzzy,
-   then aliases). A reference picker is filtered by the range kind and facet.
-4. **Propose a new value** in an `open` vocabulary as a new value node with its required facts. The
-   instance may use it at once, and `unaccepted-value` reports it until the vocabulary's owner
-   accepts it.
-5. **Place:** the note's facets and the views that show it are computed from its kind. An override
+2. **Identify first:** the kind's `identified-by` tuples are looked up through a `kb/query` method
+   (never a client-side scan) before anything is written. The lookup is advisory: concurrent
+   creation is still possible, and the check reports it. The first present tuple is recorded as
+   `:IDENTITY:`.
+3. **Populate:** vocabularies offer accepted values nearest first; reference pickers filter by range
+   and facet and write the declared form (`link` by default).
+4. **Propose a new value** in an open vocabulary (D15). The instance may use it at once.
+5. **Place:** implied and derived facets and the views that show the node are computed. An override
    records its reason.
-6. **Review:** the result enters as a proposal, the checks run on it, and the owner accepts. No
-   surface has a private path, and the AI helper never accepts its own proposal (D12).
+6. **Review:** the result enters as a proposal, the checks run, and the owner accepts. The AI helper
+   never accepts its own proposal.
 
-Out of scope here:
-- an AI helper's probes of live systems (read-only, declared targets, logged session);
-- the browser editor's forms, which are ADR-100's surface;
-- any visualisation of typed KBs (below).
+T10's fixtures cover:
+- every value type;
+- required and optional properties;
+- closed and open vocabularies, with an alias–label tie and a proposed value;
+- a non-ASCII table key and `:INCLUDES:`;
+- multi-valued references, with their exact bytes after adding and removing a value, every other
+  byte unchanged;
+- the exact bytes written after filling a form.
 
-### Visualisation is a separate decision
+Out of scope: probes of live systems by an AI helper; the browser editor's form rendering (ADR-100);
+visualisation (below).
 
-A stacked "floors" view of a typed KB (one floor per ordered facet value, each a 2D layout) belongs
-to the web core's graph module (ADR-119). It gets its own ADR, owned by ADR-119's owner, after the
-web core's hierarchical-view work. **This ADR owes that view one read contract, and it is the only
-seam between them.** Neither side edits the other's files.
+### D15. Proposals: one reserved lifecycle, honoured by every surface (owner's decision)
 
-`mae_kb::types::floor_model(kb, type, facet) -> FloorModel`, served by the web core as JSON under the
-KB's ordinary access check (ADR-119: authorized per request, derived per KB and view):
+A node exists before it is accepted when it is:
+- a proposed vocabulary value;
+- a proposed node;
+- a proposed suppression.
 
+The lifecycle is reserved properties, written only by the core's propose, accept and reject
+functions. `node_property.rs` refuses them through ordinary writes:
+- `:PROPOSAL:` is absent (never proposed, so accepted), `proposed`, `accepted` or `rejected`;
+- `:PROPOSAL_REASON:` holds the proposer's reason, or the rejection's;
+- `:PROPOSAL_DECIDED:` and `:PROPOSAL_DECIDED_BY:` hold the decision's ISO date and principal. They
+  are kept on accepted and rejected nodes as the act's record.
+
+The record is evidence only where something enforces it:
+- in a daemon KB, the act is also ADR-113's signed event log;
+- without a daemon, the properties and the node's history name the decider but prove nothing
+  against someone who controls the store. This ADR says so.
+
+**What every surface does** (contract `proposal/1`, with fixtures):
+
+| Surface | `proposed` | `rejected` |
+|---|---|---|
+| search, node buffer, graph view, `floor_model` | shown, marked | shown only on request, marked |
+| active counts, views listing accepted content, index page lists | excluded | excluded |
+| ADR-119 export, ADR-113 published view | excluded | excluded |
+| references to it | `unaccepted-value` / `unaccepted-target` | `not-in-vocabulary` / `dangling` |
+| suppression semantics | suppresses nothing | suppresses nothing |
+
+`proposal/1` is a **second seam**. It is jointly owned with ADR-119's owner (the export and the
+published view) and the browser editor (lists, and page creation through a signed manifest op, which
+is not built yet). It is sequenced before T10.
+
+### Visualisation is a separate decision; one read contract is the seam
+
+A stacked "floors" view (one floor per ordered facet value, each a 2D layout) belongs to the web
+core's graph module (ADR-119) and gets its own ADR, owned by ADR-119's owner. This ADR owes it one
+read contract, `floor_model/1`. Neither side edits the other's files.
+
+`mae_kb::types::floor_model(kb, type, facet) -> FloorModel`, served as JSON under the KB's ordinary
+access check:
 - `floors`: the facet's value nodes in `:ORDER:`, each `{id, label, order}`;
-- `nodes`: each node of the type's kinds, `{id, kind, floor, facets, kb}`. `floor` is the node's
-  value of that facet (implied by its kind, D4), or absent for kinds outside the facet, such as
-  aspect kinds. A node never has two floors;
-- `crossing`: the relations the type marks `:CROSSES_FACET: <facet>`, each `{name, inverse}`. Their
-  edges and references are fetched on demand through D8's path spec, never shipped whole;
-- `overlays`: the kinds and relations the type marks `:OVERLAY:`, each `{name, kinds, relations}`;
-- `unresolvable`: the count of cross-KB targets the reader cannot see, per floor, with no ids (D10:
-  no existence oracle).
+- `nodes`: each node of the type's kinds, `{id, kind, kb, floor?, facets, proposed?}`.
+  - `floor` is the implied facet value, absent for a kind without one. Derived-facet kinds, such as
+    documents, are never on a floor.
+  - `facets` holds every implied and derived value.
+  - `proposed: true` marks a proposed node (D15).
+- `crossing`: relations marked `:CROSSES_FACET:`, `{name, inverse}`. Their edges are fetched on demand
+  through D8, never shipped whole;
+- `overlays`: what is marked `:OVERLAY:`, `{name, kinds, relations}`;
+- `some_hidden`: one boolean. It is true when any link from a node in the model resolves
+  `unresolvable`, for whatever reason. It is computed only from links in nodes the reader can already
+  read, so it reveals nothing the reader could not count. It carries no count and no floor.
 
-The contract is versioned (`floor_model/1`), and the view ignores fields it does not know. Its
-golden fixtures are generated from a test KB in `mae-kb` and checked in beside the web core's
-tests. A change to the shape changes the fixtures in the same PR. The layout, camera and rendering
-are entirely the view's own.
+The view ignores fields it does not know. Golden fixtures come from the test KB and are checked in
+beside the web core's tests. A change to the shape changes them in the same PR.
 
 ## First version
 
-Owner's scope cut, from the first real user:
-- **In:** D1, D2, D4, D5 (with D5.8 and D5.9), D6 (the full list above), D8, D11, D13 and D14's
-  core, plus one native type and computed views with one stored index (D7).
+Revised after the owner named multi-KB integration and views as important.
+- **In:**
+  - D1, D2, D4, D5, D6 (the full list), D8;
+  - D10's basics: declared KB identity, own-KB-first resolution, qualified targets, unresolvable
+    under access, refusal of same-identity federation;
+  - D7: computed views in the editor (across KBs) and one stored index;
+  - D11, D12's editor-side cut, D13, D14's core, D15;
+  - one native type;
+  - `floor_model/1`.
 - **Deferred:**
   - D3's catalogue beyond one native type;
-  - D7 beyond that one stored index;
   - D9 beyond filters;
-  - D10, until the structure experiment's sharded architectures need it;
-  - D12's daemon enforcement: the first cut refuses in the editor, documented as not a boundary.
+  - cross-KB views in the web core (waiting on the ADR-119 amendment);
+  - the shared cross-KB index;
+  - D12's daemon enforcement;
+  - browser authoring (waiting on `mae-kbtypes` in WASM and signed page creation).
 
 ## Consequences
 
-- **Prerequisites.** ADR-114's D1 and D3 (kinds stored as written, one match key) must land first.
-  The per-KB declaration store that ADR-112 D4 and ADR-114 D2 assume becomes concrete here: it is the
-  KB's `kb-type` and vocabulary notes.
-- **The dead type system is retired.**
-  - `rel_types` and `node_types` become the projection of the pinned types plus `mae-builtin`.
-  - `(kb-add-rel-type!)` is removed or rewritten to write a type note. Today it enqueues an
-    unregistered command and writes nothing.
-  - The seeded relation list becomes native type data.
-- **Graph change.** Property links become edges in every KB. That is a stored-data change: counts
-  are measured on copies of real KBs before release, with a rederive through `rederive.rs`.
-- **Emacs interop improves** for KBs that adopt the property form. KBs that keep the inline form
-  keep its Emacs cost, which is now documented.
-- **No new trust surface.** A shared type cannot run code. The privileged user layer is unchanged.
+- **Prerequisites:**
+  - ADR-114's D1 and D3;
+  - mae-org's table view (moved from `crates/scheme`);
+  - for browser authoring, `mae-kbtypes` in WASM and signed page creation.
+- **The dead type system is retired.** `rel_types` and `node_types` become the projection of the
+  pinned types plus `mae-builtin`. `(kb-add-rel-type!)` is removed (#1060). The seeded relation list
+  becomes native type data.
+- **A stored-data change:** property links become edges in every KB. D1's default filter keeps every
+  type-unaware surface unchanged for a KB with no pinned type, and T1's release gate proves it.
+- **New reserved keys** (`PROPOSAL*`; `IDENTITY` and `IDENTITY_ALIASES`, which the core writes) and
+  a new option (`kb_show_property_edges`).
+- **Emacs interop improves** for KBs that use the property form.
+- **No new trust surface:** a shared type cannot run code. Suppressions and acceptance are the
+  owner's.
 
 ## Rejected
 
-- **A second projection** for typed links (a relation table, or edges computed per type): two
-  truths about one graph.
-- **Raw Datalog or Scheme in shared types:** KB-carried code without a sandbox (ADR-112 D6).
-- **Types that rewrite the graph** (declared-only property edges): every type edit becomes a
-  re-projection, and peers on different versions disagree. This is open decision 1 below, because
-  ADR-112 D4's text allows it.
-- **Generated index notes written by every peer:** CRDT interleaving and history noise.
-- **Kind inheritance of behaviour:** rejected in ADR-114. Only property-schema inclusion is kept.
-- **YAML descriptors beside the notes** (Backstage): in MAE the note is the descriptor.
+- **A second projection** for typed links: two truths about one graph.
+- **Raw Datalog or Scheme in shared types:** KB-carried code without a sandbox.
+- **Declared-only property edges:** the type would shape the graph. The owner chose all properties,
+  with D1's default filter instead.
+- **New columns on `links`:** they break rollback to an older binary (D5.4).
+- **Links to register rows:** two surfaces would disagree about one link (D5.9).
+- **A per-floor count of hidden targets:** an existence oracle.
+- **Composing browser content on the server:** nobody would sign it.
+- **Generated index notes written on open or by every peer:** merge conflicts and CRDT interleaving.
+- **Kind inheritance of behaviour:** ADR-114.
+- **YAML descriptors beside the notes:** in MAE the note is the descriptor.
 
-## Phases (each starts with a test that fails)
+## Phases (each starts with a test that fails; first-version order)
 
-- **T0:** ADR-114 D1/D3. Edge rows gain `origin`, `span`, `attrs` and `display`. Retire
-  `(kb-add-rel-type!)` (#1060).
-- **T1:** Property links become edges, with a `DERIVATION_VERSION` bump. Counts are measured on
-  copies of real KBs.
-- **T2:** The `kb-type` note reader, the native catalog, pinning, and the Scheme read and write
-  primitives. Vocabularies are value nodes, label resolution goes through the match key, and field and
-  record tables are read through mae-org's one table derivation (which moves out of `crates/scheme`
-  first).
-- **T3:** Checks and findings: the closed vocabulary, one report, and parity across the buffer, MCP
-  and Scheme.
-- **T4:** The typed traversal core: paths, cycles and impact. The in-memory backend refuses a typed
-  spec.
-- **T5:** Derived views in the editor and the web core, and opt-in single-writer materialisation.
-- **T6:** Search filters and a merged federated ranking. The ranking study runs on D13's runner.
-- **T7:** KB-qualified targets and cross-KB checks under access control.
-- **T8:** Classifier rules and reviewed proposals.
-- **T9:** The usability-test runner, if T6 has not already built it.
-- **T10:** D14's authoring core (`kb-propose-node`, the MCP tool, the schema export for forms and
-  capture templates, with golden fixtures for the browser editor's renderer). It needs open
-  decision 6 settled.
-- **T11:** The `floor_model/1` read contract and its golden fixtures, for the floors view's ADR.
+1. **T0:**
+   - ADR-114 D1/D3;
+   - `link_meta` (origin, span, attrs) and `display` filled;
+   - remove `(kb-add-rel-type!)` (#1060).
+2. **T1:** property links become edges (including undeclared headlines' drawers), the
+   `kb_show_property_edges` filter on every type-unaware surface, and a `DERIVATION_VERSION` bump.
+   **Release gate**, on copies of at least two real KBs (one with drawer links, one without), counts
+   only. Every criterion must hold:
+   1. for a KB with no pinned type, every default surface is identical before and after:
+      - health hubs (top 10), orphans and broken links;
+      - every node's backlinks;
+      - the graph view's edge set;
+      - the top 10 for each query of a fixed query set;
+   2. the new `links` rows are exactly those the T1 rule predicts, reported by key;
+   3. with `kb_show_property_edges = all`, the differences are exactly those rows;
+   4. rollback: the old binary on the new store rederives to the old `links`, byte-identical;
+   5. rederive time is reported as a benchmark, never a gate.
+3. **T2:**
+   - the `kb-type` reader in `mae-kbtypes`;
+   - vocabularies, label resolution and field and record tables (after mae-org's table view);
+   - the native catalog and pinning;
+   - the Scheme read and write primitives.
+4. **T4:** the traversal core and the one resolver (with the access predicate), plus declared KB
+   identity. The in-memory backend refuses typed specs.
+5. **T3:** checks, suppressions and the one report, with parity across the buffer, MCP and Scheme.
+6. **T7 (basics):** qualified targets, cross-KB checks under access, refusal of same-identity
+   federation.
+7. **T5:** views (editor, across KBs), and the stored index with one named writer.
+8. **T9:** the usability-test runner.
+9. **T10:** D14's core: `kb-propose-node`, the MCP tool, the schema export, and `proposal/1` (D15)
+   with its fixtures. The `kb/query` identity method is a dependency.
+10. **T11:** `floor_model/1` and its golden fixtures.
+
+Later: T6 (search filters and fused ranking), T8 (classifier rules at scale), browser authoring, and
+the web core's cross-KB views.
 
 ## Adversarial tests (principle #14)
 
-- **Round trip:** a node with property-form and inline typed links survives org → store → org byte
-  for byte, and yields the same edges on three peers.
-- **Emacs:** a property-form KB opened by org-roam (the ADR-112 oracle harness) resolves every typed
-  target.
-- **D1's invariant:** adopting, editing or removing a type leaves the `links` relation and the CRDT
-  state vector unchanged.
-- **Determinism:** two peers with different pinned type versions hold the same graph.
-- **No silent untyped answer:** a typed path spec over the in-memory backend is refused.
-- **No existence oracle:** a cross-KB target the reader cannot access is `unresolvable`, and that is
-  indistinguishable from an unavailable KB.
-- **Principle #16:** an agent session cannot delete or weaken a check in a shared KB, on any surface.
-- **Migration:** a type that adds a required property writes nothing to any node, and a rejected
-  proposal is not proposed again.
-- **Falsification:** each check kind is shown to fire on a crafted violation and to stay silent on its
-  near miss.
+- **Falsification:** each check type fires on a crafted violation and stays silent on its near miss.
+  The first-version test KB holds one of each.
+- **D1:**
+  - adopting, editing or removing a type leaves `links` and every non-type node's CRDT state
+    unchanged;
+  - for a KB with no pinned type, every default surface is unchanged by T1.
+- **Round trip:** property-form and inline links survive org → store → org byte for byte and yield
+  the same edges on three peers.
+- **Rollback:** an older binary on a T1 store rederives cleanly and writes `links` without error.
+- **Emacs:** org-roam resolves every property-form target (the ADR-112 oracle harness).
+- **No silent untyped answer:** a typed spec over the in-memory backend is refused.
+- **No existence oracle:**
+  - `unresolvable` is identical for an existing node, a missing node and an unavailable KB;
+  - `some_hidden` is computable from readable text alone.
+- **Principle #16:** an agent session cannot delete or weaken a check, write an active suppression,
+  or accept a proposal, on any surface.
+- **Time:** two runs with the same instant give byte-identical reports. A dated finding never gates.
+- **Identity over time:** a VM that moves host with an alias keeps its identity. Without the alias,
+  `identity-changed` is reported.
+- **Federation:** two KBs with the same `:KB_ID:` are refused. An id in its own KB never reports
+  ambiguity.
+- **Migration:** a new required property writes nothing to any node. A rejected proposal is not
+  proposed again.
 
-## Open decisions for the owner
+## Owner's decisions (2026-11-28, as recommended)
 
-1. **Property links: all properties, or declared keys only?** This ADR recommends all properties
-   (org-roam's default, with its `ROAM_REFS` exclusion), because it keeps D1: types never shape the
-   graph. ADR-112 D4 permits declared node rules, so the stricter reading is also consistent with
-   it.
-2. **Relation names.** Is the `_`/`-` fold (D5.4) acceptable? MAE's seeds use `_`, ADR-030's examples
-   use `-`, and property keys are commonly `UPPER_SNAKE`.
-3. **Where owner-only enforcement of `kb-type` notes lands first:** the daemon's write authorisation
-   (with ADR-117), or an editor-side refusal as a first cut that is documented as not a boundary.
-   The first user proposes the editor first.
-4. **Bare-id references (D5.8):** should references be read in place (this ADR's recommendation, so
-   existing KBs work at adoption), or should adoption require rewriting them as links first?
-5. **Draft requirement R3 asked for kind inheritance.** This ADR keeps ADR-114's rejection and offers
-   `:INCLUDES:` (property schemas only) instead. The first user agrees.
-6. **What a proposed node is.** D14 and open vocabularies need nodes that exist but are not yet
-   accepted. MAE has no such state today: ADR-113's review publishes revisions of nodes that are
-   already live, and ADR-101's `pending` applies to edges only. The options:
-   - an ADR-113 draft that has never been approved, which only works in KBs with review on;
-   - a reserved lifecycle property set by the core and cleared only by the owner's acceptance;
-   - a separate proposals area outside the KB's nodes.
+1. **All property links become edges**, with the `ROAM_REFS` exclusion (D5.1) and D1's default
+   filter.
+2. **Relation names fold `_` and `-`** (D5.5).
+3. **Owner-only enforcement starts editor-side**, documented as not a boundary. The daemon follows
+   with ADR-117 (D12).
+4. **Bare-id references are read in place**, and migration proposes links (D5.8).
+5. **No kind inheritance.** `:INCLUDES:` reuses property schemas (D4).
+6. **Proposed nodes are a reserved lifecycle property** (D15).
 
-   This ADR leans to the reserved property, as the smallest change that works in every KB. It needs
-   the owner-only clearing rule of D12. The first user agrees and adds what a proposed node must
-   do:
-   - **visible everywhere, with a clear marker**, so authors find it instead of creating a
-     duplicate;
-   - **excluded by default** from active counts, from views that list accepted content, and from
-     published output (the ADR-119 export, and ADR-113's published view);
-   - **references to it reported** as `unaccepted-value`, or as `unaccepted-target` for a non-value
-     node;
-   - **acceptance recorded as an act**, with who and when. In a daemon KB that is ADR-113's signed
-     event log. Without a daemon it is the node's history entry (ADR-116), which records the editor
-     but proves nothing against a writer who controls the store. The ADR says so;
-   - **rejection kept**: a rejected proposal stays as a rejected record with its reason, so the same
-     value is not proposed again (D11's rule, applied to nodes).
+Also decided: **vocabularies are one note per value** (D4).
+
+## Review record (first adversarial review, 2026-11-28)
+
+Three reviewers: the first real user (C), the browser-editor side (W), and the author's own findings
+from building the test KB (H). Each is answered as fixed, changed or rejected.
+
+**C: the whole ADR**
+
+- **C1 (H)**, property edges swamp type-unaware surfaces (measured: thousands of drawer links to
+  template pages). **Fixed:** D1's default filter and option, and T1's explicit release gate.
+- **C2 (H)**, links to register rows break type-unaware surfaces. **Fixed:** D5.9, no links to rows,
+  and migration proposes promotion.
+- **C3 (H)**, documents carry their subject's facet, which varies and can be a set. **Fixed:** D4's
+  derived facets; these never place a node on a floor.
+- **C4 (M)**, identity tuples change over time. **Fixed:** D6, the identity recorded at creation,
+  alias events and `identity-changed`.
+- **C5 (M)**, clock-dependent findings. **Fixed:** D6's evaluation instant; dated checks never gate.
+- **C6 (H)**, suppressions bypass owner-only. **Fixed:** D6 and D12, suppressions are the owner's and
+  listed in every report.
+- **C7 (M)**, "single writer" is not single for attached KBs. **Fixed:** D7, an explicit command or a
+  named writer.
+- **C8 (L)**, own-KB-first beside "never by KB order". **Fixed:** D10 states it as deliberate.
+- **C9 (H)**, proposed-node exclusions reach surfaces outside the contract. **Fixed:** D15's
+  `proposal/1`, a second seam sequenced before T10.
+- **C10 (M)**, a pinned version the binary lacks. **Fixed:** D3, a declaration error with no
+  fallback.
+- **C11 (H)**, the per-floor hidden count is an existence oracle. **Changed:** one `some_hidden`
+  boolean computed from readable text, rather than dropping the field.
+- **C12 (L)**, rollback of the derivation bump. **Changed:** D5.4's sibling relation, because new
+  columns would have broken rollback, and T1 gate item 4.
+- **C13 (L)**, links in drawers of headlines that are not nodes. **Fixed:** D5.2.
+
+**W: the browser-editor side**
+
+- **W1 (H)**, server-side composition defeats signing. **Fixed:** D2 and D14, `mae-kbtypes` runs in
+  the browser, and no server composition.
+- **W2 (H)**, the schema export lacks form semantics. **Fixed:** D4's order, `labels` table, `form`
+  and `separator`.
+- **W3 (H)**, one key in two locations. **Fixed:** D4's `location` and D6's `location` check.
+- **W4 (M)**, pickers writing labels. **Fixed:** D4 and D14, `form` defaults to `link`, and the
+  fixtures hold an ambiguous label.
+- **W5 (M)**, multi-value write bytes. **Fixed:** D14's T10 fixtures.
+- **W6 (M)**, the link-drop rule. **Fixed:** D5.11.
+- **W7 (M)**, proposed values need signed page creation and list support. **Fixed:** D15's seam and
+  D12's signing-KB note.
+- **W8 (L)**, the identity lookup. **Fixed:** D14, a `kb/query` method.
+- **W9 (L)**, T10's fixture coverage. **Fixed:** D14.
+
+**H: building the test KB**
+
+- **H1:** `|` in table patterns. **Fixed:** D2.
+- **H2:** vocabulary membership. **Fixed:** D4.
+- **H3:** `ref-form`'s scope. **Fixed:** D6.
+- **H4:** a selector grammar. **Fixed:** D6.1.
+- **H5:** cycle reporting. **Fixed:** D6.
+- **H6:** duplicate-identity reporting. **Fixed:** D6.
+- **H7:** a tuple with a multi-valued member. **Fixed:** D6.
+- **H8:** `proposed` in `floor_model`. **Fixed:** Visualisation.
+- **H9:** unresolved view groups. **Fixed:** D7.
+- **H10:** the proposal spelling. **Fixed:** D15.
+- **H11:** how the relation is stored. **Fixed:** D5.1.
+- **H12:** D1's type-note exception. **Fixed:** D1.
+- **H13:** a table's kind marker. **Fixed:** D5.9.
+- **H14:** D10's resolution order. **Fixed:** D10.
+- **New:** a KB has no identity that survives a copy. **Fixed:** D10's `:KB_ID:` declaration.
+
+**M:** the web core's seam review is pending. It arrives as a second batch.
