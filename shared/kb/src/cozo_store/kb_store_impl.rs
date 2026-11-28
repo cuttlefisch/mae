@@ -165,10 +165,10 @@ impl KbStore for CozoKbStore {
         self.get_node_projecting(
             id,
             r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                    aliases_json, properties_json, crdt_doc, has_crdt]
+                    aliases_json, properties_json, crdt_doc, has_crdt, kind_written]
                     := id = $id,
                        *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                              aliases_json, properties_json, crdt_doc, has_crdt}"#,
+                              aliases_json, properties_json, crdt_doc, has_crdt, kind_written}"#,
         )
     }
 
@@ -475,9 +475,9 @@ impl KbStore for CozoKbStore {
 
     fn load_all(&self) -> Result<Vec<Node>, KbStoreError> {
         let query = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                    aliases_json, properties_json, crdt_doc, has_crdt]
+                    aliases_json, properties_json, crdt_doc, has_crdt, kind_written]
                     := *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                              aliases_json, properties_json, crdt_doc, has_crdt},
+                              aliases_json, properties_json, crdt_doc, has_crdt, kind_written},
                     title != ""
                     :order id"#;
         // B-5: a malformed / short-arity stored row (e.g. one left by an older

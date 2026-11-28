@@ -15,21 +15,35 @@ impl CozoKbStore {
     /// `bulk_import` (many rows, one transaction). Touches NO links.
     pub(super) const NODE_PUT_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
                 aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint,
-                created_at, updated_at] <- [[
+                created_at, updated_at, kind_written, kind_key] <- [[
                 $id, $title, $kind, $body, $tags_json, $todo_state, $priority, $source, $source_version,
                 $aliases_json, $properties_json, $crdt_doc, $has_crdt,
                 $origin_instance, $assignee, $due_date, $sprint,
-                $created_at, $now
+                $created_at, $now, $kind_written, $kind_key
             ]]
             :put nodes {
                 id => title, kind, body, tags_json, todo_state, priority, source, source_version,
                 aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint,
-                created_at, updated_at
+                created_at, updated_at, kind_written, kind_key
             }"#;
     /// Bulk upsert into `nodes` from a `$rows` list (one script = one transaction =
     /// one fsync). Column order MUST match [`Self::node_row`].
-    const NODE_BULK_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at] <- $rows
-            :put nodes {id => title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at}"#;
+    const NODE_BULK_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at, kind_written, kind_key] <- $rows
+            :put nodes {id => title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at, kind_written, kind_key}"#;
+
+    /// `nodes.kind_written` and `nodes.kind_key` for a node (ADR-114 D1/D3).
+    /// `kind_written` is the kind as written when it is known, else `''`
+    /// (unknown); `kind_key` is MAE's one caseless key of the kind, so `Task`
+    /// and `task` group together while what is stored keeps what was written.
+    pub(super) fn kind_columns(node: &Node) -> (String, String) {
+        let written = if node.kind_written.is_some() {
+            node.kind_str().to_string()
+        } else {
+            String::new()
+        };
+        let key = mae_sync::portable_name::fold_key(node.kind_str().trim());
+        (written, key)
+    }
     /// Bulk upsert into `links` from a `$rows` list, preserving ALL fields
     /// (rel_type/display/weight/confidence) — links are migrated verbatim (unlike
     /// `update_links_for_node`, which re-derives only body links as `related_to`).
@@ -131,6 +145,8 @@ impl CozoKbStore {
             // fall back to `now` only for a node that has never carried one.
             DataValue::from(node.created_at.unwrap_or(now)), // created_at
             DataValue::from(now),                            // updated_at
+            dv_str(&Self::kind_columns(node).0),             // kind_written
+            dv_str(&Self::kind_columns(node).1),             // kind_key
         ])
     }
     /// Build the parameter map for [`Self::NODE_PUT_SCRIPT`] from a node.
@@ -155,6 +171,7 @@ impl CozoKbStore {
             Some(doc) => (doc.clone(), true),
             None => (vec![], false),
         };
+        let (kind_written, kind_key) = Self::kind_columns(node);
         Ok(btree_params([
             ("id", dv_str(&node.id)),
             ("title", dv_str(&node.title)),
@@ -175,6 +192,8 @@ impl CozoKbStore {
             ("properties_json", dv_str(&properties_json)),
             ("crdt_doc", DataValue::Bytes(crdt_bytes)),
             ("has_crdt", DataValue::Bool(has_crdt)),
+            ("kind_written", dv_str(&kind_written)),
+            ("kind_key", dv_str(&kind_key)),
             ("origin_instance", dv_str(&origin_instance)),
             ("assignee", dv_str(&assignee)),
             ("due_date", DataValue::from(due_date)),
