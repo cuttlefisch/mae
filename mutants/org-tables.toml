@@ -1,0 +1,71 @@
+# org-tables (crates/scheme/src/runtime/org_tables.rs), each rule pinned by
+# a test in org_tables_tests.rs.
+
+[[mutant]]
+id = "org-tables/header-without-rule"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(every_table_comes_with_its_name_headlines_header_and_lined_rows)"
+ref = "the first row is a header only when a rule follows it"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''        let header_follows = rows.get(1).is_some_and(is_rule) && !is_rule(first);'''
+replace = '''        let header_follows = !is_rule(first);'''
+
+[[mutant]]
+id = "org-tables/rules-as-rows"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(every_table_comes_with_its_name_headlines_header_and_lined_rows)"
+ref = "rule rows are not rows"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''            .filter(|r| !is_rule(r))
+'''
+replace = ''''''
+
+[[mutant]]
+id = "org-tables/headlines-innermost-first"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(every_table_comes_with_its_name_headlines_header_and_lined_rows)"
+ref = "headlines outermost first"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''    out.reverse();
+'''
+replace = ''''''
+
+[[mutant]]
+id = "org-tables/name-missed"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(every_table_comes_with_its_name_headlines_header_and_lined_rows)"
+ref = "#+NAME is read"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''            key.eq_ignore_ascii_case("NAME")'''
+replace = '''            key.eq_ignore_ascii_case("CAPTION")'''
+
+[[mutant]]
+id = "org-tables/line-off-by-one"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_rows_line_number_is_the_line_that_holds_it)"
+ref = "a row's line number is the line that holds it"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''        starts.partition_point(|s| *s <= at)'''
+replace = '''        starts.partition_point(|s| *s <= at) + 1'''
+
+[[mutant]]
+id = "org-tables/pipe-kept"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(every_table_comes_with_its_name_headlines_header_and_lined_rows)"
+ref = "a cell's closing pipe is not its text"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/org_tables.rs"
+find = '''            t.strip_suffix('|')
+                .unwrap_or(t)'''
+replace = '''            t'''

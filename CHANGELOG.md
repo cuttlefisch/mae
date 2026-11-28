@@ -2,6 +2,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.223] - 2026-11-28
+
+
+
+
+### Bug Fixes
+
+- *(kb)* Every node constructor dates the node; fixtures for a new page and history reads ([3c68cbf](https://github.com/cuttlefisch/mae/commit/3c68cbf26e322b6d4bedb6899b03fc1f463a8d1b))
+
+## [0.14.222] - 2026-11-28
+
+
+
+
+### Features
+
+- *(scheme)* Process-run, an external program with no shell and a time limit that holds ([66cf0bc](https://github.com/cuttlefisch/mae/commit/66cf0bc06139006e8c592c140b8c3039b8a5e91a))
+- *(scheme)* Append-line! for durable append-only logs, and sha256 / sha256-file ([5eced5c](https://github.com/cuttlefisch/mae/commit/5eced5c3e25eda547b64e4245b426713f3bc8609))
+- *(scheme)* ISO-8601 instants and durations as integer seconds ([7ed7376](https://github.com/cuttlefisch/mae/commit/7ed7376172aff57eb805aba1137bdbe8af80e56c))
+- *(scheme)* Org-tables, the org tables of a note read by MAE's org parser ([b90a84d](https://github.com/cuttlefisch/mae/commit/b90a84d6bb7a7b4e6bc5d15c4a4e82aa842529ad))
+
+### Bug Fixes
+
+- *(scheme)* Process-run under the function-length ceiling; its files in the help-KB source list ([910b7d4](https://github.com/cuttlefisch/mae/commit/910b7d4945a593eecb8a763a4d2565ca763c469c))
+- *(scheme)* Process-run starts its own session, closes inherited fds, keeps abandoned output ([f6e10dd](https://github.com/cuttlefisch/mae/commit/f6e10dd8c5aa320043c849acabc08b57b26e76b7))
+- *(scheme)* Process-run counts only a real exit on macOS; builds clean on Windows ([802c80b](https://github.com/cuttlefisch/mae/commit/802c80b4d15fdac65735e85af6f1116e4e0d6abe))
+
+### Testing
+
+- *(scheme)* The process-run session test runs on macOS too ([b3c77df](https://github.com/cuttlefisch/mae/commit/b3c77dfd6967f2dc83a19d59be6fe784e14bc5c1))
+
+### Miscellaneous
+
+- Bump version to 0.14.221 ([d412407](https://github.com/cuttlefisch/mae/commit/d4124078b5fc3a09b8615b72b30006babdab1bcc))
+- Bump version to 0.14.222 ([983ee0b](https://github.com/cuttlefisch/mae/commit/983ee0b835783c96b2c67efd43a55b5178402bc8))
+
 ## [0.14.220] - 2026-11-28
 
 
@@ -19,6 +55,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - *(kb)* Help-KB entries for kb-node-properties and kb-set-node-property! ([75277d1](https://github.com/cuttlefisch/mae/commit/75277d1bf07d0b94e68e982443354f60b8858ca2))
+
+### Miscellaneous
+
+- Bump version to 0.14.220 ([19f1d22](https://github.com/cuttlefisch/mae/commit/19f1d223037c5a8d1257eeb6e963c2fde476730b))
 
 ## [0.14.219] - 2026-11-27
 

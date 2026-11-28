@@ -23,9 +23,20 @@ fn node_doc() -> String {
 
 /// A KB owned by alice, with bob and carol as editors (dave is no member).
 pub(super) async fn shared_kb() -> Env {
+    shared_kb_clocked(None).await
+}
+
+/// [`shared_kb`] with the editor-record clock given (versions are dated by
+/// it), for output that must not move between runs.
+pub(super) async fn shared_kb_clocked(clock: Option<crate::doc_editors::EditClock>) -> Env {
     let backend = Arc::new(SqliteBackend::open_memory().unwrap());
+    let store = DocStore::new(backend.clone(), 500);
+    let store = match clock {
+        Some(c) => store.with_clock(c),
+        None => store,
+    };
     let mut env = Env {
-        store: Arc::new(DocStore::new(backend.clone(), 500)),
+        store: Arc::new(store),
         bc: test_broadcaster(),
         docs: HashSet::new(),
         backend,

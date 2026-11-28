@@ -71,6 +71,7 @@ graph TD
     mae_scheme --> mae_ai
     mae_scheme --> mae_core
     mae_scheme --> mae_kb
+    mae_scheme --> mae_org
     mae_scheme --> mae_sync
     mae_scheme_extra --> mae_scheme
     mae_shell --> mae_mcp
@@ -625,6 +626,7 @@ Source: `shared/syntax/src/lib.rs`
 | `agenda-remove!` | `scheme/src/runtime/shell_agenda.rs` |
 | `ai-tool-param!` | `scheme/src/runtime/kb_queries.rs` |
 | `ai-tool-require!` | `scheme/src/runtime/kb_queries.rs` |
+| `append-line!` | `scheme/src/runtime/evidence_prims.rs` |
 | `autoload` | `scheme/src/runtime/io_packages.rs` |
 | `bind-context-keymap` | `scheme/src/runtime/keybindings.rs` |
 | `buffer-apply-update` | `scheme/src/runtime/test_primitives.rs` |
@@ -698,6 +700,8 @@ Source: `shared/syntax/src/lib.rs`
 | `get-option` | `scheme/src/runtime/state_sync_inject_kb.rs` |
 | `get-selection` | `scheme/src/runtime/state_sync_inject.rs` |
 | `goto-char` | `scheme/src/runtime/test_primitives.rs` |
+| `iso8601->seconds` | `scheme/src/runtime/iso_dates.rs` |
+| `iso8601-duration->seconds` | `scheme/src/runtime/iso_dates.rs` |
 | `kb-add-link!` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-add-member` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-add-meta-member!` | `scheme/src/runtime/kb_primitives.rs` |
@@ -778,9 +782,11 @@ Source: `shared/syntax/src/lib.rs`
 | `module-loaded?` | `scheme/src/runtime/io_packages.rs` |
 | `module-version` | `scheme/src/runtime/io_packages.rs` |
 | `open-file` | `scheme/src/runtime/editor_ops.rs` |
+| `org-tables` | `scheme/src/runtime/org_tables.rs` |
 | `point` | `scheme/src/runtime/state_sync_inject.rs` |
 | `point-max` | `scheme/src/runtime/state_sync_inject.rs` |
 | `point-min` | `scheme/src/runtime/state_sync_inject.rs` |
+| `process-run` | `scheme/src/runtime/process_run.rs` |
 | `provide-feature` | `scheme/src/runtime/io_packages.rs` |
 | `read-file` | `scheme/src/runtime/io_packages.rs` |
 | `recent-files-add!` | `scheme/src/runtime/shell_agenda.rs` |
@@ -796,6 +802,7 @@ Source: `shared/syntax/src/lib.rs`
 | `remove-hook!` | `scheme/src/runtime/keybindings.rs` |
 | `require-feature` | `scheme/src/runtime/io_packages.rs` |
 | `run-command` | `scheme/src/runtime/editor_ops.rs` |
+| `seconds->iso8601` | `scheme/src/runtime/iso_dates.rs` |
 | `set-buffer-kind-replaceable!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-display-rule!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-group-name` | `scheme/src/runtime/editor_ops.rs` |
@@ -804,6 +811,8 @@ Source: `shared/syntax/src/lib.rs`
 | `set-option-save!` | `scheme/src/runtime/editor_ops.rs` |
 | `set-status` | `scheme/src/runtime/keybindings.rs` |
 | `set-theme` | `scheme/src/runtime/keybindings.rs` |
+| `sha256` | `scheme/src/runtime/evidence_prims.rs` |
+| `sha256-file` | `scheme/src/runtime/evidence_prims.rs` |
 | `shell-command` | `scheme/src/runtime/misc_primitives.rs` |
 | `shell-cwd` | `scheme/src/runtime/state_sync_inject.rs` |
 | `shell-read-output` | `scheme/src/runtime/state_sync_inject.rs` |
