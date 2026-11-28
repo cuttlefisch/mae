@@ -140,6 +140,7 @@ impl DocStore {
             name: None,
             summary: None,
             restored_from: None,
+            request: None,
         };
         let now = ((self.clock)() / 1000) as i64;
         let cut = self.storage.history_cut(cp, now).await?.ok_or_else(|| {

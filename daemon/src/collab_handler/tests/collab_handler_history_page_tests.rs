@@ -211,6 +211,7 @@ fn a_maximal_page_fits_a_frame_with_room_to_spare() {
         summary: Some(format!("named by {principal}")),
         name: Some("\u{1F600}".repeat(200)),
         restored_from: None,
+        request: None,
         content: None,
         content_hash: [0xff; 32],
         prev_hash: [0xff; 32],

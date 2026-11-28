@@ -1814,6 +1814,7 @@ mod tests {
             name: None,
             summary: None,
             restored_from: None,
+            request: None,
         });
         s
     }
@@ -1900,6 +1901,7 @@ mod tests {
             name: None,
             summary: None,
             restored_from: None,
+            request: None,
         }
     }
 

@@ -28,6 +28,7 @@ mod collection_roles_tests;
 mod collection_watch_tests;
 mod history_chain_tests;
 mod history_head_tests;
+mod history_request_tests;
 mod history_retention_tests;
 mod node_attachments_tests;
 mod node_convergence_tests;

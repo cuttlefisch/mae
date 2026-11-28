@@ -161,6 +161,43 @@ pub struct Editor {
     pub principal: String,
 }
 
+/// A member-signed restore request, as a rollback entry keeps it (ADR-116
+/// Amendment 2 R3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreRequest {
+    pub op: crate::rollback_op::RollbackOp,
+    pub sig: Vec<u8>,
+    pub author_pubkey: [u8; 32],
+}
+
+impl RestoreRequest {
+    /// Whether the signature verifies for the request and its author's key.
+    pub fn verifies(&self) -> bool {
+        self.op.verify(&self.sig, &self.author_pubkey)
+    }
+
+    /// A genuinely signed request, for tests: restore `seq` of `node_id`,
+    /// having seen `base_seq`, by a fixed member key.
+    #[cfg(test)]
+    pub(crate) fn for_test(kb_id: &str, node_id: &str, seq: u64, base_seq: u64) -> Self {
+        let key = mae_crypto::member::MemberKey::from_seed(&[0x42; 32]);
+        let op = crate::rollback_op::RollbackOp::for_key(
+            &key,
+            kb_id,
+            node_id,
+            seq,
+            base_seq,
+            0,
+            1_800_000_000,
+        );
+        RestoreRequest {
+            sig: op.sign_with(&key).to_vec(),
+            author_pubkey: key.public_key(),
+            op,
+        }
+    }
+}
+
 /// One version of one node (D3). Made by [`seal`], checked by [`verify_chain`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {
@@ -182,6 +219,10 @@ pub struct HistoryEntry {
     pub name: Option<String>,
     /// Set exactly on a `Rollback`: the `seq` it restored.
     pub restored_from: Option<u64>,
+    /// Set exactly on a `Rollback`: the member-signed request it carried out
+    /// (ADR-116 Amendment 2). The content was the daemon's write; this is what
+    /// shows who asked, verifiably.
+    pub request: Option<RestoreRequest>,
     /// The canonical encoding of the node ([`encode_content`]). `None` once
     /// pruned, and always on a `Pruned` audit entry.
     pub content: Option<Vec<u8>>,
