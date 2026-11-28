@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// floor_model/1 (docs/verification/fixtures/floor-model/floor_model.schema.json):
+// the types the view reads, and the one parser that admits a document. The parser
+// refuses an unknown `schema`, a field of the wrong shape, and any reference to an
+// id the model does not hold, so the rest of the view never meets a dangling id.
+
+export const SCHEMA = "floor_model/1";
+
+export interface Page {
+  kb: string;
+  node_id: string;
+}
+
+export interface Floor {
+  id: string;
+  label: string;
+  order: number;
+  page?: Page;
+}
+
+export type Status = "planned" | "transitional" | "active" | "retiring" | "retired";
+
+export interface State {
+  intended?: boolean;
+  declared?: boolean;
+  observed?: boolean;
+}
+
+export interface MapNode {
+  id: string;
+  kind: string;
+  label: string;
+  floor: string;
+  kb?: string;
+  quantity?: number;
+  status?: Status;
+  state?: State;
+  people?: string[];
+  proposed?: boolean;
+  page?: Page;
+}
+
+export interface Region {
+  id: string;
+  kind: string;
+  label: string;
+  floor: string;
+  members: string[];
+}
+
+export interface Column {
+  id: string;
+  label: string;
+  members: string[];
+}
+
+export interface Link {
+  from: string;
+  to: string;
+  rel: string;
+}
+
+export interface Aspect {
+  id: string;
+  kind: string;
+  label: string;
+  about: string[];
+  state?: State;
+  page?: Page;
+}
+
+export interface TiedNode {
+  id: string;
+  kind: string;
+  label: string;
+  page?: Page;
+}
+
+export interface TiedGroup {
+  kb: string;
+  type: string;
+  group: string;
+  nodes: TiedNode[];
+}
+
+export interface TieLink {
+  src_kb?: string;
+  src: string;
+  dst: string;
+  rel: "covers" | "links-to";
+  via?: string[];
+}
+
+export interface FloorModel {
+  schema: typeof SCHEMA;
+  kb: string;
+  floors: Floor[];
+  nodes: MapNode[];
+  anchors: Record<string, string[]>;
+  regions: Region[];
+  columns: Column[];
+  links: Link[];
+  aspects: Aspect[];
+  unanchored: { node: string; host: string }[];
+  tied: TiedGroup[];
+  tie_links: TieLink[];
+  some_hidden: boolean;
+}
+
+/** Why a document is not a floor model this view can draw. */
+export class ModelError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelError";
+  }
+}
+
+const STATUSES: readonly string[] = ["planned", "transitional", "active", "retiring", "retired"];
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function str(o: Obj, k: string, where: string): string {
+  const v = o[k];
+  if (typeof v !== "string" || v === "")
+    throw new ModelError(`${where}: "${k}" must be a non-empty string`);
+  return v;
+}
+
+function list(o: Obj, k: string, where: string, required = false): unknown[] {
+  const v = o[k];
+  if (v === undefined && !required) return [];
+  if (!Array.isArray(v)) throw new ModelError(`${where}: "${k}" must be an array`);
+  return v;
+}
+
+function strings(v: unknown, where: string): string[] {
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
+    throw new ModelError(`${where}: must be an array of strings`);
+  }
+  return v as string[];
+}
+
+function page(v: unknown, where: string): Page | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) throw new ModelError(`${where}: "page" must be {kb, node_id}`);
+  return { kb: str(v, "kb", `${where}.page`), node_id: str(v, "node_id", `${where}.page`) };
+}
+
+function state(v: unknown, where: string): State | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) throw new ModelError(`${where}: "state" must be an object`);
+  const out: State = {};
+  for (const k of ["intended", "declared", "observed"] as const) {
+    if (v[k] === undefined) continue;
+    if (typeof v[k] !== "boolean") throw new ModelError(`${where}.state.${k} must be a boolean`);
+    out[k] = v[k] as boolean;
+  }
+  return out;
+}
+
+function floorOf(v: unknown, i: number): Floor {
+  const w = `floors[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  if (!Number.isInteger(v.order)) throw new ModelError(`${w}: "order" must be an integer`);
+  return {
+    id: str(v, "id", w),
+    label: str(v, "label", w),
+    order: v.order as number,
+    page: page(v.page, w),
+  };
+}
+
+function nodeOf(v: unknown, i: number): MapNode {
+  const w = `nodes[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  const n: MapNode = {
+    id: str(v, "id", w),
+    kind: str(v, "kind", w),
+    label: str(v, "label", w),
+    floor: str(v, "floor", w),
+  };
+  if (v.kb !== undefined) n.kb = str(v, "kb", w);
+  if (v.quantity !== undefined) {
+    if (!Number.isInteger(v.quantity) || (v.quantity as number) < 2)
+      throw new ModelError(`${w}: "quantity" must be an integer of 2 or more`);
+    n.quantity = v.quantity as number;
+  }
+  if (v.status !== undefined) {
+    if (!STATUSES.includes(v.status as string)) throw new ModelError(`${w}: unknown "status"`);
+    n.status = v.status as Status;
+  }
+  n.state = state(v.state, w);
+  if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
+  if (v.proposed !== undefined) n.proposed = v.proposed === true;
+  n.page = page(v.page, w);
+  return n;
+}
+
+function tieOf(v: unknown, i: number): TieLink {
+  const w = `tie_links[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  if (v.rel !== "covers" && v.rel !== "links-to")
+    throw new ModelError(`${w}: "rel" must be covers or links-to`);
+  const t: TieLink = { src: str(v, "src", w), dst: str(v, "dst", w), rel: v.rel };
+  if (v.src_kb !== undefined) t.src_kb = str(v, "src_kb", w);
+  if (v.via !== undefined) t.via = strings(v.via, `${w}.via`);
+  return t;
+}
+
+function anchorsOf(v: unknown): Record<string, string[]> {
+  if (v === undefined) return {};
+  if (!isObj(v)) throw new ModelError(`"anchors" must be an object`);
+  const out: Record<string, string[]> = {};
+  for (const [k, targets] of Object.entries(v)) out[k] = strings(targets, `anchors.${k}`);
+  return out;
+}
+
+/** Every reference must name an id the model holds (via may name nodes outside it). */
+function checkReferences(m: FloorModel): void {
+  const floors = new Set(m.floors.map((f) => f.id));
+  const ids = new Set<string>([...floors]);
+  const add = (id: string, where: string) => {
+    if (ids.has(id)) throw new ModelError(`${where}: the id "${id}" is used twice`);
+    ids.add(id);
+  };
+  m.nodes.forEach((n, i) => add(n.id, `nodes[${i}]`));
+  m.aspects.forEach((a, i) => add(a.id, `aspects[${i}]`));
+  const tied = new Set<string>();
+  m.tied.forEach((g) =>
+    g.nodes.forEach((n, i) => (add(n.id, `tied.${g.kb}[${i}]`), tied.add(n.id))),
+  );
+  const has = (id: string, where: string) => {
+    if (!ids.has(id)) throw new ModelError(`${where}: no node "${id}" in the model`);
+  };
+  m.nodes.forEach((n, i) => {
+    if (!floors.has(n.floor)) throw new ModelError(`nodes[${i}]: no floor "${n.floor}"`);
+  });
+  for (const [k, targets] of Object.entries(m.anchors))
+    [k, ...targets].forEach((t) => has(t, `anchors.${k}`));
+  m.regions.forEach((r) => r.members.forEach((x) => has(x, `regions.${r.id}`)));
+  m.columns.forEach((c) => c.members.forEach((x) => has(x, `columns.${c.id}`)));
+  m.links.forEach((l, i) => (has(l.from, `links[${i}]`), has(l.to, `links[${i}]`)));
+  m.aspects.forEach((a) => a.about.forEach((x) => has(x, `aspects.${a.id}`)));
+  m.unanchored.forEach((u, i) => has(u.node, `unanchored[${i}]`));
+  m.tie_links.forEach((t, i) => {
+    if (!tied.has(t.src)) throw new ModelError(`tie_links[${i}]: no tied node "${t.src}"`);
+    has(t.dst, `tie_links[${i}]`);
+  });
+}
+
+/** Admit a parsed JSON document as a floor model, or say why not. */
+export function parseModel(doc: unknown): FloorModel {
+  if (!isObj(doc)) throw new ModelError("the model must be a JSON object");
+  if (doc.schema !== SCHEMA)
+    throw new ModelError(`unknown schema ${JSON.stringify(doc.schema)}; this view reads ${SCHEMA}`);
+  const obj = (v: unknown, w: string): Obj => {
+    if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+    return v;
+  };
+  const m: FloorModel = {
+    schema: SCHEMA,
+    kb: str(doc, "kb", "model"),
+    floors: list(doc, "floors", "model", true).map(floorOf),
+    nodes: list(doc, "nodes", "model", true).map(nodeOf),
+    anchors: anchorsOf(doc.anchors),
+    regions: list(doc, "regions", "model").map((v, i) => {
+      const o = obj(v, `regions[${i}]`);
+      const w = `regions[${i}]`;
+      return {
+        id: str(o, "id", w),
+        kind: str(o, "kind", w),
+        label: str(o, "label", w),
+        floor: str(o, "floor", w),
+        members: strings(o.members, `${w}.members`),
+      };
+    }),
+    columns: list(doc, "columns", "model").map((v, i) => {
+      const o = obj(v, `columns[${i}]`);
+      const w = `columns[${i}]`;
+      const members = strings(o.members, `${w}.members`);
+      if (members.length < 2) throw new ModelError(`${w}: a column spans at least two nodes`);
+      return { id: str(o, "id", w), label: str(o, "label", w), members };
+    }),
+    links: list(doc, "links", "model").map((v, i) => {
+      const o = obj(v, `links[${i}]`);
+      const w = `links[${i}]`;
+      return { from: str(o, "from", w), to: str(o, "to", w), rel: str(o, "rel", w) };
+    }),
+    aspects: list(doc, "aspects", "model").map((v, i) => {
+      const o = obj(v, `aspects[${i}]`);
+      const w = `aspects[${i}]`;
+      return {
+        id: str(o, "id", w),
+        kind: str(o, "kind", w),
+        label: str(o, "label", w),
+        about: strings(o.about, `${w}.about`),
+        state: state(o.state, w),
+        page: page(o.page, w),
+      };
+    }),
+    unanchored: list(doc, "unanchored", "model").map((v, i) => {
+      const o = obj(v, `unanchored[${i}]`);
+      return { node: str(o, "node", `unanchored[${i}]`), host: str(o, "host", `unanchored[${i}]`) };
+    }),
+    tied: list(doc, "tied", "model").map((v, i) => {
+      const o = obj(v, `tied[${i}]`);
+      const w = `tied[${i}]`;
+      return {
+        kb: str(o, "kb", w),
+        type: str(o, "type", w),
+        group: str(o, "group", w),
+        nodes: list(o, "nodes", w, true).map((n, j) => {
+          const t = obj(n, `${w}.nodes[${j}]`);
+          const wn = `${w}.nodes[${j}]`;
+          return {
+            id: str(t, "id", wn),
+            kind: str(t, "kind", wn),
+            label: str(t, "label", wn),
+            page: page(t.page, wn),
+          };
+        }),
+      };
+    }),
+    tie_links: list(doc, "tie_links", "model").map(tieOf),
+    some_hidden: doc.some_hidden === true,
+  };
+  if (m.floors.length === 0) throw new ModelError("the model has no floors");
+  checkReferences(m);
+  return m;
+}

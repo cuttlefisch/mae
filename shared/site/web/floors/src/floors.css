@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The floors view's stylesheet. Colours come from custom properties a site sets. */
+.mae-floors {
+  --floors-node: #4a6fa5;
+  --floors-accent: #d9822b;
+  --floors-floor: rgba(120, 140, 170, 0.12);
+  --floors-ink: #1d2733;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "list stage rail" "list stage aside";
+  gap: 12px;
+  color: var(--floors-ink);
+}
+.mae-floors-list {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mae-floors-floor-button.is-focused {
+  font-weight: 600;
+}
+.mae-floors-floor-button.is-reached {
+  outline: 2px solid var(--floors-accent);
+}
+.mae-floors-stage {
+  grid-area: stage;
+  position: relative;
+  perspective: 1400px;
+  min-height: 480px;
+  overflow: hidden;
+}
+.mae-floors-stack {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  transition: transform 0.25s ease;
+}
+.mae-floors-floor {
+  position: absolute;
+  transform-style: preserve-3d;
+  background: var(--floors-floor);
+  border-radius: 8px;
+}
+.mae-floors-floor.is-context .mae-floors-label {
+  display: none;
+}
+.mae-floors-node circle {
+  fill: var(--floors-node);
+}
+.mae-floors-node[data-proposed="true"] circle {
+  stroke-dasharray: 4 3;
+  stroke: var(--floors-ink);
+  fill-opacity: 0.4;
+}
+.mae-floors-node.is-selected circle {
+  stroke: var(--floors-accent);
+  stroke-width: 4;
+}
+.mae-floors-label {
+  font: 11px sans-serif;
+  fill: var(--floors-ink);
+}
+.mae-floors-region {
+  fill: none;
+  stroke: var(--floors-node);
+  stroke-dasharray: 6 4;
+}
+.mae-floors-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mae-floors-column {
+  fill: none;
+  stroke: var(--floors-node);
+  stroke-width: 6;
+  stroke-opacity: 0.5;
+}
+.mae-floors-stair {
+  stroke: var(--floors-accent);
+  stroke-width: 2;
+}
+.mae-floors-stair-links-to {
+  stroke-dasharray: 3 4;
+  stroke-opacity: 0.5;
+}
+.mae-floors-rail {
+  grid-area: rail;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.mae-floors-aside {
+  grid-area: aside;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mae-floors-rail-entry.is-selected,
+.mae-floors-aspect.is-selected {
+  outline: 2px solid var(--floors-accent);
+}
