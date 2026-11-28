@@ -9,7 +9,8 @@ whole request; a per-KB policy makes the signed PDF the interim record of approv
 `mae-daemon kb import` under a required manifest; browser and native sign-in from the start; review
 acts before #727; revisions never deleted; the second-factor check, the method shapes, the event-log
 export and every refusal kind pinned, with fixtures. Built so far (2026-11-25): PR-4 of the build
-sequence, the revision record, the request and the event chain; everything else is still proposed.
+sequence, the revision record, the request and the event chain; everything else is still proposed. Amendment 5 (2026-11-28, proposed): a reader of a review-enabled KB has the
+published view only, on every surface, deny-by-default per read method.
 **Relates to:** ADR-106 (node version history is a local audit trail — revisions follow the same
 placement), ADR-101 / ADR-103 (agent-made links held for human review — becomes a case of this
 ADR), ADR-098 (durable identity; its service-account binding is where an agent principal is
@@ -1322,6 +1323,117 @@ Edited in place and marked *(Amendment 4)*:
 - C10's paging parameter;
 - A4 and B6 as E4 rewrites them;
 - O9, O10, O11 and O12.
+
+## Amendment 5 (proposed, 2026-11-28): a reader has the published view only, on every surface
+
+**The owner's ruling (2026-11-28):** readers of a review-enabled KB see only the published view;
+editors see drafts. **Enforce it properly, not as a patch.** D5 made the published view something
+a client *asks for* (`view: "published"`). On every other surface a reader still gets the working
+copy, drafts included:
+
+- `/ws` and mTLS sync replicate the whole node and collection CRDTs to any member;
+- `kb/node_fetch` and `kb/query.*` default to the working view;
+- `kb/history.*` serves every version.
+
+A client that routes readers away from drafts controls nothing: any other client reads them.
+There is one enforcement point, the daemon. The browser client keeps no guard of its own.
+
+### P1. Who is a reader
+
+**The rule.** A *reader* is a principal whose role on a KB with `review_enabled` is below
+`editor`: a viewer, or an agent acting for one (ADR-118). It is decided per request from the role
+as it stands.
+
+**When the rule doesn't apply.** Nothing changes for:
+- an editor or owner;
+- any member of a KB with review off;
+- an E2E KB, which review never serves (D5 as built).
+
+**Reviewers and approvers who are viewers.** They act on the *frozen* revisions they are asked to
+act on, through `kb/review.*` and `kb/query.get {revision}`. They still never receive the working
+copy.
+
+### P2. The rule
+
+A reader receives only content derived from **published revisions**, and nothing from which it
+could tell that a draft exists. Published means a revision's state is `in_force`, `superseded` or
+`derogated`: it was in force once.
+
+- **No counts or ordinals.** A reader sees no sequence number, count, length, hash or timestamp
+  that moves with the working copy.
+- **No existence oracle.** A node with no published revision answers exactly as a node that does
+  not exist.
+
+### P3. Deny by default
+
+Every read surface declares, in code, how it honours the published view, as one of:
+
+- **`Published`:** it serves a reader the published derivation;
+- **`Refused`:** a reader gets `published_view_only`, `data: {required: "editor"}`, the same answer
+  whatever the address;
+- **`NoContent`:** it carries no node content: membership, policy, the caller's own key or token.
+
+How the declarations are enforced:
+- **Collab methods.** The declaration for the collab dispatcher's methods is an exhaustive match
+  beside `DocScope::of` (`method_authz.rs`), with no `_` arm. A new method cannot compile without
+  one.
+- **The other registries.** A test lists `kb_query::METHODS`, `review::METHODS` and every HTTPS
+  route, and fails on any entry without a declaration.
+- **Enforced where it is served.** The check runs at each surface's existing gate. It is not a
+  wrapper around them: a gate that serves a reader content must consult the declaration.
+
+### P4. Every read path, and what a reader gets
+
+| Surface | Path | Declaration | A reader gets |
+|---|---|---|---|
+| collab | `kb/join` | `NoContent` | Admitted, with role, epoch and policy. **No** `kbc:` or node-doc subscription, and the collection is not sent, because it lists every node's id and title, unapproved ones included. |
+| collab | `sync/state_vector`, `full_state`, `diff`, `resync`, `awareness` on a `kbc:` or node doc | `Refused` | `published_view_only` |
+| collab | deliveries of `kbc:` and node-doc updates | `Refused` | Nothing. A session already subscribed (a demotion, or review switched on) gets `session/doc_closed` with reason `published_view_only` at the next delivery. The session stays open (M3's rule). |
+| collab | `kb/node_fetch` | `Published` | The in-force revision's frozen source, else `node_not_in_kb`. |
+| collab | `kb/history.*` | `Refused` | `published_view_only` |
+| collab | `kb/fetch_artifact` | `Refused` | `published_view_only`. An artifact is keyed by a content hash, and the working copy's hash is an oracle. |
+| collab | writes (`sync/update`, `kb/node_update`, node add/remove, …) | already `role_forbidden` | unchanged |
+| collab | `kb/list`, membership and policy methods | `NoContent` | unchanged |
+| HTTPS / collab | `kb/query.my_kbs`, `capabilities`, `my_wrapped_key` | `NoContent` | unchanged; `my_kbs` reports `review_enabled` |
+| HTTPS / collab | `kb/query.get` | `Published` | Published by default. `view: "working"` gets `published_view_only`. `revision: <id>` works for a published revision only; any other id answers as an unknown one. |
+| HTTPS / collab | `kb/query.list`, `search`, `links`, `titles`, `graph`, `neighborhood`, `agenda`, `health` | `Published` | Derived from published revisions only. Counts, orphans, backlinks and agenda items are those of the published set. |
+| HTTPS / collab | `kb/query.revisions` | `Published` | Published revisions only. A revision in review, rejected or withdrawn is not listed. |
+| HTTPS | `kb/review.status` | `Refused` (reader not a performer) | Its `draft` flag is the oracle P2 forbids. A performer on an open request for the node gets the status without `draft`. |
+| HTTPS | `kb/review.pending` | `Published` | Only the requests the reader acts on. |
+| HTTPS | `kb/review.events`, policy, acts | unchanged | Owner-only or role-gated already. |
+| HTTPS | `kb/history.list/get/diff/verify` | `Refused` | `published_view_only` |
+| HTTPS | `GET /kb/<kb>/blobs/<hash>` | `Published` | A blob that a published revision references, else the same answer as an absent blob. |
+| HTTPS | the live site (ADR-119 L1) | unchanged | It already serves no review-enabled KB. Serving the published view there is ADR-119's L3. |
+| P2P mesh | replication to a peer daemon | `Refused` | A peer whose principal is a reader is not replicated a review-enabled KB's documents, and is told why. |
+| future | `/mcp` (ADR-118), the change feed (ADR-074 A1), exports | must declare | Refused until declared (P3). |
+
+### P5. Mid-session and policy changes
+
+The role and `review_enabled` are read per request and per delivery, never memoised at join (M3's
+test pins this for writes). When a member is demoted to viewer, or review is switched on:
+
+- the next delivery to that session closes its KB documents (`doc_closed`, `published_view_only`);
+- its next read is answered per P4.
+
+**Stated honestly.** Content already replicated to a client before the change stays on that
+client. A daemon cannot unsend it, any more than a removed member's earlier copy (ADR-018).
+
+### P6. Proven by
+
+- **The declaration test (P3).** Every registered read method and route has a declaration.
+  Declared mutant: a method added without one.
+- **One test per path in P4.** Each runs a reader against an editor on the same review-enabled KB
+  holding a draft newer than its published revision, a node never approved, and a published node.
+  It checks:
+  - the editor gets the draft;
+  - the reader gets only the published content, or the refusal;
+  - a node never approved answers exactly as a missing one, byte for byte apart from the request id.
+- **Each path again on a KB with review off.** Nothing changes.
+- **A demotion while connected**, and review switched on while connected: drafts stop at the next
+  delivery.
+- **A declared mutant per path**, and one independent review before merge.
+- **A fixture for clients**, `docs/verification/fixtures/review-api/reader_view.json`: the reader's
+  answer on each surface.
 
 ## Build sequence (2026-11-16)
 
