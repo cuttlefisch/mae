@@ -109,6 +109,12 @@ pub(crate) fn body_after_header(content: &str) -> String {
         }
     }
 
+    body_from_line(content, &lines, i)
+}
+
+/// `content` from line `i` on, after the `#+key: value` header keywords and
+/// blank lines there: [`body_after_header`]'s cut after its drawer step.
+fn body_from_line(content: &str, lines: &[&str], mut i: usize) -> String {
     // 2. `#+key: value` header keywords and the blank lines between them.
     //
     // Deliberately NOT every `#+` line: `#+begin_src` opens a babel block and is
@@ -176,44 +182,28 @@ fn file_level_node(header: &FileHeader, id: String, body: String) -> Node {
 /// Heading-level ids are parsed by `parse_org_multi`.
 pub fn parse_org(content: &str) -> Option<Node> {
     let header = parse_file_header(content);
-    // Which drawer is the file's, and where its front matter ends, is
-    // mae-org's call (#1075). This module's header scan takes an `:ID:` from
-    // a drawer anywhere before the first headline, and `body_after_header`
-    // skips a drawer only on line 1, so a drawer after a blank line, a comment
-    // or a keyword was stored as body text, `:ID:` included. A buffer
-    // mae-org finds no file node in, or a different one, identifies nothing.
-    let (id, start) = crate::org_ingest::file_node_start(content)?;
+    // Which drawer is the file's is mae-org's call (#1075). This module's
+    // header scan takes an `:ID:` from a drawer anywhere before the first
+    // headline, and `body_after_header` skips a drawer only on line 1, so a
+    // drawer after a blank line, a comment or a keyword was stored as body
+    // text, `:ID:` included. A buffer mae-org finds no file node in, or a
+    // different one, identifies nothing.
+    let (id, drawer_end) = crate::org_ingest::file_node_drawer_end(content)?;
     if header.file_id.as_deref() != Some(id.as_str()) {
         return None;
     }
-    // The store form of mae-org (#854): the link query stays in the body, so
-    // a node-buffer save keeps the node's typed edges. The rest of the body is
-    // still this module's cut until the node-buffer save moves (#941 PR4): it
-    // runs to the end of the text, nested headlines included.
-    let body = crate::org_ingest::store_body(&body_from(content, start));
-    Some(file_level_node(&header, id, body))
-}
-
-/// `content` from byte `start` on, in [`body_after_header`]'s form: whole
-/// lines joined with `\n`, ending with one when `content` does. `start` not at
-/// a line start (mae-org's body spans start at one) is taken as it is.
-fn body_from(content: &str, start: usize) -> String {
-    let Some(head) = content.get(..start) else {
-        return String::new();
-    };
-    if !head.is_empty() && !head.ends_with('\n') {
-        return content[start..].to_string();
-    }
+    // After the drawer, the cut is `body_after_header`'s, unchanged: header
+    // keywords and blank lines are skipped, and a comment starts the body
+    // (mae-org's front matter would swallow it). The store form of mae-org
+    // (#854): the link query stays in the body, so a node-buffer save keeps the
+    // node's typed edges. The rest of the segmentation is still this module's
+    // until the node-buffer save moves (#941 PR4): the body runs to the end of
+    // the text, nested headlines included.
+    let head = content.get(..drawer_end)?;
     let lines: Vec<&str> = content.lines().collect();
-    let i = head.matches('\n').count();
-    if i >= lines.len() {
-        return String::new();
-    }
-    let mut out = lines[i..].join("\n");
-    if content.ends_with('\n') {
-        out.push('\n');
-    }
-    out
+    let after_drawer = head.matches('\n').count() + usize::from(!head.ends_with('\n'));
+    let body = crate::org_ingest::store_body(&body_from_line(content, &lines, after_drawer));
+    Some(file_level_node(&header, id, body))
 }
 
 /// Parse an org file into zero or more nodes: the file itself (if it

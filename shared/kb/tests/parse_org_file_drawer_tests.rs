@@ -73,3 +73,21 @@ fn a_header_id_that_is_not_the_file_nodes_gives_no_node() {
     let text = format!("{DRAWER}Text.\n:PROPERTIES:\n:ID: other\n:END:\n");
     assert!(parse_org(&text).is_none());
 }
+
+/// The node buffer's round trip (`node_to_org` then `parse_org`) keeps a body
+/// whatever it starts with: a comment, a keyword-looking line in a block, a
+/// blank line. Only the front matter `node_to_org` wrote is dropped.
+#[test]
+fn a_round_trip_keeps_a_body_that_starts_with_a_comment() {
+    for body in [
+        "# a comment\ntext\n",
+        "# c1\n# c2\n\ntext\n",
+        "#+begin_src sh\necho hi\n#+end_src\n",
+        "text\n# trailing comment\n",
+    ] {
+        let node = mae_kb::Node::new("n1", "T", mae_kb::NodeKind::Note, body);
+        let org = mae_kb::export::node_to_org(&node);
+        let back = parse_org(&org).unwrap_or_else(|| panic!("{body:?}: refused: {org:?}"));
+        assert_eq!(back.body, body, "{body:?} through {org:?}");
+    }
+}
