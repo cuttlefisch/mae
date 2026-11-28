@@ -250,6 +250,7 @@ Source: `shared/crypto/src/lib.rs`
 | `manifest_op` | mod |
 | `member` | mod |
 | `rng` | mod |
+| `rollback_op` | mod |
 | `VERSION` | const |
 
 ## mae-crypto-wasm

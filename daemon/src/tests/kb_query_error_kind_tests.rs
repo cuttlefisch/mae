@@ -17,7 +17,7 @@ use mae_daemon::kb_query;
 
 use super::kb_query_tests::{fresh_doc_store, generous_limits, seed_e2e_kb, seed_unencrypted_kb};
 
-fn principal(p: &str) -> crate::oauth::ValidatedPrincipal {
+pub(super) fn principal(p: &str) -> crate::oauth::ValidatedPrincipal {
     crate::oauth::ValidatedPrincipal {
         principal: p.to_string(),
         audience: vec!["https://mae.example.com/mcp".to_string()],
@@ -30,7 +30,7 @@ fn principal(p: &str) -> crate::oauth::ValidatedPrincipal {
     }
 }
 
-fn config(kb_query_enabled: bool) -> crate::oauth::ResourceServerConfig {
+pub(super) fn config(kb_query_enabled: bool) -> crate::oauth::ResourceServerConfig {
     crate::oauth::ResourceServerConfig {
         canonical_resource_uri: "https://mae.example.com/mcp".to_string(),
         principal_claim: "sub".to_string(),
