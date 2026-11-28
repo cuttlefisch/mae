@@ -97,15 +97,15 @@ find = '''                    && *od == e.display'''
 replace = '''                    && (*od == e.display || true)'''
 
 [[mutant]]
-id = "kb-link-meta/bulk-import-keeps-stamp"
+id = "kb-link-meta/bulk-import-writes-no-meta"
 runner = "editor"
 targets = ["-p", "mae-kb", "--lib"]
-filter = "test(a_bulk_imported_store_derives_its_link_meta_on_the_next_open)"
-ref = "copied links are re-derived on the next open"
+filter = "test(a_bulk_imported_store_derives_its_link_meta_at_once)"
+ref = "bulk_import derives the link_meta of the copied rows its bodies declare"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/db.rs"
-find = '''            "?[key] <- [[$key]] :rm instance_meta {key}",'''
-replace = '''            "?[key] <- [[$key]] :rm instance_meta {key} :limit 0",'''
+find = '''        if !meta_rows.is_empty() {'''
+replace = '''        if false && !meta_rows.is_empty() {'''
 
 [[mutant]]
 id = "kb-link-meta/reader-without-join"
@@ -118,3 +118,49 @@ file = "shared/kb/src/cozo_store/links.rs"
 find = '''                 *links{src: $src, dst, rel_type}, \
 '''
 replace = ''''''
+
+[[mutant]]
+id = "kb-link-meta/stale-body-row-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_span_into_a_body_an_older_binary_replaced_is_never_read_and_the_next_open_rederives_it)"
+ref = "a link_meta row derived from another body is never read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            .filter(|r| r[6].get_str().map(str::to_string) == current)'''
+replace = '''            .filter(|_| true)'''
+
+[[mutant]]
+id = "kb-link-meta/rederive-keeps-stale-meta"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_span_into_a_body_an_older_binary_replaced_is_never_read_and_the_next_open_rederives_it)"
+ref = "the open-time pass replaces every link_meta row of each node it re-derives"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''        self.meta_ids.push(DataValue::List(vec![dv_str(id)]));'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-link-meta/orphans-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_next_open_collects_the_link_meta_of_a_node_an_older_binary_deleted)"
+ref = "the open-time pass collects link_meta rows of deleted nodes"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''not *nodes{id: src} '''
+replace = '''not *nodes{id: src}, false '''
+
+[[mutant]]
+id = "kb-link-meta/remove-link-keeps-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_leaves_link_meta_exactly_the_derived_edges)"
+ref = "remove_link removes the edge's link_meta with its links row"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''*link_meta{src, dst, rel_type, origin}
+              :rm link_meta {src, dst, rel_type, origin} }'''
+replace = '''*link_meta{src, dst, rel_type, origin}, false
+              :rm link_meta {src, dst, rel_type, origin} }'''

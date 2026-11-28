@@ -234,12 +234,17 @@ fn assert_meta_follows_derivation(store: &CozoKbStore, seed: u64) {
             .filter(|(d, r, _, _)| links.contains(&(id.to_string(), d.clone(), r.clone())))
             .map(|(d, r, _, _)| (d, r))
             .collect();
-        let mut got: Vec<(String, String)> = store
-            .link_meta_from(id)
-            .unwrap()
-            .into_iter()
-            .map(|m| (m.dst, m.rel_type))
-            .collect();
+        let mut got: Vec<(String, String)> = Vec::new();
+        for m in store.link_meta_from(id).unwrap() {
+            let (s, e) = m.span.expect("a body edge has a span");
+            let text = &n.body[s..e];
+            assert!(
+                text.starts_with("[[id:") && text.contains(&m.dst),
+                "seed {seed}: node {id}: span {s}..{e} is {text:?}, not the link to {}",
+                m.dst
+            );
+            got.push((m.dst, m.rel_type));
+        }
         want.sort();
         got.sort();
         assert_eq!(got, want, "seed {seed}: node {id}");
@@ -297,7 +302,7 @@ fn a_store_derived_by_the_previous_version_gains_link_meta_and_display_on_open()
 }
 
 #[test]
-fn a_bulk_imported_store_derives_its_link_meta_on_the_next_open() {
+fn a_bulk_imported_store_derives_its_link_meta_at_once() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("kb");
     let node = Node::new("a", "A", NodeKind::Note, "[[id:b][b]]\n");
@@ -309,16 +314,18 @@ fn a_bulk_imported_store_derives_its_link_meta_on_the_next_open() {
         weight: 1.0,
         confidence: 1.0,
     };
-    {
-        let store = CozoKbStore::open(&path).unwrap();
-        store.bulk_import(&[node], &[link]).unwrap();
-        assert!(raw_meta(&store).is_empty(), "copied rows are not derived");
-        assert_eq!(stamp(&store), None, "so the store is left to re-derive");
-    }
     let store = CozoKbStore::open(&path).unwrap();
+    let before = stamp(&store);
+    store.bulk_import(&[node], &[link]).unwrap();
     assert_eq!(
         raw_meta(&store),
-        vec![("a".into(), "b".into(), "references".into())]
+        vec![("a".into(), "b".into(), "references".into())],
+        "the copied row its body declares gets its metadata at once"
+    );
+    assert_eq!(
+        stamp(&store),
+        before,
+        "the derivation stamp is untouched, so no open-time repair is triggered"
     );
 }
 
@@ -388,4 +395,100 @@ fn a_link_meta_row_whose_links_row_is_gone_is_never_read() {
         .map(|m| m.dst)
         .collect();
     assert_eq!(read, ["b"]);
+}
+
+/// As an older binary leaves a store: it rewrites a node's body and links and
+/// never touches `link_meta`, so the meta rows describe the OLD body.
+fn old_binary_rewrites_body(store: &CozoKbStore, id: &str, body: &str) {
+    let p = |pairs: &[(&str, &str)]| -> BTreeMap<String, DataValue> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), DataValue::from(*v)))
+            .collect()
+    };
+    store
+        .run_mut_params(
+            "?[id, body] <- [[$id, $body]] :update nodes {id => body}",
+            p(&[("id", id), ("body", body)]),
+        )
+        .unwrap();
+    store
+        .run_mut_params(
+            "?[src, dst, rel_type] := src = $id, *links{src, dst, rel_type} \
+             :rm links {src, dst, rel_type}",
+            p(&[("id", id)]),
+        )
+        .unwrap();
+    let rows: Vec<DataValue> = CozoKbStore::derived_links(&Node::new(id, "", NodeKind::Note, body))
+        .into_iter()
+        .map(|(d, r, w, c)| {
+            DataValue::List(vec![
+                DataValue::from(id),
+                DataValue::from(d.as_str()),
+                DataValue::from(r.as_str()),
+                DataValue::from(""),
+                DataValue::from(w),
+                DataValue::from(c),
+                DataValue::from(0i64),
+            ])
+        })
+        .collect();
+    store
+        .run_mut_params(
+            OLD_LINK_BULK_SCRIPT,
+            BTreeMap::from([("rows".to_string(), DataValue::List(rows))]),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_span_into_a_body_an_older_binary_replaced_is_never_read_and_the_next_open_rederives_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    // The new body keeps the same edge, so the join with links alone would
+    // pass, but its link sits further in: the old span points at other bytes.
+    let new_body = "ñ ñ ñ ñ ñ ñ ñ ñ a much longer preamble before [[id:b][b]]\n";
+    {
+        let store = CozoKbStore::open(&path).unwrap();
+        store
+            .insert_node(&Node::new("a", "A", NodeKind::Note, "[[id:b][b]]\n"))
+            .unwrap();
+        old_binary_rewrites_body(&store, "a", new_body);
+        assert_eq!(raw_meta(&store).len(), 1, "the stale row is still there");
+        assert!(
+            store.link_meta_from("a").unwrap().is_empty(),
+            "a row derived from another body is never read"
+        );
+        // And the older binary stamps its own version.
+        store.set_meta(DERIVATION_VERSION_KEY, "2").unwrap();
+    }
+    let store = CozoKbStore::open(&path).unwrap();
+    let meta = store.link_meta_from("a").unwrap();
+    assert_eq!(meta.len(), 1);
+    let (s, e) = meta[0].span.unwrap();
+    assert_eq!(&new_body[s..e], "[[id:b][b]]");
+}
+
+#[test]
+fn the_next_open_collects_the_link_meta_of_a_node_an_older_binary_deleted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    {
+        let store = CozoKbStore::open(&path).unwrap();
+        store
+            .insert_node(&Node::new("a", "A", NodeKind::Note, "[[id:b][b]]\n"))
+            .unwrap();
+        // An older binary's delete_node: the node and its links, not its meta.
+        store.run_mut("?[id] <- [['a']] :rm nodes {id}").unwrap();
+        store
+            .run_mut(
+                "?[src, dst, rel_type] <- [['a', 'b', 'references']] \
+                 :rm links {src, dst, rel_type}",
+            )
+            .unwrap();
+        assert_eq!(raw_meta(&store).len(), 1);
+        store.set_meta(DERIVATION_VERSION_KEY, "2").unwrap();
+    }
+    let store = CozoKbStore::open(&path).unwrap();
+    assert!(raw_meta(&store).is_empty(), "an orphan row is collected");
 }

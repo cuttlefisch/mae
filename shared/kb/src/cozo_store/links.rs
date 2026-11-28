@@ -40,14 +40,24 @@ impl CozoKbStore {
                 =>
                 span_start: Int?,
                 span_end: Int?,
-                attrs_json: String
+                attrs_json: String,
+                body_sha: String
             }"#;
+
+    /// The fingerprint of the body a `link_meta` row was derived from. A row
+    /// whose fingerprint differs from the node's current body is stale (an
+    /// older binary rewrote the body and kept the row) and is never read.
+    pub(super) fn body_sha(body: &str) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(body.as_bytes()))
+    }
 
     /// One derived edge's `links` row and its `link_meta` row.
     pub(super) fn edge_row_values(
         src: &str,
         e: &crate::org_ingest::EdgeRowFull,
         created_at: DataValue,
+        body_sha: &str,
     ) -> (DataValue, DataValue) {
         let span = |i: Option<usize>| i.map_or(DataValue::Null, |v| DataValue::from(v as i64));
         let attrs: Vec<serde_json::Value> = e
@@ -72,26 +82,36 @@ impl CozoKbStore {
             span(e.span.map(|s| s.0)),
             span(e.span.map(|s| s.1)),
             dv_str(&serde_json::Value::Array(attrs).to_string()),
+            dv_str(body_sha),
         ]);
         (link, meta)
     }
 
-    /// The `link_meta` of `src`'s body edges, joined with `links` so a row
-    /// without its `links` row (one an older binary left) is never read.
+    /// The `link_meta` of `src`'s body edges. A row is read only when its
+    /// `links` row still exists and it was derived from the node's CURRENT
+    /// body (`body_sha`): an older binary rewrites `links` and bodies without
+    /// touching `link_meta`, and a span into an older body could point past
+    /// the current one or into the middle of a character.
     pub fn link_meta_from(&self, src: &str) -> Result<Vec<LinkMeta>, KbStoreError> {
         let rows = self
             .run_immut_params(
-                "?[dst, rel_type, origin, span_start, span_end, attrs_json] := \
+                "?[dst, rel_type, origin, span_start, span_end, attrs_json, body_sha, body] := \
+                 *nodes{id: $src, body}, \
                  *links{src: $src, dst, rel_type}, \
-                 *link_meta{src: $src, dst, rel_type, origin, span_start, span_end, attrs_json}, \
+                 *link_meta{src: $src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha}, \
                  origin = 'body' \
                  :order dst, rel_type",
                 btree_params([("src", dv_str(src))]),
             )
             .map_err(cozo_err)?
             .rows;
+        let current = rows
+            .first()
+            .and_then(|r| r[7].get_str())
+            .map(Self::body_sha);
         Ok(rows
             .iter()
+            .filter(|r| r[6].get_str().map(str::to_string) == current)
             .map(|r| {
                 let s = |i: usize| r[i].get_str().unwrap_or("").to_string();
                 let n = |i: usize| r[i].get_int().map(|v| v as usize);
@@ -123,10 +143,11 @@ impl CozoKbStore {
     pub(super) fn write_node_atomically(&self, node: &Node) -> Result<(), KbStoreError> {
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
+        let sha = Self::body_sha(&node.body);
         let (link_rows, meta_rows): (Vec<DataValue>, Vec<DataValue>) =
             Self::derived_links_full(node)
                 .iter()
-                .map(|e| Self::edge_row_values(&node.id, e, now.clone()))
+                .map(|e| Self::edge_row_values(&node.id, e, now.clone(), &sha))
                 .unzip();
         let member_rows: Vec<DataValue> = Self::derived_members(node)
             .into_iter()
@@ -235,7 +256,8 @@ impl CozoKbStore {
         Ok(())
     }
     /// Replace ALL of a node's outgoing links with the given typed links (ADR-030
-    /// projection): clear every link from `src`, then insert each
+    /// projection). It writes no `link_meta`: these edges come with no text to
+    /// take a span from. Clear every link from `src`, then insert each
     /// `(dst, rel_type, weight, confidence)`. Used by the daemon projector to wire the
     /// typed graph parsed from a node's source text, superseding the generic links
     /// `insert_node` wires. Idempotent — re-projecting the same node yields the same set.

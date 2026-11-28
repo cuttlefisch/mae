@@ -152,6 +152,13 @@ impl CozoKbStore {
         for batch in ids.chunks(REDERIVE_BATCH) {
             self.rederive_batch(batch, &mut report)?;
         }
+        // `link_meta` rows of nodes that no longer exist: an older binary's
+        // `delete_node` removed the node and its links but not these.
+        self.run_mut(
+            "?[src, dst, rel_type, origin] := *link_meta{src, dst, rel_type, origin}, not *nodes{id: src} \
+             :rm link_meta {src, dst, rel_type, origin}",
+        )
+        .map_err(cozo_err)?;
         Ok(report)
     }
 
@@ -290,6 +297,7 @@ impl Plan {
     /// `created_at`; a typed row no body declares is kept (module doc).
     fn links(&mut self, node: &Node, mut old: HashMap<(String, String), LinkPayload>) {
         let id = node.id.as_str();
+        let sha = CozoKbStore::body_sha(&node.body);
         self.meta_ids.push(DataValue::List(vec![dv_str(id)]));
         for e in CozoKbStore::derived_links_full(node) {
             let old_row = old.remove(&(e.dst.clone(), e.rel_type.clone()));
@@ -297,7 +305,7 @@ impl Plan {
                 Some((_, _, created, _)) => *created,
                 None => self.now,
             };
-            let (link, meta) = CozoKbStore::edge_row_values(id, &e, DataValue::from(created));
+            let (link, meta) = CozoKbStore::edge_row_values(id, &e, DataValue::from(created), &sha);
             self.put_meta.push(meta);
             if let Some((ow, oc, _, od)) = &old_row {
                 if ow.to_bits() == e.weight.to_bits()
