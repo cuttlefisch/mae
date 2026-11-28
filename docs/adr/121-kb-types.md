@@ -56,16 +56,26 @@ re-projects anything. It recomputes findings, views and query results, which are
 peers on different type versions hold the same graph, as ADR-112 D4 requires. This invariant covers
 every node except the type note's own nodes (its vocabulary values), which arrive and leave with it.
 
-**The default reading of the graph is filtered; the graph is not.** D5 makes property links edges in
-every KB. A surface that knows nothing about types counts by default:
-- every edge whose `origin` is `body`;
-- the property edges whose relation a pinned type declares (inverses included).
+**Property edges live in their own relation, so the default reading of the graph is unchanged by
+construction.** D5 makes property links edges in every KB. The one derivation writes them to
+`prop_links`, a sibling of `links` with the same shape, and never to `links` (D5.4). Reads go as
+follows:
+- **A surface that knows nothing about types** (backlinks, the graph view, the health report's
+  hubs, orphans and broken links, any in-degree prior in search) reads `links`, as today. For a KB
+  with no pinned type it is therefore unchanged by T1.
+- **In a typed KB, the default reading** is `links` plus the `prop_links` rows whose relation a
+  pinned type declares (inverses included).
+- **The option `kb_show_property_edges`** (`declared` by default, or `all`) shows the rest on
+  request.
 
-This covers backlinks, the graph view, the health report's hubs, orphans and broken links, and any
-in-degree prior in search. Other property edges are shown on request, through the option
-`kb_show_property_edges` (`declared` by default, or `all`). Without this filter, a KB whose drawers
-carry template or document links would see those targets become its largest hubs on upgrade, and
-nothing on those surfaces says that an edge came from a property.
+Without this, a KB whose drawers carry template or document links would see those targets become
+its largest hubs on upgrade, with nothing on those surfaces saying an edge came from a property.
+
+**The union is set semantics.** A reader that combines `links` and `prop_links` (typed reading,
+`all`, type-aware checks, traversal) treats a `(src, dst, rel)` found in both as **one fact**. The
+same relation written in the body and in a drawer is deduplicated, and both origins keep their
+`link_meta` rows (D5.4). `cardinality`, `inverse-consistent` and every count therefore count facts,
+never origins. Relations compare through D5.5's match key before deduplication.
 
 ### D2. A type is data: an org note, never evaluated
 
@@ -194,8 +204,8 @@ facet is one of two kinds, and is never typed by hand:
 ### D5. Typed links: two authored forms, one projection, and a position on every edge
 
 1. **Property form (recommended for structural relations).** Every KB link in a property value
-   projects as an edge, in every KB. Its relation is the property key, stored lower-cased (ASCII), as
-   `owned_by`. Its `origin` is `property`.
+   projects as an edge, in every KB, stored in `prop_links` (D5.4). Its relation is the property
+   key, stored lower-cased (ASCII), as `owned_by`. Its `origin` is `property`.
 
    ```org
    :DEPENDS_ON: [[id:svc:payments][payments]] [[id:svc:catalog][catalog]]
@@ -209,14 +219,22 @@ facet is one of two kinds, and is never typed by hand:
    key as relation, by the same rule as the node's own drawer.
 3. **Inline form (ADR-030, unchanged).** `[[id:x?rel=depends-on][x]]` is for relations stated in
    prose, with origin `body`. Emacs cannot follow it, and this ADR says so.
-4. **Edge metadata goes in a sibling relation.** `link_meta {src, dst, rel_type => origin,
-   span_start, span_end, attrs_json}` is written in the same transaction as `links`, and `links`
-   keeps its schema, with its existing `display` column now filled.
-   - An older binary that opens the store rederives at its own `DERIVATION_VERSION` (the check is
-     `!=`), keeps writing `links` with its own script, and never reads `link_meta`. A newer binary
-     rederives both on its next open.
-   - New columns on `links` were rejected: an older binary's `:put` would then name the wrong column
-     set.
+4. **Property edges and edge metadata go in sibling relations; `links` keeps its schema and its
+   meaning.**
+   - **`prop_links`** has `links`' shape and holds every property-origin edge. `links` holds body
+     edges only, with its `display` column now filled.
+   - **`link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json}`** is keyed by
+     origin, because one fact may be written in both places and each keeps its own span.
+   - All three are written in one transaction by the one derivation.
+   - **Rollback:** an older binary rederives at its own `DERIVATION_VERSION` (the check is `!=`). It
+     writes `links` with its own script and never reads `prop_links` or `link_meta`. Its pass keeps
+     typed `links` rows that no body declares, so property edges stored in `links` would have stayed
+     visible after a rollback, on surfaces with no filter. Keeping them out of `links` is what makes
+     rollback exact. A newer binary rederives all three on its next open.
+   - **Rejected:** new columns on `links`, because an older binary's `:put` would then name the wrong
+     column set; and property edges in `links`, for the rollback reason above.
+   - Readers join `link_meta` with the relation its origin names, so a row an older binary left
+     behind is never read.
    - Spans are bytes into the node's stored org text (ADR-087).
 5. **Relation match key.** Relation names compare through a fold: ASCII lower-case, with `_` and `-`
    equal (owner's decision). `DEPENDS_ON`, `depends_on` and `depends-on` are one relation, and the
@@ -613,8 +631,8 @@ Revised after the owner named multi-KB integration and views as important.
 - **The dead type system is retired.** `rel_types` and `node_types` become the projection of the
   pinned types plus `mae-builtin`. `(kb-add-rel-type!)` is removed (#1060). The seeded relation list
   becomes native type data.
-- **A stored-data change:** property links become edges in every KB. D1's default filter keeps every
-  type-unaware surface unchanged for a KB with no pinned type, and T1's release gate proves it.
+- **A stored-data change:** property links become edges in every KB, stored in `prop_links`. Every
+  type-unaware surface reads `links`, which is unchanged, and T1's release gate measures it.
 - **New reserved keys** (`PROPOSAL*`; `IDENTITY` and `IDENTITY_ALIASES`, which the core writes) and
   a new option (`kb_show_property_edges`).
 - **Emacs interop improves** for KBs that use the property form.
@@ -626,8 +644,9 @@ Revised after the owner named multi-KB integration and views as important.
 - **A second projection** for typed links: two truths about one graph.
 - **Raw Datalog or Scheme in shared types:** KB-carried code without a sandbox.
 - **Declared-only property edges:** the type would shape the graph. The owner chose all properties,
-  with D1's default filter instead.
-- **New columns on `links`:** they break rollback to an older binary (D5.4).
+  with D1's separate relation and typed reading instead.
+- **New columns on `links`, or property edges in `links`:** either breaks rollback to an older
+  binary (D5.4).
 - **Links to register rows:** two surfaces would disagree about one link (D5.9).
 - **A per-floor count of hidden targets:** an existence oracle.
 - **Composing browser content on the server:** nobody would sign it.
@@ -641,18 +660,22 @@ Revised after the owner named multi-KB integration and views as important.
    - ADR-114 D1/D3;
    - `link_meta` (origin, span, attrs) and `display` filled;
    - remove `(kb-add-rel-type!)` (#1060).
-2. **T1:** property links become edges (including undeclared headlines' drawers), the
-   `kb_show_property_edges` filter on every type-unaware surface, and a `DERIVATION_VERSION` bump.
-   **Release gate**, on copies of at least two real KBs (one with drawer links, one without), counts
-   only. Every criterion must hold:
+2. **T1:** property links become edges in `prop_links` (including undeclared headlines' drawers),
+   the typed reading and `kb_show_property_edges`, the union's set semantics, and a
+   `DERIVATION_VERSION` bump. **Release gate**, on copies of at least two real KBs (one with drawer
+   links, one without), counts only. Items 1 and 4 hold by construction, and are still measured, so
+   the construction is shown and not assumed. Every criterion must hold:
    1. for a KB with no pinned type, every default surface is identical before and after:
       - health hubs (top 10), orphans and broken links;
       - every node's backlinks;
       - the graph view's edge set;
       - the top 10 for each query of a fixed query set;
-   2. the new `links` rows are exactly those the T1 rule predicts, reported by key;
-   3. with `kb_show_property_edges = all`, the differences are exactly those rows;
-   4. rollback: the old binary on the new store rederives to the old `links`, byte-identical;
+   2. the new `prop_links` rows are exactly those the T1 rule predicts, reported by key, and `links`
+      is byte-identical;
+   3. with `kb_show_property_edges = all`, the differences are exactly those rows, each fact written
+      in both places counted once;
+   4. rollback: the old binary on the new store rederives to the old `links`, byte-identical, and no
+      property edge is visible on any of its surfaces;
    5. rederive time is reported as a benchmark, never a gate.
 3. **T2:**
    - the `kb-type` reader in `mae-kbtypes`;
@@ -720,7 +743,8 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
 **C: the whole ADR**
 
 - **C1 (H)**, property edges swamp type-unaware surfaces (measured: thousands of drawer links to
-  template pages). **Fixed:** D1's default filter and option, and T1's explicit release gate.
+  template pages). **Fixed:** D1's typed reading and option (since H15, a separate relation), and T1's explicit
+  release gate.
 - **C2 (H)**, links to register rows break type-unaware surfaces. **Fixed:** D5.9, no links to rows,
   and migration proposes promotion.
 - **C3 (H)**, documents carry their subject's facet, which varies and can be a set. **Fixed:** D4's
@@ -776,5 +800,9 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
 - **H13:** a table's kind marker. **Fixed:** D5.9.
 - **H14:** D10's resolution order. **Fixed:** D10.
 - **New:** a KB has no identity that survives a copy. **Fixed:** D10's `:KB_ID:` declaration.
+- **H15 (H), after the fix round:** the rederive pass keeps typed rows no body declares, so property
+  edges in `links` would survive a rollback, on surfaces with no filter. **Changed:** D1 and D5.4 put
+  them in `prop_links`, with set-semantics union and both origins in `link_meta`. The first user
+  accepted this, on condition that T1's gate still measures items 1 and 4.
 
 **M:** the web core's seam review is pending. It arrives as a second batch.
