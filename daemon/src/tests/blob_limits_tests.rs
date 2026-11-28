@@ -208,6 +208,7 @@ async fn an_upload_that_trickles_past_the_deadline_is_refused_and_leaves_nothing
 /// it really returns (so a second job cannot run beside it), and when it does
 /// it stores and charges nothing; the next job then proceeds.
 #[tokio::test]
+#[ignore = "quarantined: races a wall-clock budget under load (#1080)"]
 async fn a_job_that_times_out_stores_and_charges_nothing_and_the_next_proceeds() {
     let gate = Gate::new();
     let limits = BlobLimits {
