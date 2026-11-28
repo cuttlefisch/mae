@@ -554,27 +554,17 @@ async fn verified_request(
     Ok(request)
 }
 
-/// The version a verified request restores, refused unless the request's
-/// base is the latest version, and the version's chain verifies and it holds
-/// content.
+/// The version a verified request restores, refused unless the version's
+/// chain verifies and it holds content.
 async fn restore_target(
     doc_store: &DocStore,
     kb_id: &str,
     node_id: &str,
     request: &mae_sync::kb::history::RestoreRequest,
 ) -> Result<mae_sync::kb::MaterializedNode, McpError> {
+    // `base_seq` is checked in the restore's own transaction, where it holds
+    // (`StorageError::HistoryMoved`), not here, where it could change after.
     let h = load(doc_store, kb_id, node_id).await?;
-    let latest = h.last().map_or(0, |e| e.seq);
-    if latest != request.op.base_seq {
-        return Err(McpError::stale_version(
-            format!(
-                "the request was made from version {}, but the latest is {latest}",
-                request.op.base_seq
-            ),
-            node_id,
-            &latest.to_string(),
-        ));
-    }
     let at = h
         .iter()
         .position(|e| e.seq == request.op.seq)

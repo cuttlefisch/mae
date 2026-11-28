@@ -72,17 +72,6 @@ find = '''pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 300;'''
 replace = '''pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 601;'''
 
 [[mutant]]
-id = "history-rollback/stale-base-accepted"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_signed_restore_is_applied_broadcast_and_recorded)"
-ref = "a replay, or a request from a stale base, is refused"
-[[mutant.edit]]
-file = "daemon/src/collab_handler/kb_history.rs"
-find = '''    if latest != request.op.base_seq {'''
-replace = '''    if false && latest != request.op.base_seq {'''
-
-[[mutant]]
 id = "history-rollback/target-not-verified"
 runner = "daemon"
 targets = ["--lib"]
