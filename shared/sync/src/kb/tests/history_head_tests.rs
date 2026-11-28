@@ -26,6 +26,7 @@ fn chain(node: &str, titles: &[&str]) -> Vec<HistoryEntry> {
             summary: None,
             name: None,
             restored_from: None,
+            request: None,
             content: Some(KbNodeDoc::new_created_at(node, t, "", &[], 1).materialize()),
         };
         let e = seal(KB, node, out.last(), d, &key()).unwrap();

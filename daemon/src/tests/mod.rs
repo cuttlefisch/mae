@@ -79,6 +79,7 @@ mod blob_limits_tests;
 mod blob_route_tests;
 mod connection_observability_tests;
 mod doctor_exit_code_tests;
+mod history_https_tests;
 mod identity_binding_listener_tests;
 mod kb_query_agenda_health_tests;
 mod kb_query_aliases_tests;

@@ -399,6 +399,7 @@ async fn only_a_kept_head_catches_a_rewrite_by_the_key_holder() {
         summary: old.summary.clone(),
         name: old.name.clone(),
         restored_from: old.restored_from,
+        request: None,
         content: Some(
             mae_sync::kb::KbNodeDoc::new_created_at(NODE, "rewritten", "", &[], 1).materialize(),
         ),

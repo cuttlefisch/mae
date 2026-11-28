@@ -35,6 +35,8 @@ const OPS = new Map([
   ['verifyOp', 20],
   ['signManifestOp', 21],
   ['manifestOpCanonicalBytes', 22],
+  ['signRollbackOp', 23],
+  ['rollbackOpCanonicalBytes', 24],
 ]);
 
 /**
@@ -243,6 +245,22 @@ export class MaeCrypto {
   // module. Sign `canonical` and send the other fields plus `sig`.
   manifestOpCanonicalBytes({ kb_id, node_id, action, title = '', author_pubkey, epoch, issued_at = nowSeconds() }) {
     return this.call('manifestOpCanonicalBytes', { kb_id, node_id, action, title, author_pubkey, epoch, issued_at });
+  }
+
+  // A request to restore version `seq` of a node (ADR-116 Amendment 2),
+  // made with `base_seq` as the latest version seen, signed with the held
+  // key. The module builds the signed bytes ('maerollback/v1') itself. Send
+  // the result's fields as the params of `kb/history.rollback`; the daemon
+  // accepts it within five minutes of `issued_at`, and only while `base_seq`
+  // is still the latest version.
+  signRollbackOp({ key, kb_id, node_id, seq, base_seq, epoch, issued_at = nowSeconds() }) {
+    return this.call('signRollbackOp', { key, kb_id, node_id, seq, base_seq, epoch, issued_at });
+  }
+
+  // The exact bytes a restore request signs, for a key held outside the
+  // module. Sign `canonical` and send the other fields plus `sig`.
+  rollbackOpCanonicalBytes({ kb_id, node_id, seq, base_seq, author_pubkey, epoch, issued_at = nowSeconds() }) {
+    return this.call('rollbackOpCanonicalBytes', { kb_id, node_id, seq, base_seq, author_pubkey, epoch, issued_at });
   }
 
   // The key backup (envelope v1). The module NFC-normalises the passphrase

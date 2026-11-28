@@ -29,6 +29,7 @@ mod kb_artifacts;
 mod kb_content;
 mod kb_governance;
 mod kb_history;
+pub use kb_history::https_read as history_https_read;
 mod kb_id_guard;
 pub mod kb_lease;
 mod kb_membership;
@@ -2084,8 +2085,10 @@ async fn handle_doc_request_inner(
         | Method::KbHistoryList
         | Method::KbHistoryGet
         | Method::KbHistoryDiff
-        | Method::KbHistoryVerify) => {
-            kb_history::dispatch(m, doc_store, auth_principal, transport, id, &params).await
+        | Method::KbHistoryVerify
+        | Method::KbHistoryRollback) => {
+            let who = (session_id, auth_principal, transport);
+            kb_history::dispatch(m, (doc_store, broadcaster), who, id, &params).await
         }
 
         Method::KbNodeUpdate => {

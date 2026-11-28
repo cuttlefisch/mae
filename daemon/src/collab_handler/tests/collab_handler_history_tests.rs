@@ -266,8 +266,24 @@ pub(super) async fn checkpoint(
     node: &str,
     name: &str,
 ) -> JsonRpcResponse {
+    checkpoint_with(env, who, node, name, serde_json::json!({})).await
+}
+
+/// [`checkpoint`] with `extra` params (`if_changed`).
+pub(super) async fn checkpoint_with(
+    env: &mut Env,
+    who: &str,
+    node: &str,
+    name: &str,
+    extra: serde_json::Value,
+) -> JsonRpcResponse {
+    let mut params = serde_json::json!({"kb_id":KB,"node_id":node,"name":name});
+    params
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
     let msg = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"kb/history.checkpoint",
-        "params":{"kb_id":KB,"node_id":node,"name":name}});
+        "params":params});
     dispatch_as(
         &env.store,
         &env.bc,
@@ -331,6 +347,68 @@ async fn a_named_version_is_cut_on_request_and_starts_a_session() {
         .unwrap()
         .expect("the KB's history key");
     assert!(verify_chain(KB, NODE, &h, Some((last.seq, last.entry_hash)), Some(&key)).is_ok());
+}
+
+/// `if_changed: true` names a version only when the content moved since the
+/// latest one; otherwise it writes nothing and answers the latest version
+/// with `cut: false`. Without it, a name is always written.
+#[tokio::test]
+async fn if_changed_names_a_version_only_when_the_content_moved() {
+    let mut env = shared_kb().await;
+    retitle(&mut env, "alice", "A").await;
+    retitle(&mut env, "bob", "B").await;
+    let on = || serde_json::json!({"if_changed": true});
+    let fields = |r: &JsonRpcResponse| {
+        let v = r.result.clone().unwrap_or_else(|| panic!("{:?}", r.error));
+        (
+            v["cut"].as_bool(),
+            v["seq"].as_u64(),
+            v["name"].as_str().map(str::to_string),
+        )
+    };
+    let r = checkpoint_with(&mut env, "bob", NODE, "r1", on()).await;
+    assert_eq!(
+        fields(&r),
+        (Some(true), Some(2), Some("r1".into())),
+        "B is new"
+    );
+    let r = checkpoint_with(&mut env, "bob", NODE, "r2", on()).await;
+    assert_eq!(
+        fields(&r),
+        (Some(false), Some(2), Some("r1".into())),
+        "unchanged: the latest version, as it stands"
+    );
+    assert_eq!(history(&env).await.len(), 2, "nothing was written");
+    let bad = checkpoint_with(
+        &mut env,
+        "bob",
+        NODE,
+        "r2",
+        serde_json::json!({"if_changed": "yes"}),
+    )
+    .await;
+    assert_eq!(error_kind(&bad), "invalid_params");
+    let r = checkpoint_with(
+        &mut env,
+        "bob",
+        NODE,
+        "r2",
+        serde_json::json!({"if_changed": false}),
+    )
+    .await;
+    assert_eq!(
+        fields(&r),
+        (Some(true), Some(3), Some("r2".into())),
+        "without it, always"
+    );
+    retitle(&mut env, "bob", "B2").await;
+    let r = checkpoint_with(&mut env, "bob", NODE, "r3", on()).await;
+    assert_eq!(
+        fields(&r),
+        (Some(true), Some(4), Some("r3".into())),
+        "B2 is new"
+    );
+    assert_eq!(titles(&history(&env).await), ["A", "B", "B", "B2"]);
 }
 
 /// Naming needs `Edit`: a non-member and a viewer are refused and write

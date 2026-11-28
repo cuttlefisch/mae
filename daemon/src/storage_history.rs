@@ -11,7 +11,8 @@
 //! share or reseal recreates a node's content, and its history must survive.
 
 use mae_sync::kb::history::{
-    seal, Draft, Editor, EditorKind, Hash, HistoryEntry, HistoryKey, SignedHead, Tip, VersionKind,
+    seal, Draft, Editor, EditorKind, Hash, HistoryEntry, HistoryKey, RestoreRequest, SignedHead,
+    Tip, VersionKind,
 };
 use mae_sync::kb::MaterializedNode;
 
@@ -31,6 +32,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_node_history (
      summary TEXT,
      name TEXT,
      restored_from INTEGER,
+     request TEXT,
      content BLOB,
      content_hash BLOB NOT NULL,
      prev_hash BLOB NOT NULL,
@@ -60,7 +62,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_node_history (
  );";
 
 const COLUMNS: &str = "kb_id, node_id, seq, kind, created_at, editors, wal_from, wal_to, \
-     summary, name, restored_from, content, content_hash, prev_hash, entry_hash";
+     summary, name, restored_from, request, content, content_hash, prev_hash, entry_hash";
 
 /// A version to cut: which node, why, and the content it records (the node
 /// as it stands at the cut). The editors and WAL range come from the record.
@@ -73,10 +75,69 @@ pub struct Checkpoint {
     pub name: Option<String>,
     pub summary: Option<String>,
     pub restored_from: Option<u64>,
+    /// Set exactly on a rollback: the member-signed request it carries out
+    /// (ADR-116 Amendment 2).
+    pub request: Option<RestoreRequest>,
+    /// Skip the cut when the content equals the previous version's, even for
+    /// a kind that is always written: `kb/history.checkpoint {if_changed}`,
+    /// for a client that names a version on every page leave.
+    pub if_changed: bool,
 }
 
 pub(super) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Error> {
-    conn.execute(SCHEMA)
+    conn.execute(SCHEMA)?;
+    // ADR-116 Amendment 2: a store made before the column existed gains it,
+    // NULL on every existing row (none of which is a rollback).
+    if !super::seed_record::has_column(conn, "kb_node_history", "request")? {
+        // Another open of the same store may add it between the check and
+        // here: a column that now exists is the outcome either way.
+        if let Err(e) = conn.execute("ALTER TABLE kb_node_history ADD COLUMN request TEXT") {
+            if !super::seed_record::has_column(conn, "kb_node_history", "request")? {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A restore request as the `request` column stores it: its header fields,
+/// with the signature and the author's key in hex.
+fn request_json(r: &RestoreRequest) -> String {
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    serde_json::json!({
+        "kb_id": r.op.kb_id, "node_id": r.op.node_id, "seq": r.op.seq,
+        "base_seq": r.op.base_seq, "author": r.op.author, "epoch": r.op.epoch,
+        "issued_at": r.op.issued_at, "sig": hex(&r.sig),
+        "author_pubkey": hex(&r.author_pubkey),
+    })
+    .to_string()
+}
+
+/// The `request` column read back, or `None` if it is not one this build
+/// wrote (verification then reports the chain as it stands).
+fn request_from_json(s: &str) -> Option<RestoreRequest> {
+    let v: serde_json::Value = serde_json::from_str(s).ok()?;
+    let unhex = |k: &str| -> Option<Vec<u8>> {
+        let t = v[k].as_str()?;
+        (0..t.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(t.get(i..i + 2)?, 16).ok())
+            .collect()
+    };
+    let text = |k: &str| v[k].as_str().map(str::to_string);
+    Some(RestoreRequest {
+        op: mae_sync::rollback_op::RollbackOp {
+            kb_id: text("kb_id")?,
+            node_id: text("node_id")?,
+            seq: v["seq"].as_u64()?,
+            base_seq: v["base_seq"].as_u64()?,
+            author: text("author")?,
+            epoch: v["epoch"].as_u64()?,
+            issued_at: v["issued_at"].as_u64()?,
+        },
+        sig: unhex("sig")?,
+        author_pubkey: unhex("author_pubkey")?.try_into().ok()?,
+    })
 }
 
 /// The node's latest entry, if it has any.
@@ -265,7 +326,7 @@ pub(super) fn page(
 ) -> Result<Vec<Listed>, StorageError> {
     let mut stmt = conn.prepare(
         "SELECT h.kb_id, h.node_id, h.seq, h.kind, h.created_at, h.editors, h.wal_from,
-                h.wal_to, h.summary, h.name, h.restored_from, NULL AS content,
+                h.wal_to, h.summary, h.name, h.restored_from, h.request, NULL AS content,
                 h.content IS NULL AS pruned, h.content_hash, h.prev_hash, h.entry_hash
          FROM kb_node_history h
          WHERE h.kb_id = ?1 AND h.node_id = ?2 AND h.seq < ?3
@@ -409,8 +470,8 @@ fn editors_after(
 /// session.
 /// Returns `None` without writing when the content equals the previous
 /// version's and the cut is not one that is always written (a no-op save adds
-/// nothing, D2; a named version or a review freeze is always written),
-/// and when the KB's history key is released: an E2E KB is not versioned.
+/// nothing, D2; a named version or a review freeze is always written, unless
+/// it asks `if_changed`), and when the KB's history key is released: an E2E KB is not versioned.
 pub(super) fn cut_in_txn(
     conn: &sqlite::Connection,
     doc_name: &str,
@@ -424,7 +485,7 @@ pub(super) fn cut_in_txn(
     let wal_from = prev.as_ref().map_or(0, |p| p.wal_to);
     let wal_to = editor_record::high_water(conn, doc_name)?.max(wal_from);
     mark_session(conn, &cp.kb_id, &cp.node_id, wal_to)?;
-    if !cp.kind.always_cut()
+    if (!cp.kind.always_cut() || cp.if_changed)
         && prev
             .as_ref()
             .is_some_and(|p| p.content_hash == key.content_hash(&cp.content))
@@ -440,6 +501,7 @@ pub(super) fn cut_in_txn(
         summary: cp.summary,
         name: cp.name,
         restored_from: cp.restored_from,
+        request: cp.request,
         content: Some(cp.content),
     };
     let entry = seal(&cp.kb_id, &cp.node_id, prev.as_ref(), draft, &key)
@@ -448,13 +510,34 @@ pub(super) fn cut_in_txn(
     Ok(Some(entry))
 }
 
+/// A version cut AFTER a write, in the write's transaction, of the node the
+/// write leaves: a rollback, carrying its request (ADR-116 Amendment 2). It
+/// is cut only while `base_seq` is still the node's latest version, checked
+/// before any cut the write makes, and its failure takes the write back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AfterCut {
+    pub checkpoint: Checkpoint,
+    pub base_seq: u64,
+}
+
 /// Cut the version `by` carries, if any, inside the caller's transaction:
-/// the version an update cuts commits with that update (ADR-116 D2).
+/// the version an update cuts commits with that update (ADR-116 D2). A write
+/// that also carries an [`AfterCut`] is refused here first unless its
+/// `base_seq` is still the latest version.
 pub(super) fn cut_for(
     conn: &sqlite::Connection,
     doc_name: &str,
     by: &crate::doc_editors::EditStamp,
 ) -> Result<(), StorageError> {
+    if let Some(a) = &by.after {
+        let latest = tail(conn, &a.checkpoint.kb_id, &a.checkpoint.node_id)?.map_or(0, |e| e.seq);
+        if latest != a.base_seq {
+            return Err(StorageError::HistoryMoved {
+                base_seq: a.base_seq,
+                latest,
+            });
+        }
+    }
     let Some(cp) = &by.checkpoint else {
         return Ok(());
     };
@@ -467,10 +550,34 @@ pub(super) fn cut_for(
     Ok(())
 }
 
+/// Cut the [`AfterCut`] `by` carries, after the write is in the WAL, so the
+/// version covers it. A cut that writes nothing (an E2E KB) fails the write.
+pub(super) fn cut_after(
+    conn: &sqlite::Connection,
+    doc_name: &str,
+    by: &crate::doc_editors::EditStamp,
+) -> Result<(), StorageError> {
+    let Some(a) = &by.after else {
+        return Ok(());
+    };
+    let cp = &a.checkpoint;
+    if mae_sync::kb_node_doc_name(&cp.kb_id, &cp.node_id) != doc_name {
+        return Err(StorageError::Sqlite(
+            "history: a checkpoint names another document".into(),
+        ));
+    }
+    match cut_in_txn(conn, doc_name, cp.clone(), (by.at_ms / 1000) as i64)? {
+        Some(_) => Ok(()),
+        None => Err(StorageError::Sqlite(
+            "history: the version a write carries was not cut".into(),
+        )),
+    }
+}
+
 fn insert(conn: &sqlite::Connection, e: &HistoryEntry) -> Result<(), sqlite::Error> {
     let mut stmt = conn.prepare(format!(
         "INSERT INTO kb_node_history ({COLUMNS})
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
     ))?;
     let editors: Vec<[&str; 2]> = e
         .editors
@@ -498,13 +605,19 @@ fn insert(conn: &sqlite::Connection, e: &HistoryEntry) -> Result<(), sqlite::Err
     ))?;
     stmt.bind((
         12,
+        e.request
+            .as_ref()
+            .map_or(sqlite::Value::Null, |r| request_json(r).into()),
+    ))?;
+    stmt.bind((
+        13,
         e.content
             .as_ref()
             .map_or(sqlite::Value::Null, |c| c.clone().into()),
     ))?;
-    stmt.bind((13, &e.content_hash[..]))?;
-    stmt.bind((14, &e.prev_hash[..]))?;
-    stmt.bind((15, &e.entry_hash[..]))?;
+    stmt.bind((14, &e.content_hash[..]))?;
+    stmt.bind((15, &e.prev_hash[..]))?;
+    stmt.bind((16, &e.entry_hash[..]))?;
     stmt.next()?;
     Ok(())
 }
@@ -544,6 +657,10 @@ fn read_row(stmt: &sqlite::Statement<'_>) -> Result<HistoryEntry, StorageError> 
         restored_from: stmt
             .read::<Option<i64>, _>("restored_from")?
             .map(|s| s as u64),
+        request: stmt
+            .read::<Option<String>, _>("request")?
+            .map(|s| request_from_json(&s).ok_or_else(|| bad("request")))
+            .transpose()?,
         content: stmt.read::<Option<Vec<u8>>, _>("content")?,
         content_hash: hash("content_hash")?,
         prev_hash: hash("prev_hash")?,

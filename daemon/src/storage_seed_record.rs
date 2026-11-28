@@ -98,7 +98,11 @@ pub(super) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
     Ok(())
 }
 
-fn has_column(conn: &sqlite::Connection, table: &str, column: &str) -> Result<bool, sqlite::Error> {
+pub(super) fn has_column(
+    conn: &sqlite::Connection,
+    table: &str,
+    column: &str,
+) -> Result<bool, sqlite::Error> {
     let mut st = conn.prepare(format!("SELECT name FROM pragma_table_info('{table}')"))?;
     while st.next()? == sqlite::State::Row {
         if st.read::<String, _>(0)? == column {

@@ -1,0 +1,211 @@
+# kb/history.rollback (ADR-116 P4 + Amendment 2): each refusal and each part
+# of the restore, pinned by daemon/src/collab_handler/tests/collab_handler_history_rollback_tests.rs.
+
+[[mutant]]
+id = "history-rollback/unsigned-not-refused-as-such"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_refused_restore_writes_nothing)"
+ref = "an unsigned restore is refused as signature_required"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''    if params.get("sig").is_none() {
+        return Err(Refusal::new(
+            RefusalKind::SignatureRequired,
+            "a restore is requested'''
+replace = '''    if false {
+        return Err(Refusal::new(
+            RefusalKind::SignatureRequired,
+            "a restore is requested'''
+
+[[mutant]]
+id = "history-rollback/signature-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_refused_restore_writes_nothing)"
+ref = "a request changed after signing is refused"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''    if !op.verify(&sig, &pubkey) {
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "signed rollback request rejected'''
+replace = '''    if op.verify(&[], &pubkey) {
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "signed rollback request rejected'''
+
+[[mutant]]
+id = "history-rollback/signer-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_refused_restore_writes_nothing)"
+ref = "the author, membership, role and epoch are checked (the shared signer checks)"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''    .await?;
+    Ok(mae_sync::kb::history::RestoreRequest {'''
+replace = '''    .await
+    .ok();
+    Ok(mae_sync::kb::history::RestoreRequest {'''
+
+[[mutant]]
+id = "history-rollback/no-time-window"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_refused_restore_writes_nothing)"
+ref = "a request outside the window is refused"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {'''
+replace = '''    if false && now.abs_diff(request.op.issued_at) > ROLLBACK_WINDOW_SECS {'''
+
+[[mutant]]
+id = "history-rollback/window-too-wide"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_refused_restore_writes_nothing)"
+ref = "the window is five minutes, not ten"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 300;'''
+replace = '''pub(crate) const ROLLBACK_WINDOW_SECS: u64 = 601;'''
+
+[[mutant]]
+id = "history-rollback/target-not-verified"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_pruned_or_tampered_target_is_refused)"
+ref = "a tampered target is refused"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {'''
+replace = '''    if false && verify_chain(kb_id, node_id, &h[..=at], None, Some(&key)).is_err() {'''
+
+[[mutant]]
+id = "history-rollback/not-broadcast"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_signed_restore_is_applied_broadcast_and_recorded)"
+ref = "a joined session receives the restore"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),'''
+replace = '''            buffer_name: String::new(),'''
+
+[[mutant]]
+id = "history-rollback/if-changed-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(if_changed_names_a_version_only_when_the_content_moved)"
+ref = "checkpoint {if_changed}: an unchanged node names nothing"
+[[mutant.edit]]
+file = "daemon/src/storage_history.rs"
+find = '''    if (!cp.kind.always_cut() || cp.if_changed)'''
+replace = '''    if !cp.kind.always_cut()'''
+
+[[mutant]]
+id = "history-rollback/unchanged-reported-as-cut"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(if_changed_names_a_version_only_when_the_content_moved)"
+ref = "checkpoint {if_changed}: the answer says nothing was cut"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''                Some(l) => Ok(answer(&l.entry, l.pruned, false)),'''
+replace = '''                Some(l) => Ok(answer(&l.entry, l.pruned, true)),'''
+
+[[mutant]]
+id = "history-rollback/https-reads-not-routed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(history_reads_are_served_over_https_and_writes_are_not)"
+ref = "D7: the history reads are served on the HTTPS listener"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''        "kb/history.list" => list(doc_store, who, hub, params).await,'''
+replace = '''        "kb/history.list-x" => list(doc_store, who, hub, params).await,'''
+
+[[mutant]]
+id = "history-rollback/https-serves-checkpoint"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(history_reads_are_served_over_https_and_writes_are_not)"
+ref = "D7: a write is not served on the HTTPS listener"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        _ => return None,'''
+replace = '''        "kb/history.verify" => verify(doc_store, who, hub, params).await,
+        "kb/history.checkpoint" => checkpoint(doc_store, who, hub, params).await,
+        _ => return None,'''
+
+[[mutant]]
+id = "history-rollback/base-checked-outside-the-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(two_restores_from_one_base_land_once)"
+ref = "review of P4: two restores from one base cannot both land"
+[[mutant.edit]]
+file = "daemon/src/storage_history.rs"
+find = '''        if latest != a.base_seq {'''
+replace = '''        if false && latest != a.base_seq {'''
+
+[[mutant]]
+id = "history-rollback/version-cut-failure-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failed_cut_takes_the_restore_back)"
+ref = "review of P4: a restore without its rollback version is taken back"
+[[mutant.edit]]
+file = "daemon/src/storage.rs"
+find = '''            history::cut_after(&conn, doc_name, by)?;'''
+replace = '''            let _ = history::cut_after(&conn, doc_name, by);'''
+
+[[mutant]]
+id = "history-rollback/refused-restore-writes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_refused_restore_writes_nothing)"
+ref = "review of P4: an unreproducible restore writes nothing (both guards off)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if node.attachments() != target.attachments {'''
+replace = '''        if false && node.attachments() != target.attachments {'''
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if left.as_ref() != Some(&after.checkpoint.content) {'''
+replace = '''        if false && left.as_ref() != Some(&after.checkpoint.content) {'''
+
+[[mutant]]
+id = "history-rollback/request-not-bound-to-its-position"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_rollback_is_cut_right_after_the_version_its_request_saw)"
+ref = "review of P4: an old request cannot be appended later"
+[[mutant.edit]]
+file = "shared/sync/src/kb/history/chain.rs"
+find = '''        if e.seq > op.base_seq.saturating_add(2) {'''
+replace = '''        if e.seq > op.base_seq.saturating_add(2) && false {'''
+
+[[mutant]]
+id = "history-rollback/wasm-check-skipped"
+runner = "editor"
+targets = ["-p", "mae-crypto-wasm", "--test", "rollback_op"]
+filter = "test(unencodable_and_malformed_requests_are_refused)"
+ref = "the module refuses a restore of nothing before signing"
+[[mutant.edit]]
+file = "shared/crypto-wasm/src/api.rs"
+find = '''    op.check().map(|()| op).map_err(ApiError::from)'''
+replace = '''    Ok(op)'''
+
+[[mutant]]
+id = "history-rollback/version-not-read-back"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_signed_restore_is_applied_broadcast_and_recorded)"
+ref = "second review of P4: the version is read back under the lock"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            Some(a) => self.cut_read_back(&a.checkpoint).await,'''
+replace = '''            Some(a) => { let _ = a; None }'''
