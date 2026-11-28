@@ -120,67 +120,6 @@
       }
     },
     {
-      "id": "7f100000-0000-4000-8000-000000000001",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "7f100000-0000-4000-8000-000000000002",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "7f100000-0000-4000-8000-000000000003",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "7f100000-0000-4000-8000-000000000004",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "7f100000-0000-4000-8000-000000000005",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "7f100000-0000-4000-8000-000000000006",
-      "kind": "flow",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "allow:checkout-ledger",
-      "kind": "allowance",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "allow:storefront-ledger",
-      "kind": "allowance",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {},
-      "proposed": true
-    },
-    {
-      "id": "dp:cdn",
-      "kind": "decision-page",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "dp:dns",
-      "kind": "decision-page",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
       "id": "host:rack-a1",
       "kind": "host",
       "kb": "0b000000-0000-4000-8000-000000000000",
@@ -258,33 +197,6 @@
       }
     },
     {
-      "id": "proc:backup",
-      "kind": "procedure",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {
-        "layer": [
-          "layer:physical",
-          "layer:platform"
-        ]
-      }
-    },
-    {
-      "id": "proc:patching",
-      "kind": "procedure",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {
-        "layer": [
-          "layer:physical"
-        ]
-      }
-    },
-    {
-      "id": "reg:decisions",
-      "kind": "register",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
       "id": "svc:catalog",
       "kind": "service",
       "kb": "0b000000-0000-4000-8000-000000000000",
@@ -343,13 +255,13 @@
       "id": "svc:recommendations",
       "kind": "service",
       "kb": "0b000000-0000-4000-8000-000000000000",
+      "proposed": true,
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
-      },
-      "proposed": true
+      }
     },
     {
       "id": "svc:search",
@@ -372,20 +284,116 @@
           "layer:service"
         ]
       }
-    },
-    {
-      "id": "team:platform",
-      "kind": "team",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
-    },
-    {
-      "id": "team:storefront",
-      "kind": "team",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "facets": {}
     }
   ],
+  "tied": [
+    {
+      "kb": "0b000000-0000-4000-8000-000000000004",
+      "type": "type:runbooks",
+      "covers": "covers",
+      "nodes": [
+        {
+          "id": "proc:backup",
+          "kind": "procedure",
+          "facets": {
+            "layer": [
+              "layer:physical",
+              "layer:platform"
+            ]
+          }
+        },
+        {
+          "id": "proc:patching",
+          "kind": "procedure",
+          "facets": {
+            "layer": [
+              "layer:physical"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "tie_links": [
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:backup",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:backup",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a3",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a5",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "0b000000-0000-4000-8000-000000000004",
+      "src": "proc:patching",
+      "dst": "host:rack-a7",
+      "rel": "covers",
+      "origin": "property"
+    }
+  ],
+  "covered_by": {
+    "7a1e0000-0000-4000-8000-000000000001": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:backup"
+      }
+    ],
+    "host:rack-a1": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:backup"
+      },
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a3": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a5": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ],
+    "host:rack-a7": [
+      {
+        "src_kb": "0b000000-0000-4000-8000-000000000004",
+        "src": "proc:patching"
+      }
+    ]
+  },
   "crossing": [
     {
       "name": "hosted-on",

@@ -203,54 +203,6 @@
     },
     {
       "kb": "shop",
-      "src": "proc:backup",
-      "dst": "host:rack-a1",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
-      "src": "proc:backup",
-      "dst": "7a1e0000-0000-4000-8000-000000000001",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
-      "src": "proc:patching",
-      "dst": "host:rack-a1",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
-      "src": "proc:patching",
-      "dst": "host:rack-a3",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
-      "src": "proc:patching",
-      "dst": "host:rack-a5",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
-      "src": "proc:patching",
-      "dst": "host:rack-a7",
-      "rel": "covers",
-      "origin": "property",
-      "default_visible": true
-    },
-    {
-      "kb": "shop",
       "src": "svc:catalog",
       "dst": "team:storefront",
       "rel": "owned_by",
@@ -624,6 +576,54 @@
       "rel": "owned_by",
       "origin": "property",
       "default_visible": true
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:backup",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:backup",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:patching",
+      "dst": "host:rack-a1",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:patching",
+      "dst": "host:rack-a3",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:patching",
+      "dst": "host:rack-a5",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
+    },
+    {
+      "kb": "runbooks",
+      "src": "proc:patching",
+      "dst": "host:rack-a7",
+      "rel": "covers",
+      "origin": "property",
+      "default_visible": false
     }
   ],
   "not_edges": [

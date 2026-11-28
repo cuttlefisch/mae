@@ -13,6 +13,10 @@ until that phase is built.
 - **`partner/`, `partner2/`**: two small KBs for D10. Each holds a `std:ctl-2`, so an unqualified
   link to it from `shop` is ambiguous. `std:ctl-1` exists in `shop` and `partner`, so it resolves
   in its own KB.
+- **`runbooks/`**: a KB of a type tied to the shop's map (D16, `:MAP: tied`). Its procedures
+  cover shop hosts and VMs. The hosts' `COVERED_BY` links name them unqualified and resolve across
+  KBs, because the ids are absent from `shop` and present only here (D10).
+- **`partner2/type-bare.org`**: a type with no `:MAP:` declaration. A map view of it is refused.
 - **`restricted/`**: a KB the test reader may not read. A link into it is `unresolvable` whether its
   target exists (`sec:vault`) or not (`sec:missing`), and the two findings must be identical apart
   from the id the link names.
@@ -25,6 +29,8 @@ until that phase is built.
   - `floor_model.json`: `floor_model/1` for the facet `layer` (T11).
   - `view-hosts-by-status.json`: the one stored view (D7).
   - `federation.json`: which KBs may and may not be federated together (D10).
+  - `map-declarations.json`: which types are in the map, which are tied to it, and which are
+    refused (D16).
 
 Every check type in D6 is exercised by at least one violation in `findings.json` and, where a near
 miss exists, by one entry in `must_not_fire`.
@@ -44,7 +50,8 @@ miss exists, by one entry in `must_not_fire`.
   never the clock (ADR-121 D6). Findings marked `dated` never gate.
 - **KB identities** come from each KB's `kb.org` (`:KB_ID:`, ADR-121 D10). The harness assigns
   nothing.
-- **Access:** the reader may read `shop`, `partner` and `partner2`, but not `restricted`.
+- **Access:** the reader may read `shop`, `runbooks`, `partner` and `partner2`, but not
+  `restricted`.
 - **Federation:** `shop-copy` declares `shop`'s `:KB_ID:`. Registering both is refused
   (`federation.json`).
 
@@ -56,8 +63,9 @@ miss exists, by one entry in `must_not_fire`.
   drawer, D5.2).
 - **Suppressions (D6, D12):** `findings.json` lists them. The proposed `allow:storefront-ledger`
   suppresses nothing, so `svc:storefront-api`'s forbidden path is still reported.
-- **Derived facets (D4):** the procedures' layers in `floor_model.json`. Procedures are never on a
-  floor.
+- **Map placement (D16) and derived facets (D4):** the procedures sit in `floor_model.json`'s
+  `tied` group with their derived layers, linked into the floors by `tie_links`, with the reverse
+  index in `covered_by`. They are never on a floor.
 - **`some_hidden` (floor_model):** true, from `svc:orphan`'s readable link into `restricted`.
 - **Identity over time (D6):** `vm-moved` reports `identity-changed`; `vm-moved-recorded` records
   the move in `IDENTITY_ALIASES` and reports nothing.

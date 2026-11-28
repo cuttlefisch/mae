@@ -198,8 +198,8 @@ facet is one of two kinds, and is never typed by hand:
   places a node on a floor (Visualisation).
 - **Derived through a declared relation** (`:DERIVED_FACET_LAYER: covers`): the set of the facet
   values of what the node reaches by that relation. A procedure that covers a host and a VM has
-  layers {physical, platform}. Derived facets drive views and filters; they never place a node on a
-  floor.
+  layers {physical, platform}. This is the case of a type tied to a map (D16). Derived facets drive
+  views and filters; they never place a node on a floor.
 
 ### D5. Typed links: two authored forms, one projection, and a position on every edge
 
@@ -579,20 +579,53 @@ The record is evidence only where something enforces it:
 published view) and the browser editor (lists, and page creation through a signed manifest op, which
 is not built yet). It is sequenced before T10.
 
+### D16. A type is in a system map or tied to one, and says which (owner's decision)
+
+Some KB types are a system map: their nodes sit on floors by their kind-implied facet (a component
+model). Others only refer to a map and tie into it: procedures, guides, installation instructions,
+designs and records. Those are never on a floor. Every type declares which it is:
+
+- `:MAP: in`, with the facet that makes the floors (`:MAP_FACET: layer`). Its kinds with an implied
+  value of that facet are placed on floors. Its aspects stay overlays on a floor's nodes.
+- `:MAP: tied`, with:
+  - `:TIES_TO:` the map type (and version) it ties into;
+  - `:COVERS:` its covering relation, the one declared relation whose targets it is drawn linking
+    into, with the origins that count (`body`, `property`, `reference`). Only that relation draws:
+    body links and passing mentions never do.
+
+  A tied type's kinds derive their facet values through `:COVERS:` (D4). A tied type may live in
+  its own KB: a procedures KB ties into a components KB on the same daemon, resolved by D10.
+- **No declaration is a declaration error**, as for a missing pinned version (D3). A map view of
+  that KB is refused, and it says why. Nothing infers placement from content.
+
 ### Visualisation is a separate decision; one read contract is the seam
 
 A stacked "floors" view (one floor per ordered facet value, each a 2D layout) belongs to the web
 core's graph module (ADR-119) and gets its own ADR, owned by ADR-119's owner. This ADR owes it one
 read contract, `floor_model/1`. Neither side edits the other's files.
 
-`mae_kb::types::floor_model(kb, type, facet) -> FloorModel`, served as JSON under the KB's ordinary
-access check:
+`mae_kb::types::floor_model(kb, type, facet) -> FloorModel`, for a type declared `:MAP: in` (D16),
+served as JSON under the KB's ordinary access check:
 - `floors`: the facet's value nodes in `:ORDER:`, each `{id, label, order}`;
-- `nodes`: each node of the type's kinds, `{id, kind, kb, floor?, facets, proposed?}`.
-  - `floor` is the implied facet value, absent for a kind without one. Derived-facet kinds, such as
-    documents, are never on a floor.
+- `nodes`: each node of the map type's kinds with an implied value of the facet, `{id, kind, kb,
+  floor, facets, proposed?}`.
+  - `floor` is the implied facet value.
   - `facets` holds every implied and derived value.
   - `proposed: true` marks a proposed node (D15).
+- `tied`: the **off-stack** groups, one per tied KB and type the reader may read, `{kb, type,
+  covers, nodes: [{id, kind, facets, proposed?}]}`.
+  - They are drawn beside the stack, never inside a floor's 2D map.
+  - `facets` holds each node's derived set (a procedure covering a host and a VM has two layers).
+- `tie_links`: `{src_kb, src, dst, rel, origin}`, from each tied node to each map node it reaches by
+  its type's `:COVERS:` relation, with the declared origins only.
+  - The view draws each link from the tied node's off-stack point to the map node on its floor,
+    crossing floors as needed.
+- `covered_by`: the reverse index, `{dst: [{src_kb, src}]}`, for every map node, across the tied KBs
+  the reader may read.
+  - Selecting a tied node highlights what it covers on every floor; selecting a map node lists what
+    covers it. Those are the view's behaviours; the contract supplies both directions.
+  - A tied KB or link the reader cannot read is never listed. It sets `some_hidden`, like any other
+    unresolvable link.
 - `crossing`: relations marked `:CROSSES_FACET:`, `{name, inverse}`. Their edges are fetched on demand
   through D8, never shipped whole;
 - `overlays`: what is marked `:OVERLAY:`, `{name, kinds, relations}`;
@@ -611,7 +644,7 @@ Revised after the owner named multi-KB integration and views as important.
   - D10's basics: declared KB identity, own-KB-first resolution, qualified targets, unresolvable
     under access, refusal of same-identity federation;
   - D7: computed views in the editor (across KBs) and one stored index;
-  - D11, D12's editor-side cut, D13, D14's core, D15;
+  - D11, D12's editor-side cut, D13, D14's core, D15, D16;
   - one native type;
   - `floor_model/1`.
 - **Deferred:**
@@ -717,6 +750,9 @@ the web core's cross-KB views.
 - **Time:** two runs with the same instant give byte-identical reports. A dated finding never gates.
 - **Identity over time:** a VM that moves host with an alias keeps its identity. Without the alias,
   `identity-changed` is reported.
+- **Map placement (D16):** a type with no `:MAP:` declaration gets no map view. A tied type's body
+  links and passing mentions never draw; only its declared covering relation does. A tied KB the
+  reader cannot read is never listed and sets `some_hidden`.
 - **Federation:** two KBs with the same `:KB_ID:` are refused. An id in its own KB never reports
   ambiguity.
 - **Migration:** a new required property writes nothing to any node. A rejected proposal is not
@@ -800,6 +836,10 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
 - **H13:** a table's kind marker. **Fixed:** D5.9.
 - **H14:** D10's resolution order. **Fixed:** D10.
 - **New:** a KB has no identity that survives a copy. **Fixed:** D10's `:KB_ID:` declaration.
+- **Map placement, owner's decision (2026-11-28):** types are in a system map or tied to it, and
+  tied ones stay outside the stacked floors and link into them by a declared covering relation.
+  **Added:** D16, and `floor_model/1`'s `tied`, `tie_links` and `covered_by`. Tied kinds left
+  `nodes`; nothing consumes the contract yet, so it stays version 1.
 - **H15 (H), after the fix round:** the rederive pass keeps typed rows no body declares, so property
   edges in `links` would survive a rollback, on surfaces with no filter. **Changed:** D1 and D5.4 put
   them in `prop_links`, with set-semantics union and both origins in `link_meta`. The first user

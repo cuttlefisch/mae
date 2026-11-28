@@ -3,6 +3,8 @@
 :ID: type:shop-map
 :KIND: kb-type
 :TYPE_VERSION: 1
+:MAP: in
+:MAP_FACET: layer
 :END:
 
 * Vocabulary layer
@@ -163,13 +165,6 @@
 | proto  | yes      | ref(proto)                    |
 | port   | yes      | pattern(^[0-9]+(-[0-9]+)?$)   |
 | app    | yes      | string                        |
-
-* Kind procedure
-:PROPERTIES:
-:DECL: kind
-:NAME: procedure
-:DERIVED_FACET_LAYER: covers
-:END:
 
 * Kind allowance
 :PROPERTIES:
