@@ -283,6 +283,46 @@ struct CachedDerive {
     result: Arc<DerivedMembership>,
 }
 
+/// What [`DocStore::apply_patch`] applies.
+pub(crate) enum Patch<'a> {
+    /// An update the caller already has.
+    Bytes(&'a [u8]),
+    /// A restore (ADR-116 Amendment 2): a character diff to `target` from the
+    /// document as it stands, computed under its lock, with the rollback
+    /// version cut after it in the same transaction.
+    Restore {
+        target: &'a mae_sync::kb::MaterializedNode,
+        after: Box<crate::storage::AfterCut>,
+    },
+}
+
+impl Patch<'_> {
+    /// The update to apply to `sync`, and the version to cut after it.
+    /// Refused, with nothing applied, when the target's attachments cannot be
+    /// restored onto the node (as the seed refuses).
+    fn resolve(
+        self,
+        doc_name: &str,
+        sync: &TextSync,
+    ) -> Result<(Vec<u8>, Option<crate::storage::AfterCut>), StorageError> {
+        let (target, after) = match self {
+            Patch::Bytes(update) => return Ok((update.to_vec(), None)),
+            Patch::Restore { target, after } => (target, after),
+        };
+        let mut node = mae_sync::kb::KbNodeDoc::from_bytes(&sync.encode_state())
+            .map_err(|e| StorageError::Sqlite(format!("{doc_name}: {e}")))?;
+        let update = node.assign(target);
+        if node.attachments() != target.attachments {
+            return Err(StorageError::Sqlite(format!(
+                "{doc_name}: the version's attachments cannot be restored onto the node; nothing was written"
+            )));
+        }
+        validate_update(&update)
+            .map_err(|e| StorageError::Sqlite(format!("invalid update: {e}")))?;
+        Ok((update, Some(*after)))
+    }
+}
+
 /// Apply `update` to `doc` in memory. For a collection: whether it changed
 /// what "is E2E" is read from, the only kind of write that can switch the KB
 /// (`doc_store_e2e_switch`); `false` for any other document.
@@ -589,7 +629,7 @@ impl DocStore {
         name: Option<String>,
         summary: Option<String>,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
-        self.history_cut_with(kb_id, node_id, kind, name, summary, None, None, false)
+        self.history_cut_with(kb_id, node_id, kind, name, summary, false)
             .await
     }
 
@@ -605,22 +645,11 @@ impl DocStore {
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
         use mae_sync::kb::history::VersionKind;
         let kind = VersionKind::Named;
-        self.history_cut_with(
-            kb_id,
-            node_id,
-            kind,
-            Some(name),
-            summary,
-            None,
-            None,
-            if_changed,
-        )
-        .await
+        self.history_cut_with(kb_id, node_id, kind, Some(name), summary, if_changed)
+            .await
     }
 
-    /// [`Self::history_checkpoint`] with a rollback's `restored_from` and
-    /// request, and a checkpoint's `if_changed`.
-    #[allow(clippy::too_many_arguments)]
+    /// [`Self::history_checkpoint`] with a checkpoint's `if_changed`.
     async fn history_cut_with(
         &self,
         kb_id: &str,
@@ -628,8 +657,6 @@ impl DocStore {
         kind: mae_sync::kb::history::VersionKind,
         name: Option<String>,
         summary: Option<String>,
-        restored_from: Option<u64>,
-        request: Option<mae_sync::kb::history::RestoreRequest>,
         if_changed: bool,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
         let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
@@ -652,8 +679,8 @@ impl DocStore {
             content,
             name,
             summary,
-            restored_from,
-            request,
+            restored_from: None,
+            request: None,
             if_changed,
         };
         let now = ((self.clock)() / 1000) as i64;
@@ -661,64 +688,67 @@ impl DocStore {
     }
 
     /// ADR-116 D6 + Amendment 2: restore node `node_id` to `target` (a
-    /// verified version's content) at the member-signed `request`.
-    /// 1. The current state is kept as a version first, if it is not the
-    ///    latest already.
-    /// 2. The target is written as the daemon's OWN write, a character diff
-    ///    of every field (`KbNodeDoc::assign`, ADR-092), through
-    ///    `apply_update`, so the epoch fence, the WAL, history and every peer
-    ///    see it like any edit.
-    /// 3. A `rollback` version is cut, always, carrying the request.
+    /// verified version's content) at the member-signed `request`, as ONE
+    /// write under the document's lock and in one transaction:
+    /// 1. the request's `base_seq` must still be the latest version, else
+    ///    [`StorageError::HistoryMoved`] (two restores from one base cannot
+    ///    both land);
+    /// 2. the current state is kept as an edit version first, by the
+    ///    handoff any write by a new editor cuts, if it is not covered;
+    /// 3. the target is written as the daemon's OWN write, a character diff
+    ///    of every field (`KbNodeDoc::assign`, ADR-092) from the state as it
+    ///    stands, so the epoch fence, the WAL and every peer see it like any
+    ///    edit;
+    /// 4. a `rollback` version of the node the write leaves, carrying the
+    ///    request, is cut after it.
     ///
-    /// Returns that version and the update (for the caller to broadcast).
-    /// Refused before anything is written if `assign` cannot reproduce the
-    /// target's attachments, as the seed refuses.
+    /// All of it commits or none does. Refused, with nothing written, if the
+    /// target's attachments cannot be restored. Returns that version and the
+    /// update (for the caller to broadcast).
     pub async fn history_rollback(
         &self,
         kb_id: &str,
         node_id: &str,
         target: &mae_sync::kb::MaterializedNode,
         request: mae_sync::kb::history::RestoreRequest,
-    ) -> Result<(mae_sync::kb::history::HistoryEntry, Vec<u8>, u64), StorageError> {
+    ) -> Result<(crate::storage::Listed, Vec<u8>, u64), StorageError> {
         use mae_sync::kb::history::VersionKind;
-        self.history_checkpoint(kb_id, node_id, VersionKind::Edit, None, None)
-            .await?;
         let doc_name = mae_sync::kb_node_doc_name(kb_id, node_id);
-        let (state, _) = self.encode_state_and_sv(&doc_name).await?;
-        let mut doc = mae_sync::kb::KbNodeDoc::from_bytes(&state)
-            .map_err(|e| StorageError::Sqlite(format!("{doc_name}: {e}")))?;
-        let update = doc.assign(target);
-        if doc.attachments() != target.attachments {
-            return Err(StorageError::Sqlite(format!(
-                "{doc_name}: the version's attachments cannot be restored onto the node; nothing was written"
-            )));
+        if !self.has_durable_doc(&doc_name).await {
+            return Err(StorageError::DurableDocMissing(doc_name));
         }
+        let (seq, base_seq) = (request.op.seq, request.op.base_seq);
+        let summary = format!("restored v{seq} at the request of {}", request.op.author);
+        let after = crate::storage::AfterCut {
+            checkpoint: Checkpoint {
+                kb_id: kb_id.to_string(),
+                node_id: node_id.to_string(),
+                kind: VersionKind::Rollback,
+                content: target.clone(),
+                name: None,
+                summary: Some(summary),
+                restored_from: Some(seq),
+                request: Some(request),
+                if_changed: false,
+            },
+            base_seq,
+        };
         let by = crate::doc_editors::Attribution::Internal(
             crate::doc_editors::InternalWriter::HistoryRollback,
         );
-        let wal = self
-            .apply_update(&doc_name, &update, None, by)
-            .await?
-            .wal_seq;
-        let seq = request.op.seq;
-        let summary = Some(format!(
-            "restored v{seq} at the request of {}",
-            request.op.author
-        ));
-        let entry = self
-            .history_cut_with(
-                kb_id,
-                node_id,
-                VersionKind::Rollback,
-                None,
-                summary,
-                Some(seq),
-                Some(request),
-                false,
-            )
-            .await?
-            .ok_or_else(|| StorageError::Sqlite("a rollback version was not written".into()))?;
-        Ok((entry, update, wal))
+        let patch = Patch::Restore {
+            target,
+            after: Box::new(after),
+        };
+        let applied = self.apply_patch(&doc_name, patch, None, by.into()).await?;
+        // The version this write cut: the rollback covering its WAL id. A
+        // later write may have cut another since the lock was released.
+        let recent = self.storage.history_page(kb_id, node_id, None, 3).await?;
+        let entry = recent
+            .into_iter()
+            .find(|l| l.entry.kind == VersionKind::Rollback && l.entry.wal_to == applied.wal_seq)
+            .ok_or_else(|| StorageError::Sqlite("the rollback version was not found".into()))?;
+        Ok((entry, applied.update, applied.wal_seq))
     }
 
     /// Whether any version in `kb_id`'s history still holds content (ADR-116).
@@ -1626,7 +1656,19 @@ impl DocStore {
         // Validate before touching storage.
         validate_update(update)
             .map_err(|e| StorageError::Sqlite(format!("invalid update: {e}")))?;
+        self.apply_patch(doc_name, Patch::Bytes(update), client_id, by.into())
+            .await
+    }
 
+    /// [`Self::apply_update`] for a [`Patch`]: an update the caller has, or
+    /// one computed under the document's lock (a restore).
+    pub(crate) async fn apply_patch(
+        &self,
+        doc_name: &str,
+        patch: Patch<'_>,
+        client_id: Option<u64>,
+        by: Writer<'_>,
+    ) -> Result<ApplyResult, StorageError> {
         // A collection write holds its KB's switch gate first (lock order:
         // `doc_store_e2e_switch`), so a review request and a switch serialize.
         let switch = self.collection_switch_gate(doc_name).await;
@@ -1638,58 +1680,11 @@ impl DocStore {
         let entry = self.get_or_create_allowing_durable(doc_name).await?;
         #[cfg(test)]
         Self::pause_at(&self.pauses.apply).await;
-
-        // Apply, measure, log — all under the document's lock, so no other update
-        // interleaves and no reader sees a state that is then taken back.
-        //
-        // @ai-caution: [sync] The size check measures the document AFTER applying,
-        // never "size before + update length": yrs holds an update whose
-        // dependencies are missing as pending, and a later small update integrates
-        // it, so an update's length does not bound how much the document grows.
-        let (should_compact, wal_id) = {
+        let kb = switch.as_ref().map(|(k, _)| k.as_str());
+        let (should_compact, wal_id, update) = {
             let mut doc = entry.lock().await;
-            // ADR-116 D2: decided before the update lands, since the version a
-            // handoff cuts is the node as the previous session left it.
-            let by: Writer = by.into();
-            let mut stamp = self.stamp(by);
-            stamp.checkpoint = self.handoff(doc_name, &doc.sync, &stamp.editors).await?;
-            let (before, pending_before) = (doc.sync.payload_bytes(), doc.sync.pending_digest());
-            let kb = switch.as_ref().map(|(k, _)| k.as_str());
-            let removal = self.removal_baseline(kb, &doc.sync).await;
-            let list = self.list_baseline(kb, &by, &doc.sync);
-            let touched = apply_in_memory(&mut doc, update, switch.is_some())?;
-            let coll_touched = kb.filter(|_| touched);
-            self.refuse_applied(doc_name, &mut doc, (before, coll_touched, removal), list)
-                .await?;
-
-            // WAL append (durability) before the update is acknowledged or relayed.
-            // The editor record commits with it, or neither does — including any
-            // held-back content this update integrated (`PendingChange`).
-            stamp.pending = PendingChange::between(&pending_before, &doc.sync.pending_digest());
-            let wal_id = match self
-                .storage
-                .wal_append(doc_name, update, client_id, &stamp)
-                .await
-            {
-                Ok(id) => id,
-                Err(e) => {
-                    self.restore_from_storage(doc_name, &mut doc).await?;
-                    return Err(e);
-                }
-            };
-            debug!(
-                doc = doc_name,
-                update_len = update.len(),
-                wal_id,
-                "apply_update: WAL appended"
-            );
-            doc.wal_seq = wal_id;
-            doc.update_count += 1;
-            doc.last_activity = std::time::Instant::now();
-
-            // Force compaction at WAL entry hard limit.
-            let forced = self.max_wal_entries > 0 && doc.update_count >= self.max_wal_entries;
-            (forced || doc.update_count >= self.compact_threshold, wal_id)
+            self.apply_locked(doc_name, &mut doc, kb, patch, client_id, by)
+                .await?
         };
         drop((gate, switch)); // before compacting, which takes the gate again
         self.note_kb_write(doc_name); // committed: before anything below can fail
@@ -1703,9 +1698,98 @@ impl DocStore {
         self.emit_change(doc_name);
 
         Ok(ApplyResult {
-            update: update.to_vec(),
+            update,
             wal_seq: wal_id,
         })
+    }
+
+    /// Apply, measure, log — all under the document's lock (held by the
+    /// caller), so no other update interleaves and no reader sees a state that
+    /// is then taken back. Returns whether to compact, the WAL id and the
+    /// update applied.
+    ///
+    /// @ai-caution: [sync] The size check measures the document AFTER applying,
+    /// never "size before + update length": yrs holds an update whose
+    /// dependencies are missing as pending, and a later small update integrates
+    /// it, so an update's length does not bound how much the document grows.
+    async fn apply_locked(
+        &self,
+        doc_name: &str,
+        doc: &mut DocEntry,
+        kb: Option<&str>,
+        patch: Patch<'_>,
+        client_id: Option<u64>,
+        by: Writer<'_>,
+    ) -> Result<(bool, u64, Vec<u8>), StorageError> {
+        // ADR-116 D2: decided before the update lands, since the version a
+        // handoff cuts is the node as the previous session left it.
+        let mut stamp = self.stamp(by);
+        stamp.checkpoint = self.handoff(doc_name, &doc.sync, &stamp.editors).await?;
+        let (update, after) = patch.resolve(doc_name, &doc.sync)?;
+        let (before, pending_before) = (doc.sync.payload_bytes(), doc.sync.pending_digest());
+        let removal = self.removal_baseline(kb, &doc.sync).await;
+        let list = self.list_baseline(kb, &by, &doc.sync);
+        let touched = apply_in_memory(doc, &update, kb.is_some())?;
+        let coll_touched = kb.filter(|_| touched);
+        self.refuse_applied(doc_name, doc, (before, coll_touched, removal), list)
+            .await?;
+        stamp.after = match after {
+            Some(a) => Some(self.restored_as_asked(doc_name, doc, a).await?),
+            None => None,
+        };
+
+        // WAL append (durability) before the update is acknowledged or relayed.
+        // The editor record commits with it, or neither does — including any
+        // held-back content this update integrated (`PendingChange`).
+        stamp.pending = PendingChange::between(&pending_before, &doc.sync.pending_digest());
+        let wal_id = match self
+            .storage
+            .wal_append(doc_name, &update, client_id, &stamp)
+            .await
+        {
+            Ok(id) => id,
+            Err(e) => {
+                self.restore_from_storage(doc_name, doc).await?;
+                return Err(e);
+            }
+        };
+        debug!(
+            doc = doc_name,
+            update_len = update.len(),
+            wal_id,
+            "apply_update: WAL appended"
+        );
+        doc.wal_seq = wal_id;
+        doc.update_count += 1;
+        doc.last_activity = std::time::Instant::now();
+
+        // Force compaction at WAL entry hard limit.
+        let forced = self.max_wal_entries > 0 && doc.update_count >= self.max_wal_entries;
+        let compact = forced || doc.update_count >= self.compact_threshold;
+        Ok((compact, wal_id, update))
+    }
+
+    /// A restore's version, of the node as the restore leaves it, which must
+    /// be the version asked for: else the write is taken back (a restore is
+    /// computed under the same lock, so this holds unless `assign` cannot
+    /// reproduce the target).
+    async fn restored_as_asked(
+        &self,
+        doc_name: &str,
+        doc: &mut DocEntry,
+        mut after: crate::storage::AfterCut,
+    ) -> Result<crate::storage::AfterCut, StorageError> {
+        let left = mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_state())
+            .map(|n| n.materialize())
+            .ok();
+        if left.as_ref() != Some(&after.checkpoint.content) {
+            self.restore_from_storage(doc_name, doc).await?;
+            return Err(StorageError::Sqlite(format!(
+                "{doc_name}: the restore did not reproduce the version; nothing was written"
+            )));
+        }
+        after.checkpoint.content = left.expect("checked");
+        Ok(after)
     }
 
     /// Get the state vector for a document (for sync protocol).
@@ -2292,6 +2376,10 @@ pub use review_freeze::{FreezeError, Frozen};
 #[cfg(test)]
 #[path = "doc_replace_race_tests.rs"]
 mod replace_race_tests;
+
+#[cfg(test)]
+#[path = "doc_store_rollback_tests.rs"]
+mod rollback_tests;
 
 #[cfg(test)]
 mod tests {

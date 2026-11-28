@@ -1024,8 +1024,7 @@ fn rollback_op(req: &RollbackReq, author: String) -> Result<RollbackOp, ApiError
         epoch: decimal_u64("epoch", &req.epoch)?,
         issued_at: req.issued_at,
     };
-    op.check()?;
-    Ok(op)
+    op.check().map(|()| op).map_err(ApiError::from)
 }
 
 /// The params `kb/history.rollback` reads, so the client sends them as they

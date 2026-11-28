@@ -312,6 +312,9 @@ pub struct EditStamp {
     /// A version of the node cut in the same transaction, before this write
     /// (ADR-116 D2: a handoff).
     pub checkpoint: Option<crate::storage::Checkpoint>,
+    /// A version cut in the same transaction, after this write (ADR-116
+    /// Amendment 2: a rollback), only while its base is the latest version.
+    pub after: Option<crate::storage::AfterCut>,
 }
 
 impl EditStamp {
@@ -322,6 +325,7 @@ impl EditStamp {
             pending: PendingChange::default(),
             resets_origin: false,
             checkpoint: None,
+            after: None,
         }
     }
 }

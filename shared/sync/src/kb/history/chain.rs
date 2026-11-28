@@ -179,6 +179,14 @@ fn shape_fault(e: &HistoryEntry) -> Option<&'static str> {
         if op.base_seq >= e.seq {
             return Some("the request was made before the rollback, from an earlier version");
         }
+        // The restore is one write that lands only while `base_seq` is the
+        // latest version, and cuts at most the state before it and itself:
+        // an old request cannot be appended later as if just made.
+        if e.seq > op.base_seq.saturating_add(2) {
+            return Some(
+                "the rollback is more than two versions after the version its request saw",
+            );
+        }
     }
     if e.wal_from > e.wal_to {
         return Some("the WAL range is reversed");

@@ -89,7 +89,13 @@ pub(super) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
     // ADR-116 Amendment 2: a store made before the column existed gains it,
     // NULL on every existing row (none of which is a rollback).
     if !super::seed_record::has_column(conn, "kb_node_history", "request")? {
-        conn.execute("ALTER TABLE kb_node_history ADD COLUMN request TEXT")?;
+        // Another open of the same store may add it between the check and
+        // here: a column that now exists is the outcome either way.
+        if let Err(e) = conn.execute("ALTER TABLE kb_node_history ADD COLUMN request TEXT") {
+            if !super::seed_record::has_column(conn, "kb_node_history", "request")? {
+                return Err(e);
+            }
+        }
     }
     Ok(())
 }
@@ -504,13 +510,34 @@ pub(super) fn cut_in_txn(
     Ok(Some(entry))
 }
 
+/// A version cut AFTER a write, in the write's transaction, of the node the
+/// write leaves: a rollback, carrying its request (ADR-116 Amendment 2). It
+/// is cut only while `base_seq` is still the node's latest version, checked
+/// before any cut the write makes, and its failure takes the write back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AfterCut {
+    pub checkpoint: Checkpoint,
+    pub base_seq: u64,
+}
+
 /// Cut the version `by` carries, if any, inside the caller's transaction:
-/// the version an update cuts commits with that update (ADR-116 D2).
+/// the version an update cuts commits with that update (ADR-116 D2). A write
+/// that also carries an [`AfterCut`] is refused here first unless its
+/// `base_seq` is still the latest version.
 pub(super) fn cut_for(
     conn: &sqlite::Connection,
     doc_name: &str,
     by: &crate::doc_editors::EditStamp,
 ) -> Result<(), StorageError> {
+    if let Some(a) = &by.after {
+        let latest = tail(conn, &a.checkpoint.kb_id, &a.checkpoint.node_id)?.map_or(0, |e| e.seq);
+        if latest != a.base_seq {
+            return Err(StorageError::HistoryMoved {
+                base_seq: a.base_seq,
+                latest,
+            });
+        }
+    }
     let Some(cp) = &by.checkpoint else {
         return Ok(());
     };
@@ -521,6 +548,30 @@ pub(super) fn cut_for(
     }
     cut_in_txn(conn, doc_name, cp.clone(), (by.at_ms / 1000) as i64)?;
     Ok(())
+}
+
+/// Cut the [`AfterCut`] `by` carries, after the write is in the WAL, so the
+/// version covers it. A cut that writes nothing (an E2E KB) fails the write.
+pub(super) fn cut_after(
+    conn: &sqlite::Connection,
+    doc_name: &str,
+    by: &crate::doc_editors::EditStamp,
+) -> Result<(), StorageError> {
+    let Some(a) = &by.after else {
+        return Ok(());
+    };
+    let cp = &a.checkpoint;
+    if mae_sync::kb_node_doc_name(&cp.kb_id, &cp.node_id) != doc_name {
+        return Err(StorageError::Sqlite(
+            "history: a checkpoint names another document".into(),
+        ));
+    }
+    match cut_in_txn(conn, doc_name, cp.clone(), (by.at_ms / 1000) as i64)? {
+        Some(_) => Ok(()),
+        None => Err(StorageError::Sqlite(
+            "history: the version a write carries was not cut".into(),
+        )),
+    }
 }
 
 fn insert(conn: &sqlite::Connection, e: &HistoryEntry) -> Result<(), sqlite::Error> {

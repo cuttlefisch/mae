@@ -567,10 +567,17 @@ async fn rollback(
         }
     };
     let author = request.op.author.clone();
-    let (entry, update, wal_seq) = doc_store
+    let (listed, update, wal_seq) = doc_store
         .history_rollback(&kb_id, &node_id, &target, request)
         .await
-        .map_err(|e| McpError::internal_fault(format!("rollback: {e}")))?;
+        .map_err(|e| match e {
+            // A restore from the same base landed first (checked in the write).
+            StorageError::HistoryMoved { latest, .. } => {
+                McpError::stale_version(e.to_string(), &node_id, &latest.to_string())
+            }
+            e => McpError::internal_fault(format!("rollback: {e}")),
+        })?;
+    let entry = &listed.entry;
     broadcaster
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -582,7 +589,7 @@ async fn rollback(
         });
     info!(session = session_id, kb_id = %kb_id, node_id = %node_id, seq = entry.seq,
         restored_from = ?entry.restored_from, requested_by = %author, "kb/history.rollback");
-    let mut out = entry_json(&entry);
+    let mut out = record_json(entry, listed.pruned);
     out["requested_by"] = serde_json::json!(author);
     out["request_verified"] = serde_json::json!(true);
     Ok(out)

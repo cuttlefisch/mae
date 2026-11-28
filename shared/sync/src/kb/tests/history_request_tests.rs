@@ -150,3 +150,27 @@ fn seal_refuses_a_request_that_does_not_match_its_rollback() {
         "a request that does not verify"
     );
 }
+
+/// A rollback is cut one or two versions after the version its request saw
+/// (two when the state before it is kept first), never later: an old signed
+/// request cannot be appended to the chain afterwards as if just made.
+#[test]
+fn a_rollback_is_cut_right_after_the_version_its_request_saw() {
+    let mut c: Vec<HistoryEntry> = Vec::new();
+    for seq in 1..=5 {
+        c.push(seal(KB, NODE, c.last(), draft(seq, None), &key()).unwrap());
+    }
+    let at6 = |base: u64| {
+        seal(
+            KB,
+            NODE,
+            c.last(),
+            draft(6, Some(RestoreRequest::for_test(KB, NODE, 1, base))),
+            &key(),
+        )
+    };
+    assert!(at6(5).is_ok(), "right after the version seen");
+    assert!(at6(4).is_ok(), "after the state before was kept");
+    assert!(at6(3).is_err(), "three versions on: an old request");
+    assert!(at6(1).is_err());
+}

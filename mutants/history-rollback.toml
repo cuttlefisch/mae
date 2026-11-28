@@ -150,3 +150,62 @@ find = '''        "kb/history.verify" => verify(doc_store, who, hub, params).awa
 replace = '''        "kb/history.verify" => verify(doc_store, who, hub, params).await,
         "kb/history.checkpoint" => checkpoint(doc_store, who, hub, params).await,
         _ => return None,'''
+
+[[mutant]]
+id = "history-rollback/base-checked-outside-the-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(two_restores_from_one_base_land_once)"
+ref = "review of P4: two restores from one base cannot both land"
+[[mutant.edit]]
+file = "daemon/src/storage_history.rs"
+find = '''        if latest != a.base_seq {'''
+replace = '''        if false && latest != a.base_seq {'''
+
+[[mutant]]
+id = "history-rollback/version-cut-failure-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failed_cut_takes_the_restore_back)"
+ref = "review of P4: a restore without its rollback version is taken back"
+[[mutant.edit]]
+file = "daemon/src/storage.rs"
+find = '''            history::cut_after(&conn, doc_name, by)?;'''
+replace = '''            let _ = history::cut_after(&conn, doc_name, by);'''
+
+[[mutant]]
+id = "history-rollback/refused-restore-writes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_refused_restore_writes_nothing)"
+ref = "review of P4: an unreproducible restore writes nothing (both guards off)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if node.attachments() != target.attachments {'''
+replace = '''        if false && node.attachments() != target.attachments {'''
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if left.as_ref() != Some(&after.checkpoint.content) {'''
+replace = '''        if false && left.as_ref() != Some(&after.checkpoint.content) {'''
+
+[[mutant]]
+id = "history-rollback/request-not-bound-to-its-position"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_rollback_is_cut_right_after_the_version_its_request_saw)"
+ref = "review of P4: an old request cannot be appended later"
+[[mutant.edit]]
+file = "shared/sync/src/kb/history/chain.rs"
+find = '''        if e.seq > op.base_seq.saturating_add(2) {'''
+replace = '''        if e.seq > op.base_seq.saturating_add(2) && false {'''
+
+[[mutant]]
+id = "history-rollback/wasm-check-skipped"
+runner = "editor"
+targets = ["-p", "mae-crypto-wasm", "--test", "rollback_op"]
+filter = "test(unencodable_and_malformed_requests_are_refused)"
+ref = "the module refuses a restore of nothing before signing"
+[[mutant.edit]]
+file = "shared/crypto-wasm/src/api.rs"
+find = '''    op.check().map(|()| op).map_err(ApiError::from)'''
+replace = '''    Ok(op)'''

@@ -187,6 +187,13 @@ pub(crate) async fn verify_rollback_op(
         epoch,
         issued_at,
     };
+    if let Err(e) = op.check() {
+        // Named for what it is, not as a bad signature (it never verifies).
+        return Err(Refusal::new(
+            RefusalKind::SignatureInvalid,
+            format!("malformed signed rollback request: {e}"),
+        ));
+    }
     if !op.verify(&sig, &pubkey) {
         return Err(Refusal::new(
             RefusalKind::SignatureInvalid,
