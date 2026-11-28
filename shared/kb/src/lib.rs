@@ -52,6 +52,8 @@ pub mod import_plan;
 
 pub mod kb_build;
 pub mod kb_identity;
+#[cfg(all(test, feature = "crdt"))]
+mod kind_written_tests;
 pub mod migrate;
 pub mod node_property;
 pub mod org;
@@ -384,6 +386,14 @@ pub struct Node {
     /// Human-readable title shown at the top of the KB buffer.
     pub title: String,
     pub kind: NodeKind,
+    /// The kind as written (ADR-114 D1), when it is known: `kind` is its
+    /// lossy enum, which cannot hold a domain kind (`procedimiento`) or
+    /// another case (`Task`). `Some` even when it is the enum's own
+    /// spelling; `None` means not known, as for a node read from a store
+    /// row, which holds only the enum. Read it through [`Node::kind_str`],
+    /// which ignores it once `kind` no longer resolves from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind_written: Option<String>,
     /// Markdown body. May contain `[[link]]` markers that the renderer
     /// styles as hyperlinks.
     pub body: String,
@@ -479,6 +489,7 @@ impl Node {
             id: id.into(),
             title: title.into(),
             kind,
+            kind_written: None,
             body: body.into(),
             tags: Vec::new(),
             todo_state: None,
@@ -492,6 +503,74 @@ impl Node {
             created_at: None,
             attachments: BTreeMap::new(),
             edge_cache: Default::default(),
+        }
+    }
+
+    /// Set the kind from its written form, as text and documents carry it:
+    /// `kind` is its lossy enum, and the written form is kept when the enum
+    /// does not spell it (ADR-114 D1).
+    pub fn with_kind_written(mut self, written: &str) -> Self {
+        self.set_kind_written(written);
+        self
+    }
+
+    /// [`Node::with_kind_written`] in place.
+    /// An empty or blank written kind is no kind: the node is a `note`,
+    /// written as `note`. To change a node's kind, set it through here: an
+    /// assignment of `kind` to the enum a stale written kind resolves to
+    /// (`procedimiento` to `Note`) is indistinguishable from no change.
+    pub fn set_kind_written(&mut self, written: &str) {
+        if written.trim().is_empty() {
+            self.kind = NodeKind::Note;
+            self.kind_written = Some(NodeKind::Note.as_str().to_string());
+            return;
+        }
+        self.kind = NodeKind::from_str_lossy(written);
+        self.kind_written = Some(written.to_string());
+    }
+
+    /// Learn the kind as written from this node's own document when it is
+    /// not known (a node read from a store row). The one write path does
+    /// this before an edit, and the node buffer before it shows a node, so
+    /// what the user sees and what an edit compares against is the
+    /// document's kind, not the row's enum.
+    #[cfg(feature = "crdt")]
+    pub fn hydrate_kind_from_doc(&mut self) {
+        if self.kind_written.is_some() {
+            return;
+        }
+        let Some(bytes) = &self.crdt_doc else { return };
+        let Ok(doc) = mae_sync::kb::KbNodeDoc::from_bytes(bytes) else {
+            return;
+        };
+        if let Some(k) = doc.kind().filter(|k| !k.trim().is_empty()) {
+            self.set_kind_written(&k);
+        }
+    }
+
+    /// The kind to write anywhere a kind is stored as text: the written form
+    /// while `kind` still resolves from it, else `kind`'s own spelling. Code
+    /// that assigns `kind` directly thereby changes what is written, and is
+    /// never overridden by a stale written form.
+    pub fn kind_str(&self) -> &str {
+        match &self.kind_written {
+            Some(w) if NodeKind::from_str_lossy(w) == self.kind => w,
+            _ => self.kind.as_str(),
+        }
+    }
+
+    /// The kind to write into an EXISTING document whose kind is
+    /// `existing`: `None` means leave the document's kind as it is. A node
+    /// that does not carry its written kind (one read from a store row,
+    /// which holds only the enum) must not overwrite a document's domain
+    /// kind with the enum's spelling just because the two resolve alike.
+    #[cfg(feature = "crdt")]
+    fn kind_for_existing_doc(&self, existing: Option<&str>) -> Option<&str> {
+        match existing {
+            Some(e) if self.kind_written.is_none() && NodeKind::from_str_lossy(e) == self.kind => {
+                None
+            }
+            _ => Some(self.kind_str()),
         }
     }
 
@@ -561,7 +640,11 @@ impl Node {
     /// ADR-093: push every non-text `Node` field into a `KbNodeDoc`.
     #[cfg(feature = "crdt")]
     fn write_v2_fields(&self, doc: &mut mae_sync::kb::KbNodeDoc) {
-        let _ = doc.set_kind(Some(self.kind.as_str()));
+        // ADR-114 D1: never the enum's spelling over a document's domain kind.
+        // An unchanged kind writes no op: `set_kind` skips an equal value.
+        if let Some(kind) = self.kind_for_existing_doc(doc.kind().as_deref()) {
+            let _ = doc.set_kind(Some(kind));
+        }
         let _ = doc.set_todo_state(self.todo_state.as_deref());
         let _ = doc.set_priority(self.priority.map(|c| c.to_string()).as_deref());
         let _ = doc.set_source_version(self.source_version);
@@ -614,7 +697,7 @@ impl Node {
         self.body = doc.body();
         self.tags = doc.tags();
         if let Some(k) = doc.kind() {
-            self.kind = NodeKind::from_str_lossy(&k);
+            self.set_kind_written(&k);
         }
         if doc.schema_version() >= 2 {
             self.todo_state = doc.todo_state();
@@ -652,12 +735,10 @@ impl Node {
         source: NodeSource,
     ) -> Self {
         let mat = doc.materialize();
-        let resolved_kind = mat
-            .kind
-            .as_deref()
-            .map(NodeKind::from_str_lossy)
-            .unwrap_or(kind);
-        let mut node = Node::new(mat.id, mat.title, resolved_kind, mat.body);
+        let mut node = Node::new(mat.id, mat.title, kind, mat.body);
+        if let Some(written) = mat.kind.as_deref() {
+            node.set_kind_written(written);
+        }
         node.tags = mat.tags;
         // #710: the DOCUMENT's provenance wins; `source` is only the fallback for
         // a document that does not carry one. Before this, every projected node
@@ -1741,6 +1822,7 @@ impl KnowledgeBase {
                         id: node.id.clone(),
                         title: node.title.clone(),
                         kind: node.kind,
+                        kind_written: node.kind_written.clone(),
                         body: String::new(),
                         tags: node.tags.clone(),
                         todo_state: node.todo_state.clone(),

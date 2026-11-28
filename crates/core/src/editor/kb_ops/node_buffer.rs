@@ -77,9 +77,11 @@ impl Editor {
     /// second one — two buffers over one node would let a stale copy overwrite a
     /// fresh edit, which is the divergence the single write path exists to stop.
     pub fn kb_edit_node(&mut self, node_id: &str) -> Result<(), String> {
-        let node = self
+        let mut node = self
             .kb_resolve_node(node_id)
             .ok_or_else(|| format!("No KB node: {node_id}"))?;
+        // Show the document's kind, not a store row's enum (ADR-114 D1).
+        node.hydrate_kind_from_doc();
         let text = mae_kb::export::node_to_org(&node);
         let name = node_buffer_name(node_id);
 
@@ -164,6 +166,7 @@ impl Editor {
             n.body = parsed.body;
             n.tags = parsed.tags;
             n.kind = parsed.kind;
+            n.kind_written = parsed.kind_written;
             n.todo_state = parsed.todo_state;
             n.priority = parsed.priority;
             n.aliases = parsed.aliases;
