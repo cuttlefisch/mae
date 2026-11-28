@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.221] - 2026-11-28
+
+
+
+
+### Features
+
+- *(scheme)* Process-run, an external program with no shell and a time limit that holds ([66cf0bc](https://github.com/cuttlefisch/mae/commit/66cf0bc06139006e8c592c140b8c3039b8a5e91a))
+
+### Bug Fixes
+
+- *(scheme)* Process-run under the function-length ceiling; its files in the help-KB source list ([910b7d4](https://github.com/cuttlefisch/mae/commit/910b7d4945a593eecb8a763a4d2565ca763c469c))
+- *(scheme)* Process-run starts its own session, closes inherited fds, keeps abandoned output ([f6e10dd](https://github.com/cuttlefisch/mae/commit/f6e10dd8c5aa320043c849acabc08b57b26e76b7))
+- *(scheme)* Process-run counts only a real exit on macOS; builds clean on Windows ([802c80b](https://github.com/cuttlefisch/mae/commit/802c80b4d15fdac65735e85af6f1116e4e0d6abe))
+
+### Testing
+
+- *(scheme)* The process-run session test runs on macOS too ([b3c77df](https://github.com/cuttlefisch/mae/commit/b3c77dfd6967f2dc83a19d59be6fe784e14bc5c1))
+
 ## [0.14.220] - 2026-11-28
 
 
@@ -19,6 +38,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - *(kb)* Help-KB entries for kb-node-properties and kb-set-node-property! ([75277d1](https://github.com/cuttlefisch/mae/commit/75277d1bf07d0b94e68e982443354f60b8858ca2))
+
+### Miscellaneous
+
+- Bump version to 0.14.220 ([19f1d22](https://github.com/cuttlefisch/mae/commit/19f1d223037c5a8d1257eeb6e963c2fde476730b))
 
 ## [0.14.219] - 2026-11-27
 
