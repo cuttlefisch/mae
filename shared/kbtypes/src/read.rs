@@ -108,13 +108,7 @@ fn pins(p: &Prop, errors: &mut Vec<DeclError>) -> Vec<Pin> {
     p.value
         .split_whitespace()
         .filter_map(|w| {
-            let pin = w.rsplit_once('@').and_then(|(name, v)| {
-                let version = v.parse::<u32>().ok().filter(|v| *v > 0)?;
-                (!name.is_empty()).then(|| Pin {
-                    name: name.to_string(),
-                    version,
-                })
-            });
+            let pin = crate::compose::parse_pin(w);
             if pin.is_none() {
                 errors.push(DeclError::new(
                     E::BadPin,

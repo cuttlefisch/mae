@@ -153,8 +153,18 @@ write path.
   back to an older version or to no type.
 - **Extending** a type adds kinds, vocabularies, relations, checks, views and tests. **Overriding** an
   inherited declaration is an explicit `:REPLACES:` entry, reported. It is never silent shadowing.
+  The entry sits on the overriding declaration and names the extended type whose declaration of
+  that name it replaces, as a pin (`:REPLACES: native:service-map@1`). A `:REPLACES:` that names no
+  extended type, or one with no such declaration, is a declaration error.
 - A KB may hold several types, provided their names do not clash. A clash is a declaration error,
-  resolved by ADR-114 D3's tiered precedence, never by insertion order.
+  resolved by ADR-114 D3's tiered precedence, never by insertion order. Declaration names are the
+  id tier, so two types declaring one name tie, and the name resolves to nothing.
+- **Every name a declaration uses resolves:** each kind in `ref(…)`, a domain or range, an
+  `:INCLUDES:` entry, and a facet, its value or its relation. The KB's own types, with what they
+  extend, come first. Then the types of the KBs it ties to or is tied from (D10, D16), supplied
+  under access. Those only resolve names and are never merged into the KB's schema. A map may
+  therefore name its tied type's `procedure` as the domain of `covers`. A name nothing declares is
+  a declaration error, so a typo is never silently untyped.
 
 ### D4. Kinds carry property schemas; vocabularies are kinds; facets are implied or derived
 
@@ -774,6 +784,12 @@ Revised after the owner named multi-KB integration and views as important.
    - vocabularies, label resolution and field and record tables (after mae-org's table view);
    - the native catalog and pinning;
    - the Scheme read and write primitives.
+
+   **T2 ships in parts:**
+   - T2a: the reader, vocabularies, label resolution, and field and record tables.
+   - T2b: composition, pinning and the catalog. The catalog ships empty until the structure
+     experiment fixes the first native type, so until then every `native:` pin is refused.
+   - T2c: the Scheme primitives.
 4. **T4:** the traversal core and the one resolver (with the access predicate), plus declared KB
    identity. The in-memory backend refuses typed specs.
 5. **T3:** checks, suppressions and the one report, with parity across the buffer, MCP and Scheme.
