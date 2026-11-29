@@ -130,6 +130,7 @@ async fn apply(config: &DaemonConfig, args: &SeedArgs) -> Result<ApplyOutcome, S
     let store = open_exclusive(config)?;
     let target = ApplyTarget {
         kb_id: args.kb_id.as_deref().unwrap_or_default(),
+        title: args.title.as_deref(),
         plan_hash: args.plan_hash.as_deref().unwrap_or_default(),
         owner: &identity,
         now: now(),
@@ -222,6 +223,7 @@ async fn update(config: &DaemonConfig, args: &SeedArgs) -> Result<UpdateOutcome,
     let store = open_exclusive(config)?;
     let target = ApplyTarget {
         kb_id: args.kb_id.as_deref().unwrap_or_default(),
+        title: None, // an update never retitles (#1118)
         plan_hash: args.plan_hash.as_deref().unwrap_or_default(),
         owner: &identity,
         now: now(),
