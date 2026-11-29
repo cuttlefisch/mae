@@ -37,6 +37,86 @@ use mae_sync::membership;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
+/// One edge a node's text declares (#1119): its target, relation and origin
+/// (`body`, `continuation` or `property`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Edge {
+    dst: String,
+    rel: String,
+    origin: &'static str,
+}
+
+impl Edge {
+    fn json(&self) -> Value {
+        json!({"dst": self.dst, "rel": self.rel, "origin": self.origin})
+    }
+}
+
+/// The edges `doc`'s text declares under `reading`, by the derivation the
+/// store writes its rows with (`mae_kb::node_edges`, ADR-029/030), so the
+/// editor, the projector and this surface give one answer (#1119). The node
+/// document's own `links` field is ADR-101's, for machine-made edges, and no
+/// inline link is ever written there: reading it served every KB edge-less.
+fn doc_edges(doc: &KbNodeDoc, reading: mae_kb::PropertyEdgeReading) -> Vec<Edge> {
+    let node =
+        mae_kb::Node::from_crdt_doc(doc, mae_kb::NodeKind::Note, mae_kb::NodeSource::Federation);
+    let origins: HashMap<(String, String), &'static str> =
+        mae_kb::CozoKbStore::derived_links_full(&node)
+            .into_iter()
+            .map(|e| ((e.dst, e.rel_type), e.origin))
+            .collect();
+    let mut edges: Vec<Edge> = mae_kb::node_edges(&node, reading)
+        .into_iter()
+        .map(|l| {
+            let origin = origins
+                .get(&(l.dst.clone(), l.rel_type.clone()))
+                .copied()
+                .unwrap_or(mae_kb::org_ingest::ORIGIN_PROPERTY);
+            Edge {
+                dst: l.dst,
+                rel: l.rel_type,
+                origin,
+            }
+        })
+        .collect();
+    // ADR-101's structured edges, in the node document's own `links` field:
+    // today only a rebirth or an assign copies a node's links there, so they
+    // are the text's again and add nothing; any other target is kept, marked.
+    for dst in doc.links() {
+        if !edges.iter().any(|e| e.dst == dst) {
+            edges.push(Edge {
+                dst,
+                rel: "references".into(),
+                origin: "structured",
+            });
+        }
+    }
+    edges
+}
+
+/// The optional `reading` param (ADR-121 D1): `declared` (the default: what
+/// the text's links say) or `all` (also the drawer's property edges).
+fn reading_param(params: &Value) -> Result<mae_kb::PropertyEdgeReading, McpError> {
+    match optional_str(params, "reading")? {
+        None | Some("declared") => Ok(mae_kb::PropertyEdgeReading::Declared),
+        Some("all") => Ok(mae_kb::PropertyEdgeReading::All),
+        Some(other) => Err(McpError::invalid_params(
+            "reading",
+            format!("unknown reading '{other}' (expected 'declared' or 'all')"),
+        )),
+    }
+}
+
+/// Each target once, in first-occurrence order: the `links` id list.
+fn targets(edges: &[Edge]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    edges
+        .iter()
+        .filter(|e| seen.insert(e.dst.clone()))
+        .map(|e| e.dst.clone())
+        .collect()
+}
+
 #[path = "kb_query_node_fields.rs"]
 mod node_fields;
 pub(crate) use node_fields::{blob_url, content_fields};
@@ -121,6 +201,35 @@ pub async fn dispatch(
     member_dispatch(method, params, doc_store, &kb_id, principal, limits).await
 }
 
+/// A member's `kb/query.get`: the published revision when it asked for that
+/// and there is one (ADR-113 D5), else the working copy.
+async fn member_get(
+    doc_store: &DocStore,
+    kb_id: &str,
+    params: &Value,
+    principal: Option<&str>,
+    limits: KbQueryLimits,
+    published: bool,
+) -> Result<Value, McpError> {
+    let node_id = required_node_id(params)?;
+    let reading = reading_param(params)?;
+    if published {
+        let p = &crate::review::published::get;
+        if let Some(v) = p(doc_store, kb_id, &node_id, principal, limits.max_body_bytes).await? {
+            return Ok(v);
+        }
+    }
+    get(
+        doc_store,
+        kb_id,
+        &node_id,
+        principal,
+        limits.max_body_bytes,
+        reading,
+    )
+    .await
+}
+
 /// `kb/query.*` about one KB, for anyone but a reader: every view, as the
 /// KB's access gates allow.
 async fn member_dispatch(
@@ -151,42 +260,7 @@ async fn member_dispatch(
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, &kb_id, principal, params).await
         }
-        "kb/query.get" if published => {
-            let node_id = required_node_id(params)?;
-            let p = &crate::review::published::get;
-            match p(
-                doc_store,
-                &kb_id,
-                &node_id,
-                principal,
-                limits.max_body_bytes,
-            )
-            .await?
-            {
-                Some(v) => Ok(v),
-                None => {
-                    get(
-                        doc_store,
-                        &kb_id,
-                        &node_id,
-                        principal,
-                        limits.max_body_bytes,
-                    )
-                    .await
-                }
-            }
-        }
-        "kb/query.get" => {
-            let node_id = required_node_id(params)?;
-            get(
-                doc_store,
-                &kb_id,
-                &node_id,
-                principal,
-                limits.max_body_bytes,
-            )
-            .await
-        }
+        "kb/query.get" => member_get(doc_store, &kb_id, params, principal, limits, published).await,
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
             // Clamped, not refused, below 1: the editor's hub client passes
@@ -201,7 +275,10 @@ async fn member_dispatch(
             let n = limits.max_scan_nodes;
             search(doc_store, &kb_id, &query, limit, principal, n).await
         }
-        "kb/query.graph" => graph(doc_store, &kb_id, principal, limits.max_scan_nodes).await,
+        "kb/query.graph" => {
+            let reading = reading_param(params)?;
+            graph(doc_store, &kb_id, principal, limits.max_scan_nodes, reading).await
+        }
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, &kb_id, principal).await,
         other => dispatch_scanning(other, params, doc_store, &kb_id, principal, limits).await,
     }
@@ -301,7 +378,11 @@ async fn dispatch_scanning(
             let direction = optional_str(params, "direction")?
                 .unwrap_or("both")
                 .to_string();
-            links(doc_store, kb_id, &node_id, &direction, principal, n).await
+            let reading = reading_param(params)?;
+            links(
+                doc_store, kb_id, &node_id, &direction, principal, n, reading,
+            )
+            .await
         }
         "kb/query.titles" => {
             let prefix = optional_str(params, "prefix")?;
@@ -330,7 +411,8 @@ async fn dispatch_scanning(
             // Clamped to 1..=3, not refused: the editor's hub client documents
             // the clamp and may pass a depth of 0.
             let depth = optional_u64(params, "depth")?.unwrap_or(1).clamp(1, 3) as u32;
-            neighborhood(doc_store, kb_id, &node_id, depth, principal, n).await
+            let reading = reading_param(params)?;
+            neighborhood(doc_store, kb_id, &node_id, depth, principal, n, reading).await
         }
         "kb/query.agenda" => {
             let filter = optional_str(params, "filter")?.unwrap_or("todo");
@@ -531,6 +613,7 @@ async fn get(
     node_id: &str,
     principal: Option<&str>,
     max_body_bytes: usize,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
 
@@ -562,6 +645,7 @@ async fn get(
             let doc = KbNodeDoc::from_bytes(&state)
                 .map_err(|e| McpError::internal_fault(format!("bad node doc: {e}")))?;
             let body = doc.body();
+            let edges = doc_edges(&doc, reading);
             let truncated = body.len() > max_body_bytes;
             let body = if truncated {
                 truncate_to_byte_boundary(&body, max_body_bytes)
@@ -583,7 +667,8 @@ async fn get(
                     "encryption": "none",
                     "body": body,
                     "body_truncated": truncated,
-                    "links": doc.links(),
+                    "links": targets(&edges),
+                    "edges": edges.iter().map(Edge::json).collect::<Vec<_>>(),
                 })
                 .as_object()
                 .cloned()
@@ -785,11 +870,16 @@ fn saturating_usize(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
 
-async fn links_from_node(doc_store: &DocStore, kb_id: &str, node_id: &str) -> Vec<String> {
+async fn links_from_node(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    reading: mae_kb::PropertyEdgeReading,
+) -> Vec<Edge> {
     let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
     match doc_store.encode_state_and_sv(&node_doc).await {
         Ok((state, _sv)) => KbNodeDoc::from_bytes(&state)
-            .map(|d| d.links())
+            .map(|d| doc_edges(&d, reading))
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     }
@@ -807,7 +897,8 @@ async fn links_to_node(
     node_id: &str,
     candidates: &[String],
     max_scan_nodes: usize,
-) -> (Vec<String>, bool) {
+    reading: mae_kb::PropertyEdgeReading,
+) -> (Vec<(String, Edge)>, bool) {
     let mut out = Vec::new();
     let mut truncated = false;
     for (scanned, id) in candidates.iter().enumerate() {
@@ -818,12 +909,10 @@ async fn links_to_node(
         if id == node_id {
             continue;
         }
-        if links_from_node(doc_store, kb_id, id)
-            .await
-            .iter()
-            .any(|l| l == node_id)
-        {
-            out.push(id.clone());
+        for e in links_from_node(doc_store, kb_id, id, reading).await {
+            if e.dst == node_id {
+                out.push((id.clone(), e));
+            }
         }
     }
     (out, truncated)
@@ -843,6 +932,7 @@ async fn links(
     direction: &str,
     principal: Option<&str>,
     max_scan_nodes: usize,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     if !coll.has_node(node_id) {
@@ -878,23 +968,39 @@ async fn links(
     }
 
     let from = if want_from {
-        links_from_node(doc_store, kb_id, node_id).await
+        links_from_node(doc_store, kb_id, node_id, reading).await
     } else {
         Vec::new()
     };
     let (to, truncated) = if want_to {
         let candidates: Vec<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
-        links_to_node(doc_store, kb_id, node_id, &candidates, max_scan_nodes).await
+        links_to_node(
+            doc_store,
+            kb_id,
+            node_id,
+            &candidates,
+            max_scan_nodes,
+            reading,
+        )
+        .await
     } else {
         (Vec::new(), false)
     };
+    let mut seen = HashSet::new();
+    let to_ids: Vec<&String> = to
+        .iter()
+        .map(|(src, _)| src)
+        .filter(|s| seen.insert(*s))
+        .collect();
 
     Ok(json!({
         "kb_id": kb_id,
         "node_id": node_id,
         "encryption": "none",
-        "links_from": from,
-        "links_to": to,
+        "links_from": targets(&from),
+        "links_to": to_ids,
+        "edges_from": from.iter().map(Edge::json).collect::<Vec<_>>(),
+        "edges_to": to.iter().map(|(src, e)| json!({"src": src, "rel": e.rel, "origin": e.origin})).collect::<Vec<_>>(),
         "truncated": truncated,
     }))
 }
@@ -911,6 +1017,7 @@ async fn walk_neighborhood(
     depth: u32,
     candidates: &[String],
     max_scan_nodes: usize,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> (std::collections::HashSet<String>, Vec<Value>, bool) {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     seen.insert(root.to_string());
@@ -926,25 +1033,25 @@ async fn walk_neighborhood(
                 truncated = true;
                 break;
             }
-            for dst in links_from_node(doc_store, kb_id, id).await {
+            for e in links_from_node(doc_store, kb_id, id, reading).await {
                 if edges.len() >= max_scan_nodes {
                     truncated = true;
                     break;
                 }
-                edges.push(json!([id, dst]));
-                if seen.insert(dst.clone()) {
-                    next.push(dst);
+                edges.push(json!([id, e.dst, e.rel, e.origin]));
+                if seen.insert(e.dst.clone()) {
+                    next.push(e.dst);
                 }
             }
-            let (back, t) = links_to_node(doc_store, kb_id, id, candidates, budget).await;
+            let (back, t) = links_to_node(doc_store, kb_id, id, candidates, budget, reading).await;
             truncated |= t;
             budget = budget.saturating_sub(candidates.len().min(budget));
-            for src in back {
+            for (src, e) in back {
                 if edges.len() >= max_scan_nodes {
                     truncated = true;
                     break;
                 }
-                edges.push(json!([src.clone(), id]));
+                edges.push(json!([src.clone(), id, e.rel, e.origin]));
                 if seen.insert(src.clone()) {
                     next.push(src);
                 }
@@ -1112,6 +1219,7 @@ async fn neighborhood(
     depth: u32,
     principal: Option<&str>,
     max_scan_nodes: usize,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     if !coll.has_node(node_id) {
@@ -1140,6 +1248,7 @@ async fn neighborhood(
         depth,
         &candidates,
         max_scan_nodes,
+        reading,
     )
     .await;
 
@@ -1170,6 +1279,7 @@ async fn graph(
     kb_id: &str,
     principal: Option<&str>,
     max_scan_nodes: usize,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     let nodes = coll.list_nodes();
@@ -1196,12 +1306,14 @@ async fn graph(
                 let node_doc = mae_sync::kb_node_doc_name(kb_id, id);
                 if let Ok((state, _sv)) = doc_store.encode_state_and_sv(&node_doc).await {
                     if let Ok(doc) = KbNodeDoc::from_bytes(&state) {
-                        for link in doc.links() {
+                        // `[src, dst, rel, origin]`: a reader of the first two
+                        // elements reads what it always did.
+                        for e in doc_edges(&doc, reading) {
                             if edges.len() >= max_scan_nodes {
                                 edges_truncated = true;
                                 break 'scan;
                             }
-                            edges.push(json!([id, link]));
+                            edges.push(json!([id, e.dst, e.rel, e.origin]));
                         }
                     }
                 }

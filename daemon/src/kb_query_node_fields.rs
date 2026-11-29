@@ -131,6 +131,13 @@ async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, V
     let mut m = Map::new();
     m.insert("modified_at".into(), json!(at.map(rfc3339::utc)));
     m.insert("modified_at_basis".into(), json!(basis));
+    // The file the node was seeded from, relative to the seeded repository
+    // (the seed checks it is a normal relative path); null for a node no seed
+    // made. Never an absolute host path.
+    m.insert(
+        "source_path".into(),
+        json!(seed.as_ref().map(|r| r.path.clone())),
+    );
     if let Some(note) = seed_note.or(edit_note) {
         m.insert("modified_at_note".into(), json!(note));
     }

@@ -26,6 +26,7 @@
   "body": "A photo [[attachment:photo.jpg]] and [[attachment:diagram.png]].\n* Section\n:PROPERTIES:\n:ID: 0b000000-0000-4000-8000-0000000000f2\n:END:\n** Deeper\nThe spec: [[attachment:spec.pdf]]\n",
   "body_truncated": false,
   "created_at": "2020-09-13T12:26:40Z",
+  "edges": [],
   "encryption": "none",
   "kb_id": "seeded",
   "kind": null,
@@ -48,6 +49,7 @@
     "ID"
   ],
   "schema_v": 2,
+  "source_path": "notes/one.org",
   "tags": [],
   "title": "One",
   "todo_state": null,
