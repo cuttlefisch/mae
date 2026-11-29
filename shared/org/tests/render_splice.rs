@@ -134,6 +134,11 @@ fn check_written(
         let mut want = n.clone();
         want.span = span(n.span.start, n.span.end);
         want.body_span = span(n.body_span.start, n.body_span.end);
+        want.continuation = n
+            .continuation
+            .iter()
+            .map(|c| span(c.start, c.end))
+            .collect();
         prop_assert_eq!(m, &want);
     }
     // Every link of another node, its span moved (review M1: links were not
