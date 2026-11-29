@@ -227,6 +227,46 @@ impl CozoKbStore {
             ("now", DataValue::from(now)),
         ]))
     }
+    /// [`Self::bulk_import`]'s property rows (ADR-121 D5.4): derived, never
+    /// copied. Every node's `prop_links` rows are written, with their
+    /// `link_meta` rows added to `meta_rows`; a node's drawer-only body rows
+    /// are written only for a copied `links` row they name.
+    fn bulk_put_property_rows(
+        &self,
+        nodes: &[Node],
+        copied: &std::collections::HashSet<(&str, &str, &str)>,
+        now: i64,
+        meta_rows: &mut Vec<DataValue>,
+    ) -> Result<(), KbStoreError> {
+        let (mut prop_rows, mut drawer_rows) = (Vec::new(), Vec::new());
+        for n in nodes {
+            let sha = Self::body_sha(&n.body);
+            let props = Self::derived_prop_links(n);
+            for e in &props.edges {
+                let (link, meta) = Self::edge_row_values(&n.id, e, DataValue::from(now), &sha);
+                prop_rows.push(link);
+                meta_rows.push(meta);
+            }
+            drawer_rows.extend(
+                props
+                    .drawer_only
+                    .iter()
+                    .filter(|(d, r)| copied.contains(&(n.id.as_str(), d.as_str(), r.as_str())))
+                    .map(|k| Self::drawer_row(&n.id, k, &sha)),
+            );
+        }
+        for (script, rows) in [
+            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),
+            (Self::DRAWER_LINK_BULK_SCRIPT, drawer_rows),
+        ] {
+            if !rows.is_empty() {
+                self.run_mut_params(script, btree_params([("rows", DataValue::List(rows))]))
+                    .map_err(cozo_err)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Bulk-import `nodes` + `links` into this (fresh) store — nodes in one `:put`
     /// and links in another (two transactions, two fsyncs total) — for FAST
     /// migration. Unlike repeated `insert_node`, it does NOT re-derive links from
@@ -293,35 +333,7 @@ impl CozoKbStore {
                     .collect::<Vec<_>>()
             })
             .collect();
-        // Property edges are derived, never copied (ADR-121 D5.4): every
-        // node's, with their `link_meta` and drawer-only body rows. A drawer
-        // row is kept only for a copied `links` row it names.
-        let (mut prop_rows, mut drawer_rows) = (Vec::new(), Vec::new());
-        for n in nodes {
-            let sha = Self::body_sha(&n.body);
-            let props = Self::derived_prop_links(n);
-            for e in &props.edges {
-                let (link, meta) = Self::edge_row_values(&n.id, e, DataValue::from(now), &sha);
-                prop_rows.push(link);
-                meta_rows.push(meta);
-            }
-            drawer_rows.extend(
-                props
-                    .drawer_only
-                    .iter()
-                    .filter(|(d, r)| copied.contains(&(n.id.as_str(), d.as_str(), r.as_str())))
-                    .map(|k| Self::drawer_row(&n.id, k, &sha)),
-            );
-        }
-        for (script, rows) in [
-            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),
-            (Self::DRAWER_LINK_BULK_SCRIPT, drawer_rows),
-        ] {
-            if !rows.is_empty() {
-                self.run_mut_params(script, btree_params([("rows", DataValue::List(rows))]))
-                    .map_err(cozo_err)?;
-            }
-        }
+        self.bulk_put_property_rows(nodes, &copied, now, &mut meta_rows)?;
         if !meta_rows.is_empty() {
             self.run_mut_params(
                 Self::LINK_META_BULK_SCRIPT,
