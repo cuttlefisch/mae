@@ -19,6 +19,12 @@ fn body<'a>(text: &'a str, s: &Semantics, id: &str) -> &'a str {
     &text[n.body_span.range()]
 }
 
+/// A node's continuation, its spans' text joined in order.
+fn continuation(text: &str, s: &Semantics, id: &str) -> String {
+    let n = s.nodes.iter().find(|n| n.id == id).unwrap();
+    n.continuation.iter().map(|c| &text[c.range()]).collect()
+}
+
 #[test]
 fn an_items_body_ends_at_the_first_nested_node() {
     let text = "- outer\n  :PROPERTIES:\n  :ID: o\n  :END:\n  Outer text.\n  - plain sub-item [[id:x]]\n  - inner\n    :PROPERTIES:\n    :ID: i\n    :END:\n    Inner text.\n  After inner [[id:y]].\n";
@@ -38,6 +44,9 @@ fn an_items_body_ends_at_the_first_nested_node() {
         .all(|n| !n.body_span.range().contains(&after)));
     let y = s.links.iter().find(|l| l.target == "y").unwrap();
     assert_eq!(y.from.as_deref(), Some("o"));
+    // ...and it is the node's continuation, which a reader can read.
+    assert_eq!(continuation(text, &s, "o"), "  After inner [[id:y]].\n");
+    assert_eq!(continuation(text, &s, "i"), "");
 }
 
 #[test]
@@ -59,6 +68,37 @@ fn a_headlines_body_runs_through_children_without_ids() {
     // An item node in a headline's section ends the headline's body.
     assert_eq!(body(text, &s, "h"), "Before.\n");
     assert_eq!(body(text, &s, "it"), "  x\n");
+    // A plain heading after a child node, and text after an item node, are
+    // the continuation of the node around them, headline and all.
+    assert_eq!(
+        continuation(text, &s, "p"),
+        "** After\nafter text [[id:y]]\n"
+    );
+    assert_eq!(continuation(text, &s, "h"), "After.\n");
+    assert_eq!(continuation(text, &s, "q"), "");
+}
+
+#[test]
+fn a_continuation_runs_between_and_after_nested_nodes_and_holds_its_transclusions() {
+    let text = "* P\n:PROPERTIES:\n:ID: p\n:END:\nTop.\n** A\n:PROPERTIES:\n:ID: a\n:END:\nA.\n** Between\nmid [[id:m]]\n#+transclude: [[id:t]]\n** B\n:PROPERTIES:\n:ID: b\n:END:\nB.\n** Tail\nend.\n";
+    let s = sem(text);
+    assert_eq!(body(text, &s, "p"), "Top.\n");
+    assert_eq!(
+        continuation(text, &s, "p"),
+        "** Between\nmid [[id:m]]\n#+transclude: [[id:t]]\n** Tail\nend.\n"
+    );
+    let p = s.nodes.iter().find(|n| n.id == "p").unwrap();
+    assert_eq!(
+        p.continuation.len(),
+        2,
+        "two gaps: between A and B, and after B"
+    );
+    let t = s.transclusions.iter().find(|t| t.member == "t").unwrap();
+    assert_eq!(t.from.as_deref(), Some("p"));
+    assert!(p
+        .continuation
+        .iter()
+        .any(|c| c.range().contains(&(t.span.start as usize))));
 }
 
 #[test]
@@ -70,6 +110,95 @@ fn the_files_body_runs_to_the_first_node() {
     let dup = ":PROPERTIES:\n:ID: f\n:END:\nA.\n* D\n:PROPERTIES:\n:ID: f\n:END:\nB.\n";
     let s = sem(dup);
     assert_eq!(body(dup, &s, "f"), &dup[dup.find("A.").unwrap()..]);
+}
+
+/// The continuation's invariants, on one document:
+/// - front matter, body, continuation and the direct children's spans tile
+///   each node's element exactly, in order, with no gap and no overlap;
+/// - no continuation overlaps any other node's body;
+/// - a link attributed to a node that lies neither in its front matter nor in
+///   its body lies in its continuation, so the field and the link attribution
+///   cannot disagree. The one documented exception: a link in a rendered
+///   footnote definition belongs to the node that REFERENCES the footnote,
+///   wherever the definition sits (semantics/mod.rs), so it is exempt.
+fn assert_continuations(text: &str, s: &Semantics, what: &str) {
+    let inside = |a: mae_org::Span, b: mae_org::Span| a.start <= b.start && b.end <= a.end;
+    let overlap = |a: std::ops::Range<usize>, b: std::ops::Range<usize>| {
+        a.start.max(b.start) < a.end.min(b.end)
+    };
+    for (i, a) in s.nodes.iter().enumerate() {
+        let nested: Vec<_> = s
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|&(j, b)| j != i && inside(a.span, b.span) && b.span != a.span)
+            .map(|(_, b)| b)
+            .collect();
+        let direct: Vec<_> = nested
+            .iter()
+            .filter(|b| {
+                !nested
+                    .iter()
+                    .any(|c| c.span != b.span && inside(c.span, b.span))
+            })
+            .collect();
+        let mut pieces = vec![
+            (a.span.start, a.body_span.start),
+            (a.body_span.start, a.body_span.end),
+        ];
+        pieces.extend(a.continuation.iter().map(|c| (c.start, c.end)));
+        pieces.extend(direct.iter().map(|b| (b.span.start, b.span.end)));
+        pieces.retain(|&(s, e)| s < e);
+        pieces.sort();
+        let mut at = a.span.start;
+        for &(s0, e0) in &pieces {
+            assert_eq!(
+                s0, at,
+                "{what}: {}'s element is not tiled at {at} in {text:?}",
+                a.id
+            );
+            at = e0;
+        }
+        assert_eq!(
+            at, a.span.end,
+            "{what}: {}'s element is not tiled to its end in {text:?}",
+            a.id
+        );
+        for c in &a.continuation {
+            assert!(
+                c.start < c.end,
+                "{what}: an empty continuation span in {}",
+                a.id
+            );
+            for b in &s.nodes {
+                assert!(
+                    !overlap(c.range(), b.body_span.range()),
+                    "{what}: {}'s continuation overlaps {}'s body in {text:?}",
+                    a.id,
+                    b.id
+                );
+            }
+        }
+        for l in s
+            .links
+            .iter()
+            .filter(|l| l.from.as_deref() == Some(a.id.as_str()))
+        {
+            let at = l.span.start as usize;
+            if s.footnotes.iter().any(|f| f.span.range().contains(&at)) {
+                continue;
+            }
+            let in_front = (a.span.start as usize..a.body_span.start as usize).contains(&at);
+            if in_front || a.body_span.range().contains(&at) {
+                continue;
+            }
+            assert!(
+                a.continuation.iter().any(|c| c.range().contains(&at)),
+                "{what}: a link of {} at {at} is in neither its body nor its continuation in {text:?}",
+                a.id
+            );
+        }
+    }
 }
 
 /// The invariant, on one document.
@@ -112,6 +241,7 @@ fn no_two_bodies_overlap_over_the_corpus() {
         let s = sem(&text);
         nodes += s.nodes.len();
         assert_bodies_disjoint(&text, &s, &path.display().to_string());
+        assert_continuations(&text, &s, &path.display().to_string());
     }
     assert!(nodes > 100, "the corpus walk found only {nodes} nodes");
 }
@@ -168,6 +298,7 @@ proptest! {
         let text = render(&pieces, file_id);
         let s = sem(&text);
         assert_bodies_disjoint(&text, &s, "generated");
+        assert_continuations(&text, &s, "generated");
         for n in &s.nodes {
             prop_assert!(n.span.start <= n.body_span.start && n.body_span.end <= n.span.end);
         }
