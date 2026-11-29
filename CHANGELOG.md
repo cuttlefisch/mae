@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.238] - 2026-11-29
+
+
+
+
+### Testing
+
+- *(kb)* Pin the registry lookup by compared entries, not a wall-clock budget ([02fcb22](https://github.com/cuttlefisch/mae/commit/02fcb2256a202f3d529976d2dc220dab2432e964))
+
 ## [0.14.237] - 2026-11-29
 
 
@@ -9,14 +18,12 @@ All notable changes to this project will be documented in this file.
 
 ### Features
 
-- *(org)* The table view, one table derivation (ADR-121 D2; mae-org 0.13.0) ([8a50fa4](https://github.com/cuttlefisch/mae/commit/8a50fa425e219878b6e76c73f9573fa30f7ad0f0))
 - *(scheme)* File primitives raise errors; sorted and recursive listings ([7dd4687](https://github.com/cuttlefisch/mae/commit/7dd46879533e3147309725c95dacebf984f84d27))
 - *(scheme)* Linear-time regular expressions ([ed98382](https://github.com/cuttlefisch/mae/commit/ed98382066d0fe3e94cda77dedff416e98e25453))
 - *(scheme)* Hash tables, stable sorts, a seeded generator, Unicode folding ([23ddb6a](https://github.com/cuttlefisch/mae/commit/23ddb6acf7a03e8b78780e39a0a96b5daa8ae3f8))
 
 ### Bug Fixes
 
-- *(kb)* Health-report hubs are ranked by id among equals, one ranking ([72c2cca](https://github.com/cuttlefisch/mae/commit/72c2ccae9bad017af21db20a347f93797ae3e768))
 - *(scheme)* Guard catches correctly as the argument of a call ([9d9119e](https://github.com/cuttlefisch/mae/commit/9d9119edc697087a41f0e35d217c76ea475cb298))
 - *(core)* The scheme_* limit options are real options ([b4011da](https://github.com/cuttlefisch/mae/commit/b4011da626c2d2d5d92e58cda7a0c66bc8f4c613))
 - *(core)* The new Scheme primitives pass the doc-parity guard ([e9b4b78](https://github.com/cuttlefisch/mae/commit/e9b4b785ed61f12c793aa8562f4a4303a1816823))
@@ -40,8 +47,25 @@ All notable changes to this project will be documented in this file.
 
 ### Miscellaneous
 
-- Bump version to 0.14.235 ([1a6dccf](https://github.com/cuttlefisch/mae/commit/1a6dccffe3d8529ca7bf8d23741a763a567b350f))
 - Bump version to 0.14.236 ([94b5888](https://github.com/cuttlefisch/mae/commit/94b58884f2a61abb9481ac740d0f03baf5e24ebd))
+- Bump version to 0.14.237 ([f0cfea9](https://github.com/cuttlefisch/mae/commit/f0cfea960877f6881a808a25c1add70223c7e2aa))
+
+## [mae-org-v0.13.0] - 2026-11-29
+
+
+
+
+### Features
+
+- *(org)* The table view, one table derivation (ADR-121 D2; mae-org 0.13.0) ([8a50fa4](https://github.com/cuttlefisch/mae/commit/8a50fa425e219878b6e76c73f9573fa30f7ad0f0))
+
+### Bug Fixes
+
+- *(kb)* Health-report hubs are ranked by id among equals, one ranking ([72c2cca](https://github.com/cuttlefisch/mae/commit/72c2ccae9bad017af21db20a347f93797ae3e768))
+
+### Miscellaneous
+
+- Bump version to 0.14.235 ([1a6dccf](https://github.com/cuttlefisch/mae/commit/1a6dccffe3d8529ca7bf8d23741a763a567b350f))
 
 ## [0.14.234] - 2026-11-29
 
@@ -200,10 +224,10 @@ All notable changes to this project will be documented in this file.
 
 ### Testing
 
+- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
 - *(daemon)* Quarantine two activity tests that race recovery (#1076) ([cb59297](https://github.com/cuttlefisch/mae/commit/cb59297396fb5a6928332d9a73fcc215f98489f8))
 - *(daemon)* Only a listed approver puts a set in force ([cef6562](https://github.com/cuttlefisch/mae/commit/cef6562b17acced72906e8e9ef1398a0603148f1))
 - *(daemon)* An author approver puts a set in force only acknowledged ([0a77668](https://github.com/cuttlefisch/mae/commit/0a77668e8e656474daedb7f6f15a701dae8c9210))
-- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
 
 ### Miscellaneous
 
