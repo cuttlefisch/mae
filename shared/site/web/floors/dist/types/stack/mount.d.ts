@@ -53,6 +53,15 @@ export interface StackHandle {
 }
 /** The theme's CSS custom properties, with their defaults (light). */
 export declare const THEME_VARS: Record<keyof StackTheme, [string, string]>;
+/**
+ * The note shown when the model withholds items (some_hidden): the same words
+ * as the vendoring site's own callout, agreed with it and pinned by tests on
+ * both sides. English is the default; Spanish for an "es" locale.
+ */
+export declare const SOME_HIDDEN: {
+    readonly en: "Some items are in KBs you can't read.";
+    readonly es: "Algunos elementos están en KBs que no puedes leer.";
+};
 export declare const ISO: StackCamera;
 /** The scene for a model under one layout: floors stacked bottom-up in `:ORDER:`. */
 export declare function sceneFor(model: FloorModel, layout: LayoutName): Scene;
