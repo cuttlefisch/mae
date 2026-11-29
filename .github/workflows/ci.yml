@@ -261,6 +261,13 @@ jobs:
         timeout-minutes: 60
         run: cargo test --workspace --release --features gui --no-run
 
+      # RUSTSEC-2026-0620: deny.toml ignores it for curve25519-dalek 4.1.3 only
+      # because no build of ours selects the AVX-512 backend. This reads what
+      # each curve25519-dalek build script actually chose.
+      - name: Check no curve25519-dalek build uses the AVX-512 backend
+        if: matrix.step == 'test' && needs.changes.outputs.version-bump-only != 'true'
+        run: scripts/check-dalek-backend.sh target
+
       - name: cargo test
         if: matrix.step == 'test' && needs.changes.outputs.version-bump-only != 'true'
         timeout-minutes: 30
@@ -737,6 +744,26 @@ jobs:
       - name: build tests
         run: cd daemon && cargo nextest run --no-run
         timeout-minutes: 15
+      # RUSTSEC-2026-0620: no curve25519-dalek build may select the AVX-512
+      # backend (deny.toml's ignore depends on it). Then the check is shown
+      # able to fail: the 5.x crate forced onto AVX-512 must be refused.
+      - name: Check no curve25519-dalek build uses the AVX-512 backend
+        run: |
+          scripts/check-dalek-backend.sh daemon/target
+          probe="$RUNNER_TEMP/dalek-avx512"
+          (cd daemon && RUSTFLAGS="${RUSTFLAGS:-} --cfg curve25519_dalek_backend=\"avx512\"" \
+            CARGO_TARGET_DIR="$probe" cargo build -q -p curve25519-dalek@5)
+          # Refused FOR AVX-512: a probe that built nothing also exits 1.
+          if out=$(scripts/check-dalek-backend.sh "$probe" 2>&1); then
+            echo "check-dalek-backend passed a build forced onto AVX-512" >&2
+            exit 1
+          fi
+          echo "$out"
+          case "$out" in
+            *"FAIL backend avx512"*) ;;
+            *) echo "check-dalek-backend refused the probe for another reason" >&2; exit 1 ;;
+          esac
+        timeout-minutes: 10
       - name: test
         # Issue #470: the daemon workspace's real socket tests already bind
         # ephemeral ports (127.0.0.1:0), confirmed by direct grep of
@@ -942,6 +969,11 @@ jobs:
 
       - name: shellcheck (fails at warning+)
         run: ./scripts/lint-shell.sh
+
+      # The AVX-512 backend check's verdicts, including the case no stable
+      # build can produce: curve25519-dalek 4.x built on nightly.
+      - name: check-dalek-backend refuses AVX-512 builds
+        run: ./scripts/check-dalek-backend-test.sh
 
       - name: yamllint (workflows + deployment role)
         run: yamllint -c .yamllint.yml .github/workflows/ deploy/
