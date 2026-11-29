@@ -517,6 +517,11 @@ maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 entries_digest
     canonical encoding of everything `materialize` yields, the full form of `KbNodeDoc::version`'s
     digest; and the `meta` map's entries, sorted by key, which `materialize` does not read. Not
     `rebirth_hash`: it leaves out `created_at`, which a reader sees.
+    **The encoding is protocol.** An owner and a joiner on builds that encode a node differently
+    (field order, a default, an encoder version) compute different digests, and every join is
+    refused. Changing the encoding is therefore a protocol change, rolled out like a schema
+    addition. A golden test pins it: fixed nodes, plaintext and E2E, each mapped to a fixed hex
+    digest.
   - An E2E KB's node is an op-set of sealed blobs (ADR-037), which `rebirth_hash` does not see. The
     op-set digest is the SHA-256 over its entries, sorted by op id: each op id with the SHA-256 of the
     blob stored under it. It is recomputed from the blob, never taken from the key, because nothing
