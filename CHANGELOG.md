@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.229] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* Kb/register and kb/unregister need Edit on an existing KB (#1082) ([2ae39f2](https://github.com/cuttlefisch/mae/commit/2ae39f25936b9d27af702ff26b70dc60b7a31dd3))
+
+### Documentation
+
+- *(adr-113)* Amendment 5, a reader has the published view only, on every surface ([a2f6d3e](https://github.com/cuttlefisch/mae/commit/a2f6d3e10454e692c3303ff680909e756412b1ba))
+- *(adr-113)* Amendment 5 as built ([dc7904b](https://github.com/cuttlefisch/mae/commit/dc7904bd540d19813e285b48419fb387850f03bc))
+
+### Testing
+
+- *(daemon)* Quarantine two more wall-clock timing tests (#1076, #1080) ([6659d3f](https://github.com/cuttlefisch/mae/commit/6659d3fd4e7bc77e7110a45d958f446f3b618fed))
+- *(daemon)* Kb/register refusals assert their kinds ([9bf3ab8](https://github.com/cuttlefisch/mae/commit/9bf3ab874c611df92d9288bc1f86f0518dc7a6f4))
+
 ## [0.14.228] - 2026-11-28
 
 
@@ -13,6 +32,10 @@ All notable changes to this project will be documented in this file.
 - *(daemon)* Quarantine two activity tests that race recovery (#1076) ([cb59297](https://github.com/cuttlefisch/mae/commit/cb59297396fb5a6928332d9a73fcc215f98489f8))
 - *(daemon)* Only a listed approver puts a set in force ([cef6562](https://github.com/cuttlefisch/mae/commit/cef6562b17acced72906e8e9ef1398a0603148f1))
 - *(daemon)* An author approver puts a set in force only acknowledged ([0a77668](https://github.com/cuttlefisch/mae/commit/0a77668e8e656474daedb7f6f15a701dae8c9210))
+
+### Miscellaneous
+
+- Bump version to 0.14.228 ([ecca56c](https://github.com/cuttlefisch/mae/commit/ecca56cd88b715c29cc1c9087dd2f10f02a7abf6))
 
 ## [0.14.227] - 2026-11-28
 
