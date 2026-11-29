@@ -188,6 +188,45 @@ impl KbQueryLayer for CachedQueryLayer {
         self.inner.neighborhood(id, depth)
     }
 
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        self.inner.edges_from(id, reading)
+    }
+
+    fn edges_to(
+        &self,
+        id: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        self.inner.edges_to(id, reading)
+    }
+
+    fn health_report_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        self.inner.health_report_for(reading)
+    }
+
+    fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
+        self.inner.neighborhood_for(id, depth, reading)
+    }
+
+    fn linked_in_degree_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        self.inner.linked_in_degree_for(reading)
+    }
+
     fn agenda(&self, filter: &crate::AgendaFilter) -> Result<Vec<Node>, KbStoreError> {
         self.inner.agenda(filter)
     }

@@ -469,8 +469,11 @@ impl Editor {
         });
 
         if let Some(id) = node_id {
+            // Broken property links too under `kb_show_property_edges = all`
+            // (ADR-121 D1).
+            let reading = self.kb.property_edges;
             let missing: Vec<String> = if let Some(q) = self.kb.query_layer() {
-                match q.links_from(&id) {
+                match mae_kb::read_or_declared(reading, |r| q.edges_from(&id, r)).0 {
                     Ok(links) => links
                         .into_iter()
                         .filter(|l| !q.contains(&l.dst))
@@ -484,7 +487,13 @@ impl Editor {
                     }
                 }
             } else {
-                let m = self.kb.primary.validate_links(&id);
+                let m = match reading {
+                    mae_kb::PropertyEdgeReading::Declared => self.kb.primary.validate_links(&id),
+                    _ => (self.kb.primary.edges_from(&id, reading).into_iter())
+                        .map(|l| l.dst)
+                        .filter(|dst| !self.kb.primary.contains(dst))
+                        .collect(),
+                };
                 // Also check federated instances for the targets
                 m.into_iter()
                     .filter(|target| !self.kb.instances.values().any(|kb| kb.contains(target)))

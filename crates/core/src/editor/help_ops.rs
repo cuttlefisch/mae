@@ -187,6 +187,7 @@ fn render_kb_node_header(out: &mut String, node_id: &str, node: &mae_kb::Node) {
 fn render_kb_node_for_query(
     query: &dyn mae_kb::KbQueryLayer,
     node_id: &str,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> (String, Vec<KbLinkSpan>) {
     let mut out = String::new();
     let mut links: Vec<KbLinkSpan> = Vec::new();
@@ -208,14 +209,19 @@ fn render_kb_node_for_query(
     // Help rendering has no error channel: log and degrade to an empty
     // neighborhood rather than failing the whole page (ADR-086 — the log is
     // what keeps "query failed" distinguishable from "no links").
-    let outgoing = query.links_from(node_id).unwrap_or_else(|e| {
+    // Under `kb_show_property_edges = all` (ADR-121 D1); a layer that cannot
+    // read property edges shows the note-text links and the page says so.
+    let (outgoing, out_note) = mae_kb::read_or_declared(reading, |r| query.edges_from(node_id, r));
+    let outgoing = outgoing.unwrap_or_else(|e| {
         tracing::warn!(node = %node_id, error = %e, "KB query failed reading outgoing links for help page");
         Vec::new()
     });
-    let incoming = query.links_to(node_id).unwrap_or_else(|e| {
+    let (incoming, in_note) = mae_kb::read_or_declared(reading, |r| query.edges_to(node_id, r));
+    let incoming = incoming.unwrap_or_else(|e| {
         tracing::warn!(node = %node_id, error = %e, "KB query failed reading incoming links for help page");
         Vec::new()
     });
+    let note = out_note.or(in_note);
 
     // Graph-related nodes that aren't already direct links (Phase 4).
     let shown: std::collections::HashSet<String> = outgoing
@@ -229,9 +235,12 @@ fn render_kb_node_for_query(
     });
     let has_related = related.iter().any(|(id, _)| !shown.contains(id));
 
-    if !outgoing.is_empty() || !incoming.is_empty() || has_related {
+    if !outgoing.is_empty() || !incoming.is_empty() || has_related || note.is_some() {
         out.push('\n');
         out.push_str("** Neighborhood\n");
+    }
+    if let Some(why) = &note {
+        out.push_str(&format!("(property links not shown: {why})\n"));
     }
     let resolve_title = |id: &str| {
         query
@@ -281,6 +290,7 @@ fn render_kb_node_with_store(
     node_id: &str,
     resolve_title: impl Fn(&str) -> Option<String>,
     store: Option<&dyn mae_kb::KbStore>,
+    reading: mae_kb::PropertyEdgeReading,
 ) -> (String, Vec<KbLinkSpan>) {
     let mut out = String::new();
     let mut links: Vec<KbLinkSpan> = Vec::new();
@@ -295,16 +305,38 @@ fn render_kb_node_with_store(
     let filtered_body = strip_kb_body_noise(&node.body);
     render_kb_body(&filtered_body, &mut out, &mut links);
 
-    let (outgoing_typed, incoming_typed) = if let Some(st) = store {
-        let out_links = st.links_from(node_id).unwrap_or_default();
-        let in_links = st.links_to(node_id).unwrap_or_default();
-        (Some(out_links), Some(in_links))
-    } else {
-        (None, None)
+    let (outgoing_typed, incoming_typed, outgoing_ids, incoming_ids) = match reading {
+        mae_kb::PropertyEdgeReading::Declared => {
+            let (outgoing_typed, incoming_typed) = if let Some(st) = store {
+                let out_links = st.links_from(node_id).unwrap_or_default();
+                let in_links = st.links_to(node_id).unwrap_or_default();
+                (Some(out_links), Some(in_links))
+            } else {
+                (None, None)
+            };
+            (
+                outgoing_typed,
+                incoming_typed,
+                kb.links_from(node_id),
+                kb.links_to(node_id),
+            )
+        }
+        // ADR-121 D1: the in-memory KB derives every property edge itself.
+        mae_kb::PropertyEdgeReading::All => {
+            let out_links = kb.edges_from(node_id, reading);
+            let in_links = kb.edges_to(node_id, reading);
+            let ids = |ls: &[mae_kb::store::Link], id_of: fn(&mae_kb::store::Link) -> &String| {
+                let mut seen = std::collections::HashSet::new();
+                ls.iter()
+                    .map(id_of)
+                    .filter(|id| seen.insert(id.as_str()))
+                    .cloned()
+                    .collect::<Vec<String>>()
+            };
+            let (o, i) = (ids(&out_links, |l| &l.dst), ids(&in_links, |l| &l.src));
+            (Some(out_links), Some(in_links), o, i)
+        }
     };
-
-    let outgoing_ids = kb.links_from(node_id);
-    let incoming_ids = kb.links_to(node_id);
 
     // Graph-related nodes that aren't already direct links (Phase 4).
     let shown: std::collections::HashSet<String> = outgoing_ids
@@ -504,7 +536,12 @@ impl Editor {
         // Same query-layer-miss-falls-through-to-in-memory reasoning as
         // `kb_contains_any`'s doc comment.
         if self.kb.query_layer().is_some_and(|q| q.contains(&center)) {
-            return render_kb_node_for_query(self.kb.query_layer().unwrap(), &center).0;
+            return render_kb_node_for_query(
+                self.kb.query_layer().unwrap(),
+                &center,
+                self.kb.property_edges,
+            )
+            .0;
         }
         if let Some(kb) = self.kb_for_node(&center) {
             let local = &self.kb.primary;
@@ -520,6 +557,7 @@ impl Editor {
                     })
                 },
                 self.kb.store.as_deref(),
+                self.kb.property_edges,
             )
             .0;
         }
@@ -844,6 +882,83 @@ impl Editor {
         self.display_buffer(idx);
     }
 
+    /// A live KB buffer's outgoing and incoming links, federation-aware and
+    /// typed, under `kb_show_property_edges` (ADR-121 D1), and why property
+    /// links are left out when the query layer cannot read them.
+    fn kb_help_live_neighborhood(
+        &self,
+        node_id: &str,
+    ) -> (
+        Vec<mae_kb::store::Link>,
+        Vec<mae_kb::store::Link>,
+        Option<String>,
+    ) {
+        // Add neighborhood from KB (federation-aware, typed links).
+        // `links_from`/`links_to` on the in-memory KB are untyped (return
+        // bare dst/src ids), so the in-memory fallback path is wrapped
+        // into the same typed `Link` shape the query layer returns.
+        // Under `all` (ADR-121 D1) the in-memory KB derives the property
+        // edges itself, with each edge's own relation.
+        let reading = self.kb.property_edges;
+        let outgoing_from_primary = |kb: &mae_kb::KnowledgeBase| -> Vec<mae_kb::store::Link> {
+            if reading == mae_kb::PropertyEdgeReading::All {
+                return kb.edges_from(node_id, reading);
+            }
+            kb.links_from(node_id)
+                .into_iter()
+                .map(|dst| mae_kb::store::Link {
+                    src: node_id.to_string(),
+                    dst,
+                    rel_type: "references".into(),
+                    display: None,
+                    weight: 1.0,
+                    confidence: 1.0,
+                })
+                .collect()
+        };
+        let incoming_from_primary = |kb: &mae_kb::KnowledgeBase| -> Vec<mae_kb::store::Link> {
+            if reading == mae_kb::PropertyEdgeReading::All {
+                return kb.edges_to(node_id, reading);
+            }
+            kb.links_to(node_id)
+                .into_iter()
+                .map(|src| mae_kb::store::Link {
+                    src,
+                    dst: node_id.to_string(),
+                    rel_type: "references".into(),
+                    display: None,
+                    weight: 1.0,
+                    confidence: 1.0,
+                })
+                .collect()
+        };
+        // No error channel on this rendering path; log and fall back to
+        // the in-memory KB (rather than an empty neighborhood) so a
+        // query-layer failure doesn't read as "this node has no links" (ADR-086).
+        let mut note = None;
+        let outgoing_links = if let Some(q) = self.kb.query_layer() {
+            let (read, why) = mae_kb::read_or_declared(reading, |r| q.edges_from(node_id, r));
+            note = note.or(why);
+            read.unwrap_or_else(|e| {
+                tracing::warn!(node = %node_id, error = %e, "KB query layer failed reading outgoing links; falling back to the in-memory KB");
+                outgoing_from_primary(&self.kb.primary)
+            })
+        } else {
+            outgoing_from_primary(&self.kb.primary)
+        };
+        let incoming_links = if let Some(q) = self.kb.query_layer() {
+            let (read, why) = mae_kb::read_or_declared(reading, |r| q.edges_to(node_id, r));
+            note = note.or(why);
+            read.unwrap_or_else(|e| {
+                tracing::warn!(node = %node_id, error = %e, "KB query layer failed reading incoming links; falling back to the in-memory KB");
+                incoming_from_primary(&self.kb.primary)
+            })
+        } else {
+            incoming_from_primary(&self.kb.primary)
+        };
+        (outgoing_links, incoming_links, note)
+    }
+
     /// Render the current KB node into the KB buffer's rope and store
     /// link spans. Called on every navigation (open, follow link, back/forward).
     pub fn kb_populate_buffer(&mut self, buf_idx: usize) {
@@ -870,57 +985,8 @@ impl Editor {
                 // render_kb_body — so a link whose display text spans a
                 // line break is still recognized).
                 render_kb_body(live_text.as_str(), &mut out, &mut links);
-                // Add neighborhood from KB (federation-aware, typed links).
-                // `links_from`/`links_to` on the in-memory KB are untyped (return
-                // bare dst/src ids), so the in-memory fallback path is wrapped
-                // into the same typed `Link` shape the query layer returns.
-                let outgoing_from_primary =
-                    |kb: &mae_kb::KnowledgeBase| -> Vec<mae_kb::store::Link> {
-                        kb.links_from(&node_id)
-                            .into_iter()
-                            .map(|dst| mae_kb::store::Link {
-                                src: node_id.clone(),
-                                dst,
-                                rel_type: "references".into(),
-                                display: None,
-                                weight: 1.0,
-                                confidence: 1.0,
-                            })
-                            .collect()
-                    };
-                let incoming_from_primary =
-                    |kb: &mae_kb::KnowledgeBase| -> Vec<mae_kb::store::Link> {
-                        kb.links_to(&node_id)
-                            .into_iter()
-                            .map(|src| mae_kb::store::Link {
-                                src,
-                                dst: node_id.clone(),
-                                rel_type: "references".into(),
-                                display: None,
-                                weight: 1.0,
-                                confidence: 1.0,
-                            })
-                            .collect()
-                    };
-                // No error channel on this rendering path; log and fall back to
-                // the in-memory KB (rather than an empty neighborhood) so a
-                // query-layer failure doesn't read as "this node has no links" (ADR-086).
-                let outgoing_links = if let Some(q) = self.kb.query_layer() {
-                    q.links_from(&node_id).unwrap_or_else(|e| {
-                        tracing::warn!(node = %node_id, error = %e, "KB query layer failed reading outgoing links; falling back to the in-memory KB");
-                        outgoing_from_primary(&self.kb.primary)
-                    })
-                } else {
-                    outgoing_from_primary(&self.kb.primary)
-                };
-                let incoming_links = if let Some(q) = self.kb.query_layer() {
-                    q.links_to(&node_id).unwrap_or_else(|e| {
-                        tracing::warn!(node = %node_id, error = %e, "KB query layer failed reading incoming links; falling back to the in-memory KB");
-                        incoming_from_primary(&self.kb.primary)
-                    })
-                } else {
-                    incoming_from_primary(&self.kb.primary)
-                };
+                let (outgoing_links, incoming_links, note) =
+                    self.kb_help_live_neighborhood(&node_id);
                 // Graph-related nodes that aren't already direct links (Phase 4).
                 let shown: std::collections::HashSet<String> = outgoing_links
                     .iter()
@@ -936,9 +1002,16 @@ impl Editor {
                     self.kb.primary.related(&node_id, 24)
                 };
                 let has_related = related.iter().any(|(id, _)| !shown.contains(id));
-                if !outgoing_links.is_empty() || !incoming_links.is_empty() || has_related {
+                if !outgoing_links.is_empty()
+                    || !incoming_links.is_empty()
+                    || has_related
+                    || note.is_some()
+                {
                     out.push('\n');
                     out.push_str("** Neighborhood\n");
+                }
+                if let Some(why) = &note {
+                    out.push_str(&format!("(property links not shown: {why})\n"));
                 }
                 let resolve_title = |id: &str| {
                     self.kb_resolve_title(id)
@@ -983,7 +1056,11 @@ impl Editor {
             // the in-memory-backed `render_kb_node_with_store` path when
             // the query layer's projection hasn't caught up.
             } else if self.kb.query_layer().is_some_and(|q| q.contains(&node_id)) {
-                render_kb_node_for_query(self.kb.query_layer().unwrap(), &node_id)
+                render_kb_node_for_query(
+                    self.kb.query_layer().unwrap(),
+                    &node_id,
+                    self.kb.property_edges,
+                )
             } else {
                 let kb = self.kb_for_node(&node_id).unwrap_or(&self.kb.primary);
                 let local = &self.kb.primary;
@@ -1000,12 +1077,17 @@ impl Editor {
                         })
                     },
                     store_ref,
+                    self.kb.property_edges,
                 )
             }
         // Same query-layer-miss-falls-through-to-in-memory reasoning as
         // the `cmd:` branch above.
         } else if self.kb.query_layer().is_some_and(|q| q.contains(&node_id)) {
-            render_kb_node_for_query(self.kb.query_layer().unwrap(), &node_id)
+            render_kb_node_for_query(
+                self.kb.query_layer().unwrap(),
+                &node_id,
+                self.kb.property_edges,
+            )
         } else {
             let kb = self.kb_for_node(&node_id).unwrap_or(&self.kb.primary);
             let local = &self.kb.primary;
@@ -1022,6 +1104,7 @@ impl Editor {
                     })
                 },
                 store_ref,
+                self.kb.property_edges,
             )
         };
         // Temporarily allow writing to the read-only buffer.
@@ -3269,7 +3352,8 @@ mod tests {
             .unwrap();
 
         let layer = CozoQueryLayer::new(store);
-        let (text, links) = render_kb_node_for_query(&layer, "lesson:nav");
+        let (text, links) =
+            render_kb_node_for_query(&layer, "lesson:nav", mae_kb::PropertyEdgeReading::Declared);
 
         // The neighborhood section should show "teaches → concept:buffer"
         assert!(
@@ -3319,7 +3403,8 @@ mod tests {
             .unwrap();
 
         let layer = CozoQueryLayer::new(store);
-        let (text, links) = render_kb_node_for_query(&layer, "lesson:wrap");
+        let (text, links) =
+            render_kb_node_for_query(&layer, "lesson:wrap", mae_kb::PropertyEdgeReading::Declared);
 
         assert!(
             !text.contains("[[") && !text.contains("]]"),
@@ -3357,7 +3442,11 @@ mod tests {
 
         let layer = CozoQueryLayer::new(store);
         // Render concept:buffer — should show lesson:nav as a backlink with "teaches ←" label
-        let (text, links) = render_kb_node_for_query(&layer, "concept:buffer");
+        let (text, links) = render_kb_node_for_query(
+            &layer,
+            "concept:buffer",
+            mae_kb::PropertyEdgeReading::Declared,
+        );
 
         assert!(
             text.contains("teaches ← lesson:nav"),
@@ -3379,7 +3468,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = Arc::new(CozoKbStore::open(tmp.path().join("test.cozo")).unwrap());
         let layer = CozoQueryLayer::new(store);
-        let (text, links) = render_kb_node_for_query(&layer, "nonexistent:id");
+        let (text, links) = render_kb_node_for_query(
+            &layer,
+            "nonexistent:id",
+            mae_kb::PropertyEdgeReading::Declared,
+        );
 
         assert!(
             text.contains("no such KB node"),
@@ -3388,3 +3481,7 @@ mod tests {
         assert!(links.is_empty(), "no links for missing node");
     }
 }
+
+#[cfg(test)]
+#[path = "help_ops_property_edges_tests.rs"]
+mod property_edges_tests;
