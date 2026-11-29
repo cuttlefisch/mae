@@ -1817,6 +1817,20 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "kb-graph",
         ),
         (
+            "kb-type",
+            "(kb-type NAME)",
+            "The KB type note `type:NAME` as written, an association list with symbol keys (ADR-121 D2): id, version, title, props (the file drawer, keys upper case and in key order), kinds, relations, checks, views, tests, and errors (every read error, each with code, message, start and end). #f when the KB has no such note; an error for a NAME that is not a lowercase slug. The raw note, not the composed schema.",
+            "(cdr (assq 'title (kb-type \"service-map\")))",
+            "kb-graph",
+        ),
+        (
+            "define-kb-type",
+            "(define-kb-type NAME ALIST)",
+            "Write the KB type note `type:NAME` from ALIST, the shape kb-type returns (ADR-121 D2): created, or updated when it exists, never duplicated. A missing title is NAME; an errors key is ignored, so a value read with kb-type can be written back. Returns the note's read errors, exactly a hand-written note's (empty when clean). An ALIST that would not read back as written is an error naming where. Applied on the next editor tick through the KB write path; a note holding prose or lines a type note does not keep is refused then, on the status line, rather than rewritten.",
+            "(define-kb-type \"service-map\" (kb-type \"service-map\"))",
+            "kb-graph",
+        ),
+        (
             "kb-create",
             "(kb-create ID TITLE BODY [KIND])",
             "Create a KB node. Signals an error for an empty or already-taken ID. KIND defaults to \"note\". Returns #t once queued; applied on the next editor tick via Editor::kb_create_node — the same method the kb_create MCP tool uses, which enforces seed protection and KB write policy.",
@@ -2223,6 +2237,14 @@ mod tests {
         (
             "scheme/runtime/kb_crud.rs",
             include_str!("../../../scheme/src/runtime/kb_crud.rs"),
+        ),
+        (
+            "scheme/runtime/kb_types.rs",
+            include_str!("../../../scheme/src/runtime/kb_types.rs"),
+        ),
+        (
+            "scheme/runtime/kb_types_tests.rs",
+            include_str!("../../../scheme/src/runtime/kb_types_tests.rs"),
         ),
         (
             "scheme/runtime/kb_export.rs",

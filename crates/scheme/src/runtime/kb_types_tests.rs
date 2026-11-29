@@ -30,6 +30,25 @@ fn shop_tree() -> Tree {
     tree::to_tree(&mae_kbtypes::read(SHOP).ty)
 }
 
+/// The first kind's first vocabulary value, relabelled.
+fn relabel_first_value(t: &mut Tree, label: &str) {
+    let Some(Tree::List(mut kinds)) = assoc_get(t, "kinds").cloned() else {
+        return;
+    };
+    let value = kinds.first_mut().and_then(|k| match k {
+        Tree::Assoc(k) => k.iter_mut().find(|(n, _)| n == "values"),
+        _ => None,
+    });
+    if let Some((_, Tree::List(values))) = value {
+        if let Some(Tree::Assoc(v)) = values.first_mut() {
+            if let Some(slot) = v.iter_mut().find(|(n, _)| n == "label") {
+                slot.1 = Tree::Str(label.into());
+            }
+        }
+    }
+    set(t, "kinds", Tree::List(kinds));
+}
+
 fn assoc_get<'a>(t: &'a Tree, key: &str) -> Option<&'a Tree> {
     match t {
         Tree::Assoc(e) => e.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -66,19 +85,7 @@ fn a_tree_survives_the_kbs_parse_and_export() {
 
     // A vocabulary value whose label holds a space.
     let mut spaced = shop.clone();
-    if let Some(Tree::List(kinds)) = assoc_get(&shop, "kinds").cloned() {
-        let mut kinds = kinds;
-        if let Some(Tree::Assoc(k)) = kinds.first_mut() {
-            if let Some((_, Tree::List(values))) = k.iter_mut().find(|(n, _)| n == "values") {
-                if let Some(Tree::Assoc(v)) = values.first_mut() {
-                    if let Some(slot) = v.iter_mut().find(|(n, _)| n == "label") {
-                        slot.1 = Tree::Str("Physical layer".into());
-                    }
-                }
-            }
-        }
-        set(&mut spaced, "kinds", Tree::List(kinds));
-    }
+    relabel_first_value(&mut spaced, "Physical layer");
     assert_ne!(spaced, shop, "the label was changed");
     assert_eq!(through_the_kb(&spaced), spaced);
 }

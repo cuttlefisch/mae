@@ -1,0 +1,62 @@
+# ADR-121 D2's Scheme primitives, (kb-type NAME) and define-kb-type, and the
+# editor's write of a node from its org source. One mutant per guard; each
+# names the test that must catch it. Tests:
+# crates/scheme/src/runtime/kb_types_tests.rs (mae-scheme),
+# crates/core/src/editor/kb_ops/tests/kb_ops_node_source_write_tests.rs
+# (mae-core). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "scheme-kb-types/prose-rewritten"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(define_kb_type_never_rewrites_a_note_with_prose)"
+ref = "ADR-121 D2: a note with prose is refused, not rewritten"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/state_sync_apply.rs"
+find = '''        if !mae_kbtypes::tree::rewrite_keeps_text(&mae_kb::export::node_to_org(&old)) {'''
+replace = '''        if false && !mae_kbtypes::tree::rewrite_keeps_text(&mae_kb::export::node_to_org(&old)) {'''
+
+[[mutant]]
+id = "scheme-kb-types/foreign-id-written"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(define_kb_type_refuses_an_alist_naming_another_note)"
+ref = "an ALIST naming another note is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/kb_types.rs"
+find = '''        Some((_, Tree::Str(given))) if given != id => {'''
+replace = '''        Some((_, Tree::Str(given))) if given != id && false => {'''
+
+[[mutant]]
+id = "scheme-kb-types/rows-read-as-alist"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_tree_and_its_scheme_value_are_one)"
+ref = "only a pair headed by a symbol is an alist entry"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/kb_types.rs"
+find = '''                    Value::Symbol(k) => Some((k.name().to_string(), p.1.clone())),'''
+replace = '''                    Value::Symbol(k) => Some((k.name().to_string(), p.1.clone())),
+                    Value::String(k) => Some((k.to_string(), p.1.clone())),'''
+
+[[mutant]]
+id = "scheme-kb-types/source-renames-node"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_text_naming_another_node_or_no_node_is_refused_and_writes_nothing)"
+ref = "a source naming another node is refused"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/node_buffer.rs"
+find = '''        if parsed.id != id {'''
+replace = '''        if parsed.id != id && parsed.id.is_empty() {'''
+
+[[mutant]]
+id = "scheme-kb-types/absent-node-not-created"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_new_node_is_created_with_its_kind_as_written)"
+ref = "a node that does not exist is created first"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/node_buffer.rs"
+find = '''        let created = self.kb_write_owner(id, kb).is_err();'''
+replace = '''        let created = self.kb_write_owner(id, kb).is_err() && false;'''

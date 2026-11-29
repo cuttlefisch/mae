@@ -91,7 +91,7 @@ filter = "test(a_domain_kind_in_the_buffer_is_stored_as_written_and_survives_a_n
 ref = "a node-buffer save stores the buffer's kind as written"
 [[mutant.edit]]
 file = "crates/core/src/editor/kb_ops/node_buffer.rs"
-find = '''            n.kind_written = parsed.kind_written;'''
+find = '''    n.kind_written = parsed.kind_written;'''
 replace = ''''''
 
 [[mutant]]
