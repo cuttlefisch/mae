@@ -23,8 +23,10 @@
 //!   `(/ 1 3)` → `0.333...` (inexact when not). R7RS permits this.
 //!
 //! ### Pairs and lists (§6.4)
-//! - **Immutable pairs**: `set-car!` and `set-cdr!` are provided but pairs
-//!   are `Rc<(Value, Value)>`. Mutation creates new pairs. `list-set!` errors.
+//! - **Immutable pairs** (ADR-009): pairs are shared `Rc` cells, so
+//!   `set-car!`, `set-cdr!` and `list-set!` are registered only to raise an
+//!   "immutable" error with a hint. Build new lists, or keep mutable state in
+//!   a vector or a hash table.
 //!
 //! ### Multiple values (§6.10)
 //! - **Values representation**: `(values x)` returns `x` directly.

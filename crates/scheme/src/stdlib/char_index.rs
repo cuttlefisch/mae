@@ -50,6 +50,14 @@ impl CharIndex {
         }
     }
 
+    /// The character index of a character boundary at byte `b`.
+    pub(crate) fn char_at_byte(&self, b: usize) -> usize {
+        match self {
+            CharIndex::Ascii(_) => b,
+            CharIndex::Offsets(o) => o.partition_point(|&x| (x as usize) < b),
+        }
+    }
+
     /// The byte offset of character `k` (k may equal the length: the end).
     pub(crate) fn byte(&self, k: usize) -> Option<usize> {
         match self {
