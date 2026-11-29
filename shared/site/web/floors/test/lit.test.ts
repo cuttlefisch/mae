@@ -36,7 +36,7 @@ function model(): FloorModel {
 
 describe("paintFor", () => {
   it("lights a selection's same-floor link and its stair, and draws nothing else", () => {
-    const p = paintFor(model(), "s1", null);
+    const p = paintFor(model(), "s1", null, {}, "hidden");
     const drawn = p.links
       .map((l) => `${l.from}-${l.to}:${l.sameFloor ? "same" : "stair"}:${l.style}`)
       .sort();
@@ -52,6 +52,18 @@ describe("paintFor", () => {
     expect(p.roles.get("h1")).toBe("tied");
     expect(p.roles.get("s3")).toBe("faded");
     expect(p.roles.get("h2")).toBe("faded");
+  });
+
+  it("with faint rest links, keeps the other same-floor links beside a selection, dim, and never a stair", () => {
+    const p = paintFor(model(), "s1", null, {}, "faint");
+    const drawn = p.links.map((l) => `${l.from}-${l.to}:${l.style}`).sort();
+    expect(drawn).toEqual(["s1-h1:lit", "s1-s2:lit", "s2-s3:dim"]);
+    // a pair the selection shares with the rest is drawn once, lit
+    expect(p.links.filter((l) => [l.from, l.to].sort().join() === "s1,s2")).toHaveLength(1);
+  });
+
+  it("with hidden rest links, draws nothing at rest", () => {
+    expect(paintFor(model(), null, null, {}, "hidden").links).toEqual([]);
   });
 
   it("at rest draws only same-floor links, faint, and only the focused floor's", () => {

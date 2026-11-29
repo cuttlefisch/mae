@@ -90,6 +90,11 @@ const BAND_OPACITY = { focused: 0.45, context: 0.16 };
 const LIT_WIDTH = 3;
 const REST_WIDTH = 1.3;
 const REST_OPACITY = 0.55;
+/**
+ * The same batch beside a selection ("dim", restLinks "faint"): nearly gone,
+ * so the selection's links stand out and the rest still shows the structure.
+ */
+const DIM_OPACITY = 0.14;
 
 const ROLES: readonly Role[] = ["selected", "tied", "rest", "faded", "filtered"];
 
@@ -115,7 +120,26 @@ interface FloorObjects {
 }
 
 /** The three.js renderer. Throws FloorsWebGLUnavailable when the browser gives no WebGL. */
+/**
+ * Whether the browser gives a WebGL2 context, asked on a throwaway canvas:
+ * three.js logs a console error before it throws when there is none, and a
+ * host whose checks fail on any console error must get the typed error alone.
+ * A null context and a throwing getContext both mean no.
+ */
+export function hasWebGL2(doc: Document): boolean {
+  try {
+    const probe = doc.createElement("canvas");
+    const ctx = probe.getContext("webgl2");
+    if (!ctx) return false;
+    (ctx as WebGL2RenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
+  if (!hasWebGL2(canvas.ownerDocument)) throw new FloorsWebGLUnavailable();
   let gl: WebGLRenderer;
   try {
     gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" });
@@ -345,6 +369,11 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
     paint(paint: Paint): void {
       current = paint;
+      // One batch for the links that are not the selection's: faint at rest,
+      // nearly gone when they are dim beside a selection.
+      restMaterial.opacity = paint.links.some((l) => l.style === "dim")
+        ? DIM_OPACITY
+        : REST_OPACITY;
       applyPaint();
     },
 

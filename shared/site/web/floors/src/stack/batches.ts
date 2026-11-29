@@ -311,6 +311,10 @@ export function floorBands(y: number, decos: readonly Deco[]): Float32Array {
   const out: number[] = [];
   const top = slabTop(y) + CURVE_LIFT / 4;
   for (const d of decos) {
+    if (d.type === "ribbon") {
+      ribbon(out, top, d.r, d.a, d.b);
+      continue;
+    }
     if (d.type !== "arc") continue;
     const span = d.a1 - d.a0;
     const n = Math.max(1, Math.ceil((Math.abs(span) / (Math.PI * 2)) * ARC_SEGMENTS_PER_TURN));
@@ -324,6 +328,52 @@ export function floorBands(y: number, decos: readonly Deco[]): Float32Array {
   }
   return new Float32Array(out);
 }
+
+/**
+ * A Cuerdas ribbon as triangles: a strip between two curves through the
+ * slab's middle, one from each end of slice `a` to the far end of slice `b`,
+ * so the ribbon's width at each group is that group's slice of its arc.
+ * Lifted with the bands; drawn double-sided, so a twist reads.
+ */
+function ribbon(
+  out: number[],
+  top: number,
+  r: number,
+  a: readonly [number, number],
+  b: readonly [number, number],
+): void {
+  const at = (ang: number) => [r * Math.cos(ang), r * Math.sin(ang)] as const;
+  const [a0, a1, b0, b1] = [at(a[0]), at(a[1]), at(b[0]), at(b[1])];
+  // control points pulled toward the centre: the ribbon bows through the middle
+  const pull = RIBBON_PULL;
+  const ctl = (p: readonly [number, number], q: readonly [number, number]) =>
+    [((p[0] + q[0]) / 2) * (1 - pull), ((p[1] + q[1]) / 2) * (1 - pull)] as const;
+  const quad = (
+    p: readonly [number, number],
+    c: readonly [number, number],
+    q: readonly [number, number],
+    t: number,
+  ) =>
+    [
+      (1 - t) * (1 - t) * p[0] + 2 * (1 - t) * t * c[0] + t * t * q[0],
+      (1 - t) * (1 - t) * p[1] + 2 * (1 - t) * t * c[1] + t * t * q[1],
+    ] as const;
+  const left = ctl(a0, b1);
+  const right = ctl(a1, b0);
+  for (let i = 0; i < CURVE_SEGMENTS; i++) {
+    const t0 = i / CURVE_SEGMENTS;
+    const t1 = (i + 1) / CURVE_SEGMENTS;
+    const l0 = quad(a0, left, b1, t0);
+    const l1 = quad(a0, left, b1, t1);
+    const r0 = quad(a1, right, b0, t0);
+    const r1 = quad(a1, right, b0, t1);
+    out.push(l0[0], top, l0[1], r0[0], top, r0[1], r1[0], top, r1[1]);
+    out.push(l0[0], top, l0[1], r1[0], top, r1[1], l1[0], top, l1[1]);
+  }
+}
+
+/** How far a ribbon's curves bow toward the slab's centre: 0 straight, 1 through it. */
+export const RIBBON_PULL = 0.85;
 
 // ---- colour by role (A5) ----------------------------------------------------
 

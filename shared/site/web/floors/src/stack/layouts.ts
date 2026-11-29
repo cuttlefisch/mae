@@ -90,11 +90,11 @@ export function nodeScaleFor(pts: readonly P2[]): number {
 /** Every floor of the model, in order, each through `one`. */
 function perFloor(
   model: FloorModel,
-  one: (groups: Group[]) => Omit<FloorPlan, "floor" | "nodeScale">,
+  one: (groups: Group[], floorId: string) => Omit<FloorPlan, "floor" | "nodeScale">,
 ): Map<string, FloorPlan> {
   const out = new Map<string, FloorPlan>();
   for (const f of model.floors) {
-    const plan = one(groupsOf(model, f.id));
+    const plan = one(groupsOf(model, f.id), f.id);
     out.set(f.id, { floor: f.id, ...plan, nodeScale: nodeScaleFor([...plan.positions.values()]) });
   }
   return out;
@@ -140,19 +140,170 @@ function ring(bySize: Group[], radius: number, band: [number, number]) {
   return { positions, decos };
 }
 
-/** Cuerdas: one ring, groups as arcs just outside it, same-floor links as deep chords. */
-export const chords: LayoutFn = (model) =>
-  perFloor(model, (groups) => ({
-    ...ring(groups, CHORD_RING, [0.88 * SLAB_RADIUS, 0.93 * SLAB_RADIUS]),
-    bend: 0.85,
-  }));
+/** The region a node is in on its floor, if any (the model's declared grouping, D3). */
+function regionsOf(model: FloorModel, floorId: string): Map<string, { id: string; label: string }> {
+  const out = new Map<string, { id: string; label: string }>();
+  for (const r of model.regions) {
+    if (r.floor !== floorId) continue;
+    for (const m of r.members) if (!out.has(m)) out.set(m, { id: r.id, label: r.label });
+  }
+  return out;
+}
 
-/** Anillos: a sunburst, the groups an inner band, the nodes on the outer ring. */
+const byKey = (a: { key: string }, b: { key: string }) =>
+  a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+
+/**
+ * Cuerdas' groups: by region when the model declares one, else by what the
+ * node rests on, else by kind. Ordered by key, so one added node shifts the
+ * ring by at most one slot.
+ */
+export function chordGroups(model: FloorModel, floorId: string): Group[] {
+  const region = regionsOf(model, floorId);
+  const labels = new Map(model.nodes.map((n) => [n.id, n.label]));
+  const groups = new Map<string, Group>();
+  for (const n of model.nodes) {
+    if (n.floor !== floorId) continue;
+    const r = region.get(n.id);
+    const anchor = model.anchors[n.id]?.[0];
+    const [key, label] = r
+      ? [`r:${r.id}`, r.label]
+      : anchor !== undefined
+        ? [`a:${anchor}`, labels.get(anchor) ?? anchor]
+        : [`k:${n.kind}`, n.kind];
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { key, label, members: [] }));
+    g.members.push(n);
+  }
+  const out = [...groups.values()].sort(byKey);
+  for (const g of out) g.members.sort(byLabel);
+  return out;
+}
+
+const CHORD_ARC: [number, number] = [0.88 * SLAB_RADIUS, 0.93 * SLAB_RADIUS];
+/** Ribbons run inside the node ring, from this radius through the middle. */
+const RIBBON_R = 0.74 * SLAB_RADIUS;
+
+/**
+ * Cuerdas: a chord diagram of the floor's groups. Each group is an arc of the
+ * ring with its nodes; the same-floor links between two groups are one ribbon
+ * whose width is their count, each group's arc shared among its ribbons in
+ * proportion. Links inside one group make no ribbon. A node's own chords are
+ * drawn only for the selection (A5), bowed by `bend`.
+ */
+export const chords: LayoutFn = (model) =>
+  perFloor(model, (_, floorId) => {
+    const groups = chordGroups(model, floorId);
+    const { positions, decos } = ring(groups, CHORD_RING, CHORD_ARC);
+    const groupOf = new Map<string, string>();
+    for (const g of groups) for (const n of g.members) groupOf.set(n.id, g.key);
+    const weight = new Map<string, number>();
+    for (const l of model.links) {
+      const a = groupOf.get(l.from);
+      const b = groupOf.get(l.to);
+      if (a === undefined || b === undefined || a === b) continue;
+      const k = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+      weight.set(k, (weight.get(k) ?? 0) + 1);
+    }
+    const arcOf = new Map(decos.map((d) => [d.key, d]));
+    const total = new Map<string, number>();
+    for (const [k, w] of weight)
+      for (const g of k.split("\u0000")) total.set(g, (total.get(g) ?? 0) + w);
+    const used = new Map<string, number>();
+    const slice = (g: string, w: number): [number, number] => {
+      const d = arcOf.get(g);
+      if (!d || d.type !== "arc") return [0, 0];
+      const span = d.a1 - d.a0;
+      const from = d.a0 + (span * (used.get(g) ?? 0)) / (total.get(g) ?? 1);
+      used.set(g, (used.get(g) ?? 0) + w);
+      return [from, from + (span * w) / (total.get(g) ?? 1)];
+    };
+    const ribbons: Deco[] = [...weight]
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+      .map(([k, w]) => {
+        const [g, h] = k.split("\u0000") as [string, string];
+        return {
+          type: "ribbon",
+          key: k,
+          label: "",
+          size: w,
+          r: RIBBON_R,
+          a: slice(g, w),
+          b: slice(h, w),
+        };
+      });
+    return { positions, decos: [...decos, ...ribbons], bend: 0.85 };
+  });
+
+const RINGS_L1: [number, number] = [0.4 * SLAB_RADIUS, 0.52 * SLAB_RADIUS];
+const RINGS_L2: [number, number] = [0.56 * SLAB_RADIUS, 0.68 * SLAB_RADIUS];
+
+/**
+ * Anillos: a sunburst of the floor's hierarchy. The inner ring is the
+ * region (or, without one, the kind), the middle ring what the nodes rest on
+ * (absent for a node that rests on nothing), and the nodes sit on the outer
+ * ring, every node one equal slot. Ordered by keys then label, so one added
+ * node shifts the ring by at most one slot.
+ */
 export const rings: LayoutFn = (model) =>
-  perFloor(model, (groups) => ({
-    ...ring(groups, RINGS_OUTER, [0.6 * SLAB_RADIUS, 0.7 * SLAB_RADIUS]),
-    bend: 0.55,
-  }));
+  perFloor(model, (_, floorId) => {
+    const region = regionsOf(model, floorId);
+    const labels = new Map(model.nodes.map((n) => [n.id, n.label]));
+    const leaves = model.nodes
+      .filter((n) => n.floor === floorId)
+      .map((n) => {
+        const r = region.get(n.id);
+        const anchor = model.anchors[n.id]?.[0];
+        return {
+          n,
+          l1: r ? `r:${r.id}` : `k:${n.kind}`,
+          l1label: r ? r.label : n.kind,
+          l2: anchor !== undefined ? `a:${anchor}` : "",
+          l2label: anchor !== undefined ? (labels.get(anchor) ?? anchor) : "",
+        };
+      })
+      .sort(
+        (x, y) =>
+          (x.l1 < y.l1 ? -1 : x.l1 > y.l1 ? 1 : 0) ||
+          (x.l2 < y.l2 ? -1 : x.l2 > y.l2 ? 1 : 0) ||
+          byLabel(x.n, y.n),
+      );
+    const N = leaves.length;
+    const step = N > 0 ? (2 * Math.PI) / N : 0;
+    const positions = new Map<string, P2>();
+    leaves.forEach(({ n }, i) => {
+      const a = step * (i + 0.5);
+      positions.set(n.id, { x: RINGS_OUTER * Math.cos(a), z: RINGS_OUTER * Math.sin(a) });
+    });
+    const decos: Deco[] = [];
+    const band = (key: string, label: string, from: number, to: number, r: [number, number]) => {
+      const gap = Math.min(ARC_GAP, (step * (to - from)) / 4);
+      decos.push({
+        type: "arc",
+        key,
+        label,
+        size: to - from,
+        r0: r[0],
+        r1: r[1],
+        a0: step * from + gap,
+        a1: step * to - gap,
+      });
+    };
+    for (let i = 0; i < N;) {
+      let j = i;
+      while (j < N && leaves[j]!.l1 === leaves[i]!.l1) j++;
+      band(leaves[i]!.l1, leaves[i]!.l1label, i, j, RINGS_L1);
+      for (let k = i; k < j;) {
+        let m = k;
+        while (m < j && leaves[m]!.l2 === leaves[k]!.l2) m++;
+        if (leaves[k]!.l2 !== "")
+          band(`${leaves[i]!.l1}/${leaves[k]!.l2}`, leaves[k]!.l2label, k, m, RINGS_L2);
+        k = m;
+      }
+      i = j;
+    }
+    return { positions, decos, bend: 0.55 };
+  });
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 /** Sunflower spacing within a group, at full size: neighbours land about NODE_SPACING apart. */

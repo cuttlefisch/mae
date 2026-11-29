@@ -47,6 +47,21 @@ export type Deco =
       r1: number;
       a0: number;
       a1: number;
+    }
+  /**
+   * Cuerdas: the same-floor links between two groups, as one ribbon whose
+   * width is their count (`size`). It joins the angular slice `a` of one
+   * group's arc to the slice `b` of the other's, at radius `r`, through the
+   * slab's middle.
+   */
+  | {
+      type: "ribbon";
+      key: string;
+      label: string;
+      size: number;
+      r: number;
+      a: [number, number];
+      b: [number, number];
     };
 
 /** One floor laid out: the pure output of a layout (A2). */
@@ -133,8 +148,12 @@ export interface DrawnLink {
   rel: string;
   /** Both ends on one floor: a curve on the slab. Otherwise a stair between slabs. */
   sameFloor: boolean;
-  /** "lit": the selection's, in the accent. "rest": a same-floor link with no selection, faint. */
-  style: "lit" | "rest";
+  /**
+   * "lit": the selection's, in the accent. "rest": a same-floor link with no
+   * selection, faint. "dim": a same-floor link not the selection's while
+   * something is selected, nearly gone (only with restLinks "faint").
+   */
+  style: "lit" | "rest" | "dim";
 }
 
 /** A world-space point. */
@@ -166,6 +185,15 @@ export interface Paint {
   /** The focused floor, or null when every floor is focused. */
   focus: string | null;
 }
+
+/**
+ * The links of elements that are not highlighted (A5): "faint" draws the
+ * same-floor ones faint at rest and nearly gone beside a selection, as the
+ * graph views do; "hidden" draws none at rest and only the selection's with
+ * one. Links between floors are drawn only for a selection either way (D5).
+ */
+export type RestLinks = "faint" | "hidden";
+export const DEFAULT_REST_LINKS: RestLinks = "faint";
 
 /** An orthographic camera: yaw and tilt in degrees, and a zoom the reader sets (1 = fit). */
 export interface StackCamera {

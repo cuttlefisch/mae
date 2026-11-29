@@ -122,6 +122,8 @@ export declare function floorLines(y: number, decos: readonly Deco[]): Float32Ar
  * (radians, in the slab's x–z plane: x = r cos a, z = r sin a). One draw call.
  */
 export declare function floorBands(y: number, decos: readonly Deco[]): Float32Array;
+/** How far a ribbon's curves bow toward the slab's centre: 0 straight, 1 through it. */
+export declare const RIBBON_PULL = 0.85;
 /** How far a faded solid's ink is mixed toward the background. */
 export declare const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */
