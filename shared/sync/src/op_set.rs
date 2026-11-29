@@ -119,6 +119,48 @@ pub fn op_ids(op_set_state: &[u8]) -> BTreeSet<String> {
     map.iter(&txn).map(|(k, _)| k.to_string()).collect()
 }
 
+/// ADR-036 Amendment 3 H1: the op-set digest a join checkpoint signs. SHA-256
+/// over the entries sorted by `op_id`, each its `op_id` and the SHA-256 of the
+/// blob stored under it. Recomputed from the stored value, never taken from the
+/// key: nothing checks that a stored blob is the one its `op_id` names. A value
+/// that is not base64 is hashed as written, under its own tag, so it still
+/// binds. Key-blind; a document with no op-set digests the empty set.
+///
+/// @ai-caution: [protocol] Owners and joiners must agree on these bytes; a
+/// change is a protocol change (see `KbNodeDoc::checkpoint_digest`).
+pub fn entries_digest(op_set_state: &[u8]) -> Result<[u8; 32], OpSetError> {
+    let doc = new_doc_with_client_id(1);
+    if !op_set_state.is_empty() {
+        let upd = Update::decode_v1(op_set_state).map_err(|e| OpSetError::Yrs(e.to_string()))?;
+        doc.transact_mut()
+            .apply_update(upd)
+            .map_err(|e| OpSetError::Yrs(e.to_string()))?;
+    }
+    let map = doc.get_or_insert_map(OPS_MAP);
+    let txn = doc.transact();
+    let mut entries: Vec<(String, [u8; 32])> = map
+        .iter(&txn)
+        .map(|(k, v)| {
+            let stored = v.to_string(&txn);
+            let digest: [u8; 32] = match b64().decode(&stored) {
+                Ok(blob) => Sha256::digest(&blob).into(),
+                Err(_) => Sha256::digest([b"raw\0".as_slice(), stored.as_bytes()].concat()).into(),
+            };
+            (k.to_string(), digest)
+        })
+        .collect();
+    entries.sort();
+    let mut h = Sha256::new();
+    h.update(b"maecheckpoint-opset/v1\0");
+    h.update((entries.len() as u64).to_le_bytes());
+    for (id, d) in &entries {
+        h.update((id.len() as u64).to_le_bytes());
+        h.update(id.as_bytes());
+        h.update(d);
+    }
+    Ok(h.finalize().into())
+}
+
 /// Open (decrypt) the op-set entries whose `op_id` is NOT in `seen`, returned in
 /// **causal order** — the editor applies each inner plaintext update to its local
 /// `KbNodeDoc` in this order. The op-set is an unordered *set* of blobs; the apply

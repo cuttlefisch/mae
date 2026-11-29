@@ -23,6 +23,7 @@ mod collection_oplog;
 mod collection_roles;
 mod collection_watch;
 pub mod history;
+pub mod join_checkpoint;
 mod node;
 
 pub use collection_format::BODY_FORMAT_ORG_LITERAL_V1;

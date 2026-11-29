@@ -25,11 +25,11 @@ use yrs::{Any, Array, Map, Out, Transact};
 use super::KbNodeDoc;
 use crate::SyncError;
 
-const TEXTS: &[&str] = &["title", "body"];
-const STRING_ARRAYS: &[&str] = &["tags", "links", "aliases"];
+pub(super) const TEXTS: &[&str] = &["title", "body"];
+pub(super) const STRING_ARRAYS: &[&str] = &["tags", "links", "aliases"];
 /// How a bad `attachments` entry is reported.
 const ATTACHMENTS: &str = "attachments";
-const SCALARS: &[&str] = &[
+pub(super) const SCALARS: &[&str] = &[
     "id", "kind", "todo", "prio", "source", "src_v", "schema_v", "created",
 ];
 

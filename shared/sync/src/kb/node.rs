@@ -16,6 +16,7 @@ use super::sv_has_ops_beyond;
 
 mod assign;
 mod attachments;
+mod closure;
 mod field_types;
 mod org_header;
 pub use attachments::{
