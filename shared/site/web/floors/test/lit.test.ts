@@ -37,7 +37,9 @@ function model(): FloorModel {
 describe("paintFor", () => {
   it("lights a selection's same-floor link and its stair, and draws nothing else", () => {
     const p = paintFor(model(), "s1", null);
-    const drawn = p.links.map((l) => `${l.from}-${l.to}:${l.sameFloor ? "same" : "stair"}:${l.style}`).sort();
+    const drawn = p.links
+      .map((l) => `${l.from}-${l.to}:${l.sameFloor ? "same" : "stair"}:${l.style}`)
+      .sort();
     // s1-s2 on the slab, s1-h1 a stair (the typed link and the placement are one drawing);
     // s2-s3 is not the selection's, so it is not drawn at all.
     expect(drawn).toEqual(["s1-h1:stair:lit", "s1-s2:same:lit"]);
