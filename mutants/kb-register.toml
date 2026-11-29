@@ -1,0 +1,16 @@
+# #1082: kb/register and kb/unregister need Edit on an existing KB.
+
+[[mutant]]
+id = "kb-register/edit-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_an_editor_of_an_existing_kb_changes_its_registration)"
+ref = "#1082: a KB's registration is its editors' to change, and only for a KB that exists"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    require_allow(decision, || {
+        format!("cannot change KB '{kb_id}''s registration")
+    })
+    .map_err(Into::into)'''
+replace = '''    let _ = decision;
+    Ok(())'''
