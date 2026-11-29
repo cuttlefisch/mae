@@ -48,8 +48,8 @@ filter = "test(a_checkpoint_below_the_joiners_epoch_is_refused)"
 ref = "H5: not below the joiner's epoch"
 [[mutant.edit]]
 file = "daemon/src/join_checkpoint.rs"
-find = '''            if cp.epoch < mine {'''
-replace = '''            if cp.epoch < mine && false {'''
+find = '''        if cp.epoch < mine {'''
+replace = '''        if cp.epoch < mine && false {'''
 
 [[mutant]]
 id = "join-checkpoint/replay-accepted"
@@ -136,11 +136,12 @@ filter = "test(a_mesh_join_reply_carries_a_checkpoint_the_anchor_signed_and_a_hu
 ref = "H1: the owner signs a mesh reply"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_membership.rs"
-find = '''            let served = (collection_state, ids);
-            crate::join_checkpoint::build(doc_store, kb_id, served, epoch.unwrap_or(0), now_unix())
-                .await'''
-replace = '''            let _ = (doc_store, kb_id, collection_state, ids, epoch);
-            None'''
+find = '''    if caller.1 != Transport::P2p {
+        return;
+    }'''
+replace = '''    if caller.1 != Transport::P2p || caller.0 != "\0" {
+        return;
+    }'''
 
 [[mutant]]
 id = "join-checkpoint/floor-can-move-back"
@@ -196,3 +197,66 @@ ref = "H2: closure names an unknown root"
 file = "shared/sync/src/kb/node/closure.rs"
 find = '''            if !READ_ROOTS.contains(&name) {'''
 replace = '''            if !READ_ROOTS.contains(&name) && name.is_empty() {'''
+
+# The review round: the owner signs what it serves, the whole collection is
+# signed, issued_at is bounded by the joiner's clock, meta's values are plain.
+
+[[mutant]]
+id = "join-checkpoint/owner-signs-a-later-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_write_while_the_reply_is_built_does_not_break_it)"
+ref = "H1: a node sent whole is signed from the bytes sent"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''            Some(b64) => base64_to_update(b64).ok()?,'''
+replace = '''            Some(_) => doc_store
+                .encode_state(&mae_sync::kb_node_doc_name(kb_id, &id))
+                .await
+                .ok()?,'''
+
+[[mutant]]
+id = "join-checkpoint/stale-diff-kept"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_write_while_the_reply_is_built_does_not_break_it)"
+ref = "H1: a diff is recomputed from the state signed"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''                node["diff"] = json!(update_to_base64(&diff));'''
+replace = '''                if node.get("diff").is_none() {
+                    node["diff"] = json!(update_to_base64(&diff));
+                }'''
+
+[[mutant]]
+id = "join-checkpoint/collection-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_collection_changed_beyond_its_node_list_is_refused)"
+ref = "H1: the whole collection is signed"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if collection_digest(&coll_bytes) != cp.collection_digest {'''
+replace = '''    if false && collection_digest(&coll_bytes) != cp.collection_digest {'''
+
+[[mutant]]
+id = "join-checkpoint/clock-unbounded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_checkpoint_far_ahead_of_the_joiners_clock_is_refused)"
+ref = "H5: issued_at no more than the skew bound ahead"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if cp.issued_at > now.saturating_add(MAX_CLOCK_AHEAD_SECS) {'''
+replace = '''    if cp.issued_at > now.saturating_add(MAX_CLOCK_AHEAD_SECS) && false {'''
+
+[[mutant]]
+id = "join-checkpoint/nested-meta-read"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_node_with_content_neither_reading_reads_is_named)"
+ref = "H2: closure, a meta value is a plain string"
+[[mutant.edit]]
+file = "shared/sync/src/kb/node/closure.rs"
+find = '''                if !matches!(mv, Out::Any(Any::String(_))) {'''
+replace = '''                if !matches!(mv, Out::Any(Any::String(_))) && false {'''

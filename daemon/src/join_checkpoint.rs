@@ -14,7 +14,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mae_sync::encoding::{base64_to_update, update_to_base64};
-use mae_sync::kb::join_checkpoint::{list_digest, Entry, JoinCheckpoint, Snapshot};
+use mae_sync::kb::join_checkpoint::{
+    collection_digest, list_digest, Entry, JoinCheckpoint, Snapshot,
+};
 use mae_sync::kb::{KbCollectionDoc, KbNodeDoc};
 use serde_json::{json, Value};
 
@@ -25,35 +27,54 @@ use crate::doc_store::DocStore;
 pub const MISSING: &str =
     "the owner sent no join checkpoint (ADR-036 Amendment 3): upgrade the owner's daemon";
 
-/// The owner side: the signed checkpoint for a `kb/join` reply to KB `kb_id`
-/// holding `collection_state` and the nodes `node_ids`, for a joiner at
-/// `epoch`. Each node's entry is of the owner's whole current state, whether
-/// the reply carries it whole or as a diff. `None` when this daemon has no
-/// signing key, or a node's state does not decode (the joiner then refuses
-/// the reply: missing).
+/// How far ahead of this daemon's clock a checkpoint's `issued_at` may be.
+/// The floor only grows (H5), so one far-future checkpoint would refuse every
+/// honest one after it until an operator cleared it; a bound turns that into
+/// one refused reply. Ten minutes is well past clock skew between hosts that
+/// keep time at all, and a mesh needs that already for its TLS certificates.
+pub const MAX_CLOCK_AHEAD_SECS: u64 = 600;
+
+/// The owner side: sign a `kb/join` reply to KB `kb_id` holding
+/// `collection_state` and `nodes`, for a joiner at `epoch` whose node state
+/// vectors are `member_svs`. Each entry is of the state the reply serves: a
+/// node sent whole is signed from those exact bytes, and a node sent as a diff
+/// is re-read once, signed, and its diff recomputed from that same reading,
+/// replacing the one in `nodes`. So a write that lands while the reply is
+/// built cannot make the signed state differ from what is sent.
+/// `None` when this daemon has no signing key, or a node does not decode (the
+/// joiner then refuses the reply: missing).
 pub async fn build(
     doc_store: &DocStore,
     kb_id: &str,
-    (collection_state, node_ids): (&[u8], &[String]),
-    epoch: u64,
-    issued_at: u64,
+    (collection_state, nodes): (&[u8], &mut [Value]),
+    member_svs: &std::collections::HashMap<String, Vec<u8>>,
+    (epoch, issued_at): (u64, u64),
 ) -> Option<Value> {
     let signer = doc_store.signer()?;
     let coll = KbCollectionDoc::from_bytes(collection_state).ok()?;
     let list: BTreeMap<String, String> = coll.list_nodes().into_iter().collect();
-    let mut entries = Vec::with_capacity(node_ids.len());
-    for id in node_ids {
-        let state = doc_store
-            .encode_state(&mae_sync::kb_node_doc_name(kb_id, id))
-            .await
-            .ok()?;
-        entries.push(Entry::of(id, &state).ok()?);
+    let mut entries = Vec::with_capacity(nodes.len());
+    for node in nodes.iter_mut() {
+        let id = node.get("id")?.as_str()?.to_string();
+        let state = match node.get("state").and_then(Value::as_str) {
+            Some(b64) => base64_to_update(b64).ok()?,
+            None => {
+                let name = mae_sync::kb_node_doc_name(kb_id, &id);
+                let state = doc_store.encode_state(&name).await.ok()?;
+                let sv = member_svs.get(&id)?;
+                let diff = mae_sync::kb::join_checkpoint::diff_since(&state, sv).ok()?;
+                node["diff"] = json!(update_to_base64(&diff));
+                state
+            }
+        };
+        entries.push(Entry::of(&id, &state).ok()?);
     }
     let cp = JoinCheckpoint {
         kb_id: kb_id.to_string(),
         epoch,
         issued_at,
         list_digest: list_digest(&list),
+        collection_digest: collection_digest(collection_state),
         entries,
     };
     let sig = cp.sign(&signer.secret_bytes())?;
@@ -75,7 +96,8 @@ fn to_json(cp: &JoinCheckpoint, sig: &[u8; 64]) -> Value {
         .collect();
     json!({
         "kb_id": cp.kb_id, "epoch": cp.epoch, "issued_at": cp.issued_at,
-        "list": hex::encode(cp.list_digest), "entries": entries,
+        "list": hex::encode(cp.list_digest), "collection": hex::encode(cp.collection_digest),
+        "entries": entries,
         "sig": update_to_base64(sig),
     })
 }
@@ -97,6 +119,7 @@ fn from_json(v: &Value) -> Option<(JoinCheckpoint, Vec<u8>)> {
         epoch: v.get("epoch")?.as_u64()?,
         issued_at: v.get("issued_at")?.as_u64()?,
         list_digest: hex32(v.get("list")?)?,
+        collection_digest: hex32(v.get("collection")?)?,
         entries,
     };
     let sig = base64_to_update(v.get("sig")?.as_str()?).ok()?;
@@ -142,6 +165,9 @@ pub async fn check(
     if list_digest(&list) != cp.list_digest {
         return Err("the reply's node list is not the one the owner signed".into());
     }
+    if collection_digest(&coll_bytes) != cp.collection_digest {
+        return Err("the reply's collection is not the one the owner signed".into());
+    }
     fresh(doc_store, kb_id, me, &cp).await?;
     check_nodes(doc_store, kb_id, result, &cp).await
 }
@@ -157,20 +183,31 @@ async fn fresh(
     // Never `encode_state` a document that is not there: it would be created
     // (ADR-105: a KB is not brought into existence by asking about it).
     let coll_doc = format!("kbc:{kb_id}");
-    let held = match doc_store.has_durable_doc(&coll_doc).await {
-        true => doc_store.encode_state(&coll_doc).await.ok(),
-        false => None,
-    };
-    if let Some(state) = held {
-        if let Ok(local) = KbCollectionDoc::from_bytes(&state) {
-            let mine = local.epoch_of(me);
-            if cp.epoch < mine {
-                return Err(format!(
-                    "the join checkpoint is for epoch {}, below this daemon's {mine}",
-                    cp.epoch
-                ));
-            }
+    // A local read that fails is a refusal, never a skipped check.
+    if doc_store.has_durable_doc(&coll_doc).await {
+        let state = doc_store
+            .encode_state(&coll_doc)
+            .await
+            .map_err(|e| format!("could not read this daemon's collection: {e}"))?;
+        let local = KbCollectionDoc::from_bytes(&state)
+            .map_err(|e| format!("could not read this daemon's collection: {e}"))?;
+        let mine = local.epoch_of(me);
+        if cp.epoch < mine {
+            return Err(format!(
+                "the join checkpoint is for epoch {}, below this daemon's {mine}",
+                cp.epoch
+            ));
         }
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if cp.issued_at > now.saturating_add(MAX_CLOCK_AHEAD_SECS) {
+        return Err(format!(
+            "the join checkpoint is issued at {}, more than {MAX_CLOCK_AHEAD_SECS} s ahead of this daemon's clock",
+            cp.issued_at
+        ));
     }
     let last = doc_store
         .last_join_checkpoint(kb_id)

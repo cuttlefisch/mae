@@ -125,6 +125,15 @@ fn unread_in_node<T: ReadTxn>(txn: &T, (k, v): (&str, &Out), out: &mut BTreeSet<
                 out.insert(format!("formatted:{k}"));
             }
         }
+        // `meta` is read through `to_string`, which flattens a nested type:
+        // only a plain string is what the digest reads.
+        (Out::YMap(m), "meta") => {
+            for (mk, mv) in m.iter(txn) {
+                if !matches!(mv, Out::Any(Any::String(_))) {
+                    out.insert(format!("mistyped:meta:{mk}"));
+                }
+            }
+        }
         (Out::YMap(m), "org_header") => {
             for (hk, _) in m.iter(txn) {
                 if !ORG_HEADER_KEYS.contains(&hk) {

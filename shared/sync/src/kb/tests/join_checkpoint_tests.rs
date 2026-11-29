@@ -44,6 +44,7 @@ fn checkpoint(entries: Vec<Entry>) -> JoinCheckpoint {
         epoch: 3,
         issued_at: 1_790_000_000,
         list_digest: list_digest(&list),
+        collection_digest: collection_digest(b"collection"),
         entries,
     }
 }
@@ -77,6 +78,9 @@ fn a_checkpoint_verifies_only_as_signed_and_only_under_its_key() {
     let mut c = cp.clone();
     c.list_digest[0] ^= 1;
     changed.push(("list", c));
+    let mut c = cp.clone();
+    c.collection_digest[0] ^= 1;
+    changed.push(("collection", c));
     let mut c = cp.clone();
     c.entries[0].node_digest[0] ^= 1;
     changed.push(("node digest", c));
@@ -220,6 +224,17 @@ fn a_node_with_content_neither_reading_reads_is_named() {
             }),
         ),
         (
+            "mistyped:meta:nested",
+            tampered(&state, |d| {
+                let m = d.get_or_insert_map("node");
+                let mut t = d.transact_mut();
+                let Some(yrs::Out::YMap(meta)) = m.get(&t, "meta") else {
+                    panic!("meta");
+                };
+                meta.insert(&mut t, "nested", yrs::TextPrelim::new("hidden"));
+            }),
+        ),
+        (
             "mistyped:title",
             tampered(&state, |d| {
                 let m = d.get_or_insert_map("node");
@@ -318,4 +333,19 @@ fn the_digest_encodings_are_pinned() {
             "dbd3da50235784fefb8f6f92c44624d7f1e5a8d409eb147c6e49e7f1d3a477f4".to_string()
         )
     );
+}
+
+/// A diff computed from a state takes a document holding the older state
+/// vector to exactly that state.
+#[test]
+fn a_diff_since_a_state_vector_reaches_the_state_it_was_computed_from() {
+    let old = node(1).encode_state();
+    let mut n = node(1);
+    let _ = n.set_body("Moved on.");
+    let new = n.encode_state();
+    let sv = KbNodeDoc::from_bytes(&old).unwrap().state_vector();
+    let diff = diff_since(&new, &sv).unwrap();
+    let mut joiner = KbNodeDoc::from_bytes(&old).unwrap();
+    joiner.apply_update(&diff).unwrap();
+    assert_eq!(entry(&joiner.encode_state()), entry(&new));
 }

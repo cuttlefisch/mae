@@ -499,12 +499,22 @@ On the mesh that is the owner daemon's. The checkpoint covers the node list and,
 the reply, what its state is.
 
 ```
-maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 entries_digest \0
+maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 collection_digest \0 entries_digest \0
 ```
 
 - `epoch`: the joiner's epoch in the KB, as the reply reports it.
 - `issued_at`: the owner's clock, in seconds.
 - `list_digest`: SHA-256 over the node list (id, title), sorted by id, each field NUL-terminated.
+- `collection_digest` *(the code review, 29/11)*: SHA-256 of the collection state exactly as served.
+  The collection holds more than the node list (roles, epochs, policy, the op-log), and the joiner
+  merges all of it, so all of it is signed. These are bytes, not a canonical reading, so a relay
+  that relays a reply (#89) must pass the owner's bytes on unchanged; that design is H4's later
+  decision.
+- **The owner signs what it serves** *(the code review)*. A node sent whole is signed from the
+  bytes in the reply. A node sent as a diff is read once, signed, and its diff recomputed from that
+  same reading against the joiner's state vector. Signing a later read would let an ordinary write,
+  landing while the reply is built, make the signed state differ from the one sent, and every joiner
+  of a busy owner be refused.
 - One entry per node in the reply, holding:
   - its id;
   - its node digest;
@@ -598,8 +608,13 @@ That needs one persisted value per KB: the `issued_at` of the last verified chec
 data, so the code is rule (b), with a test of its migration and of a restart. Nothing else is
 stored: the checkpoint's signature and entries are not kept, and no op signature is retained.
 
-The owner's clock is compared only with itself, so a joiner's clock does not matter. An owner whose
-clock steps backwards is refused until it passes its last checkpoint again, loudly (H3).
+The owner's clock is compared with itself, and once with the joiner's *(the code review)*: a
+checkpoint more than ten minutes ahead of the joiner's clock is refused. The floor only grows, so
+without that bound one far-future checkpoint, a skewed clock or a lie, would refuse every honest
+one after it until an operator cleared the floor. Ten minutes is well past the skew between hosts
+that keep time at all, which a mesh needs already for its TLS certificates. An owner whose clock
+steps backwards is refused until it passes its last checkpoint again, loudly (H3). A local read of
+the joiner's own collection that fails is a refusal, never a skipped epoch check.
 
 ### H6. Rollout and tests
 
@@ -618,6 +633,10 @@ clock steps backwards is refused until it passes its last checkpoint again, loud
     - a page signed for another page's entries;
     - a replay: an older checkpoint with the state it signed, after a newer one was verified;
     - a checkpoint below the joiner's epoch;
+    - a collection changed beyond its node list;
+    - a checkpoint more than ten minutes ahead of the joiner's clock;
+  - a write landing while the owner builds the reply leaves it verifiable, for a node sent whole
+    and one sent as a diff;
   - a joiner holding an unsent local edit, and one holding an unsent local deletion, re-requests
     that node's full state, checks it, and merges, keeping its own change;
   - a restart keeps the last verified `issued_at`;

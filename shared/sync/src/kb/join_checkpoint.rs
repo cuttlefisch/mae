@@ -8,7 +8,7 @@
 //! scratch copy holding only the owner's state, before merging anything.
 //!
 //! ```text
-//! maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 entries_digest \0
+//! maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 collection_digest \0 entries_digest \0
 //! ```
 //!
 //! Pure: no I/O. The daemon builds one on the owner side and checks it on the
@@ -180,6 +180,28 @@ impl Entry {
     }
 }
 
+/// SHA-256 of a collection state exactly as served.
+pub fn collection_digest(collection_state: &[u8]) -> [u8; 32] {
+    Sha256::digest(collection_state).into()
+}
+
+/// The update that takes a document holding `sv` to the one `state` encodes,
+/// computed from `state` itself, so a diff and the state it is checked against
+/// are one reading of the document.
+pub fn diff_since(state: &[u8], sv: &[u8]) -> Result<Vec<u8>, CheckpointError> {
+    let doc = crate::text::new_doc();
+    let bad = |e: String| CheckpointError::State(e);
+    if !state.is_empty() {
+        let u = Update::decode_v1(state).map_err(|e| bad(e.to_string()))?;
+        doc.transact_mut()
+            .apply_update(u)
+            .map_err(|e| bad(e.to_string()))?;
+    }
+    let sv = yrs::StateVector::decode_v1(sv).map_err(|e| bad(e.to_string()))?;
+    let diff = doc.transact().encode_state_as_update_v1(&sv);
+    Ok(diff)
+}
+
 /// SHA-256 over a node list (id to title), sorted by id, each field
 /// NUL-terminated.
 pub fn list_digest(nodes: &BTreeMap<String, String>) -> [u8; 32] {
@@ -202,6 +224,9 @@ pub struct JoinCheckpoint {
     /// The owner's clock, in seconds.
     pub issued_at: u64,
     pub list_digest: [u8; 32],
+    /// SHA-256 of the collection state exactly as served, so the roster, the
+    /// policy and the op-log under the same node list are signed too.
+    pub collection_digest: [u8; 32],
     /// One per node in the reply, sorted by node id.
     pub entries: Vec<Entry>,
 }
@@ -230,6 +255,7 @@ impl JoinCheckpoint {
             self.epoch.to_string(),
             self.issued_at.to_string(),
             hex::encode(self.list_digest),
+            hex::encode(self.collection_digest),
             hex::encode(self.entries_digest()),
         ] {
             out.extend(field.as_bytes());

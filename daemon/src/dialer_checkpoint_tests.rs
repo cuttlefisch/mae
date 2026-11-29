@@ -65,20 +65,21 @@ async fn reply(p: &Pair, issued_at: u64, diff: bool) -> Value {
         .await
         .unwrap();
     let name = mae_sync::kb_node_doc_name(KB, "n");
+    let mut svs = std::collections::HashMap::new();
     let node = if diff {
         let (_, sv) = p.joiner.encode_state_and_sv(&name).await.unwrap();
-        let (d, _) = p.owner.encode_diff_and_sv(&name, &sv).await.unwrap();
-        json!({"id": "n", "diff": update_to_base64(&d)})
+        svs.insert("n".to_string(), sv);
+        json!({"id": "n"})
     } else {
         let st = p.owner.encode_state(&name).await.unwrap();
         json!({"id": "n", "state": update_to_base64(&st)})
     };
-    let ids = vec!["n".to_string()];
-    let cp = build(&p.owner, KB, (&coll, &ids), 0, issued_at)
+    let mut nodes = vec![node];
+    let cp = build(&p.owner, KB, (&coll, &mut nodes), &svs, (0, issued_at))
         .await
         .unwrap();
     json!({"jsonrpc": "2.0", "id": 1, "result": {"kb_id": KB,
-        "collection_state": update_to_base64(&coll), "nodes": [node], "epoch": 0,
+        "collection_state": update_to_base64(&coll), "nodes": nodes, "epoch": 0,
         "checkpoint": cp}})
 }
 

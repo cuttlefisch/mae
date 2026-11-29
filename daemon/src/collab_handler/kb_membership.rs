@@ -329,7 +329,7 @@ pub(super) async fn handle_kb_join(
         "epoch": epoch,
     });
     let page = (joined.next_after, &collection_state[..]);
-    finish_join_reply(doc_store, (&kb_id, transport), page, &mut result).await;
+    finish_join_reply(doc_store, (&kb_id, transport), (page, params), &mut result).await;
     JsonRpcResponse::success(id, result)
 }
 
@@ -338,43 +338,38 @@ pub(super) async fn handle_kb_join(
 async fn finish_join_reply(
     doc_store: &DocStore,
     caller: (&str, Transport),
-    (next_after, collection_state): (Option<String>, &[u8]),
+    ((next_after, collection_state), params): ((Option<String>, &[u8]), &serde_json::Value),
     result: &mut serde_json::Value,
 ) {
     if let Some(next) = next_after {
         result["next_after"] = serde_json::json!(next);
     }
-    // The ids only: a reply's node states can be large.
-    let ids: Vec<String> = result["nodes"]
+    if caller.1 != Transport::P2p {
+        return;
+    }
+    // ADR-036 Amendment 3: a mesh joiner checks this reply against the KB's
+    // anchor before merging any of it, so the owner signs what it serves.
+    let member_svs: std::collections::HashMap<String, Vec<u8>> = params["node_svs"]
         .as_array()
-        .map(|ns| {
-            ns.iter()
-                .filter_map(|n| n.get("id")?.as_str().map(str::to_string))
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    let sv = base64_to_update(e["sv"].as_str()?).ok()?;
+                    Some((e["id"].as_str()?.to_string(), sv))
+                })
                 .collect()
         })
         .unwrap_or_default();
-    let epoch = result["epoch"].as_u64();
-    if let Some(cp) = reply_checkpoint(doc_store, caller, (collection_state, &ids), epoch).await {
+    let epoch = result["epoch"].as_u64().unwrap_or(0);
+    let Some(nodes) = result["nodes"].as_array_mut() else {
+        return;
+    };
+    let served = (collection_state, &mut nodes[..]);
+    let signed = (epoch, now_unix());
+    if let Some(cp) =
+        crate::join_checkpoint::build(doc_store, caller.0, served, &member_svs, signed).await
+    {
         result["checkpoint"] = cp;
-    }
-}
-
-/// ADR-036 Amendment 3: a mesh joiner checks a `kb/join` reply against the
-/// KB's anchor before merging any of it, so the owner signs what it serves, the
-/// collection and the nodes `ids`. A hub session's reply carries none.
-async fn reply_checkpoint(
-    doc_store: &DocStore,
-    (kb_id, transport): (&str, Transport),
-    (collection_state, ids): (&[u8], &[String]),
-    epoch: Option<u64>,
-) -> Option<serde_json::Value> {
-    match transport {
-        Transport::P2p => {
-            let served = (collection_state, ids);
-            crate::join_checkpoint::build(doc_store, kb_id, served, epoch.unwrap_or(0), now_unix())
-                .await
-        }
-        Transport::Hub => None,
     }
 }
 

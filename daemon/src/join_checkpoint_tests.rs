@@ -68,20 +68,21 @@ async fn reply(p: &Pair, issued_at: u64, diff_from_joiner: bool) -> Value {
         .unwrap();
     let ids = vec!["m".to_string(), "n".to_string()];
     let mut nodes = Vec::new();
+    let mut svs = std::collections::HashMap::new();
     for id in &ids {
         let name = mae_sync::kb_node_doc_name(KB, id);
         let held = p.joiner.has_durable_doc(&name).await;
         let node = if diff_from_joiner && held {
             let (_, sv) = p.joiner.encode_state_and_sv(&name).await.unwrap();
-            let (diff, _) = p.owner.encode_diff_and_sv(&name, &sv).await.unwrap();
-            json!({"id": id, "diff": update_to_base64(&diff)})
+            svs.insert(id.clone(), sv);
+            json!({"id": id})
         } else {
             let state = p.owner.encode_state(&name).await.unwrap();
             json!({"id": id, "state": update_to_base64(&state)})
         };
         nodes.push(node);
     }
-    let checkpoint = build(&p.owner, KB, (&coll, &ids), 0, issued_at)
+    let checkpoint = build(&p.owner, KB, (&coll, &mut nodes), &svs, (0, issued_at))
         .await
         .unwrap();
     json!({"kb_id": KB, "collection_state": update_to_base64(&coll), "nodes": nodes,
@@ -173,13 +174,11 @@ async fn a_reply_the_anchor_did_not_sign_is_refused() {
         .encode_state_and_sv(&format!("kbc:{KB}"))
         .await
         .unwrap();
-    let ids = vec!["m".to_string(), "n".to_string()];
-    for id in &ids {
-        let name = mae_sync::kb_node_doc_name(KB, id);
-        let s = p.owner.encode_state(&name).await.unwrap();
-        other.share_doc(&name, &s, BY).await.unwrap();
-    }
-    r["checkpoint"] = build(&other, KB, (&coll, &ids), 0, 100).await.unwrap();
+    let mut nodes = r["nodes"].as_array().unwrap().clone();
+    let no_svs = std::collections::HashMap::new();
+    r["checkpoint"] = build(&other, KB, (&coll, &mut nodes), &no_svs, (0, 100))
+        .await
+        .unwrap();
     cases.push(("another key", r));
 
     let mut r = good.clone();
@@ -360,8 +359,11 @@ async fn an_e2e_node_with_a_swapped_blob_is_refused() {
         .encode_state_and_sv(&format!("kbc:{KB}"))
         .await
         .unwrap();
-    let ids = vec!["e".to_string()];
-    let cp = build(&p.owner, KB, (&coll, &ids), 0, 100).await.unwrap();
+    let mut sent = vec![json!({"id": "e", "state": update_to_base64(&opset)})];
+    let no_svs = std::collections::HashMap::new();
+    let cp = build(&p.owner, KB, (&coll, &mut sent), &no_svs, (0, 100))
+        .await
+        .unwrap();
     let good = json!({"kb_id": KB, "collection_state": update_to_base64(&coll),
         "nodes": [{"id": "e", "state": update_to_base64(&opset)}], "epoch": 0, "checkpoint": cp});
     // Signed for one node only: the reply's list holds three, but entries
@@ -393,4 +395,75 @@ async fn the_last_verified_checkpoint_survives_a_restart() {
     let s = DocStore::new(Arc::new(SqliteBackend::open(&path).unwrap()), 500);
     assert_eq!(s.last_join_checkpoint(KB).await.unwrap(), Some(1234));
     assert_eq!(s.last_join_checkpoint("other").await.unwrap(), None);
+}
+
+/// The owner signs what it serves: an edit landing between the payload and
+/// the signature leaves the reply consistent, for a whole node and a diff.
+#[tokio::test]
+async fn a_write_while_the_reply_is_built_does_not_break_it() {
+    let p = pair().await;
+    merge(&p, &reply(&p, 100, false).await).await;
+    let (coll, _) = p
+        .owner
+        .encode_state_and_sv(&format!("kbc:{KB}"))
+        .await
+        .unwrap();
+    let m = mae_sync::kb_node_doc_name(KB, "m");
+    let n = mae_sync::kb_node_doc_name(KB, "n");
+    let whole = p.owner.encode_state(&m).await.unwrap();
+    let (_, sv) = p.joiner.encode_state_and_sv(&n).await.unwrap();
+    let mut nodes = vec![
+        json!({"id": "m", "state": update_to_base64(&whole)}),
+        json!({"id": "n"}),
+    ];
+    let mut svs = std::collections::HashMap::new();
+    svs.insert("n".to_string(), sv);
+    // Both nodes change after the payloads were read.
+    edit(&p.owner, "m", 1, |d| d.set_body("Edited meanwhile.")).await;
+    edit(&p.owner, "n", 1, |d| d.set_body("Edited meanwhile.")).await;
+    let cp = build(&p.owner, KB, (&coll, &mut nodes), &svs, (0, 200))
+        .await
+        .unwrap();
+    let r = json!({"kb_id": KB, "collection_state": update_to_base64(&coll), "nodes": nodes,
+        "epoch": 0, "checkpoint": cp});
+    assert_eq!(
+        check_it(&p, &r).await,
+        Ok(Checked::Verified { issued_at: 200 })
+    );
+}
+
+/// The whole collection is signed, not only its node list: a roster change
+/// under the same list is refused.
+#[tokio::test]
+async fn a_collection_changed_beyond_its_node_list_is_refused() {
+    let p = pair().await;
+    let mut r = reply(&p, 100, false).await;
+    let b = base64_to_update(r["collection_state"].as_str().unwrap()).unwrap();
+    let mut c = KbCollectionDoc::from_bytes(&b).unwrap();
+    let _ = c.upsert_member(
+        &Identity::generate("smuggled").fingerprint(),
+        "x",
+        Role::Owner,
+    );
+    r["collection_state"] = json!(update_to_base64(&c.encode_state()));
+    let err = check_it(&p, &r).await.unwrap_err();
+    assert!(err.contains("collection is not the one"), "{err}");
+}
+
+/// A checkpoint from the future would raise the floor past every honest one
+/// after it; beyond the skew bound it is refused, within it accepted.
+#[tokio::test]
+async fn a_checkpoint_far_ahead_of_the_joiners_clock_is_refused() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let p = pair().await;
+    let far = reply(&p, now + MAX_CLOCK_AHEAD_SECS + 120, false).await;
+    assert!(check_it(&p, &far)
+        .await
+        .unwrap_err()
+        .contains("ahead of this daemon's clock"));
+    let near = reply(&p, now + 60, false).await;
+    assert!(check_it(&p, &near).await.is_ok());
 }
