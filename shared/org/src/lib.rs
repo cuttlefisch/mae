@@ -142,6 +142,7 @@ pub use span::Span;
 pub use text::LineEnding;
 pub use views::{
     Block, Headline, Keyword, Link, LinkAbbrevs, LinkFormat, LinkInfo, Property, PropertyDrawer,
+    Table, TableCell, TableRow, ROW_MARKS,
 };
 
 use rowan::GreenNode;
