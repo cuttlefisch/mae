@@ -100,7 +100,7 @@ pub mod remote_hub;
 pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};
-pub use cozo_store::{CozoKbStore, TypedRepairReport};
+pub use cozo_store::{CozoKbStore, DrawerRepairReport, FoldReport, TypedRepairReport};
 
 /// The `source_version` MAE stamps on the nodes it seeds (`NodeSource::Seed`).
 /// Bump when what a seeded node holds is derived differently, so a consumer
@@ -427,6 +427,19 @@ pub struct Node {
     /// Populated from org `:PROPERTIES:` drawer during ingest.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub properties: HashMap<String, String>,
+    /// The node's continuation (mae-org's `SemanticNode::continuation`): the
+    /// text of its element after its nested nodes that is in no node's body,
+    /// in store form, read-only. Only a node read from a file has one: the
+    /// write path and the edit form (`export::node_to_org`) never take it,
+    /// and readers (search, the node view, edges) read `body` then this.
+    /// Folded into `body` when the store becomes the truth (detach).
+    ///
+    /// `None` is "not known here" (a node built by a writer that never read
+    /// it, e.g. one materialized from its CRDT document): a write then leaves
+    /// the stored continuation as it is. `Some` replaces it, `Some("")`
+    /// removes it. Ingest and every store read set `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<String>,
     /// Path to the source `.org` file this node was parsed from (if any).
     /// Not serialized — ephemeral, populated during ingest.
     #[serde(skip)]
@@ -450,6 +463,9 @@ pub struct Node {
     /// serialized; see [`edge_cache`].
     #[serde(skip)]
     edge_cache: edge_cache::EdgeCache,
+    /// [`Self::edge_cache`] for [`Self::continuation`].
+    #[serde(skip)]
+    continuation_edge_cache: edge_cache::EdgeCache,
 }
 
 /// One entry of a node's `attachments` map (ADR-115 D4): the blob an
@@ -507,11 +523,13 @@ impl Node {
             source_version: None,
             aliases: Vec::new(),
             properties: HashMap::new(),
+            continuation: None,
             source_file: None,
             crdt_doc: None,
             created_at: None,
             attachments: BTreeMap::new(),
             edge_cache: Default::default(),
+            continuation_edge_cache: Default::default(),
         }
     }
 
@@ -781,6 +799,30 @@ impl Node {
     /// one parse per node, and an edited body is never answered from the
     /// cache.
     pub fn edges(&self) -> std::sync::Arc<[ParsedLink]> {
+        let body = self.edge_cache.edges(&self.body);
+        if self.continuation_text().is_empty() {
+            return body;
+        }
+        body.iter()
+            .chain(self.continuation_edges().iter())
+            .cloned()
+            .collect()
+    }
+
+    /// The edges [`Self::continuation`] declares (part of [`Self::edges`]),
+    /// spans relative to the continuation text.
+    pub fn continuation_edges(&self) -> std::sync::Arc<[ParsedLink]> {
+        self.continuation_edge_cache.edges(self.continuation_text())
+    }
+
+    /// [`Self::continuation`]'s text, empty when there is none or it is not
+    /// known here.
+    pub fn continuation_text(&self) -> &str {
+        self.continuation.as_deref().unwrap_or("")
+    }
+
+    /// The edges `body` alone declares (part of [`Self::edges`]).
+    pub fn body_edges(&self) -> std::sync::Arc<[ParsedLink]> {
         self.edge_cache.edges(&self.body)
     }
 
@@ -1849,11 +1891,13 @@ impl KnowledgeBase {
                         source_version: node.source_version,
                         aliases: node.aliases.clone(),
                         properties: HashMap::new(),
+                        continuation: None,
                         source_file: None,
                         crdt_doc: None,
                         created_at: None,
                         attachments: BTreeMap::new(),
                         edge_cache: Default::default(),
+                        continuation_edge_cache: Default::default(),
                     });
                 }
                 for (target, rel_type, weight) in typed_links {

@@ -1,0 +1,190 @@
+# A node's continuation (mae-org's: the text of its element after its nested
+# nodes, in no node's body): ingested, stored, searched, linked from, kept by
+# the re-derivation, left by writers that never read it, folded at detach.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-continuation/edges-from-body-only"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--test", "continuation_corpus"]
+filter = "test(stored_edges_are_the_links_mae_org_attributes_to_the_body_and_continuation)"
+ref = "#1075: a node's edges are its body's and its continuation's"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if self.continuation_text().is_empty() {
+            return body;
+        }'''
+replace = '''        if true {
+            return body;
+        }'''
+
+[[mutant]]
+id = "kb-continuation/not-ingested"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--test", "continuation_corpus"]
+filter = "test(a_node_stores_exactly_its_body_and_continuation)"
+ref = "#1075: ingest stores the text after a node's nested nodes"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''            .map(|span| store_body(&apply_edits(text, span.range(), edits)))'''
+replace = '''            .filter(|_| false)
+            .map(|span| store_body(&apply_edits(text, span.range(), edits)))'''
+
+[[mutant]]
+id = "kb-continuation/rederive-drops-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: the edge re-derivation reads the continuation too"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            node.continuation = stored.continuations.remove(&node.id);'''
+replace = '''            let _ = stored.continuations.remove(&node.id);'''
+
+[[mutant]]
+id = "kb-continuation/not-searched"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: search finds a node by its continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''        let ranked = merge_ranked(&result.rows, &self.continuation_hits(query, fetch_k)?);'''
+replace = '''        let ranked = merge_ranked(&result.rows, &self.continuation_hits(query, fetch_k)?[..0]);'''
+
+[[mutant]]
+id = "kb-continuation/search-verification-vetoes-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: the post-query check covers what the continuation index indexes"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''                        c.push(' ');
+                        c.push_str(text);'''
+replace = '''                        let _ = (c, text);'''
+
+[[mutant]]
+id = "kb-continuation/kept-after-delete"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
+ref = "#1075: deleting a node removes its continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            Self::CONTINUATION_RM_SCRIPT,'''
+replace = '''            NOOP_DELETE_BLOCK,'''
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''fn merge_ranked('''
+replace = '''const NOOP_DELETE_BLOCK: &str = "?[x] <- [[1]]";
+
+fn merge_ranked('''
+
+[[mutant]]
+id = "kb-continuation/not-folded-at-detach"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(detaching_folds_continuations_and_repairs_drawers)"
+ref = "#1075: detach makes the continuation the body's, to edit"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''        let fold = store.fold_continuations();'''
+replace = '''        let fold = Ok::<mae_kb::FoldReport, mae_kb::KbStoreError>(Default::default());'''
+
+[[mutant]]
+id = "kb-continuation/unknown-write-derives-from-body-only"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
+ref = "#1075 review: a writer that never read the continuation keeps its edges and members"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                .and_then(|stored| stored.continuation)'''
+replace = '''                .and_then(|_stored| None::<String>)'''
+
+[[mutant]]
+id = "kb-continuation/migration-drops-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_migrated_store_keeps_each_continuation)"
+ref = "#1075 review: bulk_import (the sled-to-sqlite copy) keeps each continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        let cont_rows: Vec<DataValue> = nodes.iter().flat_map(Self::continuation_rows).collect();'''
+replace = '''        let cont_rows: Vec<DataValue> = Vec::new();'''
+
+[[mutant]]
+id = "kb-continuation/spans-read-as-body-offsets"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_continuation_link_is_never_taken_for_one_inside_a_body_drawer)"
+ref = "#1075 review: a continuation edge's span is never compared as a body offset"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                l.span = l.span.map(|(s, e)| (s + off, e + off));'''
+replace = '''                let _ = off;'''
+
+[[mutant]]
+id = "kb-continuation/ranked-by-raw-score"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_continuation_match_never_outranks_a_body_match)"
+ref = "#1075 review: the two indexes' scores are not compared"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            out.push((id, score));
+        }
+    }
+    out
+}'''
+replace = '''            out.push((id, score));
+        }
+    }
+    out.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-get-node"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: a row written beside another body (an older binary's write) is ignored"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/continuations.rs"
+find = '''                .filter(|r| r.get(1).and_then(|v| v.get_str()) == Some(sha.as_str()))'''
+replace = '''                .filter(|_| !sha.is_empty())'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-load-all"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: load_all ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/continuations.rs"
+find = '''                .filter(|(_, sha)| *sha == Self::body_sha(&node.body))'''
+replace = '''                .filter(|(_, sha)| !sha.is_empty())'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-rederive"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: the re-derivation ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            if shas.get(&s(&r, 0)) == Some(&s(&r, 2)) {'''
+replace = '''            if shas.contains_key(&s(&r, 0)) {'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-search"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: search's check ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''                    if shas.get(id).map(String::as_str) != Some(sha) {'''
+replace = '''                    if !shas.contains_key(id) {'''
