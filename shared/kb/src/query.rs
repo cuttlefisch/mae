@@ -836,10 +836,7 @@ impl KbQueryLayer for FederatedQuery {
         // primary's own full in-degree map (nothing summed in), so this reproduces
         // byte-identical top-10 output to before this fix (see
         // `federated_health_report_single_instance_unchanged_by_hub_fix`).
-        let mut hubs: Vec<(String, usize)> = global_in_degree.into_iter().collect();
-        hubs.sort_by_key(|h| std::cmp::Reverse(h.1));
-        hubs.truncate(10);
-        merged.hub_nodes = hubs;
+        merged.hub_nodes = crate::top_hubs(global_in_degree.into_iter().collect());
 
         merged.by_instance = by_instance;
         Ok(Some(merged))

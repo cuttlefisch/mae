@@ -110,3 +110,43 @@ fn health_report_hub_nodes_ranked() {
     assert_eq!(report.hub_nodes[0].0, "hub");
     assert_eq!(report.hub_nodes[0].1, 3);
 }
+
+/// Hubs tied on in-degree come back in one order, ties by id, on every
+/// report: the in-degree map's iteration order is arbitrary, and a count-only
+/// sort let it pick which tied nodes made the top 10.
+#[test]
+fn tied_hubs_are_ranked_by_id_on_every_report() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
+    // Fifteen targets with in-degree 1, two with 2: the top 10 is the two,
+    // then the eight smallest of the fifteen.
+    let ids: Vec<String> = (0..15).map(|i| format!("t:{:02}", 14 - i)).collect();
+    let mut body = String::new();
+    for id in &ids {
+        body.push_str(&format!("[[id:{id}][x]] "));
+        store
+            .insert_node(&Node::new(id, "T", NodeKind::Note, ""))
+            .unwrap();
+    }
+    store
+        .insert_node(&Node::new("src:a", "A", NodeKind::Note, &body))
+        .unwrap();
+    store
+        .insert_node(&Node::new(
+            "src:b",
+            "B",
+            NodeKind::Note,
+            "[[id:t:13][x]] [[id:t:07][x]]",
+        ))
+        .unwrap();
+    let mut want: Vec<(String, usize)> = vec![("t:07".into(), 2), ("t:13".into(), 2)];
+    want.extend(
+        [
+            "t:00", "t:01", "t:02", "t:03", "t:04", "t:05", "t:06", "t:08",
+        ]
+        .map(|i| (i.to_string(), 1)),
+    );
+    for _ in 0..20 {
+        assert_eq!(store.health_report().unwrap().hub_nodes, want);
+    }
+}

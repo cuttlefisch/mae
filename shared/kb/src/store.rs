@@ -20,6 +20,19 @@ pub struct Link {
     pub confidence: f64,
 }
 
+/// How many hubs a health report lists.
+pub const HUB_COUNT: usize = 10;
+
+/// The [`HUB_COUNT`] nodes of highest in-degree, ties broken by id, so the
+/// same graph always gives the same list (an in-degree map's iteration
+/// order is arbitrary, and a count-only sort kept it). The one ranking every
+/// health report uses: the store's, the federated merge's and the daemon's.
+pub fn top_hubs<K: Ord>(mut hubs: Vec<(K, usize)>) -> Vec<(K, usize)> {
+    hubs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hubs.truncate(HUB_COUNT);
+    hubs
+}
+
 /// What `link_meta` holds about one stored edge (ADR-121 D5.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkMeta {
