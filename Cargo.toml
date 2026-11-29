@@ -21,6 +21,7 @@ members = [
     "crates/canvas",
     "shared/kb",
     "shared/names",
+    "shared/kbtypes",
     "shared/sync",
     "shared/mcp",
     "shared/effect-sandbox",

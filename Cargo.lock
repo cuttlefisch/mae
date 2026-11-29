@@ -3406,6 +3406,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mae-kbtypes"
+version = "0.1.0"
+dependencies = [
+ "mae-names",
+ "mae-org",
+ "proptest",
+]
+
+[[package]]
 name = "mae-lookup"
 version = "0.14.241"
 dependencies = [

@@ -1016,6 +1016,31 @@
         }
       ]
     },
+    "mae-kbtypes": {
+      "path": "shared/kbtypes/src/lib.rs",
+      "dependencies": [
+        "mae-names",
+        "mae-org"
+      ],
+      "public_items": [
+        {
+          "name": "error",
+          "kind": "mod"
+        },
+        {
+          "name": "model",
+          "kind": "mod"
+        },
+        {
+          "name": "read",
+          "kind": "mod"
+        },
+        {
+          "name": "resolve",
+          "kind": "mod"
+        }
+      ]
+    },
     "mae-lookup": {
       "path": "crates/lookup/src/lib.rs",
       "dependencies": [],

@@ -1,4 +1,3 @@
-#+title: Shop map
 :PROPERTIES:
 :ID: type:shop-map
 :KIND: kb-type
@@ -6,6 +5,7 @@
 :MAP: in
 :MAP_FACET: layer
 :END:
+#+title: Shop map
 
 * Vocabulary layer
 :PROPERTIES:

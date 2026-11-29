@@ -59,6 +59,8 @@ graph TD
     mae_kb --> mae_org
     mae_kb --> mae_sync
     mae_kb --> mae_sync
+    mae_kbtypes --> mae_names
+    mae_kbtypes --> mae_org
     mae_lookup[mae-lookup]
     mae_lsp[mae-lsp]
     mae_make[mae-make]
@@ -397,6 +399,17 @@ Source: `shared/kb/src/lib.rs`
 | `ReconcileOutcome` | struct |
 | `slugify` | fn |
 | `timestamp_id` | fn |
+
+## mae-kbtypes
+
+Source: `shared/kbtypes/src/lib.rs`
+
+| Item | Kind |
+|------|------|
+| `error` | mod |
+| `model` | mod |
+| `read` | mod |
+| `resolve` | mod |
 
 ## mae-lookup
 
