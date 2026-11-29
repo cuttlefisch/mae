@@ -296,7 +296,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         .filter((t): t is NonNullable<typeof t> => t !== null);
       const obstacles = [
         ...boxes,
-        ...[...top.values()].map((p) => ({ x: p.x - HIT / 2, y: p.y - HIT / 2, w: HIT, h: HIT })),
+        // every hit target but the pinned elements' own (their ring covers them)
+        ...[...top]
+          .filter(([id]) => !here.includes(id))
+          .map(([, p]) => ({ x: p.x - HIT / 2, y: p.y - HIT / 2, w: HIT, h: HIT })),
       ];
       pin.update(targets, obstacles, { w, h: hgt });
     } else pin.hide();
