@@ -51,6 +51,81 @@ pub enum DeclErrorKind {
     ValueWithoutId,
     /// `:ORDER:` that is not an integer.
     BadOrder,
+    // Composition (D3, D16): across a KB's type notes and what they extend.
+    /// A pin the binary's catalog or the KB does not have (D3: refused,
+    /// never a fallback to another version or to no type).
+    UnknownPin,
+    /// A type that extends itself, through any number of pins.
+    ExtendsCycle,
+    /// Two type notes in one KB with one `:ID:`.
+    DuplicateTypeId,
+    /// A KB type note whose `:ID:` takes the reserved `native:` namespace.
+    ReservedName,
+    /// Two types declare one name of one class, and neither replaces the
+    /// other (ADR-114 D3: a tie is ambiguous, never a pick).
+    NameClash,
+    /// `:REPLACES:` that names no type this one extends, or one with no
+    /// declaration of this name and class.
+    ReplacesNothing,
+    /// A kind, vocabulary, relation or value name that no type declares.
+    UnknownRef,
+    /// A name that clashes, so resolves to nothing.
+    AmbiguousRef,
+    /// A facet that names a kind which is no vocabulary.
+    NotAVocabulary,
+    /// No `:MAP:` (D16: never inferred from content).
+    MissingMap,
+    /// `:MAP: in` without `:MAP_FACET:`.
+    MissingMapFacet,
+    /// `:MAP: tied` without `:TIES_TO:`.
+    MissingTiesTo,
+}
+
+impl DeclErrorKind {
+    /// A stable code for the Scheme and MCP surfaces (`unknown-pin`). A
+    /// code is never renamed: a surface or a test may match on it.
+    pub fn code(self) -> &'static str {
+        use DeclErrorKind::*;
+        match self {
+            NotAKbType => "not-a-kb-type",
+            MissingId => "missing-id",
+            BadVersion => "bad-version",
+            BadPin => "bad-pin",
+            BadMap => "bad-map",
+            MissingDecl => "missing-decl",
+            UnknownDecl => "unknown-decl",
+            MissingName => "missing-name",
+            DuplicateName => "duplicate-name",
+            SpecialRow => "special-row",
+            TableEl => "table-el",
+            MissingHeader => "missing-header",
+            UnknownTable => "unknown-table",
+            UnknownColumn => "unknown-column",
+            MissingColumn => "missing-column",
+            MissingCell => "missing-cell",
+            ExtraCell => "extra-cell",
+            BadTable => "bad-table",
+            BadRequired => "bad-required",
+            UnknownValueType => "unknown-value-type",
+            BadCardinality => "bad-cardinality",
+            BadIdentifiedBy => "bad-identified-by",
+            BadVocabulary => "bad-vocabulary",
+            ValueWithoutId => "value-without-id",
+            BadOrder => "bad-order",
+            UnknownPin => "unknown-pin",
+            ExtendsCycle => "extends-cycle",
+            DuplicateTypeId => "duplicate-type-id",
+            ReservedName => "reserved-name",
+            NameClash => "name-clash",
+            ReplacesNothing => "replaces-nothing",
+            UnknownRef => "unknown-ref",
+            AmbiguousRef => "ambiguous-ref",
+            NotAVocabulary => "not-a-vocabulary",
+            MissingMap => "missing-map",
+            MissingMapFacet => "missing-map-facet",
+            MissingTiesTo => "missing-ties-to",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

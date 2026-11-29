@@ -406,10 +406,12 @@ Source: `shared/kbtypes/src/lib.rs`
 
 | Item | Kind |
 |------|------|
+| `compose` | mod |
 | `error` | mod |
 | `model` | mod |
 | `read` | mod |
 | `resolve` | mod |
+| `tree` | mod |
 
 ## mae-lookup
 

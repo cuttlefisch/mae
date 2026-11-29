@@ -81,6 +81,10 @@ pub fn read(text: &str) -> Reading {
     ty.extends = get("EXTENDS").map_or(Vec::new(), |p| pins(p, &mut errors));
     ty.ties_to = get("TIES_TO").map_or(Vec::new(), |p| pins(p, &mut errors));
     ty.props = props;
+    ty.title = doc
+        .keywords()
+        .find(|k| k.key().eq_ignore_ascii_case("TITLE"))
+        .map(|k| k.value());
 
     // One declaration per top-level headline (D2); a vocabulary's values are
     // its sub-headlines, read with it.
@@ -108,13 +112,7 @@ fn pins(p: &Prop, errors: &mut Vec<DeclError>) -> Vec<Pin> {
     p.value
         .split_whitespace()
         .filter_map(|w| {
-            let pin = w.rsplit_once('@').and_then(|(name, v)| {
-                let version = v.parse::<u32>().ok().filter(|v| *v > 0)?;
-                (!name.is_empty()).then(|| Pin {
-                    name: name.to_string(),
-                    version,
-                })
-            });
+            let pin = crate::compose::parse_pin(w);
             if pin.is_none() {
                 errors.push(DeclError::new(
                     E::BadPin,
