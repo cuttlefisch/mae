@@ -1024,6 +1024,10 @@
       ],
       "public_items": [
         {
+          "name": "compose",
+          "kind": "mod"
+        },
+        {
           "name": "error",
           "kind": "mod"
         },
