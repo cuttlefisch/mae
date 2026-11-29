@@ -3,6 +3,8 @@
 **Status:** Accepted (design). The explicit follow-on named in **ADR-026 §A5** ("Scope = membership;
 **Amended:** Amendment 1 (2026-11-15, proposed): the hub verifies every content op it accepts, on
 every KB and every path (#727).
+Amendment 3 (2026-11-29, proposed): the mesh join snapshot carries an owner-signed checkpoint (#727
+part 3).
 signed *content* ops are a deferred follow-on") and the remaining half of P2P **Phase 4** (#91).
 Tracks #91.
 **Extends:** ADR-023 (epoch-fenced rebase — content write-access), ADR-026 (signed membership op-log
@@ -424,3 +426,73 @@ both is the epoch.
 - A manifest-op write that makes more than its signed change is refused, and so is one that releases
   a held raw change.
 - The editor's network task sends a signed header on both methods, and the daemon accepts it.
+
+## Amendment 3 (2026-11-29, proposed): the join snapshot carries an owner-signed checkpoint
+
+The mesh join snapshot (`kb/join`'s reply: the collection state and each node's state, or a diff
+on reconnect) is merged state, not ops. The live push is verified op by op (Amendment 2 G6). The
+snapshot cannot be: the WAL keeps no signatures, so the ops that built a state are not there to
+send. Hayden chose (29/11) to have the owner sign the state it serves, rather than retain every
+op's signature (stored data) or both.
+
+### H1. What the owner signs
+
+Each `kb/join` reply carries a `checkpoint`: the node list and, for every node in the reply, what
+its state is, signed by the key the joiner anchored the KB to (F1). On the mesh that is the owner
+daemon's.
+
+```
+maecheckpoint/v1 \0 kb_id \0 issued_at \0 list_digest \0 entries_digest \0
+```
+
+- `list_digest`: SHA-256 over the node list (id, title), sorted by id, each field NUL-terminated.
+- One entry per node in the reply: its id, its `rebirth_hash` and its snapshot (state vector and
+  delete set, canonical: clients sorted, ranges merged). `entries_digest` is the SHA-256 of the
+  entries, sorted by id.
+- `rebirth_hash`, not a new hash. It already covers every field a node must reproduce, and ADR-107's
+  owner-signed rebirth binds a node to it the same way.
+- A paged reply (ADR-022 Amendment 1) signs its own page's entries. The node list is in every page.
+
+### H2. What the joiner checks
+
+Before applying anything, the joiner verifies the signature against its anchor. The reply's node
+list must equal the signed list. A mismatch is a refusal.
+
+After the merge, for each node the joiner checks that its `rebirth_hash` equals the signed one. A
+node is checked only when the owner's signed snapshot covers everything the joiner held before the
+merge. Otherwise the joiner contributed changes the owner has not seen yet: local edits, or a local
+deletion, which does not advance a state vector. That node is checked at the next checkpoint
+instead, so that a joiner with unsent edits is not refused.
+
+### H3. A refusal ends the session
+
+As in G6: terminal, logged, never re-pulled. A reply without a checkpoint is refused. The mesh
+requires signed ops, and the checkpoint is the snapshot's signature.
+
+### H4. What it does and does not give
+
+- **It does give:** the joiner applies, with no ops, only state that the KB's anchor attests, and
+  the attestation travels with the state. A snapshot relayed by a peer other than the owner (the
+  mesh's gossip, #89) can then be checked too.
+- **It does not give** protection from the owner itself. The owner holds `Manage` and could author
+  that state anyway. Authorship stays with the ops, which the live push verifies (G6).
+
+### H5. Not stored
+
+The joiner verifies at join and keeps nothing new. The checkpoint's signature is not persisted, and
+no op signature is retained. Persisting the last verified checkpoint per KB, so a restart can show
+what was attested, is a later decision.
+
+### H6. Rollout and tests
+
+- **Rollout.** Owners first: a joiner that requires a checkpoint refuses an older owner.
+- **Tests:**
+  - a fresh join and a reconnect apply what the owner signed;
+  - each of these is refused terminally, with nothing applied:
+    - a forged or missing checkpoint;
+    - one signed by another key;
+    - a node list or a node state the owner did not sign;
+    - a page signed for another page's entries;
+  - a joiner holding an unsent local edit, and one holding an unsent local deletion, is not refused,
+    and the node is checked at the next checkpoint;
+  - mutants for each check.
