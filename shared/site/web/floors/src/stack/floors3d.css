@@ -73,7 +73,9 @@
 .mae-floors3d-label {
   position: absolute;
   white-space: nowrap;
-  font: 12px/16px system-ui, sans-serif;
+  font:
+    12px/16px system-ui,
+    sans-serif;
   color: var(--floors-text);
   text-shadow:
     0 0 3px var(--floors-background),
@@ -110,10 +112,88 @@
 }
 .mae-floors3d-focus-title {
   margin: 14px 18px 4px;
-  font: 600 18px system-ui, sans-serif;
+  font:
+    600 18px system-ui,
+    sans-serif;
 }
 .mae-floors3d-graph {
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 18px 18px;
+}
+/* «Estás aquí» (A7): a ring on the element, a label beside it or with a leader. */
+.mae-floors-here {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mae-floors-here-ring {
+  border: 2px solid var(--floors-accent);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.mae-floors-here-label {
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border: 1.5px solid var(--floors-accent);
+  border-radius: 6px;
+  background: var(--floors-panel);
+  color: var(--floors-text);
+  font:
+    12px/1.25 system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+.mae-floors-here-text {
+  display: block;
+  color: var(--floors-accent);
+  font-weight: 600;
+}
+.mae-floors-here-title {
+  display: block;
+  font-weight: 600;
+}
+.mae-floors-here-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.mae-floors-here-leader {
+  stroke: var(--floors-accent);
+  stroke-width: 1.5;
+}
+/* The view's own controls (when the host does not draw them). */
+.mae-floors-layout-switch {
+  display: inline-flex;
+  border: 1px solid var(--floors-rim);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--floors-panel);
+}
+.mae-floors-layout-option,
+.mae-floors-here-toggle {
+  border: 0;
+  padding: 4px 10px;
+  background: var(--floors-panel);
+  color: var(--floors-text);
+  font:
+    12px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.mae-floors-layout-option[aria-checked="true"],
+.mae-floors-here-toggle[aria-checked="true"] {
+  background: var(--floors-text);
+  color: var(--floors-panel);
+}
+.mae-floors-here-toggle {
+  border: 1px solid var(--floors-rim);
+  border-radius: 6px;
+}
+.mae-floors-layout-option:focus-visible,
+.mae-floors-here-toggle:focus-visible {
+  outline: 2px solid var(--floors-accent);
+  outline-offset: 2px;
 }
