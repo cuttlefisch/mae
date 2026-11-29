@@ -2168,7 +2168,11 @@
     },
     {
       "name": "list-directory",
-      "source": "scheme/src/runtime/io_packages.rs"
+      "source": "scheme/src/runtime/io_files.rs"
+    },
+    {
+      "name": "list-directory-recursive",
+      "source": "scheme/src/runtime/io_files.rs"
     },
     {
       "name": "load-path",
@@ -2256,7 +2260,7 @@
     },
     {
       "name": "read-file",
-      "source": "scheme/src/runtime/io_packages.rs"
+      "source": "scheme/src/runtime/io_files.rs"
     },
     {
       "name": "recent-files-add!",

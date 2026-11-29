@@ -1,0 +1,89 @@
+# read-file, list-directory, list-directory-recursive
+# (crates/scheme/src/runtime/io_files.rs), each guarantee pinned by a test in
+# io_files_tests.rs.
+
+[[mutant]]
+id = "scheme-files/read-unbounded"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(read_capped_reads_up_to_the_cap_and_refuses_one_byte_more)"
+ref = "a file one byte over the cap is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''    if bytes.len() > cap {'''
+replace = '''    if bytes.len() > cap + 1 {'''
+
+[[mutant]]
+id = "scheme-files/read-whole-file"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(read_capped_never_reads_past_the_cap)"
+ref = "the cap bounds the read itself, so an endless source is refused, not loaded"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''    file.take(cap as u64 + 1)
+        .read_to_end(&mut bytes)'''
+replace = '''    let mut file = file;
+    file.read_to_end(&mut bytes)'''
+
+[[mutant]]
+id = "scheme-files/bad-option-is-default"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(size_option_uses_the_default_only_when_the_option_is_absent)"
+ref = "an invalid limit is an error, not quietly the default"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''        Ok(n) if n > 0 => Ok(n),'''
+replace = '''        Ok(n) if n > 0 => Ok(n),
+        _ if true => Ok(default),'''
+
+[[mutant]]
+id = "scheme-files/list-unsorted"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(list_sorted_sorts_by_name_whatever_the_creation_order)"
+ref = "entries come back sorted by name"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''    out.sort();
+    Ok(out)'''
+replace = '''    Ok(out)'''
+
+[[mutant]]
+id = "scheme-files/walk-follows-symlinks"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(walk_sorted_does_not_follow_a_symlink_cycle)"
+ref = "a symbolic link is listed as itself and never followed"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''        out.push((entry.file_name().to_string_lossy().into_owned(), kind.is_dir()));'''
+replace = '''        out.push((entry.file_name().to_string_lossy().into_owned(), entry.path().is_dir()));'''
+
+[[mutant]]
+id = "scheme-files/walk-truncates"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(walk_sorted_refuses_one_entry_past_the_cap_and_never_truncates)"
+ref = "more entries than the cap is an error, never a partial list"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''        if out.len() == max_entries {
+            return Err(format!('''
+replace = '''        if out.len() == max_entries {
+            return Ok(out);
+        }
+        if false {
+            return Err(format!('''
+
+[[mutant]]
+id = "scheme-files/walk-ignores-depth"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(walk_sorted_stops_at_the_depth_asked)"
+ref = "the walk descends no further than MAX-DEPTH"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/io_files.rs"
+find = '''        if is_dir && *depth < max_depth {'''
+replace = '''        if is_dir {'''

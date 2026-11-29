@@ -136,7 +136,7 @@ The Scheme runtime exposes ~40 functions to extension code:
 | Commands | `define-command`, `run-command`, `command-exists?`, `*command-list*` |
 | Keymaps | `define-key`, `define-keymap`, `undefine-key!`, `*keymap-list*`, `keymap-bindings` |
 | Hooks | `add-hook!`, `remove-hook!` |
-| File I/O | `read-file`, `file-exists?`, `list-directory` |
+| File I/O | `read-file`, `file-exists?`, `list-directory`, `list-directory-recursive` |
 | Packages | `require`, `provide`, `featurep`, `load-path`, `add-to-load-path!` |
 | UI | `set-status!`, `set-theme!`, `message` |
 

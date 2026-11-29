@@ -766,7 +766,8 @@ Source: `shared/syntax/src/lib.rs`
 | `kill-buffer-by-name` | `scheme/src/runtime/editor_ops.rs` |
 | `line-beginning-position` | `scheme/src/runtime/state_sync_inject.rs` |
 | `line-end-position` | `scheme/src/runtime/state_sync_inject.rs` |
-| `list-directory` | `scheme/src/runtime/io_packages.rs` |
+| `list-directory` | `scheme/src/runtime/io_files.rs` |
+| `list-directory-recursive` | `scheme/src/runtime/io_files.rs` |
 | `load-path` | `scheme/src/runtime/io_packages.rs` |
 | `lsp-diagnostics` | `scheme/src/runtime/lsp_dap.rs` |
 | `lsp-document-symbols` | `scheme/src/runtime/lsp_dap.rs` |
@@ -788,7 +789,7 @@ Source: `shared/syntax/src/lib.rs`
 | `point-min` | `scheme/src/runtime/state_sync_inject.rs` |
 | `process-run` | `scheme/src/runtime/process_run.rs` |
 | `provide-feature` | `scheme/src/runtime/io_packages.rs` |
-| `read-file` | `scheme/src/runtime/io_packages.rs` |
+| `read-file` | `scheme/src/runtime/io_files.rs` |
 | `recent-files-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `recent-projects-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `redo-available?` | `scheme/src/runtime/state_sync_inject_kb.rs` |

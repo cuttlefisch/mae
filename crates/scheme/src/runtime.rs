@@ -31,6 +31,7 @@ use crate::vm::Vm;
 
 mod editor_ops;
 mod evidence_prims;
+mod io_files;
 mod io_packages;
 mod iso_dates;
 mod kb_crud;
@@ -53,6 +54,7 @@ mod test_primitives;
 
 use editor_ops::register_editor_ops_fns;
 use evidence_prims::register_evidence_fns;
+use io_files::register_file_fns;
 use io_packages::register_io_package_fns;
 use iso_dates::register_iso_date_fns;
 use kb_crud::{register_kb_crud_fns, register_kb_property_fns};
@@ -634,6 +636,7 @@ impl SchemeRuntime {
         register_editor_ops_fns(&mut vm, &shared);
         register_shell_agenda_fns(&mut vm, &shared);
         register_io_package_fns(&mut vm, &shared);
+        register_file_fns(&mut vm, &shared);
         register_kb_primitive_fns(&mut vm, &shared);
         register_kb_query_fns(&mut vm, &shared);
         register_kb_crud_fns(&mut vm, &shared);
