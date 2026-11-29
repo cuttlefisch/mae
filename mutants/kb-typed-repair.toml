@@ -93,7 +93,7 @@ filter = "test(a_store_is_backed_up_once_before_its_first_repair)"
 ref = "a store the repair changes is copied beside it first"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/typed_repair.rs"
-find = '''        report.backup = self.backup_before_typed_repair()?;'''
+find = '''        report.backup = self.backup_before_repair(BACKUP_INFIX, "typed-links")?;'''
 replace = '''        report.backup = None;'''
 
 [[mutant]]
@@ -277,11 +277,8 @@ targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
 filter = "test(a_partial_or_older_backup_is_never_taken_for_the_pre_repair_copy)"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/typed_repair.rs"
-find = '''        let prefix = format!(
-            "{name}{BACKUP_INFIX}v{}-",
-            super::rederive::DERIVATION_VERSION
-        );'''
-replace = '''        let prefix = format!("{name}{BACKUP_INFIX}");'''
+find = '''        let prefix = format!("{name}{infix}v{}-", super::rederive::DERIVATION_VERSION);'''
+replace = '''        let prefix = format!("{name}{infix}");'''
 
 [[mutant]]
 id = "kb-typed-repair/backup-written-in-place"
@@ -291,9 +288,9 @@ filter = "test(a_partial_or_older_backup_is_never_taken_for_the_pre_repair_copy)
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/typed_repair.rs"
 find = '''        let _ = std::fs::remove_file(&partial);
-        if let Err(e) = backup_file(&self.path, &partial) {'''
+        if let Err(e) = backup_file(&self.path, &partial, what) {'''
 replace = '''        let partial = dst.clone();
-        if let Err(e) = backup_file(&self.path, &partial) {'''
+        if let Err(e) = backup_file(&self.path, &partial, what) {'''
 
 [[mutant]]
 id = "kb-typed-repair/table-fixes-all-or-nothing"

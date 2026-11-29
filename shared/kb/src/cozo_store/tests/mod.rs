@@ -17,6 +17,7 @@ mod attachments_tests;
 mod blocks_tests;
 mod d4_bench;
 mod db_tests;
+mod drawer_pass_tests;
 mod edge_reading_tests;
 mod fts_migration_tests;
 mod fts_query_tests;

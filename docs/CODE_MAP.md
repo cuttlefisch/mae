@@ -350,6 +350,7 @@ Source: `shared/kb/src/lib.rs`
 | `capabilities` | mod |
 | `check` | mod |
 | `data_dir` | mod |
+| `drawer_repair` | mod |
 | `edge_cache` | mod |
 | `embedding_client` | mod |
 | `enrichment` | mod |
