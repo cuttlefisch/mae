@@ -29,6 +29,15 @@ queue_class = "rust-enlace"              # optional, default "rust"
 `{targets}` is replaced by zero or more arguments; `{filter}` is substituted
 wherever it appears, and `test` must use it.
 
+**Scheme tests** have their own runner, `scheme`: it builds the `mae` binary
+and runs `mae --test FILE --clean --test-filter NAME`. Hermetic (no user
+config, init.scm, data or daemon), so a verdict depends on the tree alone;
+`targets` is the one `.scm` test file, `filter` a substring of the test's
+`group > step` name, and a TAP `not ok` line is a catch. Its stale-build check
+is off, because `scheme/lib` is read at run time: a mutant of a module embedded
+in the binary needs a runner with `rebuilt` set. Example:
+`mutants/scheme-assertions.toml`.
+
 Every marker (`caught`, `count`, `unviable`, `rebuilt`) is matched against the
 command's output with ANSI escape sequences removed, so `CARGO_TERM_COLOR=always`
 (set in CI) does not hide them. The log keeps the output as written.

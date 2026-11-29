@@ -1,0 +1,24 @@
+# The Scheme test framework's own assertions (scheme/lib/mae-test.scm), each
+# pinned by a Scheme test run through [runner.scheme].
+
+[[mutant]]
+id = "scheme-assertions/should-equal-never-raises"
+runner = "scheme"
+targets = ["tests/editor/test_mae_test_assertions.scm"]
+filter = "should-equal raises"
+ref = "should-equal raises on a mismatch"
+[[mutant.edit]]
+file = "scheme/lib/mae-test.scm"
+find = '''  (if (not (equal? a b))'''
+replace = '''  (if #f'''
+
+[[mutant]]
+id = "scheme-assertions/should-contain-never-raises"
+runner = "scheme"
+targets = ["tests/editor/test_mae_test_assertions.scm"]
+filter = "should-contain raises"
+ref = "should-contain raises when the needle is absent"
+[[mutant.edit]]
+file = "scheme/lib/mae-test.scm"
+find = '''  (if (not (string-contains? haystack needle))'''
+replace = '''  (if #f'''
