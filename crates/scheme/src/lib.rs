@@ -74,3 +74,6 @@ pub(crate) mod timing {
         (bl / bs.max(1e-9), bs, bl)
     }
 }
+
+#[cfg(test)]
+mod guard_tests;

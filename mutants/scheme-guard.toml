@@ -1,0 +1,24 @@
+# guard's handler runs as its own lambda call (crates/scheme/src/compiler.rs,
+# compile_guard), each guarantee pinned by a test in guard_tests.rs.
+
+[[mutant]]
+id = "scheme-guard/no-swap"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_guard_that_catches_as_an_argument_returns_its_value)"
+ref = "the handler is called with the caught exception as its argument"
+[[mutant.edit]]
+file = "crates/scheme/src/compiler.rs"
+find = '''            self.emit(Op::Swap); // stack: handler, exception'''
+replace = '''            // (mutant: no swap)'''
+
+[[mutant]]
+id = "scheme-guard/handler-not-tail"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_guard_in_tail_position_does_not_grow_the_stack)"
+ref = "a guard in tail position calls its handler as a tail call"
+[[mutant.edit]]
+file = "crates/scheme/src/compiler.rs"
+find = '''            self.emit(if tail { Op::TailCall(1) } else { Op::Call(1) });'''
+replace = '''            self.emit(Op::Call(1));'''
