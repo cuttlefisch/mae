@@ -3495,6 +3495,8 @@ version = "0.14.236"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "icu_casemap",
+ "indexmap 2.14.0",
  "libc",
  "mae-ai",
  "mae-core",
@@ -3503,9 +3505,11 @@ dependencies = [
  "mae-sync",
  "parking_lot 0.13.0",
  "proptest",
+ "regex",
  "serde_json",
  "sha2 0.11.0",
  "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]

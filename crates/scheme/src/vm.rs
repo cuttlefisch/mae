@@ -1103,11 +1103,8 @@ impl Vm {
                     self.stack.pop();
                 }
 
-                Op::Dup => {
-                    if let Some(val) = self.stack.last() {
-                        self.stack.push(val.clone());
-                    }
-                }
+                Op::Dup => self.dup_top(),
+                Op::Swap => self.swap_top(),
 
                 Op::MakeClosure(code_id, upvalue_descs) => {
                     let code = &self.code_pool[code_id];
@@ -1890,6 +1887,22 @@ impl Vm {
                 other => format!("{other}"),
             };
             Err(LispError::internal(format!("unhandled exception: {msg}")))
+        }
+    }
+
+    /// `Op::Dup`: push a copy of the top value.
+    fn dup_top(&mut self) {
+        if let Some(val) = self.stack.last() {
+            self.stack.push(val.clone());
+        }
+    }
+
+    /// `Op::Swap`: exchange the top two values (a guard's handler call puts
+    /// the handler below the caught exception with it).
+    fn swap_top(&mut self) {
+        let n = self.stack.len();
+        if n >= 2 {
+            self.stack.swap(n - 1, n - 2);
         }
     }
 

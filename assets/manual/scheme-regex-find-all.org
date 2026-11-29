@@ -1,0 +1,28 @@
+:PROPERTIES:
+:ID: scheme:regex-find-all
+:KIND: scheme_api
+:END:
+#+title: Scheme: regex-find-all
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(regex-find-all PATTERN STRING)
+#+end_src
+
+Every non-overlapping match of PATTERN in STRING, left to right, as a list of strings. The whole match only: use [[id:scheme:regex-captures-all][regex-captures-all]] for groups.
+
+All the ~regex-*~ primitives share these rules:
+- *Syntax:* the Rust ~regex~ crate's (Perl-like, Unicode-aware); ~(?i)~ makes a pattern case-insensitive.
+- *Time:* matching is linear in the input whatever the pattern, so a pattern cannot hang the editor. Backreferences and look-around are not supported, for that reason.
+- *Errors:* an invalid pattern, or one that compiles larger than the option ~scheme_regex_size_limit~ (default 1 MiB), raises an error.
+- *Results* are strings, never byte offsets.
+
+** Example
+#+begin_src scheme
+(regex-find-all "#\\w+" "tags: #ops #db") ; => ("#ops" "#db")
+#+end_src
+
+*Category:* text
+
+See also: [[id:scheme:regex-match?][regex-match?]], [[id:scheme:regex-captures][regex-captures]], [[id:scheme:regex-captures-all][regex-captures-all]], [[id:scheme:regex-replace][regex-replace]], [[id:scheme:regex-split][regex-split]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

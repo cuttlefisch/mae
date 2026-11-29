@@ -1,0 +1,27 @@
+:PROPERTIES:
+:ID: scheme:default-compare
+:KIND: scheme_api
+:END:
+#+title: Scheme: default-compare
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(default-compare A B)
+#+end_src
+
+-1, 0 or 1 as A sorts before, with or after B, a total order over the values scripts sort by.
+
+- Numbers compare by value, exact and inexact together; NaN is an error.
+- Strings and symbols compare by code point, characters by code point, ~#f~ before ~#t~.
+- Lists and vectors compare element by element; on a common prefix the shorter comes first.
+- Values of different types compare by type: the empty list, boolean, number, char, string, symbol, list, vector. Any other type (a procedure, a hash table) is an error.
+
+** Example
+#+begin_src scheme
+(default-compare '(1 "b") '(1 "a")) ; => 1
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

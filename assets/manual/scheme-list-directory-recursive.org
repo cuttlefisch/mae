@@ -1,0 +1,35 @@
+:PROPERTIES:
+:ID: scheme:list-directory-recursive
+:KIND: scheme_api
+:END:
+#+title: Scheme: list-directory-recursive
+#+filetags: :scheme:api:file-io:
+
+** Signature
+#+begin_src scheme
+(list-directory-recursive PATH)
+(list-directory-recursive PATH MAX-DEPTH)
+#+end_src
+
+Return every entry under PATH as ~(relative-path is-dir?)~ pairs, with ~/~
+as the separator. The order is fixed: a directory comes just before its
+contents, and siblings are sorted by name.
+
+- ~MAX-DEPTH~ limits how far it descends: 1 gives PATH's own entries, the
+  same as [[id:scheme:list-directory][list-directory]].
+- Symbolic links are listed as themselves and never followed, so a link
+  back up the tree cannot make it loop.
+- More entries than the option ~scheme_directory_walk_max_entries~ (default
+  100,000) is an error. It never returns part of a tree.
+- A missing or unreadable directory anywhere in the walk is an error.
+
+** Example
+#+begin_src scheme
+;; Every file (not directory) under /srv/notes, at most two levels down.
+(filter (lambda (e) (not (cadr e)))
+        (list-directory-recursive "/srv/notes" 2))
+#+end_src
+
+*Category:* file-io
+
+See also: [[id:scheme:list-directory][list-directory]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

@@ -27,7 +27,13 @@ MAE exposes ~50 Scheme functions to extension code. They fall into categories:
 ~define-key~, ~define-keymap~, ~undefine-key!~, ~*keymap-list*~, ~keymap-bindings~
 
 ** File I/O
-~read-file~, ~file-exists?~, ~list-directory~
+~read-file~, ~file-exists?~, ~list-directory~, ~list-directory-recursive~
+
+** Regular expressions
+~regex-match?~, ~regex-find-all~, ~regex-captures~, ~regex-captures-all~, ~regex-replace~, ~regex-split~ (linear-time)
+
+** Collections and text
+~make-hash-table~ and the SRFI 69 ~hash-table-*~ procedures (insertion-ordered), ~sort~, ~list-sort~, ~sort-by~, ~default-compare~, ~make-random-generator~ (seeded, reproducible), ~string-normalize-nfc~, ~string-normalize-nfd~; ~string-foldcase~ is full Unicode case folding.
 
 ** Architecture
 Write-side: ~SharedState~ (Arc<Mutex>) accumulates ~pending_*~ fields during eval.

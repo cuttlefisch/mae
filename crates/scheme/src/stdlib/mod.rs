@@ -18,6 +18,8 @@
 
 mod base;
 mod char;
+mod char_index;
+pub mod collections;
 mod io;
 pub mod json;
 pub mod libraries;
@@ -35,6 +37,8 @@ pub fn register_stdlib(vm: &mut Vm) {
     string::register(vm);
     vector::register(vm);
     io::register(vm);
+    // After base: its Scheme definitions use map, for-each and apply.
+    collections::register(vm);
 }
 
 /// Register R7RS standard library facades in the library registry.

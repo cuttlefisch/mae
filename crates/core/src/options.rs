@@ -115,6 +115,7 @@ impl OptionRegistry {
     fn kb_maintenance_options() -> Vec<OptionDef> {
         // Chained from here, not from `new`, so `new` does not grow a line.
         let mut v = Self::kb_remote_hub_options();
+        v.extend(Self::scheme_limit_options());
         v.extend([
             opt!("kb_daily_chain_gap_max", &["kb-daily-chain-gap-max"],
                 "Max days to walk backwards when chain-filling daily notes",
@@ -135,6 +136,34 @@ impl OptionRegistry {
         vec![opt!("kb_remote_hub_timeout_ms", &["kb-remote-hub-timeout-ms"],
             "Per-request timeout, in milliseconds, for queries to a registered remote KB hub (ADR-111). A hub that does not answer in time is skipped and the result is reported as partial, never as complete. Takes effect immediately.",
             OptionKind::Int, "1500", Some("kb.remote_hub_timeout_ms"), &[])]
+    }
+
+    /// Limits of Scheme primitives (`read-file`, `list-directory-recursive`,
+    /// the `regex-*` family). Going past one is an error, never a silent
+    /// truncation. Defaults mirror `mae_scheme`'s `DEFAULT_*` constants, which a
+    /// bare runtime with no editor uses; tests pin that they agree.
+    /// The registered default of one of the Scheme limits, so the editor's own
+    /// initial value comes from the one definition.
+    pub(crate) fn scheme_limit_default(name: &str) -> usize {
+        Self::scheme_limit_options()
+            .iter()
+            .find(|d| d.name == name)
+            .and_then(|d| d.default_value.parse().ok())
+            .unwrap_or_else(|| panic!("{name} is not a registered Scheme limit"))
+    }
+
+    fn scheme_limit_options() -> Vec<OptionDef> {
+        vec![
+            opt!("scheme_read_file_max_bytes", &["scheme-read-file-max-bytes"],
+                "Largest file, in bytes, the Scheme primitive read-file will read. A larger file raises an error; it is never loaded into memory. Must be a positive integer.",
+                OptionKind::Int, "1048576", Some("scheme.read_file_max_bytes"), &[]),
+            opt!("scheme_directory_walk_max_entries", &["scheme-directory-walk-max-entries"],
+                "Most entries list-directory-recursive will return. A larger tree raises an error rather than returning part of it. Must be a positive integer.",
+                OptionKind::Int, "100000", Some("scheme.directory_walk_max_entries"), &[]),
+            opt!("scheme_regex_size_limit", &["scheme-regex-size-limit"],
+                "Largest compiled size, in bytes, of a pattern given to the Scheme regex-* primitives. A pattern that compiles larger raises an error. Matching is linear-time whatever this is. Must be a positive integer.",
+                OptionKind::Int, "1048576", Some("scheme.regex_size_limit"), &[]),
+        ]
     }
 
     pub fn new() -> Self {

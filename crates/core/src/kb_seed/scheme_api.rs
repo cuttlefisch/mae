@@ -263,9 +263,58 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "read-file",
             "(read-file PATH)",
-            "Read a file's contents as a string (max 1MB).",
+            "Read a UTF-8 file as a string. Raises an error if it is missing, not UTF-8, or larger than the option scheme_read_file_max_bytes (default 1 MiB, enforced while reading).",
             "(read-file \"/etc/hostname\")",
             "file-io",
+        ),
+        (
+            "list-directory-recursive",
+            "(list-directory-recursive PATH [MAX-DEPTH])",
+            "Every entry under PATH as (relative-path is-dir?) pairs: a directory just before its contents, siblings sorted. Never follows symbolic links; more entries than scheme_directory_walk_max_entries is an error, never a partial list.",
+            "(list-directory-recursive \"/srv/notes\" 2)",
+            "file-io",
+        ),
+        (
+            "regex-match?",
+            "(regex-match? PATTERN STRING)",
+            "#t if PATTERN matches anywhere in STRING. Linear-time (Rust regex crate syntax); a pattern compiling past scheme_regex_size_limit is an error.",
+            "(regex-match? \"^[0-9]{4}-\" \"2026-11-29\")",
+            "string-utils",
+        ),
+        (
+            "regex-find-all",
+            "(regex-find-all PATTERN STRING)",
+            "Every non-overlapping match of PATTERN in STRING, as strings.",
+            "(regex-find-all \"#\\\\w+\" \"tags: #ops #db\")",
+            "string-utils",
+        ),
+        (
+            "regex-captures",
+            "(regex-captures PATTERN STRING)",
+            "The first match's groups as a list, the whole match first; #f for a group that took no part, and #f if PATTERN does not match.",
+            "(regex-captures \"(\\\\w+)=(\\\\d+)\" \"port=80\")",
+            "string-utils",
+        ),
+        (
+            "regex-captures-all",
+            "(regex-captures-all PATTERN STRING)",
+            "Every non-overlapping match's groups, each as regex-captures returns them.",
+            "(regex-captures-all \"(\\\\d)\" \"1 2 3\")",
+            "string-utils",
+        ),
+        (
+            "regex-replace",
+            "(regex-replace PATTERN STRING REPLACEMENT)",
+            "STRING with every match of PATTERN replaced; in REPLACEMENT, $1 and ${name} stand for groups and $$ for a dollar sign.",
+            "(regex-replace \"(\\\\w+)@(\\\\w+)\" \"ana@lab\" \"$2:$1\")",
+            "string-utils",
+        ),
+        (
+            "regex-split",
+            "(regex-split PATTERN STRING)",
+            "STRING split at every match of PATTERN, as strings; empty pieces are kept.",
+            "(regex-split \",\\\\s*\" \"a, b,,c\")",
+            "string-utils",
         ),
         (
             "file-exists?",
@@ -277,7 +326,7 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "list-directory",
             "(list-directory PATH)",
-            "Return a list of (name is-dir?) pairs for entries in PATH.",
+            "Return PATH's entries as (name is-dir?) pairs, sorted by name. Raises an error if PATH cannot be read; symbolic links are not followed.",
             "(list-directory \"/tmp\")",
             "file-io",
         ),
@@ -2206,6 +2255,22 @@ mod tests {
         (
             "scheme/runtime/misc_primitives.rs",
             include_str!("../../../scheme/src/runtime/misc_primitives.rs"),
+        ),
+        (
+            "scheme/runtime/io_files.rs",
+            include_str!("../../../scheme/src/runtime/io_files.rs"),
+        ),
+        (
+            "scheme/runtime/io_files_tests.rs",
+            include_str!("../../../scheme/src/runtime/io_files_tests.rs"),
+        ),
+        (
+            "scheme/runtime/regex_prims.rs",
+            include_str!("../../../scheme/src/runtime/regex_prims.rs"),
+        ),
+        (
+            "scheme/runtime/regex_prims_tests.rs",
+            include_str!("../../../scheme/src/runtime/regex_prims_tests.rs"),
         ),
         (
             "scheme/runtime/evidence_prims.rs",

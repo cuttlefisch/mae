@@ -1325,6 +1325,10 @@
           "kind": "mod"
         },
         {
+          "name": "hash_table",
+          "kind": "mod"
+        },
+        {
           "name": "introspect",
           "kind": "mod"
         },
@@ -2168,7 +2172,11 @@
     },
     {
       "name": "list-directory",
-      "source": "scheme/src/runtime/io_packages.rs"
+      "source": "scheme/src/runtime/io_files.rs"
+    },
+    {
+      "name": "list-directory-recursive",
+      "source": "scheme/src/runtime/io_files.rs"
     },
     {
       "name": "load-path",
@@ -2256,7 +2264,7 @@
     },
     {
       "name": "read-file",
-      "source": "scheme/src/runtime/io_packages.rs"
+      "source": "scheme/src/runtime/io_files.rs"
     },
     {
       "name": "recent-files-add!",
@@ -2269,6 +2277,30 @@
     {
       "name": "redo-available?",
       "source": "scheme/src/runtime/state_sync_inject_kb.rs"
+    },
+    {
+      "name": "regex-captures",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-captures-all",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-find-all",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-match?",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-replace",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-split",
+      "source": "scheme/src/runtime/regex_prims.rs"
     },
     {
       "name": "region-active?",
