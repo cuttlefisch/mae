@@ -7,8 +7,41 @@
 // The data is derived purely (floorGraphData), so the grouping, the slugs and
 // the links are tested as data; mountFocusedFloor only wires it to the graph.
 
-import { mount, type GraphData, type GraphHandle } from "../../vendor/quartz-chord-graph/mount.js";
 import type { FloorModel } from "../model";
+
+/*
+ * The graph is the host's (option B): quartz-chord-graph's host-neutral
+ * mount(), which the host vendors and passes in as `focusGraph`. These are
+ * its shapes, declared structurally so neither package depends on the other.
+ */
+
+/** One note of the graph: the fields of Quartz's contentIndex that it reads. */
+export interface GraphEntry {
+  slug: string;
+  title: string;
+  links: string[];
+  tags?: string[];
+}
+/** Keyed by slug. */
+export type GraphData = Record<string, GraphEntry>;
+/** mount()'s options (its MountOptions). */
+export interface FocusGraphOptions {
+  data: GraphData | Promise<GraphData>;
+  /** The current note's slug; "" for none (no note is current, every link shows). */
+  current: string;
+  /** The reader opened a note: here a selection, never a page change. */
+  navigate: (slug: string) => void;
+  /** The graph's own options (its ChordGraphOptions). */
+  options?: Record<string, unknown>;
+  locale?: string;
+}
+/** mount()'s handle (its GraphHandle). */
+export interface GraphHandle {
+  update(current: string, data?: GraphData | Promise<GraphData>): void;
+  destroy(): void;
+}
+/** quartz-chord-graph's mount(), as the host passes it. */
+export type FocusGraph = (el: HTMLElement, o: FocusGraphOptions) => GraphHandle;
 import type { LayoutName } from "./contract";
 
 /** The graph's view for each of the floors view's layouts (A2). */
@@ -140,37 +173,6 @@ export function floorGraphData(model: FloorModel, floorId: string): FloorGraph {
 }
 
 /**
- * The graph's current note when the shared selection is not on this floor:
- * the node with the most distinct on-floor neighbours, ties broken by the
- * smaller id. The graph always draws around a current note (its chords lit,
- * its folder opened); the best-connected node lights the most of the floor's
- * structure, and the id tie-break keeps it the same on every render. Without
- * a selection the graph shows no «Estás aquí» pin (A7), so this choice
- * claims nothing about where the reader is. "" for an empty floor.
- */
-export function defaultCurrent(g: FloorGraph): string {
-  const deg = new Map<string, Set<string>>();
-  for (const s of g.idOf.keys()) deg.set(s, new Set());
-  for (const e of Object.values(g.data))
-    for (const t of e.links) {
-      deg.get(e.slug)?.add(t);
-      deg.get(t)?.add(e.slug);
-    }
-  let best = "";
-  let bestId = "";
-  let bestDeg = -1;
-  for (const [slug, ns] of deg) {
-    const id = g.idOf.get(slug)!;
-    if (ns.size > bestDeg || (ns.size === bestDeg && byCode(id, bestId) < 0)) {
-      best = slug;
-      bestId = id;
-      bestDeg = ns.size;
-    }
-  }
-  return best;
-}
-
-/**
  * The Quartz variables the vendored stylesheet reads, from the floors theme:
  * - --floors-background: the page surface -> --light;
  * - --floors-ink: text and notes -> --darkgray, --dark; mixed into the
@@ -203,6 +205,8 @@ export function quartzVarsFrom(floorsTheme: Record<string, string>): Record<stri
 }
 
 export interface FocusedFloorOptions {
+  /** The host's graph mount (`focusGraph`). */
+  graph: FocusGraph;
   layout: LayoutName;
   /** The shared selection, on this floor or not. */
   selected: string | null;
@@ -233,7 +237,8 @@ export interface FocusedFloorHandle {
  *   view owns the layout switch, so the graph shows none of its own.
  * - The current note is the selection when it is on this floor; otherwise
  *   (nothing selected, or a node on another floor, a document or an aspect)
- *   it is `defaultCurrent`, and no pin is drawn: A7 pins only the selection.
+ *   there is none ("") and no pin is drawn: every link shows (A5 at rest),
+ *   and A7 pins only the selection.
  *   Moving between "pinned" and "unpinned" re-mounts, since the marker is a
  *   mount option; any other move is the graph's own update().
  */
@@ -244,7 +249,6 @@ export function mountFocusedFloor(
   opts: FocusedFloorOptions,
 ): FocusedFloorHandle {
   const g = floorGraphData(model, floorId);
-  const fallback = defaultCurrent(g);
   const vars = opts.theme ? quartzVarsFrom(opts.theme) : {};
   for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
 
@@ -255,10 +259,11 @@ export function mountFocusedFloor(
 
   const resolve = (id: string | null): { slug: string; pin: boolean } => {
     const slug = id === null ? undefined : g.slugOf.get(id);
-    return slug === undefined ? { slug: fallback, pin: false } : { slug, pin: true };
+    // Nothing of this floor selected: no current note, so every link shows (A5 at rest).
+    return slug === undefined ? { slug: "", pin: false } : { slug, pin: true };
   };
   const open = () => {
-    handle = mount(el, {
+    handle = opts.graph(el, {
       data: g.data,
       current,
       navigate: (slug) => {

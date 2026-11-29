@@ -13,6 +13,7 @@ import {
   type StackCamera,
 } from "../src/stack/contract";
 import { mount, type StackOptions } from "../src/stack/mount";
+import type { FocusGraph } from "../src/stack/focus-graph";
 import { exampleDoc } from "./fixture";
 
 const W = 1200;
@@ -301,21 +302,41 @@ describe("the solid view's input and lifecycle", () => {
     expect(r.cameras.at(-1)).toEqual({ yaw: 32, tilt: 66, zoom: 1 });
   });
 
-  it("opens the focused floor as the graph view, and closes it", async () => {
+  it("without a host graph, focuses the floor in the stack only", async () => {
     const onFocus = vi.fn();
     const { v } = open({ onFocus });
+    v.focus("f:service");
+    expect(onFocus).toHaveBeenLastCalledWith("f:service");
+    expect(root.querySelector<HTMLElement>(".mae-floors3d-focus")!.hidden).toBe(true);
+    await frame();
+    expect(shown().every((b) => b.dataset.floor === "f:service")).toBe(true);
+  });
+
+  it("opens the focused floor as the host's graph view, and closes it", async () => {
+    const onFocus = vi.fn();
+    const mounted: string[] = [];
+    const focusGraph: FocusGraph = (el, o) => {
+      const d = document.createElement("div");
+      d.className = "host-graph";
+      el.append(d);
+      mounted.push(o.current);
+      return { update: () => {}, destroy: () => d.remove() };
+    };
+    const { v } = open({ onFocus, focusGraph });
     v.focus("m:none-such");
     expect(onFocus).not.toHaveBeenCalled();
     v.focus("f:service");
     expect(onFocus).toHaveBeenLastCalledWith("f:service");
     const panel = root.querySelector<HTMLElement>(".mae-floors3d-focus")!;
     expect(panel.hidden).toBe(false);
-    expect(panel.querySelector(".mae-floors3d-graph")!.childElementCount).toBeGreaterThan(0);
+    expect(panel.querySelector(".mae-floors3d-graph .host-graph")).not.toBeNull();
+    expect(mounted).toHaveLength(1);
     await frame();
     expect(shown().length).toBeGreaterThan(0);
     expect(shown().every((b) => b.dataset.floor === "f:service")).toBe(true);
     v.focus(null);
     expect(panel.hidden).toBe(true);
+    expect(root.querySelector(".host-graph")).toBeNull();
     expect(onFocus).toHaveBeenLastCalledWith(null);
   });
 
