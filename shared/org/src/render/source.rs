@@ -633,6 +633,13 @@ impl Edit<'_> {
             } else {
                 self.moved_span(n.body_span).ok_or_else(|| changed(&n.id))?
             };
+            // The continuation (text after nested nodes) is never written, so
+            // it only moves; any other change is a change to the node.
+            want.continuation = n
+                .continuation
+                .iter()
+                .map(|&c| self.moved_span(c).ok_or_else(|| changed(&n.id)))
+                .collect::<Result<_, _>>()?;
             if *m != want {
                 return Err(changed(&n.id));
             }
