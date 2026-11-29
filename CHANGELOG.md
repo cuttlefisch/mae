@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.235] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(kb)* Health-report hubs are ranked by id among equals, one ranking ([72c2cca](https://github.com/cuttlefisch/mae/commit/72c2ccae9bad017af21db20a347f93797ae3e768))
+
 ## [0.14.234] - 2026-11-29
 
 
@@ -10,6 +19,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(site)* A floors group is a stacked ring, not text on its floor ([9ffe8a5](https://github.com/cuttlefisch/mae/commit/9ffe8a5bbb340ff96a3d5f52c72649217aa1585c))
+
+### Miscellaneous
+
+- Bump version to 0.14.234 ([6142550](https://github.com/cuttlefisch/mae/commit/61425503493bfb3bcad9e2f4cf25b4e2b43dd7df))
 
 ## [0.14.233] - 2026-11-29
 
@@ -155,10 +168,10 @@ All notable changes to this project will be documented in this file.
 
 ### Testing
 
-- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
 - *(daemon)* Quarantine two activity tests that race recovery (#1076) ([cb59297](https://github.com/cuttlefisch/mae/commit/cb59297396fb5a6928332d9a73fcc215f98489f8))
 - *(daemon)* Only a listed approver puts a set in force ([cef6562](https://github.com/cuttlefisch/mae/commit/cef6562b17acced72906e8e9ef1398a0603148f1))
 - *(daemon)* An author approver puts a set in force only acknowledged ([0a77668](https://github.com/cuttlefisch/mae/commit/0a77668e8e656474daedb7f6f15a701dae8c9210))
+- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
 
 ### Miscellaneous
 
