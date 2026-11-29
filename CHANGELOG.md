@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.246] - 2026-11-29
+
+
+
+
+### Kbtypes
+
+- A neutral tree of a type note, and its writer (ADR-121 T2c) ([114be5e](https://github.com/cuttlefisch/mae/commit/114be5e224cf5335bfaff6fba5685c7586c52c05))
+- An empty list stands for an empty association list in a tree ([5ebcc75](https://github.com/cuttlefisch/mae/commit/5ebcc75667a77ff0648fa68540e6ba29de691be6))
+
 ## [0.14.245] - 2026-11-29
 
 
@@ -38,6 +48,7 @@ All notable changes to this project will be documented in this file.
 
 - Bump version to 0.14.243 ([1c6843b](https://github.com/cuttlefisch/mae/commit/1c6843b164e30845ea834834ca65b2da5805cb82))
 - Bump version to 0.14.244 ([d3d6351](https://github.com/cuttlefisch/mae/commit/d3d6351e376318585d7e6fd5457e974fc17990fa))
+- Bump version to 0.14.245 ([5a02e90](https://github.com/cuttlefisch/mae/commit/5a02e90890fa581c5d147987cbe866773f62d613))
 
 ### Kbtypes
 
