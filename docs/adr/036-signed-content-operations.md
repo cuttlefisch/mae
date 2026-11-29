@@ -492,6 +492,11 @@ mesh requires signed ops, and the checkpoint is the snapshot's signature.
   gossip, #89) can then be checked too.
 - **It does not give** protection from the owner itself. The owner holds `Manage` and could author
   that state anyway. Authorship stays with the ops, which the live push verifies (G6).
+- **It does not give** freshness on a first join. A fresh joiner has no epoch or verified checkpoint
+  of its own yet, so a relay (#89) could serve it an old checkpoint with the state it signed, and it
+  could not tell. H5 protects reconnects only. As it stands, a first join goes straight to the owner.
+  A later gossip design can bind the checkpoint to a fresh nonce from the joiner; that is a later
+  decision.
 
 ### H5. Freshness, and the one value stored
 
