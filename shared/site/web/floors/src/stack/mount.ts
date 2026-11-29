@@ -87,6 +87,8 @@ const CHAR_W = 6.8;
 const LABEL_H = 16;
 /** A node's hit target on screen, in CSS px. */
 const HIT = 22;
+/** How far a press may move, in CSS px, and still be a click rather than an orbit. */
+const DRAG_SLOP = 4;
 
 const KEYS = { layout: "mae-floors-layout", here: "mae-floors-here" } as const;
 const isLayout = (v: unknown): v is LayoutName => LAYOUTS.includes(v as LayoutName);
@@ -332,13 +334,17 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   }
 
   let frame = 0;
+  // After destroy() the handle is inert: no frame is queued against the
+  // disposed renderer or the removed DOM, and destroy itself runs once.
+  let dead = false;
   const draw = () => {
     frame = 0;
+    if (dead) return;
     renderer.render();
     layoutOverlay();
   };
   const schedule = () => {
-    if (frame === 0) frame = requestAnimationFrame(draw);
+    if (!dead && frame === 0) frame = requestAnimationFrame(draw);
   };
   const repaint = () => {
     paint = paintFor(model, selected, focused, options.filters);
@@ -376,13 +382,19 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   };
 
   // ---- input: orbit by drag, zoom by wheel and keys, floors by PageUp/PageDown ------
+  // A press that moves further than DRAG_SLOP is an orbit, and the click the
+  // browser fires on release must not then clear the selection.
   let drag: { x: number; y: number; cam: StackCamera } | null = null;
+  let dragged = false;
   canvas.addEventListener("pointerdown", (e) => {
     drag = { x: e.clientX, y: e.clientY, cam: { ...camera } };
+    dragged = false;
     canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > DRAG_SLOP) dragged = true;
+    if (!dragged) return;
     handle.setCamera({
       yaw: drag.cam.yaw + (e.clientX - drag.x) * 0.4,
       tilt: drag.cam.tilt + (e.clientY - drag.y) * 0.3,
@@ -394,7 +406,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("click", () => {
-    if (!drag) handle.select(null);
+    if (dragged) {
+      dragged = false;
+      return;
+    }
+    handle.select(null);
   });
   stage.addEventListener(
     "wheel",
@@ -406,6 +422,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   );
   const floorsInOrder = () => [...model.floors].sort((a, b) => a.order - b.order).map((f) => f.id);
   view.addEventListener("keydown", (e) => {
+    // Keys typed into a field inside the view (the graph's search) are text.
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const order = floorsInOrder();
     switch (e.key) {
       case "Escape":
@@ -519,6 +538,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       schedule();
     },
     destroy() {
+      if (dead) return;
+      dead = true;
       if (frame) cancelAnimationFrame(frame);
       ro?.disconnect();
       graph?.destroy();
