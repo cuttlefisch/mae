@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.233] - 2026-11-29
+
+
+
+
+### Features
+
+- *(site)* The floors view package (ADR-122) ([4acf5f6](https://github.com/cuttlefisch/mae/commit/4acf5f6e3e64a54dc2623ee76df34a06aa3b95b0))
+- *(site)* A floors selection lights its whole placement chain down ([6049a82](https://github.com/cuttlefisch/mae/commit/6049a82b96c0a8762426dcd2d365ae18c3de1350))
+- *(site)* Floors labels face the camera and never overlap ([0577944](https://github.com/cuttlefisch/mae/commit/0577944b72a318132d944c55575b511dacc5f09d))
+- *(site)* Zoom and pan on the focused floor ([511c23a](https://github.com/cuttlefisch/mae/commit/511c23a14895d1db08fee6f9884299d0806d1728))
+- *(site)* A floor can declare that its nodes rest on nothing ([e40659d](https://github.com/cuttlefisch/mae/commit/e40659d93c88fb7b0228d8ba5fc1047506701c29))
+
+### Bug Fixes
+
+- *(kb)* A node-buffer save never stores the node's own drawer as its body (#1075) ([2285165](https://github.com/cuttlefisch/mae/commit/2285165e0681465fbc5563d0d2a9de800e6ff88d))
+- *(kb)* Keep a body's leading comment through a node-buffer save (#1075) ([9828c08](https://github.com/cuttlefisch/mae/commit/9828c0838e55cd35ceff19df292080e92411be89))
+- *(site)* Floors view fits its stage, stairs end on their circles ([add1546](https://github.com/cuttlefisch/mae/commit/add15460d2a6cb6dd53d1b8ec6982b7643ff8cc2))
+- *(site)* The lowest floor's nodes are not unanchored gaps ([f69b88b](https://github.com/cuttlefisch/mae/commit/f69b88bce3416d6bd39a359be5a50f1d59c1bc17))
+- *(site)* Clicks reach the focused floor's nodes ([409bacd](https://github.com/cuttlefisch/mae/commit/409bacda07905de85d593848f25924a6c0d38ab8))
+- *(site)* Dragging the floors never selects the labels' text ([1c2ee4e](https://github.com/cuttlefisch/mae/commit/1c2ee4ebe240eba6e20073ec9a82d5dda17d6c25))
+- *(site)* Context floors are inert while a floor is focused ([e959d08](https://github.com/cuttlefisch/mae/commit/e959d08e5fc445703b80bd16352ff60a88a3530e))
+
+### Documentation
+
+- *(adr)* ADR-122, the system map's floors view ([3c33d7d](https://github.com/cuttlefisch/mae/commit/3c33d7d5f427bf2a5f098b29c8761e3a895e643b))
+- *(adr-122)* Spanning columns and per-element opacity ([64cdb80](https://github.com/cuttlefisch/mae/commit/64cdb80aa08c4231cc4bbb3e1adf7431fdc7a3e2))
+- Freeze the floor_model/1 contract, with an example ([ec39382](https://github.com/cuttlefisch/mae/commit/ec393827409c25be64adbb8b379143b755fa3af0))
+
+### Testing
+
+- *(daemon)* The close-vs-tick test detects a hang, not a slow disk (#1088) ([0ce47b9](https://github.com/cuttlefisch/mae/commit/0ce47b91799d850f040ba27ced542a0acbb65541))
+
 ## [0.14.232] - 2026-11-29
 
 
@@ -34,6 +67,10 @@ All notable changes to this project will be documented in this file.
 - *(kb)* Keep kb-link-meta's anchors unique beside T1's property rows ([0f61397](https://github.com/cuttlefisch/mae/commit/0f613972dc7271453ed125c5628c158e586a9ffe))
 - *(kb)* The union test folds relations in both directions ([6333be0](https://github.com/cuttlefisch/mae/commit/6333be0e613f9fc06c2e862f96af70ee6c8af3d3))
 - *(daemon)* Backup verify's corrupt-store test asserts "not opened", not a panic ([0de56d4](https://github.com/cuttlefisch/mae/commit/0de56d4ed0eb88a0c2b7495c6609706973164f2d))
+
+### Miscellaneous
+
+- Bump version to 0.14.232 ([554659d](https://github.com/cuttlefisch/mae/commit/554659d38ca4d549cf6bc69fa050ae1e54b9c1e2))
 
 ## [0.14.231] - 2026-11-29
 
