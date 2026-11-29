@@ -2,14 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.235] - 2026-11-29
+## [0.14.236] - 2026-11-29
 
 
 
+
+### Features
+
+- *(org)* The table view, one table derivation (ADR-121 D2; mae-org 0.13.0) ([8a50fa4](https://github.com/cuttlefisch/mae/commit/8a50fa425e219878b6e76c73f9573fa30f7ad0f0))
 
 ### Bug Fixes
 
 - *(kb)* Health-report hubs are ranked by id among equals, one ranking ([72c2cca](https://github.com/cuttlefisch/mae/commit/72c2ccae9bad017af21db20a347f93797ae3e768))
+
+### Miscellaneous
+
+- Bump version to 0.14.235 ([1a6dccf](https://github.com/cuttlefisch/mae/commit/1a6dccffe3d8529ca7bf8d23741a763a567b350f))
 
 ## [0.14.234] - 2026-11-29
 
