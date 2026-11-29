@@ -1,0 +1,39 @@
+:PROPERTIES:
+:ID: scheme:make-hash-table
+:KIND: scheme_api
+:END:
+#+title: Scheme: make-hash-table
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(make-hash-table)
+(hash-table-set! TABLE KEY VALUE)    (hash-table-ref TABLE KEY [THUNK])
+(hash-table-ref/default TABLE KEY DEFAULT)
+(hash-table-contains? TABLE KEY)     (hash-table-delete! TABLE KEY)
+(hash-table-size TABLE)              (hash-table-keys TABLE)
+(hash-table-values TABLE)            (hash-table->alist TABLE)
+(hash-table-update! TABLE KEY PROC [THUNK])
+(hash-table-update!/default TABLE KEY PROC DEFAULT)
+(hash-table-walk TABLE PROC)         (alist->hash-table ALIST)
+(hash-table-copy TABLE)              (hash-table-clear! TABLE)
+#+end_src
+
+Hash tables with the SRFI 69 names (~hash-table-exists?~ and ~hash-table-count~ are aliases).
+
+- *Keys* compare with ~equal?~: strings, symbols, exact integers, characters, booleans, the empty list, and lists or vectors of those (a tuple key). Any other key, such as a float or a procedure, is an error. A symbol is not equal to the string of its name.
+- *Order:* keys, values, ~hash-table->alist~ and ~hash-table-walk~ follow insertion order, so output is the same on every run. Updating a key keeps its place; deleting one keeps the others in order.
+- ~hash-table-ref~ without THUNK raises an error for a missing key. ~alist->hash-table~ keeps a key's first association.
+- ~hash-table-walk~ iterates over a snapshot, so PROC may change the table.
+
+** Example
+#+begin_src scheme
+(define counts (make-hash-table))
+(for-each (lambda (w) (hash-table-update!/default counts w (lambda (n) (+ n 1)) 0))
+          '("a" "b" "a"))
+(hash-table->alist counts) ; => (("a" . 2) ("b" . 1))
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

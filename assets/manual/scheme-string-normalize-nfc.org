@@ -1,0 +1,25 @@
+:PROPERTIES:
+:ID: scheme:string-normalize-nfc
+:KIND: scheme_api
+:END:
+#+title: Scheme: string-normalize-nfc
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(string-normalize-nfc STRING)
+(string-normalize-nfd STRING)
+#+end_src
+
+STRING in Unicode Normalization Form C (composed) or D (decomposed). Text from different sources can spell "é" as one code point or as "e" plus a combining accent; normalize both sides to NFC before comparing them.
+
+~string-foldcase~, and the ~string-ci~ comparisons that use it, apply full Unicode case folding: "Straße" and "STRASSE" compare equal.
+
+** Example
+#+begin_src scheme
+(string=? (string-normalize-nfc "e\x301;") "\xe9;") ; => #t
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

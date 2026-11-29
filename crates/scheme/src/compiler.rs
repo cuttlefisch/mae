@@ -47,6 +47,8 @@ pub enum Op {
     Pop,
     /// Duplicate top of stack.
     Dup,
+    /// Swap the top two stack values.
+    Swap,
     /// Create a closure from a CodeObject index + upvalue descriptors.
     MakeClosure(usize, Vec<UpvalueDesc>),
     /// Capture the current continuation (call/cc support).
@@ -393,6 +395,17 @@ impl Compiler {
                         "define-macro" => return self.compile_define_macro(&items),
                         "define-syntax" => return self.compile_define_syntax(&items),
                         "guard" => return self.compile_guard(&items, tail),
+                        "%guard-clauses" => {
+                            // Internal: the body of a guard's handler lambda.
+                            let var = items
+                                .get(1)
+                                .and_then(|v| v.as_symbol().ok())
+                                .map(|s| s.name().to_string())
+                                .ok_or_else(|| {
+                                    LispError::syntax("%guard-clauses: no variable", "")
+                                })?;
+                            return self.compile_guard_clauses(&items[2..], &var, tail);
+                        }
                         "raise" => return self.compile_raise(&items),
                         "raise-continuable" => return self.compile_raise_continuable(&items),
                         "%with-closure-handler" => {
@@ -2786,29 +2799,30 @@ impl Compiler {
         self.emit(Op::PopHandler);
         let jump_past_idx = self.emit_placeholder(Op::Jump(0));
 
-        // Handler starts here — exception value is on top of stack
+        // Handler starts here — exception value is on top of stack.
         let handler_start = self.current_scope().code.current_offset();
         self.patch_jump(handler_idx, handler_start);
 
-        // Bind the exception to var (as a local or global)
-        let var_name_ref = var_name.clone();
-        if self.scopes.len() > 1 {
-            let idx = self.current_scope_mut().add_local(var_name);
-            self.emit(Op::StoreLocal(idx));
-            self.emit(Op::Const(Value::Void)); // StoreLocal consumed the value
-            self.emit(Op::Pop);
-        } else {
-            self.emit(Op::DefineGlobal(var_name));
-            self.emit(Op::Pop); // Pop the Void from define
-        }
-
-        // Compile clauses as cond-style: ((test expr ...) ...)
-        // Special case: (else expr ...) or (#t expr ...)
+        // The clauses run as ((lambda (var) clauses...) exception), so `var`
+        // lives in its own frame. Binding it as a local of the enclosing frame
+        // (as this did) put it in the slot of the first pending operand when
+        // the guard was an argument of a call, so the exception overwrote that
+        // operand ("expected procedure, got vector"), or underflowed the stack;
+        // at top level it leaked a global named `var`.
         if clauses.is_empty() {
             // No clauses — re-raise
             self.emit(Op::Raise);
         } else {
-            self.compile_guard_clauses(clauses, &var_name_ref, tail)?;
+            let mut body = vec![Value::symbol("%guard-clauses"), Value::symbol(&var_name)];
+            body.extend_from_slice(clauses);
+            let handler = Value::list(vec![
+                Value::symbol("lambda"),
+                Value::list(vec![Value::symbol(&var_name)]),
+                Value::list(body),
+            ]);
+            self.compile_expr(&handler, false)?; // stack: exception, handler
+            self.emit(Op::Swap); // stack: handler, exception
+            self.emit(if tail { Op::TailCall(1) } else { Op::Call(1) });
         }
 
         // Patch the jump-past for normal exit

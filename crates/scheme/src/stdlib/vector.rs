@@ -247,20 +247,8 @@ fn register_vectors(vm: &mut Vm) {
         Arity::Variadic(1),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            let start = if args.len() > 1 {
-                args[1].as_int()? as usize
-            } else {
-                0
-            };
-            let chars: Vec<char> = s.chars().collect();
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            let result: Vec<Value> = chars[start..end].iter().map(|c| Value::Char(*c)).collect();
-            Ok(Value::vector(result))
+            let part = super::char_index::char_range(&args[0], args, 1, "string->vector")?;
+            Ok(Value::vector(part.chars().map(Value::Char).collect()))
         },
     );
 }

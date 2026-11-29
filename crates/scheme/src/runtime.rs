@@ -31,6 +31,7 @@ use crate::vm::Vm;
 
 mod editor_ops;
 mod evidence_prims;
+mod io_files;
 mod io_packages;
 mod iso_dates;
 mod kb_crud;
@@ -44,6 +45,7 @@ mod lsp_dap;
 mod misc_primitives;
 mod org_tables;
 mod process_run;
+mod regex_prims;
 mod shell_agenda;
 mod state_sync_apply;
 mod state_sync_apply2;
@@ -53,6 +55,7 @@ mod test_primitives;
 
 use editor_ops::register_editor_ops_fns;
 use evidence_prims::register_evidence_fns;
+use io_files::register_file_fns;
 use io_packages::register_io_package_fns;
 use iso_dates::register_iso_date_fns;
 use kb_crud::{register_kb_crud_fns, register_kb_property_fns};
@@ -66,6 +69,7 @@ use lsp_dap::register_lsp_dap_fns;
 use misc_primitives::register_misc_primitive_fns;
 use org_tables::register_org_tables_fn;
 use process_run::register_process_run_fn;
+use regex_prims::register_regex_fns;
 use shell_agenda::register_shell_agenda_fns;
 use test_primitives::register_test_primitive_fns;
 
@@ -634,6 +638,8 @@ impl SchemeRuntime {
         register_editor_ops_fns(&mut vm, &shared);
         register_shell_agenda_fns(&mut vm, &shared);
         register_io_package_fns(&mut vm, &shared);
+        register_file_fns(&mut vm, &shared);
+        register_regex_fns(&mut vm, &shared);
         register_kb_primitive_fns(&mut vm, &shared);
         register_kb_query_fns(&mut vm, &shared);
         register_kb_crud_fns(&mut vm, &shared);

@@ -756,6 +756,34 @@ pub struct SchemeStats {
     pub error_count: usize,
 }
 
+/// The layout area before the first frame is drawn: an 80x24 terminal.
+const INITIAL_LAYOUT_AREA: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 80,
+    height: 24,
+};
+
+/// The limits of the Scheme file and regex primitives, as the `scheme_*`
+/// options set them. The runtime reads them through the option snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemeLimits {
+    pub read_file_max_bytes: usize,
+    pub directory_walk_max_entries: usize,
+    pub regex_size_limit: usize,
+}
+
+impl Default for SchemeLimits {
+    fn default() -> Self {
+        let d = crate::options::OptionRegistry::scheme_limit_default;
+        SchemeLimits {
+            read_file_max_bytes: d("scheme_read_file_max_bytes"),
+            directory_walk_max_entries: d("scheme_directory_walk_max_entries"),
+            regex_size_limit: d("scheme_regex_size_limit"),
+        }
+    }
+}
+
 // @ai-caution: [architecture-debt] [dispatch] Field count has grown well past
 // the "~40 fields after ViState/AiState/CollabState/ShellIntents extraction"
 // note this comment used to make (that snapshot is stale — re-measure with
@@ -1238,6 +1266,8 @@ pub struct Editor {
     /// Enable the legacy embedded AI chat window (deprecated in favor of
     /// the mae-agent TUI harness). Default false; see ADR-049.
     pub ai_chat_enabled: bool,
+    /// The Scheme primitives' limits (`scheme_*` options), in bytes or entries.
+    pub scheme_limits: SchemeLimits,
     /// Name of a registered KB instance (or "primary") whose content is
     /// actively surfaced to AI agents at session start as standing
     /// practices/guidance. Defaults to `"DevPractices"` (ADR-076); set to
@@ -1702,12 +1732,7 @@ impl Editor {
             search_state: SearchState::default(),
             search_input: String::new(),
             viewport_height: 24,
-            last_layout_area: Rect {
-                x: 0,
-                y: 0,
-                width: 80,
-                height: 24,
-            },
+            last_layout_area: INITIAL_LAYOUT_AREA,
             text_area_width: 80,
             file_picker: None,
             file_browser: None,
@@ -1752,6 +1777,7 @@ impl Editor {
             format_on_save: false,
             spell_enabled: false,
             ai_chat_enabled: false,
+            scheme_limits: SchemeLimits::default(),
             // Must match options.rs's registry default -- see the field's doc.
             ai_guidance_kb: "DevPractices".to_string(),
             ai_guidance_export_live_sync: false,

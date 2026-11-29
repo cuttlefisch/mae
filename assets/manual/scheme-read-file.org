@@ -10,13 +10,23 @@
 (read-file PATH)
 #+end_src
 
-Read a file's contents as a string (max 1MB).
+Read a UTF-8 text file and return its contents as a string.
+
+It raises an error when the file is missing or unreadable, when it is not
+valid UTF-8, or when it is larger than the option
+~scheme_read_file_max_bytes~ (default 1 MiB). The limit is enforced while
+reading, so an oversized file is never loaded into memory.
+
+In earlier releases these failures came back as a string starting with
+~ERROR:~, as if it were the file's contents. Code that checked for that
+string should catch the error instead.
 
 ** Example
 #+begin_src scheme
 (read-file "/etc/hostname")
+(:set scheme-read-file-max-bytes 4194304) ; allow files up to 4 MiB
 #+end_src
 
 *Category:* file-io
 
-See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]
+See also: [[id:scheme:list-directory][list-directory]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

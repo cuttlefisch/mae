@@ -1,0 +1,29 @@
+:PROPERTIES:
+:ID: scheme:sort
+:KIND: scheme_api
+:END:
+#+title: Scheme: sort
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(sort SEQ LESS?)
+(list-sort LESS? LIST)
+(sort-by KEY SEQ [LESS?])
+#+end_src
+
+Stable sorting: elements that compare equal keep their order.
+
+- ~sort~ takes a list or a vector and returns the same kind. ~list-sort~ is SRFI 132's, with the predicate first.
+- ~sort-by~ sorts by ~(KEY x)~, computing each key once, like Python's ~sorted(seq, key=...)~. Keys compare with [[id:scheme:default-compare][default-compare]] unless LESS? is given, so a list key sorts like a Python tuple.
+
+** Example
+#+begin_src scheme
+(sort-by (lambda (f) (list (cdr f) (car f)))
+         '(("b.org" . 2) ("a.org" . 2) ("c.org" . 1)))
+;; => (("c.org" . 1) ("a.org" . 2) ("b.org" . 2))
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

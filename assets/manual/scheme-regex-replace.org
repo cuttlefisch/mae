@@ -1,0 +1,28 @@
+:PROPERTIES:
+:ID: scheme:regex-replace
+:KIND: scheme_api
+:END:
+#+title: Scheme: regex-replace
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(regex-replace PATTERN STRING REPLACEMENT)
+#+end_src
+
+STRING with every match of PATTERN replaced by REPLACEMENT. In REPLACEMENT, ~$1~ stands for group 1, ~${name}~ for a named group ~(?P<name>…)~, and ~$$~ for a literal dollar sign. Note that this is the ~$~ syntax, not Python's ~\\1~.
+
+All the ~regex-*~ primitives share these rules:
+- *Syntax:* the Rust ~regex~ crate's (Perl-like, Unicode-aware); ~(?i)~ makes a pattern case-insensitive.
+- *Time:* matching is linear in the input whatever the pattern, so a pattern cannot hang the editor. Backreferences and look-around are not supported, for that reason.
+- *Errors:* an invalid pattern, or one that compiles larger than the option ~scheme_regex_size_limit~ (default 1 MiB), raises an error.
+- *Results* are strings, never byte offsets.
+
+** Example
+#+begin_src scheme
+(regex-replace "(\\w+)@(\\w+)" "ana@lab" "$2:$1") ; => "lab:ana"
+#+end_src
+
+*Category:* text
+
+See also: [[id:scheme:regex-match?][regex-match?]], [[id:scheme:regex-find-all][regex-find-all]], [[id:scheme:regex-captures][regex-captures]], [[id:scheme:regex-captures-all][regex-captures-all]], [[id:scheme:regex-split][regex-split]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

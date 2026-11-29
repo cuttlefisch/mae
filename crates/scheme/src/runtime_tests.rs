@@ -1493,12 +1493,14 @@ fn read_file_works() {
 }
 
 #[test]
-fn read_file_missing_returns_error() {
+fn read_file_missing_raises_an_error() {
+    // A failure is a raised error, never text a caller could take for the file.
     let mut rt = new_runtime();
-    let result = rt
+    let e = rt
         .eval(r#"(read-file "/tmp/nonexistent_file_99999")"#)
-        .unwrap();
-    assert!(result.starts_with("ERROR:"));
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("nonexistent_file_99999"), "{e}");
 }
 
 #[test]

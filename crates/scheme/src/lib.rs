@@ -25,6 +25,7 @@ pub mod runtime;
 pub mod compiler;
 pub mod env;
 pub mod ffi;
+pub mod hash_table;
 pub mod introspect;
 pub mod library;
 pub mod lisp_error;
@@ -73,3 +74,6 @@ pub(crate) mod timing {
         (bl / bs.max(1e-9), bs, bl)
     }
 }
+
+#[cfg(test)]
+mod guard_tests;

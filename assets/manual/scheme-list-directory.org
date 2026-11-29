@@ -10,7 +10,12 @@
 (list-directory PATH)
 #+end_src
 
-Return a list of (name is-dir?) pairs for entries in PATH.
+Return the entries of PATH as ~(name is-dir?)~ pairs, sorted by name (byte
+order), so the result is the same on every run and every platform.
+
+It raises an error when PATH is missing, is not a directory, or cannot be
+read. In earlier releases it returned an empty value instead. A symbolic link
+is reported as itself, with ~is-dir?~ false, and never followed.
 
 ** Example
 #+begin_src scheme
@@ -19,4 +24,4 @@ Return a list of (name is-dir?) pairs for entries in PATH.
 
 *Category:* file-io
 
-See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]
+See also: [[id:scheme:list-directory-recursive][list-directory-recursive]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

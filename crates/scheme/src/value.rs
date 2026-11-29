@@ -450,6 +450,8 @@ pub enum Value {
     Vector(Rc<RefCell<Vec<Value>>>),
     /// Mutable bytevector.
     Bytevector(Rc<RefCell<Vec<u8>>>),
+    /// Mutable hash table (`make-hash-table`), entries in insertion order.
+    HashTable(Rc<RefCell<crate::hash_table::HashTable>>),
     /// Compiled closure (lambda + captured env).
     Closure(Rc<Closure>),
     /// Captured continuation (call/cc).
@@ -687,6 +689,7 @@ impl Value {
             Value::Pair(_) => "pair",
             Value::Vector(_) => "vector",
             Value::Bytevector(_) => "bytevector",
+            Value::HashTable(_) => "hash-table",
             Value::Closure(_) => "procedure",
             Value::Continuation(_) => "continuation",
             Value::Port(_) => "port",
@@ -714,6 +717,7 @@ impl Value {
             (Value::Undefined, Value::Undefined) => true,
             (Value::Pair(a), Value::Pair(b)) => Rc::ptr_eq(a, b),
             (Value::Vector(a), Value::Vector(b)) => Rc::ptr_eq(a, b),
+            (Value::HashTable(a), Value::HashTable(b)) => Rc::ptr_eq(a, b),
             (Value::String(a), Value::String(b)) => std::ptr::eq(a.as_ptr(), b.as_ptr()),
             (Value::Closure(a), Value::Closure(b)) => Rc::ptr_eq(a, b),
             (Value::Foreign(a), Value::Foreign(b)) => Rc::ptr_eq(a, b),
@@ -799,7 +803,8 @@ impl PartialEq for Value {
             (Value::Bytevector(a), Value::Bytevector(b)) => {
                 Rc::ptr_eq(a, b) || a.borrow().as_slice() == b.borrow().as_slice()
             }
-            // Closures, ports: identity comparison
+            // Closures, ports, hash tables: identity comparison
+            (Value::HashTable(a), Value::HashTable(b)) => Rc::ptr_eq(a, b),
             (Value::Closure(a), Value::Closure(b)) => Rc::ptr_eq(a, b),
             (Value::Foreign(a), Value::Foreign(b)) => Rc::ptr_eq(a, b),
             _ => false,
@@ -867,6 +872,7 @@ impl fmt::Display for Value {
                 }
             }
             Value::Continuation(_) => write!(f, "#<continuation>"),
+            Value::HashTable(t) => write!(f, "#<hash-table {}>", t.borrow().entries.len()),
             Value::Port(p) => {
                 let p = p.borrow();
                 write!(f, "#<port {:?}>", *p)
@@ -994,6 +1000,12 @@ impl Trace for Value {
             Value::Vector(v) => {
                 for val in v.borrow().iter() {
                     tracer.trace_value(val);
+                }
+            }
+            Value::HashTable(t) => {
+                for (k, v) in t.borrow().entries.values() {
+                    tracer.trace_value(k);
+                    tracer.trace_value(v);
                 }
             }
             Value::Closure(c) => {

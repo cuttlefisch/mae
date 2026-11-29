@@ -196,6 +196,7 @@ assets/manual/scheme-current-buffer-name.org	scheme:current-buffer-name	1	0	Sche
 assets/manual/scheme-current-column.org	scheme:current-column	1	0	Scheme: current-column
 assets/manual/scheme-current-line-number.org	scheme:current-line-number	1	0	Scheme: current-line-number
 assets/manual/scheme-cursor-goto.org	scheme:cursor-goto	1	0	Scheme: cursor-goto
+assets/manual/scheme-default-compare.org	scheme:default-compare	1	0	Scheme: default-compare
 assets/manual/scheme-define-command.org	scheme:define-command	1	0	Scheme: define-command
 assets/manual/scheme-define-kb-node.org	scheme:define-kb-node!	1	0	Scheme: define-kb-node!
 assets/manual/scheme-define-keymap.org	scheme:define-keymap	1	0	Scheme: define-keymap
@@ -219,10 +220,13 @@ assets/manual/scheme-kill-buffer-by-name.org	scheme:kill-buffer-by-name	1	0	Sche
 assets/manual/scheme-line-beginning-position.org	scheme:line-beginning-position	1	0	Scheme: line-beginning-position
 assets/manual/scheme-line-end-position.org	scheme:line-end-position	1	0	Scheme: line-end-position
 assets/manual/scheme-list-directory.org	scheme:list-directory	1	0	Scheme: list-directory
+assets/manual/scheme-list-directory-recursive.org	scheme:list-directory-recursive	1	0	Scheme: list-directory-recursive
 assets/manual/scheme-load-path.org	scheme:load-path	1	0	Scheme: load-path
 assets/manual/scheme-mae-declared-modules.org	scheme:mae-declared-modules	1	0	Scheme: mae-declared-modules
 assets/manual/scheme-mae-declare-module.org	scheme:mae-declare-module!	1	0	Scheme: mae-declare-module!
 assets/manual/scheme-mae-declare-package.org	scheme:mae-declare-package!	1	0	Scheme: mae-declare-package!
+assets/manual/scheme-make-hash-table.org	scheme:make-hash-table	1	0	Scheme: make-hash-table
+assets/manual/scheme-make-random-generator.org	scheme:make-random-generator	1	0	Scheme: make-random-generator
 assets/manual/scheme-message.org	scheme:message	1	0	Scheme: message
 assets/manual/scheme-module-flags.org	scheme:module-flags	1	0	Scheme: module-flags
 assets/manual/scheme-module-list.org	scheme:module-list	1	0	Scheme: module-list
@@ -236,6 +240,12 @@ assets/manual/scheme-provide-feature.org	scheme:provide-feature	1	0	Scheme: prov
 assets/manual/scheme-read-file.org	scheme:read-file	1	0	Scheme: read-file
 assets/manual/scheme-recent-files-add.org	scheme:recent-files-add!	1	0	Scheme: recent-files-add!
 assets/manual/scheme-recent-projects-add.org	scheme:recent-projects-add!	1	0	Scheme: recent-projects-add!
+assets/manual/scheme-regex-captures-all.org	scheme:regex-captures-all	1	0	Scheme: regex-captures-all
+assets/manual/scheme-regex-captures.org	scheme:regex-captures	1	0	Scheme: regex-captures
+assets/manual/scheme-regex-find-all.org	scheme:regex-find-all	1	0	Scheme: regex-find-all
+assets/manual/scheme-regex-match.org	scheme:regex-match?	1	0	Scheme: regex-match?
+assets/manual/scheme-regex-replace.org	scheme:regex-replace	1	0	Scheme: regex-replace
+assets/manual/scheme-regex-split.org	scheme:regex-split	1	0	Scheme: regex-split
 assets/manual/scheme-region-active.org	scheme:region-active?	1	0	Scheme: region-active?
 assets/manual/scheme-region-beginning.org	scheme:region-beginning	1	0	Scheme: region-beginning
 assets/manual/scheme-region-end.org	scheme:region-end	1	0	Scheme: region-end
@@ -259,6 +269,7 @@ assets/manual/scheme-should-error.org	scheme:should-error	1	0	Scheme: should-err
 assets/manual/scheme-should-match.org	scheme:should-match	1	0	Scheme: should-match
 assets/manual/scheme-should-not.org	scheme:should-not	1	0	Scheme: should-not
 assets/manual/scheme-should.org	scheme:should	1	0	Scheme: should
+assets/manual/scheme-sort.org	scheme:sort	1	0	Scheme: sort
 assets/manual/scheme-star-buffer-char-count-star.org	scheme:*buffer-char-count*	1	0	Scheme: *buffer-char-count*
 assets/manual/scheme-star-buffer-count-star.org	scheme:*buffer-count*	1	0	Scheme: *buffer-count*
 assets/manual/scheme-star-buffer-file-path-star.org	scheme:*buffer-file-path*	1	0	Scheme: *buffer-file-path*
@@ -280,6 +291,7 @@ assets/manual/scheme-star-window-list-star.org	scheme:*window-list*	1	0	Scheme: 
 assets/manual/scheme-string-contains.org	scheme:string-contains?	1	0	Scheme: string-contains?
 assets/manual/scheme-string-downcase.org	scheme:string-downcase	1	0	Scheme: string-downcase
 assets/manual/scheme-string-join.org	scheme:string-join	1	0	Scheme: string-join
+assets/manual/scheme-string-normalize-nfc.org	scheme:string-normalize-nfc	1	0	Scheme: string-normalize-nfc
 assets/manual/scheme-string-replace.org	scheme:string-replace	1	0	Scheme: string-replace
 assets/manual/scheme-string-split.org	scheme:string-split	1	0	Scheme: string-split
 assets/manual/scheme-string-trim.org	scheme:string-trim	1	0	Scheme: string-trim

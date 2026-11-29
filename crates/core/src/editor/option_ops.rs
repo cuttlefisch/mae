@@ -383,16 +383,81 @@ impl super::Editor {
             // unconditionally here, silently making every dynamically-
             // registered option unreadable via `(get-option ...)` despite
             // being listed in `*option-list*`/docs.
-            _ => self
-                .option_registry
-                .dynamic_value(def.name.as_ref())?
-                .to_string(),
+            _ => self.get_option_rest(def.name.as_ref())?,
         };
         Some((value, def))
     }
 
+    /// What `get_option`'s match does not name: the Scheme limits, then the
+    /// dynamically registered options.
+    fn get_option_rest(&self, name: &str) -> Option<String> {
+        let l = &self.scheme_limits;
+        match name {
+            "scheme_read_file_max_bytes" => Some(l.read_file_max_bytes.to_string()),
+            "scheme_directory_walk_max_entries" => Some(l.directory_walk_max_entries.to_string()),
+            "scheme_regex_size_limit" => Some(l.regex_size_limit.to_string()),
+            _ => Some(self.option_registry.dynamic_value(name)?.to_string()),
+        }
+    }
+
     /// Set an option by name or alias, returning a confirmation message.
     /// KB federation option setters, out of `set_option` to keep it from growing.
+    /// What `set_option`'s match does not name: the Scheme limits, then the
+    /// dynamically registered options (see the comment on the arm that calls it).
+    fn set_option_rest(&mut self, def_name: &str, value: &str) -> Result<(), String> {
+        if matches!(
+            def_name,
+            "scheme_read_file_max_bytes"
+                | "scheme_directory_walk_max_entries"
+                | "scheme_regex_size_limit"
+        ) {
+            return self.set_scheme_limit(def_name, value);
+        }
+        if self.option_registry.dynamic_value(def_name).is_none() {
+            return Err(format!(
+                "Option '{}' is registered but has no set_option handler \
+                 (this is an editor bug, not a user error — file it)",
+                def_name
+            ));
+        }
+        if let Some(def) = self.option_registry.find(def_name) {
+            match def.kind {
+                crate::options::OptionKind::Bool => {
+                    parse_option_bool(value)?;
+                }
+                crate::options::OptionKind::Int => {
+                    parse_option_int(value)?;
+                }
+                crate::options::OptionKind::Float => {
+                    value
+                        .parse::<f64>()
+                        .map_err(|_| format!("Invalid float: '{}'", value))?;
+                }
+                crate::options::OptionKind::String | crate::options::OptionKind::Theme => {}
+            }
+        }
+        self.option_registry
+            .set_dynamic_value(def_name, value.to_string());
+        Ok(())
+    }
+
+    /// A Scheme limit: a positive integer, never zero (which would refuse every
+    /// file, walk or pattern) and never clamped to something else silently.
+    fn set_scheme_limit(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let v: usize = match value.trim().parse() {
+            Ok(n) if n > 0 => n,
+            _ => return Err(format!("{name} must be a positive integer, not '{value}'")),
+        };
+        match name {
+            "scheme_read_file_max_bytes" => self.scheme_limits.read_file_max_bytes = v,
+            "scheme_directory_walk_max_entries" => {
+                self.scheme_limits.directory_walk_max_entries = v
+            }
+            _ => self.scheme_limits.regex_size_limit = v,
+        }
+        Ok(())
+    }
+
     fn set_kb_federation_option(&mut self, name: &str, value: &str) -> Result<(), String> {
         let v: u64 = value
             .parse()
@@ -1733,32 +1798,7 @@ impl super::Editor {
             // those earlier gaps — into a value that looks like it was
             // set but never actually changed anywhere. Must still error,
             // not silently no-op.
-            _ => {
-                if self.option_registry.dynamic_value(&def_name).is_none() {
-                    return Err(format!(
-                        "Option '{}' is registered but has no set_option handler \
-                         (this is an editor bug, not a user error — file it)",
-                        def_name
-                    ));
-                }
-                if let Some(def) = self.option_registry.find(&def_name) {
-                    match def.kind {
-                        crate::options::OptionKind::Bool => {
-                            parse_option_bool(value)?;
-                        }
-                        crate::options::OptionKind::Int => {
-                            parse_option_int(value)?;
-                        }
-                        crate::options::OptionKind::Float => {
-                            value
-                                .parse::<f64>()
-                                .map_err(|_| format!("Invalid float: '{}'", value))?;
-                        }
-                        crate::options::OptionKind::String | crate::options::OptionKind::Theme => {}
-                    }
-                }
-                self.option_registry.set_dynamic_value(&def_name, value.to_string());
-            }
+            _ => self.set_option_rest(&def_name, value)?,
         }
         // ADR-063 Phase B: record that this option was explicitly set (by init.scm,
         // `:set`, or an MCP/Scheme `set-option!` call) — distinct from "still at its
