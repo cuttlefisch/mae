@@ -1,0 +1,19 @@
+# #1060: the retired kb-add-rel-type! signals an error instead of returning
+# success while writing nothing. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-rel-type/retired-primitive-succeeds"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(kb_add_rel_type_is_retired_with_an_error_and_writes_nothing)"
+ref = "#1060: a primitive that cannot do its job never reports success"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/kb_primitives.rs"
+find = '''        move |_args: &[Value]| {
+            Err(LispError::user(
+                "kb-add-rel-type! is retired'''
+replace = '''        move |_args: &[Value]| {
+            #[allow(unreachable_code)]
+            return Ok(Value::Void);
+            Err(LispError::user(
+                "kb-add-rel-type! is retired'''

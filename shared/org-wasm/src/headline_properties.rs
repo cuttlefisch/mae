@@ -5,7 +5,7 @@
 use crate::custom_id::span;
 use mae_org::{json_string, ParseOptions, Span};
 
-/// `{"headlines": [{heading, level, properties: [{key, keyAsWritten, value}]}]}`.
+/// `{"headlines": [{heading, level, properties: [{key, keyAsWritten, value, valueSpan}]}]}`.
 pub fn headline_properties(text: &str, parse: &ParseOptions, ranges: Option<&[Span]>) -> String {
     let headlines: Vec<String> = mae_org::headline_properties(text, parse, ranges)
         .iter()
@@ -15,10 +15,11 @@ pub fn headline_properties(text: &str, parse: &ParseOptions, ranges: Option<&[Sp
                 .iter()
                 .map(|p| {
                     format!(
-                        "{{\"key\":{},\"keyAsWritten\":{},\"value\":{}}}",
+                        "{{\"key\":{},\"keyAsWritten\":{},\"value\":{},\"valueSpan\":{}}}",
                         json_string(&p.key),
                         json_string(&p.key_as_written),
-                        json_string(&p.value)
+                        json_string(&p.value),
+                        span(p.value_span)
                     )
                 })
                 .collect();

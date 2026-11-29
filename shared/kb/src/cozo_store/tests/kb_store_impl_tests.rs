@@ -143,6 +143,9 @@ fn load_all_tolerates_query_bind_failure() {
         .run_mut("::fts drop nodes:fts")
         .expect("drop fts index");
     store
+        .run_mut("::index drop nodes:kind_key")
+        .expect("drop kind_key index");
+    store
         .run_mut(
             r#"?[id, title] <- [["bad", "x"]]
                    :replace nodes {id: String => title: String}"#,

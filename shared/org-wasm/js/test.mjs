@@ -145,8 +145,8 @@ for (const text of [...files.map((f) => readFileSync(join(root, f), 'utf8')), ..
   const text = '* ñandú\n:PROPERTIES:\n:CUSTOM_ID: x\n:Visibility: folded \n:END:\n* none\n';
   const got = org.headlineProperties({ text }).headlines;
   const want = [{ heading: [0, 9], level: 1, properties: [
-    { key: 'CUSTOM_ID', keyAsWritten: 'CUSTOM_ID', value: 'x' },
-    { key: 'VISIBILITY', keyAsWritten: 'Visibility', value: 'folded' }] }];
+    { key: 'CUSTOM_ID', keyAsWritten: 'CUSTOM_ID', value: 'x', valueSpan: [35, 36] },
+    { key: 'VISIBILITY', keyAsWritten: 'Visibility', value: 'folded', valueSpan: [50, 56] }] }];
   if (JSON.stringify(got) !== JSON.stringify(want)) fail(`headlineProperties: ${JSON.stringify(got)}`);
   let threw = null;
   try { org.headlineProperties({ text, ranges: [[4, 2]] }); } catch (e) { threw = e; }
