@@ -81,6 +81,10 @@ pub fn read(text: &str) -> Reading {
     ty.extends = get("EXTENDS").map_or(Vec::new(), |p| pins(p, &mut errors));
     ty.ties_to = get("TIES_TO").map_or(Vec::new(), |p| pins(p, &mut errors));
     ty.props = props;
+    ty.title = doc
+        .keywords()
+        .find(|k| k.key().eq_ignore_ascii_case("TITLE"))
+        .map(|k| k.value());
 
     // One declaration per top-level headline (D2); a vocabulary's values are
     // its sub-headlines, read with it.

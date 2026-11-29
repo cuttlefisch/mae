@@ -411,6 +411,7 @@ Source: `shared/kbtypes/src/lib.rs`
 | `model` | mod |
 | `read` | mod |
 | `resolve` | mod |
+| `tree` | mod |
 
 ## mae-lookup
 
