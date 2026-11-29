@@ -1,0 +1,86 @@
+# Bodies that hold their own drawer (#1075): the plan for one node
+# (`shared/kb/src/drawer_repair.rs`) and the open-time pass that applies it
+# (`cozo_store/drawer_pass.rs`). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-drawer-repair/property-not-checked"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(each_value_no_field_holds_refuses_the_node)"
+ref = "#1075: a drawer value no field holds refuses the node"
+[[mutant.edit]]
+file = "shared/kb/src/drawer_repair.rs"
+find = '''                if node.properties.get(&key) != Some(v) {'''
+replace = '''                if false && node.properties.get(&key) != Some(v) {'''
+
+[[mutant]]
+id = "kb-drawer-repair/kind-not-restored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_old_parsers_body_repairs_to_the_original)"
+ref = "ADR-114 D1: a row holding note gets its drawer's domain kind"
+[[mutant.edit]]
+file = "shared/kb/src/drawer_repair.rs"
+find = '''                    kind = Some(v.clone());'''
+replace = '''                    let _ = v;'''
+
+[[mutant]]
+id = "kb-drawer-repair/comment-before-drawer-accepted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(each_value_no_field_holds_refuses_the_node)"
+ref = "#1075: a comment before the drawer is not the node's and refuses it"
+[[mutant.edit]]
+file = "shared/kb/src/drawer_repair.rs"
+find = '''        if !l.text.trim().is_empty() {
+            before = true;'''
+replace = '''        if !l.text.trim().is_empty() && !l.text.trim().starts_with('#') {
+            before = true;'''
+
+[[mutant]]
+id = "kb-drawer-repair/file-backed-repaired"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(file_backed_crdt_seed_and_refused_nodes_are_left_alone)"
+ref = "#1075: a node whose source file exists is the file's to re-derive"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/drawer_pass.rs"
+find = '''                    if files_are_truth && files.get(&id).is_some_and(|p| p.exists()) =>'''
+replace = '''                    if files_are_truth && files.get(&id).is_some_and(|p| p.as_os_str().is_empty()) =>'''
+
+[[mutant]]
+id = "kb-drawer-repair/crdt-node-edited"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(file_backed_crdt_seed_and_refused_nodes_are_left_alone)"
+ref = "#1075, as #854: a CRDT-backed node is never edited by a repair"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/drawer_pass.rs"
+find = '''                Plan::Repair { .. } if node.crdt_doc.is_some() => report.crdt_skipped += 1,'''
+replace = ''''''
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/drawer_pass.rs"
+find = '''            if fresh.crdt_doc.is_some() {'''
+replace = '''            if false {'''
+
+[[mutant]]
+id = "kb-drawer-repair/no-repair-in-the-open-pass"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_native_store_is_repaired_on_open_and_its_edges_come_from_the_repaired_body)"
+ref = "#1075: the edges are re-derived from the repaired bodies"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''        match self.repair_own_drawers(true) {'''
+replace = '''        match Ok::<DrawerRepairReport, KbStoreError>(DrawerRepairReport::default()) {'''
+
+[[mutant]]
+id = "kb-drawer-repair/no-backup"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_native_store_is_repaired_on_open_and_its_edges_come_from_the_repaired_body)"
+ref = "#1075: a store gets a backup before the repair's first change"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/drawer_pass.rs"
+find = '''        report.backup = self.backup_before_repair(BACKUP_INFIX, "drawer-repair")?;'''
+replace = '''        report.backup = None;'''

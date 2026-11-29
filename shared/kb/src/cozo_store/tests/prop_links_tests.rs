@@ -229,7 +229,7 @@ fn a_store_derived_by_version_3_gains_property_edges_on_open_and_links_stay_byte
     let store = store_at(&path);
     assert_eq!(
         store.get_meta(DERIVATION_VERSION_KEY).unwrap().as_deref(),
-        Some("4")
+        Some(super::DERIVATION_VERSION)
     );
     assert_eq!(rows(&store, "prop_links").len(), 2);
     assert_eq!(rows(&store, "drawer_body_links").len(), 1);
