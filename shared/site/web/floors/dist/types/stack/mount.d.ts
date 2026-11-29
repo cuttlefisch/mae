@@ -1,6 +1,6 @@
 import { type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { type LayoutName, type Renderer, type Scene, type StackCamera, type StackTheme } from "./contract";
+import { type LayoutName, type Renderer, type RestLinks, type Scene, type StackCamera, type StackTheme } from "./contract";
 import { type FocusGraph } from "./focus-graph";
 export interface StackOptions {
     /** "host": the page draws the layout switch, the pin toggle and the lists; the view draws only the stack. */
@@ -15,6 +15,12 @@ export interface StackOptions {
     here?: string[] | null;
     /** Whether the pin shows (default: the stored choice with own controls, else true). */
     showHere?: boolean;
+    /**
+     * The links of elements not highlighted (A5): "faint" (the graph views'
+     * way) or "hidden". Default: the stored choice with own controls, else
+     * "faint".
+     */
+    restLinks?: RestLinks;
     filters?: Filters;
     onSelect?: (id: string | null) => void;
     onFocus?: (floor: string | null) => void;
@@ -39,6 +45,7 @@ export interface StackHandle {
     highlight(ids: string[] | null): void;
     setHere(ids: string[] | null): void;
     showHere(on: boolean): void;
+    setRestLinks(mode: RestLinks): void;
     zoomBy(factor: number): void;
     resetView(): void;
     setCamera(camera: Partial<StackCamera>): void;

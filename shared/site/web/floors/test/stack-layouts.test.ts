@@ -101,7 +101,14 @@ describe.each(NAMES)("layout %s", (name) => {
         }
         expect(plan.nodeScale).toBeGreaterThan(0);
         expect(plan.nodeScale).toBeLessThanOrEqual(1);
-        expect(plan.decos.reduce((s, d) => s + d.size, 0)).toBe(want.length);
+        // The groups account for every node once: Globos' circles, Cuerdas'
+        // arcs, Anillos' inner ring (its middle ring nests inside it).
+        const groups = plan.decos.filter((d) =>
+          name === "bubbles"
+            ? d.type === "circle"
+            : d.type === "arc" && (name === "chords" || !d.key.includes("/")),
+        );
+        expect(groups.reduce((s, d) => s + d.size, 0)).toBe(want.length);
       }
     }
   });
@@ -226,5 +233,110 @@ describe("nodeScaleFor", () => {
         { x: c + 0.01, z: c + 0.01 },
       ]),
     ).toBeLessThan(0.1);
+  });
+});
+
+describe("Cuerdas and Anillos draw different pictures (the owner's finding)", () => {
+  /** Two hosts with services, one service on each linked to services on the other. */
+  function linked(): FloorModel {
+    const nodes = [
+      { id: "h1", kind: "machine", label: "Host 1", floor: "f0" },
+      { id: "h2", kind: "machine", label: "Host 2", floor: "f0" },
+      ...["a", "b", "c"].map((x) => ({
+        id: `s1${x}`,
+        kind: "service",
+        label: `One ${x}`,
+        floor: "f1",
+      })),
+      ...["a", "b"].map((x) => ({ id: `s2${x}`, kind: "service", label: `Two ${x}`, floor: "f1" })),
+      { id: "free", kind: "component", label: "Free", floor: "f1" },
+    ];
+    return parseModel({
+      schema: "floor_model/1",
+      kb: "t",
+      floors: [
+        { id: "f0", label: "F0", order: 0 },
+        { id: "f1", label: "F1", order: 1 },
+      ],
+      nodes,
+      links: [
+        { from: "s1a", to: "s2a", rel: "connects-to" },
+        { from: "s1b", to: "s2a", rel: "connects-to" },
+        { from: "s1c", to: "s2b", rel: "connects-to" },
+        { from: "s1a", to: "s1b", rel: "connects-to" }, // inside one group: no ribbon
+        { from: "free", to: "s2b", rel: "connects-to" },
+      ],
+      anchors: { s1a: ["h1"], s1b: ["h1"], s1c: ["h1"], s2a: ["h2"], s2b: ["h2"] },
+      regions: [],
+      columns: [],
+      aspects: [],
+      tied: [],
+      tie_links: [],
+      unanchored: [],
+    });
+  }
+
+  it("Cuerdas joins groups by ribbons as wide as their links, none inside a group", () => {
+    const plan = layoutFor("chords")(linked()).get("f1")!;
+    const ribbons = plan.decos.filter((d) => d.type === "ribbon");
+    const byPair = Object.fromEntries(
+      ribbons.map((r) => [r.key.split("\u0000").sort().join("+"), r.size]),
+    );
+    expect(byPair).toEqual({ "a:h1+a:h2": 3, "a:h2+k:component": 1 });
+    // each group's arc is shared among its ribbons, never overrun
+    for (const d of plan.decos) {
+      if (d.type !== "arc") continue;
+      for (const r of ribbons) {
+        if (r.type !== "ribbon") continue;
+        for (const [lo, hi] of [r.a, r.b])
+          if (lo >= d.a0 - 1e-9 && lo <= d.a1 + 1e-9) expect(hi).toBeLessThanOrEqual(d.a1 + 1e-9);
+      }
+    }
+  });
+
+  it("Anillos draws the hierarchy as rings: kind inside, what it rests on in the middle", () => {
+    const plan = layoutFor("rings")(linked()).get("f1")!;
+    const arcs = plan.decos.filter((d) => d.type === "arc");
+    const inner = arcs
+      .filter((d) => !d.key.includes("/"))
+      .map((d) => d.key)
+      .sort();
+    const middle = arcs
+      .filter((d) => d.key.includes("/"))
+      .map((d) => d.key)
+      .sort();
+    expect(inner).toEqual(["k:component", "k:service"]);
+    expect(middle).toEqual(["k:service/a:h1", "k:service/a:h2"]); // the free component rests on nothing
+    expect(plan.decos.some((d) => d.type === "ribbon")).toBe(false);
+    // the middle ring nests inside the inner ring's wedge, at a larger radius
+    for (const m of arcs.filter((d) => d.key.includes("/"))) {
+      const parent = arcs.find((d) => d.key === m.key.split("/")[0])!;
+      if (m.type !== "arc" || parent.type !== "arc") throw new Error("arcs");
+      expect(m.a0).toBeGreaterThanOrEqual(parent.a0 - 1e-9);
+      expect(m.a1).toBeLessThanOrEqual(parent.a1 + 1e-9);
+      expect(m.r0).toBeGreaterThan(parent.r1);
+    }
+  });
+
+  it("a declared region groups both: Cuerdas' arc and Anillos' inner ring", () => {
+    const m = linked();
+    m.regions.push({
+      id: "web",
+      kind: "region",
+      label: "Web",
+      floor: "f1",
+      members: ["s1a", "s2a"],
+    });
+    const chordKeys = layoutFor("chords")(m)
+      .get("f1")!
+      .decos.filter((d) => d.type === "arc")
+      .map((d) => d.key);
+    expect(chordKeys).toContain("r:web");
+    const ringKeys = layoutFor("rings")(m)
+      .get("f1")!
+      .decos.filter((d) => d.type === "arc")
+      .map((d) => d.key);
+    expect(ringKeys).toContain("r:web");
+    expect(ringKeys).toContain("r:web/a:h1");
   });
 });

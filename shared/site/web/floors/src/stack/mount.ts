@@ -7,6 +7,7 @@ import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
 import {
   DEFAULT_LAYOUT,
+  DEFAULT_REST_LINKS,
   FLOOR_GAP,
   LAYOUTS,
   SLAB_THICKNESS,
@@ -15,6 +16,7 @@ import {
   type P3,
   type Paint,
   type Renderer,
+  type RestLinks,
   type Scene,
   type StackCamera,
   type StackTheme,
@@ -24,7 +26,13 @@ import { paintFor } from "./lit";
 import { placeLabels } from "./labels-grid";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
-import { createHereToggle, createLayoutSwitch, loadChoice, saveChoice } from "./switches";
+import {
+  createHereToggle,
+  createLayoutSwitch,
+  createRestLinksToggle,
+  loadChoice,
+  saveChoice,
+} from "./switches";
 import { mountFocusedFloor, quartzVarsFrom, type FocusGraph } from "./focus-graph";
 
 export interface StackOptions {
@@ -40,6 +48,12 @@ export interface StackOptions {
   here?: string[] | null;
   /** Whether the pin shows (default: the stored choice with own controls, else true). */
   showHere?: boolean;
+  /**
+   * The links of elements not highlighted (A5): "faint" (the graph views'
+   * way) or "hidden". Default: the stored choice with own controls, else
+   * "faint".
+   */
+  restLinks?: RestLinks;
   filters?: Filters;
   onSelect?: (id: string | null) => void;
   onFocus?: (floor: string | null) => void;
@@ -65,6 +79,7 @@ export interface StackHandle {
   highlight(ids: string[] | null): void;
   setHere(ids: string[] | null): void;
   showHere(on: boolean): void;
+  setRestLinks(mode: RestLinks): void;
   zoomBy(factor: number): void;
   resetView(): void;
   setCamera(camera: Partial<StackCamera>): void;
@@ -96,7 +111,11 @@ const HIT = 22;
 /** How far a press may move, in CSS px, and still be a click rather than an orbit. */
 const DRAG_SLOP = 4;
 
-const KEYS = { layout: "mae-floors-layout", here: "mae-floors-here" } as const;
+const KEYS = {
+  layout: "mae-floors-layout",
+  here: "mae-floors-here",
+  rest: "mae-floors-rest-links",
+} as const;
 const isLayout = (v: unknown): v is LayoutName => LAYOUTS.includes(v as LayoutName);
 
 function h<K extends keyof HTMLElementTagNameMap>(
@@ -174,7 +193,14 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   let here: string[] = options.here ?? [];
   let hereOn = options.showHere ?? (own ? loadChoice(KEYS.here, true) : true);
   let scene = sceneFor(model, layout);
-  let paint: Paint = paintFor(model, null, null, options.filters);
+  let restLinks: RestLinks =
+    options.restLinks ??
+    (own
+      ? loadChoice(KEYS.rest, DEFAULT_REST_LINKS === "faint")
+        ? "faint"
+        : "hidden"
+      : DEFAULT_REST_LINKS);
+  let paint: Paint = paintFor(model, null, null, options.filters, restLinks);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, Scene["nodes"][number]>();
   const indexScene = () => {
@@ -353,7 +379,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (!dead && frame === 0) frame = requestAnimationFrame(draw);
   };
   const repaint = () => {
-    paint = paintFor(model, selected, focused, options.filters);
+    paint = paintFor(model, selected, focused, options.filters, restLinks);
     renderer.paint(paint);
     view.dataset.selected = selected ?? "";
     schedule();
@@ -470,6 +496,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const hereToggle = own
     ? createHereToggle(controls, locale, hereOn, (on) => handle.showHere(on))
     : null;
+  const restToggle = own
+    ? createRestLinksToggle(controls, locale, restLinks === "faint", (on) =>
+        handle.setRestLinks(on ? "faint" : "hidden"),
+      )
+    : null;
 
   // ---- the handle ------------------------------------------------------------------
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
@@ -530,6 +561,13 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       if (own) saveChoice(KEYS.here, on);
       schedule();
     },
+    setRestLinks(mode) {
+      if (mode !== "faint" && mode !== "hidden") return;
+      restLinks = mode;
+      restToggle?.set(mode === "faint");
+      if (own) saveChoice(KEYS.rest, mode === "faint");
+      repaint();
+    },
     zoomBy(factor) {
       handle.setCamera({ zoom: camera.zoom * factor });
     },
@@ -554,6 +592,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       pin.destroy();
       layoutSwitch?.destroy();
       hereToggle?.destroy();
+      restToggle?.destroy();
       renderer.destroy();
       view.remove();
     },

@@ -439,3 +439,34 @@ describe("stairs as curves", () => {
     close(pts[pts.length - 1] as P3, low);
   });
 });
+
+describe("Cuerdas ribbons", () => {
+  it("are a strip from slice a to slice b on the slab top, CURVE_SEGMENTS quads long", () => {
+    const y = 2;
+    const tri = floorBands(y, [
+      {
+        type: "ribbon",
+        key: "g\u0000h",
+        label: "",
+        size: 3,
+        r: 8,
+        a: [0, 0.4],
+        b: [Math.PI, Math.PI + 0.4],
+      },
+    ]);
+    expect(tri.length).toBe(CURVE_SEGMENTS * 2 * 3 * 3);
+    const ys = new Set<number>();
+    for (let i = 1; i < tri.length; i += 3) ys.add(tri[i]!);
+    expect(ys.size).toBe(1); // flat on the slab
+    // its first quad starts on slice a's two ends, its last ends on slice b's
+    const pt = (k: number) => [tri[k * 3]!, tri[k * 3 + 2]!];
+    const near = (p: number[], ang: number) =>
+      Math.hypot(p[0]! - 8 * Math.cos(ang), p[1]! - 8 * Math.sin(ang)) < 1e-4; // Float32
+    expect(near(pt(0), 0) && near(pt(1), 0.4)).toBe(true);
+    const last = tri.length / 3 - 1;
+    expect(near(pt(last), Math.PI + 0.4) || near(pt(last - 1), Math.PI)).toBe(true);
+    // it bows through the middle: its midpoint is far nearer the centre than the ring
+    const mid = pt(6 * (CURVE_SEGMENTS / 2)); // quad CURVE_SEGMENTS/2 starts at t = 0.5
+    expect(Math.hypot(mid[0]!, mid[1]!)).toBeLessThan(4);
+  });
+});

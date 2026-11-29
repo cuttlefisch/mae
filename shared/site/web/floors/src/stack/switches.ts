@@ -18,6 +18,8 @@ import { hereWording } from "./here";
 export const LAYOUT_KEY = "mae-floors-layout";
 /** The storage key of the pin's switch. */
 export const HERE_KEY = "mae-floors-here";
+/** The storage key of the rest-links switch: on is "faint", off is "hidden" (A5). */
+export const REST_KEY = "mae-floors-rest-links";
 
 export type ChoiceStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -59,7 +61,7 @@ export function loadChoice(
   storage?: ChoiceStorage | null,
 ): LayoutName;
 export function loadChoice(
-  key: typeof HERE_KEY,
+  key: typeof HERE_KEY | typeof REST_KEY,
   fallback: boolean,
   storage?: ChoiceStorage | null,
 ): boolean;
@@ -76,7 +78,7 @@ export function loadChoice(
     return safe;
   }
   if (key === LAYOUT_KEY) return isLayout(raw) ? raw : safe;
-  if (key === HERE_KEY) return raw === "1" ? true : raw === "0" ? false : safe;
+  if (key === HERE_KEY || key === REST_KEY) return raw === "1" ? true : raw === "0" ? false : safe;
   return safe;
 }
 
@@ -91,7 +93,7 @@ export function saveChoice(
   storage?: ChoiceStorage | null,
 ): boolean;
 export function saveChoice(
-  key: typeof HERE_KEY,
+  key: typeof HERE_KEY | typeof REST_KEY,
   value: boolean,
   storage?: ChoiceStorage | null,
 ): boolean;
@@ -102,7 +104,8 @@ export function saveChoice(
 ): boolean {
   let raw: string;
   if (key === LAYOUT_KEY && isLayout(value)) raw = value;
-  else if (key === HERE_KEY && typeof value === "boolean") raw = value ? "1" : "0";
+  else if ((key === HERE_KEY || key === REST_KEY) && typeof value === "boolean")
+    raw = value ? "1" : "0";
   else return false;
   try {
     if (!storage) return false;
@@ -218,10 +221,11 @@ export interface HereToggle {
   destroy(): void;
 }
 
-/** The pin's switch: a button with role="switch", named by the pin's wording. */
-export function createHereToggle(
+/** A button with role="switch", named by `label`; the pin's and the rest-links' switches. */
+function createSwitch(
   parent: HTMLElement,
-  locale: string,
+  label: string,
+  cls: string,
   initial: boolean,
   onChange: (on: boolean) => void,
 ): HereToggle {
@@ -229,10 +233,10 @@ export function createHereToggle(
   const ac = new AbortController();
   const b = doc.createElement("button");
   b.type = "button";
-  b.className = "mae-floors-here-toggle";
+  b.className = cls;
   b.setAttribute("role", "switch");
-  b.setAttribute("data-floors-here-toggle", "");
-  b.textContent = hereWording(locale);
+  b.setAttribute(`data-${cls.replace(/^mae-/, "")}`, "");
+  b.textContent = label;
   let on = initial === true;
   const show = (v: boolean): void => {
     on = v;
@@ -257,4 +261,25 @@ export function createHereToggle(
       b.remove();
     },
   };
+}
+
+/** The pin's switch: a button with role="switch", named by the pin's wording. */
+export function createHereToggle(
+  parent: HTMLElement,
+  locale: string,
+  initial: boolean,
+  onChange: (on: boolean) => void,
+): HereToggle {
+  return createSwitch(parent, hereWording(locale), "mae-floors-here-toggle", initial, onChange);
+}
+
+/** The rest-links switch (A5): on draws the links of unselected elements faint, off hides them. */
+export function createRestLinksToggle(
+  parent: HTMLElement,
+  locale: string,
+  initial: boolean,
+  onChange: (on: boolean) => void,
+): HereToggle {
+  const label = isEs(locale) ? "Enlaces tenues" : "Faint links";
+  return createSwitch(parent, label, "mae-floors-rest-toggle", initial, onChange);
 }

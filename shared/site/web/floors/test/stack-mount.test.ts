@@ -368,3 +368,30 @@ describe("the solid view's input and lifecycle", () => {
     expect(pins.length).toBe(0);
   });
 });
+
+describe("links at rest (A5)", () => {
+  it("draws them faint by default, hides them on request, and keeps the reader's choice", async () => {
+    const { v, r } = open();
+    const sameFloor = () => r.paints.at(-1)!.links.filter((l) => l.sameFloor);
+    expect(sameFloor().length).toBeGreaterThan(0);
+    expect(sameFloor().every((l) => l.style === "rest")).toBe(true);
+    // beside a selection the others stay, dim
+    v.select("m:svc-web");
+    expect(r.paints.at(-1)!.links.some((l) => l.style === "dim")).toBe(true);
+    const toggle = root.querySelector<HTMLButtonElement>('[role="switch"].mae-floors-rest-toggle')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    toggle.click();
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(r.paints.at(-1)!.links.every((l) => l.style === "lit")).toBe(true);
+    v.select(null);
+    expect(r.paints.at(-1)!.links).toEqual([]);
+    // a fresh view opens on the stored choice
+    views.forEach((x) => x.destroy());
+    views = [];
+    const again = open();
+    expect(again.r.paints.at(-1)!.links).toEqual([]);
+    expect(root.querySelector(".mae-floors-rest-toggle")!.getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+});
