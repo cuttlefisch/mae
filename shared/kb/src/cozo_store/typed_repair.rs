@@ -97,7 +97,7 @@ impl CozoKbStore {
         if plan.is_empty() {
             return Ok(report);
         }
-        report.backup = self.backup_before_typed_repair()?;
+        report.backup = self.backup_before_repair(BACKUP_INFIX, "typed-links")?;
         #[cfg(test)]
         super::test_hooks::run_after_typed_repair_plan();
         for (n, batch) in plan.chunks(REPAIR_BATCH).enumerate() {
@@ -272,13 +272,21 @@ impl CozoKbStore {
     /// state). `None` for an in-memory store. A store that is not one
     /// SQLite file (a sled directory being migrated) is refused: its sqlite
     /// copy is repaired when it is opened.
-    fn backup_before_typed_repair(&self) -> Result<Option<PathBuf>, KbStoreError> {
+    ///
+    /// Shared by every repair that rewrites node rows: `infix` names the
+    /// copy (`<store><infix>v<DERIVATION_VERSION>-<unix seconds>`) and `what`
+    /// its in-progress file (`.<store>.<what>-backup.partial`).
+    pub(super) fn backup_before_repair(
+        &self,
+        infix: &str,
+        what: &str,
+    ) -> Result<Option<PathBuf>, KbStoreError> {
         if self.path.as_os_str().is_empty() || self.path == Path::new(":memory:") {
             return Ok(None);
         }
         if !self.path.is_file() {
             return Err(KbStoreError::Storage(format!(
-                "{} is not a SQLite file; typed links are repaired in its sqlite copy",
+                "{} is not a SQLite file; {what} is repaired in its sqlite copy",
                 self.path.display()
             )));
         }
@@ -289,10 +297,7 @@ impl CozoKbStore {
             .unwrap_or_default();
         // Scoped to this derivation version: a later version's repair takes
         // its own backup rather than reusing a months-old one.
-        let prefix = format!(
-            "{name}{BACKUP_INFIX}v{}-",
-            super::rederive::DERIVATION_VERSION
-        );
+        let prefix = format!("{name}{infix}v{}-", super::rederive::DERIVATION_VERSION);
         let dir = backup_dir(&self.path);
         let earlier = std::fs::read_dir(dir)
             .map_err(|e| KbStoreError::Storage(e.to_string()))?
@@ -310,9 +315,9 @@ impl CozoKbStore {
         // renamed only once complete: a copy cut short (disk full, a crash)
         // is never taken for the pre-repair backup by a later pass, nor by a
         // concurrent one.
-        let partial = dir.join(format!(".{name}.typed-links-backup.partial"));
+        let partial = dir.join(format!(".{name}.{what}-backup.partial"));
         let _ = std::fs::remove_file(&partial);
-        if let Err(e) = backup_file(&self.path, &partial) {
+        if let Err(e) = backup_file(&self.path, &partial, what) {
             let _ = std::fs::remove_file(&partial);
             return Err(e);
         }
@@ -333,13 +338,13 @@ fn backup_dir(store: &Path) -> &Path {
 }
 
 #[cfg(feature = "storage-sqlite")]
-fn backup_file(src: &Path, dst: &Path) -> Result<(), KbStoreError> {
+fn backup_file(src: &Path, dst: &Path, what: &str) -> Result<(), KbStoreError> {
     crate::backup::snapshot(src, dst)
-        .map_err(|e| KbStoreError::Storage(format!("backup before typed-link repair failed: {e}")))
+        .map_err(|e| KbStoreError::Storage(format!("backup before {what} repair failed: {e}")))
 }
 
 #[cfg(not(feature = "storage-sqlite"))]
-fn backup_file(_: &Path, _: &Path) -> Result<(), KbStoreError> {
+fn backup_file(_: &Path, _: &Path, _: &str) -> Result<(), KbStoreError> {
     Err(KbStoreError::Storage(
         "no backup without the sqlite storage feature".into(),
     ))

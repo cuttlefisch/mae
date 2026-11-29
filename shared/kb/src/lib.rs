@@ -41,6 +41,7 @@ pub mod backup;
 pub mod capabilities;
 pub mod check;
 pub mod data_dir;
+pub mod drawer_repair;
 pub mod edge_cache;
 mod edge_reading;
 pub mod embedding_client;

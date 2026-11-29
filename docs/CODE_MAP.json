@@ -819,6 +819,10 @@
           "kind": "mod"
         },
         {
+          "name": "drawer_repair",
+          "kind": "mod"
+        },
+        {
           "name": "edge_cache",
           "kind": "mod"
         },
