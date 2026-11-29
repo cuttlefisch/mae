@@ -126,4 +126,15 @@ describe("mount", () => {
     expect(inert()).toEqual([]);
     h.destroy();
   });
+  it("draws a group as a stacked ring, never as text on the floor", () => {
+    const root = document.createElement("div");
+    const h = mount(root, example());
+    const g = root.querySelector<SVGElement>('.mae-floors-node[data-id="i:sw-spare"]')!;
+    expect(g.querySelectorAll("text").length).toBe(0);
+    expect(g.querySelectorAll(".mae-floors-stacked").length).toBe(1);
+    expect(g.querySelectorAll(".mae-floors-dot").length).toBe(1);
+    expect(g.getAttribute("aria-label")).toContain("×2");
+    expect(root.querySelectorAll(".mae-floors-floor text").length).toBe(0);
+    h.destroy();
+  });
 });
