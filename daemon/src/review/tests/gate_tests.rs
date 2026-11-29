@@ -111,22 +111,34 @@ async fn with_review_off_every_review_method_but_set_policy_is_refused() {
     .unwrap();
 }
 
-/// A viewer is admitted to read but not to request (`role_forbidden`); the
-/// reads answer it.
+/// A viewer is admitted but may not request (`role_forbidden`). With review
+/// on it is a reader (ADR-113 Amendment 5): the status and the open requests
+/// are drafts' (`published_view_only`), and a node with no published revision
+/// has no revisions it may see (`node_not_in_kb`). The editor reads them all.
 #[tokio::test]
-async fn a_viewer_reads_but_does_not_request() {
+async fn a_viewer_neither_requests_nor_reads_drafts() {
     let env = env().await;
     enable(&env).await;
     assert_eq!(
         err_kind(request(&env, &env.viewer, &["n1"]).await),
         "role_forbidden"
     );
-    for (m, p) in [
-        ("kb/review.status", json!({"node_id": "n1"})),
-        ("kb/review.pending", json!({})),
-        ("kb/query.revisions", json!({"node_id": "n1"})),
+    for (m, p, want) in [
+        (
+            "kb/review.status",
+            json!({"node_id": "n1"}),
+            "published_view_only",
+        ),
+        ("kb/review.pending", json!({}), "published_view_only"),
+        (
+            "kb/query.revisions",
+            json!({"node_id": "n1"}),
+            "node_not_in_kb",
+        ),
     ] {
-        call(&env, &env.viewer, m, with_kb(KB, p)).await.unwrap();
+        let r = call(&env, &env.viewer, m, with_kb(KB, p.clone())).await;
+        assert_eq!(err_kind(r), want, "{m}");
+        call(&env, &env.editor, m, with_kb(KB, p)).await.unwrap();
     }
     let r = call(&env, &env.editor, "kb/review.events", json!({"kb_id": KB})).await;
     assert_eq!(err_kind(r), "role_forbidden");

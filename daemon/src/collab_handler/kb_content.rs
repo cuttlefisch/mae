@@ -273,6 +273,22 @@ pub(super) async fn handle_kb_node_fetch(
         }
     }
 
+    // ADR-113 Amendment 5: a reader gets the node's published revision, as
+    // `kb/query.get` gives it, and never its document: no state, no
+    // subscription. A node with none answers as a missing one.
+    if super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {
+        let max = crate::kb_query::KbQueryLimits::default().max_body_bytes;
+        let get = crate::review::published::get;
+        return match get(doc_store, &kb_id, &node_id, auth_principal, max).await {
+            Ok(Some(mut v)) => {
+                v["published_view_only"] = serde_json::json!(true);
+                JsonRpcResponse::success(id, v)
+            }
+            Ok(None) => JsonRpcResponse::error(id, super::published_view::refusal(&kb_id)),
+            Err(e) => JsonRpcResponse::error(id, e),
+        };
+    }
+
     // #571: the gate above authorized the KB; this authorizes the DOCUMENT.
     // Placed here deliberately -- ABOVE both `encode_state_and_sv` (which
     // materializes any name via `get_or_create`, so a later check would still

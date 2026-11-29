@@ -168,8 +168,9 @@ filter = "test(a_revisions_body_and_version_are_unchanged_after_the_working_copy
 ref = "D5: a revision is served from its frozen source"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        "kb/query.get" if params.get("revision").is_some_and(|v| !v.is_null()) => {'''
-replace = '''        "kb/query.get" if false => {'''
+find = '''    params.get("revision").is_some_and(|v| !v.is_null())'''
+replace = '''    let _ = params;
+    false'''
 
 [[mutant]]
 id = "daemon-review-pr4/freeze-cuts-an-ordinary-version"

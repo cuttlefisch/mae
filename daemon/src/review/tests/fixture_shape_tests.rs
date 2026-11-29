@@ -166,7 +166,7 @@ async fn every_pr4_method_answers_in_its_fixtures_shape() {
 
     let st = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/review.status",
         json!({"kb_id": KB, "node_id": "n1"}),
     )
@@ -177,7 +177,7 @@ async fn every_pr4_method_answers_in_its_fixtures_shape() {
 
     let p = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/review.pending",
         json!({"kb_id": KB, "limit": 50}),
     )
@@ -289,7 +289,7 @@ async fn every_other_pr4_refusal_carries_its_fixtures_kind_and_fields() {
         (
             &fixture("pending"),
             "unknown cursor",
-            &env.viewer,
+            &env.editor,
             "kb/review.pending",
             json!({"cursor": "not-a-cursor"}),
         ),
@@ -303,7 +303,7 @@ async fn every_other_pr4_refusal_carries_its_fixtures_kind_and_fields() {
         (
             &fixture("status"),
             "unknown node",
-            &env.viewer,
+            &env.editor,
             "kb/review.status",
             json!({"node_id": "nope"}),
         ),

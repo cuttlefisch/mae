@@ -84,6 +84,12 @@ pub(crate) struct DeliveryGate {
     /// KB → the access generation and timebox horizon its allow was decided
     /// under. Only allows are kept: a refusal closes the KB's documents.
     admitted: HashMap<String, (u64, u64)>,
+    /// KB → the access generation and timebox horizon, and whether the
+    /// principal was a reader under them (ADR-113 Amendment 5). The generation
+    /// also moves when a KB's review policy changes
+    /// (`DocStore::note_review_policy_change`); a timeboxed grant changing at
+    /// its horizon is decided again, as an allow is.
+    readers: HashMap<String, (u64, u64, bool)>,
     /// Documents this gate has closed and reported. An event already queued
     /// for one when it closed is dropped without a second notice.
     closed: HashSet<String>,
@@ -95,8 +101,39 @@ impl DeliveryGate {
             principal: principal.map(str::to_string),
             transport,
             admitted: HashMap::new(),
+            readers: HashMap::new(),
             closed: HashSet::new(),
         }
+    }
+
+    /// Why this session may no longer receive KB `kb_id`'s documents, if it
+    /// may not: `not_member` (it lost read access), or `published_view_only`
+    /// (it is a reader of a review-enabled KB, ADR-113 Amendment 5, and a
+    /// document's sync is a draft's). `None`: deliver.
+    pub(crate) async fn refusal(
+        &mut self,
+        doc_store: &DocStore,
+        kb_id: &str,
+    ) -> Option<&'static str> {
+        // Taken BEFORE either decision, as in `admits`.
+        let generation = doc_store.kb_access_generation(kb_id);
+        if !self.admits(doc_store, kb_id).await {
+            return Some("not_member");
+        }
+        let reader = match self.readers.get(kb_id) {
+            Some(&(g, until, reader)) if g == generation && now_unix() < until => reader,
+            _ => {
+                let principal = self.principal.as_deref();
+                let reader =
+                    super::published_view::is_reader(doc_store, kb_id, principal, self.transport)
+                        .await;
+                let until = doc_store.membership_valid_until(kb_id).await;
+                self.readers
+                    .insert(kb_id.to_string(), (generation, until, reader));
+                reader
+            }
+        };
+        reader.then_some("published_view_only")
     }
 
     /// Whether this session's principal may still read KB `kb_id`.

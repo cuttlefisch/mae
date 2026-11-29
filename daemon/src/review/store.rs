@@ -545,6 +545,46 @@ fn collect(stmt: &mut sqlite::Statement<'_>) -> Result<Vec<Revision>, StorageErr
     Ok(out)
 }
 
+/// Every blob a revision of `kb_id` that was once in force references
+/// (ADR-113 Amendment 5): its own attachments (a rendered or signed PDF), and
+/// its frozen source's attachment map. What a reader of a review-enabled KB
+/// may download. Decodes every published source: callers cache it
+/// (`published::reader_may_fetch_blob`).
+pub(crate) fn published_blobs(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<std::collections::BTreeSet<String>, StorageError> {
+    let published = "('in_force', 'superseded', 'derogated')";
+    let mut out = std::collections::BTreeSet::new();
+    let mut st = conn.prepare(format!(
+        "SELECT a.sha256 FROM kb_review_attachments a JOIN kb_review_revisions r
+           ON r.revision_id = a.revision_id
+         WHERE a.kb_id = ?1 AND r.state IN {published}"
+    ))?;
+    st.bind((1, kb_id))?;
+    while st.next()? == sqlite::State::Row {
+        out.insert(st.read::<String, _>(0)?);
+    }
+    let mut st = conn.prepare(format!(
+        "SELECT DISTINCT source_sha256 FROM kb_review_revisions
+         WHERE kb_id = ?1 AND state IN {published}"
+    ))?;
+    st.bind((1, kb_id))?;
+    let mut sources = Vec::new();
+    while st.next()? == sqlite::State::Row {
+        sources.push(st.read::<String, _>(0)?);
+    }
+    for src in sources {
+        let Some(bytes) = source(conn, kb_id, &src)? else {
+            continue;
+        };
+        if let Ok(node) = mae_sync::kb::history::decode_content(&bytes) {
+            out.extend(node.attachments.values().map(|a| a.sha256.clone()));
+        }
+    }
+    Ok(out)
+}
+
 /// Every revision of `kb_id` whose node is `node_id` and whose state is one
 /// of `states`, oldest first.
 pub(crate) fn node_revisions_in(

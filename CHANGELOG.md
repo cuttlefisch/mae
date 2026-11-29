@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.243] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(mutants)* Point fold-by-lowercase at fold_key's new home in mae-names ([1e35fa4](https://github.com/cuttlefisch/mae/commit/1e35fa4787e4e86c8485c476acf3108825384c12))
+
+### Documentation
+
+- *(adr-036)* Amendment 3, the mesh join snapshot carries an owner-signed checkpoint ([b888a61](https://github.com/cuttlefisch/mae/commit/b888a61cda61ac182a4a01dc62fb6b3e6ec90945))
+- *(adr-036)* Amendment 3, check every node before merging; freshness ([c11cccd](https://github.com/cuttlefisch/mae/commit/c11cccd574d4c18a632d5fc29eef11d377f1927e))
+- *(adr-036)* Amendment 3, a first join gets no freshness ([a937155](https://github.com/cuttlefisch/mae/commit/a9371558181e9c12d7ad30cf05897ad75ec66718))
+- *(adr-036)* Amendment 3, an E2E node's checkpoint entry binds its op-set ([33a66ef](https://github.com/cuttlefisch/mae/commit/33a66ef9175e97c83a42d682f135e1140ef1033c))
+- *(adr-036)* Amendment 3, a closure rule, and a node digest that covers every field ([e080155](https://github.com/cuttlefisch/mae/commit/e08015597a28f0f5e50b347983f3d40ad68f5019))
+- *(adr-036)* Amendment 3, the node digest's encoding is protocol ([009fa0a](https://github.com/cuttlefisch/mae/commit/009fa0a2604a6fe6dc6c55f9f0f6212e926577a6))
+
+### Names
+
+- Move the one caseless key into mae-names (ADR-121 D2) ([9d02c79](https://github.com/cuttlefisch/mae/commit/9d02c7913b547642fb823d9369754f7e9211715b))
+
+## [0.14.242] - 2026-11-29
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.242 ([bb34dd3](https://github.com/cuttlefisch/mae/commit/bb34dd3f46eef1ba0d36bb808a82c90aa49c9c32))
+
+### Kb
+
+- Orphan cleanup counts property references (#1106) ([4fb9c67](https://github.com/cuttlefisch/mae/commit/4fb9c6709f663ff3a40ddc3fd089b5cd00e1b12f))
+- Orphan cleanup refuses on a partial federation or a missing report (#1106 review) ([2ae4970](https://github.com/cuttlefisch/mae/commit/2ae4970f1fa603129a23ffbc7c62df80003b8516))
+
+### Mutants
+
+- Re-anchor the in-memory orphan mutant after rustfmt ([b8a296a](https://github.com/cuttlefisch/mae/commit/b8a296a612b7c33eb0e69a88dea2c4b1ad2647b4))
+
 ## [0.14.241] - 2026-11-29
 
 
@@ -22,6 +62,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(daemon)* A mesh-pushed node-list change must carry its signed op (#727 part 3) ([d4d801e](https://github.com/cuttlefisch/mae/commit/d4d801ee727e85db6fa540a21970696ac7321388))
+
+### Miscellaneous
+
+- Bump version to 0.14.241 ([bafe376](https://github.com/cuttlefisch/mae/commit/bafe3768397332cce8371dbbb5b69cb9fcbc99b0))
 
 ## [0.14.240] - 2026-11-29
 
