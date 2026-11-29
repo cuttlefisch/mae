@@ -1325,6 +1325,10 @@
           "kind": "mod"
         },
         {
+          "name": "hash_table",
+          "kind": "mod"
+        },
+        {
           "name": "introspect",
           "kind": "mod"
         },

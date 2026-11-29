@@ -26,6 +26,12 @@ serde_json = "1"
 # Linear-time regular expressions for (regex-*) (regex_prims.rs); already in
 # the workspace through mae-core, so no new third-party code.
 regex = "1"
+# Insertion-ordered hash tables (hash_table.rs), real Unicode case folding
+# (string-foldcase, string-ci*) and normalization: all already in the
+# workspace's lock, so no new third-party code.
+indexmap = "2"
+icu_casemap = "2"
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 proptest = "1"

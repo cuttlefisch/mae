@@ -32,6 +32,9 @@ MAE exposes ~50 Scheme functions to extension code. They fall into categories:
 ** Regular expressions
 ~regex-match?~, ~regex-find-all~, ~regex-captures~, ~regex-captures-all~, ~regex-replace~, ~regex-split~ (linear-time)
 
+** Collections and text
+~make-hash-table~ and the SRFI 69 ~hash-table-*~ procedures (insertion-ordered), ~sort~, ~list-sort~, ~sort-by~, ~default-compare~, ~make-random-generator~ (seeded, reproducible), ~string-normalize-nfc~, ~string-normalize-nfd~; ~string-foldcase~ is full Unicode case folding.
+
 ** Architecture
 Write-side: ~SharedState~ (Arc<Mutex>) accumulates ~pending_*~ fields during eval.
 Read-side: ~inject_editor_state()~ snapshots editor state as globals before eval.

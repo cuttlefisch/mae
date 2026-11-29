@@ -25,6 +25,7 @@ pub mod runtime;
 pub mod compiler;
 pub mod env;
 pub mod ffi;
+pub mod hash_table;
 pub mod introspect;
 pub mod library;
 pub mod lisp_error;

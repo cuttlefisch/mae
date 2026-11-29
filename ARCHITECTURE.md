@@ -138,6 +138,8 @@ The Scheme runtime exposes ~40 functions to extension code:
 | Hooks | `add-hook!`, `remove-hook!` |
 | File I/O | `read-file`, `file-exists?`, `list-directory`, `list-directory-recursive` |
 | Regex | `regex-match?`, `regex-find-all`, `regex-captures`, `regex-captures-all`, `regex-replace`, `regex-split` |
+| Collections | `make-hash-table` and SRFI 69 `hash-table-*` (insertion-ordered), `sort`, `list-sort`, `sort-by`, `default-compare`, `make-random-generator` |
+| Unicode | `string-foldcase` (full case folding), `string-normalize-nfc`, `string-normalize-nfd` |
 | Packages | `require`, `provide`, `featurep`, `load-path`, `add-to-load-path!` |
 | UI | `set-status!`, `set-theme!`, `message` |
 

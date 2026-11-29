@@ -513,6 +513,7 @@ Source: `crates/scheme/src/lib.rs`
 | `compiler` | mod |
 | `env` | mod |
 | `ffi` | mod |
+| `hash_table` | mod |
 | `introspect` | mod |
 | `library` | mod |
 | `lisp_error` | mod |

@@ -27,6 +27,8 @@
 
 use std::rc::Rc;
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::lisp_error::{Arity, LispError};
 use crate::permission::tier;
 use crate::value::Value;
@@ -172,8 +174,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a == b))
         },
     );
@@ -184,8 +186,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a < b))
         },
     );
@@ -196,8 +198,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a > b))
         },
     );
@@ -208,8 +210,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a <= b))
         },
     );
@@ -220,8 +222,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a >= b))
         },
     );
@@ -396,15 +398,34 @@ pub fn register(vm: &mut Vm) {
 
     vm.register_fn(
         "string-foldcase",
-        "Unicode case-fold",
+        "Full Unicode case folding (ß folds to ss, final sigma to sigma)",
         Arity::Fixed(1),
         tier::PURE,
-        |args| {
-            let s = args[0].as_str()?;
-            // Case folding: lowercase is a reasonable approximation for ASCII
-            Ok(Value::String(Rc::from(s.to_lowercase().as_str())))
-        },
+        |args| Ok(Value::String(Rc::from(fold(args[0].as_str()?).as_ref()))),
     );
+
+    vm.register_fn(
+        "string-normalize-nfc",
+        "The string in Unicode Normalization Form C (composed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfc().collect::<String>())),
+    );
+
+    vm.register_fn(
+        "string-normalize-nfd",
+        "The string in Unicode Normalization Form D (decomposed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfd().collect::<String>())),
+    );
+}
+
+/// Full Unicode case folding (CaseFolding.txt, statuses C and F), as R7RS
+/// asks of string-foldcase and the string-ci procedures: "Straße" and
+/// "STRASSE" fold alike, which lowercasing does not do.
+pub(crate) fn fold(s: &str) -> std::borrow::Cow<'_, str> {
+    icu_casemap::CaseMapper::new().fold_string(s)
 }
 
 #[cfg(test)]

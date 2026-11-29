@@ -1,0 +1,91 @@
+# Hash tables, sorting, default-compare, the random generator and Unicode
+# folding (crates/scheme/src/stdlib/collections.rs, hash_table.rs,
+# stdlib/string.rs), each pinned by a test in collections_tests.rs.
+
+[[mutant]]
+id = "scheme-collections/pcg-rotate-left"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(pcg32_matches_the_published_reference_vectors)"
+ref = "the generator is the reference PCG32"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''        xorshifted.rotate_right(rot)'''
+replace = '''        xorshifted.rotate_left(rot)'''
+
+[[mutant]]
+id = "scheme-collections/below-plain-modulo"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(below_stays_in_range_and_is_even)"
+ref = "an integer in [0, n) is unbiased: the uneven tail is redrawn"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''            if x < zone {'''
+replace = '''            if x < zone || zone > 0 {'''
+
+[[mutant]]
+id = "scheme-collections/sort-unstable"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(list_sort_is_sorted_and_stable)"
+ref = "on a tie the earlier element stays first"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''                  ((less? (car b) (car a)) (loop a (cdr b) (cons (car b) acc)))'''
+replace = '''                  ((not (less? (car a) (car b))) (loop a (cdr b) (cons (car b) acc)))'''
+
+[[mutant]]
+id = "scheme-collections/delete-reorders"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_table_iterates_in_insertion_order_through_updates_and_deletes)"
+ref = "deleting a key keeps the others in insertion order"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''            t.borrow_mut().entries.shift_remove(&k);'''
+replace = '''            t.borrow_mut().entries.swap_remove(&k);'''
+
+[[mutant]]
+id = "scheme-collections/int-compare-reversed"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(default_compare_orders_values_totally)"
+ref = "numbers compare by value, ascending"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''        (Value::Int(x), Value::Int(y)) => x.cmp(y),'''
+replace = '''        (Value::Int(x), Value::Int(y)) => y.cmp(x),'''
+
+[[mutant]]
+id = "scheme-collections/alist-last-wins"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_srfi_69_helpers)"
+ref = "alist->hash-table keeps a key's first association"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/collections.rs"
+find = '''                        (if (not (hash-table-contains? t (car kv)))'''
+replace = '''                        (if #t'''
+
+[[mutant]]
+id = "scheme-collections/symbol-key-is-string"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(keys_compare_with_equal_and_odd_keys_are_refused)"
+ref = "a symbol key is not the string of its name"
+[[mutant.edit]]
+file = "crates/scheme/src/hash_table.rs"
+find = '''            Value::Symbol(s) => HashKey::Symbol(Rc::from(s.name())),'''
+replace = '''            Value::Symbol(s) => HashKey::Str(Rc::from(s.name())),'''
+
+[[mutant]]
+id = "scheme-collections/fold-is-lowercase"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(case_folding_is_full_unicode_folding)"
+ref = "string-foldcase and string-ci use full Unicode case folding"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/string.rs"
+find = '''    icu_casemap::CaseMapper::new().fold_string(s)'''
+replace = '''    std::borrow::Cow::Owned(s.to_lowercase())'''
