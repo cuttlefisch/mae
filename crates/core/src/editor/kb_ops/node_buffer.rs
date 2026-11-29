@@ -130,7 +130,8 @@ impl Editor {
             self.set_status(format!(
                 "'{node_id}' not saved: the buffer has no file-level :ID: property, so \
                  there is nothing to identify the node being edited. Restore the \
-                 :PROPERTIES: drawer, or close the buffer to discard."
+                 :PROPERTIES: drawer at the top of the buffer (only blank lines and \
+                 comments may come before it), or close the buffer to discard."
             ));
             return true;
         };

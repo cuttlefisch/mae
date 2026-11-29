@@ -263,9 +263,58 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "read-file",
             "(read-file PATH)",
-            "Read a file's contents as a string (max 1MB).",
+            "Read a UTF-8 file as a string. Raises an error if it is missing, not UTF-8, or larger than the option scheme_read_file_max_bytes (default 1 MiB, enforced while reading).",
             "(read-file \"/etc/hostname\")",
             "file-io",
+        ),
+        (
+            "list-directory-recursive",
+            "(list-directory-recursive PATH [MAX-DEPTH])",
+            "Every entry under PATH as (relative-path is-dir?) pairs: a directory just before its contents, siblings sorted. Never follows symbolic links; more entries than scheme_directory_walk_max_entries is an error, never a partial list.",
+            "(list-directory-recursive \"/srv/notes\" 2)",
+            "file-io",
+        ),
+        (
+            "regex-match?",
+            "(regex-match? PATTERN STRING)",
+            "#t if PATTERN matches anywhere in STRING. Linear-time (Rust regex crate syntax); a pattern compiling past scheme_regex_size_limit is an error.",
+            "(regex-match? \"^[0-9]{4}-\" \"2026-11-29\")",
+            "string-utils",
+        ),
+        (
+            "regex-find-all",
+            "(regex-find-all PATTERN STRING)",
+            "Every non-overlapping match of PATTERN in STRING, as strings.",
+            "(regex-find-all \"#\\\\w+\" \"tags: #ops #db\")",
+            "string-utils",
+        ),
+        (
+            "regex-captures",
+            "(regex-captures PATTERN STRING)",
+            "The first match's groups as a list, the whole match first; #f for a group that took no part, and #f if PATTERN does not match.",
+            "(regex-captures \"(\\\\w+)=(\\\\d+)\" \"port=80\")",
+            "string-utils",
+        ),
+        (
+            "regex-captures-all",
+            "(regex-captures-all PATTERN STRING)",
+            "Every non-overlapping match's groups, each as regex-captures returns them.",
+            "(regex-captures-all \"(\\\\d)\" \"1 2 3\")",
+            "string-utils",
+        ),
+        (
+            "regex-replace",
+            "(regex-replace PATTERN STRING REPLACEMENT)",
+            "STRING with every match of PATTERN replaced; in REPLACEMENT, $1 and ${name} stand for groups and $$ for a dollar sign.",
+            "(regex-replace \"(\\\\w+)@(\\\\w+)\" \"ana@lab\" \"$2:$1\")",
+            "string-utils",
+        ),
+        (
+            "regex-split",
+            "(regex-split PATTERN STRING)",
+            "STRING split at every match of PATTERN, as strings; empty pieces are kept.",
+            "(regex-split \",\\\\s*\" \"a, b,,c\")",
+            "string-utils",
         ),
         (
             "file-exists?",
@@ -277,7 +326,7 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "list-directory",
             "(list-directory PATH)",
-            "Return a list of (name is-dir?) pairs for entries in PATH.",
+            "Return PATH's entries as (name is-dir?) pairs, sorted by name. Raises an error if PATH cannot be read; symbolic links are not followed.",
             "(list-directory \"/tmp\")",
             "file-io",
         ),
@@ -1218,8 +1267,8 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "kb-add-rel-type!",
             "(kb-add-rel-type! NAME LABEL DESCRIPTION INVERSE DIRECTED)",
-            "Register a custom relationship type NAME (e.g. \"blocks\") with a display LABEL, DESCRIPTION, its INVERSE type name (e.g. \"blocked-by\"), and whether it's DIRECTED (#t) or symmetric (#f).",
-            "(kb-add-rel-type! \"blocks\" \"Blocks\" \"This item blocks another\" \"blocked-by\" #t)",
+            "Retired (#1060): it never registered a relation type, and now signals an error saying so. Relation types are declared in a KB's type note (ADR-121).",
+            "(kb-add-rel-type! \"blocks\" \"Blocks\" \"This item blocks another\" \"blocked-by\" #t) ; => error: retired",
             "kb-authoring",
         ),
         (
@@ -1298,7 +1347,7 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "kb-rel-types",
             "(kb-rel-types)",
-            "Return the names of all known relationship types (built-in plus any registered via `kb-add-rel-type!`).",
+            "Return the names of all known relationship types (the built-in set; `kb-add-rel-type!` never added any, and is retired, #1060).",
             "(kb-rel-types) ; => (\"references\" \"implements\" \"blocks\" ...)",
             "kb-graph",
         ),
@@ -2208,6 +2257,22 @@ mod tests {
             include_str!("../../../scheme/src/runtime/misc_primitives.rs"),
         ),
         (
+            "scheme/runtime/io_files.rs",
+            include_str!("../../../scheme/src/runtime/io_files.rs"),
+        ),
+        (
+            "scheme/runtime/io_files_tests.rs",
+            include_str!("../../../scheme/src/runtime/io_files_tests.rs"),
+        ),
+        (
+            "scheme/runtime/regex_prims.rs",
+            include_str!("../../../scheme/src/runtime/regex_prims.rs"),
+        ),
+        (
+            "scheme/runtime/regex_prims_tests.rs",
+            include_str!("../../../scheme/src/runtime/regex_prims_tests.rs"),
+        ),
+        (
             "scheme/runtime/evidence_prims.rs",
             include_str!("../../../scheme/src/runtime/evidence_prims.rs"),
         ),
@@ -2321,6 +2386,19 @@ mod tests {
         }
         names
     }
+
+    /// Stdlib files whose registrations may back a `scheme:*` doc entry, read
+    /// only by the doc→registration direction. `string-split`, `string-join`,
+    /// `string-trim`, `string-upcase` and `string-downcase` were registered
+    /// twice, in the runtime and in `stdlib/string.rs`; the runtime's copies
+    /// shadowed the stdlib's and were removed, so their documented home is
+    /// now the stdlib. The other direction (registered ⇒ documented) still
+    /// reads `RUNTIME_SOURCES` alone: most stdlib functions are R7RS's, with
+    /// no `scheme:*` node.
+    const DOCUMENTED_STDLIB_SOURCES: &[(&str, &str)] = &[(
+        "scheme/stdlib/string.rs",
+        include_str!("../../../scheme/src/stdlib/string.rs"),
+    )];
 
     /// `SCHEME_API_FUNCTIONS` entries that document a pure-Scheme library
     /// function (defined in `scheme/lib/mae-test.scm`, the BDD test
@@ -2476,7 +2554,7 @@ mod tests {
     #[test]
     fn every_scheme_api_doc_corresponds_to_a_real_registration_or_library_fn() {
         let mut registered: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for (_path, src) in RUNTIME_SOURCES {
+        for (_path, src) in RUNTIME_SOURCES.iter().chain(DOCUMENTED_STDLIB_SOURCES) {
             for name in extract_registered_names(src) {
                 registered.insert(name);
             }

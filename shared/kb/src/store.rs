@@ -20,6 +20,132 @@ pub struct Link {
     pub confidence: f64,
 }
 
+/// How many hubs a health report lists.
+pub const HUB_COUNT: usize = 10;
+
+/// The [`HUB_COUNT`] nodes of highest in-degree, ties broken by id, so the
+/// same graph always gives the same list (an in-degree map's iteration
+/// order is arbitrary, and a count-only sort kept it). The one ranking every
+/// health report uses: the store's, the federated merge's and the daemon's.
+pub fn top_hubs<K: Ord>(mut hubs: Vec<(K, usize)>) -> Vec<(K, usize)> {
+    hubs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hubs.truncate(HUB_COUNT);
+    hubs
+}
+
+/// What `link_meta` holds about one stored edge (ADR-121 D5.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkMeta {
+    pub dst: String,
+    pub rel_type: String,
+    /// `body` (the edge is a `links` row) or `property` (a `prop_links`
+    /// row, ADR-121 T1).
+    pub origin: String,
+    /// Byte range of the link in the stored body it was derived from.
+    pub span: Option<(usize, usize)>,
+    /// ADR-030's unrecognised query keys, in source order.
+    pub attrs: Vec<(String, String)>,
+}
+
+/// Which property-origin edges a reading of the graph includes (ADR-121
+/// D1, the `kb_show_property_edges` option).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PropertyEdgeReading {
+    /// Body edges (`links`) plus the property edges whose relation a pinned
+    /// KB type declares. No type can be pinned before ADR-121 T2, so today
+    /// this is `links` alone: every type-unaware surface is unchanged.
+    #[default]
+    Declared,
+    /// Body edges and every property edge, each fact once.
+    All,
+}
+
+impl PropertyEdgeReading {
+    /// The option's spelling of this reading.
+    pub fn as_option(self) -> &'static str {
+        match self {
+            PropertyEdgeReading::Declared => "declared",
+            PropertyEdgeReading::All => "all",
+        }
+    }
+
+    /// The reading an option value names, in any case; `None` for anything
+    /// else, so a mistyped value is refused rather than read as the default.
+    pub fn parse(value: &str) -> Option<Self> {
+        [PropertyEdgeReading::Declared, PropertyEdgeReading::All]
+            .into_iter()
+            .find(|r| value.trim().eq_ignore_ascii_case(r.as_option()))
+    }
+}
+
+/// ADR-121 D5.5's relation match key: ASCII lower case, `-` read as `_`.
+pub fn rel_match_key(rel: &str) -> String {
+    rel.to_ascii_lowercase().replace('-', "_")
+}
+
+/// `links` and `prop_links` read as one set of facts (ADR-121 D1, the T1
+/// amendment). A body row in `drawer_dups` is the same written link as a
+/// property row and is not counted; a property fact a body row already
+/// states (same `src`, `dst` and relation match key) is not counted again.
+/// Body rows keep their order, then property rows.
+pub fn union_edges(
+    body: Vec<Link>,
+    props: Vec<Link>,
+    drawer_dups: &std::collections::HashSet<(String, String, String)>,
+) -> Vec<Link> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(body.len() + props.len());
+    for l in body {
+        if drawer_dups.contains(&(l.src.clone(), l.dst.clone(), l.rel_type.clone())) {
+            continue;
+        }
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {
+            out.push(l);
+        }
+    }
+    for l in props {
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {
+            out.push(l);
+        }
+    }
+    out
+}
+
+/// `node`'s outgoing edges under `reading` (ADR-121 D1), from the one
+/// derivation a store writes its rows with, for a reader that has no store
+/// (the in-memory KB). The same set a store holding `node`'s current rows
+/// returns from `edges_from`. Sorted by `(dst, rel_type)`, the order a store
+/// returns rows in, so the union keeps the same spelling of a relation
+/// written two ways.
+pub fn node_edges(node: &crate::Node, reading: PropertyEdgeReading) -> Vec<Link> {
+    let link = |e: crate::org_ingest::EdgeRowFull| Link {
+        src: node.id.clone(),
+        dst: e.dst,
+        rel_type: e.rel_type,
+        display: (!e.display.is_empty()).then_some(e.display),
+        weight: e.weight,
+        confidence: e.confidence,
+    };
+    let sorted = |rows: Vec<crate::org_ingest::EdgeRowFull>| {
+        let mut v: Vec<Link> = rows.into_iter().map(link).collect();
+        v.sort_by(|a, b| (&a.dst, &a.rel_type).cmp(&(&b.dst, &b.rel_type)));
+        v
+    };
+    let body = sorted(crate::CozoKbStore::derived_links_full(node));
+    match reading {
+        PropertyEdgeReading::Declared => body,
+        PropertyEdgeReading::All => {
+            let p = crate::CozoKbStore::derived_prop_links(node);
+            let dups = p
+                .drawer_only
+                .into_iter()
+                .map(|(dst, rel)| (node.id.clone(), dst, rel))
+                .collect();
+            union_edges(body, sorted(p.edges), &dups)
+        }
+    }
+}
+
 /// A search hit from FTS.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
@@ -612,6 +738,19 @@ pub trait KbStore: Send + Sync {
         Err(KbStoreError::NotSupported(
             "health report requires CozoDB backend".into(),
         ))
+    }
+
+    /// The health report under `reading` (ADR-121 D1). The default reads
+    /// `Declared` through [`Self::health_report`] and answers `All` with
+    /// `NotSupported`, as `KbQueryLayer`'s readers do.
+    fn health_report_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<HealthReport, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.health_report(),
+            PropertyEdgeReading::All => Err(crate::property_edges_unsupported("this store")),
+        }
     }
 
     /// Return (id, title) pairs for all nodes, optionally filtered by prefix.

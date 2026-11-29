@@ -223,3 +223,34 @@ fn over_every_fixture_the_listing_agrees_with_the_document() {
         "some fixtures have headline drawers ({listed})"
     );
 }
+
+/// Each value's span is the UTF-8 byte range its text came from (half-open),
+/// a non-ASCII value and a value after a multi-byte heading included; an
+/// empty value is the zero-length span just after the key's closing colon.
+#[test]
+fn each_value_span_is_the_bytes_its_value_came_from() {
+    let text = "* ñandú\n:PROPERTIES:\n:Owner: José Núñez\n:EMPTY:\n:DEPENDS_ON:  [[id:svc:b][b]]  \n:END:\n";
+    let hs = headline_properties(text, &ParseOptions::default(), None);
+    assert_eq!(hs.len(), 1);
+    let props = &hs[0].properties;
+    let by = |k: &str| props.iter().find(|p| p.key == k).unwrap().clone();
+    for key in ["OWNER", "DEPENDS_ON"] {
+        let p = by(key);
+        let s = p.value_span;
+        assert_eq!(&text[s.start as usize..s.end as usize], p.value, "{key}");
+    }
+    assert_eq!(by("OWNER").value, "José Núñez");
+    assert_eq!(
+        by("DEPENDS_ON").value,
+        "[[id:svc:b][b]]",
+        "trimmed both sides"
+    );
+    let empty = by("EMPTY");
+    assert_eq!(empty.value, "");
+    assert_eq!(empty.value_span.start, empty.value_span.end, "zero-length");
+    let at = text.find(":EMPTY:").unwrap() + ":EMPTY:".len();
+    assert_eq!(
+        empty.value_span.start as usize, at,
+        "just after the closing colon"
+    );
+}

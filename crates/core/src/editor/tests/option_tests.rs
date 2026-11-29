@@ -1216,3 +1216,45 @@ fn control_char_width_actually_changes_computed_width() {
     assert_eq!(default_w, 0);
     assert_eq!(configured_w, 5);
 }
+
+/// The Scheme limits are real options: `:set` reaches them, `get_option`
+/// (and so the runtime's option snapshot) reads them back, and a value that
+/// is not a positive integer is refused rather than stored or clamped.
+#[test]
+fn the_scheme_limits_round_trip_and_refuse_non_positive_values() {
+    let mut editor = Editor::new();
+    for name in [
+        "scheme_read_file_max_bytes",
+        "scheme_directory_walk_max_entries",
+        "scheme_regex_size_limit",
+    ] {
+        let default = editor
+            .option_registry
+            .find(name)
+            .unwrap()
+            .default_value
+            .to_string();
+        assert_eq!(
+            editor.get_option(name).unwrap().0,
+            default,
+            "{name} default"
+        );
+        editor.set_option(name, "4096").unwrap();
+        assert_eq!(
+            editor.get_option(name).unwrap().0,
+            "4096",
+            "{name} after :set"
+        );
+        for bad in ["0", "-1", "lots", "1.5"] {
+            assert!(
+                editor.set_option(name, bad).is_err(),
+                "{name} accepted {bad:?}"
+            );
+            assert_eq!(
+                editor.get_option(name).unwrap().0,
+                "4096",
+                "{name} changed by {bad:?}"
+            );
+        }
+    }
+}

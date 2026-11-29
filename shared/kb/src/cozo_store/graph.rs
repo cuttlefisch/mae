@@ -61,8 +61,19 @@ impl CozoKbStore {
 
         Ok(vec![])
     }
-    /// Get neighborhood subgraph around a node up to a given depth.
+    /// Get neighborhood subgraph around a node up to a given depth, over
+    /// `links`.
     pub fn neighborhood(&self, id: &str, depth: u32) -> Result<SubGraph, KbStoreError> {
+        self.neighborhood_for(id, depth, crate::PropertyEdgeReading::Declared)
+    }
+
+    /// [`Self::neighborhood`] over the edges of `reading` (ADR-121 D1).
+    pub fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<SubGraph, KbStoreError> {
         // Use simple multi-hop expansion without recursion depth tracking
         // to avoid CozoDB parser issues with `d + 1` syntax.
         // Collect all reachable nodes within `depth` hops.
@@ -73,13 +84,13 @@ impl CozoKbStore {
         for _ in 0..depth {
             let mut next_frontier = Vec::new();
             for node_id in &frontier {
-                let out = self.links_from(node_id)?;
+                let out = self.edges_from(node_id, reading)?;
                 for link in &out {
                     if visited.insert(link.dst.clone()) {
                         next_frontier.push(link.dst.clone());
                     }
                 }
-                let inc = self.links_to(node_id)?;
+                let inc = self.edges_to(node_id, reading)?;
                 for link in &inc {
                     if visited.insert(link.src.clone()) {
                         next_frontier.push(link.src.clone());
@@ -100,7 +111,7 @@ impl CozoKbStore {
         // Collect edges between visited nodes
         let mut edges = Vec::new();
         for nid in &visited {
-            for link in self.links_from(nid)? {
+            for link in self.edges_from(nid, reading)? {
                 if visited.contains(&link.dst) {
                     edges.push((link.src, link.dst, link.rel_type));
                 }

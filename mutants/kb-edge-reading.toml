@@ -1,0 +1,104 @@
+# ADR-121 T1b: every graph reader under kb_show_property_edges. Declared is
+# links; All adds each property fact once; the store, the in-memory KB, every
+# query layer and the editor's surfaces agree. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-edge-reading/backlinks-drop-property-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_three_store_readers_agree_on_every_node)"
+ref = "D1: a backlink written in a drawer is an edge under all"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                self.prop_links_to(dst)?,'''
+replace = '''                Vec::new(),'''
+
+[[mutant]]
+id = "kb-edge-reading/backlinks-count-a-drawer-link-twice"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_three_store_readers_agree_on_every_node)"
+ref = "T1 amendment: a drawer link's body row and property row are one fact"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                &self.fresh_drawer_rows(EdgeEnd::Dst(dst))?,'''
+replace = '''                &Default::default(),'''
+
+[[mutant]]
+id = "kb-edge-reading/in-memory-all-is-links"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_local_layer_answers_all_with_the_stores_edges)"
+ref = "one derivation: the in-memory KB's all reading equals the store's"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''            union_edges(body, sorted(p.edges), &dups)'''
+replace = '''            union_edges(body, Vec::new(), &dups)'''
+
+[[mutant]]
+id = "kb-edge-reading/graph-adjacency-ignores-property-edges"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_in_memory_graph_follows_the_reading)"
+ref = "D1: the graph view walks property edges under all"
+[[mutant.edit]]
+file = "shared/kb/src/edge_reading.rs"
+find = '''            PropertyEdgeReading::All => Some(self.property_adjacency()),'''
+replace = '''            PropertyEdgeReading::All => None,'''
+
+[[mutant]]
+id = "kb-edge-reading/health-ignores-the-reading"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_all_health_report_counts_property_facts)"
+ref = "D1: the health report's orphans, broken links and hubs follow the reading"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/health.rs"
+find = '''        let edges = edge_health(&titled, &self.all_edges(reading)?);'''
+replace = '''        let edges = edge_health(&titled, &self.all_edges(crate::PropertyEdgeReading::Declared)?);'''
+
+[[mutant]]
+id = "kb-edge-reading/federation-drops-the-reading"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_local_layer_answers_all_with_the_stores_edges)"
+ref = "a wrapper layer passes the reading through, never links"
+[[mutant.edit]]
+file = "shared/kb/src/query.rs"
+find = '''        let mut links = self.primary.edges_to(id, reading)?;'''
+replace = '''        let mut links = self.primary.links_to(id)?;'''
+
+[[mutant]]
+id = "kb-edge-reading/help-backlinks-read-links"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_help_page_shows_a_property_backlink_only_under_all)"
+ref = "D1: backlinks follow kb_show_property_edges"
+[[mutant.edit]]
+file = "crates/core/src/editor/help_ops.rs"
+find = '''    let (incoming, in_note) = mae_kb::read_or_declared(reading, |r| query.edges_to(node_id, r));'''
+replace = '''    let (incoming, in_note) = (query.links_to(node_id), None::<String>);'''
+
+[[mutant]]
+id = "kb-edge-reading/unsupported-layer-shows-nothing"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_layer_without_property_edges_shows_links_and_says_so)"
+ref = "a layer that cannot read property edges shows links and says so"
+[[mutant.edit]]
+file = "shared/kb/src/query.rs"
+find = '''            (read(PropertyEdgeReading::Declared), Some(why))'''
+replace = '''            (Err(KbStoreError::NotSupported(why.clone())), Some(why))'''
+
+[[mutant]]
+id = "kb-edge-reading/graph-view-ignores-the-option"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_graph_view_walks_property_edges_only_under_all)"
+ref = "D1: the graph view follows kb_show_property_edges"
+[[mutant.edit]]
+file = "crates/core/src/editor/graph_view_ops.rs"
+find = '''        let reading = self.kb.property_edges;
+        match (kb, protected) {'''
+replace = '''        let reading = mae_kb::PropertyEdgeReading::Declared;
+        match (kb, protected) {'''

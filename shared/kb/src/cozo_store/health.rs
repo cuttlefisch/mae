@@ -1,58 +1,122 @@
 //! KB health report (Phase F): node/link counts, by-kind and by-rel-type
-//! breakdowns, orphan detection, broken-link diagnosis, and hub ranking —
-//! all computed via Datalog queries over `nodes`/`links`.
+//! breakdowns, orphan detection, broken-link diagnosis, and hub ranking.
+//! Node counts are Datalog over `nodes`; everything about edges is computed
+//! from one edge set, read under a [`crate::PropertyEdgeReading`] (ADR-121
+//! D1), so the default report and the `all` report are one computation.
 
 use super::util::cozo_err;
 use super::*;
+use crate::store::{BrokenLinkInfo, BrokenLinkReason};
+use std::collections::{HashMap, HashSet};
+
+/// Incoming-link counts: one per distinct `(source, target)` pair, so a
+/// source linking to a target under two relations counts once.
+pub(crate) fn in_degree(edges: &[Link]) -> HashMap<String, usize> {
+    let pairs: HashSet<(&str, &str)> = edges
+        .iter()
+        .map(|l| (l.dst.as_str(), l.src.as_str()))
+        .collect();
+    let mut map: HashMap<String, usize> = HashMap::new();
+    for (dst, _) in pairs {
+        *map.entry(dst.to_string()).or_default() += 1;
+    }
+    map
+}
+
+/// What a health report says about `edges`, given the titled nodes.
+struct EdgeHealth {
+    total_links: usize,
+    by_rel_type: HashMap<String, usize>,
+    orphan_ids: Vec<String>,
+    broken_links: Vec<BrokenLinkInfo>,
+    hub_nodes: Vec<(String, usize)>,
+}
+
+/// The edge half of a health report. `titled` is sorted, so orphans come in
+/// id order; broken links come sorted by source, target and relation.
+fn edge_health(titled: &[String], edges: &[Link]) -> EdgeHealth {
+    let mut by_rel_type: HashMap<String, usize> = HashMap::new();
+    let mut linked: HashSet<&str> = HashSet::new();
+    for l in edges {
+        *by_rel_type.entry(l.rel_type.clone()).or_default() += 1;
+        linked.insert(&l.src);
+        linked.insert(&l.dst);
+    }
+    let exists: HashSet<&str> = titled.iter().map(String::as_str).collect();
+    let mut broken: Vec<&Link> = edges
+        .iter()
+        .filter(|l| !exists.contains(l.dst.as_str()))
+        .collect();
+    broken.sort_by(|a, b| (&a.src, &a.dst, &a.rel_type).cmp(&(&b.src, &b.dst, &b.rel_type)));
+    EdgeHealth {
+        total_links: edges.len(),
+        by_rel_type,
+        orphan_ids: titled
+            .iter()
+            .filter(|id| !linked.contains(id.as_str()))
+            .cloned()
+            .collect(),
+        broken_links: broken
+            .into_iter()
+            .map(|l| BrokenLinkInfo {
+                source: l.src.clone(),
+                target: l.dst.clone(),
+                rel_type: l.rel_type.clone(),
+                reason: if l.dst.contains(':') || l.dst.len() > 3 {
+                    BrokenLinkReason::TargetNotFound
+                } else {
+                    BrokenLinkReason::MalformedId
+                },
+            })
+            .collect(),
+        hub_nodes: crate::top_hubs(in_degree(edges).into_iter().collect()),
+    }
+}
 
 impl CozoKbStore {
-    /// Full (untruncated) node-id -> incoming-link-count map, computed via a single
-    /// Datalog query over `*links`. Extracted from `health_report`'s hub-node
-    /// computation (which truncates this to the top 10) so `KbQueryLayer::linked_in_degree`
-    /// can reuse the SAME query instead of duplicating it (CLAUDE.md principle #8) — this is
-    /// exactly the data `health_report` already computes and previously discarded after
-    /// truncation. `pub(crate)` so `CozoQueryLayer` (in `query.rs`, a sibling module) can call
-    /// it without re-deriving the Datalog string. See issue #474:
-    /// `FederatedQuery::health_report` needs the FULL map (not top-10) from every
-    /// participating instance to sum true cross-instance in-degree before ranking.
-    pub(crate) fn compute_in_degree_map(
-        &self,
-    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
-        let hub_result = self
-            .run_immut("in_deg[dst, id] := *links{dst, src: id}\n?[dst, id] := in_deg[dst, id]")
-            .map_err(cozo_err)?;
-        let mut hub_map: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-        for row in &hub_result.rows {
-            if let Some(dst) = row.first().and_then(|v| v.get_str()) {
-                *hub_map.entry(dst.to_string()).or_default() += 1;
-            }
-        }
-        Ok(hub_map)
+    /// Full (untruncated) node-id -> incoming-link-count map of `links`.
+    /// `health_report`'s hubs are this map's top entries;
+    /// `KbQueryLayer::linked_in_degree` returns it whole, because
+    /// `FederatedQuery::health_report` sums true cross-instance in-degree
+    /// before ranking (issue #474). `pub(crate)` so `CozoQueryLayer` (in
+    /// `query.rs`) can call it.
+    pub(crate) fn compute_in_degree_map(&self) -> Result<HashMap<String, usize>, KbStoreError> {
+        self.in_degree_map(crate::PropertyEdgeReading::Declared)
     }
 
-    /// Compute a structured health report using Datalog queries.
-    pub fn health_report(&self) -> Result<HealthReport, KbStoreError> {
-        use crate::store::{BrokenLinkInfo, BrokenLinkReason};
+    /// [`Self::compute_in_degree_map`] under `reading`.
+    pub(crate) fn in_degree_map(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<HashMap<String, usize>, KbStoreError> {
+        Ok(in_degree(&self.all_edges(reading)?))
+    }
 
-        // Total counts
-        let total_nodes = self
+    /// The health report of `links`: what every type-unaware caller reads.
+    pub fn health_report(&self) -> Result<HealthReport, KbStoreError> {
+        self.health_report_for(crate::PropertyEdgeReading::Declared)
+    }
+
+    /// The health report under `reading` (ADR-121 D1): its counts, orphans,
+    /// broken links and hubs are those of that reading's edges.
+    pub fn health_report_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<HealthReport, KbStoreError> {
+        let mut titled: Vec<String> = self
             .run_immut("?[id] := *nodes{id, title}, title != ''")
             .map_err(cozo_err)?
             .rows
-            .len();
-        let total_links = self
-            .run_immut("?[src, dst, rt] := *links{src, dst, rel_type: rt}")
-            .map_err(cozo_err)?
-            .rows
-            .len();
+            .iter()
+            .filter_map(|row| row.first().and_then(|v| v.get_str()).map(str::to_string))
+            .collect();
+        titled.sort();
 
         // Nodes by kind
         let kind_result = self
             .run_immut("?[kind, id] := *nodes{id, kind, title}, title != ''")
             .map_err(cozo_err)?;
-        let mut by_kind: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
+        let mut by_kind: HashMap<String, usize> = HashMap::new();
         for row in &kind_result.rows {
             if let Some(kind) = row.first().and_then(|v| v.get_str()) {
                 *by_kind.entry(kind.to_string()).or_default() += 1;
@@ -60,84 +124,23 @@ impl CozoKbStore {
         }
 
         // Namespace counts (derived from node ID prefixes)
-        let ns_result = self
-            .run_immut("?[id] := *nodes{id, title}, title != ''")
-            .map_err(cozo_err)?;
-        let mut namespace_counts: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-        for row in &ns_result.rows {
-            if let Some(id) = row.first().and_then(|v| v.get_str()) {
-                let ns = if let Some(colon) = id.find(':') {
-                    &id[..colon]
-                } else {
-                    "(none)"
-                };
-                *namespace_counts.entry(ns.to_string()).or_default() += 1;
-            }
+        let mut namespace_counts: HashMap<String, usize> = HashMap::new();
+        for id in &titled {
+            let ns = id.find(':').map_or("(none)", |colon| &id[..colon]);
+            *namespace_counts.entry(ns.to_string()).or_default() += 1;
         }
 
-        // Links by type
-        let rel_result = self
-            .run_immut("?[rt, src, dst] := *links{src, dst, rel_type: rt}")
-            .map_err(cozo_err)?;
-        let mut by_rel_type: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-        for row in &rel_result.rows {
-            if let Some(rt) = row.first().and_then(|v| v.get_str()) {
-                *by_rel_type.entry(rt.to_string()).or_default() += 1;
-            }
-        }
-
-        // Orphan nodes (no links in or out) — returns IDs
-        let orphan_result = self.run_immut(
-            "has_links[id] := *links{src: id}\nhas_links[id] := *links{dst: id}\n?[id] := *nodes{id, title}, not has_links[id], title != ''"
-        ).map_err(cozo_err)?;
-        let orphan_ids: Vec<String> = orphan_result
-            .rows
-            .iter()
-            .filter_map(|row| row.first().and_then(|v| v.get_str()).map(|s| s.to_string()))
-            .collect();
-
-        // Broken links (target doesn't exist) — returns details
-        let broken_result = self.run_immut(
-            "exists[id] := *nodes{id, title}, title != ''\n?[src, dst, rt] := *links{src, dst, rel_type: rt}, not exists[dst]"
-        ).map_err(cozo_err)?;
-        let broken_links: Vec<BrokenLinkInfo> = broken_result
-            .rows
-            .iter()
-            .filter_map(|row| {
-                let src = row.first()?.get_str()?.to_string();
-                let dst = row.get(1)?.get_str()?.to_string();
-                let rt = row.get(2)?.get_str()?.to_string();
-                let reason = if dst.contains(':') || dst.len() > 3 {
-                    BrokenLinkReason::TargetNotFound
-                } else {
-                    BrokenLinkReason::MalformedId
-                };
-                Some(BrokenLinkInfo {
-                    source: src,
-                    target: dst,
-                    rel_type: rt,
-                    reason,
-                })
-            })
-            .collect();
-
-        // Hub nodes (highest in-degree, top 10)
-        let mut hubs: Vec<(String, usize)> = self.compute_in_degree_map()?.into_iter().collect();
-        hubs.sort_by_key(|h| std::cmp::Reverse(h.1));
-        hubs.truncate(10);
-
+        let edges = edge_health(&titled, &self.all_edges(reading)?);
         Ok(HealthReport {
-            total_nodes,
-            total_links,
+            total_nodes: titled.len(),
+            total_links: edges.total_links,
             namespace_counts,
             by_kind,
-            by_rel_type,
-            orphan_ids,
-            broken_links,
-            hub_nodes: hubs,
-            by_instance: std::collections::HashMap::new(),
+            by_rel_type: edges.by_rel_type,
+            orphan_ids: edges.orphan_ids,
+            broken_links: edges.broken_links,
+            hub_nodes: edges.hub_nodes,
+            by_instance: HashMap::new(),
         })
     }
 }

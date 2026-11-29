@@ -225,7 +225,8 @@ facet is one of two kinds, and is never typed by hand:
      edges only, with its `display` column now filled.
    - **`link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json}`** is keyed by
      origin, because one fact may be written in both places and each keeps its own span.
-   - All three are written in one transaction by the one derivation.
+   - All of them (with `drawer_body_links`, below) are written in one transaction by the one
+     derivation.
    - **Rollback:** an older binary rederives at its own `DERIVATION_VERSION` (the check is `!=`). It
      writes `links` with its own script and never reads `prop_links` or `link_meta`. Its pass keeps
      typed `links` rows that no body declares, so property edges stored in `links` would have stayed
@@ -240,6 +241,19 @@ facet is one of two kinds, and is never typed by hand:
    - Readers join `link_meta` with the relation its origin names, so a row an older binary left
      behind is never read.
    - Spans are bytes into the node's stored org text (ADR-087).
+   - **Drawer links inside a body (T1 amendment, measured).** The body derivation already reads
+     property values, as org-roam does. So a link in a drawer that sits inside a body is also a
+     body edge in `links`, rel `references` or its `?rel=`. Such a drawer is an ID-less headline's,
+     or the node's own drawer in a body that still holds it (#1075). T1 keeps that `links` row, so
+     `links` stays exactly what it was, and adds the property row beside it.
+   - **The two rows are two derivations of one written link, never two facts.**
+     `drawer_body_links {src, dst, rel_type => body_sha}` lists each `links` row whose every
+     occurrence is such a link. A link under a key that names no relation is not one, because it
+     makes no property row. Every reader of both relations skips the listed rows, and compares the
+     rest through the D5.5 match key. A row is read only when its `body_sha` is the current body's,
+     as for `link_meta`.
+   - **Removing these rows from `links` is a later, separate stored-data change**, with its own
+     gate: before-and-after counts on copies of real stores. It follows #1075's repair.
 5. **Relation match key.** Relation names compare through a fold: ASCII lower-case, with `_` and `-`
    equal (owner's decision). `DEPENDS_ON`, `depends_on` and `depends-on` are one relation, and the
    declared name is its canonical spelling.
@@ -740,6 +754,18 @@ Revised after the owner named multi-KB integration and views as important.
    4. rollback: the old binary on the new store rederives to the old `links`, byte-identical, and no
       property edge is visible on any of its surfaces;
    5. rederive time is reported as a benchmark, never a gate.
+
+   **T1 shipped in parts** (T1a: the relations and the derivation; T1b: the option and the editor's
+   surfaces; T1c: the AI tools and Scheme primitives). In T1b:
+   - the `links` readers (`links_from`, `links_to`, `health_report`, `neighborhood`,
+     `linked_in_degree`) never change meaning. Each surface calls a reader that takes the reading;
+   - a layer that cannot read property edges (the daemon client, a remote hub) answers `all` with
+     `NotSupported`. The surface then shows the note-text links and says what it left out, never
+     `links` as the whole graph;
+   - the in-memory KB derives property edges on demand from the functions the store writes its
+     rows with, and keeps no second reverse index;
+   - destructive and published uses stay on `links` until decided separately: orphan cleanup and
+     the HTML subgraph export.
 3. **T2:**
    - the `kb-type` reader in `mae-kbtypes`;
    - vocabularies, label resolution and field and record tables (after mae-org's table view);
@@ -800,6 +826,11 @@ the web core's cross-KB views.
 6. **Proposed nodes are a reserved lifecycle property** (D15).
 
 Also decided: **vocabularies are one note per value** (D4).
+
+7. **Drawer links inside a body keep their body edge in T1** (coordinator's decision, 2026-11-28, on
+   T1's measurement of copies of real stores). D5.4's T1 amendment: `links` stays the body
+   derivation, the property row is added beside it, and `drawer_body_links` makes readers of both
+   count the link once. Taking it out of `links` is a separate change with its own gate.
 
 ## Review record (first adversarial review, 2026-11-28)
 

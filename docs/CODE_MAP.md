@@ -344,6 +344,7 @@ Source: `shared/kb/src/lib.rs`
 | `adr_parse` | mod |
 | `backup` | mod |
 | `capabilities` | mod |
+| `check` | mod |
 | `data_dir` | mod |
 | `edge_cache` | mod |
 | `embedding_client` | mod |
@@ -513,6 +514,7 @@ Source: `crates/scheme/src/lib.rs`
 | `compiler` | mod |
 | `env` | mod |
 | `ffi` | mod |
+| `hash_table` | mod |
 | `introspect` | mod |
 | `library` | mod |
 | `lisp_error` | mod |
@@ -766,7 +768,8 @@ Source: `shared/syntax/src/lib.rs`
 | `kill-buffer-by-name` | `scheme/src/runtime/editor_ops.rs` |
 | `line-beginning-position` | `scheme/src/runtime/state_sync_inject.rs` |
 | `line-end-position` | `scheme/src/runtime/state_sync_inject.rs` |
-| `list-directory` | `scheme/src/runtime/io_packages.rs` |
+| `list-directory` | `scheme/src/runtime/io_files.rs` |
+| `list-directory-recursive` | `scheme/src/runtime/io_files.rs` |
 | `load-path` | `scheme/src/runtime/io_packages.rs` |
 | `lsp-diagnostics` | `scheme/src/runtime/lsp_dap.rs` |
 | `lsp-document-symbols` | `scheme/src/runtime/lsp_dap.rs` |
@@ -788,10 +791,16 @@ Source: `shared/syntax/src/lib.rs`
 | `point-min` | `scheme/src/runtime/state_sync_inject.rs` |
 | `process-run` | `scheme/src/runtime/process_run.rs` |
 | `provide-feature` | `scheme/src/runtime/io_packages.rs` |
-| `read-file` | `scheme/src/runtime/io_packages.rs` |
+| `read-file` | `scheme/src/runtime/io_files.rs` |
 | `recent-files-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `recent-projects-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `redo-available?` | `scheme/src/runtime/state_sync_inject_kb.rs` |
+| `regex-captures` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-captures-all` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-find-all` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-match?` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-replace` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-split` | `scheme/src/runtime/regex_prims.rs` |
 | `region-active?` | `scheme/src/runtime/state_sync_inject.rs` |
 | `region-beginning` | `scheme/src/runtime/state_sync_inject.rs` |
 | `region-end` | `scheme/src/runtime/state_sync_inject.rs` |
@@ -818,12 +827,7 @@ Source: `shared/syntax/src/lib.rs`
 | `shell-read-output` | `scheme/src/runtime/state_sync_inject.rs` |
 | `shell-send-input` | `scheme/src/runtime/shell_agenda.rs` |
 | `string-contains?` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-downcase` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-join` | `scheme/src/runtime/misc_primitives.rs` |
 | `string-replace` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-split` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-trim` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-upcase` | `scheme/src/runtime/misc_primitives.rs` |
 | `switch-to-buffer` | `scheme/src/runtime/editor_ops.rs` |
 | `test-buffer-string` | `scheme/src/runtime/test_primitives.rs` |
 | `test-buffer-text` | `scheme/src/runtime/test_primitives.rs` |

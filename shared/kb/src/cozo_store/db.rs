@@ -15,26 +15,63 @@ impl CozoKbStore {
     /// `bulk_import` (many rows, one transaction). Touches NO links.
     pub(super) const NODE_PUT_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
                 aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint,
-                created_at, updated_at] <- [[
+                created_at, updated_at, kind_written, kind_key] <- [[
                 $id, $title, $kind, $body, $tags_json, $todo_state, $priority, $source, $source_version,
                 $aliases_json, $properties_json, $crdt_doc, $has_crdt,
                 $origin_instance, $assignee, $due_date, $sprint,
-                $created_at, $now
+                $created_at, $now, $kind_written, $kind_key
             ]]
             :put nodes {
                 id => title, kind, body, tags_json, todo_state, priority, source, source_version,
                 aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint,
-                created_at, updated_at
+                created_at, updated_at, kind_written, kind_key
             }"#;
     /// Bulk upsert into `nodes` from a `$rows` list (one script = one transaction =
     /// one fsync). Column order MUST match [`Self::node_row`].
-    const NODE_BULK_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at] <- $rows
-            :put nodes {id => title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at}"#;
+    const NODE_BULK_SCRIPT: &'static str = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at, kind_written, kind_key] <- $rows
+            :put nodes {id => title, kind, body, tags_json, todo_state, priority, source, source_version, aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date, sprint, created_at, updated_at, kind_written, kind_key}"#;
+
+    /// `nodes.kind_written` and `nodes.kind_key` for a node (ADR-114 D1/D3).
+    /// `kind_written` is the kind as written when it is known, else `''`
+    /// (unknown); `kind_key` is MAE's one caseless key of the kind, so `Task`
+    /// and `task` group together while what is stored keeps what was written.
+    pub(super) fn kind_columns(node: &Node) -> (String, String) {
+        let written = if node.kind_written.is_some() {
+            node.kind_str().to_string()
+        } else {
+            String::new()
+        };
+        let key = mae_sync::portable_name::fold_key(node.kind_str().trim());
+        (written, key)
+    }
     /// Bulk upsert into `links` from a `$rows` list, preserving ALL fields
     /// (rel_type/display/weight/confidence) — links are migrated verbatim (unlike
     /// `update_links_for_node`, which re-derives only body links as `related_to`).
     pub(super) const LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
             :put links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Bulk upsert into `link_meta` (ADR-121 D5.4) from a `$rows` list of
+    /// `[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha]`.
+    pub(super) const LINK_META_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha] <- $rows
+            :put link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json, body_sha}"#;
+    /// Bulk upsert into `prop_links` (ADR-121 D5.4), `links`' columns.
+    pub(super) const PROP_LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
+            :put prop_links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Remove every `prop_links` row of node `$id`.
+    pub(super) const PROP_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *prop_links{src, dst, rel_type}
+            :rm prop_links {src, dst, rel_type}"#;
+    /// Bulk upsert into `drawer_body_links` from `[src, dst, rel_type, body_sha]` rows.
+    pub(super) const DRAWER_LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, body_sha] <- $rows
+            :put drawer_body_links {src, dst, rel_type => body_sha}"#;
+    /// Remove every `drawer_body_links` row of node `$id`.
+    pub(super) const DRAWER_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *drawer_body_links{src, dst, rel_type}
+            :rm drawer_body_links {src, dst, rel_type}"#;
+    /// Remove the body-origin `link_meta` rows of node `$id`, leaving its
+    /// property-origin ones.
+    pub(super) const LINK_META_BODY_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, origin = 'body', *link_meta{src, dst, rel_type, origin}
+            :rm link_meta {src, dst, rel_type, origin}"#;
+    /// Remove every `link_meta` row of node `$id`.
+    pub(super) const LINK_META_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, *link_meta{src, dst, rel_type, origin}
+            :rm link_meta {src, dst, rel_type, origin}"#;
     /// Remove every outgoing link of node `$id`.
     pub(super) const LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *links{src, dst, rel_type}
             :rm links {src, dst, rel_type}"#;
@@ -99,6 +136,7 @@ impl CozoKbStore {
             Some(doc) => (doc.clone(), true),
             None => (vec![], false),
         };
+        let (kind_written, kind_key) = Self::kind_columns(node);
         Ok(vec![
             dv_str(&node.id),
             dv_str(&node.title),
@@ -124,6 +162,8 @@ impl CozoKbStore {
             // fall back to `now` only for a node that has never carried one.
             DataValue::from(node.created_at.unwrap_or(now)), // created_at
             DataValue::from(now),                            // updated_at
+            dv_str(&kind_written),                           // kind_written
+            dv_str(&kind_key),                               // kind_key
         ])
     }
     /// Build the parameter map for [`Self::NODE_PUT_SCRIPT`] from a node.
@@ -148,6 +188,7 @@ impl CozoKbStore {
             Some(doc) => (doc.clone(), true),
             None => (vec![], false),
         };
+        let (kind_written, kind_key) = Self::kind_columns(node);
         Ok(btree_params([
             ("id", dv_str(&node.id)),
             ("title", dv_str(&node.title)),
@@ -168,6 +209,8 @@ impl CozoKbStore {
             ("properties_json", dv_str(&properties_json)),
             ("crdt_doc", DataValue::Bytes(crdt_bytes)),
             ("has_crdt", DataValue::Bool(has_crdt)),
+            ("kind_written", dv_str(&kind_written)),
+            ("kind_key", dv_str(&kind_key)),
             ("origin_instance", dv_str(&origin_instance)),
             ("assignee", dv_str(&assignee)),
             ("due_date", DataValue::from(due_date)),
@@ -184,6 +227,46 @@ impl CozoKbStore {
             ("now", DataValue::from(now)),
         ]))
     }
+    /// [`Self::bulk_import`]'s property rows (ADR-121 D5.4): derived, never
+    /// copied. Every node's `prop_links` rows are written, with their
+    /// `link_meta` rows added to `meta_rows`; a node's drawer-only body rows
+    /// are written only for a copied `links` row they name.
+    fn bulk_put_property_rows(
+        &self,
+        nodes: &[Node],
+        copied: &std::collections::HashSet<(&str, &str, &str)>,
+        now: i64,
+        meta_rows: &mut Vec<DataValue>,
+    ) -> Result<(), KbStoreError> {
+        let (mut prop_rows, mut drawer_rows) = (Vec::new(), Vec::new());
+        for n in nodes {
+            let sha = Self::body_sha(&n.body);
+            let props = Self::derived_prop_links(n);
+            for e in &props.edges {
+                let (link, meta) = Self::edge_row_values(&n.id, e, DataValue::from(now), &sha);
+                prop_rows.push(link);
+                meta_rows.push(meta);
+            }
+            drawer_rows.extend(
+                props
+                    .drawer_only
+                    .iter()
+                    .filter(|(d, r)| copied.contains(&(n.id.as_str(), d.as_str(), r.as_str())))
+                    .map(|k| Self::drawer_row(&n.id, k, &sha)),
+            );
+        }
+        for (script, rows) in [
+            (Self::PROP_LINK_BULK_SCRIPT, prop_rows),
+            (Self::DRAWER_LINK_BULK_SCRIPT, drawer_rows),
+        ] {
+            if !rows.is_empty() {
+                self.run_mut_params(script, btree_params([("rows", DataValue::List(rows))]))
+                    .map_err(cozo_err)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Bulk-import `nodes` + `links` into this (fresh) store — nodes in one `:put`
     /// and links in another (two transactions, two fsyncs total) — for FAST
     /// migration. Unlike repeated `insert_node`, it does NOT re-derive links from
@@ -225,6 +308,36 @@ impl CozoKbStore {
             self.run_mut_params(
                 Self::LINK_BULK_SCRIPT,
                 btree_params([("rows", DataValue::List(rows))]),
+            )
+            .map_err(cozo_err)?;
+        }
+        // The links above are copied, not derived, so derive their
+        // `link_meta` here (ADR-121 D5.4), for each copied row that its
+        // node's body declares. Not by dropping the derivation stamp: that
+        // would also run the open-time typed-link repair on every migrated
+        // store, which can rewrite bodies.
+        let copied: std::collections::HashSet<(&str, &str, &str)> = links
+            .iter()
+            .map(|l| (l.src.as_str(), l.dst.as_str(), l.rel_type.as_str()))
+            .collect();
+        let mut meta_rows: Vec<DataValue> = nodes
+            .iter()
+            .flat_map(|n| {
+                let sha = Self::body_sha(&n.body);
+                Self::derived_links_full(n)
+                    .into_iter()
+                    .filter(|e| {
+                        copied.contains(&(n.id.as_str(), e.dst.as_str(), e.rel_type.as_str()))
+                    })
+                    .map(|e| Self::edge_row_values(&n.id, &e, DataValue::from(now), &sha).1)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        self.bulk_put_property_rows(nodes, &copied, now, &mut meta_rows)?;
+        if !meta_rows.is_empty() {
+            self.run_mut_params(
+                Self::LINK_META_BULK_SCRIPT,
+                btree_params([("rows", DataValue::List(meta_rows))]),
             )
             .map_err(cozo_err)?;
         }

@@ -137,6 +137,48 @@ impl KbQueryLayer for OffThreadQueryLayer {
         self.run_result(move |l| l.neighborhood(&id, depth))
     }
 
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        let id = id.to_string();
+        self.run_result(move |l| l.edges_from(&id, reading))
+    }
+
+    fn edges_to(
+        &self,
+        id: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        let id = id.to_string();
+        self.run_result(move |l| l.edges_to(&id, reading))
+    }
+
+    fn health_report_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        self.run_result(move |l| l.health_report_for(reading))
+    }
+
+    fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
+        let id = id.to_string();
+        self.run_result(move |l| l.neighborhood_for(&id, depth, reading))
+    }
+
+    fn linked_in_degree_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<HashMap<String, usize>, KbStoreError> {
+        self.run_result(move |l| l.linked_in_degree_for(reading))
+    }
+
     fn related(&self, id: &str, limit: usize) -> Result<Vec<(String, f64)>, KbStoreError> {
         let id = id.to_string();
         self.run_result(move |l| l.related(&id, limit))

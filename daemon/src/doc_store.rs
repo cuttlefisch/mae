@@ -1642,7 +1642,9 @@ impl DocStore {
         } else if let Some(kb) = coll_touched {
             refused = self.applied_switch_refusal(kb, doc_name, &doc.sync).await;
         }
-        refused = refused.or_else(|| Self::list_refusal(list, &doc.sync));
+        if refused.is_none() {
+            refused = self.applied_list_refusal(list, &doc.sync).await;
+        }
         match refused {
             Some(refused) => {
                 self.restore_from_storage(doc_name, doc).await?;

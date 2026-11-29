@@ -555,6 +555,21 @@ pub struct KbRegistry {
     pub declined_project_provisioning: Vec<PathBuf>,
 }
 
+/// Test-only count of the registry entries `find_by_uuid` compares (#1067),
+/// so a test pins the lookup's work instead of timing it. Compiled out of
+/// non-test builds, as `crate::search_work` is (#961).
+#[cfg(test)]
+pub(crate) mod lookup_work {
+    use std::cell::Cell;
+    thread_local!(static COMPARED: Cell<u64> = const { Cell::new(0) });
+    pub fn bump() {
+        COMPARED.with(|c| c.set(c.get() + 1));
+    }
+    pub fn take() -> u64 {
+        COMPARED.with(|c| c.replace(0))
+    }
+}
+
 impl KbRegistry {
     /// Whether the user has already declined project-KB provisioning for `root` (ADR-058
     /// Phase E). `root` is expected already-canonicalized (same discipline as
@@ -1163,7 +1178,11 @@ impl KbRegistry {
 
     /// Find an instance by UUID.
     pub fn find_by_uuid(&self, uuid: &str) -> Option<&KbInstance> {
-        self.instances.iter().find(|i| i.uuid == uuid)
+        self.instances.iter().find(|i| {
+            #[cfg(test)]
+            lookup_work::bump();
+            i.uuid == uuid
+        })
     }
 
     /// Find a mutable instance by name or UUID (ADR-019: the share path stamps
@@ -2761,21 +2780,17 @@ enabled = true
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// ADR-062 Phase A verification. The ADR's own numeric target is derived from
-    /// org-roam's documented scaling cliff (org-roam#2474/#1752/#2241 — multi-second to
-    /// multi-minute operations at ~3,000 *nodes*). That comparison is about per-node
-    /// content operations inside one KB store, not lookups against `KbRegistry` — which
-    /// holds metadata for *registered KB instances* (whole separate CozoDB stores a user
-    /// explicitly registered: one per project plus a handful of second-brain KBs), a
-    /// population that is architecturally bounded several orders of magnitude smaller than
-    /// KB-node counts. This test proves that bound empirically rather than asserting it:
-    /// even a synthetic 5,000-instance registry (already an unrealistic size — no real
-    /// user registers thousands of distinct KB stores) resolves a worst-case `find_by_uuid`
-    /// lookup in single-digit microseconds, nowhere near a user-observable latency budget.
-    /// A regression that made this scan accidentally quadratic (e.g. a nested lookup added
-    /// inside the loop) would blow this bound and fail loudly.
+    /// `find_by_uuid` scans the registry once: it compares each entry at most
+    /// once, and stops at the match. The registry holds registered KB
+    /// instances (one per project plus a few personal KBs), a population
+    /// orders of magnitude smaller than node counts, so one linear scan is
+    /// right. What must never happen is a regression to more than one scan
+    /// per lookup (a nested lookup inside the loop). #1067: this used to time
+    /// the lookup against a wall-clock budget, which failed under CPU
+    /// contention with no code change; counting compared entries pins the
+    /// same property deterministically.
     #[test]
-    fn registry_find_by_uuid_stays_well_under_budget_at_thousands_of_instances() {
+    fn registry_find_by_uuid_compares_each_entry_at_most_once() {
         fn synth(n: usize) -> KbRegistry {
             let mut reg = KbRegistry::default();
             for i in 0..n {
@@ -2806,20 +2821,21 @@ enabled = true
 
         for n in [500usize, 2000, 5000] {
             let reg = synth(n);
-            // Worst case: the target is the last element, forcing a full scan.
-            let target = format!("uuid-{:06}", n - 1);
-            let start = std::time::Instant::now();
-            for _ in 0..1000 {
-                assert!(reg.find_by_uuid(std::hint::black_box(&target)).is_some());
-            }
-            let per_call = start.elapsed() / 1000;
-            assert!(
-                per_call.as_micros() < 500,
-                "find_by_uuid at n={n} took {per_call:?}/call, expected well under 500us \
-                 (org-roam's own cliff is measured in seconds/minutes at comparable node \
-                 counts — a registry lookup regressing to even 1ms would still be 1000x \
-                 under that bar, so 500us catches a real regression without being flaky)"
+            let _ = lookup_work::take();
+            let last = format!("uuid-{:06}", n - 1);
+            assert!(reg.find_by_uuid(&last).is_some());
+            assert_eq!(lookup_work::take(), n as u64, "n={n}: the last entry");
+            assert_eq!(
+                reg.find_by_uuid("uuid-000000").map(|i| i.name.as_str()),
+                Some("kb-name-000000")
             );
+            assert_eq!(
+                lookup_work::take(),
+                1,
+                "n={n}: the first entry stops at once"
+            );
+            assert!(reg.find_by_uuid("no-such-uuid").is_none());
+            assert_eq!(lookup_work::take(), n as u64, "n={n}: a missing entry");
         }
     }
 }

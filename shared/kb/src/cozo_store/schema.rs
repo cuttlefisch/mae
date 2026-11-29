@@ -320,7 +320,7 @@ impl CozoKbStore {
     /// Create schema relations if they don't exist.
     fn ensure_schema(&self) -> Result<(), KbStoreError> {
         // Nodes relation
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create nodes {
                 id: String
@@ -342,23 +342,18 @@ impl CozoKbStore {
                 due_date: Int,
                 sprint: String,
                 created_at: Int,
-                updated_at: Int
+                updated_at: Int,
+                kind_written: String default '',
+                kind_key: String default ''
             }
             "#,
-        )
-        .or_else(|e| {
-            // :create fails if relation exists — that's fine
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
+
+        // ADR-114 D1/D3: a store made before the kind columns gains them.
+        self.ensure_kind_columns()?;
 
         // Links relation (typed relationships with confidence)
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create links {
                 src: String,
@@ -371,19 +366,23 @@ impl CozoKbStore {
                 created_at: Int
             }
             "#,
-        )
-        .or_else(|e| {
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
+
+        // ADR-121 D5.4: what `links` does not hold about a derived edge (its
+        // origin, its byte span, its unrecognised query keys). A SIBLING of
+        // `links`, never new columns on it: an older binary keeps writing
+        // `links` with its own column list, and never reads this relation.
+        // Readers always join it with `links`, so a row an older binary left
+        // behind is never seen.
+        self.create_if_absent(Self::LINK_META_DDL)?;
+        // ADR-121 D5.4 and the T1 amendment: property-origin edges, and the
+        // body rows that are the same written link as one. Siblings again,
+        // for the same reason: an older binary never touches them.
+        self.create_if_absent(Self::PROP_LINKS_DDL)?;
+        self.create_if_absent(Self::DRAWER_BODY_LINKS_DDL)?;
 
         // Pending updates (offline queue)
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create pending_updates {
                 id: Int
@@ -394,16 +393,7 @@ impl CozoKbStore {
                 created_at: Int
             }
             "#,
-        )
-        .or_else(|e| {
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
 
         // Counter for pending_updates auto-increment
         self.create_if_absent(
@@ -729,6 +719,124 @@ impl CozoKbStore {
             .map_err(cozo_err)?;
         Ok(())
     }
+    /// Add `nodes.kind_written` and `nodes.kind_key` to a store made before
+    /// them (ADR-114 D1/D3), and give every row a key. Cozo has no column
+    /// add, so the relation is `:replace`d with every row carried over:
+    /// `kind_written` unknown (`''`), `kind_key` the stored kind (the enum's
+    /// spelling, already its own caseless key). The FTS index is dropped
+    /// first (a relation with an index cannot be replaced) and rebuilt by
+    /// the ensure steps that follow, so a run that stops in between rebuilds
+    /// it on the next open. Afterwards, on every open, rows an older binary
+    /// wrote get their key back: its `:put` leaves both columns at `''`.
+    fn ensure_kind_columns(&self) -> Result<(), KbStoreError> {
+        let cols: Vec<String> = self
+            .run_immut("::columns nodes")
+            .map_err(cozo_err)?
+            .rows
+            .iter()
+            .filter_map(|r| r.first()?.get_str().map(str::to_string))
+            .collect();
+        // Like the FTS migration, a store this cannot repair (a damaged
+        // `nodes`) still opens: the failure is logged and the store is left
+        // as it was, never blocked.
+        if !cols.iter().any(|c| c == "kind_written") {
+            // Only a `nodes` with every column the migration carries over is
+            // touched; anything else is damaged, and is left exactly as it is.
+            let carried = Self::NODES_PRE_KIND_COLUMNS;
+            if !carried.iter().all(|c| cols.iter().any(|have| have == c)) {
+                tracing::warn!(
+                    "nodes lacks columns the kind-column migration carries; left unmigrated"
+                );
+                return Ok(());
+            }
+            // A relation with an index cannot be replaced: both come off, and
+            // the steps that follow put them back.
+            let _ = self.run_mut("::fts drop nodes:fts");
+            let _ = self.run_mut("::index drop nodes:kind_key");
+            if let Err(e) = self.run_mut(Self::NODES_KIND_COLUMNS_MIGRATION) {
+                // The FTS ensure step that follows recreates the dropped index.
+                tracing::warn!(error = %e, "nodes kind-column migration failed; store left unmigrated");
+                return Ok(());
+            }
+        }
+        // The index makes the heal below a lookup of the rows that need it,
+        // not a scan of every row (and its CRDT bytes) on every open. Cozo
+        // maintains it on every `:put`, an older binary's included.
+        if let Err(e) = self.run_mut("::index create nodes:kind_key {kind_key}") {
+            let msg = e.to_string();
+            if !msg.contains("already exists") && !msg.contains("conflicts with") {
+                tracing::warn!(error = %e, "nodes kind_key index could not be created");
+                return Ok(());
+            }
+        }
+        if let Err(e) = self.run_mut(
+            "?[id, kind_key] := *nodes:kind_key{kind_key: '', id}, *nodes{id, kind}, kind_key = kind \
+             :update nodes {id => kind_key}",
+        ) {
+            tracing::warn!(error = %e, "nodes kind_key heal failed");
+        }
+        Ok(())
+    }
+
+    /// The columns of `nodes` before the kind columns, every one of which the
+    /// migration carries over.
+    const NODES_PRE_KIND_COLUMNS: [&'static str; 19] = [
+        "id",
+        "title",
+        "kind",
+        "body",
+        "tags_json",
+        "todo_state",
+        "priority",
+        "source",
+        "source_version",
+        "aliases_json",
+        "properties_json",
+        "crdt_doc",
+        "has_crdt",
+        "origin_instance",
+        "assignee",
+        "due_date",
+        "sprint",
+        "created_at",
+        "updated_at",
+    ];
+
+    /// The `:replace` that adds the kind columns; see `ensure_kind_columns`.
+    const NODES_KIND_COLUMNS_MIGRATION: &'static str = r#"
+        ?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
+          aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee, due_date,
+          sprint, created_at, updated_at, kind_written, kind_key] :=
+            *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
+                   aliases_json, properties_json, crdt_doc, has_crdt, origin_instance, assignee,
+                   due_date, sprint, created_at, updated_at},
+            kind_written = '', kind_key = kind
+        :replace nodes {
+            id: String
+            =>
+            title: String,
+            kind: String,
+            body: String,
+            tags_json: String,
+            todo_state: String,
+            priority: String,
+            source: String,
+            source_version: Int,
+            aliases_json: String,
+            properties_json: String,
+            crdt_doc: Bytes,
+            has_crdt: Bool,
+            origin_instance: String,
+            assignee: String,
+            due_date: Int,
+            sprint: String,
+            created_at: Int,
+            updated_at: Int,
+            kind_written: String default '',
+            kind_key: String default ''
+        }
+    "#;
+
     /// Generate and store instance UUID if not already present.
     fn ensure_instance_id(&self) -> Result<(), KbStoreError> {
         let result = self

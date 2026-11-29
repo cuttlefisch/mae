@@ -113,8 +113,8 @@ pub use chartables::EMACS_VERSION as CHAR_TABLES_EMACS_VERSION;
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use kind::{OrgLanguage, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 pub use link_grammar::{
-    classify_link, classify_link_with, LinkClass, LinkKind, LinkTypes, DEFAULT_REL, MAIL_SCHEMES,
-    OTHER_SCHEMES, WEB_SCHEMES,
+    classify_link, classify_link_with, is_valid_rel, LinkClass, LinkKind, LinkTypes, DEFAULT_REL,
+    MAIL_SCHEMES, OTHER_SCHEMES, WEB_SCHEMES,
 };
 pub use options::{
     ParseOptions, TodoSequence, DEFAULT_LINK_TYPES, DEFAULT_MAX_DEPTH, MAX_DEPTH_CEILING,
@@ -142,6 +142,7 @@ pub use span::Span;
 pub use text::LineEnding;
 pub use views::{
     Block, Headline, Keyword, Link, LinkAbbrevs, LinkFormat, LinkInfo, Property, PropertyDrawer,
+    Table, TableCell, TableRow, ROW_MARKS,
 };
 
 use rowan::GreenNode;

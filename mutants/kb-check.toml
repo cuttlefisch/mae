@@ -1,0 +1,62 @@
+# mae check's report contract and dangling (shared/kb/src/check/), each
+# pinned by a test in check/dangling_tests.rs.
+
+[[mutant]]
+id = "kb-check/qualified-is-dangling"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_shop_fixture_reads_as_its_expected_report_says)"
+ref = "a qualified (?kb=) link is never dangling"
+[[mutant.edit]]
+file = "shared/kb/src/check/dangling.rs"
+find = '''            if l.target.is_empty() || qualified || ids.contains(&l.target) {'''
+replace = '''            if l.target.is_empty() || ids.contains(&l.target) {'''
+
+[[mutant]]
+id = "kb-check/key-stripped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_key_is_the_unstripped_line_and_an_absent_key_names_its_subject)"
+ref = "the key hashes the line unstripped"
+[[mutant.edit]]
+file = "shared/kb/src/check/report.rs"
+find = '''    (line, sha256_hex(&text.as_bytes()[start..end]))'''
+replace = '''    (line, sha256_hex(text[start..end].trim().as_bytes()))'''
+
+[[mutant]]
+id = "kb-check/jsonl-unsorted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(jsonl_keeps_field_order_every_duplicate_and_the_sort)"
+ref = "JSONL is sorted by (file, line, check, key)"
+[[mutant.edit]]
+file = "shared/kb/src/check/report.rs"
+find = '''    sort(&mut sorted);
+'''
+replace = '''    let _ = sort;
+'''
+
+[[mutant]]
+id = "kb-check/jsonl-dedup"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(jsonl_keeps_field_order_every_duplicate_and_the_sort)"
+ref = "findings are a multiset, never deduplicated"
+[[mutant.edit]]
+file = "shared/kb/src/check/report.rs"
+find = '''    sort(&mut sorted);
+'''
+replace = '''    sort(&mut sorted);
+    sorted.dedup();
+'''
+
+[[mutant]]
+id = "kb-check/suppressed-counts"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_exit_code_counts_unsuppressed_errors_only)"
+ref = "a suppressed finding does not count toward the exit code"
+[[mutant.edit]]
+file = "shared/kb/src/check/report.rs"
+find = '''            .any(|f| f.severity == Severity::Error && !f.suppressed),'''
+replace = '''            .any(|f| f.severity == Severity::Error),'''

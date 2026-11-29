@@ -1,5 +1,17 @@
 use crate::options::{parse_option_bool, parse_option_int};
 
+/// The health report's line naming which property links it counts (ADR-121
+/// D1), and why they are missing when the layer could not read them.
+fn property_edges_lines(reading: mae_kb::PropertyEdgeReading, note: Option<&str>) -> Vec<String> {
+    match (reading, note) {
+        (mae_kb::PropertyEdgeReading::Declared, _) => Vec::new(),
+        (_, Some(why)) => vec![format!("Property links: not counted ({why})")],
+        (_, None) => {
+            vec!["Property links: all (kb_show_property_edges), each fact once".to_string()]
+        }
+    }
+}
+
 /// Parse a `notify_route_*` option value into a notification [`Surface`].
 fn parse_notify_surface(value: &str) -> Result<crate::notifications::Surface, String> {
     crate::notifications::Surface::parse(value).ok_or_else(|| {
@@ -187,6 +199,7 @@ impl super::Editor {
                 self.kb.federated_max_fanout_instances.to_string()
             }
             "kb_remote_hub_timeout_ms" => self.kb.remote_hub_timeout_ms.to_string(),
+            "kb_show_property_edges" => self.kb.property_edges.as_option().to_string(),
             "kb_dailies_dir" => self
                 .kb
                 .dailies_dir
@@ -383,16 +396,81 @@ impl super::Editor {
             // unconditionally here, silently making every dynamically-
             // registered option unreadable via `(get-option ...)` despite
             // being listed in `*option-list*`/docs.
-            _ => self
-                .option_registry
-                .dynamic_value(def.name.as_ref())?
-                .to_string(),
+            _ => self.get_option_rest(def.name.as_ref())?,
         };
         Some((value, def))
     }
 
+    /// What `get_option`'s match does not name: the Scheme limits, then the
+    /// dynamically registered options.
+    fn get_option_rest(&self, name: &str) -> Option<String> {
+        let l = &self.scheme_limits;
+        match name {
+            "scheme_read_file_max_bytes" => Some(l.read_file_max_bytes.to_string()),
+            "scheme_directory_walk_max_entries" => Some(l.directory_walk_max_entries.to_string()),
+            "scheme_regex_size_limit" => Some(l.regex_size_limit.to_string()),
+            _ => Some(self.option_registry.dynamic_value(name)?.to_string()),
+        }
+    }
+
     /// Set an option by name or alias, returning a confirmation message.
     /// KB federation option setters, out of `set_option` to keep it from growing.
+    /// What `set_option`'s match does not name: the Scheme limits, then the
+    /// dynamically registered options (see the comment on the arm that calls it).
+    fn set_option_rest(&mut self, def_name: &str, value: &str) -> Result<(), String> {
+        if matches!(
+            def_name,
+            "scheme_read_file_max_bytes"
+                | "scheme_directory_walk_max_entries"
+                | "scheme_regex_size_limit"
+        ) {
+            return self.set_scheme_limit(def_name, value);
+        }
+        if self.option_registry.dynamic_value(def_name).is_none() {
+            return Err(format!(
+                "Option '{}' is registered but has no set_option handler \
+                 (this is an editor bug, not a user error — file it)",
+                def_name
+            ));
+        }
+        if let Some(def) = self.option_registry.find(def_name) {
+            match def.kind {
+                crate::options::OptionKind::Bool => {
+                    parse_option_bool(value)?;
+                }
+                crate::options::OptionKind::Int => {
+                    parse_option_int(value)?;
+                }
+                crate::options::OptionKind::Float => {
+                    value
+                        .parse::<f64>()
+                        .map_err(|_| format!("Invalid float: '{}'", value))?;
+                }
+                crate::options::OptionKind::String | crate::options::OptionKind::Theme => {}
+            }
+        }
+        self.option_registry
+            .set_dynamic_value(def_name, value.to_string());
+        Ok(())
+    }
+
+    /// A Scheme limit: a positive integer, never zero (which would refuse every
+    /// file, walk or pattern) and never clamped to something else silently.
+    fn set_scheme_limit(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let v: usize = match value.trim().parse() {
+            Ok(n) if n > 0 => n,
+            _ => return Err(format!("{name} must be a positive integer, not '{value}'")),
+        };
+        match name {
+            "scheme_read_file_max_bytes" => self.scheme_limits.read_file_max_bytes = v,
+            "scheme_directory_walk_max_entries" => {
+                self.scheme_limits.directory_walk_max_entries = v
+            }
+            _ => self.scheme_limits.regex_size_limit = v,
+        }
+        Ok(())
+    }
+
     fn set_kb_federation_option(&mut self, name: &str, value: &str) -> Result<(), String> {
         let v: u64 = value
             .parse()
@@ -1034,6 +1112,10 @@ impl super::Editor {
             }
             "kb_federated_max_fanout_instances" | "kb_remote_hub_timeout_ms" => {
                 self.set_kb_federation_option(name, value)?
+            }
+            "kb_show_property_edges" => {
+                self.kb.property_edges = mae_kb::PropertyEdgeReading::parse(value)
+                    .ok_or_else(|| format!("Invalid value '{value}': expected declared or all"))?;
             }
             "format_on_save" => {
                 self.format_on_save = parse_option_bool(value)?;
@@ -1733,32 +1815,7 @@ impl super::Editor {
             // those earlier gaps — into a value that looks like it was
             // set but never actually changed anywhere. Must still error,
             // not silently no-op.
-            _ => {
-                if self.option_registry.dynamic_value(&def_name).is_none() {
-                    return Err(format!(
-                        "Option '{}' is registered but has no set_option handler \
-                         (this is an editor bug, not a user error — file it)",
-                        def_name
-                    ));
-                }
-                if let Some(def) = self.option_registry.find(&def_name) {
-                    match def.kind {
-                        crate::options::OptionKind::Bool => {
-                            parse_option_bool(value)?;
-                        }
-                        crate::options::OptionKind::Int => {
-                            parse_option_int(value)?;
-                        }
-                        crate::options::OptionKind::Float => {
-                            value
-                                .parse::<f64>()
-                                .map_err(|_| format!("Invalid float: '{}'", value))?;
-                        }
-                        crate::options::OptionKind::String | crate::options::OptionKind::Theme => {}
-                    }
-                }
-                self.option_registry.set_dynamic_value(&def_name, value.to_string());
-            }
+            _ => self.set_option_rest(&def_name, value)?,
         }
         // ADR-063 Phase B: record that this option was explicitly set (by init.scm,
         // `:set`, or an MCP/Scheme `set-option!` call) — distinct from "still at its
@@ -2110,42 +2167,51 @@ impl super::Editor {
         self.display_buffer(buf_idx);
     }
 
+    /// The health report a health surface shows, under
+    /// `kb_show_property_edges` (ADR-121 D1), and why property links are left
+    /// out when the layer cannot read them. Prefer the query layer (Phase D:
+    /// the daemon's cozo under a thin primary, else the local cozo via
+    /// FederatedQuery), then the local store. Under a thin primary the local
+    /// store is empty, so routing through the query layer is what makes the
+    /// report accurate. No error channel on this display path: log and fall
+    /// back to the local store rather than show an empty report (ADR-086).
+    pub(crate) fn kb_health_report_for_display(
+        &self,
+    ) -> (Option<mae_kb::store::HealthReport>, Option<String>) {
+        let reading = self.kb.property_edges;
+        let local_store_report = || {
+            self.kb.store.as_ref().and_then(|s| {
+                let (read, _) = mae_kb::read_or_declared(reading, |r| s.health_report_for(r));
+                read.map_err(
+                    |e| tracing::warn!(error = %e, "Local KB store failed computing health report"),
+                )
+                .ok()
+            })
+        };
+        let Some(q) = self.kb.query_layer() else {
+            return (local_store_report(), None);
+        };
+        let (read, note) = mae_kb::read_or_declared(reading, |r| q.health_report_for(r));
+        let report = match read {
+            Ok(report) => report.or_else(local_store_report),
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "KB query layer failed computing health report; falling back to the local store"
+                );
+                local_store_report()
+            }
+        };
+        (report, note)
+    }
+
     pub fn show_kb_health_report(&mut self) {
         let mut lines = Vec::new();
         lines.push("KB Health Report".to_string());
         lines.push("================".to_string());
         lines.push(String::new());
 
-        // Prefer the query layer (Phase D: the daemon's cozo under a thin primary,
-        // else the local cozo via FederatedQuery), then the local store, then the
-        // in-memory mirror. Under a thin primary the local store/mirror are empty, so
-        // routing through the query layer is what makes the report accurate.
-        // No error channel on this display path; log and fall back to the local
-        // store rather than silently showing an empty/missing report (ADR-086).
-        let local_store_report =
-            || {
-                self.kb.store.as_ref().and_then(|s| match s.health_report() {
-                Ok(report) => Some(report),
-                Err(e) => {
-                    tracing::warn!(error = %e, "Local KB store failed computing health report");
-                    None
-                }
-            })
-            };
-        let store_report = match self.kb.query_layer() {
-            Some(q) => match q.health_report() {
-                Ok(report) => report.or_else(local_store_report),
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "KB query layer failed computing health report; falling back to the local store"
-                    );
-                    local_store_report()
-                }
-            },
-            None => local_store_report(),
-        };
-
+        let (store_report, note) = self.kb_health_report_for_display();
         if let Some(ref report) = store_report {
             lines.push(format!(
                 "Source: CozoDB ({})",
@@ -2154,6 +2220,10 @@ impl super::Editor {
                     .as_ref()
                     .map(|s| s.backend_name())
                     .unwrap_or("?")
+            ));
+            lines.extend(property_edges_lines(
+                self.kb.property_edges,
+                note.as_deref(),
             ));
             lines.push(format!("Total nodes: {}", report.total_nodes));
             lines.push(format!("Total links: {}", report.total_links));
@@ -2255,6 +2325,8 @@ impl super::Editor {
         } else {
             // Fallback: in-memory KnowledgeBase report.
             lines.push("Source: in-memory (CozoDB store not available)".to_string());
+            let why = "the in-memory report reads note-text links only";
+            lines.extend(property_edges_lines(self.kb.property_edges, Some(why)));
             let report = self.kb.primary.health_report();
             lines.push(format!("Total nodes: {}", report.total_nodes));
             lines.push(format!("Total links: {}", report.total_links));

@@ -1,0 +1,23 @@
+:PROPERTIES:
+:ID: scheme:string-prefix?
+:KIND: scheme_api
+:END:
+#+title: Scheme: string-prefix?
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(string-prefix? PREFIX STRING)
+(string-suffix? SUFFIX STRING)
+#+end_src
+
+#t if PREFIX begins STRING (or SUFFIX ends it). The pattern comes first, as in SRFI 13.
+
+** Example
+#+begin_src scheme
+(filter (lambda (p) (string-suffix? ".org" p)) paths)
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

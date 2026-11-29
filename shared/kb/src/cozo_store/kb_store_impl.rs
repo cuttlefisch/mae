@@ -150,8 +150,11 @@ impl KbStore for CozoKbStore {
     fn delete_node(&self, id: &str) -> Result<(), KbStoreError> {
         // `:rm` (not `:delete`): `:rm` removes whole rows.
         let script = format!(
-            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::LINKS_FROM_RM_SCRIPT,
+            Self::LINK_META_FROM_RM_SCRIPT,
+            Self::PROP_LINKS_FROM_RM_SCRIPT,
+            Self::DRAWER_LINKS_FROM_RM_SCRIPT,
             Self::META_MEMBERS_RM_SCRIPT,
             Self::ATTACHMENTS_RM_SCRIPT,
         );
@@ -164,10 +167,10 @@ impl KbStore for CozoKbStore {
         self.get_node_projecting(
             id,
             r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                    aliases_json, properties_json, crdt_doc, has_crdt]
+                    aliases_json, properties_json, crdt_doc, has_crdt, kind_written]
                     := id = $id,
                        *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                              aliases_json, properties_json, crdt_doc, has_crdt}"#,
+                              aliases_json, properties_json, crdt_doc, has_crdt, kind_written}"#,
         )
     }
 
@@ -347,8 +350,10 @@ impl KbStore for CozoKbStore {
     fn add_link(&self, src: &str, dst: &str, display: Option<&str>) -> Result<(), KbStoreError> {
         let now = self.now_epoch();
         self.run_mut_params(
-            r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, "related_to", $display, 1.0, 1.0, $now]]
-            :put links {src, dst, rel_type => display, weight, confidence, created_at}"#,
+            r#"{ ?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, "related_to", $display, 1.0, 1.0, $now]]
+            :put links {src, dst, rel_type => display, weight, confidence, created_at} }
+            { ?[src, dst, rel_type] <- [[$src, $dst, "related_to"]]
+            :rm drawer_body_links {src, dst, rel_type} }"#,
             btree_params([
                 ("src", dv_str(src)),
                 ("dst", dv_str(dst)),
@@ -363,8 +368,12 @@ impl KbStore for CozoKbStore {
     fn remove_link(&self, src: &str, dst: &str) -> Result<(), KbStoreError> {
         self.run_mut_params(
             r#"
-            ?[src, dst, rel_type] := src = $src, dst = $dst, *links{src, dst, rel_type}
-            :rm links {src, dst, rel_type}
+            { ?[src, dst, rel_type] := src = $src, dst = $dst, *links{src, dst, rel_type}
+              :rm links {src, dst, rel_type} }
+            { ?[src, dst, rel_type, origin] := src = $src, dst = $dst, origin = 'body', *link_meta{src, dst, rel_type, origin}
+              :rm link_meta {src, dst, rel_type, origin} }
+            { ?[src, dst, rel_type] := src = $src, dst = $dst, *drawer_body_links{src, dst, rel_type}
+              :rm drawer_body_links {src, dst, rel_type} }
             "#,
             btree_params([("src", dv_str(src)), ("dst", dv_str(dst))]),
         )
@@ -472,9 +481,9 @@ impl KbStore for CozoKbStore {
 
     fn load_all(&self) -> Result<Vec<Node>, KbStoreError> {
         let query = r#"?[id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                    aliases_json, properties_json, crdt_doc, has_crdt]
+                    aliases_json, properties_json, crdt_doc, has_crdt, kind_written]
                     := *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
-                              aliases_json, properties_json, crdt_doc, has_crdt},
+                              aliases_json, properties_json, crdt_doc, has_crdt, kind_written},
                     title != ""
                     :order id"#;
         // B-5: a malformed / short-arity stored row (e.g. one left by an older
@@ -705,6 +714,13 @@ impl KbStore for CozoKbStore {
 
     fn health_report(&self) -> Result<HealthReport, KbStoreError> {
         CozoKbStore::health_report(self)
+    }
+
+    fn health_report_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<HealthReport, KbStoreError> {
+        CozoKbStore::health_report_for(self, reading)
     }
 
     fn detect_reimport_stale_files(&self) -> Result<Vec<ReimportStaleFile>, KbStoreError> {

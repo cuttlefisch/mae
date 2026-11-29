@@ -2,7 +2,306 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.241] - 2026-11-29
+
+
+
+
+### Features
+
+- *(daemon)* A mesh-pushed node-list change is verified, or ends the session (#727 part 3) ([ca03227](https://github.com/cuttlefisch/mae/commit/ca032278c374e3a162c3670203eed1fb3b276a2d))
+
+### Bug Fixes
+
+- *(daemon)* The node-list guard accepts an E2E title blank and a redelivery (#727 part 3, review) ([9140b97](https://github.com/cuttlefisch/mae/commit/9140b972facb1a9960131c3f9cc586e7c6e2acf3))
+
+### Documentation
+
+- *(adr-036)* Amendment 2 G6, the mesh's live push (#727 part 3) ([5ca0cb5](https://github.com/cuttlefisch/mae/commit/5ca0cb5e71aa4fd81dacfcea5a27144d838ac25e))
+
+### Testing
+
+- *(daemon)* A mesh-pushed node-list change must carry its signed op (#727 part 3) ([d4d801e](https://github.com/cuttlefisch/mae/commit/d4d801ee727e85db6fa540a21970696ac7321388))
+
+## [0.14.240] - 2026-11-29
+
+
+
+
+### Features
+
+- *(scheme)* String search primitives and a scan benchmark ([3d40edf](https://github.com/cuttlefisch/mae/commit/3d40edf116235c20d946b621c559d816e1eac974))
+- *(mae)* Mae --test PATH --clean is hermetic ([219da39](https://github.com/cuttlefisch/mae/commit/219da3985eba542b7fb922f6c01e632508f06656))
+- *(mae)* Mae check runs ADR-121's dangling check as hermetic JSONL ([71233c8](https://github.com/cuttlefisch/mae/commit/71233c80cc7d7b4ae051f392f6f2ca115233f537))
+- *(mutate)* A Scheme test runner, and --test-filter that filters ([5ade747](https://github.com/cuttlefisch/mae/commit/5ade747268ca6f79929ec5237a6762e210b11c75))
+- *(mae)* --test-timeout ends a hung test run; the Scheme runner uses it ([76ed7d5](https://github.com/cuttlefisch/mae/commit/76ed7d5df3409f2d204c0d639a0d38148ae08412))
+
+### Bug Fixes
+
+- *(scheme)* A guard catches an unbound variable ([202557b](https://github.com/cuttlefisch/mae/commit/202557bf502ad7ea38b4140bc859981474197e1b))
+
+### Testing
+
+- *(org)* Pin that a table's body rows are ragged ([95b35a8](https://github.com/cuttlefisch/mae/commit/95b35a8d4d7bc43febbbf3798ce60848c9d4281b))
+- *(org)* Emacs oracle rows for the string primitives' manual pages ([64bb7f4](https://github.com/cuttlefisch/mae/commit/64bb7f4a0d36a582321ee0c2c87347401a2c49f8))
+- *(core)* The five string docs are backed by the stdlib's registrations ([2356f13](https://github.com/cuttlefisch/mae/commit/2356f138d2d3d73a806e21477cded07408f76c3b))
+- *(mae)* The hermetic e2e tests build on Windows ([9b368cb](https://github.com/cuttlefisch/mae/commit/9b368cbd9d8ccc10bdbe40f3de924910eb672835))
+
+### Miscellaneous
+
+- Bump version to 0.14.239 ([c38e5d1](https://github.com/cuttlefisch/mae/commit/c38e5d10a21d8646f6469d77627446455fcf8802))
+- Bump version to 0.14.240 ([c179aa5](https://github.com/cuttlefisch/mae/commit/c179aa509762e0ef8d4a5dc2568d856ae1015c29))
+
+### Kb
+
+- Read the graph under a property-edge reading (ADR-121 T1b, core) ([a1fc0b9](https://github.com/cuttlefisch/mae/commit/a1fc0b9ce334fad0863a498399441beb11ab7c72))
+- Kb_show_property_edges and the editor's graph surfaces (ADR-121 T1b) ([a649f38](https://github.com/cuttlefisch/mae/commit/a649f388c0bac379a123a9ce05be50139f46ddd3))
+
+## [0.14.238] - 2026-11-29
+
+
+
+
+### Testing
+
+- *(kb)* Pin the registry lookup by compared entries, not a wall-clock budget ([02fcb22](https://github.com/cuttlefisch/mae/commit/02fcb2256a202f3d529976d2dc220dab2432e964))
+
+### Miscellaneous
+
+- Bump version to 0.14.238 ([a7fcc8a](https://github.com/cuttlefisch/mae/commit/a7fcc8a5e6517be5f661414a67532446941fbb73))
+
+## [0.14.237] - 2026-11-29
+
+
+
+
+### Features
+
+- *(scheme)* File primitives raise errors; sorted and recursive listings ([7dd4687](https://github.com/cuttlefisch/mae/commit/7dd46879533e3147309725c95dacebf984f84d27))
+- *(scheme)* Linear-time regular expressions ([ed98382](https://github.com/cuttlefisch/mae/commit/ed98382066d0fe3e94cda77dedff416e98e25453))
+- *(scheme)* Hash tables, stable sorts, a seeded generator, Unicode folding ([23ddb6a](https://github.com/cuttlefisch/mae/commit/23ddb6acf7a03e8b78780e39a0a96b5daa8ae3f8))
+
+### Bug Fixes
+
+- *(scheme)* Guard catches correctly as the argument of a call ([9d9119e](https://github.com/cuttlefisch/mae/commit/9d9119edc697087a41f0e35d217c76ea475cb298))
+- *(core)* The scheme_* limit options are real options ([b4011da](https://github.com/cuttlefisch/mae/commit/b4011da626c2d2d5d92e58cda7a0c66bc8f4c613))
+- *(core)* The new Scheme primitives pass the doc-parity guard ([e9b4b78](https://github.com/cuttlefisch/mae/commit/e9b4b785ed61f12c793aa8562f4a4303a1816823))
+
+### Performance
+
+- *(scheme)* Character indexing is constant-time, so string loops are linear ([0517c78](https://github.com/cuttlefisch/mae/commit/0517c78d99271d07e57b566390ca85ec5dc7548f))
+
+### Refactor
+
+- *(scheme)* Split regex registration under the function-length ceiling ([93df50b](https://github.com/cuttlefisch/mae/commit/93df50b37c2e17a0a516f25b67e99bffe0510850))
+- *(scheme)* Split collection and Unicode registration under the ceiling ([c907d88](https://github.com/cuttlefisch/mae/commit/c907d88ebe07ca6538912ffcb87a572fb47d3343))
+
+### Testing
+
+- *(scheme)* Re-anchor the symlink mutant after rustfmt ([d086a87](https://github.com/cuttlefisch/mae/commit/d086a87f07c8795f57023b79a7622b530f4426d7))
+- *(scheme)* Bound read-file's read with a finite oracle, not /dev/zero ([74da7e8](https://github.com/cuttlefisch/mae/commit/74da7e8a43635614f9033af4a9ae1d26cf18a327))
+- *(scheme)* Read-file on a missing file raises, the old test expected text ([af6d053](https://github.com/cuttlefisch/mae/commit/af6d05342db1acdc8768121eb566f28665eeb677))
+- *(scheme)* Close the two test gaps the collection mutants found ([b363d50](https://github.com/cuttlefisch/mae/commit/b363d504566556ca0b700072e60d196bd9a593d9))
+- *(org)* Emacs oracle rows for the new Scheme manual pages ([76b7afb](https://github.com/cuttlefisch/mae/commit/76b7afb817f8789d55110b5547432b19b9c605a9))
+
+### Miscellaneous
+
+- Bump version to 0.14.236 ([94b5888](https://github.com/cuttlefisch/mae/commit/94b58884f2a61abb9481ac740d0f03baf5e24ebd))
+- Bump version to 0.14.237 ([f0cfea9](https://github.com/cuttlefisch/mae/commit/f0cfea960877f6881a808a25c1add70223c7e2aa))
+
+## [mae-org-v0.13.0] - 2026-11-29
+
+
+
+
+### Features
+
+- *(org)* The table view, one table derivation (ADR-121 D2; mae-org 0.13.0) ([8a50fa4](https://github.com/cuttlefisch/mae/commit/8a50fa425e219878b6e76c73f9573fa30f7ad0f0))
+
+### Bug Fixes
+
+- *(kb)* Health-report hubs are ranked by id among equals, one ranking ([72c2cca](https://github.com/cuttlefisch/mae/commit/72c2ccae9bad017af21db20a347f93797ae3e768))
+
+### Miscellaneous
+
+- Bump version to 0.14.235 ([1a6dccf](https://github.com/cuttlefisch/mae/commit/1a6dccffe3d8529ca7bf8d23741a763a567b350f))
+
+## [0.14.234] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(site)* A floors group is a stacked ring, not text on its floor ([9ffe8a5](https://github.com/cuttlefisch/mae/commit/9ffe8a5bbb340ff96a3d5f52c72649217aa1585c))
+
+### Miscellaneous
+
+- Bump version to 0.14.234 ([6142550](https://github.com/cuttlefisch/mae/commit/61425503493bfb3bcad9e2f4cf25b4e2b43dd7df))
+
+## [0.14.233] - 2026-11-29
+
+
+
+
+### Features
+
+- *(site)* The floors view package (ADR-122) ([4acf5f6](https://github.com/cuttlefisch/mae/commit/4acf5f6e3e64a54dc2623ee76df34a06aa3b95b0))
+- *(site)* A floors selection lights its whole placement chain down ([6049a82](https://github.com/cuttlefisch/mae/commit/6049a82b96c0a8762426dcd2d365ae18c3de1350))
+- *(site)* Floors labels face the camera and never overlap ([0577944](https://github.com/cuttlefisch/mae/commit/0577944b72a318132d944c55575b511dacc5f09d))
+- *(site)* Zoom and pan on the focused floor ([511c23a](https://github.com/cuttlefisch/mae/commit/511c23a14895d1db08fee6f9884299d0806d1728))
+- *(site)* A floor can declare that its nodes rest on nothing ([e40659d](https://github.com/cuttlefisch/mae/commit/e40659d93c88fb7b0228d8ba5fc1047506701c29))
+
+### Bug Fixes
+
+- *(kb)* A node-buffer save never stores the node's own drawer as its body (#1075) ([2285165](https://github.com/cuttlefisch/mae/commit/2285165e0681465fbc5563d0d2a9de800e6ff88d))
+- *(kb)* Keep a body's leading comment through a node-buffer save (#1075) ([9828c08](https://github.com/cuttlefisch/mae/commit/9828c0838e55cd35ceff19df292080e92411be89))
+- *(site)* Floors view fits its stage, stairs end on their circles ([add1546](https://github.com/cuttlefisch/mae/commit/add15460d2a6cb6dd53d1b8ec6982b7643ff8cc2))
+- *(site)* The lowest floor's nodes are not unanchored gaps ([f69b88b](https://github.com/cuttlefisch/mae/commit/f69b88bce3416d6bd39a359be5a50f1d59c1bc17))
+- *(site)* Clicks reach the focused floor's nodes ([409bacd](https://github.com/cuttlefisch/mae/commit/409bacda07905de85d593848f25924a6c0d38ab8))
+- *(site)* Dragging the floors never selects the labels' text ([1c2ee4e](https://github.com/cuttlefisch/mae/commit/1c2ee4ebe240eba6e20073ec9a82d5dda17d6c25))
+- *(site)* Context floors are inert while a floor is focused ([e959d08](https://github.com/cuttlefisch/mae/commit/e959d08e5fc445703b80bd16352ff60a88a3530e))
+
+### Documentation
+
+- *(adr)* ADR-122, the system map's floors view ([3c33d7d](https://github.com/cuttlefisch/mae/commit/3c33d7d5f427bf2a5f098b29c8761e3a895e643b))
+- *(adr-122)* Spanning columns and per-element opacity ([64cdb80](https://github.com/cuttlefisch/mae/commit/64cdb80aa08c4231cc4bbb3e1adf7431fdc7a3e2))
+- Freeze the floor_model/1 contract, with an example ([ec39382](https://github.com/cuttlefisch/mae/commit/ec393827409c25be64adbb8b379143b755fa3af0))
+
+### Testing
+
+- *(daemon)* The close-vs-tick test detects a hang, not a slow disk (#1088) ([0ce47b9](https://github.com/cuttlefisch/mae/commit/0ce47b91799d850f040ba27ced542a0acbb65541))
+
+### Miscellaneous
+
+- Bump version to 0.14.233 ([84f2495](https://github.com/cuttlefisch/mae/commit/84f24955c7f49c1b30fdd14b8c967363c4d9fc65))
+
+## [0.14.232] - 2026-11-29
+
+
+
+
+### Features
+
+- *(org)* A property's value span, and is_valid_rel public (ADR-121 T1; mae-org 0.12.0) ([2f96c56](https://github.com/cuttlefisch/mae/commit/2f96c56962710e9ce55ea7b1bbb0f44e6f72ea3b))
+- *(kb)* Property links are edges in prop_links (ADR-121 T1, storage) ([ca44889](https://github.com/cuttlefisch/mae/commit/ca448895194a1f2b6d5f85f86c6790c2ca842135))
+
+### Bug Fixes
+
+- *(kb)* T1 review: fresh-only property reads, direct link writes, hostile keys ([bd7f24b](https://github.com/cuttlefisch/mae/commit/bd7f24bfcc132d08878659a15e449b22ccbc4037))
+
+### Performance
+
+- *(kb)* Skip the drawer parse for a body with no :PROPERTIES: line ([c25ac9a](https://github.com/cuttlefisch/mae/commit/c25ac9ad7d6ee102da6a6e3667c79c085fc1d9df))
+
+### Refactor
+
+- *(kb)* Bulk_import's property rows in their own function ([80b1829](https://github.com/cuttlefisch/mae/commit/80b182916573ea896a3d82e2f1d56847fafc76ff))
+
+### Documentation
+
+- *(adr)* ADR-121 D5.4's T1 amendment: drawer links inside a body ([b5c3711](https://github.com/cuttlefisch/mae/commit/b5c3711d6a6a360346370ff26ca38b84f1c07cd2))
+
+### Testing
+
+- *(kb)* Declared mutants for ADR-121 T1's property edges; drop a dead guard ([3a91e7d](https://github.com/cuttlefisch/mae/commit/3a91e7d7959a2deb2c6b65027e40511a553fef70))
+- *(kb)* Keep kb-link-meta's anchors unique beside T1's property rows ([0f61397](https://github.com/cuttlefisch/mae/commit/0f613972dc7271453ed125c5628c158e586a9ffe))
+- *(kb)* The union test folds relations in both directions ([6333be0](https://github.com/cuttlefisch/mae/commit/6333be0e613f9fc06c2e862f96af70ee6c8af3d3))
+- *(daemon)* Backup verify's corrupt-store test asserts "not opened", not a panic ([0de56d4](https://github.com/cuttlefisch/mae/commit/0de56d4ed0eb88a0c2b7495c6609706973164f2d))
+
+### Miscellaneous
+
+- Bump version to 0.14.232 ([554659d](https://github.com/cuttlefisch/mae/commit/554659d38ca4d549cf6bc69fa050ae1e54b9c1e2))
+
+## [0.14.231] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* The store row keeps a node's kind as written, and its caseless key ([acc0135](https://github.com/cuttlefisch/mae/commit/acc0135b173c4aa4fd2f2cce44808b4498f60aca))
+
+### Bug Fixes
+
+- *(kb)* The kind_key heal is an index lookup, not a scan on every open ([91dbd94](https://github.com/cuttlefisch/mae/commit/91dbd946a1fc9b14d7c6ca99776e8ae4fdabc94b))
+- *(daemon)* Backup verify never opens a store that failed its hash or integrity check ([4d86caa](https://github.com/cuttlefisch/mae/commit/4d86caa6f18eeaa2852782943cdfc7f641e6e719))
+
+### Miscellaneous
+
+- Bump version to 0.14.231 ([d59709b](https://github.com/cuttlefisch/mae/commit/d59709baff82e4eee5ca1aad6213161d04c7de62))
+
+## [0.14.230] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* Link_meta keeps each derived edge's origin, byte span and attrs ([6b56624](https://github.com/cuttlefisch/mae/commit/6b5662499f3ba5b2160df4109d233c958ae5ab91))
+
+### Bug Fixes
+
+- *(scheme)* Kb-add-rel-type! signals that it is retired instead of succeeding ([14c704e](https://github.com/cuttlefisch/mae/commit/14c704e18e68ec5d8800bdfab1dadc808a13935e))
+- *(kb)* Link_meta never reads a span into a body it was not derived from ([9989060](https://github.com/cuttlefisch/mae/commit/99890604d067821943a063d191643531ba5dd25b))
+
+### Refactor
+
+- *(kb)* Ensure_schema uses create_if_absent throughout; flatten the seeded link_meta test ([58f7513](https://github.com/cuttlefisch/mae/commit/58f7513c8f4369ca065d5756350661b492e1e3bd))
+
+### Miscellaneous
+
+- Bump version to 0.14.230 ([ae9da03](https://github.com/cuttlefisch/mae/commit/ae9da03feb0181ddd7363525670e4593e618d359))
+
+## [0.14.229] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* Kb/register and kb/unregister need Edit on an existing KB (#1082) ([2ae39f2](https://github.com/cuttlefisch/mae/commit/2ae39f25936b9d27af702ff26b70dc60b7a31dd3))
+
+### Documentation
+
+- *(adr-113)* Amendment 5, a reader has the published view only, on every surface ([a2f6d3e](https://github.com/cuttlefisch/mae/commit/a2f6d3e10454e692c3303ff680909e756412b1ba))
+- *(adr-113)* Amendment 5 as built ([dc7904b](https://github.com/cuttlefisch/mae/commit/dc7904bd540d19813e285b48419fb387850f03bc))
+
+### Testing
+
+- *(daemon)* Quarantine two more wall-clock timing tests (#1076, #1080) ([6659d3f](https://github.com/cuttlefisch/mae/commit/6659d3fd4e7bc77e7110a45d958f446f3b618fed))
+- *(daemon)* Kb/register refusals assert their kinds ([9bf3ab8](https://github.com/cuttlefisch/mae/commit/9bf3ab874c611df92d9288bc1f86f0518dc7a6f4))
+
+### Miscellaneous
+
+- Bump version to 0.14.229 ([1aa594a](https://github.com/cuttlefisch/mae/commit/1aa594a1a4568e95baa2a8eb4d5ee17fc979695f))
+
+## [0.14.228] - 2026-11-28
+
+
+
+
+### Testing
+
+- *(sync)* Attachment version tests hold the creation time fixed ([17a07b8](https://github.com/cuttlefisch/mae/commit/17a07b876e6437afab2eea365848b664bc3a8258))
+- *(daemon)* Quarantine two activity tests that race recovery (#1076) ([cb59297](https://github.com/cuttlefisch/mae/commit/cb59297396fb5a6928332d9a73fcc215f98489f8))
+- *(daemon)* Only a listed approver puts a set in force ([cef6562](https://github.com/cuttlefisch/mae/commit/cef6562b17acced72906e8e9ef1398a0603148f1))
+- *(daemon)* An author approver puts a set in force only acknowledged ([0a77668](https://github.com/cuttlefisch/mae/commit/0a77668e8e656474daedb7f6f15a701dae8c9210))
+
+### Miscellaneous
+
+- Bump version to 0.14.228 ([ecca56c](https://github.com/cuttlefisch/mae/commit/ecca56cd88b715c29cc1c9087dd2f10f02a7abf6))
+
 ## [0.14.227] - 2026-11-28
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.227 ([0390e99](https://github.com/cuttlefisch/mae/commit/0390e99296bd23e577c15214c332b79c557772d4))
+
+## [mae-crypto-v0.5.0] - 2026-11-28
 
 
 

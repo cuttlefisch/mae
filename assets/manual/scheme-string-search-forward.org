@@ -1,0 +1,26 @@
+:PROPERTIES:
+:ID: scheme:string-search-forward
+:KIND: scheme_api
+:END:
+#+title: Scheme: string-search-forward
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(string-search-forward PATTERN STRING START)
+(string-search-all PATTERN STRING)
+#+end_src
+
+~string-search-forward~ returns the character index of the first PATTERN in STRING at or after START, or ~#f~. ~string-search-all~ returns the index of every occurrence, overlapping ones included (MIT Scheme's names and meaning); an empty PATTERN is an error.
+
+Indices are character indices, the same as ~string-ref~ and ~substring~ take, never byte offsets. Searching with these costs a few milliseconds per megabyte; the same search written as a ~string-ref~ or ~substring~ loop costs about seventy times more.
+
+** Example
+#+begin_src scheme
+(string-search-forward ":ID:" line 0) ; => 0, or #f
+(string-search-all "aa" "aaa")         ; => (0 1)
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

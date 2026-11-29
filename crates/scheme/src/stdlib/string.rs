@@ -27,6 +27,10 @@
 
 use std::rc::Rc;
 
+use unicode_normalization::UnicodeNormalization;
+
+use super::char_index::{char_range, index_of};
+
 use crate::lisp_error::{Arity, LispError};
 use crate::permission::tier;
 use crate::value::Value;
@@ -69,7 +73,7 @@ pub fn register(vm: &mut Vm) {
         "Length of string",
         Arity::Fixed(1),
         tier::PURE,
-        |args| Ok(Value::Int(args[0].as_str()?.chars().count() as i64)),
+        |args| Ok(Value::Int(index_of(rc_str(&args[0])?).chars() as i64)),
     );
 
     vm.register_fn(
@@ -78,10 +82,13 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
+            let s = rc_str(&args[0])?;
             let k = args[1].as_int()? as usize;
-            s.chars()
-                .nth(k)
+            let index = index_of(s);
+            index
+                .byte(k)
+                .filter(|_| k < index.chars())
+                .and_then(|b| s[b..].chars().next())
                 .map(Value::Char)
                 .ok_or_else(|| LispError::user("string-ref: index out of range", vec![]))
         },
@@ -93,20 +100,10 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(2),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            // Handle UTF-8 properly via char indices
-            let chars: Vec<char> = s.chars().collect();
-            let start = args[1].as_int()? as usize;
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            if start > end || end > chars.len() {
-                return Err(LispError::user("substring: index out of range", vec![]));
-            }
-            let sub: String = chars[start..end].iter().collect();
-            Ok(Value::String(Rc::from(sub.as_str())))
+            // Character indices to byte offsets through the cached index
+            // (char_index.rs), so a substring costs its own length, not the string's.
+            let part = char_range(&args[0], args, 1, "substring")?;
+            Ok(Value::String(Rc::from(part)))
         },
     );
 
@@ -172,8 +169,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a == b))
         },
     );
@@ -184,8 +181,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a < b))
         },
     );
@@ -196,8 +193,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a > b))
         },
     );
@@ -208,8 +205,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a <= b))
         },
     );
@@ -220,8 +217,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let a = args[0].as_str()?.to_lowercase();
-            let b = args[1].as_str()?.to_lowercase();
+            let a = fold(args[0].as_str()?);
+            let b = fold(args[1].as_str()?);
             Ok(Value::Bool(a >= b))
         },
     );
@@ -233,20 +230,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(1),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            let chars: Vec<char> = s.chars().collect();
-            let start = if args.len() > 1 {
-                args[1].as_int()? as usize
-            } else {
-                0
-            };
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            let result: Vec<Value> = chars[start..end].iter().map(|c| Value::Char(*c)).collect();
-            Ok(Value::list(result))
+            let part = char_range(&args[0], args, 1, "string->list")?;
+            Ok(Value::list(part.chars().map(Value::Char)))
         },
     );
 
@@ -271,20 +256,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(1),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            let chars: Vec<char> = s.chars().collect();
-            let start = if args.len() > 1 {
-                args[1].as_int()? as usize
-            } else {
-                0
-            };
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            let result: String = chars[start..end].iter().collect();
-            Ok(Value::String(Rc::from(result.as_str())))
+            let part = char_range(&args[0], args, 1, "string-copy")?;
+            Ok(Value::String(Rc::from(part)))
         },
     );
 
@@ -352,11 +325,22 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
+            // Strings and symbols (by name); anything else is an error, never
+            // silently left out (the runtime's shadowing copy dropped them).
             let v = args[0].to_vec()?;
             let sep = args[1].as_str()?;
-            let parts: Result<Vec<&str>, _> = v.iter().map(|v| v.as_str()).collect();
-            let result = parts?.join(sep);
-            Ok(Value::String(Rc::from(result.as_str())))
+            let parts = v
+                .iter()
+                .map(|x| match x {
+                    Value::String(s) => Ok(s.to_string()),
+                    Value::Symbol(s) => Ok(s.name().to_string()),
+                    other => Err(LispError::type_error(
+                        "string-join: a string or symbol",
+                        other.type_name(),
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::String(Rc::from(parts.join(sep).as_str())))
         },
     );
 
@@ -396,15 +380,47 @@ pub fn register(vm: &mut Vm) {
 
     vm.register_fn(
         "string-foldcase",
-        "Unicode case-fold",
+        "Full Unicode case folding (ß folds to ss, final sigma to sigma)",
         Arity::Fixed(1),
         tier::PURE,
-        |args| {
-            let s = args[0].as_str()?;
-            // Case folding: lowercase is a reasonable approximation for ASCII
-            Ok(Value::String(Rc::from(s.to_lowercase().as_str())))
-        },
+        |args| Ok(Value::String(Rc::from(fold(args[0].as_str()?).as_ref()))),
     );
+
+    register_unicode(vm);
+}
+
+/// Unicode normalization, kept out of `register`'s already long body.
+fn register_unicode(vm: &mut Vm) {
+    vm.register_fn(
+        "string-normalize-nfc",
+        "The string in Unicode Normalization Form C (composed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfc().collect::<String>())),
+    );
+
+    vm.register_fn(
+        "string-normalize-nfd",
+        "The string in Unicode Normalization Form D (decomposed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfd().collect::<String>())),
+    );
+}
+
+/// The string's shared allocation, which the character index is keyed by.
+fn rc_str(v: &Value) -> Result<&Rc<str>, LispError> {
+    match v {
+        Value::String(s) => Ok(s),
+        other => Err(LispError::type_error("string", other.type_name())),
+    }
+}
+
+/// Full Unicode case folding (CaseFolding.txt, statuses C and F), as R7RS
+/// asks of string-foldcase and the string-ci procedures: "Straße" and
+/// "STRASSE" fold alike, which lowercasing does not do.
+pub(crate) fn fold(s: &str) -> std::borrow::Cow<'_, str> {
+    icu_casemap::CaseMapper::new().fold_string(s)
 }
 
 #[cfg(test)]

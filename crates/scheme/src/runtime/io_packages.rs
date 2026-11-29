@@ -24,21 +24,7 @@ use crate::permission::tier;
 pub(super) fn register_io_package_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>) {
     // --- File I/O ---
 
-    // (read-file PATH)
-    vm.register_fn(
-        "read-file",
-        "Read a file (capped at 1MB)",
-        Arity::Fixed(1),
-        tier::READ,
-        move |args: &[Value]| {
-            let path = arg_string(args, 0, "read-file")?;
-            match std::fs::read_to_string(&path) {
-                Ok(content) if content.len() <= 1_048_576 => Ok(Value::string(content)),
-                Ok(_) => Ok(Value::string("ERROR: file exceeds 1MB limit")),
-                Err(e) => Ok(Value::string(format!("ERROR: {}", e))),
-            }
-        },
-    );
+    // read-file, list-directory and list-directory-recursive: see io_files.rs.
 
     // (file-exists? PATH)
     vm.register_fn(
@@ -49,31 +35,6 @@ pub(super) fn register_io_package_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedStat
         move |args: &[Value]| {
             let path = arg_string(args, 0, "file-exists?")?;
             Ok(Value::Bool(std::path::Path::new(&path).exists()))
-        },
-    );
-
-    // (list-directory PATH)
-    vm.register_fn(
-        "list-directory",
-        "List directory entries",
-        Arity::Fixed(1),
-        tier::READ,
-        move |args: &[Value]| {
-            let path = arg_string(args, 0, "list-directory")?;
-            match std::fs::read_dir(&path) {
-                Ok(entries) => {
-                    let items: Vec<Value> = entries
-                        .flatten()
-                        .map(|e| {
-                            let name = e.file_name().to_string_lossy().into_owned();
-                            let is_dir = e.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
-                            Value::list(vec![Value::string(name), Value::Bool(is_dir)])
-                        })
-                        .collect();
-                    Ok(Value::list(items))
-                }
-                Err(_) => Ok(Value::Null),
-            }
         },
     );
 

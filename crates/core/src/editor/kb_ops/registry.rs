@@ -1303,8 +1303,21 @@ impl Editor {
             },
         };
         let mut sources = HashSet::new();
+        // A property edge into another instance is a bridge too, under
+        // `kb_show_property_edges = all` (ADR-121 D1).
+        let targets = |node: &mae_kb::Node| -> Vec<String> {
+            match self.kb.property_edges {
+                mae_kb::PropertyEdgeReading::Declared => {
+                    node.links_typed().into_iter().map(|(t, _, _)| t).collect()
+                }
+                reading => mae_kb::node_edges(node, reading)
+                    .into_iter()
+                    .map(|l| l.dst)
+                    .collect(),
+            }
+        };
         for (id, node) in kb.iter() {
-            for (target, _rel_type, _weight) in node.links_typed() {
+            for target in targets(node) {
                 if let Some(owner) = self.kb_owner_of(&target) {
                     if owner.as_deref() != instance {
                         sources.insert(id.clone());

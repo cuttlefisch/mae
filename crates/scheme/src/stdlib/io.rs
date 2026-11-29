@@ -610,16 +610,8 @@ pub fn register(vm: &mut Vm) {
                 co.borrow().clone()
             };
             if args.len() > 2 {
-                // start/end range
-                let chars: Vec<char> = s.chars().collect();
-                let start = args[2].as_int()? as usize;
-                let end = if args.len() > 3 {
-                    args[3].as_int()? as usize
-                } else {
-                    chars.len()
-                };
-                let sub: String = chars[start..end].iter().collect();
-                write_to_port(&port, &sub)?;
+                let sub = super::char_index::char_range(&args[0], args, 2, "write-string")?;
+                write_to_port(&port, sub)?;
             } else {
                 write_to_port(&port, s)?;
             }

@@ -102,3 +102,25 @@ fn role_through_the_generic_write_matches_kb_set_role() {
         Some("hub")
     );
 }
+
+/// #1060: `kb-add-rel-type!` queued an ex-command nothing registered, so it
+/// returned success and wrote nothing. Retired, it signals an error that
+/// says why, queues nothing, and the relation types are unchanged.
+#[test]
+fn kb_add_rel_type_is_retired_with_an_error_and_writes_nothing() {
+    let (mut rt, mut editor) = setup();
+    let store = editor.kb.store.as_ref().unwrap().clone();
+    let before = store.known_rel_types().unwrap();
+    let err = rt
+        .eval(r#"(kb-add-rel-type! "blocks" "Blocks" "This item blocks another" "blocked-by" #t)"#)
+        .expect_err("a retired primitive must not report success");
+    let msg = err.to_string();
+    assert!(msg.contains("#1060") && msg.contains("retired"), "{msg}");
+    assert!(
+        rt.shared_state().lock().pending_ex_commands.is_empty(),
+        "nothing is queued for the editor"
+    );
+    rt.apply_to_editor(&mut editor);
+    assert_eq!(store.known_rel_types().unwrap(), before);
+    assert!(!store.known_rel_types().unwrap().contains("blocks"));
+}

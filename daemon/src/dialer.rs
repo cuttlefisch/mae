@@ -260,10 +260,10 @@ async fn peer_session(
             // apply locally (merge). A forged/mis-attributed/unsigned op is rejected.
             inbound = inbound_rx.recv() => match inbound {
                 Some(Ok(msg)) => {
-                    if let Err(Diverged(why)) =
+                    if let Err(end) =
                         apply_inbound(doc_store, broadcaster, dialer_sid, ticket, &msg).await
                     {
-                        break Err(diverged(why));
+                        break Err(end);
                     }
                 }
                 Some(Err(e)) if e == "eof" => break Ok(()),
@@ -307,15 +307,17 @@ async fn peer_session(
 
 /// One inbound message of a live session: a pushed `sync_update` is verified
 /// (ADR-036: an unsigned, forged or mis-attributed op is rejected), epoch-fenced
-/// and applied; anything else is ignored. `Err` only when the peer's
-/// collection diverged ([`Diverged`]).
+/// and applied; anything else is ignored. `Err` ends the session: terminally
+/// when the peer's collection diverged ([`Diverged`]) or it pushed a node-list
+/// change this replica refuses, transiently when the replica could not read
+/// its own collection to check one (a reconnect's re-pull fills the gap).
 async fn apply_inbound(
     doc_store: &Arc<DocStore>,
     broadcaster: &SharedBroadcaster,
     dialer_sid: u64,
     ticket: &JoinTicket,
     msg: &str,
-) -> Result<(), Diverged> {
+) -> Result<(), SessionEnd> {
     let Some((doc, update, header)) = parse_sync_update(msg) else {
         return Ok(());
     };
@@ -329,6 +331,21 @@ async fn apply_inbound(
     if !doc_is_for_kb(&doc, &ticket.kb_id) {
         warn!(kb_id = %ticket.kb_id, doc = %doc, "mesh: ignored an update for a document outside this session's KB");
         return Ok(());
+    }
+    if matches!(
+        mae_sync::DocAddress::parse(&doc),
+        Some(mae_sync::DocAddress::KbCollection { .. })
+    ) {
+        return apply_collection_push(
+            doc_store,
+            broadcaster,
+            dialer_sid,
+            ticket,
+            &doc,
+            &update,
+            header,
+        )
+        .await;
     }
     // Mesh require-signed: the owner is an untrusted relay, so an
     // unsigned/forged/mis-attributed op is rejected (shared check).
@@ -389,7 +406,8 @@ async fn apply_inbound(
                         verified,
                         from,
                     )
-                    .await;
+                    .await
+                    .map_err(|Diverged(why)| diverged(why));
                 }
             }
         }
@@ -398,6 +416,80 @@ async fn apply_inbound(
         }
     }
     Ok(())
+}
+
+/// #727 part 3: a collection update the owner pushed live. A change to the node
+/// list must carry the signed manifest op that made it (the hub broadcasts it
+/// with the update) and change the list by exactly that op; the node-list
+/// guard judges the document the write leaves, under its lock. Any other
+/// collection change applies as it did. A refusal ends the session as
+/// [`Diverged`] (terminal, logged, never re-pulled): a refused collection
+/// update leaves a gap in the owner's clock, so every later collection update
+/// would stay pending, and stopping says so.
+async fn apply_collection_push(
+    doc_store: &Arc<DocStore>,
+    broadcaster: &SharedBroadcaster,
+    dialer_sid: u64,
+    ticket: &JoinTicket,
+    doc: &str,
+    update: &[u8],
+    header: Option<Value>,
+) -> Result<(), SessionEnd> {
+    use mae_daemon::collab_handler::RefusalKind;
+    let checked = mae_daemon::collab_handler::verify_relayed_manifest_op(
+        doc_store,
+        &ticket.kb_id,
+        header.as_ref(),
+    )
+    .await;
+    let verified = match checked {
+        Ok(v) => v,
+        // This replica could not read its own collection: not the peer's
+        // fault, and a reconnect's re-pull fills the gap.
+        Err(e)
+            if matches!(
+                e.kind,
+                RefusalKind::Internal
+                    | RefusalKind::CollectionUnavailable
+                    | RefusalKind::DocUnavailable
+                    | RefusalKind::KbNotFound
+            ) =>
+        {
+            warn!(kb_id = %ticket.kb_id, reason = %e, "mesh: could not check a pushed collection change; reconnecting");
+            return Err(SessionEnd::Transient(format!(
+                "could not check a pushed collection change: {e}"
+            )));
+        }
+        Err(e) => {
+            warn!(kb_id = %ticket.kb_id, reason = %e, "mesh: REFUSED a pushed node-list change (ADR-036 Amendment 2); ending the session");
+            return Err(diverged(format!("a refused node-list change: {e}")));
+        }
+    };
+    let fp = mesh_peer_fp(ticket);
+    let from = Attribution::MeshPeer(&fp);
+    let by = match &verified {
+        Some(m) => {
+            let change = mae_daemon::doc_editors::ManifestChange {
+                node_id: &m.node_id,
+                title: m.title.as_deref(),
+            };
+            mae_daemon::doc_editors::Writer::manifest_op(from, &m.author, change)
+        }
+        None => from.into(),
+    }
+    .as_mesh_push();
+    // Carry a verified header onward (a further hop verifies it again).
+    let header = verified.is_some().then_some(header).flatten();
+    apply_doc_as(
+        doc_store,
+        Some(broadcaster),
+        dialer_sid,
+        (doc, update),
+        header,
+        by,
+    )
+    .await
+    .map_err(|Diverged(why)| diverged(why))
 }
 
 /// Whether `doc` is a document of KB `kb_id`: its collection or one of its
@@ -413,8 +505,7 @@ fn doc_is_for_kb(doc: &str, kb_id: &str) -> bool {
 /// The terminal end of a session whose collection diverged ([`Diverged`]).
 fn diverged(why: String) -> SessionEnd {
     SessionEnd::Terminal(format!(
-        "diverged from the peer, not re-pulled (the KB's plaintext here must be dealt \
-         with first): {why}"
+        "diverged from the peer, so the session ends and is not re-pulled: {why}"
     ))
 }
 
@@ -712,8 +803,30 @@ async fn apply_doc(
     from: Attribution<'_>,
 ) -> Result<(), Diverged> {
     // A verified signed header names the content's author (ADR-113 D3).
-    let signer = mae_daemon::doc_editors::verified_signer(content_header.as_ref());
-    let by = mae_daemon::doc_editors::Writer::signed(from, signer);
+    let signer =
+        mae_daemon::doc_editors::verified_signer(content_header.as_ref()).map(str::to_string);
+    let by = mae_daemon::doc_editors::Writer::signed(from, signer.as_deref());
+    apply_doc_as(
+        doc_store,
+        broadcaster,
+        exclude_sid,
+        (doc_name, update),
+        content_header,
+        by,
+    )
+    .await
+}
+
+/// [`apply_doc`] recorded as `by`. A node-list change the guard refuses (a
+/// live push's, #727 part 3) is [`Diverged`], as a refused switch is.
+async fn apply_doc_as(
+    doc_store: &Arc<DocStore>,
+    broadcaster: Option<&SharedBroadcaster>,
+    exclude_sid: u64,
+    (doc_name, update): (&str, &[u8]),
+    content_header: Option<Value>,
+    by: mae_daemon::doc_editors::Writer<'_>,
+) -> Result<(), Diverged> {
     let applied = doc_store.apply_update(doc_name, update, None, by).await;
     match applied {
         Ok(result) => {
@@ -739,7 +852,8 @@ async fn apply_doc(
         // Counted and logged (rate-limited) by the store.
         Err(
             e @ (mae_daemon::storage::StorageError::E2eSwitchRefused { .. }
-            | mae_daemon::storage::StorageError::NodeHasRevisions { .. }),
+            | mae_daemon::storage::StorageError::NodeHasRevisions { .. }
+            | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }),
         ) => return Err(Diverged(e.to_string())),
         Err(e) => warn!(doc = %doc_name, error = %e, "mesh: failed to apply remote update"),
     }
@@ -1503,3 +1617,7 @@ mod tests {
 #[cfg(test)]
 #[path = "dialer_e2e_switch_tests.rs"]
 mod e2e_switch_tests;
+
+#[cfg(test)]
+#[path = "dialer_manifest_tests.rs"]
+mod manifest_tests;

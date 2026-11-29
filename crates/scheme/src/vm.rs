@@ -952,13 +952,13 @@ impl Vm {
                     self.stack.push(val);
                 }
 
-                Op::LoadGlobal(name) => {
-                    // Module-aware global lookup: check the current
-                    // closure's module_env first (library-scoped bindings),
-                    // then fall back to the interaction environment (globals).
-                    let val = self.resolve_global(&name)?;
-                    self.stack.push(val);
-                }
+                // Module-aware lookup (module_env, then globals). An unbound
+                // variable is an error a guard catches, as any other is.
+                Op::LoadGlobal(name) => match self.resolve_global(&name) {
+                    Ok(val) => self.stack.push(val),
+                    Err(e) if !self.handlers.is_empty() => self.handle_exception(e)?,
+                    Err(e) => return Err(e),
+                },
 
                 Op::StoreGlobal(ref name) => {
                     let val = self.stack.pop().unwrap_or(Value::Void);
@@ -1103,11 +1103,8 @@ impl Vm {
                     self.stack.pop();
                 }
 
-                Op::Dup => {
-                    if let Some(val) = self.stack.last() {
-                        self.stack.push(val.clone());
-                    }
-                }
+                Op::Dup => self.dup_top(),
+                Op::Swap => self.swap_top(),
 
                 Op::MakeClosure(code_id, upvalue_descs) => {
                     let code = &self.code_pool[code_id];
@@ -1890,6 +1887,22 @@ impl Vm {
                 other => format!("{other}"),
             };
             Err(LispError::internal(format!("unhandled exception: {msg}")))
+        }
+    }
+
+    /// `Op::Dup`: push a copy of the top value.
+    fn dup_top(&mut self) {
+        if let Some(val) = self.stack.last() {
+            self.stack.push(val.clone());
+        }
+    }
+
+    /// `Op::Swap`: exchange the top two values (a guard's handler call puts
+    /// the handler below the caught exception with it).
+    fn swap_top(&mut self) {
+        let n = self.stack.len();
+        if n >= 2 {
+            self.stack.swap(n - 1, n - 2);
         }
     }
 

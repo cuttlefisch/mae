@@ -1,0 +1,26 @@
+:PROPERTIES:
+:ID: scheme:make-random-generator
+:KIND: scheme_api
+:END:
+#+title: Scheme: make-random-generator
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(make-random-generator SEED)
+(G)    (G N)
+#+end_src
+
+A random generator seeded with the exact integer SEED, returned as a procedure G: ~(G)~ is a float in [0, 1), ~(G N)~ an integer in [0, N), with no modulo bias.
+
+The algorithm is fixed: the reference PCG32 of pcg-random.org (stream 54), so the same seed gives the same sequence on every platform and every MAE release. It is not for cryptography.
+
+** Example
+#+begin_src scheme
+(define g (make-random-generator 42))
+(list (g 6) (g 6) (g)) ; the same three values on every run
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

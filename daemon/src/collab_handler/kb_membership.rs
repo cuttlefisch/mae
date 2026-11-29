@@ -7,10 +7,31 @@
 use super::*;
 
 // --- KB protocol methods ---
+
+/// #1082: a KB's metadata entry (its name and node count in `kb/list`) is set
+/// or removed only by someone who may edit that KB, and, for an
+/// authenticated caller, only for a KB that exists (so after `kb/share`).
+/// Until this, any authenticated session could relabel or unlist any KB,
+/// create entries for ids that name no KB, and subscribe to any KB's
+/// collection. The loopback operator is admitted unchecked, as by every
+/// `kb_access` gate, and so may still register an id that names no KB.
+async fn require_kb_edit(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    transport: Transport,
+) -> Result<(), McpError> {
+    let decision = kb_access(doc_store, kb_id, principal, KbOp::Edit, transport).await;
+    require_allow(decision, || {
+        format!("cannot change KB '{kb_id}''s registration")
+    })
+    .map_err(Into::into)
+}
+
 pub(super) async fn handle_kb_register(
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
-    session_id: u64,
+    (session_id, auth_principal, transport): (u64, Option<&str>, Transport),
     session_docs: &mut HashSet<String>,
     id: serde_json::Value,
     params: &serde_json::Value,
@@ -24,6 +45,9 @@ pub(super) async fn handle_kb_register(
             );
         }
     };
+    if let Err(e) = require_kb_edit(doc_store, &kb_id, auth_principal, transport).await {
+        return JsonRpcResponse::error(id, e);
+    }
     let name = params["name"].as_str().unwrap_or("").to_string();
     let node_count = params["node_count"].as_u64().unwrap_or(0);
     info!(session = session_id, kb_id = %kb_id, name = %name, node_count, "kb/register");
@@ -116,7 +140,7 @@ pub(super) async fn handle_kb_list(
 
 pub(super) async fn handle_kb_unregister(
     doc_store: &DocStore,
-    session_id: u64,
+    (session_id, auth_principal, transport): (u64, Option<&str>, Transport),
     session_docs: &mut HashSet<String>,
     id: serde_json::Value,
     params: &serde_json::Value,
@@ -130,6 +154,9 @@ pub(super) async fn handle_kb_unregister(
             );
         }
     };
+    if let Err(e) = require_kb_edit(doc_store, &kb_id, auth_principal, transport).await {
+        return JsonRpcResponse::error(id, e);
+    }
     info!(session = session_id, kb_id = %kb_id, "kb/unregister");
     doc_store.remove_kb_meta(&kb_id).await;
     let doc_name = format!("kbc:{kb_id}");

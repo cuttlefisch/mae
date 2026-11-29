@@ -989,12 +989,17 @@ pub(super) async fn handle_kb_collection_node_add_remove(
         }
         None => who.1.into(),
     };
-    match super::persist_and_broadcast_collection_typed(
+    // #727 part 3: a verified change goes out with its signed op, so a mesh
+    // joiner can verify it; an unsigned one with none (a joiner refuses it).
+    let header = signer.is_some().then(|| {
+        super::content_verify::manifest_relay_header(params, (action, &node_id, signed_title))
+    });
+    match super::persist_and_broadcast_collection_with(
         doc_store,
         broadcaster,
         (who.0, by),
-        &kb_id,
-        &update,
+        (&kb_id, &update),
+        header,
     )
     .await
     {

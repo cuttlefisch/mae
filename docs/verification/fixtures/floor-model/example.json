@@ -1,0 +1,723 @@
+{
+  "schema": "floor_model/1",
+  "kb": "estate",
+  "generated_at": "2026-11-29T00:00:00Z",
+  "floors": [
+    {
+      "id": "f:site",
+      "label": "Site",
+      "order": 0
+    },
+    {
+      "id": "f:hardware",
+      "label": "Hardware",
+      "order": 1
+    },
+    {
+      "id": "f:network",
+      "label": "Network",
+      "order": 2
+    },
+    {
+      "id": "f:platform",
+      "label": "Platform",
+      "order": 3
+    },
+    {
+      "id": "f:service",
+      "label": "Services",
+      "order": 4
+    },
+    {
+      "id": "f:org",
+      "label": "Roles",
+      "order": 5,
+      "placement": "none"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "i:room-a",
+      "kind": "room",
+      "label": "Room A",
+      "floor": "f:site",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "page": {
+        "kb": "estate",
+        "node_id": "room-a"
+      }
+    },
+    {
+      "id": "i:rack-1",
+      "kind": "rack",
+      "label": "Rack 1",
+      "floor": "f:site",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      }
+    },
+    {
+      "id": "i:rack-2",
+      "kind": "rack",
+      "label": "Rack 2",
+      "floor": "f:site",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      }
+    },
+    {
+      "id": "i:srv-1",
+      "kind": "server",
+      "label": "Server 1",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "i:srv-2",
+      "kind": "server",
+      "label": "Server 2",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "i:srv-3",
+      "kind": "server",
+      "label": "Server 3",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "i:sw-core",
+      "kind": "switch",
+      "label": "Core switch",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "i:sw-spare",
+      "kind": "switch",
+      "label": "Spare switches",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": false,
+        "observed": false
+      },
+      "quantity": 2,
+      "status": "planned"
+    },
+    {
+      "id": "i:fw-1",
+      "kind": "firewall",
+      "label": "Firewall (edge)",
+      "floor": "f:hardware",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vlan-10",
+      "kind": "vlan",
+      "label": "VLAN 10 (servers)",
+      "floor": "f:network",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      }
+    },
+    {
+      "id": "m:vlan-20",
+      "kind": "vlan",
+      "label": "VLAN 20 (users)",
+      "floor": "f:network",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      }
+    },
+    {
+      "id": "m:perimeter",
+      "kind": "perimeter",
+      "label": "Perimeter",
+      "floor": "f:network",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      }
+    },
+    {
+      "id": "m:hv-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor 1",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:hv-2",
+      "kind": "hypervisor",
+      "label": "Hypervisor 2",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-dns",
+      "kind": "vm",
+      "label": "DNS VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-dir",
+      "kind": "vm",
+      "label": "Directory VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-web",
+      "kind": "vm",
+      "label": "Web VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-db",
+      "kind": "vm",
+      "label": "Database VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-mon",
+      "kind": "vm",
+      "label": "Monitoring VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "m:vm-new",
+      "kind": "vm",
+      "label": "Planned VM",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": false,
+        "observed": false
+      },
+      "status": "planned",
+      "proposed": true
+    },
+    {
+      "id": "m:vm-orphan",
+      "kind": "vm",
+      "label": "Laptop queue worker",
+      "floor": "f:platform",
+      "state": {
+        "intended": false,
+        "declared": true,
+        "observed": true
+      },
+      "status": "transitional"
+    },
+    {
+      "id": "m:ct-host",
+      "kind": "container-host",
+      "label": "Container host",
+      "floor": "f:platform",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "retiring"
+    },
+    {
+      "id": "m:svc-dns",
+      "kind": "service",
+      "label": "DNS",
+      "floor": "f:service",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active",
+      "page": {
+        "kb": "estate",
+        "node_id": "svc-dns"
+      }
+    },
+    {
+      "id": "m:svc-dir",
+      "kind": "service",
+      "label": "Directory",
+      "floor": "f:service",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active",
+      "page": {
+        "kb": "estate",
+        "node_id": "svc-dir"
+      }
+    },
+    {
+      "id": "m:svc-web",
+      "kind": "service",
+      "label": "Web application",
+      "floor": "f:service",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active",
+      "page": {
+        "kb": "estate",
+        "node_id": "svc-web"
+      }
+    },
+    {
+      "id": "m:svc-db",
+      "kind": "service",
+      "label": "Database",
+      "floor": "f:service",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active",
+      "page": {
+        "kb": "estate",
+        "node_id": "svc-db"
+      }
+    },
+    {
+      "id": "m:svc-mon",
+      "kind": "service",
+      "label": "Monitoring",
+      "floor": "f:service",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "status": "active",
+      "page": {
+        "kb": "estate",
+        "node_id": "svc-mon"
+      }
+    },
+    {
+      "id": "t:ops",
+      "kind": "team",
+      "label": "Operations team",
+      "floor": "f:org",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "people": [
+        "Ana Example",
+        "Bo Example"
+      ]
+    },
+    {
+      "id": "r:sys-owner",
+      "kind": "role",
+      "label": "System owner",
+      "floor": "f:org",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "people": [
+        "Cy Example"
+      ]
+    },
+    {
+      "id": "r:dba",
+      "kind": "role",
+      "label": "Database administrator",
+      "floor": "f:org",
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": true
+      },
+      "people": [
+        "Ana Example"
+      ]
+    }
+  ],
+  "anchors": {
+    "i:rack-1": [
+      "i:room-a"
+    ],
+    "i:rack-2": [
+      "i:room-a"
+    ],
+    "i:srv-1": [
+      "i:rack-1"
+    ],
+    "i:srv-2": [
+      "i:rack-1"
+    ],
+    "i:srv-3": [
+      "i:rack-2"
+    ],
+    "i:sw-core": [
+      "i:rack-1"
+    ],
+    "i:fw-1": [
+      "i:rack-2"
+    ],
+    "m:vlan-10": [
+      "i:sw-core"
+    ],
+    "m:vlan-20": [
+      "i:sw-core"
+    ],
+    "m:perimeter": [
+      "i:fw-1"
+    ],
+    "m:hv-1": [
+      "i:srv-1"
+    ],
+    "m:hv-2": [
+      "i:srv-2"
+    ],
+    "m:vm-dns": [
+      "m:hv-1"
+    ],
+    "m:vm-dir": [
+      "m:hv-1"
+    ],
+    "m:vm-web": [
+      "m:hv-2"
+    ],
+    "m:vm-db": [
+      "m:hv-2"
+    ],
+    "m:vm-mon": [
+      "m:hv-2"
+    ],
+    "m:ct-host": [
+      "i:srv-3"
+    ],
+    "m:svc-dns": [
+      "m:vm-dns"
+    ],
+    "m:svc-dir": [
+      "m:vm-dir"
+    ],
+    "m:svc-web": [
+      "m:vm-web"
+    ],
+    "m:svc-db": [
+      "m:vm-db"
+    ],
+    "m:svc-mon": [
+      "m:vm-mon"
+    ]
+  },
+  "regions": [
+    {
+      "id": "m:cluster-a",
+      "kind": "cluster",
+      "label": "Hypervisor cluster",
+      "floor": "f:platform",
+      "members": [
+        "m:hv-1",
+        "m:hv-2"
+      ]
+    }
+  ],
+  "columns": [
+    {
+      "id": "c:web",
+      "label": "Web application (spans layers)",
+      "members": [
+        "i:fw-1",
+        "m:perimeter",
+        "m:svc-web"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "m:hv-1",
+      "to": "i:srv-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:hv-2",
+      "to": "i:srv-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:vm-dns",
+      "to": "m:hv-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:vm-dir",
+      "to": "m:hv-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:vm-web",
+      "to": "m:hv-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:vm-db",
+      "to": "m:hv-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:vm-mon",
+      "to": "m:hv-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "m:svc-web",
+      "to": "m:svc-db",
+      "rel": "connects-to"
+    },
+    {
+      "from": "m:svc-web",
+      "to": "m:svc-dns",
+      "rel": "connects-to"
+    },
+    {
+      "from": "m:svc-mon",
+      "to": "m:svc-web",
+      "rel": "connects-to"
+    },
+    {
+      "from": "m:svc-dir",
+      "to": "m:svc-dns",
+      "rel": "connects-to"
+    },
+    {
+      "from": "r:dba",
+      "to": "t:ops",
+      "rel": "member-of"
+    },
+    {
+      "from": "r:dba",
+      "to": "m:svc-db",
+      "rel": "administers"
+    },
+    {
+      "from": "t:ops",
+      "to": "m:svc-mon",
+      "rel": "administers"
+    },
+    {
+      "from": "r:sys-owner",
+      "to": "m:svc-dns",
+      "rel": "answers-for"
+    },
+    {
+      "from": "r:sys-owner",
+      "to": "m:svc-dir",
+      "rel": "answers-for"
+    },
+    {
+      "from": "r:sys-owner",
+      "to": "m:svc-web",
+      "rel": "answers-for"
+    },
+    {
+      "from": "r:sys-owner",
+      "to": "m:svc-db",
+      "rel": "answers-for"
+    },
+    {
+      "from": "r:sys-owner",
+      "to": "m:svc-mon",
+      "rel": "answers-for"
+    }
+  ],
+  "aspects": [
+    {
+      "id": "a:backups",
+      "kind": "aspect",
+      "label": "Nightly backups",
+      "about": [
+        "m:svc-db",
+        "m:vm-db"
+      ],
+      "state": {
+        "intended": true,
+        "declared": true,
+        "observed": false
+      }
+    },
+    {
+      "id": "a:break-glass",
+      "kind": "aspect",
+      "label": "Emergency accounts",
+      "about": []
+    }
+  ],
+  "unanchored": [
+    {
+      "node": "m:vm-orphan",
+      "host": "a laptop outside the map"
+    }
+  ],
+  "tied": [
+    {
+      "kb": "runbooks",
+      "type": "procedure",
+      "group": "documents",
+      "nodes": [
+        {
+          "id": "p:restore-db",
+          "kind": "procedure",
+          "label": "Restore the database",
+          "facets": {
+            "layer": [
+              "f:platform",
+              "f:service"
+            ]
+          },
+          "page": {
+            "kb": "runbooks",
+            "node_id": "restore-db"
+          }
+        },
+        {
+          "id": "p:dns-change",
+          "kind": "procedure",
+          "label": "Change a DNS record",
+          "facets": {
+            "layer": [
+              "f:service"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kb": "designs",
+      "type": "design",
+      "group": "documents",
+      "nodes": [
+        {
+          "id": "d:web-design",
+          "kind": "design",
+          "label": "Web application design"
+        }
+      ]
+    }
+  ],
+  "tie_links": [
+    {
+      "src_kb": "runbooks",
+      "src": "p:restore-db",
+      "dst": "m:svc-db",
+      "rel": "covers",
+      "via": [
+        "p:restore-db-step-2"
+      ]
+    },
+    {
+      "src_kb": "runbooks",
+      "src": "p:restore-db",
+      "dst": "m:vm-db",
+      "rel": "covers",
+      "via": []
+    },
+    {
+      "src_kb": "runbooks",
+      "src": "p:dns-change",
+      "dst": "m:svc-dns",
+      "rel": "links-to"
+    },
+    {
+      "src_kb": "designs",
+      "src": "d:web-design",
+      "dst": "m:svc-web",
+      "rel": "links-to"
+    }
+  ],
+  "some_hidden": true
+}

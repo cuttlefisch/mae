@@ -1,0 +1,28 @@
+:PROPERTIES:
+:ID: scheme:regex-captures-all
+:KIND: scheme_api
+:END:
+#+title: Scheme: regex-captures-all
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(regex-captures-all PATTERN STRING)
+#+end_src
+
+Every non-overlapping match's groups, each list as [[id:scheme:regex-captures][regex-captures]] returns it. An empty list when nothing matches.
+
+All the ~regex-*~ primitives share these rules:
+- *Syntax:* the Rust ~regex~ crate's (Perl-like, Unicode-aware); ~(?i)~ makes a pattern case-insensitive.
+- *Time:* matching is linear in the input whatever the pattern, so a pattern cannot hang the editor. Backreferences and look-around are not supported, for that reason.
+- *Errors:* an invalid pattern, or one that compiles larger than the option ~scheme_regex_size_limit~ (default 1 MiB), raises an error.
+- *Results* are strings, never byte offsets.
+
+** Example
+#+begin_src scheme
+(regex-captures-all "(\\w+)=(\\d+)" "a=1 b=2") ; => (("a=1" "a" "1") ("b=2" "b" "2"))
+#+end_src
+
+*Category:* text
+
+See also: [[id:scheme:regex-match?][regex-match?]], [[id:scheme:regex-find-all][regex-find-all]], [[id:scheme:regex-captures][regex-captures]], [[id:scheme:regex-replace][regex-replace]], [[id:scheme:regex-split][regex-split]], [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]

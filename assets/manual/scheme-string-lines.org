@@ -1,0 +1,22 @@
+:PROPERTIES:
+:ID: scheme:string-lines
+:KIND: scheme_api
+:END:
+#+title: Scheme: string-lines
+#+filetags: :scheme:api:text:
+
+** Signature
+#+begin_src scheme
+(string-lines STRING)
+#+end_src
+
+STRING's lines, split at each newline. A final newline ends the last line without adding an empty one, so a file's text gives its lines; an empty string gives none. A carriage return is kept, so a line hashes exactly as it was written (use ~string-trim~ if you want it gone).
+
+** Example
+#+begin_src scheme
+(map sha256 (string-lines (read-file "nota.org")))
+#+end_src
+
+*Category:* text
+
+See also: [[id:concept:scheme-api][Scheme API]], [[id:index][Index]]
