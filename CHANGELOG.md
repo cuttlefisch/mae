@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.234] - 2026-11-29
+
+
+
+
+### Bug Fixes
+
+- *(site)* A floors group is a stacked ring, not text on its floor ([9ffe8a5](https://github.com/cuttlefisch/mae/commit/9ffe8a5bbb340ff96a3d5f52c72649217aa1585c))
+
 ## [0.14.233] - 2026-11-29
 
 
@@ -34,6 +43,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(daemon)* The close-vs-tick test detects a hang, not a slow disk (#1088) ([0ce47b9](https://github.com/cuttlefisch/mae/commit/0ce47b91799d850f040ba27ced542a0acbb65541))
+
+### Miscellaneous
+
+- Bump version to 0.14.233 ([84f2495](https://github.com/cuttlefisch/mae/commit/84f24955c7f49c1b30fdd14b8c967363c4d9fc65))
 
 ## [0.14.232] - 2026-11-29
 
