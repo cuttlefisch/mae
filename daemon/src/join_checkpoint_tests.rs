@@ -412,9 +412,11 @@ async fn a_write_while_the_reply_is_built_does_not_break_it() {
     let n = mae_sync::kb_node_doc_name(KB, "n");
     let whole = p.owner.encode_state(&m).await.unwrap();
     let (_, sv) = p.joiner.encode_state_and_sv(&n).await.unwrap();
+    // As kb/join builds it: a diff read now, before the edit below.
+    let (stale, _) = p.owner.encode_diff_and_sv(&n, &sv).await.unwrap();
     let mut nodes = vec![
         json!({"id": "m", "state": update_to_base64(&whole)}),
-        json!({"id": "n"}),
+        json!({"id": "n", "diff": update_to_base64(&stale)}),
     ];
     let mut svs = std::collections::HashMap::new();
     svs.insert("n".to_string(), sv);

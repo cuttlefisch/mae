@@ -160,11 +160,7 @@ pub async fn check(
         .and_then(Value::as_str)
         .and_then(|b| base64_to_update(b).ok())
         .ok_or("the reply's collection does not decode")?;
-    let served = KbCollectionDoc::from_bytes(&coll_bytes).map_err(|e| e.to_string())?;
-    let list: BTreeMap<String, String> = served.list_nodes().into_iter().collect();
-    if list_digest(&list) != cp.list_digest {
-        return Err("the reply's node list is not the one the owner signed".into());
-    }
+    // The whole collection as served, so its node list too.
     if collection_digest(&coll_bytes) != cp.collection_digest {
         return Err("the reply's collection is not the one the owner signed".into());
     }

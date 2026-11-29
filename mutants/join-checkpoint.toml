@@ -30,17 +30,6 @@ find = '''    if cp.kb_id != kb_id || !cp.verify(&sig, &anchor) {'''
 replace = '''    if cp.kb_id != kb_id || (sig.is_empty() && !cp.verify(&sig, &anchor)) {'''
 
 [[mutant]]
-id = "join-checkpoint/list-unchecked"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_reply_the_anchor_did_not_sign_is_refused)"
-ref = "H2: the reply's node list is the signed one"
-[[mutant.edit]]
-file = "daemon/src/join_checkpoint.rs"
-find = '''    if list_digest(&list) != cp.list_digest {'''
-replace = '''    if false && list_digest(&list) != cp.list_digest {'''
-
-[[mutant]]
 id = "join-checkpoint/epoch-unchecked"
 runner = "daemon"
 targets = ["--lib"]

@@ -547,7 +547,7 @@ Every node is checked before it is merged, against the owner's state alone; noth
 
 1. **Before applying anything,** the joiner verifies:
    - the signature, against its anchor;
-   - the reply's node list, which must equal the signed list;
+   - the reply's collection, which must be the signed one, and so its node list too;
    - the reply's `epoch` and `issued_at` (H5).
 2. **Each node, on a scratch copy holding only the owner's state.** The joiner builds a fresh copy
    of the node from the reply. It checks that the copy's node digest, op-set digest and snapshot
