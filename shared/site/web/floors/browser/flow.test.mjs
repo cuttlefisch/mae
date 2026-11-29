@@ -303,6 +303,69 @@ for (const engine of ENGINES) {
         await p.screenshot({
           path: resolve(out, `${engine.name}-dense-${viewport.width}-${column}.png`),
         });
+        if (column !== 650) continue;
+        // Zoom: the wheel at a labelled node's circle keeps that circle under the pointer.
+        const circleAt = (id) =>
+          p.evaluate((id) => {
+            const r = document
+              .querySelector(`.mae-floors-node[data-id="${id}"] circle`)
+              .getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }, id);
+        const target = report.tags[Math.floor(report.tags.length / 2)];
+        const before = await circleAt(target);
+        await p.mouse.move(before.x, before.y);
+        await p.mouse.wheel({ deltaY: -600 });
+        await new Promise((r) => setTimeout(r, 150));
+        const after = await circleAt(target);
+        const drift = Math.hypot(after.x - before.x, after.y - before.y);
+        const zoomed = await p.evaluate(tagReport, "f:services");
+        assertTags(zoomed, `${where}, zoomed`);
+        const onScreen = await p.evaluate(() => {
+          const st = document.querySelector(".mae-floors-stage").getBoundingClientRect();
+          return [...document.querySelectorAll('.mae-floors-floor[data-floor="f:services"] circle')]
+            .map((c) => c.getBoundingClientRect())
+            .filter(
+              (r) =>
+                r.left >= st.left &&
+                r.right <= st.right &&
+                r.top >= st.top &&
+                r.bottom <= st.bottom,
+            ).length;
+        });
+        console.log(
+          `# ${engine.name} ${where}, wheel zoom: ${zoomed.tags.length} labelled of ${onScreen} on screen, ` +
+            `pointer drift ${drift.toFixed(1)} px`,
+        );
+        assert.ok(
+          drift <= 2,
+          `${where}: the node under the pointer drifted ${drift.toFixed(1)} px`,
+        );
+        assert.ok(zoomed.tags.length >= 0.6 * onScreen, `${where}: few labels after zooming`);
+
+        // Pan: a drag moves the floor with the pointer, and ending it keeps the selection.
+        await p.evaluate((id) => window.view.select(id), target);
+        const from = await circleAt(target);
+        const stageBox = await p.evaluate(() => {
+          const r = document.querySelector(".mae-floors-stage").getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+        await p.mouse.move(stageBox.x + 40, stageBox.y + 40);
+        await p.mouse.down();
+        await p.mouse.move(stageBox.x - 20, stageBox.y + 10, { steps: 6 });
+        await p.mouse.up();
+        await new Promise((r) => setTimeout(r, 150));
+        const to = await circleAt(target);
+        assert.ok(
+          Math.hypot(to.x - from.x + 60, to.y - from.y + 30) <= 3,
+          `${where}: a drag of (-60, -30) moved the floor by (${(to.x - from.x).toFixed(1)}, ${(to.y - from.y).toFixed(1)})`,
+        );
+        const still = await p.evaluate(
+          (id) => !!document.querySelector(`.mae-floors-node.is-selected[data-id="${id}"]`),
+          target,
+        );
+        assert.ok(still, `${where}: ending a drag cleared the selection`);
+        await p.screenshot({ path: resolve(out, `${engine.name}-zoomed-${viewport.width}.png`) });
       }
       assert.deepEqual(errors, []);
     } finally {

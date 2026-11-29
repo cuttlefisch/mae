@@ -10,6 +10,7 @@ import { layoutFloors, type FloorLayout } from "./layout";
 import { opacity, ties, type Filters } from "./selection";
 import { fixedColumn, type RailStrategy } from "./rail";
 import { labelOrder, labelText, placeLabels, type Box, type Candidate } from "./labels";
+import { HOME, panBy, zoomAt, type View } from "./zoom";
 import { clampCamera, fit, ISOMETRIC, projectedBounds, type Camera } from "./camera";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -32,6 +33,10 @@ export interface FloorsHandle {
   select(id: string | null): void;
   focus(floor: string | null): void;
   setCamera(camera: Camera): void;
+  /** Zoom the focused floor by `factor` about the stage centre (no-op unfocused). */
+  zoomBy(factor: number): void;
+  /** Back to the whole focused floor: zoom 1, no pan. */
+  resetView(): void;
   destroy(): void;
 }
 
@@ -65,6 +70,9 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   let selected: string | null = null;
   let focused: string | null = null;
   let camera = ISOMETRIC;
+  // Zoom and pan of the focused floor (zoom.ts); HOME whenever the focus changes.
+  let framing: View = HOME;
+  let lastFit = { dx: 0, dy: 0 };
 
   // The root is a size container, so the grid inside can rearrange itself for
   // the space the page gives it rather than the viewport's.
@@ -329,13 +337,21 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     const c = clampCamera(camera);
     // The focused floor eases towards top-down while the reader works in it.
     const turned = { yaw: c.yaw, tilt: focused === null ? c.tilt : c.tilt * 0.4 };
-    // A focused floor is framed on its own, as large as the stage allows; the
+    // A focused floor is framed on its own, as large as the stage allows, and
+    // brought to depth 0 first: zooming then scales a floor in the picture
+    // plane, so perspective does not slide it out from under the pointer. The
     // context floors, faded, may run past the stage.
-    const framed = focused === null ? depths : [depths[rank.get(focused) ?? 0] ?? 0];
+    const lift = focused === null ? 0 : (depths[rank.get(focused) ?? 0] ?? 0);
+    const framed = focused === null ? depths : [0];
     const f = fit(projectedBounds(turned, w, h, framed), stage.clientWidth, stage.clientHeight);
+    lastFit = { dx: f.dx, dy: f.dy };
+    const z = focused === null ? HOME : framing;
+    // Orthographic while a floor is focused (floors.css), so zooming about the
+    // pointer is exact and the picture matches fit()'s projection.
+    view.classList.toggle("is-focusing", focused !== null);
     stack.style.transform =
-      `translate(${f.dx}px, ${f.dy}px) scale(${f.scale}) ` +
-      `rotateX(${turned.tilt}deg) rotateZ(${turned.yaw}deg)`;
+      `translate(${f.dx + z.panX}px, ${f.dy + z.panY}px) scale(${f.scale * z.zoom}) ` +
+      `rotateX(${turned.tilt}deg) rotateZ(${turned.yaw}deg) translateZ(${-lift}px)`;
     const op = opacity(model, selected, focused, options.filters ?? {});
     const reach = new Set(
       [...ties(model, selected).ids]
@@ -362,24 +378,77 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     drawOverlay();
   }
 
-  // Orbit: drag on the stage turns the camera, live.
-  let drag: { x: number; y: number; cam: Camera } | null = null;
+  const stageSize = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+  /** A stage point relative to the stage's centre. */
+  const fromCentre = (x: number, y: number) => {
+    const r = stage.getBoundingClientRect();
+    return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) };
+  };
+  /** Apply a change at once, without the eased transition, and commit it. */
+  const instantly = (change: () => void) => {
+    view.classList.add("is-instant");
+    change();
+    apply();
+    void getComputedStyle(stack).transform;
+    if (!drag) view.classList.remove("is-instant");
+  };
+  const zoomAround = (factor: number, x: number, y: number) => {
+    if (focused === null) return;
+    instantly(() => (framing = zoomAt(framing, factor, x, y, lastFit, stageSize())));
+  };
+
+  // Drag on the stage: on a focused floor it pans, otherwise it turns the
+  // camera. Two pointers pinch-zoom. A drag is never also a click.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let drag: { x: number; y: number; cam: Camera; moved: boolean } | null = null;
+  let pinch = 0;
+  // Set when a drag ends, so the click that follows it is not a click.
+  let dragged = false;
   const down = (e: PointerEvent) => {
-    drag = { x: e.clientX, y: e.clientY, cam: camera };
+    dragged = false;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    drag = { x: e.clientX, y: e.clientY, cam: camera, moved: false };
     // A drag follows the pointer directly; the eased transition is for jumps.
     view.classList.add("is-instant");
   };
   const move = (e: PointerEvent) => {
-    if (!drag) return;
-    camera = clampCamera({
-      yaw: drag.cam.yaw + (e.clientX - drag.x) * 0.4,
-      tilt: drag.cam.tilt - (e.clientY - drag.y) * 0.3,
-    });
+    if (!drag || !pointers.has(e.pointerId)) return;
+    const last = pointers.get(e.pointerId)!;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
+    if (pointers.size === 2) {
+      const [p, q] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (pinch > 0 && d > 0) {
+        const c = fromCentre((p.x + q.x) / 2, (p.y + q.y) / 2);
+        zoomAround(d / pinch, c.x, c.y);
+      }
+      pinch = d;
+      return;
+    }
+    if (focused !== null) {
+      framing = panBy(framing, e.clientX - last.x, e.clientY - last.y, stageSize());
+    } else {
+      camera = clampCamera({
+        yaw: drag.cam.yaw + (e.clientX - drag.x) * 0.4,
+        tilt: drag.cam.tilt - (e.clientY - drag.y) * 0.3,
+      });
+    }
     apply();
   };
-  const up = () => {
+  const up = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    pinch = 0;
+    if (pointers.size > 0) return;
+    dragged = drag?.moved ?? false;
     drag = null;
     view.classList.remove("is-instant");
+  };
+  const wheel = (e: WheelEvent) => {
+    if (focused === null) return; // unfocused, the page scrolls as usual
+    e.preventDefault();
+    const c = fromCentre(e.clientX, e.clientY);
+    zoomAround(Math.exp(-e.deltaY * 0.0015), c.x, c.y);
   };
   // The stack's transform eases (floors.css), so while it moves the stairs are
   // redrawn every frame from where the nodes are, and once more when it stops.
@@ -405,11 +474,27 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     if (e.key === "PageUp") handle.focus(floors[Math.min(floors.length - 1, i + 1)]?.id ?? null);
     else if (e.key === "PageDown") handle.focus(i <= 0 ? null : (floors[i - 1]?.id ?? null));
     else if (e.key === "Escape") handle.select(null);
+    else if (e.key === "+" || e.key === "=") handle.zoomBy(1.25);
+    else if (e.key === "-") handle.zoomBy(0.8);
+    else if (e.key === "0") handle.resetView();
   };
   stage.addEventListener("pointerdown", down);
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  stage.addEventListener("wheel", wheel, { passive: false });
   view.addEventListener("keydown", key);
+  // A click that ends a drag is swallowed before it reaches a node or the
+  // stage; any other click on the stage (not on a node) clears the selection.
+  stage.addEventListener(
+    "click",
+    (e) => {
+      if (!dragged) return;
+      dragged = false;
+      e.stopPropagation();
+    },
+    true,
+  );
   stage.addEventListener("click", () => handle.select(null));
 
   const handle: FloorsHandle = {
@@ -419,8 +504,15 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
       options.onSelect?.(id);
     },
     focus(floor) {
+      if (floor !== focused) framing = HOME;
       focused = floor;
       apply();
+    },
+    zoomBy(factor) {
+      zoomAround(factor, 0, 0);
+    },
+    resetView() {
+      instantly(() => (framing = HOME));
     },
     setCamera(c) {
       camera = clampCamera(c);
@@ -431,6 +523,7 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
       resized?.disconnect();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       view.remove();
     },
   };

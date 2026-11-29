@@ -22,7 +22,9 @@ const view = mount(container, json, {
 
 view.select("svc-db"); // or null
 view.focus("floor-id"); // or null for every floor
-view.setCamera({ yaw: -45, tilt: 55 }); // tilt is clamped to 0..75
+view.setCamera({ yaw: -45, tilt: 45 }); // tilt is clamped to 0..75
+view.zoomBy(1.5); // zoom the focused floor about the stage centre (no-op unfocused)
+view.resetView(); // back to the whole focused floor
 view.destroy(); // removes the view and its window listeners
 ```
 
@@ -56,7 +58,14 @@ view.destroy(); // removes the view and its window listeners
   exported pure, with the tiers in `TIERS`.
 - Labels are set with `textContent`, never `innerHTML`.
 - Keys: PageUp/PageDown move the focused floor, Escape clears the selection,
-  and Enter or Space on a focused node selects it. Dragging the stage orbits.
+  Enter or Space on a focused node selects it, and `+`, `-` and `0` zoom in,
+  out and back while a floor is focused.
+- Pointer: with no floor focused, a drag orbits. With a floor focused, the
+  wheel or a pinch zooms (1 to 8 times) about the pointer, a drag pans
+  (`src/zoom.ts`), and labels are placed again at every step. The focused
+  view is orthographic, so zooming about the pointer is exact. A drag is never
+  also a click, so ending one keeps the selection. Changing the focused floor
+  starts from the whole floor again.
 
 ## Testing
 
@@ -88,4 +97,3 @@ Like the export's browser suite, it is not run in CI yet.
 ## Not yet built
 
 - No bundle: consumers vendor `src/` as they do `mae-site-graph`.
-- Zoom and pan on the focused floor (so a dense floor can show every label).

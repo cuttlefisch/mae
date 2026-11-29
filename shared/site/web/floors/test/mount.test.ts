@@ -88,4 +88,25 @@ describe("mount", () => {
     expect(calls).toBe(1);
     h.destroy();
   });
+  it("zooms only a focused floor, and a new focus starts from the whole floor", () => {
+    const root = document.createElement("div");
+    const h = mount(root, example());
+    const stack = () => root.querySelector<HTMLElement>(".mae-floors-stack")!.style.transform;
+    const before = stack();
+    h.zoomBy(2);
+    expect(stack()).toBe(before); // nothing focused: no zoom
+    h.focus("f:service");
+    const whole = stack();
+    h.zoomBy(2);
+    expect(stack()).not.toBe(whole);
+    expect(stack()).toContain("scale(2)");
+    h.focus("f:platform");
+    expect(stack()).toContain("scale(1)");
+    h.focus("f:service");
+    expect(stack()).toBe(whole);
+    h.zoomBy(2);
+    h.resetView();
+    expect(stack()).toBe(whole);
+    h.destroy();
+  });
 });

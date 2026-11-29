@@ -57,6 +57,9 @@
   transform-style: preserve-3d;
   transition: transform 0.25s ease;
 }
+.mae-floors.is-focusing .mae-floors-stage {
+  perspective: none;
+}
 .mae-floors.is-instant .mae-floors-stack {
   transition: none;
 }
