@@ -12,9 +12,13 @@
 //! after the write, so an update whose list change yrs held back as pending is
 //! seen in whichever later write integrates it.
 //!
-//! **What it covers.** Writes by a session ([`Writer::guards_node_list`]). Not
-//! a mesh relay (#727 part 3) and not the daemon acting for no session (seed,
-//! migration, the operator's control socket).
+//! **What it covers** ([`Writer::guards_node_list`]): a session's writes, once
+//! the hub requires signed ops, and always a collection update an owner pushed
+//! live to this daemon's mesh dialer (#727 part 3), which the dialer applies
+//! with the verified manifest op the hub broadcast with it, or with none. Not
+//! the mesh join snapshot (ADR-036 Amendment 3's owner-signed checkpoint), and
+//! not the daemon acting for no session (seed, migration, the operator's
+//! control socket).
 //!
 //! @ai-caution: [security] Compare the document the write leaves, never a copy
 //! rebuilt from `encode_state` with the update applied: a rebuilt copy can
@@ -50,7 +54,7 @@ impl DocStore {
         sync: &TextSync,
     ) -> Option<ListBaseline> {
         let kb = kb?;
-        if !self.content_op_policy().require_signed(Transport::Hub) || !by.guards_node_list() {
+        if !by.guards_node_list(self.content_op_policy().require_signed(Transport::Hub)) {
             return None;
         }
         let before = KbCollectionDoc::nodes_in(sync.doc());

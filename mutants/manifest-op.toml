@@ -129,8 +129,8 @@ filter = "test(a_held_change_released_by_a_manifest_op_write_is_refused)"
 ref = "G3: a manifest-op write makes only its signed change (second review)"
 [[mutant.edit]]
 file = "daemon/src/doc_store_node_list_guard.rs"
-find = '''        if !self.content_op_policy().require_signed(Transport::Hub) || !by.guards_node_list() {'''
-replace = '''        if !self.content_op_policy().require_signed(Transport::Hub) || !by.guards_node_list() || by.manifest_op.is_some() {'''
+find = '''        if !by.guards_node_list(self.content_op_policy().require_signed(Transport::Hub)) {'''
+replace = '''        if !by.guards_node_list(self.content_op_policy().require_signed(Transport::Hub)) || by.manifest_op.is_some() {'''
 
 [[mutant]]
 id = "manifest-op/signed-change-applied-as-session"

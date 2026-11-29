@@ -1,0 +1,111 @@
+# #727 part 3 (ADR-036 Amendment 2 on the mesh): a collection update an owner
+# pushes live must carry the signed manifest op behind any change to the node
+# list, and change it by exactly that op; a refusal ends the session. One
+# mutant per guard; each names the test that must catch it. Tests:
+# daemon/src/dialer_manifest_tests.rs (--bin) and
+# daemon/src/collab_handler/tests/collab_handler_manifest_op_tests.rs (--lib).
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "mesh-manifest/collection-push-not-routed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unsigned_node_list_change_ends_the_session)"
+ref = "#727 part 3: a pushed kbc: update takes the manifest path"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''    if matches!(
+        mae_sync::DocAddress::parse(&doc),
+        Some(mae_sync::DocAddress::KbCollection { .. })
+    ) {
+        return apply_collection_push('''
+replace = '''    if false && matches!(
+        mae_sync::DocAddress::parse(&doc),
+        Some(mae_sync::DocAddress::KbCollection { .. })
+    ) {
+        return apply_collection_push('''
+
+[[mutant]]
+id = "mesh-manifest/not-a-mesh-push"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unsigned_node_list_change_ends_the_session)"
+ref = "#727 part 3: the dialer's write is guarded as a mesh push"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''        None => from.into(),
+    }
+    .as_mesh_push();'''
+replace = '''        None => from.into(),
+    };'''
+
+[[mutant]]
+id = "mesh-manifest/guard-ignores-mesh-push"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_update_that_changes_more_than_its_op_signed_ends_the_session)"
+ref = "#727 part 3: the node-list guard always covers a mesh push"
+[[mutant.edit]]
+file = "daemon/src/doc_editors.rs"
+find = '''        self.mesh_push
+            || (hub_requires_signed'''
+replace = '''        (hub_requires_signed'''
+
+[[mutant]]
+id = "mesh-manifest/refused-list-change-not-terminal"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unsigned_node_list_change_ends_the_session)"
+ref = "Hayden 2026-11-29: a refused node-list change ends the session"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''            | mae_daemon::storage::StorageError::NodeHasRevisions { .. }
+            | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }),'''
+replace = '''            | mae_daemon::storage::StorageError::NodeHasRevisions { .. }),'''
+
+[[mutant]]
+id = "mesh-manifest/relayed-op-not-verified"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_manifest_op_that_does_not_verify_ends_the_session)"
+ref = "#727 part 3: a relayed manifest op is verified as the hub's is"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''    let author = verify_manifest_op(doc_store, change, h, OpSender::mesh_relay(), &coll)
+        .await?
+        .ok_or_else(malformed)?;'''
+replace = '''    let _ = (change, &coll);
+    let author = h["author"].as_str().ok_or_else(malformed)?.to_string();'''
+
+[[mutant]]
+id = "mesh-manifest/removal-signs-a-title"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_signed_node_removal_pushed_live_applies)"
+ref = "#727 part 3: a removal's change is a removal"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/content_verify.rs"
+find = '''        title: (action == ManifestAction::Add).then(|| title.to_string()),'''
+replace = '''        title: Some(title.to_string()),'''
+
+[[mutant]]
+id = "mesh-manifest/hub-drops-the-header"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_verified_node_list_change_is_broadcast_with_its_signed_op)"
+ref = "#727 part 3: the hub broadcasts a verified change with its op"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    let header = signer.is_some().then(|| {'''
+replace = '''    let header = (signer.is_some() && false).then(|| {'''
+
+[[mutant]]
+id = "mesh-manifest/hub-heads-an-unsigned-change"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_verified_node_list_change_is_broadcast_with_its_signed_op)"
+ref = "#727 part 3: an unsigned change goes out with no header"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    let header = signer.is_some().then(|| {'''
+replace = '''    let header = (signer.is_some() || true).then(|| {'''
