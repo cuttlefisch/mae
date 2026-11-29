@@ -136,12 +136,11 @@ filter = "test(a_mesh_join_reply_carries_a_checkpoint_the_anchor_signed_and_a_hu
 ref = "H1: the owner signs a mesh reply"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_membership.rs"
-find = '''    match transport {
-        Transport::P2p => {
-            let served = (collection_state, ids);'''
-replace = '''    match transport {
-        Transport::P2p if false => {
-            let served = (collection_state, ids);'''
+find = '''            let served = (collection_state, ids);
+            crate::join_checkpoint::build(doc_store, kb_id, served, epoch.unwrap_or(0), now_unix())
+                .await'''
+replace = '''            let _ = (doc_store, kb_id, collection_state, ids, epoch);
+            None'''
 
 [[mutant]]
 id = "join-checkpoint/floor-can-move-back"

@@ -135,6 +135,12 @@ fn the_node_digest_moves_with_every_field_a_reader_sees_and_with_meta() {
         ),
         ("meta", Box::new(|n| drop(n.set_meta("legacy", "x")))),
     ];
+    // A meta value changed under the same key: the count alone cannot show it.
+    let mut x = node(1);
+    let _ = x.set_meta("legacy", "x");
+    let mut y = node(1);
+    let _ = y.set_meta("legacy", "y");
+    assert_ne!(x.checkpoint_digest(), y.checkpoint_digest(), "a meta value");
     for (what, edit) in edits.drain(..) {
         let mut n = node(1);
         edit(&mut n);
