@@ -49,7 +49,9 @@ view.destroy(); // removes the view and its window listeners
   overlaps no placed label and no focused circle, measured as the browser
   renders them. So no two visible labels overlap, however dense the floor; a
   node without room keeps its hover `<title>` and `aria-label`. Names past 18
-  characters are cut with an ellipsis. Set `--floors-halo` to the page
+  characters are cut with an ellipsis. A group (a node with a quantity) is
+  drawn as a stacked ring behind its dot, a shape and not text; its count is
+  in the label and the aria-label, so no text is ever drawn on a floor. Set `--floors-halo` to the page
   background for dark mode, and `--floors-focus-plane` to the focused floor's
   fill (opaque enough that the floors below are only a hint).
 - Floor planes take no pointer events; nodes do, and while a floor is
