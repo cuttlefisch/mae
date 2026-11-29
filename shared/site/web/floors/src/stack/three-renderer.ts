@@ -162,7 +162,19 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     context: bandMat(BAND_OPACITY.context),
   };
 
-  const litMaterial = new LineMaterial({ linewidth: LIT_WIDTH, worldUnits: false });
+  // The selection's links are drawn last and over everything: three.js renders
+  // every opaque object before the transparent ones, whatever their
+  // renderOrder, so an opaque lit line was painted over by the translucent
+  // slabs above it and read faint (seen in the real-map check). In the
+  // transparent pass, after the slabs, without depth testing, it always reads.
+  const litMaterial = new LineMaterial({
+    linewidth: LIT_WIDTH,
+    worldUnits: false,
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+    depthWrite: false,
+  });
   const restMaterial = new LineMaterial({
     linewidth: REST_WIDTH,
     worldUnits: false,
