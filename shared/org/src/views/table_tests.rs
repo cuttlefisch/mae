@@ -117,3 +117,27 @@ fn vert_is_a_pipe_only_as_a_whole_entity() {
     let ts = tables(NOTE);
     assert_eq!(ts[1].body()[1].cells()[1].value(), "a| b");
 }
+
+/// Body rows are ragged: a row has the cells it is written with, never
+/// padded to the header's width or cut to it. A trailing `|` closes the last
+/// cell without adding one, an empty cell between bars is a cell, and an
+/// unclosed last cell is still a cell. A KB type reads this to refuse a
+/// record row with the wrong number of fields (ADR-121 D2).
+#[test]
+fn body_rows_are_ragged_never_padded_or_cut() {
+    let ts = tables("| a | b | c |\n|---+---+---|\n| x |\n| y | |\n| w | v\n| 1 | 2 | 3 | 4 |\n");
+    let body: Vec<Vec<String>> = ts[0]
+        .body()
+        .iter()
+        .map(|r| r.cells().into_iter().map(|c| c.text).collect())
+        .collect();
+    assert_eq!(
+        body,
+        [
+            vec!["x"],
+            vec!["y", ""],
+            vec!["w", "v"],
+            vec!["1", "2", "3", "4"],
+        ]
+    );
+}

@@ -811,6 +811,10 @@
           "kind": "mod"
         },
         {
+          "name": "check",
+          "kind": "mod"
+        },
+        {
           "name": "data_dir",
           "kind": "mod"
         },
@@ -2407,27 +2411,7 @@
       "source": "scheme/src/runtime/misc_primitives.rs"
     },
     {
-      "name": "string-downcase",
-      "source": "scheme/src/runtime/misc_primitives.rs"
-    },
-    {
-      "name": "string-join",
-      "source": "scheme/src/runtime/misc_primitives.rs"
-    },
-    {
       "name": "string-replace",
-      "source": "scheme/src/runtime/misc_primitives.rs"
-    },
-    {
-      "name": "string-split",
-      "source": "scheme/src/runtime/misc_primitives.rs"
-    },
-    {
-      "name": "string-trim",
-      "source": "scheme/src/runtime/misc_primitives.rs"
-    },
-    {
-      "name": "string-upcase",
       "source": "scheme/src/runtime/misc_primitives.rs"
     },
     {

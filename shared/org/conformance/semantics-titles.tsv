@@ -291,8 +291,11 @@ assets/manual/scheme-star-window-list-star.org	scheme:*window-list*	1	0	Scheme: 
 assets/manual/scheme-string-contains.org	scheme:string-contains?	1	0	Scheme: string-contains?
 assets/manual/scheme-string-downcase.org	scheme:string-downcase	1	0	Scheme: string-downcase
 assets/manual/scheme-string-join.org	scheme:string-join	1	0	Scheme: string-join
+assets/manual/scheme-string-lines.org	scheme:string-lines	1	0	Scheme: string-lines
 assets/manual/scheme-string-normalize-nfc.org	scheme:string-normalize-nfc	1	0	Scheme: string-normalize-nfc
+assets/manual/scheme-string-prefix.org	scheme:string-prefix?	1	0	Scheme: string-prefix?
 assets/manual/scheme-string-replace.org	scheme:string-replace	1	0	Scheme: string-replace
+assets/manual/scheme-string-search-forward.org	scheme:string-search-forward	1	0	Scheme: string-search-forward
 assets/manual/scheme-string-split.org	scheme:string-split	1	0	Scheme: string-split
 assets/manual/scheme-string-trim.org	scheme:string-trim	1	0	Scheme: string-trim
 assets/manual/scheme-string-upcase.org	scheme:string-upcase	1	0	Scheme: string-upcase

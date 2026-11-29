@@ -25,6 +25,7 @@ pub mod json;
 pub mod libraries;
 pub mod mae_async;
 mod string;
+mod string_search;
 mod vector;
 
 use crate::vm::Vm;
@@ -35,6 +36,7 @@ pub fn register_stdlib(vm: &mut Vm) {
     base::register_inexact(vm);
     char::register(vm);
     string::register(vm);
+    string_search::register(vm);
     vector::register(vm);
     io::register(vm);
     // After base: its Scheme definitions use map, for-each and apply.

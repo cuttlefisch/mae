@@ -952,13 +952,13 @@ impl Vm {
                     self.stack.push(val);
                 }
 
-                Op::LoadGlobal(name) => {
-                    // Module-aware global lookup: check the current
-                    // closure's module_env first (library-scoped bindings),
-                    // then fall back to the interaction environment (globals).
-                    let val = self.resolve_global(&name)?;
-                    self.stack.push(val);
-                }
+                // Module-aware lookup (module_env, then globals). An unbound
+                // variable is an error a guard catches, as any other is.
+                Op::LoadGlobal(name) => match self.resolve_global(&name) {
+                    Ok(val) => self.stack.push(val),
+                    Err(e) if !self.handlers.is_empty() => self.handle_exception(e)?,
+                    Err(e) => return Err(e),
+                },
 
                 Op::StoreGlobal(ref name) => {
                     let val = self.stack.pop().unwrap_or(Value::Void);

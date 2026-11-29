@@ -163,6 +163,7 @@ pub(crate) async fn run_scheme_tests(
         collab_command_tx,
         &broadcaster,
         &file_boundaries,
+        test_filter,
     )
     .await
 }
@@ -381,6 +382,69 @@ fn failed_status(status: &str) -> Option<&'static str> {
         .map(|(_, why)| *why)
 }
 
+/// `--test-filter`: a test runs only if its full name (`group > step`)
+/// contains the filter; any other is reported as a TAP skip and not run.
+/// Steps of one group that set each other up are selected together by
+/// filtering on the group's name.
+fn skipped_by_filter(filter: Option<&str>, i: usize, name: &str) -> bool {
+    let Some(f) = filter else { return false };
+    if name.contains(f) {
+        return false;
+    }
+    println!("ok {} - {name} # SKIP not selected by --test-filter", i + 1);
+    true
+}
+
+/// At test `i`, cross into a new file's tests if it starts one: restore the
+/// state the previous file's tests left (warning when they leaked any) and
+/// snapshot it for the new file.
+fn enter_file(
+    editor: &mut Editor,
+    scheme: &mut SchemeRuntime,
+    file_boundaries: &[FileBoundary],
+    i: usize,
+    file_snapshot: &mut Option<EditorStateSnapshot>,
+    current_file_idx: &mut Option<usize>,
+) {
+    // File boundary: snapshot state at the start of a new file's tests,
+    // restore at the end of the previous file's tests.
+    let new_file_idx = file_boundaries
+        .iter()
+        .position(|fb| i >= fb.start_idx && i < fb.end_idx);
+    if new_file_idx != *current_file_idx {
+        // Restore state from the file that just ended.
+        if let Some(snapshot) = file_snapshot.take() {
+            if let Some(prev_idx) = *current_file_idx {
+                let prev_file = file_boundaries[prev_idx]
+                    .file
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("?");
+                let dirty = snapshot.restore(editor, scheme);
+                if !dirty.is_empty() {
+                    eprintln!(
+                        "# warning: {} leaked global state (auto-restored): {}",
+                        prev_file,
+                        dirty.join(", ")
+                    );
+                }
+                scheme.inject_editor_state(editor);
+            }
+        }
+        // Snapshot state for the new file.
+        *file_snapshot = Some(EditorStateSnapshot::capture(editor));
+        *current_file_idx = new_file_idx;
+        if let Some(idx) = new_file_idx {
+            let file_name = file_boundaries[idx]
+                .file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("?");
+            debug!(file = file_name, test_idx = i, "entering test file");
+        }
+    }
+}
+
 /// snapshot before the first test and restored after the last — preventing
 /// cross-file pollution from mode, flavor, or option changes.
 async fn run_tests_iteratively(
@@ -390,6 +454,7 @@ async fn run_tests_iteratively(
     collab_command_tx: &mpsc::Sender<CollabCommand>,
     broadcaster: &SharedBroadcaster,
     file_boundaries: &[FileBoundary],
+    test_filter: Option<&str>,
 ) -> i32 {
     // Query test count.
     let count_str = match scheme.eval("(test-count)") {
@@ -414,53 +479,29 @@ async fn run_tests_iteratively(
 
     let mut pass_count = 0usize;
     let mut fail_count = 0usize;
+    let mut skip_count = 0usize;
     let mut file_snapshot: Option<EditorStateSnapshot> = None;
     let mut current_file_idx: Option<usize> = None;
 
     for i in 0..count {
-        // File boundary: snapshot state at the start of a new file's tests,
-        // restore at the end of the previous file's tests.
-        let new_file_idx = file_boundaries
-            .iter()
-            .position(|fb| i >= fb.start_idx && i < fb.end_idx);
-        if new_file_idx != current_file_idx {
-            // Restore state from the file that just ended.
-            if let Some(snapshot) = file_snapshot.take() {
-                if let Some(prev_idx) = current_file_idx {
-                    let prev_file = file_boundaries[prev_idx]
-                        .file
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("?");
-                    let dirty = snapshot.restore(editor, scheme);
-                    if !dirty.is_empty() {
-                        eprintln!(
-                            "# warning: {} leaked global state (auto-restored): {}",
-                            prev_file,
-                            dirty.join(", ")
-                        );
-                    }
-                    scheme.inject_editor_state(editor);
-                }
-            }
-            // Snapshot state for the new file.
-            file_snapshot = Some(EditorStateSnapshot::capture(editor));
-            current_file_idx = new_file_idx;
-            if let Some(idx) = new_file_idx {
-                let file_name = file_boundaries[idx]
-                    .file
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("?");
-                debug!(file = file_name, test_idx = i, "entering test file");
-            }
-        }
+        enter_file(
+            editor,
+            scheme,
+            file_boundaries,
+            i,
+            &mut file_snapshot,
+            &mut current_file_idx,
+        );
 
         // Get test name.
         let name = scheme
             .eval(&format!("(test-name {})", i))
             .unwrap_or_else(|_| format!("test-{}", i));
         let name = name.trim().trim_matches('"').to_string();
+        if skipped_by_filter(test_filter, i, &name) {
+            skip_count += 1;
+            continue;
+        }
 
         // Run the test with yield support — sleep-ms yields control so we
         // can drain collab/shell events during the wait.
@@ -536,7 +577,11 @@ async fn run_tests_iteratively(
 
     // Summary.
     println!();
-    println!("# {} passed, {} failed", pass_count, fail_count);
+    println!("# {pass_count} passed, {fail_count} failed, {skip_count} skipped");
+    if pass_count + fail_count == 0 {
+        eprintln!("mae-test: no test matched --test-filter {test_filter:?}");
+        return 2;
+    }
 
     // WU5: Dump *messages* buffer on failure for diagnostics.
     if fail_count > 0 {
