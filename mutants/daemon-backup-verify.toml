@@ -1,0 +1,13 @@
+# `mae-daemon backup verify` never opens a store that failed its hash or its
+# integrity check. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-backup-verify/opens-a-failed-store"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(verify_fails_on_a_changed_file_and_on_a_count_the_manifest_disagrees_with)"
+ref = "a corrupt store is reported as not opened and gets no count (the oracle no longer depends on a panic)"
+[[mutant.edit]]
+file = "daemon/src/backup/verify.rs"
+find = '''        if bad.contains(store.file.as_str()) {'''
+replace = '''        if false && bad.contains(store.file.as_str()) {'''

@@ -78,7 +78,7 @@ fn semantics_and_render_options_and_resolvers_build_from_outside() {
     assert!(body.contains("org-properties"), "{body}");
     assert!(body.contains("old body"), "{body}");
     assert!(!body.contains("Gone"), "{body}");
-    assert_eq!(API_VERSION, "0.11.0");
+    assert_eq!(API_VERSION, "0.12.0");
 }
 
 #[test]
@@ -133,15 +133,15 @@ fn a_fragment_context_builds_from_a_document_or_by_setter() {
 
 #[test]
 fn views_are_read_from_outside() {
-    let doc = parse(
-        "* H\n:PROPERTIES:\n:Key+: v\n:END:\n[[https://x.example/a][d]]\n",
-        &ParseOptions::default(),
-    );
+    let text = "* H\n:PROPERTIES:\n:Key+: v\n:END:\n[[https://x.example/a][d]]\n";
+    let doc = parse(text, &ParseOptions::default());
     let h = doc.headlines().next().unwrap();
     let p = &h.property_drawer().unwrap().properties()[0];
     assert_eq!((p.key.as_str(), p.value.as_str()), ("KEY+", "v"));
     assert_eq!(p.key_as_written(), "Key+");
     assert!(p.is_append());
+    assert_eq!(&text[p.value_span.range()], "v", "the value's own bytes");
+    assert!(mae_org::is_valid_rel("depends_on") && !mae_org::is_valid_rel("n2"));
     let link = doc
         .syntax()
         .descendants()
