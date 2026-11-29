@@ -505,11 +505,23 @@ maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 entries_digest
 - `epoch`: the joiner's epoch in the KB, as the reply reports it.
 - `issued_at`: the owner's clock, in seconds.
 - `list_digest`: SHA-256 over the node list (id, title), sorted by id, each field NUL-terminated.
-- One entry per node in the reply: its id, its `rebirth_hash` and its snapshot (state vector and
-  delete set, canonical: clients sorted, ranges merged). `entries_digest` is the SHA-256 of the
-  entries, sorted by id.
-- `rebirth_hash`, not a new hash. It already covers every field a node must reproduce, and ADR-107's
-  owner-signed rebirth binds a node to it the same way.
+- One entry per node in the reply, holding:
+  - its id;
+  - its `rebirth_hash`;
+  - its op-set digest;
+  - its snapshot (state vector and delete set, canonical: clients sorted, ranges merged).
+
+  `entries_digest` is the SHA-256 of the entries, sorted by id.
+- **Two content hashes, because a node document is read two ways.**
+  - A plaintext KB's node is a `KbNodeDoc`, and `rebirth_hash` covers every field it must reproduce:
+    ADR-107's owner-signed rebirth binds a node to it the same way.
+  - An E2E KB's node is an op-set of sealed blobs (ADR-037), which `rebirth_hash` does not see. The
+    op-set digest is the SHA-256 over its entries, sorted by op id: each op id with the SHA-256 of the
+    blob stored under it. It is recomputed from the blob, never taken from the key, because nothing
+    checks that a stored blob matches its op id. A key-blind daemon can compute it.
+  - Signing both means neither reading of a document can change unseen, and the joiner need not
+    decide which kind a node is. For a plaintext node the op-set digest is that of an empty set; for
+    an E2E node `rebirth_hash` is that of empty fields.
 - A paged reply (ADR-022 Amendment 1) signs its own page's entries. The node list is in every page.
 
 ### H2. What the joiner checks
@@ -521,9 +533,9 @@ Every node is checked before it is merged, against the owner's state alone; noth
    - the reply's node list, which must equal the signed list;
    - the reply's `epoch` and `issued_at` (H5).
 2. **Each node, on a scratch copy holding only the owner's state.** The joiner builds a fresh copy
-   of the node from the reply and checks that its `rebirth_hash` equals the signed one. The hash is
-   computed from a decoded node document alone, as ADR-107's rebirth check already does on a
-   supplied state, so a scratch copy is enough.
+   of the node from the reply. It checks that the copy's `rebirth_hash`, op-set digest and snapshot
+   equal the signed ones. Each is computed from a decoded document alone, as ADR-107's rebirth check
+   already does on a supplied state, so a scratch copy is enough.
    - **A fresh join** carries each node's full state: the scratch copy is that state.
    - **A reconnect** carries a diff from the joiner's state vector. If the owner's signed snapshot
      covers everything the joiner holds for the node, the joiner's state plus the diff is the
@@ -583,6 +595,7 @@ clock steps backwards is refused until it passes its last checkpoint again, loud
     - a forged or missing checkpoint (the missing one with H3's message);
     - one signed by another key;
     - a node list or a node state the owner did not sign;
+    - an E2E node with a blob that is not the one its op id names, or one the owner did not sign;
     - a page signed for another page's entries;
     - a replay: an older checkpoint with the state it signed, after a newer one was verified;
     - a checkpoint below the joiner's epoch;
