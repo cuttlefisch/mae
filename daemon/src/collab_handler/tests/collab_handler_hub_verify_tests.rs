@@ -37,7 +37,7 @@ impl Key {
         (Some(self.fp.as_str()), None, Transport::Hub)
     }
     /// A mesh peer on the P2P listener.
-    fn mesh(&self) -> Session<'_> {
+    pub(super) fn mesh(&self) -> Session<'_> {
         (Some(self.fp.as_str()), Some(&self.pk), Transport::P2p)
     }
 }

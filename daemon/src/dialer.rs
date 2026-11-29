@@ -70,8 +70,12 @@ pub enum JoinOutcome {
     /// The owner explicitly REJECTED the join (not a member / not shared over P2p /
     /// role denied) — an authorization decision that retrying cannot change.
     Rejected(String),
-    /// The owner's collection can never merge here (see [`Diverged`]).
+    /// The owner's collection can never merge here (see [`Diverged`]), or its
+    /// reply failed its join checkpoint (ADR-036 Amendment 3).
     Diverged(String),
+    /// These nodes hold changes this daemon has not sent the owner, so they are
+    /// asked for again whole (Amendment 3 H2); nothing was applied.
+    Refetch(std::collections::BTreeSet<String>),
 }
 
 /// A peer's collection update this replica refused for good: it switches the
@@ -191,7 +195,7 @@ async fn peer_session(
         &mut reader,
         doc_store,
         Some(broadcaster),
-        dialer_sid,
+        (dialer_sid, &my_fp(local)),
         ticket,
     )
     .await?
@@ -209,6 +213,9 @@ async fn peer_session(
             return Err(SessionEnd::Terminal(format!("owner rejected join: {why}")))
         }
         JoinOutcome::Diverged(why) => return Err(diverged(why)),
+        JoinOutcome::Refetch(ids) => {
+            return Err(diverged(format!("nodes not checkable even whole: {ids:?}")))
+        }
     }
 
     // No explicit notifications/subscribe is needed: the owner's kb/join handler
@@ -600,7 +607,15 @@ pub async fn dial_and_join(
         })?;
     let (mut send, recv) = conn.open_bi().await.map_err(|e| format!("open_bi: {e}"))?;
     let mut reader = BufReader::new(recv);
-    let outcome = pull_kb(&mut send, &mut reader, doc_store, None, 0, ticket).await?;
+    let outcome = pull_kb(
+        &mut send,
+        &mut reader,
+        doc_store,
+        None,
+        (0, &my_fp(local)),
+        ticket,
+    )
+    .await?;
     drop(send);
     conn.close(0u32.into(), b"bye");
     Ok(outcome)
@@ -615,46 +630,66 @@ async fn pull_kb<W, R>(
     reader: &mut R,
     doc_store: &Arc<DocStore>,
     broadcaster: Option<&SharedBroadcaster>,
-    exclude_sid: u64,
+    (exclude_sid, me): (u64, &str),
     ticket: &JoinTicket,
 ) -> Result<JoinOutcome, String>
 where
     W: AsyncWrite + Unpin,
     R: AsyncBufRead + Unpin,
 {
-    let node_svs = node_svs_for(doc_store, &ticket.kb_id).await;
-    // #255: forward any LOCAL pending join requests (editor members waiting behind this relay),
-    // carrying each member's published wrap pubkey, so the owner can wrap the E2E content key to
-    // them on approval. Without this a member joining over the mesh is admitted keyless (the owner
-    // never receives their wrap key). Secure in the two-daemon model: the owner trusts this
-    // authorized peer, which authenticated the member's editor session; this daemon stays key-blind
-    // (it relays ciphertext + the owner-authored wrap, never the content key).
-    let pending_members = pending_members_for(doc_store, &ticket.kb_id).await;
-    let req = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "kb/join",
-        "params": { "kb_id": ticket.kb_id, "node_svs": node_svs, "pending_members": pending_members }
-    })
-    .to_string();
-    mae_mcp::write_framed(send, req.as_bytes(), WRITE_TIMEOUT)
-        .await
-        .map_err(|e| format!("write kb/join: {e}"))?;
-    // Do NOT finish() the send stream — that EOFs the owner's long-lived session
-    // before it flushes the reply. Content-Length framing delimits the request.
-    let resp = mae_mcp::read_message(reader)
-        .await
-        .map_err(|e| format!("read kb/join: {e}"))?
-        .ok_or_else(|| "owner closed without responding".to_string())?;
-    let peer_fp = mesh_peer_fp(ticket);
-    let from = Attribution::MeshPeer(&peer_fp);
-    apply_join_response(
-        &resp,
-        &ticket.kb_id,
-        doc_store,
-        broadcaster,
-        exclude_sid,
-        from,
-    )
-    .await
+    // ADR-036 Amendment 3 H2: a node this daemon holds unsent changes to is
+    // asked for again whole, once (an empty state vector: its sv is left out).
+    let mut whole = std::collections::BTreeSet::new();
+    for round in 0..2 {
+        let node_svs: Vec<Value> = node_svs_for(doc_store, &ticket.kb_id)
+            .await
+            .into_iter()
+            .filter(|e| e["id"].as_str().is_none_or(|id| !whole.contains(id)))
+            .collect();
+        // #255: forward any LOCAL pending join requests (editor members waiting behind this
+        // relay), carrying each member's published wrap pubkey, so the owner can wrap the E2E
+        // content key to them on approval. Without this a member joining over the mesh is
+        // admitted keyless (the owner never receives their wrap key). Secure in the two-daemon
+        // model: the owner trusts this authorized peer, which authenticated the member's editor
+        // session; this daemon stays key-blind (it relays ciphertext + the owner-authored wrap,
+        // never the content key).
+        let pending_members = pending_members_for(doc_store, &ticket.kb_id).await;
+        let req = json!({
+            "jsonrpc": "2.0", "id": 1 + round, "method": "kb/join",
+            "params": { "kb_id": ticket.kb_id, "node_svs": node_svs, "pending_members": pending_members }
+        })
+        .to_string();
+        mae_mcp::write_framed(send, req.as_bytes(), WRITE_TIMEOUT)
+            .await
+            .map_err(|e| format!("write kb/join: {e}"))?;
+        // Do NOT finish() the send stream — that EOFs the owner's long-lived session
+        // before it flushes the reply. Content-Length framing delimits the request.
+        let resp = mae_mcp::read_message(reader)
+            .await
+            .map_err(|e| format!("read kb/join: {e}"))?
+            .ok_or_else(|| "owner closed without responding".to_string())?;
+        let peer_fp = mesh_peer_fp(ticket);
+        let from = Attribution::MeshPeer(&peer_fp);
+        let applied = apply_join_response(
+            &resp,
+            &ticket.kb_id,
+            doc_store,
+            (broadcaster, exclude_sid),
+            from,
+            me,
+        )
+        .await?;
+        match applied {
+            JoinOutcome::Refetch(ids) if whole.is_empty() => whole = ids,
+            other => return Ok(other),
+        }
+    }
+    Ok(JoinOutcome::Refetch(whole))
+}
+
+/// This daemon's principal on the mesh: its endpoint key's fingerprint.
+fn my_fp(local: &Endpoint) -> String {
+    mae_sync::membership::fingerprint_of(local.id().as_bytes())
 }
 
 /// Our per-node state vectors for the KB (so the owner replies with diffs, not full
@@ -715,9 +750,9 @@ async fn apply_join_response(
     resp: &str,
     kb_id: &str,
     doc_store: &Arc<DocStore>,
-    broadcaster: Option<&SharedBroadcaster>,
-    exclude_sid: u64,
+    (broadcaster, exclude_sid): (Option<&SharedBroadcaster>, u64),
     from: Attribution<'_>,
+    me: &str,
 ) -> Result<JoinOutcome, String> {
     let v: Value = serde_json::from_str(resp).map_err(|e| format!("bad response json: {e}"))?;
     if let Some(err) = v.get("error") {
@@ -729,6 +764,17 @@ async fn apply_join_response(
         return Ok(JoinOutcome::Pending);
     }
 
+    // ADR-036 Amendment 3: check the whole reply against the KB's anchor before
+    // merging any of it. A refusal is terminal, like a diverged collection.
+    use mae_daemon::join_checkpoint::{check, Checked};
+    let issued_at = match check(doc_store, kb_id, me, result).await {
+        Ok(Checked::Verified { issued_at }) => issued_at,
+        Ok(Checked::Refetch(ids)) => return Ok(JoinOutcome::Refetch(ids)),
+        Err(why) => {
+            warn!(kb_id = %kb_id, reason = %why, "mesh join: REFUSED the owner's reply (ADR-036 Amendment 3)");
+            return Ok(JoinOutcome::Diverged(format!("join checkpoint: {why}")));
+        }
+    };
     let coll_b64 = result
         .get("collection_state")
         .and_then(|s| s.as_str())
@@ -786,6 +832,12 @@ async fn apply_join_response(
             nodes += 1;
         }
     }
+    // The replay floor (H5). Not recorded, it would accept an older
+    // checkpoint next time, so a failure ends the session (and reconnects).
+    doc_store
+        .record_join_checkpoint(kb_id, issued_at)
+        .await
+        .map_err(|e| format!("could not record the join checkpoint: {e}"))?;
     Ok(JoinOutcome::Pulled { nodes })
 }
 
@@ -1050,6 +1102,9 @@ mod tests {
         assert_eq!(outcome, JoinOutcome::Pulled { nodes: 1 });
         assert!(b_store.has_doc("kbc:kbx").await);
         assert!(b_store.has_doc("kbn:kbx:concept:n").await);
+        // The join went through the owner's checkpoint (ADR-036 Amendment 3):
+        // it verified, and its replay floor is recorded.
+        assert!(b_store.last_join_checkpoint("kbx").await.unwrap().is_some());
         assert_eq!(
             b_store.kb_anchor("kbx").await,
             Some(a_id.public().to_bytes())
@@ -1443,7 +1498,7 @@ mod tests {
     async fn apply_join_response_classifies_reject_vs_pending() {
         let store = mem_store();
         let reject = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"not a member of KB 'k'"}}"#;
-        match apply_join_response(reject, "k", &store, None, 7, PEER).await {
+        match apply_join_response(reject, "k", &store, (None, 7), PEER, "me").await {
             Ok(JoinOutcome::Rejected(why)) => {
                 assert!(
                     why.contains("not a member"),
@@ -1454,7 +1509,7 @@ mod tests {
         }
         let pending = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"pending"}}"#;
         assert_eq!(
-            apply_join_response(pending, "k", &store, None, 7, PEER)
+            apply_join_response(pending, "k", &store, (None, 7), PEER, "me")
                 .await
                 .unwrap(),
             JoinOutcome::Pending
@@ -1621,3 +1676,7 @@ mod e2e_switch_tests;
 #[cfg(test)]
 #[path = "dialer_manifest_tests.rs"]
 mod manifest_tests;
+
+#[cfg(test)]
+#[path = "dialer_checkpoint_tests.rs"]
+mod checkpoint_tests;

@@ -321,6 +321,21 @@ pub(super) async fn handle_kb_join(
         reconcile_mode = joined.reconcile_mode, diff_count = joined.diff_count,
         "kb/join: complete"
     );
+    // ADR-036 Amendment 3: a mesh joiner checks this reply against the KB's
+    // anchor before merging any of it, so the owner signs what it serves.
+    let checkpoint = match transport {
+        Transport::P2p => {
+            let ids: Vec<String> = joined
+                .nodes
+                .iter()
+                .filter_map(|n| n.get("id")?.as_str().map(str::to_string))
+                .collect();
+            let served = (&collection_state[..], &ids[..]);
+            crate::join_checkpoint::build(doc_store, &kb_id, served, epoch.unwrap_or(0), now_unix())
+                .await
+        }
+        Transport::Hub => None,
+    };
     let mut result = serde_json::json!({
         "kb_id": kb_id,
         "collection_state": update_to_base64(&collection_state),
@@ -328,6 +343,9 @@ pub(super) async fn handle_kb_join(
         "principal": auth_principal,
         "epoch": epoch,
     });
+    if let Some(cp) = checkpoint {
+        result["checkpoint"] = cp;
+    }
     if let Some(next) = joined.next_after {
         result["next_after"] = serde_json::json!(next);
     }
