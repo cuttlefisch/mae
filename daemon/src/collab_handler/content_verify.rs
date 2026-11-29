@@ -188,6 +188,19 @@ pub struct RelayedManifest {
 /// authorship is not the session's. `Ok(None)`: the update carries no signed
 /// op, and the node-list guard decides (it may change nothing on the list).
 /// A header with a signature whose change cannot be read is malformed.
+///
+/// @ai-caution: [security] Two limits, both shared with the hub's own
+/// `verify_manifest_op`; this function introduces neither:
+/// - **Replay.** A manifest op is bound to its change, not to the update's
+///   bytes, and carries no freshness. A relay can resend an old signed add
+///   or remove with an update that makes exactly that change, reviving a
+///   removed node or reverting a retitle. The node-list guard accepts it.
+/// - **Roster membership.** On a KB whose op-log is not rooted at an anchored
+///   genesis, the author's role is read from the local roster
+///   (`author_membership`). The guard judges only the node list, so the
+///   roster itself can arrive unsigned, and "a member signed this" means "a
+///   key the roster lists signed this". On an anchored KB it is read from the
+///   signed op-log.
 pub async fn verify_relayed_manifest_op(
     doc_store: &DocStore,
     kb_id: &str,

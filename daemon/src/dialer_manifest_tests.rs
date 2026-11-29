@@ -25,17 +25,21 @@ struct Joiner {
     ticket: JoinTicket,
     owner: Identity,
     editor: Identity,
+    viewer: Identity,
 }
 
-/// A joiner's replica of KB `KB`: owned by `owner`, `editor` an editor on its
-/// roster, one node `n`. The owner is the peer this session dials.
+/// A joiner's replica of KB `KB`: owned by `owner`, `editor` an editor and
+/// `viewer` a viewer on its roster, one node `n`. The owner is the peer this
+/// session dials.
 async fn joiner() -> Joiner {
     let backend = Arc::new(crate::storage::SqliteBackend::open_memory().unwrap());
     let store = Arc::new(DocStore::new(backend, 500));
     let (owner, editor) = (Identity::generate("owner"), Identity::generate("editor"));
+    let viewer = Identity::generate("viewer");
     let mut coll = KbCollectionDoc::new_owned(KB, &owner.fingerprint(), "owner");
     coll.set_transport_policy(TransportPolicy::P2p);
     coll.upsert_member(&editor.fingerprint(), "editor", Role::Editor);
+    coll.upsert_member(&viewer.fingerprint(), "viewer", Role::Viewer);
     let _ = coll.add_node("n", "N");
     let seed = mae_daemon::doc_editors::Attribution::Principal("seed");
     store
@@ -49,6 +53,7 @@ async fn joiner() -> Joiner {
         ticket,
         owner,
         editor,
+        viewer,
     }
 }
 
@@ -72,7 +77,11 @@ impl Joiner {
     }
 
     /// The owner pushing `update` to `kbc:KB`, as the live session delivers it.
-    async fn push(&self, update: &[u8], header: Option<serde_json::Value>) -> Result<(), Diverged> {
+    async fn push(
+        &self,
+        update: &[u8],
+        header: Option<serde_json::Value>,
+    ) -> Result<(), SessionEnd> {
         let mut data = json!({
             "buffer_name": format!("kbc:{KB}"),
             "update_base64": update_to_base64(update),
@@ -85,6 +94,11 @@ impl Joiner {
                          "params": {"event": {"type": "sync_update", "data": data}}});
         apply_inbound(&self.store, &bc(), 7, &self.ticket, &msg.to_string()).await
     }
+}
+
+/// The session ended for good: refused, never re-pulled.
+fn terminal(r: Result<(), SessionEnd>) -> bool {
+    matches!(r, Err(SessionEnd::Terminal(_)))
 }
 
 fn bc() -> SharedBroadcaster {
@@ -168,15 +182,16 @@ async fn an_unsigned_node_list_change_ends_the_session() {
     let j = joiner().await;
     let mut c = j.owner_copy().await;
     let up = c.add_node("m", "M");
-    assert!(j.push(&up, None).await.is_err(), "unsigned add");
+    assert!(terminal(j.push(&up, None).await), "unsigned add");
     let mut c = j.owner_copy().await;
     let up = c.remove_node("n");
-    assert!(j.push(&up, None).await.is_err(), "unsigned remove");
+    assert!(terminal(j.push(&up, None).await), "unsigned remove");
     assert_eq!(j.nodes().await, ["n"], "nothing applied");
 }
 
 /// Every way a manifest op can fail to vouch for its change ends the session,
-/// and none applies: a forged signature, an op signed for another KB, a
+/// and none applies: a viewer's valid signature (the role cannot change the
+/// list), a null signature, a forged one, an op signed for another KB, a
 /// stranger's valid signature, an editor's at a stale epoch, a title other
 /// than the one added, and a header missing what was signed.
 #[tokio::test]
@@ -189,7 +204,15 @@ async fn a_manifest_op_that_does_not_verify_ends_the_session() {
     let good = op(KB, &j.editor, true, "m", "M", epoch);
     let mut missing = header(&good, &j.editor);
     missing.as_object_mut().unwrap().remove("action");
+    let mut null_sig = header(&good, &j.editor);
+    null_sig["sig"] = serde_json::Value::Null;
+    let viewer_epoch = j.epoch(&c, &j.viewer);
     let cases = [
+        (
+            "a viewer",
+            header(&op(KB, &j.viewer, true, "m", "M", viewer_epoch), &j.viewer),
+        ),
+        ("null signature", null_sig),
         ("forged", header(&good, &stranger)),
         (
             "another KB",
@@ -210,7 +233,7 @@ async fn a_manifest_op_that_does_not_verify_ends_the_session() {
         ("malformed", missing),
     ];
     for (what, h) in cases {
-        assert!(j.push(&up, Some(h)).await.is_err(), "{what}");
+        assert!(terminal(j.push(&up, Some(h)).await), "{what}");
         assert_eq!(j.nodes().await, ["n"], "{what}: nothing applied");
     }
 }
@@ -227,7 +250,7 @@ async fn an_update_that_changes_more_than_its_op_signed_ends_the_session() {
     let _ = c.add_node("x", "X");
     let up = c.encode_diff(&sv).unwrap();
     let h = header(&op(KB, &j.editor, true, "m", "M", epoch), &j.editor);
-    assert!(j.push(&up, Some(h)).await.is_err());
+    assert!(terminal(j.push(&up, Some(h)).await));
     assert_eq!(j.nodes().await, ["n"]);
 }
 
@@ -240,6 +263,82 @@ async fn the_relay_cannot_sign_for_an_author() {
     let epoch = j.epoch(&c, &j.editor);
     let up = c.add_node("m", "M");
     let h = header(&op(KB, &j.editor, true, "m", "M", epoch), &j.owner);
-    assert!(j.push(&up, Some(h)).await.is_err());
+    assert!(terminal(j.push(&up, Some(h)).await));
     assert_eq!(j.nodes().await, ["n"]);
+}
+
+/// An update this replica already holds, delivered again (a push racing the
+/// join snapshot), changes nothing and is accepted, even though its op names
+/// a title the node no longer has. Ending the session there would stop a
+/// healthy mesh for good.
+#[tokio::test]
+async fn an_update_delivered_twice_is_accepted_the_second_time() {
+    let j = joiner().await;
+    let mut c = j.owner_copy().await;
+    let epoch = j.epoch(&c, &j.editor);
+    let first = c.add_node("m", "M");
+    let h1 = header(&op(KB, &j.editor, true, "m", "M", epoch), &j.editor);
+    assert!(j.push(&first, Some(h1.clone())).await.is_ok());
+    let retitle = c.add_node("m", "M2");
+    let h2 = header(&op(KB, &j.editor, true, "m", "M2", epoch), &j.editor);
+    assert!(j.push(&retitle, Some(h2)).await.is_ok());
+    assert!(j.push(&first, Some(h1)).await.is_ok(), "redelivered");
+    let held = j.owner_copy().await;
+    assert_eq!(
+        held.list_nodes(),
+        [("m".into(), "M2".into()), ("n".into(), "N".into())]
+    );
+}
+
+/// The owner's switch to E2E blanks every manifest title, unsigned
+/// (`blank_node_titles_delta`): accepted once the collection is E2E, and
+/// refused (terminally) on a plaintext KB, where it would erase titles.
+#[tokio::test]
+async fn blanking_titles_is_accepted_only_on_an_e2e_kb() {
+    let j = joiner().await;
+    let mut c = j.owner_copy().await;
+    let blank = c.blank_node_titles_delta();
+    assert!(terminal(j.push(&blank, None).await), "plaintext KB");
+    assert_eq!(
+        j.owner_copy().await.list_nodes(),
+        [("n".into(), "N".into())]
+    );
+
+    let j = joiner().await;
+    let mut c = j.owner_copy().await;
+    let e2e = c.set_encryption(mae_sync::kb::Encryption::E2e);
+    assert!(j.push(&e2e, None).await.is_ok(), "the switch itself");
+    let blank = c.blank_node_titles_delta();
+    assert!(j.push(&blank, None).await.is_ok(), "E2E KB");
+    assert_eq!(j.owner_copy().await.list_nodes(), [("n".into(), "".into())]);
+    // Blanking is all it allows: an unsigned add rides no exemption.
+    let add = c.add_node("m", "");
+    assert!(terminal(j.push(&add, None).await), "unsigned add on E2E");
+    let rm = c.remove_node("n");
+    assert!(terminal(j.push(&rm, None).await), "unsigned removal on E2E");
+    assert_eq!(j.owner_copy().await.list_nodes(), [("n".into(), "".into())]);
+}
+
+/// A replica that cannot read its own collection to check a signed change
+/// is not refusing the peer: the session ends transiently, and a reconnect's
+/// re-pull fills the gap.
+#[tokio::test]
+async fn a_replica_that_cannot_read_its_collection_reconnects() {
+    let j = joiner().await;
+    let mut c = j.owner_copy().await;
+    let epoch = j.epoch(&c, &j.editor);
+    let up = c.add_node("m", "M");
+    let h = header(&op(KB, &j.editor, true, "m", "M", epoch), &j.editor);
+    let backend = Arc::new(crate::storage::SqliteBackend::open_memory().unwrap());
+    let empty = Joiner {
+        store: Arc::new(DocStore::new(backend, 500)),
+        ticket: j.ticket.clone(),
+        owner: Identity::generate("o"),
+        editor: Identity::generate("e"),
+        viewer: Identity::generate("v"),
+    };
+    assert!(matches!(
+        empty.push(&up, Some(h)).await,
+        Err(SessionEnd::Transient(_))
+    ));
 }

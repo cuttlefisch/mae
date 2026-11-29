@@ -260,10 +260,10 @@ async fn peer_session(
             // apply locally (merge). A forged/mis-attributed/unsigned op is rejected.
             inbound = inbound_rx.recv() => match inbound {
                 Some(Ok(msg)) => {
-                    if let Err(Diverged(why)) =
+                    if let Err(end) =
                         apply_inbound(doc_store, broadcaster, dialer_sid, ticket, &msg).await
                     {
-                        break Err(diverged(why));
+                        break Err(end);
                     }
                 }
                 Some(Err(e)) if e == "eof" => break Ok(()),
@@ -307,15 +307,17 @@ async fn peer_session(
 
 /// One inbound message of a live session: a pushed `sync_update` is verified
 /// (ADR-036: an unsigned, forged or mis-attributed op is rejected), epoch-fenced
-/// and applied; anything else is ignored. `Err` only when the peer's
-/// collection diverged ([`Diverged`]).
+/// and applied; anything else is ignored. `Err` ends the session: terminally
+/// when the peer's collection diverged ([`Diverged`]) or it pushed a node-list
+/// change this replica refuses, transiently when the replica could not read
+/// its own collection to check one (a reconnect's re-pull fills the gap).
 async fn apply_inbound(
     doc_store: &Arc<DocStore>,
     broadcaster: &SharedBroadcaster,
     dialer_sid: u64,
     ticket: &JoinTicket,
     msg: &str,
-) -> Result<(), Diverged> {
+) -> Result<(), SessionEnd> {
     let Some((doc, update, header)) = parse_sync_update(msg) else {
         return Ok(());
     };
@@ -404,7 +406,8 @@ async fn apply_inbound(
                         verified,
                         from,
                     )
-                    .await;
+                    .await
+                    .map_err(|Diverged(why)| diverged(why));
                 }
             }
         }
@@ -431,17 +434,37 @@ async fn apply_collection_push(
     doc: &str,
     update: &[u8],
     header: Option<Value>,
-) -> Result<(), Diverged> {
-    let verified = mae_daemon::collab_handler::verify_relayed_manifest_op(
+) -> Result<(), SessionEnd> {
+    use mae_daemon::collab_handler::RefusalKind;
+    let checked = mae_daemon::collab_handler::verify_relayed_manifest_op(
         doc_store,
         &ticket.kb_id,
         header.as_ref(),
     )
-    .await
-    .map_err(|e| {
-        warn!(kb_id = %ticket.kb_id, reason = %e, "mesh: REFUSED a pushed node-list change (ADR-036 Amendment 2); ending the session");
-        Diverged(format!("a refused node-list change: {e}"))
-    })?;
+    .await;
+    let verified = match checked {
+        Ok(v) => v,
+        // This replica could not read its own collection: not the peer's
+        // fault, and a reconnect's re-pull fills the gap.
+        Err(e)
+            if matches!(
+                e.kind,
+                RefusalKind::Internal
+                    | RefusalKind::CollectionUnavailable
+                    | RefusalKind::DocUnavailable
+                    | RefusalKind::KbNotFound
+            ) =>
+        {
+            warn!(kb_id = %ticket.kb_id, reason = %e, "mesh: could not check a pushed collection change; reconnecting");
+            return Err(SessionEnd::Transient(format!(
+                "could not check a pushed collection change: {e}"
+            )));
+        }
+        Err(e) => {
+            warn!(kb_id = %ticket.kb_id, reason = %e, "mesh: REFUSED a pushed node-list change (ADR-036 Amendment 2); ending the session");
+            return Err(diverged(format!("a refused node-list change: {e}")));
+        }
+    };
     let fp = mesh_peer_fp(ticket);
     let from = Attribution::MeshPeer(&fp);
     let by = match &verified {
@@ -466,6 +489,7 @@ async fn apply_collection_push(
         by,
     )
     .await
+    .map_err(|Diverged(why)| diverged(why))
 }
 
 /// Whether `doc` is a document of KB `kb_id`: its collection or one of its
@@ -481,8 +505,7 @@ fn doc_is_for_kb(doc: &str, kb_id: &str) -> bool {
 /// The terminal end of a session whose collection diverged ([`Diverged`]).
 fn diverged(why: String) -> SessionEnd {
     SessionEnd::Terminal(format!(
-        "diverged from the peer, not re-pulled (the KB's plaintext here must be dealt \
-         with first): {why}"
+        "diverged from the peer, so the session ends and is not re-pulled: {why}"
     ))
 }
 

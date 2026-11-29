@@ -85,8 +85,16 @@ filter = "test(with_the_switch_on_only_a_manifest_op_changes_the_list)"
 ref = "G3: a session write may not change the node list"
 [[mutant.edit]]
 file = "daemon/src/doc_store_node_list_guard.rs"
-find = '''        if KbCollectionDoc::nodes_in(after.doc()) == base.nodes {'''
-replace = '''        if KbCollectionDoc::nodes_in(after.doc()) != base.nodes || true {'''
+find = '''        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now == base.nodes || now == base.before {
+            return None;
+        }
+        if only_blanks_titles('''
+replace = '''        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now != base.nodes || true {
+            return None;
+        }
+        if only_blanks_titles('''
 
 [[mutant]]
 id = "manifest-op/list-guard-off-on-apply"
@@ -96,8 +104,8 @@ filter = "test(a_node_list_change_held_pending_is_refused_when_it_lands)"
 ref = "G3 on apply, judged on the document the write leaves"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''        refused = refused.or_else(|| Self::list_refusal(list, &doc.sync));'''
-replace = '''        refused = refused.or_else(|| list.and(None));'''
+find = '''            refused = self.applied_list_refusal(list, &doc.sync).await;'''
+replace = '''            refused = list.and(None);'''
 
 [[mutant]]
 id = "manifest-op/list-guard-off-on-replace"
@@ -118,8 +126,8 @@ filter = "test(with_the_switch_on_only_a_manifest_op_changes_the_list)"
 ref = "G3: a verified manifest op's update may make its change"
 [[mutant.edit]]
 file = "daemon/src/doc_store_node_list_guard.rs"
-find = '''            Some(change) => change.applied_to(before),'''
-replace = '''            Some(_) => before,'''
+find = '''            Some(change) => change.applied_to(before.clone()),'''
+replace = '''            Some(_) => before.clone(),'''
 
 [[mutant]]
 id = "manifest-op/manifest-write-unchecked"

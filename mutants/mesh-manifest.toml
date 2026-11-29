@@ -109,3 +109,87 @@ ref = "#727 part 3: an unsigned change goes out with no header"
 file = "daemon/src/collab_handler/kb_content.rs"
 find = '''    let header = signer.is_some().then(|| {'''
 replace = '''    let header = (signer.is_some() || true).then(|| {'''
+
+# The review round: an unchanged list, an E2E title blank, and a replica that
+# cannot read its own collection.
+
+[[mutant]]
+id = "mesh-manifest/redelivery-refused"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_update_delivered_twice_is_accepted_the_second_time)"
+ref = "an update already integrated changes nothing and is accepted"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now == base.nodes || now == base.before {
+            return None;
+        }
+        if only_blanks_titles('''
+replace = '''        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now == base.nodes {
+            return None;
+        }
+        if only_blanks_titles('''
+
+[[mutant]]
+id = "mesh-manifest/e2e-blank-refused"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(blanking_titles_is_accepted_only_on_an_e2e_kb)"
+ref = "the owner's E2E switch may blank titles unsigned"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''        if only_blanks_titles(&base.before, &now)'''
+replace = '''        if false && only_blanks_titles(&base.before, &now)'''
+
+[[mutant]]
+id = "mesh-manifest/e2e-blank-refused-on-the-hub"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_switch_on_blanking_titles_needs_an_e2e_kb)"
+ref = "the owner's E2E switch may blank titles unsigned, on the hub too"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''        if only_blanks_titles(&base.before, &now)'''
+replace = '''        if false && only_blanks_titles(&base.before, &now)'''
+
+[[mutant]]
+id = "mesh-manifest/blank-on-plaintext-accepted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(blanking_titles_is_accepted_only_on_an_e2e_kb)"
+ref = "blanking is exempt only on an E2E KB"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''            && self.state_is_e2e(&base.kb, &after.encode_state()).await'''
+replace = '''            && !after.encode_state().is_empty()'''
+
+[[mutant]]
+id = "mesh-manifest/blank-exemption-allows-a-removal"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(blanking_titles_is_accepted_only_on_an_e2e_kb)"
+ref = "blanking keeps every node"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''    before.len() == after.len()
+        && after'''
+replace = '''    after'''
+
+[[mutant]]
+id = "mesh-manifest/unreadable-collection-is-terminal"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_replica_that_cannot_read_its_collection_reconnects)"
+ref = "a replica's own read failure reconnects, it does not refuse the peer"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''        Err(e)
+            if matches!(
+                e.kind,
+                RefusalKind::Internal'''
+replace = '''        Err(e)
+            if false && matches!(
+                e.kind,
+                RefusalKind::Internal'''
