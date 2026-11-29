@@ -129,3 +129,23 @@ fn the_primitives_through_the_runtime() {
         .to_string();
     assert!(e.contains("scheme_regex_size_limit"), "{e}");
 }
+
+/// End to end: the limit set on the editor (as `:set` does) reaches the
+/// primitive through the runtime's option snapshot. A unit test that fills
+/// the snapshot by hand cannot see a missing get_option arm; this one can.
+#[test]
+fn a_limit_set_on_the_editor_reaches_the_primitive() {
+    let mut editor = mae_core::Editor::new();
+    let mut rt = SchemeRuntime::new().unwrap();
+    rt.inject_editor_state(&editor);
+    assert!(rt.eval(r#"(regex-match? "a{1000}" "a")"#).is_ok());
+    editor
+        .set_option("scheme_regex_size_limit", "4096")
+        .unwrap();
+    rt.inject_editor_state(&editor);
+    let e = rt
+        .eval(r#"(regex-match? "a{1000}" "a")"#)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("scheme_regex_size_limit"), "{e}");
+}

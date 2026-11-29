@@ -142,6 +142,16 @@ impl OptionRegistry {
     /// the `regex-*` family). Going past one is an error, never a silent
     /// truncation. Defaults mirror `mae_scheme`'s `DEFAULT_*` constants, which a
     /// bare runtime with no editor uses; tests pin that they agree.
+    /// The registered default of one of the Scheme limits, so the editor's own
+    /// initial value comes from the one definition.
+    pub(crate) fn scheme_limit_default(name: &str) -> usize {
+        Self::scheme_limit_options()
+            .iter()
+            .find(|d| d.name == name)
+            .and_then(|d| d.default_value.parse().ok())
+            .unwrap_or_else(|| panic!("{name} is not a registered Scheme limit"))
+    }
+
     fn scheme_limit_options() -> Vec<OptionDef> {
         vec![
             opt!("scheme_read_file_max_bytes", &["scheme-read-file-max-bytes"],
