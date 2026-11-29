@@ -39,10 +39,13 @@ queue_class = "rust"
 # The Scheme sources under scheme/lib are read at run time, so a mutant of
 # one recompiles nothing: the stale-build check is off (`rebuilt = ""`). A
 # mutant of a module embedded in the binary needs a runner with it on.
+# --test-timeout ends a hung test as TAP "Bail out!", read as caught (nextest's
+# TIMEOUT for the other runners). A control run takes 1-2 s; 300 s is far
+# above that and still frees the queue slot long before the job's own limit.
 workspace = "."
 rebuilt = ""
 build = ["cargo", "build", "-q", "-p", "mae", "--bin", "mae"]
-test = ["target/debug/mae", "--test", "{targets}", "--clean", "--test-filter", "{filter}"]
-caught = ["not ok "]
+test = ["target/debug/mae", "--test", "{targets}", "--clean", "--test-timeout", "300", "--test-filter", "{filter}"]
+caught = ["not ok ", "Bail out!"]
 count = ["# {n} passed", "{n} failed"]
 queue_class = "rust-enlace"

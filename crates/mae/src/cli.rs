@@ -84,6 +84,7 @@ pub(crate) fn handle_help(args: &[String]) -> Option<io::Result<()>> {
             "  --test-filter TEXT      Run only tests whose \"group > step\" name contains TEXT"
         );
         println!("  --test-output FORMAT    Output format: tap (default) | human");
+        println!("  --test-timeout SECS     End the run as TAP \"Bail out!\" (exit 1) after SECS");
         println!("  sync                    Materialize declared state (clone/update packages)");
         println!("  upgrade                 Upgrade MAE itself (channel-aware) [--check|--yes|--packages]");
         println!("  purge                   Remove packages not declared in init.scm");
@@ -808,6 +809,36 @@ fn apply_test_mode_collab_identity(editor: &mut Editor) {
 
 /// `--test PATH`: headless Scheme test runner. Always terminates the process
 /// (`std::process::exit`) when triggered; returns `Ok(())` untouched when not.
+/// `--test-timeout SECS`: the whole run's limit, if given. Zero, a
+/// non-number or a missing value is an error, not "no limit".
+fn test_timeout(args: &[String]) -> Result<Option<std::time::Duration>, String> {
+    let Some(i) = args.iter().position(|a| a == "--test-timeout") else {
+        return Ok(None);
+    };
+    match args.get(i + 1).and_then(|s| s.parse::<u64>().ok()) {
+        Some(secs) if secs > 0 => Ok(Some(std::time::Duration::from_secs(secs))),
+        _ => Err("--test-timeout requires a positive number of seconds".into()),
+    }
+}
+
+/// Ends a run that outlives `limit`, as TAP's `Bail out!`. A thread, not an
+/// async timeout: a test that loops in the VM never yields to the runtime, so
+/// only another thread can stop it. A hung test then fails the run the way a
+/// nextest `TIMEOUT` does, instead of holding its queue slot until the job's
+/// own limit (the mutation runner relies on this).
+fn spawn_test_watchdog(limit: std::time::Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        use std::io::Write;
+        println!(
+            "Bail out! the test run exceeded --test-timeout {}s",
+            limit.as_secs()
+        );
+        let _ = std::io::stdout().flush();
+        crate::hermetic::exit(1)
+    });
+}
+
 pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
     let Some(test_pos) = args.iter().position(|a| a == "--test") else {
         return Ok(());
@@ -833,6 +864,15 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         .and_then(|i| args.get(i + 1))
         .map(|s| s.as_str())
         .unwrap_or("tap");
+
+    match test_timeout(args) {
+        Ok(Some(limit)) => spawn_test_watchdog(limit),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("mae: {e}");
+            std::process::exit(2);
+        }
+    }
 
     let hermetic = crate::hermetic::active();
     let mut editor = test_mode_editor(hermetic);

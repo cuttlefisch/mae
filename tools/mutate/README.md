@@ -30,10 +30,10 @@ queue_class = "rust-enlace"              # optional, default "rust"
 wherever it appears, and `test` must use it.
 
 **Scheme tests** have their own runner, `scheme`: it builds the `mae` binary
-and runs `mae --test FILE --clean --test-filter NAME`. Hermetic (no user
+and runs `mae --test FILE --clean --test-timeout 300 --test-filter NAME`. Hermetic (no user
 config, init.scm, data or daemon), so a verdict depends on the tree alone;
 `targets` is the one `.scm` test file, `filter` a substring of the test's
-`group > step` name, and a TAP `not ok` line is a catch. Its stale-build check
+`group > step` name, and a TAP `not ok` or `Bail out!` line is a catch. Its stale-build check
 is off, because `scheme/lib` is read at run time: a mutant of a module embedded
 in the binary needs a runner with `rebuilt` set. Example:
 `mutants/scheme-assertions.toml`.
@@ -117,13 +117,16 @@ own steps), or set `MUTATE_QUEUE=off` to run every step in the enclosing job.
 
 ## Hung tests
 
-A mutant can make a guarding test hang rather than fail. Every runner's test
-command passes nextest's `--profile mutate`, defined in each workspace's
+A mutant can make a guarding test hang rather than fail. Every nextest
+runner's test command passes `--profile mutate`, defined in each workspace's
 `.config/nextest.toml` with `slow-timeout = { period = "60s", terminate-after =
 5 }`: nextest counts from when the test starts (time waiting in the queue does
 not count), kills the test's process group after five minutes, and reports
-`TIMEOUT [`, which the runners read as caught. A control run that times out is
-a failed control.
+`TIMEOUT [`, which the runners read as caught. The `scheme` runner passes
+`mae --test` a `--test-timeout` instead: a watchdog thread ends the run as TAP
+`Bail out!` (exit 1) even when a test loops in the VM without yielding, and
+`Bail out!` reads as caught. `tests/checks.rs` holds every runner to one of
+the two. A control run that times out is a failed control.
 
 ## Cadence
 
