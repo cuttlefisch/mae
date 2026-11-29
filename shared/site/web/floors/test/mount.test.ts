@@ -109,4 +109,21 @@ describe("mount", () => {
     expect(stack()).toBe(whole);
     h.destroy();
   });
+  it("makes the context floors inert while a floor is focused, and only then", () => {
+    const root = document.createElement("div");
+    const h = mount(root, example());
+    const inert = () =>
+      [...root.querySelectorAll<HTMLElement>(".mae-floors-floor[inert]")].map(
+        (p) => p.dataset.floor,
+      );
+    expect(inert()).toEqual([]);
+    h.focus("f:service");
+    const all = [...root.querySelectorAll<HTMLElement>(".mae-floors-floor")].map(
+      (p) => p.dataset.floor,
+    );
+    expect(inert().sort()).toEqual(all.filter((f) => f !== "f:service").sort());
+    h.focus(null);
+    expect(inert()).toEqual([]);
+    h.destroy();
+  });
 });

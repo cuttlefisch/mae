@@ -369,7 +369,13 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
     for (const [id, plane] of floorEls) {
       // Labels only on the focused floor (or on every floor when none is focused).
       plane.classList.toggle("is-focused", focused === id);
-      plane.classList.toggle("is-context", focused !== null && focused !== id);
+      const context = focused !== null && focused !== id;
+      plane.classList.toggle("is-context", context);
+      // A context floor is a hint only: inert takes its nodes out of the tab
+      // order, the accessibility tree and pointer events together, so no
+      // input reaches a node the mouse cannot (floors.css keeps the
+      // pointer-events rule as a fallback).
+      plane.toggleAttribute("inert", context);
     }
     for (const b of nav.querySelectorAll<HTMLElement>(".mae-floors-floor-button")) {
       b.classList.toggle("is-focused", b.dataset.floor === focused);

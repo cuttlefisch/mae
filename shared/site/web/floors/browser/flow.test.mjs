@@ -263,6 +263,27 @@ for (const engine of ENGINES) {
         await clickNode("m:svc-web"),
         "a click on a focused floor's node did not select it",
       );
+
+      // Tab from a focused floor's node never lands on another floor's node.
+      const strays = await p.evaluate(async () => {
+        document
+          .querySelector('.mae-floors-floor[data-floor="f:service"] .mae-floors-node')
+          .focus();
+        return document.querySelectorAll(".mae-floors-node").length;
+      });
+      const landed = [];
+      for (let i = 0; i < strays + 3; i++) {
+        await p.keyboard.press("Tab");
+        landed.push(
+          await p.evaluate(() => {
+            const a = document.activeElement;
+            const plane = a?.closest?.(".mae-floors-floor");
+            return a?.classList?.contains("mae-floors-node") ? plane?.dataset.floor : null;
+          }),
+        );
+      }
+      const elsewhere = landed.filter((f) => f !== null && f !== "f:service");
+      assert.deepEqual(elsewhere, [], "Tab reached a node on another floor");
       assert.ok(tags.tags.length > 1, "the focused floor has no labels");
 
       await p.evaluate(() => window.view.setCamera({ yaw: -45, tilt: 55 }));

@@ -54,7 +54,8 @@ view.destroy(); // removes the view and its window listeners
   fill (opaque enough that the floors below are only a hint).
 - Floor planes take no pointer events; nodes do, and while a floor is
   focused only its nodes take clicks, so a plane stacked above never
-  swallows a click.
+  swallows a click. The context floors are then `inert`: out of the tab order
+  and the accessibility tree too, so no input reaches a node the mouse cannot.
 - The stage is square (min 28rem, max 85vh) and the root is a size container:
   below 56rem the rail and the aside move under the stage. A focused floor is
   framed on its own, filling the stage's width.
