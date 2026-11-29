@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.231] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* The store row keeps a node's kind as written, and its caseless key ([acc0135](https://github.com/cuttlefisch/mae/commit/acc0135b173c4aa4fd2f2cce44808b4498f60aca))
+
+### Bug Fixes
+
+- *(kb)* The kind_key heal is an index lookup, not a scan on every open ([91dbd94](https://github.com/cuttlefisch/mae/commit/91dbd946a1fc9b14d7c6ca99776e8ae4fdabc94b))
+- *(daemon)* Backup verify never opens a store that failed its hash or integrity check ([4d86caa](https://github.com/cuttlefisch/mae/commit/4d86caa6f18eeaa2852782943cdfc7f641e6e719))
+
 ## [0.14.230] - 2026-11-29
 
 
@@ -19,6 +33,10 @@ All notable changes to this project will be documented in this file.
 ### Refactor
 
 - *(kb)* Ensure_schema uses create_if_absent throughout; flatten the seeded link_meta test ([58f7513](https://github.com/cuttlefisch/mae/commit/58f7513c8f4369ca065d5756350661b492e1e3bd))
+
+### Miscellaneous
+
+- Bump version to 0.14.230 ([ae9da03](https://github.com/cuttlefisch/mae/commit/ae9da03feb0181ddd7363525670e4593e618d359))
 
 ## [0.14.229] - 2026-11-29
 
