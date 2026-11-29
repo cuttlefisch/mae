@@ -212,11 +212,13 @@ fn a_run_inside_a_slurm_job_is_refused_before_anything_runs() {
     assert_eq!(fx.read("src/lib.rs"), FIXTURE_LIB, "nothing edited");
 }
 
-/// Every runner in this repository's own list ends a hung test: its test
-/// command runs nextest's `mutate` profile, and that profile, in the runner's
-/// workspace, terminates a slow test (reported `TIMEOUT [`, read as caught).
-/// Without it, a mutant that made a guarding test hang held a queue slot for
-/// the job's whole time limit.
+/// Every runner in this repository's own list ends a hung test, one of two
+/// ways. A nextest runner runs the `mutate` profile, and that profile, in the
+/// runner's workspace, terminates a slow test (reported `TIMEOUT [`, read as
+/// caught). The Scheme runner passes `mae --test` a positive `--test-timeout`,
+/// which ends the run as TAP `Bail out!`, and reads that as caught. Without
+/// either, a mutant that made a guarding test hang held a queue slot for the
+/// job's whole time limit.
 #[test]
 fn every_repo_runner_ends_a_hung_test() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -237,6 +239,24 @@ fn every_repo_runner_ends_a_hung_test() {
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
+        if let Some(w) = test.windows(2).find(|w| w[0] == "--test-timeout") {
+            assert!(
+                w[1].parse::<u64>().is_ok_and(|n| n > 0),
+                "{name}: --test-timeout {}",
+                w[1]
+            );
+            let caught: Vec<&str> = r["caught"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect();
+            assert!(
+                caught.contains(&"Bail out!"),
+                "{name}: a bailed-out run must read as caught: {caught:?}"
+            );
+            continue;
+        }
         assert!(
             test.windows(2).any(|w| w == ["--profile", "mutate"]),
             "{name}: {test:?}"

@@ -39,6 +39,7 @@ pub mod adr_parse;
 #[cfg(feature = "storage-sqlite")]
 pub mod backup;
 pub mod capabilities;
+pub mod check;
 pub mod data_dir;
 pub mod edge_cache;
 mod edge_reading;

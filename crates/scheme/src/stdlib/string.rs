@@ -325,11 +325,22 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
+            // Strings and symbols (by name); anything else is an error, never
+            // silently left out (the runtime's shadowing copy dropped them).
             let v = args[0].to_vec()?;
             let sep = args[1].as_str()?;
-            let parts: Result<Vec<&str>, _> = v.iter().map(|v| v.as_str()).collect();
-            let result = parts?.join(sep);
-            Ok(Value::String(Rc::from(result.as_str())))
+            let parts = v
+                .iter()
+                .map(|x| match x {
+                    Value::String(s) => Ok(s.to_string()),
+                    Value::Symbol(s) => Ok(s.name().to_string()),
+                    other => Err(LispError::type_error(
+                        "string-join: a string or symbol",
+                        other.type_name(),
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::String(Rc::from(parts.join(sep).as_str())))
         },
     );
 

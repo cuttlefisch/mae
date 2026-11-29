@@ -108,7 +108,7 @@ ICON_FILE    := assets/mae.svg
 	devpractices-kb install-devpractices adr-kb fetch-adr-kb install-adr \
 	docker-ci docker-new-user docker-smoke docker-dev docker-clean \
 	docker-collab-test docker-headless-e2e \
-	bench bench-save bench-compare \
+	bench bench-save bench-compare bench-scheme-scan \
 	docs-tangle docs-tangle-check gen-fixtures setup-hooks setup-dev \
 	self-test doctor help
 
@@ -1080,6 +1080,11 @@ docs-tangle:
 docs-tangle-check:
 	@test -d docs/adr && test -n "$$(ls docs/adr/*.md 2>/dev/null)" || (echo "FAIL: docs/adr/ missing or empty" && exit 1)
 	@echo "docs-tangle-check passed ✓"
+
+## bench-scheme-scan: the Scheme scan benchmark at a large KB's size
+## (3,500 org files, ~19 MB; release build). Reports time per phase, gates nothing.
+bench-scheme-scan:
+	MAE_SCAN_BENCH_FILES=3500 cargo test --release -p mae-scheme --test scheme_scan_benchmark -- --nocapture --test-threads=1
 
 ## bench: run criterion benchmarks (buffer ops, CRDT ops)
 bench:

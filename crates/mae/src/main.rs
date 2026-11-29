@@ -12,6 +12,7 @@ mod agents;
 mod ai_event_handler;
 mod ai_residency;
 mod bootstrap;
+mod check_cmd;
 mod cli;
 mod collab_bridge;
 mod config;
@@ -26,6 +27,7 @@ mod gui_app;
 mod gui_event;
 mod guidance_kb_engine;
 mod headless_loop;
+mod hermetic;
 mod identity_challenge_cli;
 mod kb_provisioning_cost;
 mod key_handling;
@@ -434,18 +436,29 @@ fn effective_guidance_live_sync(
 /// Emacs lesson: Emacs's event loop is synchronous and single-threaded.
 /// Retrofitting concurrency required 23,901 commits across 3 GC branches.
 /// We use async from day one so the AI agent can operate as a peer.
-fn main() -> io::Result<()> {
-    // Create the in-editor message log first, then wire it into both
-    // the tracing subscriber (for structured JSON logs to stderr + in-editor capture)
-    // and the Editor (for the :messages command).
-    // Pre-check --debug before init_logging so the env filter sees MAE_LOG=debug.
-    // The flag is also processed later (line ~576) for editor.debug_mode/show_fps.
+/// What must happen to the environment before anything reads it (logging
+/// included): a hermetic run (`--test PATH --clean`, `check`) moves every
+/// directory MAE resolves into a private sandbox (hermetic.rs), and `--debug`
+/// sets MAE_LOG=debug so the log filter sees it. `--debug` is also processed
+/// later for editor.debug_mode/show_fps.
+fn pre_init_env() -> io::Result<()> {
+    if hermetic::wanted(&std::env::args().collect::<Vec<_>>()) {
+        hermetic::enter()?;
+    }
     if std::env::args().any(|a| a == "--debug")
         && std::env::var("MAE_LOG").is_err()
         && std::env::var("RUST_LOG").is_err()
     {
         std::env::set_var("MAE_LOG", "debug");
     }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    pre_init_env()?;
+    // Create the in-editor message log first, then wire it into both
+    // the tracing subscriber (for structured JSON logs to stderr + in-editor capture)
+    // and the Editor (for the :messages command).
 
     let message_log = mae_core::MessageLog::new(1000);
     let log_handle = message_log.handle();
@@ -515,6 +528,7 @@ fn main() -> io::Result<()> {
     if let Some(result) = cli::handle_ensure_guidance_config(&args) {
         return result;
     }
+    check_cmd::handle(&args);
     cli::handle_test_mode(&args)?;
 
     // First-run wizard: runs only when stdin is a TTY, no config file exists,
