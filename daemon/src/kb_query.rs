@@ -583,7 +583,7 @@ async fn get(
                     "encryption": "none",
                     "body": body,
                     "body_truncated": truncated,
-                    "links": doc.links(),
+                    "links": derived_targets(&doc),
                 })
                 .as_object()
                 .cloned()
@@ -785,11 +785,28 @@ fn saturating_usize(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
 
+/// The nodes a node's text links to, in body order, each once (#1119).
+///
+/// Read through the ONE derivation the editor's store and the projector write
+/// (`CozoKbStore::derived_links`, ADR-029/030), never the document's CRDT
+/// `links` field: no production path writes that field (ADR-101's "dead
+/// `links` field"), so reading it gave every seeded or shared KB zero edges.
+/// Only for a plaintext node: an E2E body is sealed and is never passed here.
+fn derived_targets(doc: &KbNodeDoc) -> Vec<String> {
+    let node =
+        mae_kb::Node::from_crdt_doc(doc, mae_kb::NodeKind::Note, mae_kb::NodeSource::Federation);
+    let mut seen = HashSet::new();
+    mae_kb::CozoKbStore::derived_links(&node)
+        .into_iter()
+        .filter_map(|(dst, ..)| seen.insert(dst.clone()).then_some(dst))
+        .collect()
+}
+
 async fn links_from_node(doc_store: &DocStore, kb_id: &str, node_id: &str) -> Vec<String> {
     let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
     match doc_store.encode_state_and_sv(&node_doc).await {
         Ok((state, _sv)) => KbNodeDoc::from_bytes(&state)
-            .map(|d| d.links())
+            .map(|d| derived_targets(&d))
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     }
@@ -1196,7 +1213,7 @@ async fn graph(
                 let node_doc = mae_sync::kb_node_doc_name(kb_id, id);
                 if let Ok((state, _sv)) = doc_store.encode_state_and_sv(&node_doc).await {
                     if let Ok(doc) = KbNodeDoc::from_bytes(&state) {
-                        for link in doc.links() {
+                        for link in derived_targets(&doc) {
                             if edges.len() >= max_scan_nodes {
                                 edges_truncated = true;
                                 break 'scan;
@@ -1275,7 +1292,7 @@ async fn scan_agenda_nodes(
             todo_state: doc.todo_state(),
             priority: doc.priority(),
             tags: doc.tags(),
-            links: doc.links(),
+            links: derived_targets(&doc),
         });
     }
     (out, truncated)

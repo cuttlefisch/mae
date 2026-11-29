@@ -19,7 +19,7 @@ use serde_json::json;
 
 use mae_daemon::kb_query::{self, KbQueryLimits};
 
-use super::kb_query_tests::{fresh_doc_store, generous_limits};
+use super::kb_query_tests::{body_linking, fresh_doc_store, generous_limits};
 
 /// Every test write is attributed; the editor-record tests use their own.
 const TEST_BY: mae_daemon::doc_editors::Attribution<'static> =
@@ -49,15 +49,12 @@ async fn seed_kb(doc_store: &DocStore, owner: &Arc<Identity>, kb_id: &str, seeds
 
     for s in seeds {
         let tags: Vec<String> = s.tags.iter().map(|t| t.to_string()).collect();
-        let mut node = KbNodeDoc::new(s.id, s.title, "body", &tags);
+        let mut node = KbNodeDoc::new(s.id, s.title, &body_linking("body", s.links), &tags);
         // The updates are discarded deliberately: the doc is published below via
         // `encode_state()`, i.e. as whole state, not as incremental ops — the
-        // same shape `seed_unencrypted_kb` uses for links.
+        // same shape `seed_unencrypted_kb` uses.
         let _ = node.set_todo_state(s.todo);
         let _ = node.set_priority(s.priority);
-        for l in s.links {
-            let _ = node.add_link(l);
-        }
         doc_store
             .share_doc(
                 &mae_sync::kb_node_doc_name(kb_id, s.id),

@@ -42,6 +42,16 @@ pub(super) async fn fresh_doc_store() -> Arc<DocStore> {
     Arc::new(DocStore::new(backend, 500))
 }
 
+/// `body` followed by one `[[id:…]]` line per link: how a test puts a link
+/// where the query surface reads it, the node's text (#1119).
+pub(super) fn body_linking<S: AsRef<str>>(body: &str, links: &[S]) -> String {
+    let mut out = body.to_string();
+    for l in links {
+        out.push_str(&format!("\n[[id:{}]]", l.as_ref()));
+    }
+    out
+}
+
 /// Build + share an UNENCRYPTED KB (`kb_id`) owned by `owner`, with `member`
 /// admitted at `role` (unsigned `member_roles` field — sufficient for an
 /// owned, un-anchored KB's `kb_access` role derivation), transport-exposed
@@ -70,10 +80,9 @@ pub(super) async fn seed_unencrypted_kb(
         .await
         .unwrap();
 
-    let mut node = KbNodeDoc::new(node_id, title, body, &[]);
-    for link in links {
-        let _ = node.add_link(link); // building via encode_state() below, not incrementally
-    }
+    // #1119: a link lives in the text, where every reader derives it from --
+    // never in the document's dead CRDT `links` field.
+    let node = KbNodeDoc::new(node_id, title, &body_linking(body, links), &[]);
     doc_store
         .share_doc(
             &mae_sync::kb_node_doc_name(kb_id, node_id),
@@ -343,7 +352,10 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
         .await,
     );
     assert_eq!(get_result["title"], "Public Node");
-    assert_eq!(get_result["body"], "public content mentioning rust");
+    assert_eq!(
+        get_result["body"], "public content mentioning rust\n[[id:n2]]",
+        "the body is returned whole, its link line included"
+    );
 
     let search_result = extract_result(
         kb_query::dispatch(
@@ -505,10 +517,13 @@ async fn kb_query_graph_edge_count_is_capped_even_from_a_single_densely_linked_h
 
     // A single hub node linking to far more targets than the cap.
     const LINK_COUNT: usize = 200;
-    let mut hub = KbNodeDoc::new("hub", "Hub", "links to everything", &[]);
-    for i in 0..LINK_COUNT {
-        let _ = hub.add_link(&format!("target-{i}"));
-    }
+    let targets: Vec<String> = (0..LINK_COUNT).map(|i| format!("target-{i}")).collect();
+    let hub = KbNodeDoc::new(
+        "hub",
+        "Hub",
+        &body_linking("links to everything", &targets),
+        &[],
+    );
     doc_store
         .share_doc("kbn:hub-kb:hub", &hub.encode_state(), TEST_BY)
         .await
@@ -998,10 +1013,7 @@ async fn seed_multi_node_kb(
         .await
         .unwrap();
     for (id, title, links) in nodes {
-        let mut node = KbNodeDoc::new(id, title, "body", &[]);
-        for l in *links {
-            let _ = node.add_link(l);
-        }
+        let node = KbNodeDoc::new(id, title, &body_linking("body", links), &[]);
         doc_store
             .share_doc(
                 &mae_sync::kb_node_doc_name(kb_id, id),
