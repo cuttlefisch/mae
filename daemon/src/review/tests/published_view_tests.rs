@@ -9,12 +9,12 @@ use super::*;
 
 async fn get(env: &Env, node: &str, view: &str) -> Result<Value, McpError> {
     let p = json!({"kb_id": KB, "node_id": node, "view": view});
-    call(env, &env.viewer, "kb/query.get", p).await
+    call(env, &env.editor, "kb/query.get", p).await
 }
 
 async fn list(env: &Env, view: &str, after: Option<&str>, limit: u64) -> Value {
     let p = json!({"kb_id": KB, "view": view, "after": after, "limit": limit});
-    call(env, &env.viewer, "kb/query.list", p).await.unwrap()
+    call(env, &env.editor, "kb/query.list", p).await.unwrap()
 }
 
 fn ids(page: &Value) -> Vec<String> {
@@ -28,7 +28,7 @@ fn ids(page: &Value) -> Vec<String> {
 
 /// The editor edits `nodes`, requests them as one request, the approver
 /// approves each; the request id.
-async fn approved(env: &Env, nodes: &[&str]) -> String {
+pub(super) async fn approved(env: &Env, nodes: &[&str]) -> String {
     for n in nodes {
         retitle(env, n, &format!("Approved {n}")).await;
     }
@@ -42,7 +42,7 @@ async fn approved(env: &Env, nodes: &[&str]) -> String {
     r["request_id"].as_str().unwrap().to_string()
 }
 
-async fn into_force(env: &Env, request_id: &str) {
+pub(super) async fn into_force(env: &Env, request_id: &str) {
     let p = json!({"kb_id": KB, "request_id": request_id, "effective_at": NOW});
     as_(env, &approver(env), "kb/review.enter_into_force", p)
         .await

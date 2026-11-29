@@ -105,12 +105,29 @@ pub(super) async fn handle_kb_list(
     for meta in kbs {
         // A meta row with no `kb_id` cannot be authorized, so it cannot be listed.
         // Fail closed rather than treating an unreadable row as public.
-        let Some(kb_id) = meta.get("kb_id").and_then(|v| v.as_str()) else {
+        let Some(kb_id) = meta
+            .get("kb_id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
             warn!("kb/list: skipping KB meta with no kb_id");
             continue;
         };
+        let kb_id = kb_id.as_str();
         match kb_access(doc_store, kb_id, auth_principal, KbOp::Read, transport).await {
-            Ok(AccessDecision::Allow) => visible.push(meta),
+            Ok(AccessDecision::Allow) => {
+                let mut meta = meta;
+                // ADR-113 Amendment 5: the stored count includes unapproved
+                // nodes, so a reader is not given it.
+                if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport)
+                    .await
+                {
+                    if let Some(m) = meta.as_object_mut() {
+                        m.remove("node_count");
+                    }
+                }
+                visible.push(meta)
+            }
             Ok(_) => {}
             Err(e) => {
                 // Denied-by-error is still denied: omit it.
@@ -162,14 +179,9 @@ pub(super) async fn handle_kb_join(
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
     let who = (session_id, Attribution::session(auth_principal, transport));
-    let kb_id = match params["kb_id"].as_str() {
-        Some(s) => s.to_string(),
-        None => {
-            return JsonRpcResponse::error(
-                id,
-                McpError::invalid_params("kb_id", "missing 'kb_id' field".to_string()),
-            );
-        }
+    let Some(kb_id) = params["kb_id"].as_str().map(str::to_string) else {
+        let e = McpError::invalid_params("kb_id", "missing 'kb_id' field".to_string());
+        return JsonRpcResponse::error(id, e);
     };
     info!(session = session_id, kb_id = %kb_id, "kb/join");
 
@@ -195,26 +207,9 @@ pub(super) async fn handle_kb_join(
     match kb_access(doc_store, &kb_id, auth_principal, KbOp::Join, transport).await {
         Ok(AccessDecision::Allow) => {}
         Ok(AccessDecision::AllowAutoJoin) => {
-            // permissive: auto-grant the least-privilege role (viewer).
-            if let (Some(principal), Ok(mut coll)) =
-                (auth_principal, load_collection(doc_store, &kb_id).await)
-            {
-                // An auto-admit never signs: on a log-governed KB it would
-                // admit nobody while the join reported success.
-                if let Err(e) = refuse_roster_only_change(doc_store, &kb_id, &coll, false).await {
-                    return JsonRpcResponse::error(id, e);
-                }
-                let update = coll.upsert_member(
-                    principal,
-                    auth_label.unwrap_or(principal),
-                    SyncRole::Viewer,
-                );
-                if let Err(e) =
-                    persist_and_broadcast_collection(doc_store, broadcaster, who, &kb_id, &update)
-                        .await
-                {
-                    warn!(session = session_id, kb_id = %kb_id, principal = %principal, error = %e, "kb/join: failed to persist the auto-join membership — the join response below still proceeds against the pre-upsert collection state");
-                }
+            let joiner = (auth_principal, auth_label);
+            if let Err(e) = auto_join(doc_store, broadcaster, who, &kb_id, joiner).await {
+                return JsonRpcResponse::error(id, e);
             }
         }
         Ok(AccessDecision::Pending) => {
@@ -259,6 +254,10 @@ pub(super) async fn handle_kb_join(
             warn!(session = session_id, kb_id = %kb_id, reason = %msg, "kb/join denied");
             return JsonRpcResponse::error(id, msg.into());
         }
+    }
+
+    if let Some(answer) = reader_join(doc_store, &kb_id, (auth_principal, transport)).await {
+        return JsonRpcResponse::success(id, answer);
     }
 
     // Read the collection doc.
@@ -328,10 +327,76 @@ pub(super) async fn handle_kb_join(
         "principal": auth_principal,
         "epoch": epoch,
     });
+    add_view_flags(doc_store, &kb_id, &mut result).await;
     if let Some(next) = joined.next_after {
         result["next_after"] = serde_json::json!(next);
     }
     JsonRpcResponse::success(id, result)
+}
+
+/// A permissive KB's join by a non-member: the least-privilege role (viewer),
+/// persisted before the join is answered. A failure to persist is refused,
+/// not answered from the pre-upsert state, where the caller is a non-member
+/// and so no reader, and would be given the full join, drafts included
+/// (ADR-113 Amendment 5).
+async fn auto_join(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    who: (u64, Attribution<'_>),
+    kb_id: &str,
+    (principal, label): (Option<&str>, Option<&str>),
+) -> Result<(), McpError> {
+    let (Some(principal), Ok(mut coll)) = (principal, load_collection(doc_store, kb_id).await)
+    else {
+        return Ok(());
+    };
+    // An auto-admit never signs: on a log-governed KB it would admit nobody
+    // while the join reported success.
+    refuse_roster_only_change(doc_store, kb_id, &coll, false).await?;
+    let update = coll.upsert_member(principal, label.unwrap_or(principal), SyncRole::Viewer);
+    if let Err(e) =
+        persist_and_broadcast_collection(doc_store, broadcaster, who, kb_id, &update).await
+    {
+        warn!(session = who.0, kb_id = %kb_id, principal = %principal, error = %e, "kb/join: failed to persist the auto-join membership");
+        return Err(McpError::internal_fault(format!(
+            "failed to record the auto-join: {e}"
+        )));
+    }
+    Ok(())
+}
+
+/// ADR-113 Amendment 5: a reader of a review-enabled KB is admitted but sent
+/// no document. The collection lists every node's id and title, unapproved
+/// ones included, so it is not sent either. `None` for anyone else.
+async fn reader_join(
+    doc_store: &DocStore,
+    kb_id: &str,
+    (principal, transport): (Option<&str>, Transport),
+) -> Option<serde_json::Value> {
+    if !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {
+        return None;
+    }
+    let epoch = match load_collection(doc_store, kb_id).await {
+        Ok(coll) => join_epoch(doc_store, kb_id, &coll, principal).await,
+        Err(_) => None,
+    };
+    info!(kb_id = %kb_id, "kb/join: a reader, published view only");
+    Some(serde_json::json!({
+        "kb_id": kb_id, "principal": principal, "epoch": epoch,
+        "nodes": [], "review_enabled": true, "published_view_only": true,
+    }))
+}
+
+/// A full join's answer says whether publication review is on (never for an
+/// E2E KB, which review does not serve) and that it is no reader's.
+async fn add_view_flags(doc_store: &DocStore, kb_id: &str, result: &mut serde_json::Value) {
+    let e2e = match load_collection(doc_store, kb_id).await {
+        Ok(coll) => kb_is_e2e(doc_store, kb_id, &coll).await,
+        Err(_) => false,
+    };
+    let on = !e2e && super::published_view::review_on(doc_store, kb_id).await;
+    result["review_enabled"] = serde_json::json!(on);
+    result["published_view_only"] = serde_json::json!(false);
 }
 
 /// ADR-022 Amendment 1 E2: which nodes one `kb/join` reply carries.

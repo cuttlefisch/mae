@@ -70,7 +70,7 @@ async fn a_revisions_body_and_version_are_unchanged_after_the_working_copy_is_ed
         .unwrap()
         .to_string();
     let params = json!({"kb_id": KB, "node_id": "n2", "revision": rev});
-    let get = || call(&env, &env.viewer, "kb/query.get", params.clone());
+    let get = || call(&env, &env.editor, "kb/query.get", params.clone());
     let before = get().await.unwrap();
     let editor = env.editor.clone();
     edit_with(&env.store, KB, "n2", &editor, |d| {
@@ -84,7 +84,7 @@ async fn a_revisions_body_and_version_are_unchanged_after_the_working_copy_is_ed
     assert_eq!(after["revision"]["state"], json!("in_review"));
     let working = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/query.get",
         json!({"kb_id": KB, "node_id": "n2"}),
     )
@@ -310,7 +310,7 @@ async fn with_review_off_a_request_is_refused_and_readers_see_what_they_saw() {
     let get = || {
         call(
             &env,
-            &env.viewer,
+            &env.editor,
             "kb/query.get",
             json!({"kb_id": KB, "node_id": "n3"}),
         )
@@ -368,7 +368,7 @@ async fn two_concurrent_set_codes_for_one_number_one_wins() {
     assert_eq!(err_kind(set(other, "PRO-7").await), "doc_code_taken");
     let st = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/review.status",
         json!({"kb_id": KB, "node_id": winner}),
     )
@@ -428,7 +428,7 @@ async fn a_withdrawal_by_the_requester_ends_the_whole_request() {
     let e = w(env.editor.clone(), rq).await.unwrap_err();
     assert_eq!(kind(&e), "invalid_transition");
     assert_eq!(e.data.as_deref().unwrap()["from"], json!("withdrawn"));
-    let pending = call(&env, &env.viewer, "kb/review.pending", json!({"kb_id": KB}))
+    let pending = call(&env, &env.editor, "kb/review.pending", json!({"kb_id": KB}))
         .await
         .unwrap();
     assert_eq!(pending["requests"], json!([]));
@@ -458,7 +458,7 @@ async fn status_is_draft_exactly_when_the_working_copy_differs_from_the_latest_r
     let st = || {
         call(
             &env,
-            &env.viewer,
+            &env.editor,
             "kb/review.status",
             json!({"kb_id": KB, "node_id": "n1"}),
         )
@@ -576,7 +576,7 @@ async fn a_revisions_approval_record_is_the_one_in_force_when_requested() {
     .unwrap();
     let s = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/review.status",
         json!({"kb_id": KB, "node_id": "n1"}),
     )
@@ -590,7 +590,7 @@ async fn a_revisions_approval_record_is_the_one_in_force_when_requested() {
     assert_eq!(s["revisions"][0]["approval_record"], json!("act"));
     let q = call(
         &env,
-        &env.viewer,
+        &env.editor,
         "kb/query.revisions",
         json!({"kb_id": KB, "node_id": "n1"}),
     )
@@ -610,7 +610,7 @@ async fn a_storage_fault_tells_the_client_nothing_of_the_database() {
         .review_write(|c| Ok(c.execute("DROP TABLE kb_review_requests")?))
         .await
         .unwrap();
-    let e = call(&env, &env.viewer, "kb/review.pending", json!({"kb_id": KB}))
+    let e = call(&env, &env.editor, "kb/review.pending", json!({"kb_id": KB}))
         .await
         .unwrap_err();
     assert_eq!(kind(&e), "internal");

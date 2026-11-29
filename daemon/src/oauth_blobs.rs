@@ -329,7 +329,18 @@ pub(crate) async fn handle(
     }
     match blob {
         None => upload(req, listener, routes, &kb, &principal).await,
-        Some(sha) => download(&req, routes, &kb, &sha).await,
+        Some(sha) => {
+            // ADR-113 Amendment 5: a reader gets only a blob a published
+            // revision references; any other answers as an absent one.
+            if let Some(store) = listener.doc_store.as_ref() {
+                let p = &principal.principal;
+                if !mae_daemon::review::published::reader_may_fetch_blob(store, &kb, p, &sha).await
+                {
+                    return boxed(blob_missing());
+                }
+            }
+            download(&req, routes, &kb, &sha).await
+        }
     }
 }
 

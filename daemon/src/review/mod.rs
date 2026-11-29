@@ -140,6 +140,32 @@ pub(crate) struct Gated {
     pub policy: store::Policy,
 }
 
+/// The states of a revision that was once in force: what a reader may see
+/// (ADR-113 Amendment 5 P2). Every other revision (in review, approved and
+/// waiting, rejected, withdrawn) is a draft's.
+pub(crate) const PUBLISHED_STATES: &[&str] = &["in_force", "superseded", "derogated"];
+
+impl Gated {
+    /// ADR-113 Amendment 5 P1: the caller is a reader of this KB (below
+    /// editor, with review on).
+    pub(crate) fn reader(&self) -> bool {
+        self.policy.review_enabled && !self.role.includes(SyncRole::Editor)
+    }
+
+    /// Whether `principal` is named on this KB's reviewer or approver list as
+    /// a member. A group performer is matched by the review methods, which
+    /// carry the caller's sign-in groups (`acts::listed`); `kb/query.*` does
+    /// not, so there a group-named reader sees published revisions only.
+    pub(crate) fn names_member(&self, principal: Option<&str>) -> bool {
+        let Some(p) = principal else { return false };
+        let named = |l: &[store::Performer]| {
+            l.iter()
+                .any(|x| matches!(x, store::Performer::Member(m) if m == p))
+        };
+        named(&self.policy.reviewers) || named(&self.policy.approvers)
+    }
+}
+
 /// The one refusal for a caller the KB does not admit, and for a KB that does
 /// not exist: the same kind and the same message, so the answer is no oracle.
 fn not_admitted() -> McpError {
