@@ -58,8 +58,10 @@ filter = "test(walk_sorted_does_not_follow_a_symlink_cycle)"
 ref = "a symbolic link is listed as itself and never followed"
 [[mutant.edit]]
 file = "crates/scheme/src/runtime/io_files.rs"
-find = '''        out.push((entry.file_name().to_string_lossy().into_owned(), kind.is_dir()));'''
-replace = '''        out.push((entry.file_name().to_string_lossy().into_owned(), entry.path().is_dir()));'''
+find = '''            kind.is_dir(),
+        ));'''
+replace = '''            entry.path().is_dir(),
+        ));'''
 
 [[mutant]]
 id = "scheme-files/walk-truncates"
