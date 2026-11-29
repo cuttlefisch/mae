@@ -197,7 +197,7 @@ impl Editor {
 
     /// A node from wherever it lives — query layer, primary, or a federated
     /// instance — mirroring the read path the KB view itself uses.
-    pub(crate) fn kb_resolve_node(&self, node_id: &str) -> Option<mae_kb::Node> {
+    pub fn kb_resolve_node(&self, node_id: &str) -> Option<mae_kb::Node> {
         if let Some(q) = self.kb.query_layer() {
             if let Some(n) = q.get(node_id) {
                 return Some(n);

@@ -1355,6 +1355,7 @@
         "mae-ai",
         "mae-core",
         "mae-kb",
+        "mae-kbtypes",
         "mae-org",
         "mae-sync"
       ],
@@ -1895,6 +1896,10 @@
       "source": "scheme/src/runtime/io_packages.rs"
     },
     {
+      "name": "define-kb-type",
+      "source": "scheme/src/runtime/kb_types.rs"
+    },
+    {
       "name": "define-key",
       "source": "scheme/src/runtime/keybindings.rs"
     },
@@ -2197,6 +2202,10 @@
     {
       "name": "kb-shortest-path",
       "source": "scheme/src/runtime/kb_queries.rs"
+    },
+    {
+      "name": "kb-type",
+      "source": "scheme/src/runtime/kb_types.rs"
     },
     {
       "name": "kb-unblock-member",

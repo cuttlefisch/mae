@@ -83,6 +83,13 @@ pub enum KbNodeOp {
         value: Option<String>,
         kb: Option<String>,
     },
+    /// The node written whole from its org source text (`define-kb-type`,
+    /// ADR-121 D2): created when absent.
+    SetSource {
+        id: String,
+        text: String,
+        kb: Option<String>,
+    },
 }
 
 /// `kb-update`'s optional TAGS: a list of strings, or `#f` / absence for none.
@@ -137,7 +144,10 @@ fn all_stores(state: &SharedState) -> Vec<Arc<dyn mae_kb::KbStore>> {
 /// Look a node up across the primary store and every registered federated
 /// instance store, mirroring how `Editor::kb_owner_of` resolves an id across
 /// `primary ∪ instances`. Returns `Ok(None)` when no store holds the id.
-fn lookup_node(state: &SharedState, id: &str) -> Result<Option<mae_kb::Node>, LispError> {
+pub(super) fn lookup_node(
+    state: &SharedState,
+    id: &str,
+) -> Result<Option<mae_kb::Node>, LispError> {
     for store in all_stores(state) {
         match store.get_node(id) {
             Ok(Some(node)) => return Ok(Some(node)),

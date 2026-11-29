@@ -74,6 +74,7 @@ graph TD
     mae_scheme --> mae_ai
     mae_scheme --> mae_core
     mae_scheme --> mae_kb
+    mae_scheme --> mae_kbtypes
     mae_scheme --> mae_org
     mae_scheme --> mae_sync
     mae_scheme_extra --> mae_scheme
@@ -712,6 +713,7 @@ Source: `shared/syntax/src/lib.rs`
 | `debug-state` | `scheme/src/runtime/lsp_dap.rs` |
 | `define-command` | `scheme/src/runtime/keybindings.rs` |
 | `define-kb-node!` | `scheme/src/runtime/io_packages.rs` |
+| `define-kb-type` | `scheme/src/runtime/kb_types.rs` |
 | `define-key` | `scheme/src/runtime/keybindings.rs` |
 | `define-keymap` | `scheme/src/runtime/keybindings.rs` |
 | `define-option!` | `scheme/src/runtime/io_packages.rs` |
@@ -788,6 +790,7 @@ Source: `shared/syntax/src/lib.rs`
 | `kb-share-p2p` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-sharing-status` | `scheme/src/runtime/state_sync_inject_kb.rs` |
 | `kb-shortest-path` | `scheme/src/runtime/kb_queries.rs` |
+| `kb-type` | `scheme/src/runtime/kb_types.rs` |
 | `kb-unblock-member` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-update` | `scheme/src/runtime/kb_crud.rs` |
 | `keymap-bindings` | `scheme/src/runtime/state_sync_inject_kb.rs` |

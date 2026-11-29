@@ -863,6 +863,10 @@ fn apply_kb_node_op(
             let r = editor.kb_delete_node_target(kb.as_deref(), &id);
             (format!("kb-delete {id}"), r)
         }
+        crate::runtime::kb_crud::KbNodeOp::SetSource { id, text, kb } => {
+            let r = write_type_note(editor, kb.as_deref(), &id, &text);
+            (format!("define-kb-type {id}"), r)
+        }
         crate::runtime::kb_crud::KbNodeOp::SetRole { id, role, kb } => {
             // `kb_set_role_target` reports its outcome on the status line itself.
             let r = editor
@@ -877,4 +881,25 @@ fn apply_kb_node_op(
             (format!("kb-set-node-property! {id}"), r)
         }
     }
+}
+
+/// `define-kb-type`'s write, judged when it is applied: a note that exists and
+/// holds prose or lines a type note does not keep is refused, not rewritten
+/// (ADR-121 D2). Read from the editor here, in the tick that writes, so the
+/// check and the write see one note.
+fn write_type_note(
+    editor: &mut mae_core::Editor,
+    kb: Option<&str>,
+    id: &str,
+    text: &str,
+) -> Result<(), String> {
+    if let Some(old) = editor.kb_resolve_node(id) {
+        if !mae_kbtypes::tree::rewrite_keeps_text(&mae_kb::export::node_to_org(&old)) {
+            return Err(format!(
+                "'{id}' holds prose or lines a type note does not keep; edit the note itself, \
+                 since rewriting it from its declarations would lose them"
+            ));
+        }
+    }
+    editor.kb_write_node_source(kb, id, text).map(|_| ())
 }
