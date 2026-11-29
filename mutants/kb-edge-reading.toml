@@ -102,3 +102,14 @@ find = '''        let reading = self.kb.property_edges;
         match (kb, protected) {'''
 replace = '''        let reading = mae_kb::PropertyEdgeReading::Declared;
         match (kb, protected) {'''
+
+[[mutant]]
+id = "kb-edge-reading/federation-drops-a-links-only-instances-in-degree"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_instance_without_property_edges_still_counts_its_links_in_degree)"
+ref = "#1106: orphan cleanup deletes what the federated report lists as orphans"
+[[mutant.edit]]
+file = "shared/kb/src/query.rs"
+find = '''            match crate::read_or_declared(reading, |r| inst.linked_in_degree_for(r)).0 {'''
+replace = '''            match inst.linked_in_degree_for(reading) {'''

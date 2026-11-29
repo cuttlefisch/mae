@@ -929,7 +929,10 @@ impl KbQueryLayer for FederatedQuery {
                     );
                 }
             }
-            match inst.linked_in_degree_for(reading) {
+            // An instance that cannot read property edges still counts its `links`
+            // in-degree: dropping it would make a node it links to look orphaned,
+            // and orphan cleanup deletes those (#1106).
+            match crate::read_or_declared(reading, |r| inst.linked_in_degree_for(r)).0 {
                 Ok(map) => {
                     for (id, count) in map {
                         *global_in_degree.entry(id).or_default() += count;

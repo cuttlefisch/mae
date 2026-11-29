@@ -489,7 +489,7 @@ fn kb_cleanup_orphans_does_not_delete_primary_node_with_genuine_cross_instance_i
         .add_typed_link("inst:linker", "user:survivor", "references", 1.0)
         .unwrap();
 
-    editor.kb_cleanup_orphans();
+    editor.kb_cleanup_orphans().unwrap();
 
     assert!(
         editor.kb.primary.contains("user:survivor"),
@@ -536,7 +536,7 @@ fn kb_cleanup_orphans_still_removes_a_genuine_orphan_in_a_federated_setup() {
         .add_typed_link("inst:unrelated-a", "inst:unrelated-b", "references", 1.0)
         .unwrap();
 
-    let removed = editor.kb_cleanup_orphans();
+    let removed = editor.kb_cleanup_orphans().unwrap();
 
     assert!(
         !editor.kb.primary.contains("user:genuine-orphan"),
@@ -609,7 +609,7 @@ fn kb_cleanup_orphans_removes_a_genuine_orphan_owned_by_a_federated_instance() {
         "sanity: the orphan must resolve as owned by the federated instance"
     );
 
-    let removed = editor.kb_cleanup_orphans();
+    let removed = editor.kb_cleanup_orphans().unwrap();
 
     assert!(
         removed >= 1,
@@ -663,6 +663,6 @@ fn kb_owner_of_returns_none_for_an_id_that_does_not_exist_anywhere() {
 
     // Calling kb_cleanup_orphans in this state (nothing orphaned, federation set up but
     // empty) must not panic — the None-handling branch is graceful even when reachable.
-    let removed = editor.kb_cleanup_orphans();
+    let removed = editor.kb_cleanup_orphans().unwrap();
     assert_eq!(removed, 0, "empty federation has nothing to clean up");
 }
