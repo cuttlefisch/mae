@@ -41,9 +41,10 @@ fn below_stays_in_range_and_is_even() {
     for c in counts {
         assert!((9_700..=10_300).contains(&c), "{counts:?}");
     }
-    // Plain modulo is biased only for a bound near the draw's range: with
-    // n about 2^63, it would put about two thirds of draws in the lower half.
-    let big = u64::MAX / 2 + 2;
+    // Plain modulo is biased only for a bound near the draw's range. With n
+    // two thirds of 2^64, the top third of draws would fold onto the bottom
+    // half of [0, n): two thirds of results below the middle, not half.
+    let big = u64::MAX / 3 * 2;
     let mut low = 0;
     for _ in 0..3_000 {
         let x = g.below(big);
@@ -90,13 +91,19 @@ fn a_table_iterates_in_insertion_order_through_updates_and_deletes() {
         r#"(for-each (lambda (k) (hash-table-set! t k (string-length k))) '("zeta" "alpha" "mid" "beta"))"#,
     );
     ev(&mut r, r#"(hash-table-set! t "alpha" 99)"#); // an update keeps its place
-    ev(&mut r, r#"(hash-table-delete! t "mid")"#);
-    ev(&mut r, r#"(hash-table-set! t "mid" 0)"#); // re-inserted: goes last
+                                                     // Deleting the FIRST key: a swap-remove would move the last key into its
+                                                     // place; the rest must keep their order.
+    ev(&mut r, r#"(hash-table-delete! t "zeta")"#);
     assert_eq!(
         ev(&mut r, "(hash-table-keys t)"),
-        r#"("zeta" "alpha" "beta" "mid")"#
+        r#"("alpha" "mid" "beta")"#
     );
-    assert_eq!(ev(&mut r, "(hash-table-values t)"), "(4 99 4 0)");
+    ev(&mut r, r#"(hash-table-set! t "zeta" 0)"#); // re-inserted: goes last
+    assert_eq!(
+        ev(&mut r, "(hash-table-keys t)"),
+        r#"("alpha" "mid" "beta" "zeta")"#
+    );
+    assert_eq!(ev(&mut r, "(hash-table-values t)"), "(99 3 4 0)");
     assert_eq!(ev(&mut r, "(hash-table-size t)"), "4");
 }
 
