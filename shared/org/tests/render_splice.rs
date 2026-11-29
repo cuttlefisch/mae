@@ -846,3 +846,41 @@ fn an_edit_that_breaks_the_page_is_refused() {
     assert!(edit(&broken, "Gamma repaired.\n").is_ok());
     assert!(edit(base, "Gamma body, edited.\n").is_ok());
 }
+
+/// A node with a nested node after its body, and text after that nested node
+/// (its continuation), edited to bodies that end in blank lines, are blank,
+/// or grow and shrink. The write guard lets blank lines at the end of a new
+/// body fall outside it, so the continuation's expected start must come from
+/// moving the old one, never from the new body's end: each edit is accepted,
+/// the continuation text is kept byte for byte, and the nested node is
+/// untouched. (Raised by the review of the continuation change.)
+#[test]
+fn an_edit_before_a_nested_node_keeps_the_continuation_after_it() {
+    let text = "* P\n:PROPERTIES:\n:ID: p\n:END:\nOld body.\n** C\n:PROPERTIES:\n:ID: c\n:END:\nChild.\n** After\nafter text [[id:y]]\n";
+    let tail = "** After\nafter text [[id:y]]\n";
+    for new_body in [
+        "New.\n\n",
+        "New.\n\n\n",
+        "\n",
+        "",
+        "Much longer\nnew body\nhere.\n\n",
+        "x\n",
+    ] {
+        let doc = parse(text, &ParseOptions::default());
+        let sem = semantics(&doc);
+        let p = sem.nodes.iter().find(|n| n.id == "p").unwrap();
+        let out = replace_body(text, &doc, p, new_body)
+            .unwrap_or_else(|e| panic!("refused {new_body:?}: {e}"));
+        let after = semantics(&parse(&out, &ParseOptions::default()));
+        let p2 = after.nodes.iter().find(|n| n.id == "p").unwrap();
+        let cont: String = p2.continuation.iter().map(|c| &out[c.range()]).collect();
+        assert_eq!(cont, tail, "the continuation after {new_body:?}");
+        let c2 = after.nodes.iter().find(|n| n.id == "c").unwrap();
+        assert_eq!(
+            &out[c2.body_span.range()],
+            "Child.\n",
+            "the nested node after {new_body:?}"
+        );
+        assert!(out.ends_with(tail));
+    }
+}
