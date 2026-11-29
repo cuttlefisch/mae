@@ -507,9 +507,9 @@ async fn an_authorized_member_can_write_a_seeded_node_and_a_stranger_cannot() {
 }
 
 /// `kb seed --title` (#1118): a seeded KB lists under its title, keeps its id,
-/// and an untitled seed still lists under its id. A second apply of the same
-/// seed with another title never retitles: the title is set when the KB is
-/// created, and a rename is an owner's signed op.
+/// and an untitled seed still lists under its id. A seed resumed after its
+/// collection was written, with another title, never retitles: the title is
+/// set when the KB is created, and a rename is an owner's signed op.
 #[tokio::test]
 async fn a_seeded_kb_lists_under_its_title_and_keeps_its_id() {
     let mine = |v: &Value| -> Vec<(String, Option<String>)> {
@@ -544,13 +544,26 @@ async fn a_seeded_kb_lists_under_its_title_and_keeps_its_id() {
         vec![(KB.to_string(), Some("Mapa del sistema".to_string()))]
     );
 
-    // the same seed again, with another title: applied (idempotent), never retitled
+    // A resume of a seed cut short AFTER its collection was written, with
+    // another title: the collection exists, so it is kept as it is. (A rerun of
+    // a finished seed returns AlreadyApplied before the collection is touched,
+    // so it would prove nothing here; the review of #1118 found that.)
+    let resumed_store = memory_store();
+    crate::seed::apply::crash::BEFORE_NODE.with(|c| c.set(Some(plan.nodes.len() + 1)));
+    let cut = apply(&resumed_store, &plan, &titled).await;
+    crate::seed::apply::crash::BEFORE_NODE.with(|c| c.set(None));
+    assert!(
+        cut.is_err(),
+        "the injected crash after the collection write"
+    );
     let again = ApplyTarget {
         title: Some("Another title"),
         ..target(&owner, &hash)
     };
-    let _ = apply(&store, &plan, &again).await.unwrap();
-    let listed = mine(&query(&store, &owner, "kb/query.my_kbs", json!({})).await);
+    let out = apply(&resumed_store, &plan, &again).await.unwrap();
+    assert!(matches!(out, ApplyOutcome::Applied { .. }), "{out:?}");
+    resumed_store.set_signer(Arc::clone(&owner));
+    let listed = mine(&query(&resumed_store, &owner, "kb/query.my_kbs", json!({})).await);
     assert_eq!(
         listed,
         vec![(KB.to_string(), Some("Mapa del sistema".to_string()))]
