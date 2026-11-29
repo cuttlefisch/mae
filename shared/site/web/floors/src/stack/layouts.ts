@@ -162,6 +162,8 @@ const DISC_GAP = 0.3;
 const DISC_PAD = 0.6;
 /** The packed discs fill this share of the slab's radius. */
 const BUBBLES_FILL = 0.88;
+/** The packing spiral's spacing: r = SPIRAL · t. */
+const SPIRAL = 0.22;
 
 /** Globos: one packed disc per group, its members in a sunflower. */
 export const bubbles: LayoutFn = (model) =>
@@ -173,22 +175,43 @@ export const bubbles: LayoutFn = (model) =>
       z: 0,
     }));
     const placed: typeof discs = [];
+    // Collisions are checked through a grid of cells as wide as the largest
+    // disc's diameter plus the gap, so a candidate meets only its neighbours.
+    const maxR = discs.reduce((m, d) => Math.max(m, d.r), 0);
+    const cell = 2 * maxR + DISC_GAP;
+    const grid = new Map<string, typeof discs>();
+    const cellOf = (x: number, z: number) => [Math.floor(x / cell), Math.floor(z / cell)] as const;
+    const clear = (x: number, z: number, r: number) => {
+      const [cx, cz] = cellOf(x, z);
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const p of grid.get(`${cx + dx},${cz + dz}`) ?? [])
+            if (Math.hypot(p.x - x, p.z - z) < p.r + r + DISC_GAP) return false;
+      return true;
+    };
+    // The spiral walk resumes one turn behind the last placement rather than
+    // at the centre (discs come largest first, so inner turns fill early), and
+    // steps by arc length, about half the disc's radius. Deterministic: the
+    // walk, its steps and the order are fixed.
+    let lastT = 0;
     for (const d of discs) {
-      if (placed.length === 0) {
-        placed.push(d);
-        continue;
-      }
-      // Walk out along an Archimedean spiral; the first spot clear of every
-      // placed disc wins. Deterministic: the walk and the order are fixed.
-      for (let t = 0; ; t += 0.04) {
-        const x = 0.22 * t * Math.cos(t);
-        const z = 0.22 * t * Math.sin(t);
-        if (placed.every((p) => Math.hypot(p.x - x, p.z - z) >= p.r + d.r + DISC_GAP)) {
+      let t = Math.max(0, lastT - 2 * Math.PI);
+      for (;;) {
+        const x = SPIRAL * t * Math.cos(t);
+        const z = SPIRAL * t * Math.sin(t);
+        if (clear(x, z, d.r)) {
           d.x = x;
           d.z = z;
           placed.push(d);
+          const [cx, cz] = cellOf(x, z);
+          const key = `${cx},${cz}`;
+          const list = grid.get(key);
+          if (list) list.push(d);
+          else grid.set(key, [d]);
+          lastT = t;
           break;
         }
+        t += Math.max(0.5 * d.r, 0.05) / Math.max(SPIRAL * t, SPIRAL);
       }
     }
     const positions = new Map<string, P2>();
