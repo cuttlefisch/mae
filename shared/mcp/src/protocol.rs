@@ -1216,6 +1216,7 @@ mod tests {
         let m = || "m".to_string();
         vec![
             McpError::review_not_enabled(m()),
+            McpError::published_view_only(m()),
             McpError::stale_version(m(), "n", "v"),
             McpError::invalid_transition(m(), "in_force", "withdraw", None),
             McpError::not_approver(m()),

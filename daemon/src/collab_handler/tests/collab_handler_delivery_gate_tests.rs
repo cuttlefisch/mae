@@ -436,13 +436,14 @@ async fn review_switched_on_closes_a_viewers_documents_at_the_next_delivery() {
             "nothing",
             "governed {governed}"
         );
-        // A reader's `kb/register` subscribes it to the collection (#1082):
-        // the next delivery closes it rather than delivering.
+        // A reader's `kb/register` (#1082) is refused outright since
+        // kb/register needs Edit on an existing KB, so it never subscribes:
+        // the next delivery reaches it as nothing, not as an update.
         let mut fresh = session(&k.store, &k.bc, &k.carol, governed);
         let reg = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"kb/register",
             "params":{"kb_id":"kbg","name":"x","node_count":0}});
         let r = call(&mut fresh, reg).await;
-        assert!(r.get("error").is_none(), "{r}");
+        assert_eq!(r["error"]["data"]["kind"], "role_forbidden", "{r}");
         k.bc.lock().unwrap().broadcast(&update("kbc:kbg"));
         assert_ne!(
             got(&mut fresh, "kbc:kbg").await,
