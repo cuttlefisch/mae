@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.244] - 2026-11-29
+## [0.14.245] - 2026-11-29
 
 
 
@@ -37,11 +37,13 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.243 ([1c6843b](https://github.com/cuttlefisch/mae/commit/1c6843b164e30845ea834834ca65b2da5805cb82))
+- Bump version to 0.14.244 ([d3d6351](https://github.com/cuttlefisch/mae/commit/d3d6351e376318585d7e6fd5457e974fc17990fa))
 
 ### Kbtypes
 
 - The kb-type note's reader and model (ADR-121 T2a) ([15fd5b3](https://github.com/cuttlefisch/mae/commit/15fd5b361569f2b1a4aab50ccb70cf4fc4951bba))
 - Read a kind's tables in their own function ([0ec6ed7](https://github.com/cuttlefisch/mae/commit/0ec6ed78c0910cf8702f2bf0420bbaf1a5f91989))
+- Compose a KB's types, with pinning and the native catalog (ADR-121 T2b) ([e8e5cd6](https://github.com/cuttlefisch/mae/commit/e8e5cd60805e02be08a25cd93cdd807069e0ea50))
 
 ### Names
 
