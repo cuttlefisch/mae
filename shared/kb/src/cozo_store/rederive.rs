@@ -36,7 +36,9 @@ use std::collections::HashMap;
 /// - `4`: property edges in `prop_links`, their `link_meta` rows, and the
 ///   drawer-only body rows in `drawer_body_links` (ADR-121 T1). `links` is
 ///   unchanged.
-pub const DERIVATION_VERSION: &str = "4";
+/// - `5`: bodies that hold their own drawer are repaired first (#1075,
+///   `drawer_pass`), so the edges are derived from the repaired bodies.
+pub const DERIVATION_VERSION: &str = "5";
 
 /// `instance_meta` key holding the [`DERIVATION_VERSION`] of the stored rows.
 pub(super) const DERIVATION_VERSION_KEY: &str = "edge_derivation_version";
@@ -77,11 +79,12 @@ impl RederiveReport {
 type LinkPayload = (f64, f64, i64, String);
 
 impl CozoKbStore {
-    /// Repair typed rows into their bodies, then re-derive stored rows, if
-    /// they were derived by an older [`DERIVATION_VERSION`]. Never blocks
-    /// open: a failure is logged, the stamp is left stale, and the next open
-    /// retries. The stamp is written only after both steps completed, so an
-    /// interrupted pass is resumed (both are idempotent) rather than
+    /// Repair typed rows into their bodies, then bodies that hold their own
+    /// drawer (`drawer_pass`), then re-derive stored rows, if they were
+    /// derived by an older [`DERIVATION_VERSION`]. Never blocks open: a
+    /// failure is logged, the stamp is left stale, and the next open
+    /// retries. The stamp is written only after all three steps completed,
+    /// so an interrupted pass is resumed (each is idempotent) rather than
     /// recorded as done.
     pub(super) fn ensure_derivation_current(&self) -> Result<(), KbStoreError> {
         if self.get_meta(DERIVATION_VERSION_KEY)?.as_deref() == Some(DERIVATION_VERSION) {
@@ -109,6 +112,29 @@ impl CozoKbStore {
                     error = %e,
                     "KB store: could not write typed links into their bodies; \
                      nothing was dropped, and this retries on the next open"
+                );
+                return Ok(());
+            }
+        }
+        match self.repair_own_drawers(true) {
+            Ok(r) => {
+                if !r.is_noop() || !r.refused.is_empty() || r.crdt_skipped > 0 {
+                    tracing::info!(
+                        repaired = r.repaired,
+                        kinds_restored = r.kinds_restored,
+                        refused = ?r.refused,
+                        file_backed = r.file_backed,
+                        crdt_skipped = r.crdt_skipped,
+                        backup = ?r.backup,
+                        "KB store: bodies holding their own drawer repaired (#1075)"
+                    );
+                }
+            }
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "KB store: could not repair bodies holding their own drawer; \
+                     nothing was changed past the last node written, and this retries on the next open"
                 );
                 return Ok(());
             }
