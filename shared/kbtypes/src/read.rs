@@ -244,7 +244,21 @@ fn read_kind(decl: Decl, h: &Headline, errors: &mut Vec<DeclError>) -> Kind {
             }
         }
     }
-    for t in &kind.decl.tables {
+    kind_tables(&mut kind, errors);
+    if kind.vocabulary.is_some() {
+        for child in h.children() {
+            if let Some(v) = vocab_value(&child, errors) {
+                kind.values.push(v);
+            }
+        }
+    }
+    kind
+}
+
+/// A kind's tables: its property schema, field and record tables, labels.
+fn kind_tables(kind: &mut Kind, errors: &mut Vec<DeclError>) {
+    let tables = std::mem::take(&mut kind.decl.tables);
+    for t in &tables {
         match Shape::of(t) {
             Some(Shape::Properties) => {
                 if !kind.properties.is_empty() {
@@ -284,14 +298,7 @@ fn read_kind(decl: Decl, h: &Headline, errors: &mut Vec<DeclError>) -> Kind {
             )),
         }
     }
-    if kind.vocabulary.is_some() {
-        for child in h.children() {
-            if let Some(v) = vocab_value(&child, errors) {
-                kind.values.push(v);
-            }
-        }
-    }
-    kind
+    kind.decl.tables = tables;
 }
 
 fn vocab_value(h: &Headline, errors: &mut Vec<DeclError>) -> Option<VocabValue> {
