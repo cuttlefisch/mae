@@ -13,6 +13,30 @@ fn id_param(id: Option<&str>) -> BTreeMap<String, DataValue> {
         .collect()
 }
 
+/// Which rows of an edge relation a read wants: every row, or those of one
+/// source or one target.
+#[derive(Clone, Copy)]
+enum EdgeEnd<'a> {
+    Any,
+    Src(&'a str),
+    Dst(&'a str),
+}
+
+impl<'a> EdgeEnd<'a> {
+    fn from_src(src: Option<&'a str>) -> Self {
+        src.map_or(EdgeEnd::Any, EdgeEnd::Src)
+    }
+
+    /// The Datalog condition binding `$id`, and the `$id` parameter.
+    fn bind(self) -> (&'static str, BTreeMap<String, DataValue>) {
+        match self {
+            EdgeEnd::Any => ("", id_param(None)),
+            EdgeEnd::Src(id) => ("src = $id, ", id_param(Some(id))),
+            EdgeEnd::Dst(id) => ("dst = $id, ", id_param(Some(id))),
+        }
+    }
+}
+
 impl CozoKbStore {
     /// The graph edges a node's body declares -- the ONE derivation every
     /// write path stores (the editor's `insert_node` and the daemon projector,
@@ -191,16 +215,22 @@ impl CozoKbStore {
     /// The `prop_links` rows of `src` (ADR-121 T1) derived from its CURRENT
     /// body and properties (see [`Self::fresh_prop_rows`]).
     pub fn prop_links_from(&self, src: &str) -> Result<Vec<Link>, KbStoreError> {
-        self.fresh_prop_rows(Some(src))
+        self.fresh_prop_rows(EdgeEnd::Src(src))
+    }
+
+    /// The `prop_links` rows into `dst` whose source's text they were derived
+    /// from is current (see [`Self::fresh_prop_rows`]).
+    pub fn prop_links_to(&self, dst: &str) -> Result<Vec<Link>, KbStoreError> {
+        self.fresh_prop_rows(EdgeEnd::Dst(dst))
     }
 
     /// Every `prop_links` row derived from its node's current text, ordered
     /// as [`Self::load_all_links`] orders `links`.
     pub fn load_all_prop_links(&self) -> Result<Vec<Link>, KbStoreError> {
-        self.fresh_prop_rows(None)
+        self.fresh_prop_rows(EdgeEnd::Any)
     }
 
-    /// `prop_links` rows (all, or `src`'s) whose property `link_meta` row was
+    /// `prop_links` rows (all, `src`'s or `dst`'s) whose property `link_meta` row was
     /// derived from the node's CURRENT body. `prop_links` carries no
     /// fingerprint of its own, so its `link_meta` row's `body_sha` is the
     /// freshness check: an older binary rewrites a body (or deletes a node)
@@ -209,17 +239,15 @@ impl CozoKbStore {
     /// read. A row of a node's own properties is checked the same way: every
     /// write that changes the properties rewrites the node's rows with the
     /// new body's fingerprint.
-    fn fresh_prop_rows(&self, src: Option<&str>) -> Result<Vec<Link>, KbStoreError> {
+    fn fresh_prop_rows(&self, end: EdgeEnd<'_>) -> Result<Vec<Link>, KbStoreError> {
         let head = "?[src, dst, rel_type, display, weight, confidence, body_sha, body] :=";
         let join = "*prop_links{src, dst, rel_type, display, weight, confidence}, \
                     *link_meta{src, dst, rel_type, origin, body_sha}, origin = 'property', \
                     *nodes{id: src, body}";
-        let script = match src {
-            Some(_) => format!("{head} src = $id, {join}"),
-            None => format!("{head} {join} :order src, dst"),
-        };
+        let (cond, params) = end.bind();
+        let script = format!("{head} {cond}{join} :order src, dst");
         let rows = self
-            .run_immut_params(&script, id_param(src))
+            .run_immut_params(&script, params)
             .map_err(cozo_err)?
             .rows;
         let mut sha_of: std::collections::HashMap<String, String> =
@@ -244,18 +272,21 @@ impl CozoKbStore {
         &self,
         src: Option<&str>,
     ) -> Result<std::collections::HashSet<(String, String, String)>, KbStoreError> {
-        let script = match src {
-            Some(_) => {
-                "?[src, dst, rel_type, body_sha, body] := src = $id, \
-                 *drawer_body_links{src, dst, rel_type, body_sha}, *nodes{id: src, body}"
-            }
-            None => {
-                "?[src, dst, rel_type, body_sha, body] := \
-                 *drawer_body_links{src, dst, rel_type, body_sha}, *nodes{id: src, body}"
-            }
-        };
+        self.fresh_drawer_rows(EdgeEnd::from_src(src))
+    }
+
+    /// [`Self::drawer_dups`] for the rows of one end of an edge.
+    fn fresh_drawer_rows(
+        &self,
+        end: EdgeEnd<'_>,
+    ) -> Result<std::collections::HashSet<(String, String, String)>, KbStoreError> {
+        let (cond, params) = end.bind();
+        let script = format!(
+            "?[src, dst, rel_type, body_sha, body] := {cond}\
+             *drawer_body_links{{src, dst, rel_type, body_sha}}, *nodes{{id: src, body}}"
+        );
         let rows = self
-            .run_immut_params(script, id_param(src))
+            .run_immut_params(&script, params)
             .map_err(cozo_err)?
             .rows;
         let s = |r: &[DataValue], i: usize| r[i].get_str().unwrap_or("").to_string();
@@ -286,6 +317,24 @@ impl CozoKbStore {
                 body,
                 self.prop_links_from(src)?,
                 &self.drawer_dups(Some(src))?,
+            )),
+        }
+    }
+
+    /// `dst`'s incoming edges under `reading` (ADR-121 D1): the backlinks a
+    /// surface shows.
+    pub fn edges_to(
+        &self,
+        dst: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        let body = KbStore::links_to(self, dst)?;
+        match reading {
+            crate::PropertyEdgeReading::Declared => Ok(body),
+            crate::PropertyEdgeReading::All => Ok(crate::union_edges(
+                body,
+                self.prop_links_to(dst)?,
+                &self.fresh_drawer_rows(EdgeEnd::Dst(dst))?,
             )),
         }
     }

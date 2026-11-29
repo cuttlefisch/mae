@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.239] - 2026-11-29
+
+
+
+
+### Kb
+
+- Read the graph under a property-edge reading (ADR-121 T1b, core) ([a1fc0b9](https://github.com/cuttlefisch/mae/commit/a1fc0b9ce334fad0863a498399441beb11ab7c72))
+- Kb_show_property_edges and the editor's graph surfaces (ADR-121 T1b) ([a649f38](https://github.com/cuttlefisch/mae/commit/a649f388c0bac379a123a9ce05be50139f46ddd3))
+
 ## [0.14.238] - 2026-11-29
 
 
@@ -10,6 +20,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* Pin the registry lookup by compared entries, not a wall-clock budget ([02fcb22](https://github.com/cuttlefisch/mae/commit/02fcb2256a202f3d529976d2dc220dab2432e964))
+
+### Miscellaneous
+
+- Bump version to 0.14.238 ([a7fcc8a](https://github.com/cuttlefisch/mae/commit/a7fcc8a5e6517be5f661414a67532446941fbb73))
 
 ## [0.14.237] - 2026-11-29
 
