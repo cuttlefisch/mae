@@ -344,6 +344,7 @@ Source: `shared/kb/src/lib.rs`
 | `adr_parse` | mod |
 | `backup` | mod |
 | `capabilities` | mod |
+| `check` | mod |
 | `data_dir` | mod |
 | `edge_cache` | mod |
 | `embedding_client` | mod |

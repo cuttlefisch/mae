@@ -82,3 +82,23 @@ pub(crate) fn exit(code: i32) -> ! {
     }
     std::process::exit(code)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::wanted;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// `check` is always hermetic; `--test` only with `--clean`/`-q`; nothing else.
+    #[test]
+    fn which_runs_are_hermetic() {
+        assert!(wanted(&args(&["mae", "check", "--kb-dir", "x"])));
+        assert!(wanted(&args(&["mae", "--test", "t.scm", "--clean"])));
+        assert!(wanted(&args(&["mae", "--test", "t.scm", "-q"])));
+        assert!(!wanted(&args(&["mae", "--test", "t.scm"])));
+        assert!(!wanted(&args(&["mae", "--clean"])));
+        assert!(!wanted(&args(&["mae", "notes.org"])));
+    }
+}

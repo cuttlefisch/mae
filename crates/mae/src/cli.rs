@@ -77,6 +77,9 @@ pub(crate) fn handle_help(args: &[String]) -> Option<io::Result<()>> {
         println!(
             "  --test PATH --clean     ...hermetically: no user config, init.scm, data or daemon"
         );
+        println!(
+            "  check --kb-dir DIR      KB checks (ADR-121 D6) as JSONL; exit 0 clean, 1 findings, 2 could not run"
+        );
         println!("  --test-filter PATTERN   Filter tests by name pattern");
         println!("  --test-output FORMAT    Output format: tap (default) | human");
         println!("  sync                    Materialize declared state (clone/update packages)");

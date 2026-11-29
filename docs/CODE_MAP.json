@@ -811,6 +811,10 @@
           "kind": "mod"
         },
         {
+          "name": "check",
+          "kind": "mod"
+        },
+        {
           "name": "data_dir",
           "kind": "mod"
         },

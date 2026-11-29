@@ -12,6 +12,7 @@ mod agents;
 mod ai_event_handler;
 mod ai_residency;
 mod bootstrap;
+mod check_cmd;
 mod cli;
 mod collab_bridge;
 mod config;
@@ -527,6 +528,7 @@ fn main() -> io::Result<()> {
     if let Some(result) = cli::handle_ensure_guidance_config(&args) {
         return result;
     }
+    check_cmd::handle(&args);
     cli::handle_test_mode(&args)?;
 
     // First-run wizard: runs only when stdin is a TTY, no config file exists,

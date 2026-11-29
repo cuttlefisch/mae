@@ -85,6 +85,13 @@ fn derive(text: &str) -> (Document, Semantics) {
     (doc, sem)
 }
 
+/// Every link in an Org file that is a graph edge ([`is_edge`]), with its
+/// byte span in that file, for checks that report a file line (ADR-121 D6).
+pub fn edge_links(text: &str) -> Vec<SemanticLink> {
+    let (_, sem) = derive(text);
+    sem.links.into_iter().filter(is_edge).collect()
+}
+
 /// Whether a link is a graph edge: a KB link naming a node or a fragment.
 pub fn is_edge(l: &SemanticLink) -> bool {
     l.kind == LinkKind::Kb && !(l.target.is_empty() && l.fragment.is_none())
