@@ -162,17 +162,37 @@ impl Editor {
         node_id: &str,
         parsed: mae_kb::Node,
     ) -> Result<(), String> {
-        self.kb_update_node_with(node_id, move |n| {
-            n.title = parsed.title;
-            n.body = parsed.body;
-            n.tags = parsed.tags;
-            n.kind = parsed.kind;
-            n.kind_written = parsed.kind_written;
-            n.todo_state = parsed.todo_state;
-            n.priority = parsed.priority;
-            n.aliases = parsed.aliases;
-            n.properties = parsed.properties;
-        })
+        self.kb_update_node_with(node_id, move |n| apply_parsed(n, parsed))
+    }
+
+    /// Write node `id` from its org source `text`, in the KB named `kb`
+    /// (`None`: wherever the id lives, or the primary KB for a new node),
+    /// through the sole mutator (ADR-092 D1). A node that does not exist yet
+    /// is created first, then given the text's content, so a new node and an
+    /// edited one take the same path. `Ok(true)` when it was created.
+    ///
+    /// The text's file-level `:ID:` must be `id`: the source names the node
+    /// it is, and a write that renamed it would orphan every link to it.
+    /// Used by Scheme's `define-kb-type` (ADR-121 D2).
+    pub fn kb_write_node_source(
+        &mut self,
+        kb: Option<&str>,
+        id: &str,
+        text: &str,
+    ) -> Result<bool, String> {
+        let parsed = mae_kb::org::parse_org(text)
+            .ok_or_else(|| format!("'{id}': the text has no file-level :ID: property"))?;
+        if parsed.id != id {
+            return Err(format!("'{id}': the text's :ID: reads '{}'", parsed.id));
+        }
+        self.kb_ensure_node_loaded(id);
+        let created = self.kb_write_owner(id, kb).is_err();
+        if created {
+            let (title, body) = (parsed.title.clone(), parsed.body.clone());
+            self.kb_create_node_target(kb, id, &title, &body, parsed.kind)?;
+        }
+        self.kb_update_node_with_target(kb, id, move |n| apply_parsed(n, parsed))?;
+        Ok(created)
     }
 
     /// A node from wherever it lives — query layer, primary, or a federated
@@ -202,4 +222,18 @@ impl Editor {
     pub(crate) fn kb_resolve_node_source(&self, node_id: &str) -> Option<mae_kb::NodeSource> {
         self.kb_resolve_node(node_id).and_then(|n| n.source)
     }
+}
+
+/// A parsed node's content over a stored one: every field the source text
+/// carries, the kind as written included (ADR-114 D1).
+fn apply_parsed(n: &mut mae_kb::Node, parsed: mae_kb::Node) {
+    n.title = parsed.title;
+    n.body = parsed.body;
+    n.tags = parsed.tags;
+    n.kind = parsed.kind;
+    n.kind_written = parsed.kind_written;
+    n.todo_state = parsed.todo_state;
+    n.priority = parsed.priority;
+    n.aliases = parsed.aliases;
+    n.properties = parsed.properties;
 }
