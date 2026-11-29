@@ -33,7 +33,16 @@
 //! deliberately different failure-handling strategy for an inherently flaky transport.
 
 use crate::store::{HealthReport, KbStore, KbStoreError, Link, SearchHit, SubGraph};
-use crate::{CozoKbStore, Node};
+use crate::{CozoKbStore, Node, PropertyEdgeReading};
+
+/// What a layer that cannot read property edges answers for
+/// [`PropertyEdgeReading::All`]: an error naming the gap, never `links`
+/// presented as if it were the whole graph.
+pub fn property_edges_unsupported(layer: &str) -> KbStoreError {
+    KbStoreError::NotSupported(format!(
+        "{layer} cannot read property edges (kb_show_property_edges = all)"
+    ))
+}
 use std::sync::Arc;
 
 /// Read-only query interface for knowledge base operations.
@@ -112,6 +121,70 @@ pub trait KbQueryLayer: Send + Sync {
     /// participate in health_report at all).
     fn linked_in_degree(&self) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
         Ok(std::collections::HashMap::new())
+    }
+
+    // ADR-121 D1: the readings of a surface. `links_from`, `links_to`,
+    // `health_report`, `neighborhood` and `linked_in_degree` read `links` and
+    // never change meaning: kb_build, the typed repair and every
+    // type-unaware caller use them. A surface that follows
+    // `kb_show_property_edges` calls the `*_for` reader instead. The
+    // defaults answer `Declared` with the `links` reader and `All` with
+    // `NotSupported`, so a layer that does not override them fails loudly
+    // rather than showing `links` as the whole graph.
+
+    /// `id`'s outgoing edges under `reading`.
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.links_from(id),
+            PropertyEdgeReading::All => Err(property_edges_unsupported("this KB layer")),
+        }
+    }
+
+    /// `id`'s incoming edges under `reading`.
+    fn edges_to(&self, id: &str, reading: PropertyEdgeReading) -> Result<Vec<Link>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.links_to(id),
+            PropertyEdgeReading::All => Err(property_edges_unsupported("this KB layer")),
+        }
+    }
+
+    /// The health report under `reading`.
+    fn health_report_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.health_report(),
+            PropertyEdgeReading::All => Err(property_edges_unsupported("this KB layer")),
+        }
+    }
+
+    /// The neighborhood under `reading`.
+    fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.neighborhood(id, depth),
+            PropertyEdgeReading::All => Err(property_edges_unsupported("this KB layer")),
+        }
+    }
+
+    /// The full in-degree map under `reading`.
+    fn linked_in_degree_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.linked_in_degree(),
+            PropertyEdgeReading::All => Err(property_edges_unsupported("this KB layer")),
+        }
     }
 
     /// Evict cached entries for node `id` (Phase D3b). A no-op for layers without a
@@ -263,6 +336,41 @@ impl KbQueryLayer for CozoQueryLayer {
 
     fn linked_in_degree(&self) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
         self.store.compute_in_degree_map()
+    }
+
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        self.store.edges_from(id, reading)
+    }
+
+    fn edges_to(&self, id: &str, reading: PropertyEdgeReading) -> Result<Vec<Link>, KbStoreError> {
+        self.store.edges_to(id, reading)
+    }
+
+    fn health_report_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        self.store.health_report_for(reading).map(Some)
+    }
+
+    fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
+        self.store.neighborhood_for(id, depth, reading).map(Some)
+    }
+
+    fn linked_in_degree_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        self.store.in_degree_map(reading)
     }
 
     fn todo_nodes(&self) -> Result<Vec<Node>, KbStoreError> {
@@ -497,6 +605,14 @@ impl KbQueryLayer for FederatedQuery {
     }
 
     fn links_from(&self, id: &str) -> Result<Vec<Link>, KbStoreError> {
+        self.edges_from(id, PropertyEdgeReading::Declared)
+    }
+
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
         // Merge outgoing links from all stores — symmetric with `links_to`
         // below, and for the same reason it gives: an instance's edges are
         // real, distinct edges, not competing copies of one fact.
@@ -512,9 +628,9 @@ impl KbQueryLayer for FederatedQuery {
         // Failure posture matches `links_to` exactly: primary propagates (it
         // is the caller's authoritative baseline), a sibling instance's
         // failure is logged and excluded rather than failing the whole query.
-        let mut links = self.primary.links_from(id)?;
+        let mut links = self.primary.edges_from(id, reading)?;
         for (name, _, inst) in &self.instances {
-            match inst.links_from(id) {
+            match inst.edges_from(id, reading) {
                 Ok(more) => links.extend(more),
                 Err(e) => tracing::warn!(
                     error = %e,
@@ -534,15 +650,19 @@ impl KbQueryLayer for FederatedQuery {
     }
 
     fn links_to(&self, id: &str) -> Result<Vec<Link>, KbStoreError> {
+        self.edges_to(id, PropertyEdgeReading::Declared)
+    }
+
+    fn edges_to(&self, id: &str, reading: PropertyEdgeReading) -> Result<Vec<Link>, KbStoreError> {
         // Merge incoming links from all stores — every instance's incoming edges are real,
         // distinct edges (not competing copies of the same fact), so there's nothing to
         // dedup-by-priority here; this deliberately stays priority-agnostic. Primary
         // failure propagates (it's the caller's authoritative baseline); a sibling
         // instance's failure is logged and excluded from the merge, matching `search`'s
         // graceful-degradation posture for non-primary sources.
-        let mut links = self.primary.links_to(id)?;
+        let mut links = self.primary.edges_to(id, reading)?;
         for (name, _, inst) in &self.instances {
-            match inst.links_to(id) {
+            match inst.edges_to(id, reading) {
                 Ok(more) => links.extend(more),
                 Err(e) => tracing::warn!(
                     error = %e,
@@ -669,6 +789,13 @@ impl KbQueryLayer for FederatedQuery {
     }
 
     fn health_report(&self) -> Result<Option<HealthReport>, KbStoreError> {
+        self.health_report_for(PropertyEdgeReading::Declared)
+    }
+
+    fn health_report_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
         // Mirrors `id_title_body_triples`'s aggregation pattern above: start from the
         // primary's report and merge every registered instance's report into it, rather
         // than silently returning only the primary (ADR-065 item 1). Unlike a plain
@@ -686,7 +813,7 @@ impl KbQueryLayer for FederatedQuery {
         // federation-wide in-degree map + `contains` check, without adding
         // O(candidates × instances × total_links) cost (principle #9) — see the comments
         // at each fix site.
-        let Some(mut merged) = self.primary.health_report()? else {
+        let Some(mut merged) = self.primary.health_report_for(reading)? else {
             return Ok(None);
         };
         let mut by_instance: std::collections::HashMap<String, crate::store::InstanceHealth> =
@@ -709,7 +836,7 @@ impl KbQueryLayer for FederatedQuery {
         // O(nodes-with-incoming-links) — not multiplied by candidate count.
         let mut global_in_degree: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
-        for (id, count) in self.primary.linked_in_degree()? {
+        for (id, count) in self.primary.linked_in_degree_for(reading)? {
             *global_in_degree.entry(id).or_default() += count;
         }
 
@@ -721,7 +848,7 @@ impl KbQueryLayer for FederatedQuery {
         // cap) fixed here alongside the orphan/hub/broken-link reconciliation, not treated
         // as a separate PR.
         for (name, _, inst) in self.priority_ordered_instances() {
-            match inst.health_report() {
+            match inst.health_report_for(reading) {
                 Ok(Some(report)) => {
                     by_instance.insert(
                         name.clone(),
@@ -787,7 +914,7 @@ impl KbQueryLayer for FederatedQuery {
                     );
                 }
             }
-            match inst.linked_in_degree() {
+            match inst.linked_in_degree_for(reading) {
                 Ok(map) => {
                     for (id, count) in map {
                         *global_in_degree.entry(id).or_default() += count;
@@ -843,12 +970,31 @@ impl KbQueryLayer for FederatedQuery {
     }
 
     fn neighborhood(&self, id: &str, depth: u32) -> Result<Option<SubGraph>, KbStoreError> {
+        self.neighborhood_for(id, depth, PropertyEdgeReading::Declared)
+    }
+
+    /// A federation keeps no in-degree map of its own (the trait default's
+    /// empty map): `health_report_for` sums its instances' maps. The same
+    /// under either reading, never `NotSupported`.
+    fn linked_in_degree_for(
+        &self,
+        _reading: PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        self.linked_in_degree()
+    }
+
+    fn neighborhood_for(
+        &self,
+        id: &str,
+        depth: u32,
+        reading: PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
         if self.primary.contains(id) {
-            return self.primary.neighborhood(id, depth);
+            return self.primary.neighborhood_for(id, depth, reading);
         }
         for (_, _, inst) in self.priority_ordered_instances() {
             if inst.contains(id) {
-                return inst.neighborhood(id, depth);
+                return inst.neighborhood_for(id, depth, reading);
             }
         }
         Ok(None)
@@ -1038,6 +1184,55 @@ impl KbQueryLayer for InMemoryQueryLayer {
         // (unlike `RemoteHubQueryLayer`, which has no such structure and falls through to
         // the trait default).
         Ok(self.kb.lock().unwrap().linked_in_degree())
+    }
+
+    // `Declared` keeps this layer's own `links_from`/`links_to` (which name
+    // every relation `references`), so the default reading is unchanged; `All`
+    // reads the one derivation, with each edge's own relation.
+    fn edges_from(
+        &self,
+        id: &str,
+        reading: PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.links_from(id),
+            PropertyEdgeReading::All => Ok(self.kb.lock().unwrap().edges_from(id, reading)),
+        }
+    }
+
+    fn edges_to(&self, id: &str, reading: PropertyEdgeReading) -> Result<Vec<Link>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.links_to(id),
+            PropertyEdgeReading::All => Ok(self.kb.lock().unwrap().edges_to(id, reading)),
+        }
+    }
+
+    fn health_report_for(
+        &self,
+        _reading: PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        Ok(None) // as `health_report`: no store::HealthReport here
+    }
+
+    fn neighborhood_for(
+        &self,
+        _id: &str,
+        _depth: u32,
+        _reading: PropertyEdgeReading,
+    ) -> Result<Option<SubGraph>, KbStoreError> {
+        Ok(None) // as `neighborhood`
+    }
+
+    fn linked_in_degree_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.linked_in_degree(),
+            PropertyEdgeReading::All => Ok(crate::cozo_store::in_degree(
+                &self.kb.lock().unwrap().all_edges(reading),
+            )),
+        }
     }
 
     fn todo_nodes(&self) -> Result<Vec<Node>, KbStoreError> {

@@ -61,13 +61,20 @@ pub enum PropertyEdgeReading {
 }
 
 impl PropertyEdgeReading {
-    /// The option's value: `all`, or anything else for the default.
-    pub fn from_option(value: &str) -> Self {
-        if value.eq_ignore_ascii_case("all") {
-            PropertyEdgeReading::All
-        } else {
-            PropertyEdgeReading::Declared
+    /// The option's spelling of this reading.
+    pub fn as_option(self) -> &'static str {
+        match self {
+            PropertyEdgeReading::Declared => "declared",
+            PropertyEdgeReading::All => "all",
         }
+    }
+
+    /// The reading an option value names, in any case; `None` for anything
+    /// else, so a mistyped value is refused rather than read as the default.
+    pub fn parse(value: &str) -> Option<Self> {
+        [PropertyEdgeReading::Declared, PropertyEdgeReading::All]
+            .into_iter()
+            .find(|r| value.trim().eq_ignore_ascii_case(r.as_option()))
     }
 }
 
@@ -102,6 +109,41 @@ pub fn union_edges(
         }
     }
     out
+}
+
+/// `node`'s outgoing edges under `reading` (ADR-121 D1), from the one
+/// derivation a store writes its rows with, for a reader that has no store
+/// (the in-memory KB). The same set a store holding `node`'s current rows
+/// returns from `edges_from`. Sorted by `(dst, rel_type)`, the order a store
+/// returns rows in, so the union keeps the same spelling of a relation
+/// written two ways.
+pub fn node_edges(node: &crate::Node, reading: PropertyEdgeReading) -> Vec<Link> {
+    let link = |e: crate::org_ingest::EdgeRowFull| Link {
+        src: node.id.clone(),
+        dst: e.dst,
+        rel_type: e.rel_type,
+        display: (!e.display.is_empty()).then_some(e.display),
+        weight: e.weight,
+        confidence: e.confidence,
+    };
+    let sorted = |rows: Vec<crate::org_ingest::EdgeRowFull>| {
+        let mut v: Vec<Link> = rows.into_iter().map(link).collect();
+        v.sort_by(|a, b| (&a.dst, &a.rel_type).cmp(&(&b.dst, &b.rel_type)));
+        v
+    };
+    let body = sorted(crate::CozoKbStore::derived_links_full(node));
+    match reading {
+        PropertyEdgeReading::Declared => body,
+        PropertyEdgeReading::All => {
+            let p = crate::CozoKbStore::derived_prop_links(node);
+            let dups = p
+                .drawer_only
+                .into_iter()
+                .map(|(dst, rel)| (node.id.clone(), dst, rel))
+                .collect();
+            union_edges(body, sorted(p.edges), &dups)
+        }
+    }
 }
 
 /// A search hit from FTS.

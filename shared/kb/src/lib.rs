@@ -41,6 +41,7 @@ pub mod backup;
 pub mod capabilities;
 pub mod data_dir;
 pub mod edge_cache;
+mod edge_reading;
 pub mod embedding_client;
 pub mod enrichment;
 pub mod export;
@@ -112,7 +113,7 @@ pub use kb_identity::{KbTarget, PRIMARY_NAME_ALIASES};
 pub use org::{IngestReport, OrgParseResult, ParsedLink};
 pub use query::{CozoQueryLayer, FederatedQuery, InMemoryQueryLayer, KbQueryLayer};
 pub use query_off_thread::OffThreadQueryLayer;
-pub use store::{rel_match_key, union_edges};
+pub use store::{node_edges, rel_match_key, union_edges};
 pub use store::{top_hubs, HUB_COUNT};
 pub use store::{
     AgendaFilter, Block, BrokenLinkInfo, BrokenLinkReason, HealthReport, IntegrityError, KbStore,
@@ -252,6 +253,9 @@ pub struct SubgraphSpec {
     /// no new link-classification path needed. `None` = no filter
     /// (preserves every pre-existing caller's behavior exactly).
     pub required_tag: Option<String>,
+    /// Which property edges the walk and the result include (ADR-121 D1,
+    /// the `kb_show_property_edges` option).
+    pub reading: PropertyEdgeReading,
 }
 
 /// A typed link within a `SubgraphResult` — carries the ADR-030
@@ -1660,6 +1664,7 @@ impl KnowledgeBase {
     /// Returns the set of included nodes and any boundary links (links from
     /// included nodes to excluded nodes).
     pub fn extract_subgraph(&self, spec: &SubgraphSpec) -> SubgraphResult {
+        let adj = self.adjacency(spec.reading);
         let mut included: HashSet<String> = HashSet::new();
         let mut frontier: Vec<String> = spec.starter_nodes.clone();
         let mut depth = 0;
@@ -1687,18 +1692,16 @@ impl KnowledgeBase {
                 if let Some(node) = self.nodes.get(node_id) {
                     if included.insert(node_id.clone()) && depth < spec.max_depth {
                         // Add outgoing links to frontier
-                        for link in node.links() {
+                        for link in adj.out_ids(node) {
                             if !included.contains(&link) {
                                 next_frontier.push(link);
                             }
                         }
                         // Add backlinks if requested
                         if spec.include_backlinks {
-                            if let Some(sources) = self.links_in.get(node_id) {
-                                for src in sources {
-                                    if !included.contains(src) {
-                                        next_frontier.push(src.clone());
-                                    }
+                            for src in adj.in_ids(node_id) {
+                                if !included.contains(&src) {
+                                    next_frontier.push(src);
                                 }
                             }
                         }
@@ -1751,8 +1754,8 @@ impl KnowledgeBase {
                     .filter(|id| !starters.contains(id.as_str()))
                     .collect();
                 candidates.sort_by(|a, b| {
-                    let deg_a = self.node_degree(a);
-                    let deg_b = self.node_degree(b);
+                    let deg_a = adj.degree(a);
+                    let deg_b = adj.degree(b);
                     deg_b.cmp(&deg_a).then_with(|| a.cmp(b))
                 });
                 let keep_budget = cap.saturating_sub(starters.len());
@@ -1770,7 +1773,7 @@ impl KnowledgeBase {
 
         // Collect nodes and categorize links.
         let (nodes, internal_links, boundary_links) =
-            self.collect_and_categorize(&included, spec.include_body);
+            self.collect_and_categorize(&adj, &included, spec.include_body);
 
         SubgraphResult {
             nodes,
@@ -1800,6 +1803,7 @@ impl KnowledgeBase {
     /// behavior.
     fn collect_and_categorize(
         &self,
+        adj: &edge_reading::Adjacency<'_>,
         included: &HashSet<String>,
         include_body: bool,
     ) -> (Vec<Node>, Vec<SubgraphLink>, Vec<SubgraphLink>) {
@@ -1812,7 +1816,7 @@ impl KnowledgeBase {
                 // `links_typed()` reads `node.body` — must be computed from
                 // the full node BEFORE any lightweight stripping below, so
                 // `include_body: false` never affects which links surface.
-                let typed_links = node.links_typed();
+                let typed_links = adj.out_typed(node);
                 if include_body {
                     nodes.push(node.clone());
                 } else {
@@ -1897,6 +1901,18 @@ impl KnowledgeBase {
         protected: &HashSet<String>,
         include_body: bool,
     ) -> SubgraphResult {
+        self.extract_full_corpus_for(cap, protected, include_body, PropertyEdgeReading::Declared)
+    }
+
+    /// [`Self::extract_full_corpus`] over the edges of `reading` (ADR-121 D1).
+    pub fn extract_full_corpus_for(
+        &self,
+        cap: Option<usize>,
+        protected: &HashSet<String>,
+        include_body: bool,
+        reading: PropertyEdgeReading,
+    ) -> SubgraphResult {
+        let adj = self.adjacency(reading);
         let mut included: HashSet<String> = self.list_ids(None).into_iter().collect();
 
         let hidden_node_count = match cap {
@@ -1915,8 +1931,8 @@ impl KnowledgeBase {
                     .filter(|id| !protected_in_scope.contains(id))
                     .collect();
                 candidates.sort_by(|a, b| {
-                    let deg_a = self.node_degree(a);
-                    let deg_b = self.node_degree(b);
+                    let deg_a = adj.degree(a);
+                    let deg_b = adj.degree(b);
                     deg_b.cmp(&deg_a).then_with(|| a.cmp(b))
                 });
                 let keep_budget = cap.saturating_sub(protected_in_scope.len());
@@ -1933,7 +1949,7 @@ impl KnowledgeBase {
         };
 
         let (nodes, internal_links, boundary_links) =
-            self.collect_and_categorize(&included, include_body);
+            self.collect_and_categorize(&adj, &included, include_body);
 
         SubgraphResult {
             nodes,
@@ -1952,9 +1968,7 @@ impl KnowledgeBase {
     /// truncation (hub nodes are the most useful to keep visible, mirroring
     /// the graph view's own label-declutter priority order).
     fn node_degree(&self, id: &str) -> usize {
-        let out = self.nodes.get(id).map(|n| n.links().len()).unwrap_or(0);
-        let in_ = self.links_in.get(id).map(|v| v.len()).unwrap_or(0);
-        out + in_
+        self.adjacency(PropertyEdgeReading::Declared).degree(id)
     }
 
     /// The highest-degree node in this KB, or `None` if it's empty. Used as
@@ -2002,6 +2016,16 @@ impl KnowledgeBase {
     /// in this module (`extract_subgraph`, `extract_full_corpus`) already
     /// puts multi-id/merge concerns on the CALLER, not this crate.
     pub fn hop_distances_from(&self, focus: &str) -> HashMap<String, usize> {
+        self.hop_distances_from_for(focus, PropertyEdgeReading::Declared)
+    }
+
+    /// [`Self::hop_distances_from`] over the edges of `reading` (ADR-121 D1).
+    pub fn hop_distances_from_for(
+        &self,
+        focus: &str,
+        reading: PropertyEdgeReading,
+    ) -> HashMap<String, usize> {
+        let adj = self.adjacency(reading);
         let mut distances = HashMap::new();
         if !self.nodes.contains_key(focus) {
             return distances;
@@ -2014,11 +2038,9 @@ impl KnowledgeBase {
             for id in &frontier {
                 let mut neighbors: Vec<String> = Vec::new();
                 if let Some(node) = self.nodes.get(id) {
-                    neighbors.extend(node.links());
+                    neighbors.extend(adj.out_ids(node));
                 }
-                if let Some(sources) = self.links_in.get(id) {
-                    neighbors.extend(sources.iter().cloned());
-                }
+                neighbors.extend(adj.in_ids(id));
                 for n in neighbors {
                     if !distances.contains_key(&n) {
                         distances.insert(n.clone(), depth + 1);
@@ -4854,6 +4876,7 @@ mod tests {
             node_cap: None,
             include_body: true,
             required_tag: None,
+            reading: PropertyEdgeReading::Declared,
         }
     }
 
