@@ -7,6 +7,8 @@ use crate::kind::{SyntaxNode, SyntaxToken};
 
 mod link;
 pub use link::{Link, LinkAbbrevs, LinkFormat, LinkInfo};
+mod table;
+pub use table::{Table, TableCell, TableRow, ROW_MARKS};
 
 fn token(node: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxToken> {
     node.children_with_tokens()

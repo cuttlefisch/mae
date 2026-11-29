@@ -1,0 +1,92 @@
+# mae-org's table view (shared/org/src/views/table.rs), each guarantee
+# pinned by a test in views/table_tests.rs.
+
+[[mutant]]
+id = "org-table-view/header-without-rule"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(a_table_is_identified_by_name_headlines_and_header)"
+ref = "a header is the first row only when a rule follows it"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''        (!first.is_rule() && rows.get(1).is_some_and(TableRow::is_rule)).then(|| first.clone())'''
+replace = '''        (!first.is_rule()).then(|| first.clone())'''
+
+[[mutant]]
+id = "org-table-view/rules-are-rows"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(a_table_is_identified_by_name_headlines_and_header)"
+ref = "rules are not rows of the body"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''.filter(|r| !r.is_rule())'''
+replace = '''.filter(|_| true)'''
+
+[[mutant]]
+id = "org-table-view/any-length-mark"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(special_rows_are_marked_and_only_by_a_lone_mark)"
+ref = "a row mark is a lone character in the first cell"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''            (Some(c), None) if ROW_MARKS.contains(&c) => Some(c),'''
+replace = '''            (Some(c), _) if ROW_MARKS.contains(&c) => Some(c),'''
+
+[[mutant]]
+id = "org-table-view/vert-in-a-longer-name"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(vert_is_a_pipe_only_as_a_whole_entity)"
+ref = "\\vert followed by a letter is another entity, not a pipe"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''                .is_some_and(|c| c.is_ascii_alphabetic())'''
+replace = '''                .is_some_and(|_| false)'''
+
+[[mutant]]
+id = "org-table-view/untrimmed-span"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(every_cell_span_slices_back_to_its_text)"
+ref = "a cell's span is its trimmed text's"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''        span: Span::new(start + lead, start + lead + text.len()),'''
+replace = '''        span: Span::new(start, start + raw.len()),'''
+
+[[mutant]]
+id = "org-table-view/headlines-innermost-first"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(a_table_is_identified_by_name_headlines_and_header)"
+ref = "headlines outermost first (moved from org-tables with the derivation)"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''        out.reverse();
+'''
+replace = ''''''
+
+[[mutant]]
+id = "org-table-view/name-missed"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(a_table_is_identified_by_name_headlines_and_header)"
+ref = "#+NAME is read (moved from org-tables with the derivation)"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''key.eq_ignore_ascii_case("NAME")'''
+replace = '''key.eq_ignore_ascii_case("CAPTION")'''
+
+[[mutant]]
+id = "org-table-view/pipe-kept"
+runner = "editor"
+targets = ["-p", "mae-org", "--lib"]
+filter = "test(a_table_is_identified_by_name_headlines_and_header)"
+ref = "a cell's closing pipe is not its text (moved from org-tables with the derivation)"
+[[mutant.edit]]
+file = "shared/org/src/views/table.rs"
+find = '''    let body = body.strip_suffix('|').unwrap_or(body);
+'''
+replace = ''''''
