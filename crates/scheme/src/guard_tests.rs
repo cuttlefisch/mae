@@ -102,3 +102,21 @@ fn a_guard_in_tail_position_does_not_grow_the_stack() {
     );
     assert_eq!(ev(&mut rt, "(spin 10000)"), "done");
 }
+
+/// Referring to an unbound variable raises a condition a guard catches, as
+/// any other error does.
+#[test]
+fn a_guard_catches_an_unbound_variable() {
+    let mut rt = SchemeRuntime::new().unwrap();
+    assert_eq!(
+        ev(&mut rt, "(guard (e (#t 'caught)) no-such-variable-xyz)"),
+        "caught"
+    );
+    assert_eq!(
+        ev(
+            &mut rt,
+            "(list (guard (e (#t 'caught)) no-such-variable-xyz))"
+        ),
+        "(caught)"
+    );
+}

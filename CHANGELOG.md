@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.240] - 2026-11-29
+
+
+
+
+### Features
+
+- *(scheme)* String search primitives and a scan benchmark ([3d40edf](https://github.com/cuttlefisch/mae/commit/3d40edf116235c20d946b621c559d816e1eac974))
+- *(mae)* Mae --test PATH --clean is hermetic ([219da39](https://github.com/cuttlefisch/mae/commit/219da3985eba542b7fb922f6c01e632508f06656))
+- *(mae)* Mae check runs ADR-121's dangling check as hermetic JSONL ([71233c8](https://github.com/cuttlefisch/mae/commit/71233c80cc7d7b4ae051f392f6f2ca115233f537))
+- *(mutate)* A Scheme test runner, and --test-filter that filters ([5ade747](https://github.com/cuttlefisch/mae/commit/5ade747268ca6f79929ec5237a6762e210b11c75))
+- *(mae)* --test-timeout ends a hung test run; the Scheme runner uses it ([76ed7d5](https://github.com/cuttlefisch/mae/commit/76ed7d5df3409f2d204c0d639a0d38148ae08412))
+
+### Bug Fixes
+
+- *(scheme)* A guard catches an unbound variable ([202557b](https://github.com/cuttlefisch/mae/commit/202557bf502ad7ea38b4140bc859981474197e1b))
+
+### Testing
+
+- *(org)* Pin that a table's body rows are ragged ([95b35a8](https://github.com/cuttlefisch/mae/commit/95b35a8d4d7bc43febbbf3798ce60848c9d4281b))
+- *(org)* Emacs oracle rows for the string primitives' manual pages ([64bb7f4](https://github.com/cuttlefisch/mae/commit/64bb7f4a0d36a582321ee0c2c87347401a2c49f8))
+- *(core)* The five string docs are backed by the stdlib's registrations ([2356f13](https://github.com/cuttlefisch/mae/commit/2356f138d2d3d73a806e21477cded07408f76c3b))
+- *(mae)* The hermetic e2e tests build on Windows ([9b368cb](https://github.com/cuttlefisch/mae/commit/9b368cbd9d8ccc10bdbe40f3de924910eb672835))
+
+### Miscellaneous
+
+- Bump version to 0.14.239 ([c38e5d1](https://github.com/cuttlefisch/mae/commit/c38e5d10a21d8646f6469d77627446455fcf8802))
+
+### Kb
+
+- Read the graph under a property-edge reading (ADR-121 T1b, core) ([a1fc0b9](https://github.com/cuttlefisch/mae/commit/a1fc0b9ce334fad0863a498399441beb11ab7c72))
+- Kb_show_property_edges and the editor's graph surfaces (ADR-121 T1b) ([a649f38](https://github.com/cuttlefisch/mae/commit/a649f388c0bac379a123a9ce05be50139f46ddd3))
+
 ## [0.14.238] - 2026-11-29
 
 
@@ -10,6 +43,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* Pin the registry lookup by compared entries, not a wall-clock budget ([02fcb22](https://github.com/cuttlefisch/mae/commit/02fcb2256a202f3d529976d2dc220dab2432e964))
+
+### Miscellaneous
+
+- Bump version to 0.14.238 ([a7fcc8a](https://github.com/cuttlefisch/mae/commit/a7fcc8a5e6517be5f661414a67532446941fbb73))
 
 ## [0.14.237] - 2026-11-29
 

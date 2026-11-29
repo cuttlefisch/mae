@@ -754,6 +754,18 @@ Revised after the owner named multi-KB integration and views as important.
    4. rollback: the old binary on the new store rederives to the old `links`, byte-identical, and no
       property edge is visible on any of its surfaces;
    5. rederive time is reported as a benchmark, never a gate.
+
+   **T1 shipped in parts** (T1a: the relations and the derivation; T1b: the option and the editor's
+   surfaces; T1c: the AI tools and Scheme primitives). In T1b:
+   - the `links` readers (`links_from`, `links_to`, `health_report`, `neighborhood`,
+     `linked_in_degree`) never change meaning. Each surface calls a reader that takes the reading;
+   - a layer that cannot read property edges (the daemon client, a remote hub) answers `all` with
+     `NotSupported`. The surface then shows the note-text links and says what it left out, never
+     `links` as the whole graph;
+   - the in-memory KB derives property edges on demand from the functions the store writes its
+     rows with, and keeps no second reverse index;
+   - destructive and published uses stay on `links` until decided separately: orphan cleanup and
+     the HTML subgraph export.
 3. **T2:**
    - the `kb-type` reader in `mae-kbtypes`;
    - vocabularies, label resolution and field and record tables (after mae-org's table view);

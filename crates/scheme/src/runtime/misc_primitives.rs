@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 
 use tracing::warn;
 
-use crate::ffi::{arg_string, list_to_strings};
+use crate::ffi::arg_string;
 use crate::lisp_error::Arity;
 use crate::value::Value;
 use crate::vm::Vm;
@@ -20,43 +20,6 @@ use crate::permission::tier;
 /// Register string-utility, process-execution, and advice-system primitives.
 pub(super) fn register_misc_primitive_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>) {
     // --- String utilities ---
-
-    vm.register_fn(
-        "string-split",
-        "Split a string by separator",
-        Arity::Fixed(2),
-        tier::PURE,
-        move |args: &[Value]| {
-            let s = arg_string(args, 0, "string-split")?;
-            let sep = arg_string(args, 1, "string-split")?;
-            Ok(Value::list(
-                s.split(&sep).map(Value::string).collect::<Vec<_>>(),
-            ))
-        },
-    );
-
-    vm.register_fn(
-        "string-join",
-        "Join a list of strings with separator",
-        Arity::Fixed(2),
-        tier::PURE,
-        move |args: &[Value]| {
-            let lst = list_to_strings(&args[0]);
-            let sep = arg_string(args, 1, "string-join")?;
-            Ok(Value::string(lst.join(&sep)))
-        },
-    );
-
-    vm.register_fn(
-        "string-trim",
-        "Trim whitespace from string",
-        Arity::Fixed(1),
-        tier::PURE,
-        move |args: &[Value]| {
-            let s = arg_string(args, 0, "string-trim")?;
-            Ok(Value::string(s.trim()))
-        },
-    );
 
     vm.register_fn(
         "string-contains?",
@@ -80,28 +43,6 @@ pub(super) fn register_misc_primitive_fns(vm: &mut Vm, shared: &Arc<Mutex<Shared
             let from = arg_string(args, 1, "string-replace")?;
             let to = arg_string(args, 2, "string-replace")?;
             Ok(Value::string(s.replace(&from, &to)))
-        },
-    );
-
-    vm.register_fn(
-        "string-upcase",
-        "Convert to uppercase",
-        Arity::Fixed(1),
-        tier::PURE,
-        move |args: &[Value]| {
-            let s = arg_string(args, 0, "string-upcase")?;
-            Ok(Value::string(s.to_uppercase()))
-        },
-    );
-
-    vm.register_fn(
-        "string-downcase",
-        "Convert to lowercase",
-        Arity::Fixed(1),
-        tier::PURE,
-        move |args: &[Value]| {
-            let s = arg_string(args, 0, "string-downcase")?;
-            Ok(Value::string(s.to_lowercase()))
         },
     );
 

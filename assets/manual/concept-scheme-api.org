@@ -35,6 +35,14 @@ MAE exposes ~50 Scheme functions to extension code. They fall into categories:
 ** Collections and text
 ~make-hash-table~ and the SRFI 69 ~hash-table-*~ procedures (insertion-ordered), ~sort~, ~list-sort~, ~sort-by~, ~default-compare~, ~make-random-generator~ (seeded, reproducible), ~string-normalize-nfc~, ~string-normalize-nfd~; ~string-foldcase~ is full Unicode case folding.
 
+** Searching and splitting strings
+~string-prefix?~, ~string-suffix?~, ~string-search-forward~, ~string-search-all~, ~string-lines~, ~string-split~, ~string-contains~. These cost a few milliseconds per megabyte; the same work written as a ~string-ref~ / ~substring~ loop costs about seventy times more (~make bench-scheme-scan~ measures both).
+
+** How MAE's Scheme differs from R7RS
+- *Strings are immutable* (SRFI 140): ~string-set!~ and ~string-fill!~ raise an error. Build new strings.
+- *Pairs are immutable* (ADR-009): ~set-car!~, ~set-cdr!~ and ~list-set!~ raise an error. Build new lists, or keep mutable state in a vector or a hash table (~make-hash-table~).
+- *Characters are indexed in constant time*, so a loop over a string is linear in its length.
+
 ** Architecture
 Write-side: ~SharedState~ (Arc<Mutex>) accumulates ~pending_*~ fields during eval.
 Read-side: ~inject_editor_state()~ snapshots editor state as globals before eval.

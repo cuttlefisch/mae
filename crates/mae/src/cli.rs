@@ -74,8 +74,17 @@ pub(crate) fn handle_help(args: &[String]) -> Option<io::Result<()>> {
         println!("  --self-test [CATS]      Run AI self-test headless, exit with pass/fail code");
         println!("  --headless              Run the full engine (KB/AI/LSP/DAP/MCP), no UI, until SIGTERM/Ctrl-C (ADR-055)");
         println!("  --test PATH             Run Scheme tests headless (file or directory)");
-        println!("  --test-filter PATTERN   Filter tests by name pattern");
+        println!(
+            "  --test PATH --clean     ...hermetically: no user config, init.scm, data or daemon"
+        );
+        println!(
+            "  check --kb-dir DIR      KB checks (ADR-121 D6) as JSONL; exit 0 clean, 1 findings, 2 could not run"
+        );
+        println!(
+            "  --test-filter TEXT      Run only tests whose \"group > step\" name contains TEXT"
+        );
         println!("  --test-output FORMAT    Output format: tap (default) | human");
+        println!("  --test-timeout SECS     End the run as TAP \"Bail out!\" (exit 1) after SECS");
         println!("  sync                    Materialize declared state (clone/update packages)");
         println!("  upgrade                 Upgrade MAE itself (channel-aware) [--check|--yes|--packages]");
         println!("  purge                   Remove packages not declared in init.scm");
@@ -770,8 +779,66 @@ fn open_primary_store_for_test_mode(editor: &mut Editor) {
     }
 }
 
+/// The `--test` editor: headless, with the user's config.toml theme, or (a
+/// hermetic `--clean` run, hermetic.rs) with defaults only.
+fn test_mode_editor(hermetic: bool) -> Editor {
+    let mut editor = Editor::new();
+    editor.clean_mode = hermetic;
+    let (app_config, _) = if hermetic {
+        (config::Config::default(), None)
+    } else {
+        config::load_config()
+    };
+    if let Some(ref theme) = app_config.editor.theme {
+        editor.set_theme_by_name(theme);
+    }
+    editor
+}
+
+/// Per-launch collab overrides and the collab identity, as the interactive
+/// path applies them; never in a hermetic run.
+fn apply_test_mode_collab_identity(editor: &mut Editor) {
+    // Per-launch collab overrides (env vars) win over init.scm — applied AFTER
+    // it, with value parsing (so MAE_COLLAB_AUTO_CONNECT=false disables).
+    apply_collab_launch_overrides(editor);
+    // #166: derive the KB CRDT client_id from the collab identity here too (the
+    // interactive path does this) so scenario node edits author under the daemon's
+    // expected `derive_kb_client_id(fp, 0)` and don't trip the epoch fence.
+    init_collab_kb_client_id(editor);
+}
+
 /// `--test PATH`: headless Scheme test runner. Always terminates the process
 /// (`std::process::exit`) when triggered; returns `Ok(())` untouched when not.
+/// `--test-timeout SECS`: the whole run's limit, if given. Zero, a
+/// non-number or a missing value is an error, not "no limit".
+fn test_timeout(args: &[String]) -> Result<Option<std::time::Duration>, String> {
+    let Some(i) = args.iter().position(|a| a == "--test-timeout") else {
+        return Ok(None);
+    };
+    match args.get(i + 1).and_then(|s| s.parse::<u64>().ok()) {
+        Some(secs) if secs > 0 => Ok(Some(std::time::Duration::from_secs(secs))),
+        _ => Err("--test-timeout requires a positive number of seconds".into()),
+    }
+}
+
+/// Ends a run that outlives `limit`, as TAP's `Bail out!`. A thread, not an
+/// async timeout: a test that loops in the VM never yields to the runtime, so
+/// only another thread can stop it. A hung test then fails the run the way a
+/// nextest `TIMEOUT` does, instead of holding its queue slot until the job's
+/// own limit (the mutation runner relies on this).
+fn spawn_test_watchdog(limit: std::time::Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        use std::io::Write;
+        println!(
+            "Bail out! the test run exceeded --test-timeout {}s",
+            limit.as_secs()
+        );
+        let _ = std::io::stdout().flush();
+        crate::hermetic::exit(1)
+    });
+}
+
 pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
     let Some(test_pos) = args.iter().position(|a| a == "--test") else {
         return Ok(());
@@ -798,12 +865,17 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         .map(|s| s.as_str())
         .unwrap_or("tap");
 
-    // Boot editor headless with Scheme runtime.
-    let mut editor = Editor::new();
-    let (app_config, _) = config::load_config();
-    if let Some(ref theme) = app_config.editor.theme {
-        editor.set_theme_by_name(theme);
+    match test_timeout(args) {
+        Ok(Some(limit)) => spawn_test_watchdog(limit),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("mae: {e}");
+            std::process::exit(2);
+        }
     }
+
+    let hermetic = crate::hermetic::active();
+    let mut editor = test_mode_editor(hermetic);
     let mut scheme = match SchemeRuntime::new() {
         Ok(rt) => rt,
         Err(e) => {
@@ -814,14 +886,9 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
 
     let _module_registry = load_init_file(&mut scheme, &mut editor);
 
-    // Per-launch collab overrides (env vars) win over init.scm — applied AFTER
-    // it, with value parsing (so MAE_COLLAB_AUTO_CONNECT=false disables).
-    apply_collab_launch_overrides(&mut editor);
-
-    // #166: derive the KB CRDT client_id from the collab identity here too (the
-    // interactive path does this) so scenario node edits author under the daemon's
-    // expected `derive_kb_client_id(fp, 0)` and don't trip the epoch fence.
-    init_collab_kb_client_id(&mut editor);
+    if !hermetic {
+        apply_test_mode_collab_identity(&mut editor);
+    }
 
     // Joined KBs persist to a durable per-instance store under the KB data dir
     // (`kb_register_joined_instance` creates it on demand from `kb.data_dir`). The
@@ -841,7 +908,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
     // that drives `kb-share-p2p` / `kb-join-p2p` (daemon control-socket RPCs, not the
     // collab TCP stream) fails with "not connected to a daemon". Best-effort — absent a
     // daemon it stays unset and the p2p primitives report their actionable error.
-    {
+    if !hermetic {
         let socket = editor.kb.daemon_socket.clone();
         let mut control = mae_mcp::daemon_client::DaemonClient::new(&socket);
         if control.connect().is_ok() {
@@ -886,7 +953,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         .await
     });
 
-    std::process::exit(exit_code)
+    crate::hermetic::exit(exit_code)
 }
 
 #[cfg(test)]

@@ -388,6 +388,9 @@ pub struct KbContext {
     pub federated_max_fanout_instances: usize,
     /// KB option: per-request timeout for remote hub queries (ADR-111 P1).
     pub remote_hub_timeout_ms: u64,
+    /// KB option `kb_show_property_edges` (ADR-121 D1): which property edges
+    /// the graph surfaces read.
+    pub property_edges: mae_kb::PropertyEdgeReading,
     /// KB option: dailies directory (explicit setting or derived from notes_dir/daily).
     pub dailies_dir: Option<PathBuf>,
     /// KB option: max days to walk backwards when chain-filling dailies (default 90).
@@ -825,6 +828,7 @@ impl KbContext {
             search_scope: "all".to_string(),
             federated_max_fanout_instances: 128,
             remote_hub_timeout_ms: 1500,
+            property_edges: mae_kb::PropertyEdgeReading::default(),
             dailies_dir: None,
             daily_chain_gap_max: 90,
             storage_engine: "sqlite".to_string(),

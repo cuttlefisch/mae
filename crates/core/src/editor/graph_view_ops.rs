@@ -650,6 +650,38 @@ impl Editor {
         }
     }
 
+    /// The graph view's extraction from one KB (`None`: the primary), under
+    /// `kb_show_property_edges` (ADR-121 D1): with `protected`, the whole
+    /// corpus capped at `kb_graph_full_corpus_node_cap` keeping those ids
+    /// (Phase B1, #462); without, the walk `spec` describes. A KB that is not
+    /// loaded gives an empty result.
+    fn graph_extract(
+        &self,
+        instance: Option<&str>,
+        protected: Option<&std::collections::HashSet<String>>,
+        spec: &mae_kb::SubgraphSpec,
+    ) -> mae_kb::SubgraphResult {
+        let kb = match instance {
+            None => Some(&self.kb.primary),
+            Some(uuid) => self.kb.instances.get(uuid),
+        };
+        let reading = self.kb.property_edges;
+        match (kb, protected) {
+            (Some(kb), Some(p)) => {
+                let cap = Some(self.kb_graph_full_corpus_node_cap);
+                kb.extract_full_corpus_for(cap, p, false, reading)
+            }
+            (Some(kb), None) => kb.extract_subgraph_for(spec, reading),
+            (None, _) => mae_kb::SubgraphResult {
+                nodes: Vec::new(),
+                links: Vec::new(),
+                boundary_links: Vec::new(),
+                hidden_node_count: 0,
+                tag_filtered_count: 0,
+            },
+        }
+    }
+
     /// Rebuild `GraphView.scene`/`rendered` for `buf_idx` from a fresh
     /// `extract_subgraph` around `center` at `depth` hops, resolving which
     /// KB instance owns `center` via `kb_owner_of` (federated KB scoping —
@@ -709,36 +741,18 @@ impl Editor {
         // change Single mode's extraction regardless of the option's value.
         let full_corpus_mode = self.kb_graph_multi_kb_full_corpus
             && matches!(self.kb_graph_view_mode, GraphViewMode::Multi);
-        let result = if full_corpus_mode {
-            // Protected set: the seed's own focus node plus every node in
-            // this instance that sources a real cross-instance link (a
-            // "bridge" — see `kb_cross_instance_link_sources`'s doc
-            // comment). Computed once per populate, not per truncation.
-            let mut protected: std::collections::HashSet<String> =
-                self.kb_cross_instance_link_sources(kb_instance.as_deref());
-            protected.insert(center.clone());
-            let cap = Some(self.kb_graph_full_corpus_node_cap);
-            match &owner {
-                Some(None) => self.kb.primary.extract_full_corpus(cap, &protected, false),
-                Some(Some(uuid)) => self
-                    .kb
-                    .instances
-                    .get(uuid)
-                    .map(|kb| kb.extract_full_corpus(cap, &protected, false))
-                    .unwrap_or_else(empty_result),
-                None => empty_result(),
-            }
-        } else {
-            match &owner {
-                Some(None) => self.kb.primary.extract_subgraph(&spec),
-                Some(Some(uuid)) => self
-                    .kb
-                    .instances
-                    .get(uuid)
-                    .map(|kb| kb.extract_subgraph(&spec))
-                    .unwrap_or_else(empty_result),
-                None => empty_result(),
-            }
+        // Protected set (full-corpus mode): the seed's own focus node plus
+        // every node in this instance that sources a real cross-instance link
+        // (a "bridge" — see `kb_cross_instance_link_sources`'s doc comment).
+        // Computed once per populate, not per truncation.
+        let protected = full_corpus_mode.then(|| {
+            let mut p = self.kb_cross_instance_link_sources(kb_instance.as_deref());
+            p.insert(center.clone());
+            p
+        });
+        let result = match &owner {
+            Some(instance) => self.graph_extract(instance.as_deref(), protected.as_ref(), &spec),
+            None => empty_result(),
         };
         let hidden_node_count = result.hidden_node_count;
 
@@ -945,28 +959,15 @@ impl Editor {
                         let mut protected: std::collections::HashSet<String> =
                             self.kb_cross_instance_link_sources(related_instance.as_deref());
                         protected.extend(starters.iter().cloned());
-                        let cap = Some(self.kb_graph_full_corpus_node_cap);
-                        match related_instance {
-                            None => self.kb.primary.extract_full_corpus(cap, &protected, false),
-                            Some(uuid) => self
-                                .kb
-                                .instances
-                                .get(uuid)
-                                .map(|kb| kb.extract_full_corpus(cap, &protected, false))
-                                .unwrap_or_else(empty_result),
-                        }
+                        self.graph_extract(
+                            related_instance.as_deref(),
+                            Some(&protected),
+                            &related_spec,
+                        )
                     } else if starters.is_empty() {
                         empty_result()
                     } else {
-                        match related_instance {
-                            None => self.kb.primary.extract_subgraph(&related_spec),
-                            Some(uuid) => self
-                                .kb
-                                .instances
-                                .get(uuid)
-                                .map(|kb| kb.extract_subgraph(&related_spec))
-                                .unwrap_or_else(empty_result),
-                        }
+                        self.graph_extract(related_instance.as_deref(), None, &related_spec)
                     };
                     // Phase A2: classify THIS related instance's own
                     // boundary links exactly like the seed's were classified
@@ -1345,7 +1346,7 @@ impl Editor {
             let mut merged: std::collections::HashMap<String, usize> =
                 std::collections::HashMap::new();
             for focus_id in &focus_set {
-                for (id, dist) in kb.hop_distances_from(focus_id) {
+                for (id, dist) in kb.hop_distances_from_for(focus_id, self.kb.property_edges) {
                     merged
                         .entry(id)
                         .and_modify(|best| *best = (*best).min(dist))

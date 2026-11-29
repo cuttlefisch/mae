@@ -27,6 +27,7 @@ use cozo::{DataValue, DbInstance, NamedRows, ScriptMutability, Vector};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub(crate) use health::in_degree;
 pub use rederive::{RederiveReport, DERIVATION_VERSION};
 pub use typed_repair::{TypedRepairReport, TYPED_REPAIR_SUMMARY};
 
