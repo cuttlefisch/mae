@@ -861,3 +861,55 @@ fn an_idle_tick_with_no_read_failure_says_nothing() {
 
     assert_eq!(editor.status_msg, "unchanged");
 }
+
+/// Detaching makes the store the truth while the files are still on disk, so
+/// what was read-only because a file held it becomes the node's (#1075): the
+/// text after a node's nested nodes is folded into its body, and a body that
+/// still holds its own drawer is repaired although its file exists.
+#[test]
+fn detaching_folds_continuations_and_repairs_drawers() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _tmp = with_test_dirs(&mut editor);
+    detached_instance_with_divergent_store(&mut editor, dir.path());
+    let store = mae_kb::CozoKbStore::open_mem().unwrap();
+    let mut with_rest = mae_kb::Node::new("parent", "Parent", mae_kb::NodeKind::Note, "Intro.\n");
+    with_rest.continuation = Some("* Plain heading\ntext after the child\n".into());
+    mae_kb::KbStore::insert_node(&store, &with_rest).unwrap();
+    let file = dir.path().join("old.org");
+    std::fs::write(&file, "x").unwrap();
+    let old = mae_kb::Node::new(
+        "old",
+        "Old",
+        mae_kb::NodeKind::Note,
+        ":PROPERTIES:\n:ID: old\n:END:\n#+title: Old\n\nOld text.\n",
+    );
+    mae_kb::KbStore::insert_node(&store, &old).unwrap();
+    store
+        .record_source_file(&file.to_string_lossy(), "h", 0, &["old".to_string()])
+        .unwrap();
+    let store = std::sync::Arc::new(store);
+    editor.kb.instance_stores.insert(UUID.into(), store.clone());
+    let data_dir = editor.mae_data_dir().expect("test data dir");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    editor
+        .kb
+        .registry
+        .save(&data_dir)
+        .expect("persist registry");
+
+    let msg = editor
+        .kb_set_ingest_policy("detached", IngestPolicy::StoreIsTruth)
+        .unwrap();
+    assert!(msg.contains("1 node(s) gained"), "{msg}");
+    let parent = mae_kb::KbStore::get_node(&*store, "parent")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        parent.body,
+        "Intro.\n* Plain heading\ntext after the child\n"
+    );
+    assert_eq!(parent.continuation_text(), "");
+    let old = mae_kb::KbStore::get_node(&*store, "old").unwrap().unwrap();
+    assert_eq!(old.body, "Old text.\n", "repaired although its file exists");
+}
