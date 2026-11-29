@@ -12,9 +12,13 @@
 //! after the write, so an update whose list change yrs held back as pending is
 //! seen in whichever later write integrates it.
 //!
-//! **What it covers.** Writes by a session ([`Writer::guards_node_list`]). Not
-//! a mesh relay (#727 part 3) and not the daemon acting for no session (seed,
-//! migration, the operator's control socket).
+//! **What it covers** ([`Writer::guards_node_list`]): a session's writes, once
+//! the hub requires signed ops, and always a collection update an owner pushed
+//! live to this daemon's mesh dialer (#727 part 3), which the dialer applies
+//! with the verified manifest op the hub broadcast with it, or with none. Not
+//! the mesh join snapshot (ADR-036 Amendment 3's owner-signed checkpoint), and
+//! not the daemon acting for no session (seed, migration, the operator's
+//! control socket).
 //!
 //! @ai-caution: [security] Compare the document the write leaves, never a copy
 //! rebuilt from `encode_state` with the update applied: a rebuilt copy can
@@ -33,10 +37,12 @@ use crate::doc_editors::Writer;
 use crate::storage::StorageError;
 use mae_sync::kb::Transport;
 
-/// The node list KB `kb`'s collection must hold after a session's write: the
-/// list before it, with the write's verified manifest change, if any.
+/// The node list KB `kb`'s collection must hold after a guarded write: the
+/// list before it (`before`), with the write's verified manifest change, if
+/// any (`nodes`).
 pub(super) struct ListBaseline {
     kb: String,
+    before: BTreeMap<String, String>,
     nodes: BTreeMap<String, String>,
 }
 
@@ -50,32 +56,70 @@ impl DocStore {
         sync: &TextSync,
     ) -> Option<ListBaseline> {
         let kb = kb?;
-        if !self.content_op_policy().require_signed(Transport::Hub) || !by.guards_node_list() {
+        if !by.guards_node_list(self.content_op_policy().require_signed(Transport::Hub)) {
             return None;
         }
         let before = KbCollectionDoc::nodes_in(sync.doc());
         let nodes = match by.manifest_op {
-            Some(change) => change.applied_to(before),
-            None => before,
+            Some(change) => change.applied_to(before.clone()),
+            None => before.clone(),
         };
         Some(ListBaseline {
             kb: kb.to_string(),
+            before,
             nodes,
         })
     }
 
     /// The refusal for a write that left the collection as `after`, if its
-    /// node list is not the one `base` expects.
+    /// node list is neither the one `base` expects nor unchanged. Unchanged is
+    /// accepted whatever op came with it: an update already integrated,
+    /// delivered again (a mesh push racing the join snapshot), changes nothing.
     pub(super) fn list_refusal(
         base: Option<ListBaseline>,
         after: &TextSync,
     ) -> Option<StorageError> {
         let base = base?;
-        if KbCollectionDoc::nodes_in(after.doc()) == base.nodes {
+        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now == base.nodes || now == base.before {
             return None;
         }
-        warn!(kb_id = %base.kb, "refused a session's unsigned change to a KB's node list");
-        Some(StorageError::UnsignedNodeListChange { kb_id: base.kb })
+        Some(Self::refused(base.kb))
+    }
+
+    /// [`Self::list_refusal`] for an applied update, which may also blank
+    /// titles when the collection it leaves is E2E: an E2E KB's manifest
+    /// carries no cleartext title, so the owner's switch blanks every one
+    /// (`KbCollectionDoc::blank_node_titles_delta`), unsigned. Blanking adds,
+    /// removes and revives nothing.
+    ///
+    /// @ai-caution: [security] This is exactly as strong as the E2E switch
+    /// guard, which runs first in the same write. Where no plaintext is held, an
+    /// unsigned flip to E2E is accepted, so its writer can then blank every
+    /// title, in the same write or the next. Requiring the KB to have been E2E
+    /// before the write would only force the second write. Tightening it means
+    /// tightening the switch.
+    pub(super) async fn applied_list_refusal(
+        &self,
+        base: Option<ListBaseline>,
+        after: &TextSync,
+    ) -> Option<StorageError> {
+        let base = base?;
+        let now = KbCollectionDoc::nodes_in(after.doc());
+        if now == base.nodes || now == base.before {
+            return None;
+        }
+        if only_blanks_titles(&base.before, &now)
+            && self.state_is_e2e(&base.kb, &after.encode_state()).await
+        {
+            return None;
+        }
+        Some(Self::refused(base.kb))
+    }
+
+    fn refused(kb_id: String) -> StorageError {
+        warn!(kb_id = %kb_id, "refused an unsigned change to a KB's node list");
+        StorageError::UnsignedNodeListChange { kb_id }
     }
 
     /// For a replace by `by` of KB `kb`'s collection (`None`: not a collection)
@@ -96,6 +140,15 @@ impl DocStore {
             None => Ok(()),
         }
     }
+}
+
+/// `after` is `before` with some titles blanked and nothing else: the same
+/// nodes, each title as it was or empty.
+fn only_blanks_titles(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> bool {
+    before.len() == after.len()
+        && after
+            .iter()
+            .all(|(id, t)| before.get(id).is_some_and(|b| b == t || t.is_empty()))
 }
 
 #[cfg(test)]
