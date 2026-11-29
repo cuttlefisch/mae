@@ -776,21 +776,30 @@ impl CozoKbStore {
     }
 }
 
-/// Two FTS result sets (`[id, score]` rows) as one ranking: each id once, at
-/// its best score, best first; ties keep the order they arrived in.
-fn merge_ranked(a: &[Vec<DataValue>], b: &[Vec<DataValue>]) -> Vec<(String, f64)> {
-    let mut out: Vec<(String, f64)> = Vec::new();
-    for row in a.iter().chain(b) {
-        let Some(id) = row.first().and_then(|v| v.get_str()) else {
-            continue;
-        };
-        let score = row.get(1).and_then(|v| v.get_float()).unwrap_or(0.0);
-        match out.iter_mut().find(|(i, _)| i == id) {
-            Some((_, s)) if score > *s => *s = score,
-            Some(_) => {}
-            None => out.push((id.to_string(), score)),
+/// The nodes index's hits (`[id, score]` rows), best first, then the hits
+/// only the continuation index found, best first. The two indexes' scores are
+/// not comparable (each has its own document frequencies, and the
+/// continuation index is small, so its scores run high), so a continuation
+/// match never outranks a body match; an id in both keeps its body rank.
+fn merge_ranked(body: &[Vec<DataValue>], cont: &[Vec<DataValue>]) -> Vec<(String, f64)> {
+    let ranked = |rows: &[Vec<DataValue>]| {
+        let mut v: Vec<(String, f64)> = rows
+            .iter()
+            .filter_map(|r| {
+                Some((
+                    r.first()?.get_str()?.to_string(),
+                    r.get(1).and_then(|v| v.get_float()).unwrap_or(0.0),
+                ))
+            })
+            .collect();
+        v.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
+        v
+    };
+    let mut out = ranked(body);
+    for (id, score) in ranked(cont) {
+        if !out.iter().any(|(i, _)| *i == id) {
+            out.push((id, score));
         }
     }
-    out.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
     out
 }

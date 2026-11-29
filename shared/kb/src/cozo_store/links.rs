@@ -112,7 +112,20 @@ impl CozoKbStore {
     /// body rows: [`crate::org_ingest::property_edges`] over its stored
     /// properties and body.
     pub fn derived_prop_links(node: &Node) -> crate::org_ingest::PropertyEdges {
-        crate::org_ingest::property_edges(&node.id, &node.properties, &node.body, &node.edges())
+        // Spans are compared against the body's drawer ranges, so each edge's
+        // span must be an offset in `body`: a continuation's edges are placed
+        // past its end (outside every drawer), never at their own offsets.
+        let off = node.body.len() + 1;
+        let edges: Vec<crate::org::ParsedLink> = node
+            .body_edges()
+            .iter()
+            .cloned()
+            .chain(node.continuation_edges().iter().cloned().map(|mut l| {
+                l.span = l.span.map(|(s, e)| (s + off, e + off));
+                l
+            }))
+            .collect();
+        crate::org_ingest::property_edges(&node.id, &node.properties, &node.body, &edges)
     }
 
     /// A `drawer_body_links` row: `[src, dst, rel_type, body_sha]`.
@@ -380,6 +393,11 @@ impl CozoKbStore {
     /// with the same parsers the separate `update_*_for_node` helpers use, so
     /// what is stored does not change — only that it is stored together.
     pub(super) fn write_node_atomically(&self, node: &Node) -> Result<(), KbStoreError> {
+        // A writer that never read the continuation (`None`) leaves the stored
+        // one -- and the rows derived from it: derive from the stored text,
+        // or its edges and members would be dropped by the replacement below.
+        let blocks = Self::continuation_blocks(node);
+        let node = &*self.with_stored_continuation(node)?;
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
         let sha = Self::body_sha(&node.body);
@@ -400,18 +418,7 @@ impl CozoKbStore {
             .iter()
             .map(|k| Self::drawer_row(&node.id, k, &sha))
             .collect();
-        let member_rows: Vec<DataValue> = Self::derived_members(node)
-            .into_iter()
-            .enumerate()
-            .map(|(position, (member_id, role))| {
-                DataValue::List(vec![
-                    dv_str(&node.id),
-                    dv_str(&member_id),
-                    DataValue::from(position as i64),
-                    dv_str(&role),
-                ])
-            })
-            .collect();
+        let member_rows = Self::member_rows(node);
         let mut params = node_params;
         params.insert("link_rows".into(), DataValue::List(link_rows));
         params.insert("meta_rows".into(), DataValue::List(meta_rows));
@@ -446,8 +453,8 @@ impl CozoKbStore {
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$member_rows"),
             Self::ATTACHMENTS_RM_SCRIPT,
             Self::ATTACHMENTS_BULK_SCRIPT.replace("$rows", "$attachment_rows"),
-            Self::continuation_blocks(node).0,
-            Self::continuation_blocks(node).1,
+            blocks.0,
+            blocks.1,
         );
         #[cfg(test)]
         if super::test_hooks::fail_after_node_row() {
@@ -467,13 +474,44 @@ const NOOP_BLOCK: &str = "?[x] <- [[1]]";
 impl CozoKbStore {
     /// The `[id, text]` row of a node's continuation: none for an empty one
     /// (or one not known here, which writes nothing at all).
-    fn continuation_rows(node: &Node) -> Vec<DataValue> {
+    pub(super) fn continuation_rows(node: &Node) -> Vec<DataValue> {
         match node.continuation.as_deref() {
             Some(text) if !text.is_empty() => {
                 vec![DataValue::List(vec![dv_str(&node.id), dv_str(text)])]
             }
             _ => Vec::new(),
         }
+    }
+
+    /// `node`, with its stored continuation when it carries none (`None`:
+    /// not known to its writer), so its derived rows are computed from it.
+    fn with_stored_continuation<'a>(
+        &self,
+        node: &'a Node,
+    ) -> Result<std::borrow::Cow<'a, Node>, KbStoreError> {
+        if node.continuation.is_some() {
+            return Ok(std::borrow::Cow::Borrowed(node));
+        }
+        let mut n = node.clone();
+        n.continuation = self.continuation_of(&node.id)?;
+        Ok(std::borrow::Cow::Owned(n))
+    }
+
+    /// The `meta_members` rows `[meta_id, member_id, position, role]` a
+    /// node's body and continuation declare.
+    fn member_rows(node: &Node) -> Vec<DataValue> {
+        Self::derived_members(node)
+            .into_iter()
+            .enumerate()
+            .map(|(position, (member_id, role))| {
+                DataValue::List(vec![
+                    dv_str(&node.id),
+                    dv_str(&member_id),
+                    DataValue::from(position as i64),
+                    dv_str(&role),
+                ])
+            })
+            .collect()
     }
 
     /// The node write's two continuation blocks. A node whose continuation

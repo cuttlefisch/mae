@@ -72,8 +72,10 @@ filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
 ref = "#1075: a writer that never read the continuation leaves it"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/links.rs"
-find = '''        if node.continuation.is_some() {'''
-replace = '''        if true {'''
+find = '''        if node.continuation.is_some() {
+            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)'''
+replace = '''        if true {
+            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)'''
 
 [[mutant]]
 id = "kb-continuation/kept-after-delete"
@@ -102,3 +104,56 @@ ref = "#1075: detach makes the continuation the body's, to edit"
 file = "crates/core/src/editor/kb_ops/registry.rs"
 find = '''        let fold = store.fold_continuations();'''
 replace = '''        let fold = Ok::<mae_kb::FoldReport, mae_kb::KbStoreError>(Default::default());'''
+
+[[mutant]]
+id = "kb-continuation/unknown-write-derives-from-body-only"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
+ref = "#1075 review: a writer that never read the continuation keeps its edges and members"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''        n.continuation = self.continuation_of(&node.id)?;'''
+replace = '''        n.continuation = Some(String::new());'''
+
+[[mutant]]
+id = "kb-continuation/migration-drops-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_migrated_store_keeps_each_continuation)"
+ref = "#1075 review: bulk_import (the sled-to-sqlite copy) keeps each continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        let cont_rows: Vec<DataValue> = nodes.iter().flat_map(Self::continuation_rows).collect();'''
+replace = '''        let cont_rows: Vec<DataValue> = Vec::new();'''
+
+[[mutant]]
+id = "kb-continuation/spans-read-as-body-offsets"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_continuation_link_is_never_taken_for_one_inside_a_body_drawer)"
+ref = "#1075 review: a continuation edge's span is never compared as a body offset"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                l.span = l.span.map(|(s, e)| (s + off, e + off));'''
+replace = '''                let _ = off;'''
+
+[[mutant]]
+id = "kb-continuation/ranked-by-raw-score"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_continuation_match_never_outranks_a_body_match)"
+ref = "#1075 review: the two indexes' scores are not compared"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            out.push((id, score));
+        }
+    }
+    out
+}'''
+replace = '''            out.push((id, score));
+        }
+    }
+    out.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}'''

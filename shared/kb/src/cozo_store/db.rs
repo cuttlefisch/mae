@@ -356,7 +356,22 @@ impl CozoKbStore {
             )
             .map_err(cozo_err)?;
         }
+        self.bulk_put_continuations(nodes)?;
         Ok((nodes.len(), links.len()))
+    }
+    /// [`Self::bulk_import`]'s continuation rows. Each node's continuation,
+    /// which the copied `links` rows already derive from: without it a
+    /// migrated store kept the edges and lost the text and its search entry.
+    fn bulk_put_continuations(&self, nodes: &[Node]) -> Result<(), KbStoreError> {
+        let cont_rows: Vec<DataValue> = nodes.iter().flat_map(Self::continuation_rows).collect();
+        if !cont_rows.is_empty() {
+            self.run_mut_params(
+                Self::CONTINUATION_PUT_SCRIPT,
+                btree_params([("cont_rows", DataValue::List(cont_rows))]),
+            )
+            .map_err(cozo_err)?;
+        }
+        Ok(())
     }
     /// Run a mutable CozoScript, retrying on SQLite BUSY/locked contention.
     pub(super) fn run_mut(&self, script: &str) -> Result<NamedRows, cozo::Error> {

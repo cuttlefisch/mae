@@ -17,7 +17,8 @@ fn file() -> String {
     format!(
         ":PROPERTIES:\n:ID: {P}\n:END:\n#+title: Parent\n\nIntro, see [[id:{T}][t]].\n\
          * Child\n:PROPERTIES:\n:ID: {C}\n:END:\nChild text.\n\
-         * Plain heading\nqwertyuiop text after the child, see [[id:{U}][u]].\n"
+         * Plain heading\nqwertyuiop text after the child, see [[id:{U}][u]].\n\
+         #+TRANSCLUDE: [[id:{T}][t]]\n"
     )
 }
 
@@ -123,6 +124,18 @@ fn a_writer_that_never_read_the_continuation_leaves_it() {
         .unwrap()
         .continuation_text()
         .contains("qwertyuiop"));
+    // ...and what is derived from it: its edge and its member stay too.
+    assert!(
+        store.links_from(P).unwrap().iter().any(|l| l.dst == U),
+        "continuation edge kept"
+    );
+    let members = store
+        .run_immut_params(
+            "?[m] := *meta_members{meta_id, member_id: m}, meta_id = $p",
+            BTreeMap::from([("p".to_string(), DataValue::from(P))]),
+        )
+        .unwrap();
+    assert_eq!(members.rows.len(), 1, "continuation member kept");
     // A writer that knows there is none removes it.
     fresh.continuation = Some(String::new());
     store.insert_node(&fresh).unwrap();
@@ -152,4 +165,55 @@ fn detach_folds_the_continuation_into_the_body() {
     );
     assert_eq!(store.node_history(P, 10).unwrap().len(), 1);
     assert_eq!(store.fold_continuations().unwrap().folded, 0, "idempotent");
+}
+
+#[test]
+fn a_migrated_store_keeps_each_continuation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
+    let p = by_id(&parsed(), P).clone();
+    store.bulk_import(&[p], &[]).unwrap();
+    assert!(store
+        .get_node(P)
+        .unwrap()
+        .unwrap()
+        .continuation_text()
+        .contains("qwertyuiop"));
+    assert_eq!(store.fts_search("qwertyuiop", 10).unwrap().len(), 1);
+}
+
+#[test]
+fn a_continuation_link_is_never_taken_for_one_inside_a_body_drawer() {
+    // The body holds a drawer (under a heading with no ID) linking X; the
+    // continuation links X at an offset that, read as a BODY offset, falls
+    // inside that drawer. X is declared outside a drawer, so it is not a
+    // drawer-only row.
+    let x = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a55";
+    let body = format!("* H\n:PROPERTIES:\n:SEE: [[{x}]]\n:END:\n");
+    let mut n = Node::new(P, "P", NodeKind::Note, body);
+    n.continuation = Some(format!("abcdefghijklmnopqrstu[[{x}]]\n"));
+    let props = CozoKbStore::derived_prop_links(&n);
+    assert!(
+        !props.drawer_only.iter().any(|(d, _)| d == x),
+        "the continuation declares {x} outside any drawer"
+    );
+}
+
+#[test]
+fn a_continuation_match_never_outranks_a_body_match() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
+    // T matches in its body; C only in its continuation (a small index,
+    // whose scores run high).
+    let mut c = Node::new(C, "C", NodeKind::Note, "nothing here\n");
+    c.continuation = Some("zxcvbnm\n".into());
+    store.insert_node(&c).unwrap();
+    store
+        .insert_node(&Node::new(T, "T", NodeKind::Note, "zxcvbnm zxcvbnm\n"))
+        .unwrap();
+    let hits = store.fts_search("zxcvbnm", 10).unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+        vec![T, C]
+    );
 }
