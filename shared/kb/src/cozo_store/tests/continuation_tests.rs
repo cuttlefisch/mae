@@ -199,7 +199,10 @@ fn a_continuation_link_is_never_taken_for_one_inside_a_body_drawer() {
         alone.drawer_only.iter().any(|(d, _)| d == x),
         "fixture: X is drawer-only without the continuation"
     );
-    n.continuation = Some(format!("{}[[{x}]]\n", "a".repeat(30)));
+    // The continuation's link at exactly the body link's offset, so that
+    // read as a body offset it is inside the drawer's value.
+    let at = n.body.find("[[").unwrap();
+    n.continuation = Some(format!("{}[[{x}]]\n", "a".repeat(at)));
     let props = CozoKbStore::derived_prop_links(&n);
     assert!(
         !props.drawer_only.iter().any(|(d, _)| d == x),
