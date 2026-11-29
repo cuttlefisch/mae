@@ -82,8 +82,10 @@ filter = "test(a_store_derived_by_the_previous_version_gains_link_meta_and_displ
 ref = "the open-time pass writes link_meta for a store an older derivation made"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/rederive.rs"
-find = '''            self.put_meta.push(meta);'''
-replace = '''            let _ = meta;'''
+find = '''            let (link, meta) = CozoKbStore::edge_row_values(id, &e, DataValue::from(created), &sha);
+            self.put_meta.push(meta);'''
+replace = '''            let (link, meta) = CozoKbStore::edge_row_values(id, &e, DataValue::from(created), &sha);
+            let _ = meta;'''
 
 [[mutant]]
 id = "kb-link-meta/rederive-ignores-display"
@@ -149,8 +151,8 @@ filter = "test(the_next_open_collects_the_link_meta_of_a_node_an_older_binary_de
 ref = "the open-time pass collects link_meta rows of deleted nodes"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/rederive.rs"
-find = '''not *nodes{id: src} '''
-replace = '''not *nodes{id: src}, false '''
+find = '''*link_meta{src, dst, rel_type, origin}, not *nodes{id: src} '''
+replace = '''*link_meta{src, dst, rel_type, origin}, not *nodes{id: src}, false '''
 
 [[mutant]]
 id = "kb-link-meta/remove-link-keeps-rows"

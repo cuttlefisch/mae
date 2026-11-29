@@ -79,7 +79,7 @@ export interface TextEdit { start: number; end: number; insert: string }
 export interface CustomIdOccurrence { value: [number, number]; heading: [number, number] }
 
 /** One property line: `key` canonical (ASCII upper case; an appending key keeps its `+`), `keyAsWritten` as in the file, `value` trimmed as Org reads it. */
-export interface HeadlineProperty { key: string; keyAsWritten: string; value: string }
+export interface HeadlineProperty { key: string; keyAsWritten: string; value: string; valueSpan: [number, number] }
 
 /** A headline with a property drawer Org reads: its headline line (no line ending), level (stars) and every property line in file order, repeated keys included (Org reads the last). */
 export interface HeadlineProperties { heading: [number, number]; level: number; properties: HeadlineProperty[] }
