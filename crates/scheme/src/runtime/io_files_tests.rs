@@ -29,11 +29,39 @@ fn read_capped_reads_up_to_the_cap_and_refuses_one_byte_more() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A source that is never exhausted, but fails once read too far: a read
+/// bounded by the cap stops long before that, an unbounded one hits it (and
+/// fails cleanly, rather than exhausting memory the way /dev/zero would).
+struct Endless {
+    given: usize,
+    limit: usize,
+}
+
+impl std::io::Read for Endless {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.given >= self.limit {
+            return Err(std::io::Error::other("read past ten times the cap"));
+        }
+        let n = buf.len().min(self.limit - self.given);
+        buf[..n].fill(b'x');
+        self.given += n;
+        Ok(n)
+    }
+}
+
 /// The cap bounds the read itself: an endless source is refused, not loaded.
-#[cfg(unix)]
 #[test]
 fn read_capped_never_reads_past_the_cap() {
-    let e = read_capped(Path::new("/dev/zero"), 4096).unwrap_err();
+    let cap = 4096;
+    let e = read_capped_from(
+        Endless {
+            given: 0,
+            limit: cap * 10,
+        },
+        cap,
+        "endless",
+    )
+    .unwrap_err();
     assert!(e.contains("larger than 4096 bytes"), "{e}");
 }
 

@@ -21,10 +21,12 @@ filter = "test(read_capped_never_reads_past_the_cap)"
 ref = "the cap bounds the read itself, so an endless source is refused, not loaded"
 [[mutant.edit]]
 file = "crates/scheme/src/runtime/io_files.rs"
-find = '''    file.take(cap as u64 + 1)
+find = '''    source
+        .take(cap as u64 + 1)
         .read_to_end(&mut bytes)'''
-replace = '''    let mut file = file;
-    file.read_to_end(&mut bytes)'''
+replace = '''    let mut source = source;
+    source
+        .read_to_end(&mut bytes)'''
 
 [[mutant]]
 id = "scheme-files/bad-option-is-default"

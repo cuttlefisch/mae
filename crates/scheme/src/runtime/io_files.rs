@@ -54,17 +54,27 @@ pub(crate) fn size_option(
 /// most `cap + 1` bytes, whatever the file's size claims to be.
 pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    read_capped_from(file, cap, &path.display().to_string())
+}
+
+/// `read_capped` over any source, so the bound on the read itself is testable
+/// with a source that is never exhausted. `label` names it in errors.
+pub(crate) fn read_capped_from(
+    source: impl Read,
+    cap: usize,
+    label: &str,
+) -> Result<String, String> {
     let mut bytes = Vec::new();
-    file.take(cap as u64 + 1)
+    source
+        .take(cap as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .map_err(|e| format!("{label}: {e}"))?;
     if bytes.len() > cap {
         return Err(format!(
-            "{} is larger than {cap} bytes (the option scheme_read_file_max_bytes)",
-            path.display()
+            "{label} is larger than {cap} bytes (the option scheme_read_file_max_bytes)"
         ));
     }
-    String::from_utf8(bytes).map_err(|_| format!("{} is not valid UTF-8 text", path.display()))
+    String::from_utf8(bytes).map_err(|_| format!("{label} is not valid UTF-8 text"))
 }
 
 /// The directory's entries as (name, is-directory), sorted by name. A
