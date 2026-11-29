@@ -34,7 +34,16 @@ export interface P2 {
  */
 export type Deco =
   | { type: "circle"; key: string; label: string; size: number; centre: P2; r: number }
-  | { type: "arc"; key: string; label: string; size: number; r0: number; r1: number; a0: number; a1: number };
+  | {
+      type: "arc";
+      key: string;
+      label: string;
+      size: number;
+      r0: number;
+      r1: number;
+      a0: number;
+      a1: number;
+    };
 
 /** One floor laid out: the pure output of a layout (A2). */
 export interface FloorPlan {
@@ -59,7 +68,14 @@ export type LayoutFn = (model: FloorModel) => Map<string, FloorPlan>;
 
 /** The shape vocabulary (A1): a broad kind, told by shape, never by colour. */
 export type ShapeName = "service" | "component" | "machine" | "rack" | "person" | "site";
-export const SHAPES: readonly ShapeName[] = ["service", "component", "machine", "rack", "person", "site"];
+export const SHAPES: readonly ShapeName[] = [
+  "service",
+  "component",
+  "machine",
+  "rack",
+  "person",
+  "site",
+];
 
 /** A node kind's shape. Unknown kinds are components: a shape, never an error. */
 export function shapeOf(kind: string): ShapeName {

@@ -31,7 +31,10 @@ export function paintFor(
   const roles = new Map<string, Role>();
   for (const n of model.nodes) {
     let role: Role;
-    if (filters.hideKinds?.has(n.kind) || (n.status !== undefined && filters.hideStatuses?.has(n.status))) {
+    if (
+      filters.hideKinds?.has(n.kind) ||
+      (n.status !== undefined && filters.hideStatuses?.has(n.status))
+    ) {
       role = "filtered";
     } else if (n.id === selected) {
       role = "selected";
@@ -53,7 +56,8 @@ export function paintFor(
     const fa = floorOf.get(from);
     const fb = floorOf.get(to);
     if (fa === undefined || fb === undefined || from === to) return;
-    const key = (from < to ? `${from}\0${to}` : `${to}\0${from}`) + (fa === fb ? "\0same" : "\0stair");
+    const key =
+      (from < to ? `${from}\0${to}` : `${to}\0${from}`) + (fa === fb ? "\0same" : "\0stair");
     if (seen.has(key)) return;
     seen.add(key);
     links.push({ from, to, rel, sameFloor: fa === fb, style });
@@ -63,7 +67,8 @@ export function paintFor(
   } else {
     for (const l of model.links) {
       const f = floorOf.get(l.from);
-      if (f !== undefined && f === floorOf.get(l.to) && (focus === null || f === focus)) add(l.from, l.to, l.rel, "rest");
+      if (f !== undefined && f === floorOf.get(l.to) && (focus === null || f === focus))
+        add(l.from, l.to, l.rel, "rest");
     }
   }
   return { roles, links, focus };
