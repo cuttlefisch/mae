@@ -753,10 +753,16 @@ jobs:
           probe="$RUNNER_TEMP/dalek-avx512"
           (cd daemon && RUSTFLAGS="${RUSTFLAGS:-} --cfg curve25519_dalek_backend=\"avx512\"" \
             CARGO_TARGET_DIR="$probe" cargo build -q -p curve25519-dalek@5)
-          if scripts/check-dalek-backend.sh "$probe"; then
+          # Refused FOR AVX-512: a probe that built nothing also exits 1.
+          if out=$(scripts/check-dalek-backend.sh "$probe" 2>&1); then
             echo "check-dalek-backend passed a build forced onto AVX-512" >&2
             exit 1
           fi
+          echo "$out"
+          case "$out" in
+            *"FAIL backend avx512"*) ;;
+            *) echo "check-dalek-backend refused the probe for another reason" >&2; exit 1 ;;
+          esac
         timeout-minutes: 10
       - name: test
         # Issue #470: the daemon workspace's real socket tests already bind
