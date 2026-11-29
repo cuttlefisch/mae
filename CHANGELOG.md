@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.230] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* Link_meta keeps each derived edge's origin, byte span and attrs ([6b56624](https://github.com/cuttlefisch/mae/commit/6b5662499f3ba5b2160df4109d233c958ae5ab91))
+
+### Bug Fixes
+
+- *(scheme)* Kb-add-rel-type! signals that it is retired instead of succeeding ([14c704e](https://github.com/cuttlefisch/mae/commit/14c704e18e68ec5d8800bdfab1dadc808a13935e))
+- *(kb)* Link_meta never reads a span into a body it was not derived from ([9989060](https://github.com/cuttlefisch/mae/commit/99890604d067821943a063d191643531ba5dd25b))
+
+### Refactor
+
+- *(kb)* Ensure_schema uses create_if_absent throughout; flatten the seeded link_meta test ([58f7513](https://github.com/cuttlefisch/mae/commit/58f7513c8f4369ca065d5756350661b492e1e3bd))
+
 ## [0.14.229] - 2026-11-29
 
 
@@ -20,6 +38,10 @@ All notable changes to this project will be documented in this file.
 
 - *(daemon)* Quarantine two more wall-clock timing tests (#1076, #1080) ([6659d3f](https://github.com/cuttlefisch/mae/commit/6659d3fd4e7bc77e7110a45d958f446f3b618fed))
 - *(daemon)* Kb/register refusals assert their kinds ([9bf3ab8](https://github.com/cuttlefisch/mae/commit/9bf3ab874c611df92d9288bc1f86f0518dc7a6f4))
+
+### Miscellaneous
+
+- Bump version to 0.14.229 ([1aa594a](https://github.com/cuttlefisch/mae/commit/1aa594a1a4568e95baa2a8eb4d5ee17fc979695f))
 
 ## [0.14.228] - 2026-11-28
 
