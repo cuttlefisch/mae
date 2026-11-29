@@ -2023,7 +2023,7 @@ async fn handle_doc_request_inner(
             kb_membership::handle_kb_register(
                 doc_store,
                 broadcaster,
-                session_id,
+                (session_id, auth_principal, transport),
                 session_docs,
                 id,
                 &params,
@@ -2036,8 +2036,8 @@ async fn handle_doc_request_inner(
         }
 
         Method::KbUnregister => {
-            kb_membership::handle_kb_unregister(doc_store, session_id, session_docs, id, &params)
-                .await
+            let who = (session_id, auth_principal, transport);
+            kb_membership::handle_kb_unregister(doc_store, who, session_docs, id, &params).await
         }
 
         Method::KbShare => {
