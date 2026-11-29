@@ -2,10 +2,55 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.239] - 2026-11-29
+## [0.14.241] - 2026-11-29
 
 
 
+
+### Features
+
+- *(daemon)* A mesh-pushed node-list change is verified, or ends the session (#727 part 3) ([ca03227](https://github.com/cuttlefisch/mae/commit/ca032278c374e3a162c3670203eed1fb3b276a2d))
+
+### Bug Fixes
+
+- *(daemon)* The node-list guard accepts an E2E title blank and a redelivery (#727 part 3, review) ([9140b97](https://github.com/cuttlefisch/mae/commit/9140b972facb1a9960131c3f9cc586e7c6e2acf3))
+
+### Documentation
+
+- *(adr-036)* Amendment 2 G6, the mesh's live push (#727 part 3) ([5ca0cb5](https://github.com/cuttlefisch/mae/commit/5ca0cb5e71aa4fd81dacfcea5a27144d838ac25e))
+
+### Testing
+
+- *(daemon)* A mesh-pushed node-list change must carry its signed op (#727 part 3) ([d4d801e](https://github.com/cuttlefisch/mae/commit/d4d801ee727e85db6fa540a21970696ac7321388))
+
+## [0.14.240] - 2026-11-29
+
+
+
+
+### Features
+
+- *(scheme)* String search primitives and a scan benchmark ([3d40edf](https://github.com/cuttlefisch/mae/commit/3d40edf116235c20d946b621c559d816e1eac974))
+- *(mae)* Mae --test PATH --clean is hermetic ([219da39](https://github.com/cuttlefisch/mae/commit/219da3985eba542b7fb922f6c01e632508f06656))
+- *(mae)* Mae check runs ADR-121's dangling check as hermetic JSONL ([71233c8](https://github.com/cuttlefisch/mae/commit/71233c80cc7d7b4ae051f392f6f2ca115233f537))
+- *(mutate)* A Scheme test runner, and --test-filter that filters ([5ade747](https://github.com/cuttlefisch/mae/commit/5ade747268ca6f79929ec5237a6762e210b11c75))
+- *(mae)* --test-timeout ends a hung test run; the Scheme runner uses it ([76ed7d5](https://github.com/cuttlefisch/mae/commit/76ed7d5df3409f2d204c0d639a0d38148ae08412))
+
+### Bug Fixes
+
+- *(scheme)* A guard catches an unbound variable ([202557b](https://github.com/cuttlefisch/mae/commit/202557bf502ad7ea38b4140bc859981474197e1b))
+
+### Testing
+
+- *(org)* Pin that a table's body rows are ragged ([95b35a8](https://github.com/cuttlefisch/mae/commit/95b35a8d4d7bc43febbbf3798ce60848c9d4281b))
+- *(org)* Emacs oracle rows for the string primitives' manual pages ([64bb7f4](https://github.com/cuttlefisch/mae/commit/64bb7f4a0d36a582321ee0c2c87347401a2c49f8))
+- *(core)* The five string docs are backed by the stdlib's registrations ([2356f13](https://github.com/cuttlefisch/mae/commit/2356f138d2d3d73a806e21477cded07408f76c3b))
+- *(mae)* The hermetic e2e tests build on Windows ([9b368cb](https://github.com/cuttlefisch/mae/commit/9b368cbd9d8ccc10bdbe40f3de924910eb672835))
+
+### Miscellaneous
+
+- Bump version to 0.14.239 ([c38e5d1](https://github.com/cuttlefisch/mae/commit/c38e5d10a21d8646f6469d77627446455fcf8802))
+- Bump version to 0.14.240 ([c179aa5](https://github.com/cuttlefisch/mae/commit/c179aa509762e0ef8d4a5dc2568d856ae1015c29))
 
 ### Kb
 

@@ -118,6 +118,12 @@ pub struct Writer<'a> {
     /// (ADR-036 Amendment 2, G1): the one change to a KB's node list it may
     /// make while `require_signed_content_ops` is on. Never set anywhere else.
     pub manifest_op: Option<ManifestChange<'a>>,
+    /// The write is a collection update an owner pushed live to this daemon's
+    /// mesh dialer (#727 part 3). The mesh always requires signed ops, so its
+    /// node-list change is guarded whatever the hub's switch says. Set only by
+    /// the dialer's live path; the join snapshot is not one (ADR-036 Amendment
+    /// 3's checkpoint covers it).
+    pub mesh_push: bool,
 }
 
 /// The node-list change a verified manifest op signed: `title` for an add,
@@ -148,6 +154,7 @@ impl<'a> From<Attribution<'a>> for Writer<'a> {
             by,
             signer: None,
             manifest_op: None,
+            mesh_push: false,
         }
     }
 }
@@ -158,6 +165,7 @@ impl<'a> Writer<'a> {
             by,
             signer: signer.filter(|s| !s.is_empty()),
             manifest_op: None,
+            mesh_push: false,
         }
     }
 
@@ -171,15 +179,27 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// ADR-036 Amendment 2 (G3): whether the hub guards this write's change to
-    /// a KB's node list once it requires signed ops: a session's own write,
-    /// which may change it by its verified manifest op's change only. A mesh
-    /// relay (#727 part 3) and the daemon acting for no session are not.
-    pub(crate) fn guards_node_list(&self) -> bool {
-        matches!(
-            self.by,
-            Attribution::Principal(_) | Attribution::Unauthenticated
-        )
+    /// This write as a live mesh push (see [`Writer::mesh_push`]).
+    pub fn as_mesh_push(self) -> Self {
+        Writer {
+            mesh_push: true,
+            ..self
+        }
+    }
+
+    /// ADR-036 Amendment 2 (G3): whether this write's change to a KB's node
+    /// list is guarded, so that it may change the list by its verified
+    /// manifest op's change only. A live mesh push always is (the mesh
+    /// requires signed ops); a session's own write is once the hub requires
+    /// them (`hub_requires_signed`). The daemon acting for no session, and the
+    /// mesh join snapshot, are not.
+    pub(crate) fn guards_node_list(&self, hub_requires_signed: bool) -> bool {
+        self.mesh_push
+            || (hub_requires_signed
+                && matches!(
+                    self.by,
+                    Attribution::Principal(_) | Attribution::Unauthenticated
+                ))
     }
 
     /// Every `(kind, editor)` this write is recorded under. A relay whose

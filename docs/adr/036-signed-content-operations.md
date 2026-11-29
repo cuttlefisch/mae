@@ -372,10 +372,22 @@ marked with the change that was signed (`Writer::manifest_op`). It may change th
 that change and nothing else. The second review found the first fix exempted that update entirely.
 An exempt update would also land any raw change held pending on the origin the update creates (an
 overwrite of the same node's entry, say), so a signed add could carry an unsigned retitle with it.
-Two writers stay outside G3. A mesh
-relay stays with part 3, because a relayed change carries no manifest signature to check. The daemon
-acting for no session (seed, migration, the operator's control socket) stays outside because it is
-the operator.
+Two writers stayed outside G3 at first. A mesh relay stayed with part 3, because a relayed change
+carried no manifest signature to check; G6 now covers the live push. The daemon acting for no
+session (seed, migration, the operator's control socket) stays outside because it is the operator.
+
+**What else the list may do** *(2026-11-29, #727 part 3's review)*. G3 compares titles too, so two
+changes that sign nothing were refused when they should not be:
+- **An unchanged list.** An update the store already holds, delivered again, changes nothing. A
+  mesh push that races the join snapshot does this. It is accepted whatever op comes with it.
+- **The switch to E2E.** The owner's switch blanks every manifest title, unsigned
+  (`blank_node_titles_delta`), so with the switch on the hub refused it. An update that only blanks
+  titles (the same nodes, each title as it was or empty) is accepted when the collection it leaves
+  is E2E. Blanking adds, removes and revives nothing, and the E2E switch guard has already judged the
+  switch in the same write. The exemption is exactly as strong as that guard: where no plaintext is
+  held, an unsigned flip to E2E is accepted, and its writer can then blank every title (the second
+  review, 2026-11-29). Requiring the KB to have been E2E before the write would only force a second
+  write.
 
 **Creation.** `kb/share`, which creates the KB with its node list in the owner's own session, is not
 a change to an existing list and stays as it is (F3's open item).
@@ -419,8 +431,53 @@ both is the epoch.
   refused and changes nothing; one that only appends a signed membership op is accepted.
 - A change held pending (its origin missing) is accepted unchanged, and the later write that lands it
   is refused; at the store, a session's add, removal or retitle is refused on apply and on replace,
-  the same update as a verified manifest op lands, and a mesh relay and the daemon itself are not
-  guarded.
+  the same update as a verified manifest op lands, and the daemon itself is not guarded (a mesh
+  relay is, G6).
+- With the switch on, a title blank is accepted on an E2E KB and refused on a plaintext one.
 - A manifest-op write that makes more than its signed change is refused, and so is one that releases
   a held raw change.
 - The editor's network task sends a signed header on both methods, and the daemon accepts it.
+
+### G6. The mesh's live push *(2026-11-29, #727 part 3)*
+
+A joiner's dialer applied the owner's pushed collection unverified. It now checks it as the hub
+checks a session's write:
+- **The hub sends the op.** Its broadcast of a node-list change whose G1 op it verified carries a
+  `content_header`: the change as signed (`action`, `node_id`, `title`, empty for a removal) and the
+  request's header fields (`manifest_relay_header`). An unsigned change carries none. The browser's
+  page-lifecycle fixture pins the field; a client may ignore it.
+- **The joiner verifies it** with G1's steps and the relay as sender, so F4 does not apply
+  (`verify_relayed_manifest_op`). It applies the update as a mesh push, which G3 always guards: the
+  mesh requires signed ops whatever the hub's switch says. So the update must change the list by
+  exactly the signed change, by nothing, or (on an E2E KB) only by blanking titles.
+- **A refusal ends the session** (Hayden, 2026-11-29). The owner's collection updates share one
+  clock, so a refused one would leave every later one pending, membership changes included, and the
+  joiner would stall without a word. The session ends as `Diverged` instead: terminal, logged, never
+  re-pulled. A replica that cannot read its own collection to check the op ends it transiently,
+  since a reconnect's re-pull fills the gap.
+- **Consequence.** A mesh joiner refuses an unsigned node-list change, so an owner without a key-mode
+  identity cannot add or remove nodes over the mesh. That was already true of node content.
+
+**Not covered:** the join snapshot, which carries merged state and no ops (Amendment 3). The
+owner-side P2P listener is unchanged: raw `kbc:` writes there need `Manage`, and
+`verify_manifest_op` requires signed ops on that transport.
+
+**Limits shared with the hub:**
+- **Replay** within an epoch, as in G3.
+- **Roster membership.** On a KB whose op-log is not rooted at an anchored genesis, the author's role
+  comes from the roster, which reaches a joiner as an unsigned collection change.
+
+**Tests.** `dialer_manifest_tests.rs` drives the dialer's per-message path with fresh keys:
+- signed adds and removals apply, and so does a roster change that leaves the list alone;
+- these each end the session for good, and change nothing:
+  - an unsigned change;
+  - a forged signature, one signed for another KB, by a stranger, by a viewer, or at a stale epoch;
+  - a null signature, or a missing field;
+  - another title, or a change beyond the op;
+  - the owner signing for an author;
+- a redelivered update is accepted;
+- a title blank is accepted only on an E2E KB, with no unsigned add or removal riding along;
+- an unreadable collection reconnects.
+
+The hub's test pins the header it broadcasts, signed and unsigned. Mutants:
+`mutants/mesh-manifest.toml`.

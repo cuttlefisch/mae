@@ -164,7 +164,7 @@ impl DocStore {
         is_e2e_under(coll, self.content_anchor_in(kb_id, coll).await)
     }
 
-    async fn state_is_e2e(&self, kb_id: &str, state: &[u8]) -> bool {
+    pub(super) async fn state_is_e2e(&self, kb_id: &str, state: &[u8]) -> bool {
         match KbCollectionDoc::from_bytes(state) {
             Ok(coll) => self.collection_is_e2e(kb_id, &coll).await,
             Err(_) => false,

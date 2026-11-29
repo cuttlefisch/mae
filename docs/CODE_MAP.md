@@ -344,6 +344,7 @@ Source: `shared/kb/src/lib.rs`
 | `adr_parse` | mod |
 | `backup` | mod |
 | `capabilities` | mod |
+| `check` | mod |
 | `data_dir` | mod |
 | `edge_cache` | mod |
 | `embedding_client` | mod |
@@ -826,12 +827,7 @@ Source: `shared/syntax/src/lib.rs`
 | `shell-read-output` | `scheme/src/runtime/state_sync_inject.rs` |
 | `shell-send-input` | `scheme/src/runtime/shell_agenda.rs` |
 | `string-contains?` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-downcase` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-join` | `scheme/src/runtime/misc_primitives.rs` |
 | `string-replace` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-split` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-trim` | `scheme/src/runtime/misc_primitives.rs` |
-| `string-upcase` | `scheme/src/runtime/misc_primitives.rs` |
 | `switch-to-buffer` | `scheme/src/runtime/editor_ops.rs` |
 | `test-buffer-string` | `scheme/src/runtime/test_primitives.rs` |
 | `test-buffer-text` | `scheme/src/runtime/test_primitives.rs` |

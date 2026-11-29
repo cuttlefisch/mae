@@ -330,3 +330,121 @@ async fn the_verifier_refuses_an_unsigned_change_with_the_switch_on() {
     .await;
     assert_eq!(got.map_err(|r| r.kind), Err(RefusalKind::SignatureRequired));
 }
+
+/// The live collection update a subscriber receives: its content header.
+fn received_header(
+    rx: &mut tokio::sync::mpsc::Receiver<mae_mcp::broadcast::EditorEvent>,
+) -> Option<serde_json::Value> {
+    match rx.try_recv().expect("the change is broadcast") {
+        mae_mcp::broadcast::EditorEvent::SyncUpdate {
+            buffer_name,
+            content_header,
+            ..
+        } => {
+            assert_eq!(buffer_name, format!("kbc:{KB}"));
+            content_header
+        }
+        other => panic!("expected SyncUpdate, got {other:?}"),
+    }
+}
+
+/// #727 part 3: a verified node-list change reaches subscribers (a mesh
+/// dialer among them) with the signed op that made it, the change as signed
+/// and its signature, so a joiner can verify it as this hub did. An unsigned
+/// change, accepted with the switch off, carries none. Kills a broadcast
+/// that drops the header, or sends one for an unverified change.
+#[tokio::test]
+async fn a_verified_node_list_change_is_broadcast_with_its_signed_op() {
+    let (mut h, k) = hv(true, false, true).await;
+    let epoch = h.epoch(&k.bob).await;
+    let mut rx = {
+        let mut b = h.bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["sync_update".into()]);
+        b.subscribe_doc(99, &format!("kbc:{KB}"));
+        rx
+    };
+    let add = manifest(&k.bob, "concept:a", true, "A", epoch);
+    let sig = signed(&k.bob, &add);
+    let r = h
+        .call(
+            k.bob.mtls(),
+            node_msg(true, "concept:a", "A", Some(sig.clone())),
+        )
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let mut want = sig;
+    want["action"] = "add".into();
+    want["node_id"] = "concept:a".into();
+    want["title"] = "A".into();
+    assert_eq!(received_header(&mut rx), Some(want));
+
+    let rm = manifest(&k.bob, "concept:a", false, "", epoch);
+    let sig = signed(&k.bob, &rm);
+    // A removal signs no title, whatever the request carries.
+    let r = h
+        .call(
+            k.bob.mtls(),
+            node_msg(false, "concept:a", "ignored", Some(sig.clone())),
+        )
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let mut want = sig;
+    want["action"] = "remove".into();
+    want["node_id"] = "concept:a".into();
+    want["title"] = "".into();
+    assert_eq!(received_header(&mut rx), Some(want));
+
+    let (mut h, k) = hv(false, false, true).await;
+    let mut rx = {
+        let mut b = h.bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["sync_update".into()]);
+        b.subscribe_doc(99, &format!("kbc:{KB}"));
+        rx
+    };
+    let r = h
+        .call(k.bob.mtls(), node_msg(true, "concept:u", "U", None))
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert_eq!(received_header(&mut rx), None, "unsigned: no header");
+}
+
+/// G3 and the owner's switch to E2E: the switch blanks every manifest title,
+/// unsigned, over `kb/collection_op`. With the hub requiring signed ops, the
+/// blank is accepted once the KB is E2E, and refused on a plaintext KB, where
+/// it would erase titles. Before #727 part 3 it was refused on both, so an
+/// E2E switch failed on any hub with the switch on.
+#[tokio::test]
+async fn with_the_switch_on_blanking_titles_needs_an_e2e_kb() {
+    for e2e in [false, true] {
+        let (mut h, k) = hv(true, false, true).await;
+        let epoch = h.epoch(&k.bob).await;
+        let add = manifest(&k.bob, "concept:a", true, "A", epoch);
+        let r = h
+            .call(
+                k.bob.mtls(),
+                node_msg(true, "concept:a", "A", Some(signed(&k.bob, &add))),
+            )
+            .await;
+        assert!(r.error.is_none(), "signed add: {:?}", r.error);
+        let op = |update: &[u8]| {
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "kb/collection_op",
+                "params": {"kb_id": KB, "update": update_to_base64(update)}})
+        };
+        let state = h.store.encode_state(&format!("kbc:{KB}")).await.unwrap();
+        let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();
+        if e2e {
+            let switch = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+            let r = h.call(k.owner.mtls(), op(&switch)).await;
+            assert!(r.error.is_none(), "the switch: {:?}", r.error);
+        }
+        let blank = coll.blank_node_titles_delta();
+        let r = h.call(k.owner.mtls(), op(&blank)).await;
+        if e2e {
+            assert!(r.error.is_none(), "blank on E2E: {:?}", r.error);
+            assert_eq!(listed(&h.store).await, [("concept:a".into(), "".into())]);
+        } else {
+            expect_kind(&r, "signature_required", "blank on plaintext");
+            assert_eq!(listed(&h.store).await, [("concept:a".into(), "A".into())]);
+        }
+    }
+}

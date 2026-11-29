@@ -1,0 +1,50 @@
+# string-prefix?/-suffix?, string-search-forward/-all, string-lines
+# (crates/scheme/src/stdlib/string_search.rs) and string-join's refusal
+# (stdlib/string.rs), each pinned by a test in string_search_tests.rs.
+
+[[mutant]]
+id = "scheme-string-search/non-overlapping"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(search_returns_character_indices)"
+ref = "string-search-all finds overlapping occurrences"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/string_search.rs"
+find = '''        at = b + s[b..].chars().next().map_or(1, char::len_utf8);'''
+replace = '''        at = b + pattern.len().max(1);'''
+
+[[mutant]]
+id = "scheme-string-search/byte-offsets"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(search_all_agrees_with_a_character_scan)"
+ref = "search results are character indices, not byte offsets"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/string_search.rs"
+find = '''        out.push(index.char_at_byte(b));'''
+replace = '''        out.push(b);'''
+
+[[mutant]]
+id = "scheme-string-search/trailing-empty-line"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(lines_split_at_newline_and_keep_carriage_returns)"
+ref = "a final newline adds no empty line"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/string_search.rs"
+find = '''    let body = s.strip_suffix('\n').unwrap_or(s);'''
+replace = '''    let body = s;'''
+
+[[mutant]]
+id = "scheme-string-search/join-drops-silently"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(string_join_refuses_what_it_cannot_join)"
+ref = "string-join refuses an element that is not a string or symbol"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/string.rs"
+find = '''                    other => Err(LispError::type_error(
+                        "string-join: a string or symbol",
+                        other.type_name(),
+                    )),'''
+replace = '''                    _ => Ok(String::new()),'''

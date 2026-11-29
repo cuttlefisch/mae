@@ -30,3 +30,22 @@ test = ["cargo", "nextest", "run", "--profile", "mutate", "{targets}", "-E", "{f
 caught = ["FAIL [", "TIMEOUT ["]
 count = ["{n} tests run", "{n} test run"]
 queue_class = "rust"
+
+[runner.scheme]
+# Scheme tests run by the mae binary itself, hermetically (--clean): no user
+# config, init.scm, data or daemon, so a verdict depends on the mutated tree
+# alone. {targets} is one .scm test file (or directory); {filter} is a test
+# name pattern (--test-filter). A failing TAP test line ("not ok") is a catch.
+# The Scheme sources under scheme/lib are read at run time, so a mutant of
+# one recompiles nothing: the stale-build check is off (`rebuilt = ""`). A
+# mutant of a module embedded in the binary needs a runner with it on.
+# --test-timeout ends a hung test as TAP "Bail out!", read as caught (nextest's
+# TIMEOUT for the other runners). A control run takes 1-2 s; 300 s is far
+# above that and still frees the queue slot long before the job's own limit.
+workspace = "."
+rebuilt = ""
+build = ["cargo", "build", "-q", "-p", "mae", "--bin", "mae"]
+test = ["target/debug/mae", "--test", "{targets}", "--clean", "--test-timeout", "300", "--test-filter", "{filter}"]
+caught = ["not ok ", "Bail out!"]
+count = ["# {n} passed", "{n} failed"]
+queue_class = "rust-enlace"
