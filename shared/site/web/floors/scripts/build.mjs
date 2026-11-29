@@ -9,8 +9,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from "nod
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
-const here = new URL("..", import.meta.url).pathname;
+const here = fileURLToPath(new URL("..", import.meta.url));
 const check = process.argv.includes("--check");
 const out = check ? join(here, ".dist-check") : join(here, "dist");
 rmSync(out, { recursive: true, force: true });

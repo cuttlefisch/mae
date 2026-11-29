@@ -10,6 +10,7 @@ import {
   type Renderer,
   type Scene,
   type Paint,
+  type StackCamera,
 } from "../src/stack/contract";
 import { mount, type StackOptions } from "../src/stack/mount";
 import { exampleDoc } from "./fixture";
@@ -28,6 +29,9 @@ beforeAll(() => {
 interface Fake extends Renderer {
   scenes: Scene[];
   paints: Paint[];
+  cameras: StackCamera[];
+  renders: number;
+  destroys: number;
 }
 
 /** An orthographic projection anyone can check by hand: x → right, y → up, z → down the page a little. */
@@ -35,15 +39,18 @@ function fake(): Fake {
   const f: Fake = {
     scenes: [],
     paints: [],
+    cameras: [],
+    renders: 0,
+    destroys: 0,
     setScene: (s) => void f.scenes.push(s),
     paint: (p) => void f.paints.push(p),
-    setCamera: () => {},
+    setCamera: (c) => void f.cameras.push(c),
     setTheme: () => {},
     resize: () => {},
     project: (p: P3) => ({ x: W / 2 + p[0] * 30, y: H / 2 - p[1] * 30 + p[2] * 8 }),
     solidHeight: (_s, scale) => 0.6 * scale,
-    render: () => {},
-    destroy: () => {},
+    render: () => void f.renders++,
+    destroy: () => void f.destroys++,
   };
   return f;
 }
@@ -223,5 +230,120 @@ describe("the solid view's overlay", () => {
     const lines = root.querySelectorAll(".mae-floors3d-tie");
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) expect(Number(l.getAttribute("x1"))).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("the solid view's input and lifecycle", () => {
+  const pointer = (el: Element, type: string, x: number, y: number) =>
+    el.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }),
+    );
+
+  it("keeps the selection through an orbit drag, and clears it on a plain click", () => {
+    const onSelect = vi.fn();
+    const { v, r } = open({ onSelect });
+    v.select("m:svc-web");
+    const canvas = root.querySelector("canvas")!;
+    pointer(canvas, "pointerdown", 100, 100);
+    pointer(canvas, "pointermove", 160, 130);
+    pointer(canvas, "pointerup", 160, 130);
+    canvas.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith("m:svc-web");
+    expect(r.cameras.at(-1)!.yaw).not.toBe(r.cameras[0]!.yaw); // it did orbit
+    pointer(canvas, "pointerdown", 100, 100);
+    pointer(canvas, "pointerup", 101, 100);
+    canvas.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onSelect).toHaveBeenLastCalledWith(null);
+  });
+
+  it("is inert after destroy, and destroys its renderer once", async () => {
+    const { v, r } = open();
+    await frame();
+    v.destroy();
+    const renders = r.renders;
+    v.select("m:svc-web");
+    v.setCamera({ yaw: 10 });
+    v.highlight(["m:svc-web"]);
+    await frame();
+    await frame();
+    expect(r.renders).toBe(renders);
+    v.destroy();
+    expect(r.destroys).toBe(1);
+    expect(root.childElementCount).toBe(0);
+  });
+
+  it("leaves keys typed into a field inside the view alone", () => {
+    const onFocus = vi.fn();
+    const { v, r } = open({ onFocus });
+    const input = document.createElement("input");
+    root.querySelector(".mae-floors3d")!.append(input);
+    v.setCamera({ zoom: 2 });
+    for (const key of ["0", "-", "+", "PageUp"]) {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      input.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(r.cameras.at(-1)!.zoom).toBe(2);
+    expect(onFocus).not.toHaveBeenCalled();
+  });
+
+  it("zooms with + - 0, and clamps the camera", () => {
+    const { v, r } = open();
+    const view = root.querySelector(".mae-floors3d")!;
+    view.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1.25);
+    view.dispatchEvent(new KeyboardEvent("keydown", { key: "-", bubbles: true }));
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1);
+    v.setCamera({ tilt: 500, zoom: 1e6 });
+    expect(r.cameras.at(-1)!.tilt).toBeLessThanOrEqual(80);
+    expect(r.cameras.at(-1)!.zoom).toBeLessThanOrEqual(8);
+    view.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
+    expect(r.cameras.at(-1)).toEqual({ yaw: 32, tilt: 66, zoom: 1 });
+  });
+
+  it("opens the focused floor as the graph view, and closes it", async () => {
+    const onFocus = vi.fn();
+    const { v } = open({ onFocus });
+    v.focus("m:none-such");
+    expect(onFocus).not.toHaveBeenCalled();
+    v.focus("f:service");
+    expect(onFocus).toHaveBeenLastCalledWith("f:service");
+    const panel = root.querySelector<HTMLElement>(".mae-floors3d-focus")!;
+    expect(panel.hidden).toBe(false);
+    expect(panel.querySelector(".mae-floors3d-graph")!.childElementCount).toBeGreaterThan(0);
+    await frame();
+    expect(shown().length).toBeGreaterThan(0);
+    expect(shown().every((b) => b.dataset.floor === "f:service")).toBe(true);
+    v.focus(null);
+    expect(panel.hidden).toBe(true);
+    expect(onFocus).toHaveBeenLastCalledWith(null);
+  });
+
+  it("marks highlighted elements without selecting them", async () => {
+    const onSelect = vi.fn();
+    const { v } = open({ onSelect });
+    v.highlight(["m:svc-db", "m:vm-db"]);
+    await frame();
+    const marked = nodeButtons()
+      .filter((b) => b.dataset.highlighted === "true")
+      .map((b) => b.dataset.id)
+      .sort();
+    expect(marked).toEqual(["m:svc-db", "m:vm-db"]);
+    expect(onSelect).not.toHaveBeenCalled();
+    v.highlight(null);
+    await frame();
+    expect(nodeButtons().some((b) => b.dataset.highlighted === "true")).toBe(false);
+  });
+
+  it("moves the pin with setHere", async () => {
+    const { v } = open({ here: ["m:svc-web"] });
+    await frame();
+    expect(root.textContent).toContain("Web application");
+    v.setHere(null);
+    await frame();
+    const pins = [...root.querySelectorAll("[data-floors-here]")].filter(
+      (e) => e.closest("[hidden]") === null,
+    );
+    expect(pins.length).toBe(0);
   });
 });
