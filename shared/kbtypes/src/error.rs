@@ -81,6 +81,53 @@ pub enum DeclErrorKind {
     MissingTiesTo,
 }
 
+impl DeclErrorKind {
+    /// A stable code for the Scheme and MCP surfaces (`unknown-pin`). A
+    /// code is never renamed: a surface or a test may match on it.
+    pub fn code(self) -> &'static str {
+        use DeclErrorKind::*;
+        match self {
+            NotAKbType => "not-a-kb-type",
+            MissingId => "missing-id",
+            BadVersion => "bad-version",
+            BadPin => "bad-pin",
+            BadMap => "bad-map",
+            MissingDecl => "missing-decl",
+            UnknownDecl => "unknown-decl",
+            MissingName => "missing-name",
+            DuplicateName => "duplicate-name",
+            SpecialRow => "special-row",
+            TableEl => "table-el",
+            MissingHeader => "missing-header",
+            UnknownTable => "unknown-table",
+            UnknownColumn => "unknown-column",
+            MissingColumn => "missing-column",
+            MissingCell => "missing-cell",
+            ExtraCell => "extra-cell",
+            BadTable => "bad-table",
+            BadRequired => "bad-required",
+            UnknownValueType => "unknown-value-type",
+            BadCardinality => "bad-cardinality",
+            BadIdentifiedBy => "bad-identified-by",
+            BadVocabulary => "bad-vocabulary",
+            ValueWithoutId => "value-without-id",
+            BadOrder => "bad-order",
+            UnknownPin => "unknown-pin",
+            ExtendsCycle => "extends-cycle",
+            DuplicateTypeId => "duplicate-type-id",
+            ReservedName => "reserved-name",
+            NameClash => "name-clash",
+            ReplacesNothing => "replaces-nothing",
+            UnknownRef => "unknown-ref",
+            AmbiguousRef => "ambiguous-ref",
+            NotAVocabulary => "not-a-vocabulary",
+            MissingMap => "missing-map",
+            MissingMapFacet => "missing-map-facet",
+            MissingTiesTo => "missing-ties-to",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclError {
     pub kind: DeclErrorKind,

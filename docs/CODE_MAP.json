@@ -1042,6 +1042,10 @@
         {
           "name": "resolve",
           "kind": "mod"
+        },
+        {
+          "name": "tree",
+          "kind": "mod"
         }
       ]
     },

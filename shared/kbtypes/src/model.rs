@@ -19,6 +19,8 @@ pub struct KbType {
     pub id: String,
     /// `:TYPE_VERSION:`, a positive integer (D11: versions are immutable).
     pub version: Option<u32>,
+    /// The note's `#+title:`, when it has one.
+    pub title: Option<String>,
     /// `:MAP:` (D16): `in`, `tied`, or absent.
     pub map: Option<MapRole>,
     /// `:EXTENDS:` and `:TIES_TO:` pins, `NAME@N`.
