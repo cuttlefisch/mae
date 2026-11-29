@@ -57,7 +57,13 @@ impl CozoKbStore {
     /// [`Self::derived_links`] with each row's `display` and `link_meta`
     /// payload (ADR-121 D5.4), from the same collapse.
     pub fn derived_links_full(node: &Node) -> Vec<crate::org_ingest::EdgeRowFull> {
-        crate::org_ingest::edge_rows_full(node.edges().iter())
+        use crate::org_ingest::{ORIGIN_BODY, ORIGIN_CONTINUATION};
+        let (body, cont) = (node.body_edges(), node.continuation_edges());
+        crate::org_ingest::edge_rows_full_from(
+            body.iter()
+                .map(|l| (ORIGIN_BODY, l))
+                .chain(cont.iter().map(|l| (ORIGIN_CONTINUATION, l))),
+        )
     }
 
     /// `link_meta`'s definition (ADR-121 D5.4). `origin` is part of the key:
@@ -106,7 +112,20 @@ impl CozoKbStore {
     /// body rows: [`crate::org_ingest::property_edges`] over its stored
     /// properties and body.
     pub fn derived_prop_links(node: &Node) -> crate::org_ingest::PropertyEdges {
-        crate::org_ingest::property_edges(&node.id, &node.properties, &node.body, &node.edges())
+        // Spans are compared against the body's drawer ranges, so each edge's
+        // span must be an offset in `body`: a continuation's edges are placed
+        // past its end (outside every drawer), never at their own offsets.
+        let off = node.body.len() + 1;
+        let edges: Vec<crate::org::ParsedLink> = node
+            .body_edges()
+            .iter()
+            .cloned()
+            .chain(node.continuation_edges().iter().cloned().map(|mut l| {
+                l.span = l.span.map(|(s, e)| (s + off, e + off));
+                l
+            }))
+            .collect();
+        crate::org_ingest::property_edges(&node.id, &node.properties, &node.body, &edges)
     }
 
     /// A `drawer_body_links` row: `[src, dst, rel_type, body_sha]`.
@@ -358,7 +377,13 @@ impl CozoKbStore {
     /// The `meta_members` rows a node's body declares: its `#+TRANSCLUDE:`
     /// members `(member, role)`, in document order (ADR-112 O4).
     pub fn derived_members(node: &Node) -> Vec<(String, String)> {
-        crate::org_ingest::transclusions_of_body(&node.body)
+        let mut out = crate::org_ingest::transclusions_of_body(&node.body);
+        if !node.continuation_text().is_empty() {
+            out.extend(crate::org_ingest::transclusions_of_body(
+                node.continuation_text(),
+            ));
+        }
+        out
     }
 
     /// The body of [`KbStore::insert_node`]: the node row, its link
@@ -368,6 +393,10 @@ impl CozoKbStore {
     /// with the same parsers the separate `update_*_for_node` helpers use, so
     /// what is stored does not change — only that it is stored together.
     pub(super) fn write_node_atomically(&self, node: &Node) -> Result<(), KbStoreError> {
+        // A writer that never read the continuation (`None`) leaves the stored
+        // one -- and the rows derived from it: derive from the stored text,
+        // or its edges and members would be dropped by the replacement below.
+        let node = &*self.with_stored_continuation(node)?;
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
         let sha = Self::body_sha(&node.body);
@@ -388,28 +417,19 @@ impl CozoKbStore {
             .iter()
             .map(|k| Self::drawer_row(&node.id, k, &sha))
             .collect();
-        let member_rows: Vec<DataValue> = Self::derived_members(node)
-            .into_iter()
-            .enumerate()
-            .map(|(position, (member_id, role))| {
-                DataValue::List(vec![
-                    dv_str(&node.id),
-                    dv_str(&member_id),
-                    DataValue::from(position as i64),
-                    dv_str(&role),
-                ])
-            })
-            .collect();
+        let member_rows = Self::member_rows(node);
         let mut params = node_params;
         params.insert("link_rows".into(), DataValue::List(link_rows));
         params.insert("meta_rows".into(), DataValue::List(meta_rows));
         params.insert("prop_rows".into(), DataValue::List(prop_rows));
         params.insert("drawer_rows".into(), DataValue::List(drawer_rows));
         params.insert("member_rows".into(), DataValue::List(member_rows));
-        params.insert(
-            "attachment_rows".into(),
-            DataValue::List(Self::attachment_rows(node)),
-        );
+        for (key, rows) in [
+            ("attachment_rows", Self::attachment_rows(node)),
+            ("cont_rows", Self::continuation_rows(node)),
+        ] {
+            params.insert(key.into(), DataValue::List(rows));
+        }
         // One script, one transaction (cozo runs the `{…}` blocks of a chained
         // script atomically). Deliberately NOT `DbInstance::multi_transaction`:
         // its commit replies before its background task releases the connection
@@ -418,7 +438,7 @@ impl CozoKbStore {
         // then saw "database is locked".
         #[allow(unused_mut)]
         let mut script = format!(
-            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::NODE_PUT_SCRIPT,
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_BULK_SCRIPT.replace("$rows", "$link_rows"),
@@ -432,6 +452,8 @@ impl CozoKbStore {
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$member_rows"),
             Self::ATTACHMENTS_RM_SCRIPT,
             Self::ATTACHMENTS_BULK_SCRIPT.replace("$rows", "$attachment_rows"),
+            Self::CONTINUATION_RM_SCRIPT,
+            Self::CONTINUATION_PUT_SCRIPT,
         );
         #[cfg(test)]
         if super::test_hooks::fail_after_node_row() {
@@ -442,6 +464,61 @@ impl CozoKbStore {
         }
         self.run_mut_params(&script, params).map_err(cozo_err)?;
         Ok(())
+    }
+}
+
+impl CozoKbStore {
+    /// The `[id, text]` row of a node's continuation: none for an empty one
+    /// (or one not known here, which writes nothing at all).
+    pub(super) fn continuation_rows(node: &Node) -> Vec<DataValue> {
+        match node.continuation.as_deref() {
+            Some(text) if !text.is_empty() => vec![DataValue::List(vec![
+                dv_str(&node.id),
+                dv_str(text),
+                dv_str(&Self::body_sha(&node.body)),
+            ])],
+            _ => Vec::new(),
+        }
+    }
+
+    /// `node`, with its stored continuation when it carries none (`None`:
+    /// not known to its writer), so its derived rows are computed from it.
+    fn with_stored_continuation<'a>(
+        &self,
+        node: &'a Node,
+    ) -> Result<std::borrow::Cow<'a, Node>, KbStoreError> {
+        if node.continuation.is_some() {
+            return Ok(std::borrow::Cow::Borrowed(node));
+        }
+        // What is stored is checked against the body STORED (the row it was
+        // written beside), not this write's: a writer that edits the body
+        // without reading the continuation (the projector, after a collab
+        // edit) does not change the file it came from. This write re-stamps
+        // it beside the new body.
+        let mut n = node.clone();
+        n.continuation = Some(
+            self.get_node(&node.id)?
+                .and_then(|stored| stored.continuation)
+                .unwrap_or_default(),
+        );
+        Ok(std::borrow::Cow::Owned(n))
+    }
+
+    /// The `meta_members` rows `[meta_id, member_id, position, role]` a
+    /// node's body and continuation declare.
+    fn member_rows(node: &Node) -> Vec<DataValue> {
+        Self::derived_members(node)
+            .into_iter()
+            .enumerate()
+            .map(|(position, (member_id, role))| {
+                DataValue::List(vec![
+                    dv_str(&node.id),
+                    dv_str(&member_id),
+                    DataValue::from(position as i64),
+                    dv_str(&role),
+                ])
+            })
+            .collect()
     }
 }
 

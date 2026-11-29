@@ -204,6 +204,7 @@ fn render_kb_node_for_query(
     // a link whose display text spans a line break must still resolve).
     let filtered_body = strip_kb_body_noise(&node.body);
     render_kb_body(&filtered_body, &mut out, &mut links);
+    render_kb_continuation(&node, &mut out, &mut links);
 
     // Neighborhood — query layer returns typed links directly
     // Help rendering has no error channel: log and degrade to an empty
@@ -283,6 +284,21 @@ fn render_kb_node_for_query(
     (out, links)
 }
 
+/// A node's continuation (text of its element after its nested nodes, in no
+/// node's body): shown after the body, as the node's own read-only text, so
+/// the view shows what search and the graph read. Never part of the edit
+/// form.
+fn render_kb_continuation(node: &mae_kb::Node, out: &mut String, links: &mut Vec<KbLinkSpan>) {
+    let text = node.continuation_text();
+    if text.trim().is_empty() {
+        return;
+    }
+    if !out.ends_with("\n\n") {
+        out.push('\n');
+    }
+    render_kb_body(text, out, links);
+}
+
 /// Render a KB node using the in-memory `KnowledgeBase` as fallback when
 /// no query layer is available.
 fn render_kb_node_with_store(
@@ -304,6 +320,7 @@ fn render_kb_node_with_store(
 
     let filtered_body = strip_kb_body_noise(&node.body);
     render_kb_body(&filtered_body, &mut out, &mut links);
+    render_kb_continuation(node, &mut out, &mut links);
 
     let (outgoing_typed, incoming_typed, outgoing_ids, incoming_ids) = match reading {
         mae_kb::PropertyEdgeReading::Declared => {
