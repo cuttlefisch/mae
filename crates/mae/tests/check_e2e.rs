@@ -2,8 +2,9 @@
 //! determinism, and hermeticity (the user's data directory is unchanged and
 //! the user's daemon socket is never dialled).
 
+mod daemon_socket_support;
+use daemon_socket_support::DaemonSocket;
 use std::collections::BTreeMap;
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -63,8 +64,7 @@ impl User {
 #[test]
 fn the_shop_fixture_gives_its_findings_as_sorted_jsonl_and_exit_1() {
     let user = User::new();
-    let listener = UnixListener::bind(user.root.join("run/mae-daemon.sock")).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let daemon = DaemonSocket::listen(&user.root);
     let before = user.data();
     let shop = shop();
     let out = user.check(&["--kb-dir", shop.to_str().unwrap()]);
@@ -105,7 +105,7 @@ fn the_shop_fixture_gives_its_findings_as_sorted_jsonl_and_exit_1() {
         "mae check changed the user's data directory"
     );
     assert!(
-        listener.accept().is_err(),
+        daemon.dialled() != Some(true),
         "mae check dialled the user's daemon socket"
     );
 }

@@ -5,8 +5,9 @@
 //! observable, with a negative control (the same run without --clean) that
 //! shows the fixture does see each kind of leak.
 
+mod daemon_socket_support;
+use daemon_socket_support::DaemonSocket;
 use std::collections::BTreeMap;
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -90,8 +91,7 @@ fn a_clean_test_run_reads_no_user_config_touches_no_data_and_reaches_no_daemon()
     let user = FakeUser::new();
     let probe_dir = tempfile::tempdir().unwrap();
     let probe = marker_test(probe_dir.path());
-    let listener = UnixListener::bind(user.root.join("run/mae-daemon.sock")).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let daemon = DaemonSocket::listen(&user.root);
     let before = user.data();
 
     let out = user.run(&probe, true);
@@ -108,7 +108,7 @@ fn a_clean_test_run_reads_no_user_config_touches_no_data_and_reaches_no_daemon()
         "the clean run changed the user's data directory"
     );
     assert!(
-        listener.accept().is_err(),
+        daemon.dialled() != Some(true),
         "the clean run connected to the user's daemon socket"
     );
 }
@@ -121,8 +121,7 @@ fn without_clean_each_leak_is_seen() {
     let user = FakeUser::new();
     let probe_dir = tempfile::tempdir().unwrap();
     let probe = marker_test(probe_dir.path());
-    let listener = UnixListener::bind(user.root.join("run/mae-daemon.sock")).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let daemon = DaemonSocket::listen(&user.root);
     let before = user.data();
     let out = user.run(&probe, false);
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -136,7 +135,7 @@ fn without_clean_each_leak_is_seen() {
         "the data check did not see the run's writes"
     );
     assert!(
-        listener.accept().is_ok(),
+        daemon.dialled() != Some(false),
         "the socket check did not see the daemon dial"
     );
 }
