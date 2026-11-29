@@ -157,6 +157,7 @@ fn failed_rebuild_degrades_instead_of_blocking_open() {
         // circuits on "already exists", so the only thing that touches this
         // broken relation is the migration's rebuild.
         store.run_mut("::fts drop nodes:fts").unwrap();
+        store.run_mut("::index drop nodes:kind_key").unwrap();
         store
             .run_mut(
                 r#"?[id, title] <- [["bad", "x"]]

@@ -1,0 +1,16 @@
+# A store's close stops its checkpointer at once, never at its next tick
+# (#1088). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-checkpointer-stop/sleeps-through-the-interval"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(closing_a_store_does_not_wait_for_the_checkpointers_tick)"
+ref = "#1088: a checkpointer that sleeps through its interval before looking for the stop"
+[[mutant.edit]]
+file = "daemon/src/storage_writer.rs"
+find = '''    while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(policy.interval) {'''
+replace = '''    while {
+        std::thread::sleep(policy.interval);
+        matches!(stopped.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty))
+    } {'''

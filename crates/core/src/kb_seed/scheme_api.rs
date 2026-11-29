@@ -1218,8 +1218,8 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "kb-add-rel-type!",
             "(kb-add-rel-type! NAME LABEL DESCRIPTION INVERSE DIRECTED)",
-            "Register a custom relationship type NAME (e.g. \"blocks\") with a display LABEL, DESCRIPTION, its INVERSE type name (e.g. \"blocked-by\"), and whether it's DIRECTED (#t) or symmetric (#f).",
-            "(kb-add-rel-type! \"blocks\" \"Blocks\" \"This item blocks another\" \"blocked-by\" #t)",
+            "Retired (#1060): it never registered a relation type, and now signals an error saying so. Relation types are declared in a KB's type note (ADR-121).",
+            "(kb-add-rel-type! \"blocks\" \"Blocks\" \"This item blocks another\" \"blocked-by\" #t) ; => error: retired",
             "kb-authoring",
         ),
         (
@@ -1298,7 +1298,7 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "kb-rel-types",
             "(kb-rel-types)",
-            "Return the names of all known relationship types (built-in plus any registered via `kb-add-rel-type!`).",
+            "Return the names of all known relationship types (the built-in set; `kb-add-rel-type!` never added any, and is retired, #1060).",
             "(kb-rel-types) ; => (\"references\" \"implements\" \"blocks\" ...)",
             "kb-graph",
         ),
