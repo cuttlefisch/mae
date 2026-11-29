@@ -437,14 +437,16 @@ op's signature (stored data) or both.
 
 ### H1. What the owner signs
 
-Each `kb/join` reply carries a `checkpoint`: the node list and, for every node in the reply, what
-its state is, signed by the key the joiner anchored the KB to (F1). On the mesh that is the owner
-daemon's.
+Each `kb/join` reply carries a `checkpoint`, signed by the key the joiner anchored the KB to (F1).
+On the mesh that is the owner daemon's. The checkpoint covers the node list and, for every node in
+the reply, what its state is.
 
 ```
-maecheckpoint/v1 \0 kb_id \0 issued_at \0 list_digest \0 entries_digest \0
+maecheckpoint/v1 \0 kb_id \0 epoch \0 issued_at \0 list_digest \0 entries_digest \0
 ```
 
+- `epoch`: the joiner's epoch in the KB, as the reply reports it.
+- `issued_at`: the owner's clock, in seconds.
 - `list_digest`: SHA-256 over the node list (id, title), sorted by id, each field NUL-terminated.
 - One entry per node in the reply: its id, its `rebirth_hash` and its snapshot (state vector and
   delete set, canonical: clients sorted, ranges merged). `entries_digest` is the SHA-256 of the
@@ -455,44 +457,74 @@ maecheckpoint/v1 \0 kb_id \0 issued_at \0 list_digest \0 entries_digest \0
 
 ### H2. What the joiner checks
 
-Before applying anything, the joiner verifies the signature against its anchor. The reply's node
-list must equal the signed list. A mismatch is a refusal.
+Every node is checked before it is merged, against the owner's state alone; nothing is deferred.
 
-After the merge, for each node the joiner checks that its `rebirth_hash` equals the signed one. A
-node is checked only when the owner's signed snapshot covers everything the joiner held before the
-merge. Otherwise the joiner contributed changes the owner has not seen yet: local edits, or a local
-deletion, which does not advance a state vector. That node is checked at the next checkpoint
-instead, so that a joiner with unsent edits is not refused.
+1. **Before applying anything,** the joiner verifies:
+   - the signature, against its anchor;
+   - the reply's node list, which must equal the signed list;
+   - the reply's `epoch` and `issued_at` (H5).
+2. **Each node, on a scratch copy holding only the owner's state.** The joiner builds a fresh copy
+   of the node from the reply and checks that its `rebirth_hash` equals the signed one. The hash is
+   computed from a decoded node document alone, as ADR-107's rebirth check already does on a
+   supplied state, so a scratch copy is enough.
+   - **A fresh join** carries each node's full state: the scratch copy is that state.
+   - **A reconnect** carries a diff from the joiner's state vector. If the owner's signed snapshot
+     covers everything the joiner holds for the node, the joiner's state plus the diff is the
+     owner's state. The scratch copy is a copy of the joiner's node with the diff applied.
+   - **Otherwise** the joiner holds changes the owner has not seen: local edits, or a local deletion,
+     which does not advance a state vector. Its own state cannot serve as the base, so the joiner
+     asks the owner for that node's full state (an empty state vector in the next request) and
+     checks that, under the next reply's checkpoint.
+3. **Only a node that passed is merged** with the joiner's local state. Its local changes are never
+   part of the check, so a joiner with unsent edits is not refused. Nothing unverified is merged, or
+   relayed onward in the joiner's own sync diffs.
 
 ### H3. A refusal ends the session
 
-As in G6: terminal, logged, never re-pulled. A reply without a checkpoint is refused. The mesh
-requires signed ops, and the checkpoint is the snapshot's signature.
+As in G6: terminal, logged, never re-pulled. That includes a reply without a checkpoint, refused
+with: *"the owner sent no join checkpoint (ADR-036 Amendment 3): upgrade the owner's daemon"*. The
+mesh requires signed ops, and the checkpoint is the snapshot's signature.
 
 ### H4. What it does and does not give
 
-- **It does give:** the joiner applies, with no ops, only state that the KB's anchor attests, and
-  the attestation travels with the state. A snapshot relayed by a peer other than the owner (the
-  mesh's gossip, #89) can then be checked too.
+- **It does give:** the joiner merges, with no ops, only state that the KB's anchor attests, and the
+  attestation travels with the state. A snapshot relayed by a peer other than the owner (the mesh's
+  gossip, #89) can then be checked too.
 - **It does not give** protection from the owner itself. The owner holds `Manage` and could author
   that state anyway. Authorship stays with the ops, which the live push verifies (G6).
 
-### H5. Not stored
+### H5. Freshness, and the one value stored
 
-The joiner verifies at join and keeps nothing new. The checkpoint's signature is not persisted, and
-no op signature is retained. Persisting the last verified checkpoint per KB, so a restart can show
-what was attested, is a later decision.
+A relay could replay an older checkpoint together with the state it signed. That would hold the
+joiner at older state, or serve it state from before a member's removal. So:
+
+- **Epoch.** A checkpoint whose `epoch` is below the joiner's own epoch in that KB is refused. The
+  joiner derives its epoch from its own collection.
+- **Time.** A checkpoint whose `issued_at` is older than the last checkpoint the joiner verified for
+  that KB is refused. Equal is accepted: one checkpoint can sign several pages.
+
+That needs one persisted value per KB: the `issued_at` of the last verified checkpoint. It is stored
+data, so the code is rule (b), with a test of its migration and of a restart. Nothing else is
+stored: the checkpoint's signature and entries are not kept, and no op signature is retained.
+
+The owner's clock is compared only with itself, so a joiner's clock does not matter. An owner whose
+clock steps backwards is refused until it passes its last checkpoint again, loudly (H3).
 
 ### H6. Rollout and tests
 
-- **Rollout.** Owners first: a joiner that requires a checkpoint refuses an older owner.
+- **Rollout.** Owners first: a joiner that requires a checkpoint refuses an older owner with H3's
+  message. The lab's daemons are upgraded together (infrastructure), so this is fine for the pilot
+  (compliance, 29/11).
 - **Tests:**
   - a fresh join and a reconnect apply what the owner signed;
   - each of these is refused terminally, with nothing applied:
-    - a forged or missing checkpoint;
+    - a forged or missing checkpoint (the missing one with H3's message);
     - one signed by another key;
     - a node list or a node state the owner did not sign;
     - a page signed for another page's entries;
-  - a joiner holding an unsent local edit, and one holding an unsent local deletion, is not refused,
-    and the node is checked at the next checkpoint;
+    - a replay: an older checkpoint with the state it signed, after a newer one was verified;
+    - a checkpoint below the joiner's epoch;
+  - a joiner holding an unsent local edit, and one holding an unsent local deletion, re-requests
+    that node's full state, checks it, and merges, keeping its own change;
+  - a restart keeps the last verified `issued_at`;
   - mutants for each check.
