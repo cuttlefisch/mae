@@ -26,7 +26,19 @@ const fixture = resolve(here, "../../../../../docs/verification/fixtures/floor-m
 /** How far, in CSS pixels, a stair's end may sit from its circle's centre. */
 const TOLERANCE = 2;
 /** Longer than the stack's 0.25 s transition. */
-const SETTLE_MS = 600;
+/**
+ * Wait until no CSS transition or animation is running, then two frames, so
+ * a check never measures or clicks a stack still moving. A fixed sleep here
+ * made the flow fail at random under load (a click mid-transition missed its
+ * node; a measurement caught the overlay mid-follow).
+ */
+async function settled(p) {
+  await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), {
+    polling: 16,
+    timeout: 10_000,
+  });
+  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 
 const ENGINES = [
   {
@@ -166,7 +178,7 @@ for (const engine of ENGINES) {
       await p.evaluate(() => {
         window.view = window.MaeFloors.mount(document.getElementById("root"), window.DOC);
       });
-      const settle = () => new Promise((r) => setTimeout(r, SETTLE_MS));
+      const settle = () => settled(p);
       // No wait here on purpose: a fresh mount is drawn in its final pose at once,
       // never animated up from a flat stack.
 
@@ -230,10 +242,34 @@ for (const engine of ENGINES) {
       assertStairsOnCircles(await p.evaluate(measure), "after a floor is focused");
       tags = await p.evaluate(tagReport, "f:service");
       assertTags(tags, "after focusing");
+
+      // A real click (not a programmatic select) on a focused floor's node lands,
+      // whatever planes sit above it on screen.
+      const clickNode = async (id) => {
+        const c = await p.evaluate((id) => {
+          const r = document
+            .querySelector(`.mae-floors-node[data-id="${id}"] circle`)
+            .getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, id);
+        await p.mouse.click(c.x, c.y);
+        await settled(p);
+        return p.evaluate(
+          (id) => !!document.querySelector(`.mae-floors-node.is-selected[data-id="${id}"]`),
+          id,
+        );
+      };
+      assert.ok(
+        await clickNode("m:svc-web"),
+        "a click on a focused floor's node did not select it",
+      );
       assert.ok(tags.tags.length > 1, "the focused floor has no labels");
 
       await p.evaluate(() => window.view.setCamera({ yaw: -45, tilt: 55 }));
       await p.evaluate(() => window.view.focus(null));
+      await settle();
+      // Unfocused, a click on the top floor's node lands too.
+      assert.ok(await clickNode("r:dba"), "a click on a top floor's node did not select it");
       await settle();
       await p.screenshot({ path: resolve(out, `${engine.name}.png`) });
       assert.deepEqual(errors, []);
@@ -272,7 +308,7 @@ for (const engine of ENGINES) {
         }, column);
         assert.ok(stage.w >= 400 && stage.h >= 440, `${where}: the stage is ${stage.w}×${stage.h}`);
         await p.evaluate(() => window.view.focus("f:services"));
-        await new Promise((r) => setTimeout(r, SETTLE_MS));
+        await settled(p);
         const clipped = await p.evaluate(() => {
           const st = document.querySelector(".mae-floors-stage").getBoundingClientRect();
           return [...document.querySelectorAll('.mae-floors-floor[data-floor="f:services"] circle')]
@@ -316,7 +352,7 @@ for (const engine of ENGINES) {
         const before = await circleAt(target);
         await p.mouse.move(before.x, before.y);
         await p.mouse.wheel({ deltaY: -600 });
-        await new Promise((r) => setTimeout(r, 150));
+        await settled(p);
         const after = await circleAt(target);
         const drift = Math.hypot(after.x - before.x, after.y - before.y);
         const zoomed = await p.evaluate(tagReport, "f:services");
@@ -354,7 +390,7 @@ for (const engine of ENGINES) {
         await p.mouse.down();
         await p.mouse.move(stageBox.x - 20, stageBox.y + 10, { steps: 6 });
         await p.mouse.up();
-        await new Promise((r) => setTimeout(r, 150));
+        await settled(p);
         const to = await circleAt(target);
         assert.ok(
           Math.hypot(to.x - from.x + 60, to.y - from.y + 30) <= 3,

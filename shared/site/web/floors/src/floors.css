@@ -7,6 +7,8 @@
   --floors-ink: #1d2733;
   /* Behind label text, so a label stays legible over floors and stairs. */
   --floors-halo: #ffffff;
+  /* The focused floor's plane: opaque enough that the floors below are a hint. */
+  --floors-focus-plane: rgba(244, 246, 250, 0.94);
   container-type: inline-size;
   height: 100%;
   color: var(--floors-ink);
@@ -68,6 +70,24 @@
   transform-style: preserve-3d;
   background: var(--floors-floor);
   border-radius: 8px;
+  /* A plane never takes a click: hit-testing falls through to the nodes, so a
+     floor stacked above can never swallow a click meant for one below. */
+  pointer-events: none;
+}
+.mae-floors-node {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mae-floors-floor.is-focused {
+  background: var(--floors-focus-plane);
+}
+/* While a floor is focused the others are a hint: no fill, and no clicks. */
+.mae-floors-floor.is-context {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--floors-floor);
+}
+.mae-floors-floor.is-context .mae-floors-node {
+  pointer-events: none;
 }
 .mae-floors-node circle {
   fill: var(--floors-node);

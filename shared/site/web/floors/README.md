@@ -50,7 +50,11 @@ view.destroy(); // removes the view and its window listeners
   renders them. So no two visible labels overlap, however dense the floor; a
   node without room keeps its hover `<title>` and `aria-label`. Names past 18
   characters are cut with an ellipsis. Set `--floors-halo` to the page
-  background for dark mode.
+  background for dark mode, and `--floors-focus-plane` to the focused floor's
+  fill (opaque enough that the floors below are only a hint).
+- Floor planes take no pointer events; nodes do, and while a floor is
+  focused only its nodes take clicks, so a plane stacked above never
+  swallows a click.
 - The stage is square (min 28rem, max 85vh) and the root is a size container:
   below 56rem the rail and the aside move under the stage. A focused floor is
   framed on its own, filling the stage's width.
