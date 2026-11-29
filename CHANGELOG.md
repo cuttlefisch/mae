@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.241] - 2026-11-29
+
+
+
+
+### Features
+
+- *(daemon)* A mesh-pushed node-list change is verified, or ends the session (#727 part 3) ([ca03227](https://github.com/cuttlefisch/mae/commit/ca032278c374e3a162c3670203eed1fb3b276a2d))
+
+### Bug Fixes
+
+- *(daemon)* The node-list guard accepts an E2E title blank and a redelivery (#727 part 3, review) ([9140b97](https://github.com/cuttlefisch/mae/commit/9140b972facb1a9960131c3f9cc586e7c6e2acf3))
+
+### Documentation
+
+- *(adr-036)* Amendment 2 G6, the mesh's live push (#727 part 3) ([5ca0cb5](https://github.com/cuttlefisch/mae/commit/5ca0cb5e71aa4fd81dacfcea5a27144d838ac25e))
+
+### Testing
+
+- *(daemon)* A mesh-pushed node-list change must carry its signed op (#727 part 3) ([d4d801e](https://github.com/cuttlefisch/mae/commit/d4d801ee727e85db6fa540a21970696ac7321388))
+
 ## [0.14.240] - 2026-11-29
 
 
@@ -29,6 +50,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.239 ([c38e5d1](https://github.com/cuttlefisch/mae/commit/c38e5d10a21d8646f6469d77627446455fcf8802))
+- Bump version to 0.14.240 ([c179aa5](https://github.com/cuttlefisch/mae/commit/c179aa509762e0ef8d4a5dc2568d856ae1015c29))
 
 ### Kb
 
