@@ -1,0 +1,199 @@
+# #727 part 3b (ADR-036 Amendment 3): the owner-signed join checkpoint. One
+# mutant per guard; each names the test that must catch it. Tests:
+# daemon/src/join_checkpoint_tests.rs (--lib), daemon/src/dialer_checkpoint_tests.rs
+# (--bin), daemon/src/collab_handler/tests/collab_handler_join_checkpoint_tests.rs
+# (--lib), shared/sync/src/kb/tests/join_checkpoint_tests.rs (mae-sync).
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "join-checkpoint/missing-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reply_without_a_checkpoint_is_refused_with_the_upgrade_message)"
+ref = "H3: a reply without a checkpoint is refused"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    let raw = result.get("checkpoint").ok_or(MISSING)?;'''
+replace = '''    let Some(raw) = result.get("checkpoint") else {
+        return Ok(Checked::Verified { issued_at: 0 });
+    };'''
+
+[[mutant]]
+id = "join-checkpoint/signature-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reply_the_anchor_did_not_sign_is_refused)"
+ref = "H2: the checkpoint is the anchor's signature"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if cp.kb_id != kb_id || !cp.verify(&sig, &anchor) {'''
+replace = '''    if cp.kb_id != kb_id || (sig.is_empty() && !cp.verify(&sig, &anchor)) {'''
+
+[[mutant]]
+id = "join-checkpoint/list-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reply_the_anchor_did_not_sign_is_refused)"
+ref = "H2: the reply's node list is the signed one"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if list_digest(&list) != cp.list_digest {'''
+replace = '''    if false && list_digest(&list) != cp.list_digest {'''
+
+[[mutant]]
+id = "join-checkpoint/epoch-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_checkpoint_below_the_joiners_epoch_is_refused)"
+ref = "H5: not below the joiner's epoch"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''            if cp.epoch < mine {'''
+replace = '''            if cp.epoch < mine && false {'''
+
+[[mutant]]
+id = "join-checkpoint/replay-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_replayed_checkpoint_is_refused_and_an_equal_one_is_not)"
+ref = "H5: not older than the last verified"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''        Some(last) if cp.issued_at < last => Err(format!('''
+replace = '''        Some(last) if cp.issued_at < last && false => Err(format!('''
+
+[[mutant]]
+id = "join-checkpoint/node-set-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reply_the_anchor_did_not_sign_is_refused)"
+ref = "H2: the reply's nodes are exactly the signed ones"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if ids.len() != nodes.len() || ids != signed.keys().copied().collect() {'''
+replace = '''    if ids.len() != nodes.len() || ids.iter().any(|i| !signed.contains_key(i)) {'''
+
+[[mutant]]
+id = "join-checkpoint/uncovered-copy-used"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_with_unsent_changes_is_asked_for_again_whole)"
+ref = "H2: a copy holding unsent changes is not the base"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if !entry.snapshot.covers(&held) {'''
+replace = '''    if false && !entry.snapshot.covers(&held) {'''
+
+[[mutant]]
+id = "join-checkpoint/node-state-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reply_the_anchor_did_not_sign_is_refused)"
+ref = "H2: each node is the one the owner signed"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if got != *entry {'''
+replace = '''    if got.node_id != entry.node_id {'''
+
+[[mutant]]
+id = "join-checkpoint/closure-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_holding_content_no_checkpoint_reads_is_refused)"
+ref = "H2: closure"
+[[mutant.edit]]
+file = "daemon/src/join_checkpoint.rs"
+find = '''    if !unread.is_empty() {'''
+replace = '''    if false && !unread.is_empty() {'''
+
+[[mutant]]
+id = "join-checkpoint/floor-not-recorded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_verified_join_applies_and_records_its_checkpoint)"
+ref = "H5: a verified join records its floor"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''        .record_join_checkpoint(kb_id, issued_at)'''
+replace = '''        .record_join_checkpoint(kb_id, issued_at.min(0))'''
+
+[[mutant]]
+id = "join-checkpoint/no-second-ask"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(pull_kb_asks_again_for_a_node_it_cannot_check_and_merges_it_whole)"
+ref = "H2: a node with unsent changes is asked for whole"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''            JoinOutcome::Refetch(ids) if whole.is_empty() => whole = ids,'''
+replace = '''            JoinOutcome::Refetch(ids) if whole.is_empty() => return Ok(JoinOutcome::Refetch(ids)),'''
+
+[[mutant]]
+id = "join-checkpoint/owner-signs-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_mesh_join_reply_carries_a_checkpoint_the_anchor_signed_and_a_hub_one_does_not)"
+ref = "H1: the owner signs a mesh reply"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    match transport {
+        Transport::P2p => {
+            let served = (collection_state, ids);'''
+replace = '''    match transport {
+        Transport::P2p if false => {
+            let served = (collection_state, ids);'''
+
+[[mutant]]
+id = "join-checkpoint/floor-can-move-back"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_replayed_checkpoint_is_refused_and_an_equal_one_is_not)"
+ref = "H5: the floor only grows"
+[[mutant.edit]]
+file = "daemon/src/storage_join_checkpoint.rs"
+find = '''DO UPDATE SET issued_at = MAX(issued_at, excluded.issued_at)",'''
+replace = '''DO UPDATE SET issued_at = excluded.issued_at",'''
+
+[[mutant]]
+id = "join-checkpoint/deletions-not-covered"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_snapshot_covers_what_the_owner_holds_and_not_a_joiners_unsent_change)"
+ref = "H2: a deletion moves no clock, so coverage reads the delete set"
+[[mutant.edit]]
+file = "shared/sync/src/kb/join_checkpoint.rs"
+find = '''        clocks && deletions'''
+replace = '''        clocks || deletions'''
+
+[[mutant]]
+id = "join-checkpoint/opset-from-keys"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(the_op_set_digest_binds_each_stored_blob_not_its_op_id)"
+ref = "H1: the op-set digest is recomputed from each blob"
+[[mutant.edit]]
+file = "shared/sync/src/op_set.rs"
+find = '''                Ok(blob) => Sha256::digest(&blob).into(),'''
+replace = '''                Ok(_) => Sha256::digest(k.to_string().as_bytes()).into(),'''
+
+[[mutant]]
+id = "join-checkpoint/meta-unsigned"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(the_node_digest_moves_with_every_field_a_reader_sees_and_with_meta)"
+ref = "H1: the node digest covers meta"
+[[mutant.edit]]
+file = "shared/sync/src/kb/node/closure.rs"
+find = '''        for (k, v) in &meta {'''
+replace = '''        for (k, v) in meta.iter().take(0) {'''
+
+[[mutant]]
+id = "join-checkpoint/extra-root-read"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_node_with_content_neither_reading_reads_is_named)"
+ref = "H2: closure names an unknown root"
+[[mutant.edit]]
+file = "shared/sync/src/kb/node/closure.rs"
+find = '''            if !READ_ROOTS.contains(&name) {'''
+replace = '''            if !READ_ROOTS.contains(&name) && name.is_empty() {'''

@@ -51,37 +51,12 @@ impl KbNodeDoc {
         }
         if let Some(node) = txn.get_map("node") {
             for (k, v) in node.iter(&txn) {
-                let known = TEXTS.contains(&k)
-                    || STRING_ARRAYS.contains(&k)
-                    || SCALARS.contains(&k)
-                    || MAPS.contains(&k);
-                if !known {
-                    out.insert(format!("node:{k}"));
-                } else if let Out::YText(t) = &v {
-                    // `get_string` drops formatting and embeds.
-                    let plain = t.diff(&txn, YChange::identity).iter().all(|d| {
-                        d.attributes.is_none() && matches!(d.insert, Out::Any(Any::String(_)))
-                    });
-                    if !plain {
-                        out.insert(format!("formatted:{k}"));
-                    }
-                } else if let (Out::YMap(m), "org_header") = (&v, k) {
-                    for (hk, _) in m.iter(&txn) {
-                        if !ORG_HEADER_KEYS.contains(&hk) {
-                            out.insert(format!("org_header:{hk}"));
-                        }
-                    }
-                }
+                unread_in_node(&txn, (k, &v), &mut out);
             }
         }
         if let Some(att) = txn.get_map("attachments") {
             for (name, v) in att.iter(&txn) {
-                let fields: Vec<String> = match &v {
-                    Out::Any(Any::Map(m)) => m.keys().cloned().collect(),
-                    Out::YMap(m) => m.keys(&txn).map(str::to_string).collect(),
-                    _ => Vec::new(),
-                };
-                for f in fields {
+                for f in attachment_fields(&txn, &v) {
                     if !ATTACHMENT_FIELDS.contains(&f.as_str()) {
                         out.insert(format!("attachment:{name}:{f}"));
                     }
@@ -125,5 +100,47 @@ impl KbNodeDoc {
             put(v.as_bytes());
         }
         h.finalize().into()
+    }
+}
+
+/// What the `node` map's key `k` holds that no reading reads: the key itself
+/// when unknown, formatting or embeds in a text, an unknown `org_header` key.
+fn unread_in_node<T: ReadTxn>(txn: &T, (k, v): (&str, &Out), out: &mut BTreeSet<String>) {
+    let known = TEXTS.contains(&k)
+        || STRING_ARRAYS.contains(&k)
+        || SCALARS.contains(&k)
+        || MAPS.contains(&k);
+    if !known {
+        out.insert(format!("node:{k}"));
+        return;
+    }
+    match (v, k) {
+        (Out::YText(t), _) => {
+            // `get_string` drops formatting and embeds.
+            let plain = t
+                .diff(txn, YChange::identity)
+                .iter()
+                .all(|d| d.attributes.is_none() && matches!(d.insert, Out::Any(Any::String(_))));
+            if !plain {
+                out.insert(format!("formatted:{k}"));
+            }
+        }
+        (Out::YMap(m), "org_header") => {
+            for (hk, _) in m.iter(txn) {
+                if !ORG_HEADER_KEYS.contains(&hk) {
+                    out.insert(format!("org_header:{hk}"));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The field names of one attachment entry, as an `Any` map or a shared one.
+fn attachment_fields<T: ReadTxn>(txn: &T, v: &Out) -> Vec<String> {
+    match v {
+        Out::Any(Any::Map(m)) => m.keys().cloned().collect(),
+        Out::YMap(m) => m.keys(txn).map(str::to_string).collect(),
+        _ => Vec::new(),
     }
 }

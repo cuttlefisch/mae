@@ -22,6 +22,17 @@ mod editor_record;
 mod history;
 #[path = "storage_join_checkpoint.rs"]
 mod join_checkpoint;
+
+/// The tables of the per-document and per-KB records, in one place so that a
+/// file-backed and an in-memory store create the same ones.
+fn ensure_record_schemas(conn: &sqlite::Connection) -> Result<(), sqlite::Error> {
+    editor_record::ensure_schema(conn)?;
+    seed_record::ensure_schema(conn)?;
+    seed_update::ensure_schema(conn)?;
+    history::ensure_schema(conn)?;
+    kb_anchor::ensure_schema(conn)?;
+    join_checkpoint::ensure_schema(conn)
+}
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
@@ -552,12 +563,7 @@ impl SqlitePool {
                          PRIMARY KEY (kb_id, principal)
                      );",
                 )?;
-                editor_record::ensure_schema(&conn)?;
-                seed_record::ensure_schema(&conn)?;
-                seed_update::ensure_schema(&conn)?;
-                history::ensure_schema(&conn)?;
-                kb_anchor::ensure_schema(&conn)?;
-                join_checkpoint::ensure_schema(&conn)?;
+                ensure_record_schemas(&conn)?;
                 crate::review::store::ensure_schema(&conn)?;
                 // ADR-032 A5: migrate snapshot tables created before the integrity
                 // hash column. Errors (duplicate column on a fresh table) are ignored.
@@ -606,12 +612,7 @@ impl SqlitePool {
                  PRIMARY KEY (kb_id, principal)
              );",
         )?;
-        editor_record::ensure_schema(&conn)?;
-        seed_record::ensure_schema(&conn)?;
-        seed_update::ensure_schema(&conn)?;
-        history::ensure_schema(&conn)?;
-        kb_anchor::ensure_schema(&conn)?;
-        join_checkpoint::ensure_schema(&conn)?;
+        ensure_record_schemas(&conn)?;
         crate::review::store::ensure_schema(&conn)?;
         Ok(SqlitePool {
             shards: vec![std::sync::Mutex::new(conn)],

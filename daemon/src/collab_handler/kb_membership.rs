@@ -321,21 +321,6 @@ pub(super) async fn handle_kb_join(
         reconcile_mode = joined.reconcile_mode, diff_count = joined.diff_count,
         "kb/join: complete"
     );
-    // ADR-036 Amendment 3: a mesh joiner checks this reply against the KB's
-    // anchor before merging any of it, so the owner signs what it serves.
-    let checkpoint = match transport {
-        Transport::P2p => {
-            let ids: Vec<String> = joined
-                .nodes
-                .iter()
-                .filter_map(|n| n.get("id")?.as_str().map(str::to_string))
-                .collect();
-            let served = (&collection_state[..], &ids[..]);
-            crate::join_checkpoint::build(doc_store, &kb_id, served, epoch.unwrap_or(0), now_unix())
-                .await
-        }
-        Transport::Hub => None,
-    };
     let mut result = serde_json::json!({
         "kb_id": kb_id,
         "collection_state": update_to_base64(&collection_state),
@@ -343,13 +328,54 @@ pub(super) async fn handle_kb_join(
         "principal": auth_principal,
         "epoch": epoch,
     });
-    if let Some(cp) = checkpoint {
-        result["checkpoint"] = cp;
-    }
-    if let Some(next) = joined.next_after {
+    let page = (joined.next_after, &collection_state[..]);
+    finish_join_reply(doc_store, (&kb_id, transport), page, &mut result).await;
+    JsonRpcResponse::success(id, result)
+}
+
+/// The rest of a `kb/join` reply: the next page's cursor, if any, and the
+/// checkpoint a mesh joiner checks (ADR-036 Amendment 3).
+async fn finish_join_reply(
+    doc_store: &DocStore,
+    caller: (&str, Transport),
+    (next_after, collection_state): (Option<String>, &[u8]),
+    result: &mut serde_json::Value,
+) {
+    if let Some(next) = next_after {
         result["next_after"] = serde_json::json!(next);
     }
-    JsonRpcResponse::success(id, result)
+    // The ids only: a reply's node states can be large.
+    let ids: Vec<String> = result["nodes"]
+        .as_array()
+        .map(|ns| {
+            ns.iter()
+                .filter_map(|n| n.get("id")?.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let epoch = result["epoch"].as_u64();
+    if let Some(cp) = reply_checkpoint(doc_store, caller, (collection_state, &ids), epoch).await {
+        result["checkpoint"] = cp;
+    }
+}
+
+/// ADR-036 Amendment 3: a mesh joiner checks a `kb/join` reply against the
+/// KB's anchor before merging any of it, so the owner signs what it serves, the
+/// collection and the nodes `ids`. A hub session's reply carries none.
+async fn reply_checkpoint(
+    doc_store: &DocStore,
+    (kb_id, transport): (&str, Transport),
+    (collection_state, ids): (&[u8], &[String]),
+    epoch: Option<u64>,
+) -> Option<serde_json::Value> {
+    match transport {
+        Transport::P2p => {
+            let served = (collection_state, ids);
+            crate::join_checkpoint::build(doc_store, kb_id, served, epoch.unwrap_or(0), now_unix())
+                .await
+        }
+        Transport::Hub => None,
+    }
 }
 
 /// ADR-022 Amendment 1 E2: which nodes one `kb/join` reply carries.
