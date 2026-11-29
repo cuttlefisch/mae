@@ -935,7 +935,7 @@ jobs:
       # 2026-11-22). The build is byte-deterministic, so the copy npm test just
       # rebuilt must equal the committed one exactly.
       # The floors view's dist/ is committed too: mae-web vendors it byte for byte
-      # (ADR-122 Amendment 1). It bundles three.js and the graph package.
+      # (ADR-122 Amendment 1). It bundles three.js; the focused graph is the host's.
       - name: Build the floors view's dist/
         run: npm run build --workspace floors
       - name: Committed dist/ (palette, router, floors) matches a fresh build
