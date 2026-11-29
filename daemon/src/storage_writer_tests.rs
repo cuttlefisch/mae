@@ -335,30 +335,36 @@ async fn closing_the_store_leaves_everything_in_the_database_file() {
 /// Closing a store stops its checkpointer at once, not at its next tick: the
 /// stop disconnects the channel the thread waits on. Every store a test opens,
 /// and every daemon shutdown, closes one, so a stop that waited out the tick
-/// would cost up to a production interval (1 s) each. Production-policy
-/// stores, each closed just after its open: a stop that waited for the tick
-/// would take about `CLOSES` intervals in all, four times the bound, while a
-/// close takes milliseconds (its own checkpoint of one write). Kills a
+/// would cost up to an interval each.
+///
+/// No time bound on the close itself (#1088): it includes the backend's own
+/// checkpoint (an fsync), whose latency is the disk's, and a 20-close bound
+/// with a ~2x margin failed on a full disk. Instead the checkpointer's
+/// interval is an hour, so a stop that waited for the tick would hold the
+/// close for an hour, and the close runs on its own thread watched for a
+/// minute: two orders of magnitude between the bug and any disk. Kills a
 /// checkpointer that sleeps through its interval before looking for the stop.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_a_store_does_not_wait_for_the_checkpointers_tick() {
-    const CLOSES: u32 = 20;
     let dir = tempfile::tempdir().unwrap();
-    let mut closing = Duration::ZERO;
-    for i in 0..CLOSES {
-        let backend = SqliteBackend::open(&dir.path().join(format!("{i}.db"))).unwrap();
-        backend
-            .wal_append("doc", &UPDATE, None, &stamp())
-            .await
-            .unwrap();
-        let started = Instant::now();
+    let policy = CheckpointPolicy {
+        interval: Duration::from_secs(3600),
+        idle_truncate_after: Duration::from_secs(3600),
+        ..CheckpointPolicy::PRODUCTION
+    };
+    let backend = SqliteBackend::open_with_policy(&dir.path().join("state.db"), 4, policy).unwrap();
+    backend
+        .wal_append("doc", &UPDATE, None, &stamp())
+        .await
+        .unwrap();
+    let (closed, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         drop(backend);
-        closing += started.elapsed();
-    }
-    let bound = CheckpointPolicy::PRODUCTION.interval * CLOSES / 4;
+        let _ = closed.send(());
+    });
     assert!(
-        closing < bound,
-        "{CLOSES} closes took {closing:?} (bound {bound:?}): a close waits for the tick"
+        done.recv_timeout(Duration::from_secs(60)).is_ok(),
+        "a close waited for the checkpointer's tick (interval: an hour)"
     );
 }
 
