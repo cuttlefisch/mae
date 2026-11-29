@@ -39,6 +39,19 @@ view.destroy(); // removes the view and its window listeners
 - A selection lights its whole placement chain down (what it rests on, and
   so on, to the bottom floor), but only one hop up and one hop along every
   other relation, so a host does not light everything above it.
+- Labels (D7a, `src/labels.ts`) are drawn camera-facing on the 2D overlay at
+  a fixed 12 px, as `<text class="mae-floors-tag" data-for="ID">`, never on a
+  floor scaled with the stack. Only the focused floor and the selection's tie
+  chain are labelled. A pure greedy pass places them in priority order
+  (selection, chain, focused floor) at the first of four positions that
+  overlaps no placed label and no focused circle, measured as the browser
+  renders them. So no two visible labels overlap, however dense the floor; a
+  node without room keeps its hover `<title>` and `aria-label`. Names past 18
+  characters are cut with an ellipsis. Set `--floors-halo` to the page
+  background for dark mode.
+- The stage is square (min 28rem, max 85vh) and the root is a size container:
+  below 56rem the rail and the aside move under the stage. A focused floor is
+  framed on its own, filling the stage's width.
 - Opacity is per element (D7a): `opacity(model, selected, focus, filters)` is
   exported pure, with the tiers in `TIERS`.
 - Labels are set with `textContent`, never `innerHTML`.
@@ -75,5 +88,4 @@ Like the export's browser suite, it is not run in CI yet.
 ## Not yet built
 
 - No bundle: consumers vendor `src/` as they do `mae-site-graph`.
-- Labels lie on their floor and turn with it; at a steep tilt they are hard to
-  read. Billboarded labels are later work.
+- Zoom and pan on the focused floor (so a dense floor can show every label).

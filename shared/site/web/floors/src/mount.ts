@@ -9,13 +9,16 @@ import { parseModel, type FloorModel } from "./model";
 import { layoutFloors, type FloorLayout } from "./layout";
 import { opacity, ties, type Filters } from "./selection";
 import { fixedColumn, type RailStrategy } from "./rail";
+import { labelOrder, labelText, placeLabels, type Box, type Candidate } from "./labels";
 import { clampCamera, fit, ISOMETRIC, projectedBounds, type Camera } from "./camera";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** Pixels per grid cell on a floor. */
 const CELL = 96;
 /** Pixels between floors in the stack. */
-const GAP = 120;
+const GAP = 96;
+/** Space kept around each label's rendered box, in screen pixels. */
+const TAG_GAP = 2;
 
 export interface FloorsOptions {
   onSelect?: (id: string | null) => void;
@@ -63,8 +66,12 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   let focused: string | null = null;
   let camera = ISOMETRIC;
 
+  // The root is a size container, so the grid inside can rearrange itself for
+  // the space the page gives it rather than the viewport's.
   const view = el("div", "mae-floors");
   for (const [k, v] of Object.entries(options.theme ?? {})) view.style.setProperty(k, v);
+  const body = el("div", "mae-floors-body");
+  view.append(body);
   const stage = el("div", "mae-floors-stage");
   const stack = el("div", "mae-floors-stack");
   const overlay = svg("svg", { class: "mae-floors-overlay", "aria-hidden": "true" });
@@ -72,7 +79,7 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   const rail = el("div", "mae-floors-rail");
   const aside = el("aside", "mae-floors-aside");
   stage.append(stack, overlay);
-  view.append(nav, stage, rail, aside);
+  body.append(nav, stage, rail, aside);
   root.append(view);
 
   const nodeEls = new Map<string, SVGElement>();
@@ -120,6 +127,8 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
         class: "mae-floors-node",
         transform: `translate(${c.x * CELL + CELL / 2} ${c.y * CELL + CELL / 2})`,
         tabindex: 0,
+        role: "button",
+        "aria-label": n.quantity ? `${n.label} ×${n.quantity}` : n.label,
       });
       g.dataset.id = n.id;
       g.dataset.kind = n.kind;
@@ -131,9 +140,11 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
         badge.textContent = `×${n.quantity}`;
         g.append(badge);
       }
-      const label = svg("text", { class: "mae-floors-label", y: 28, "text-anchor": "middle" });
-      label.textContent = n.label;
-      g.append(label);
+      // The name is on the overlay, camera-facing (labels.ts); here only as a
+      // hover title, which has no box, so the group's box is the circle.
+      const title = svg("title", {});
+      title.textContent = n.label;
+      g.append(title);
       g.addEventListener("click", (e) => {
         e.stopPropagation();
         handle.select(n.id);
@@ -233,13 +244,95 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
       line.dataset.to = s.to;
       overlay.append(line);
     }
+    drawTags();
+  }
+
+  /**
+   * Each label's rendered box, by node id, measured once (the text never
+   * changes): its size, and where it sits relative to the text's anchor point.
+   * The engine's own box, halo stroke and font ascent included, is what
+   * placement uses, so what is placed is exactly what any check measures.
+   */
+  interface TagSize {
+    w: number;
+    h: number;
+    left: number;
+    top: number;
+  }
+  const sizes = new Map<string, TagSize>();
+  const tagText = (id: string) => {
+    const n = model.nodes.find((x) => x.id === id);
+    return n ? labelText(n.label, n.quantity) : id;
+  };
+  const sizeOf = (id: string, text: string): TagSize => {
+    const known = sizes.get(id);
+    if (known !== undefined) return known;
+    const t = svg("text", { class: "mae-floors-tag", x: 0, y: 0 });
+    t.textContent = text;
+    overlay.append(t);
+    const r = t.getBoundingClientRect();
+    const o = overlay.getBoundingClientRect();
+    t.remove();
+    // A DOM without layout (tests) measures 0: estimate from the length.
+    const size =
+      r.width > 0
+        ? { w: r.width + TAG_GAP, h: r.height + TAG_GAP, left: r.left - o.left, top: r.top - o.top }
+        : { w: [...text].length * 7 + TAG_GAP, h: 16 + TAG_GAP, left: 0, top: -12 };
+    sizes.set(id, size);
+    return size;
+  };
+
+  /** The labels, placed so none overlaps another or a focused circle (labels.ts). */
+  function drawTags(): void {
+    const o = stage.getBoundingClientRect();
+    const circle = (id: string): Box | null => {
+      const c = nodeEls.get(id)?.querySelector("circle");
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+    };
+    const order = labelOrder(model, selected, focused);
+    const candidates: Candidate[] = [];
+    for (const id of order) {
+      const b = circle(id);
+      if (!b) continue;
+      const text = tagText(id);
+      candidates.push({
+        id,
+        cx: b.x + b.w / 2,
+        cy: b.y + b.h / 2,
+        r: Math.max(b.w, b.h) / 2,
+        w: sizeOf(id, text).w,
+        h: sizeOf(id, text).h,
+      });
+    }
+    const obstacles = [
+      ...new Set([...order, ...model.nodes.filter((n) => n.floor === focused).map((n) => n.id)]),
+    ]
+      .map(circle)
+      .filter((b): b is Box => b !== null);
+    const bounds = { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
+    for (const p of placeLabels(candidates, obstacles, bounds)) {
+      const t = svg("text", {
+        class: "mae-floors-tag",
+        // Anchor the text so its rendered box lands on the placed box.
+        x: p.box.x + TAG_GAP / 2 - sizeOf(p.id, tagText(p.id)).left,
+        y: p.box.y + TAG_GAP / 2 - sizeOf(p.id, tagText(p.id)).top,
+      });
+      t.dataset.for = p.id;
+      t.textContent = tagText(p.id);
+      overlay.append(t);
+    }
   }
 
   function apply(): void {
     const c = clampCamera(camera);
     // The focused floor eases towards top-down while the reader works in it.
     const turned = { yaw: c.yaw, tilt: focused === null ? c.tilt : c.tilt * 0.4 };
-    const f = fit(projectedBounds(turned, w, h, depths), stage.clientWidth, stage.clientHeight);
+    // A focused floor is framed on its own, as large as the stage allows; the
+    // context floors, faded, may run past the stage.
+    const framed = focused === null ? depths : [depths[rank.get(focused) ?? 0] ?? 0];
+    const f = fit(projectedBounds(turned, w, h, framed), stage.clientWidth, stage.clientHeight);
     stack.style.transform =
       `translate(${f.dx}px, ${f.dy}px) scale(${f.scale}) ` +
       `rotateX(${turned.tilt}deg) rotateZ(${turned.yaw}deg)`;

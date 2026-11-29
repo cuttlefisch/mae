@@ -12,7 +12,8 @@ export interface Camera {
   tilt: number;
 }
 
-export const ISOMETRIC: Camera = { yaw: -45, tilt: 55 };
+/** The default view: a moderate tilt, so the floors stay legible and the stack is not too tall. */
+export const ISOMETRIC: Camera = { yaw: -45, tilt: 45 };
 
 export function clampCamera(c: Camera): Camera {
   return { yaw: ((c.yaw % 360) + 360) % 360, tilt: Math.min(75, Math.max(0, c.tilt)) };
@@ -28,13 +29,20 @@ export interface Bounds {
 const rad = (d: number) => (d * Math.PI) / 180;
 
 /**
- * Screen bounds of floors `w` × `h` centred on the origin at depths `zs`, under
- * CSS `rotateX(tilt) rotateZ(yaw)` (rotateZ applies first), without perspective.
+ * Where a point of the stack (x, y on a floor, z its depth) lands on screen
+ * under CSS `rotateX(tilt) rotateZ(yaw)` (rotateZ applies first), without
+ * perspective, relative to the stack's centre.
  */
-export function projectedBounds(camera: Camera, w: number, h: number, zs: number[]): Bounds {
-  const b: Bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+export function project(camera: Camera, x: number, y: number, z: number): { x: number; y: number } {
   const [cy, sy] = [Math.cos(rad(camera.yaw)), Math.sin(rad(camera.yaw))];
   const [ct, st] = [Math.cos(rad(camera.tilt)), Math.sin(rad(camera.tilt))];
+  const yz = x * sy + y * cy;
+  return { x: x * cy - y * sy, y: yz * ct - z * st };
+}
+
+/** Screen bounds of floors `w` × `h` centred on the origin at depths `zs`. */
+export function projectedBounds(camera: Camera, w: number, h: number, zs: number[]): Bounds {
+  const b: Bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (const z of zs.length > 0 ? zs : [0]) {
     for (const [x, y] of [
       [-w / 2, -h / 2],
@@ -42,13 +50,11 @@ export function projectedBounds(camera: Camera, w: number, h: number, zs: number
       [-w / 2, h / 2],
       [w / 2, h / 2],
     ] as const) {
-      const sx = x * cy - y * sy;
-      const yz = x * sy + y * cy;
-      const sv = yz * ct - z * st;
-      b.left = Math.min(b.left, sx);
-      b.right = Math.max(b.right, sx);
-      b.top = Math.min(b.top, sv);
-      b.bottom = Math.max(b.bottom, sv);
+      const p = project(camera, x, y, z);
+      b.left = Math.min(b.left, p.x);
+      b.right = Math.max(b.right, p.x);
+      b.top = Math.min(b.top, p.y);
+      b.bottom = Math.max(b.bottom, p.y);
     }
   }
   return b;
@@ -63,7 +69,7 @@ export interface Fit {
 }
 
 /** The scale and offset that fit `bounds` inside a stage of `sw` × `sh`. */
-export function fit(bounds: Bounds, sw: number, sh: number, margin = 0.85): Fit {
+export function fit(bounds: Bounds, sw: number, sh: number, margin = 0.9): Fit {
   const bw = bounds.right - bounds.left;
   const bh = bounds.bottom - bounds.top;
   if (!(sw > 0 && sh > 0 && bw > 0 && bh > 0)) return { scale: 1, dx: 0, dy: 0 };

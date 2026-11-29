@@ -5,13 +5,28 @@
   --floors-accent: #d9822b;
   --floors-floor: rgba(120, 140, 170, 0.12);
   --floors-ink: #1d2733;
+  /* Behind label text, so a label stays legible over floors and stairs. */
+  --floors-halo: #ffffff;
+  container-type: inline-size;
+  height: 100%;
+  color: var(--floors-ink);
+}
+.mae-floors-body {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(20rem, 1fr) auto;
   grid-template-areas: "list stage rail" "list stage aside";
   grid-template-rows: auto 1fr;
   height: 100%;
   gap: 12px;
-  color: var(--floors-ink);
+}
+/* In a narrow column the rail and the aside go below the stage, which keeps
+   the width: they must never starve it. */
+@container (max-width: 56rem) {
+  .mae-floors-body {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "list stage" "rail rail" "aside aside";
+    grid-template-rows: auto auto auto;
+  }
 }
 .mae-floors-list {
   grid-area: list;
@@ -29,7 +44,10 @@
   grid-area: stage;
   position: relative;
   perspective: 1400px;
-  min-height: 480px;
+  /* Square, like a floor plan, so a focused floor can fill the width. */
+  aspect-ratio: 1;
+  min-height: 28rem;
+  max-height: 85vh;
   overflow: hidden;
 }
 .mae-floors-stack {
@@ -48,9 +66,6 @@
   background: var(--floors-floor);
   border-radius: 8px;
 }
-.mae-floors-floor.is-context .mae-floors-label {
-  display: none;
-}
 .mae-floors-node circle {
   fill: var(--floors-node);
 }
@@ -63,9 +78,13 @@
   stroke: var(--floors-accent);
   stroke-width: 4;
 }
-.mae-floors-label {
-  font: 11px sans-serif;
+.mae-floors-tag {
+  font: 12px sans-serif;
   fill: var(--floors-ink);
+  stroke: var(--floors-halo);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 .mae-floors-region {
   fill: none;

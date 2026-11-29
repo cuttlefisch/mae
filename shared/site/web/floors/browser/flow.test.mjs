@@ -57,11 +57,19 @@ async function page() {
     globalName: "MaeFloors",
     write: false,
   });
+  const stress = await build({
+    entryPoints: [resolve(here, "../test/stress.ts")],
+    bundle: true,
+    format: "iife",
+    globalName: "MaeStress",
+    write: false,
+  });
   const css = readFileSync(resolve(here, "../src/floors.css"), "utf8");
   const html = `<!doctype html><meta charset="utf-8">
 <style>body{margin:0;font:14px sans-serif}#root{width:1200px;height:800px}${css}</style>
 <div id="root"></div>
 <script>${bundle.outputFiles[0].text}</script>
+<script>${stress.outputFiles[0].text}</script>
 <script>window.DOC = ${readFileSync(fixture, "utf8")};</script>`;
   const path = resolve(out, "page.html");
   writeFileSync(path, html);
@@ -103,6 +111,45 @@ function assertStairsOnCircles(m, when) {
       );
     }
   }
+}
+
+/**
+ * The visible labels, and every pair that overlaps, or covers a circle of the
+ * focused floor. Read in the page.
+ */
+function tagReport(focused) {
+  const boxOf = (e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const tags = [...document.querySelectorAll(".mae-floors-tag")].map((t) => ({
+    for: t.dataset.for,
+    box: boxOf(t),
+    size: getComputedStyle(t).fontSize,
+  }));
+  const overlapping = [];
+  for (let i = 0; i < tags.length; i++) {
+    for (let j = i + 1; j < tags.length; j++) {
+      if (hit(tags[i].box, tags[j].box)) overlapping.push(`${tags[i].for} / ${tags[j].for}`);
+    }
+  }
+  const circles = focused
+    ? [...document.querySelectorAll(`.mae-floors-floor[data-floor="${focused}"] circle`)].map(boxOf)
+    : [];
+  const covering = tags.filter((t) => circles.some((c) => hit(t.box, c))).map((t) => t.for);
+  return {
+    tags: tags.map((t) => t.for),
+    sizes: [...new Set(tags.map((t) => t.size))],
+    overlapping,
+    covering,
+  };
+}
+
+function assertTags(r, when) {
+  assert.deepEqual(r.overlapping, [], `${when}: labels overlap`);
+  assert.deepEqual(r.covering, [], `${when}: a label covers a focused circle`);
+  if (r.tags.length > 0) assert.deepEqual(r.sizes, ["12px"], `${when}: label size`);
 }
 
 const url = await page();
@@ -148,6 +195,22 @@ for (const engine of ENGINES) {
       ]) {
         assert.ok(chain.includes(hop), `the stair ${hop} is not drawn`);
       }
+      // Labels: the selection's is shown, none overlap, and a node's box is its circle.
+      let tags = await p.evaluate(tagReport, null);
+      assert.ok(tags.tags.includes("m:svc-db"), "the selected node's label is not shown");
+      assertTags(tags, "after selecting");
+      const gBox = await p.evaluate(() => {
+        const g = document.querySelector('.mae-floors-node[data-id="m:svc-db"]');
+        const a = g.getBoundingClientRect();
+        const c = g.querySelector("circle").getBoundingClientRect();
+        return Math.max(
+          Math.abs(a.left - c.left),
+          Math.abs(a.top - c.top),
+          Math.abs(a.right - c.right),
+          Math.abs(a.bottom - c.bottom),
+        );
+      });
+      assert.ok(gBox <= 1, `a node's box reaches ${gBox.toFixed(1)} px past its circle`);
       const apart = Math.hypot(m.circle.svc.x - m.circle.vm.x, m.circle.svc.y - m.circle.vm.y);
       assert.ok(apart > 40, `a node and what it rests on are only ${apart.toFixed(1)} px apart`);
 
@@ -165,11 +228,82 @@ for (const engine of ENGINES) {
       await p.evaluate(() => window.view.focus("f:service"));
       await settle();
       assertStairsOnCircles(await p.evaluate(measure), "after a floor is focused");
+      tags = await p.evaluate(tagReport, "f:service");
+      assertTags(tags, "after focusing");
+      assert.ok(tags.tags.length > 1, "the focused floor has no labels");
 
       await p.evaluate(() => window.view.setCamera({ yaw: -45, tilt: 55 }));
       await p.evaluate(() => window.view.focus(null));
       await settle();
       await p.screenshot({ path: resolve(out, `${engine.name}.png`) });
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+// The real map's size: 140 nodes, 61 on one floor, in the column widths a page
+// gives the view (mae-web's ~650 px at 1366 and 1920, and a wide 1100 px).
+const COLUMNS = [
+  { viewport: { width: 1366, height: 768 }, column: 650 },
+  { viewport: { width: 1920, height: 1080 }, column: 650 },
+  { viewport: { width: 1920, height: 1080 }, column: 1100 },
+];
+
+for (const engine of ENGINES) {
+  test(`dense floor in ${engine.name}`, async () => {
+    const browser = await puppeteer.launch(engine.launch);
+    const errors = [];
+    try {
+      const p = await browser.newPage();
+      p.on("pageerror", (e) => errors.push(String(e)));
+      for (const { viewport, column } of COLUMNS) {
+        const where = `${viewport.width}, a ${column} px column`;
+        await p.setViewport(viewport);
+        await p.goto(url, { waitUntil: "load" });
+        const stage = await p.evaluate((w) => {
+          const root = document.createElement("div");
+          root.style.width = `${w}px`;
+          document.body.replaceChildren(root);
+          window.view = window.MaeFloors.mount(root, window.MaeStress.stressDoc());
+          const r = document.querySelector(".mae-floors-stage").getBoundingClientRect();
+          return { w: r.width, h: r.height };
+        }, column);
+        assert.ok(stage.w >= 400 && stage.h >= 440, `${where}: the stage is ${stage.w}×${stage.h}`);
+        await p.evaluate(() => window.view.focus("f:services"));
+        await new Promise((r) => setTimeout(r, SETTLE_MS));
+        const clipped = await p.evaluate(() => {
+          const st = document.querySelector(".mae-floors-stage").getBoundingClientRect();
+          return [...document.querySelectorAll('.mae-floors-floor[data-floor="f:services"] circle')]
+            .map((c) => c.getBoundingClientRect())
+            .filter(
+              (r) =>
+                r.left < st.left || r.right > st.right || r.top < st.top || r.bottom > st.bottom,
+            ).length;
+        });
+        assert.equal(clipped, 0, `${where}: focused nodes are clipped by the stage`);
+        const report = await p.evaluate(tagReport, "f:services");
+        assertTags(report, where);
+        const floorWidth = await p.evaluate(
+          () =>
+            document
+              .querySelector('.mae-floors-floor[data-floor="f:services"]')
+              .getBoundingClientRect().width,
+        );
+        assert.ok(
+          floorWidth >= 0.8 * stage.w,
+          `${where}: the focused floor is ${floorWidth.toFixed(0)} px in a ${stage.w.toFixed(0)} px stage`,
+        );
+        // Reported, not gated: how many of the 61 get a label at this size.
+        console.log(
+          `# ${engine.name} ${where}: stage ${stage.w.toFixed(0)}×${stage.h.toFixed(0)}, ` +
+            `floor ${floorWidth.toFixed(0)} px, ${report.tags.length} of 61 labelled`,
+        );
+        await p.screenshot({
+          path: resolve(out, `${engine.name}-dense-${viewport.width}-${column}.png`),
+        });
+      }
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
