@@ -8,9 +8,10 @@
 //! carry eight copies of "pick a free port, start the daemon, poll until a TCP
 //! connect succeeds", and each copy had the same two defects:
 //!
-//! * **A free port can only be found, not reserved.** [`Ports::fresh`] binds `:0`,
-//!   reads the number and releases it so the daemon can bind it. In between,
-//!   anything on the machine can take it; under a parallel test run the likeliest
+//! * **A free port can only be found, not reserved.** [`Held::fresh`] binds `:0`
+//!   and holds the port while the launcher runs, but must release it so the
+//!   daemon can bind it. In between, anything on the machine can take it; under
+//!   a parallel test run the likeliest
 //!   taker is another test's outbound connection, whose local port comes from the
 //!   same ephemeral range. The daemon does not exit when its bind fails: it logs
 //!   the error, disables that one listener and keeps serving the rest.
@@ -61,21 +62,56 @@ pub struct Ports {
 }
 
 impl Ports {
-    /// Two distinct free ports. Both listeners are held at once, so the kernel
-    /// cannot hand the same number out twice (two sequential `:0` binds can).
+    /// Two distinct free ports, released at once (see [`Held`] to keep them).
     pub fn fresh() -> Self {
-        let a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        Ports {
-            collab: a.local_addr().unwrap().port(),
-            oauth: b.local_addr().unwrap().port(),
-        }
+        Held::fresh().ports
     }
     pub fn collab_addr(&self) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], self.collab))
     }
     pub fn oauth_addr(&self) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], self.oauth))
+    }
+}
+
+/// Two distinct free ports, each still held by a socket bound but not
+/// listening, so no other process can take one (an outbound connection's
+/// source port included) until it is released. Both are held at once, so the
+/// kernel cannot hand the same number out twice. [`spawn_ready`] holds them
+/// while the launcher runs and releases them just before the daemon starts,
+/// which narrows the window to the daemon's own bind. A launcher may keep one
+/// instead: the daemon given that port then cannot bind it, which is how the
+/// harness's own tests take a port with no window at all (#1103).
+pub struct Held {
+    pub ports: Ports,
+    collab: Option<tokio::net::TcpSocket>,
+    oauth: Option<tokio::net::TcpSocket>,
+}
+
+impl Held {
+    pub fn fresh() -> Self {
+        let hold = || {
+            let s = tokio::net::TcpSocket::new_v4().unwrap();
+            s.bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+            let port = s.local_addr().unwrap().port();
+            (s, port)
+        };
+        let ((a, collab), (b, oauth)) = (hold(), hold());
+        Held {
+            ports: Ports { collab, oauth },
+            collab: Some(a),
+            oauth: Some(b),
+        }
+    }
+
+    /// Keep the collab port: it stays bound by the returned socket.
+    pub fn keep_collab(&mut self) -> tokio::net::TcpSocket {
+        self.collab.take().expect("the collab port is held")
+    }
+
+    /// Keep the OAuth port: it stays bound by the returned socket.
+    pub fn keep_oauth(&mut self) -> tokio::net::TcpSocket {
+        self.oauth.take().expect("the OAuth port is held")
     }
 }
 
@@ -148,17 +184,34 @@ pub async fn spawn_ready_within(
     budget: Duration,
     mut launch: impl FnMut(Ports) -> Launch,
 ) -> Process {
+    spawn_ready_holding_within(budget, move |held| launch(held.ports)).await
+}
+
+/// [`spawn_ready`] with a launcher that sees the held ports ([`Held`]) and
+/// may keep one.
+pub async fn spawn_ready_holding(launch: impl FnMut(&mut Held) -> Launch) -> Process {
+    spawn_ready_holding_within(mae_mcp::ready::ready_timeout(), launch).await
+}
+
+/// [`spawn_ready_holding`] with an explicit budget.
+pub async fn spawn_ready_holding_within(
+    budget: Duration,
+    mut launch: impl FnMut(&mut Held) -> Launch,
+) -> Process {
     let deadline = Instant::now() + budget;
     let mut lost = Vec::new();
     for _ in 0..MAX_ATTEMPTS {
-        let ports = Ports::fresh();
+        let mut held = Held::fresh();
+        let ports = held.ports;
         let Launch {
             mut cmd,
             status_socket,
             log,
             collab,
             oauth,
-        } = launch(ports);
+        } = launch(&mut held);
+        // Released only now, just before the daemon binds them.
+        drop(held);
         let out = std::fs::File::create(&log).expect("create daemon log");
         let err = out.try_clone().expect("clone daemon log handle");
         let child = cmd
