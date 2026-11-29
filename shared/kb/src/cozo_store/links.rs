@@ -57,7 +57,13 @@ impl CozoKbStore {
     /// [`Self::derived_links`] with each row's `display` and `link_meta`
     /// payload (ADR-121 D5.4), from the same collapse.
     pub fn derived_links_full(node: &Node) -> Vec<crate::org_ingest::EdgeRowFull> {
-        crate::org_ingest::edge_rows_full(node.edges().iter())
+        use crate::org_ingest::{ORIGIN_BODY, ORIGIN_CONTINUATION};
+        let (body, cont) = (node.body_edges(), node.continuation_edges());
+        crate::org_ingest::edge_rows_full_from(
+            body.iter()
+                .map(|l| (ORIGIN_BODY, l))
+                .chain(cont.iter().map(|l| (ORIGIN_CONTINUATION, l))),
+        )
     }
 
     /// `link_meta`'s definition (ADR-121 D5.4). `origin` is part of the key:
@@ -358,7 +364,13 @@ impl CozoKbStore {
     /// The `meta_members` rows a node's body declares: its `#+TRANSCLUDE:`
     /// members `(member, role)`, in document order (ADR-112 O4).
     pub fn derived_members(node: &Node) -> Vec<(String, String)> {
-        crate::org_ingest::transclusions_of_body(&node.body)
+        let mut out = crate::org_ingest::transclusions_of_body(&node.body);
+        if !node.continuation_text().is_empty() {
+            out.extend(crate::org_ingest::transclusions_of_body(
+                node.continuation_text(),
+            ));
+        }
+        out
     }
 
     /// The body of [`KbStore::insert_node`]: the node row, its link
@@ -406,10 +418,12 @@ impl CozoKbStore {
         params.insert("prop_rows".into(), DataValue::List(prop_rows));
         params.insert("drawer_rows".into(), DataValue::List(drawer_rows));
         params.insert("member_rows".into(), DataValue::List(member_rows));
-        params.insert(
-            "attachment_rows".into(),
-            DataValue::List(Self::attachment_rows(node)),
-        );
+        for (key, rows) in [
+            ("attachment_rows", Self::attachment_rows(node)),
+            ("cont_rows", Self::continuation_rows(node)),
+        ] {
+            params.insert(key.into(), DataValue::List(rows));
+        }
         // One script, one transaction (cozo runs the `{…}` blocks of a chained
         // script atomically). Deliberately NOT `DbInstance::multi_transaction`:
         // its commit replies before its background task releases the connection
@@ -418,7 +432,7 @@ impl CozoKbStore {
         // then saw "database is locked".
         #[allow(unused_mut)]
         let mut script = format!(
-            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::NODE_PUT_SCRIPT,
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_BULK_SCRIPT.replace("$rows", "$link_rows"),
@@ -432,6 +446,8 @@ impl CozoKbStore {
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$member_rows"),
             Self::ATTACHMENTS_RM_SCRIPT,
             Self::ATTACHMENTS_BULK_SCRIPT.replace("$rows", "$attachment_rows"),
+            Self::continuation_blocks(node).0,
+            Self::continuation_blocks(node).1,
         );
         #[cfg(test)]
         if super::test_hooks::fail_after_node_row() {
@@ -442,6 +458,32 @@ impl CozoKbStore {
         }
         self.run_mut_params(&script, params).map_err(cozo_err)?;
         Ok(())
+    }
+}
+
+/// A block of a chained write script that changes nothing.
+const NOOP_BLOCK: &str = "?[x] <- [[1]]";
+
+impl CozoKbStore {
+    /// The `[id, text]` row of a node's continuation: none for an empty one
+    /// (or one not known here, which writes nothing at all).
+    fn continuation_rows(node: &Node) -> Vec<DataValue> {
+        match node.continuation.as_deref() {
+            Some(text) if !text.is_empty() => {
+                vec![DataValue::List(vec![dv_str(&node.id), dv_str(text)])]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The node write's two continuation blocks. A node whose continuation
+    /// is not known here (`None`) leaves the stored one: both are no-ops.
+    fn continuation_blocks(node: &Node) -> (&'static str, &'static str) {
+        if node.continuation.is_some() {
+            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)
+        } else {
+            (NOOP_BLOCK, NOOP_BLOCK)
+        }
     }
 }
 

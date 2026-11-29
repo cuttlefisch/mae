@@ -285,6 +285,15 @@ fn node_of(text: &str, sem: &Semantics, n: &SemanticNode, edits: &[Edit]) -> Nod
         .with_tags(sem.tags_of(n));
     node.aliases = n.aliases.clone();
     node.properties = stored_properties(n);
+    // The rest of the element, after the nested nodes: read-only text that is
+    // the node's (mae-org's `continuation`), each piece in store form as the
+    // body is.
+    node.continuation = Some(
+        n.continuation
+            .iter()
+            .map(|span| store_body(&apply_edits(text, span.range(), edits)))
+            .collect(),
+    );
     node.todo_state = n.todo.clone();
     node.priority = n.priority;
     node
@@ -660,6 +669,11 @@ pub fn edge_rows<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<Edg
 /// `link_meta` row.
 pub const ORIGIN_BODY: &str = "body";
 
+/// The `origin` of an edge derived from a node's continuation (the text of
+/// its element after its nested nodes, mae-org's `continuation`): its span
+/// is relative to the continuation text.
+pub const ORIGIN_CONTINUATION: &str = "continuation";
+
 /// One stored edge with everything ADR-121 D5.4 keeps about it: the
 /// `links` row's payload, its `display`, and its `link_meta` row.
 #[derive(Debug, Clone, PartialEq)]
@@ -681,8 +695,16 @@ pub struct EdgeRowFull {
 /// [`edge_rows`] with each row's metadata, from the same collapse: the
 /// metadata of a row is always that of the link whose payload it holds.
 pub fn edge_rows_full<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<EdgeRowFull> {
+    edge_rows_full_from(edges.into_iter().map(|l| (ORIGIN_BODY, l)))
+}
+
+/// [`edge_rows_full`] over edges that each carry their origin
+/// ([`ORIGIN_BODY`], [`ORIGIN_CONTINUATION`]), collapsed by the same rule.
+pub fn edge_rows_full_from<'a>(
+    edges: impl IntoIterator<Item = (&'static str, &'a ParsedLink)>,
+) -> Vec<EdgeRowFull> {
     let mut out: Vec<EdgeRowFull> = Vec::new();
-    for l in edges {
+    for (origin, l) in edges {
         let row = EdgeRowFull {
             dst: l.target.clone(),
             rel_type: l.rel_type.clone(),
@@ -693,7 +715,7 @@ pub fn edge_rows_full<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Ve
             } else {
                 l.display.clone()
             },
-            origin: ORIGIN_BODY,
+            origin,
             span: l.span,
             attrs: l.attrs.clone(),
         };

@@ -58,6 +58,23 @@ const NODES_FTS_DDL: &str = r#"::fts create nodes:fts {
                 filters: [Lowercase]
             }"#;
 
+/// Each node's continuation text (`Node::continuation`), keyed by node id.
+/// Only a node with a non-empty continuation has a row.
+pub(super) const NODE_CONTINUATIONS_DDL: &str = r#":create node_continuations {
+                id: String
+                =>
+                text: String
+            }"#;
+
+/// The search index over [`NODE_CONTINUATIONS_DDL`]: a continuation is text
+/// the node's search must find, as its body is. Same tokenizer and filters as
+/// [`NODES_FTS_DDL`].
+const NODE_CONTINUATIONS_FTS_DDL: &str = r#"::fts create node_continuations:fts {
+                extractor: text,
+                tokenizer: Simple,
+                filters: [Lowercase]
+            }"#;
+
 /// Version stamp for [`NODES_FTS_DDL`], persisted in `instance_meta`.
 ///
 /// Bump on any change to the FTS index definition. On open, a store whose stamp
@@ -380,6 +397,12 @@ impl CozoKbStore {
         // for the same reason: an older binary never touches them.
         self.create_if_absent(Self::PROP_LINKS_DDL)?;
         self.create_if_absent(Self::DRAWER_BODY_LINKS_DDL)?;
+        // Each node's continuation (mae-org's: its element's text after its
+        // nested nodes, in no body), with its own search index. A sibling of
+        // `nodes` for the same reason: an older binary never touches it, and
+        // a row it leaves behind is joined only through `nodes`.
+        self.create_if_absent(NODE_CONTINUATIONS_DDL)?;
+        self.create_if_absent(NODE_CONTINUATIONS_FTS_DDL)?;
 
         // Pending updates (offline queue)
         self.create_if_absent(

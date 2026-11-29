@@ -43,6 +43,29 @@ impl CozoKbStore {
                 };
                 content.insert(id.to_string(), format!("{title} {body} {props} {aliases}"));
             }
+            // The continuation index is verified as the nodes index is: a
+            // candidate found only by it must not be vetoed here.
+            let ids: Vec<DataValue> = content
+                .keys()
+                .map(|k| DataValue::List(vec![dv_str(k)]))
+                .collect();
+            let conts = self
+                .run_immut_params(
+                    "cand[id] <- $ids\n?[id, text] := cand[id], *node_continuations{id, text}",
+                    btree_params([("ids", DataValue::List(ids))]),
+                )
+                .map_err(cozo_err)?;
+            for row in &conts.rows {
+                if let (Some(id), Some(text)) = (
+                    row.first().and_then(|v| v.get_str()),
+                    row.get(1).and_then(|v| v.get_str()),
+                ) {
+                    if let Some(c) = content.get_mut(id) {
+                        c.push(' ');
+                        c.push_str(text);
+                    }
+                }
+            }
         }
 
         // Verification terms must be tokenized the SAME way the index tokenized
@@ -117,6 +140,7 @@ impl CozoKbStore {
             } else {
                 // Read back with the row, so a load, edit and store keeps the map.
                 node.attachments = self.attachments_of(id)?;
+                node.continuation = self.continuation_of(id)?;
                 Ok(Some(node))
             }
         } else {
@@ -150,13 +174,14 @@ impl KbStore for CozoKbStore {
     fn delete_node(&self, id: &str) -> Result<(), KbStoreError> {
         // `:rm` (not `:delete`): `:rm` removes whole rows.
         let script = format!(
-            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_META_FROM_RM_SCRIPT,
             Self::PROP_LINKS_FROM_RM_SCRIPT,
             Self::DRAWER_LINKS_FROM_RM_SCRIPT,
             Self::META_MEMBERS_RM_SCRIPT,
             Self::ATTACHMENTS_RM_SCRIPT,
+            Self::CONTINUATION_RM_SCRIPT,
         );
         self.run_mut_params(&script, btree_params([("id", dv_str(id))]))
             .map_err(cozo_err)?;
@@ -279,14 +304,12 @@ impl KbStore for CozoKbStore {
         //    neither failure mode: a candidate with no base row simply
         //    produces no join row and is dropped, which is the documented
         //    intent.
-        let candidate_rows: Vec<DataValue> = result
-            .rows
+        // A node's continuation (text after its nested nodes) has its own
+        // index; a node matches on either, at its better score.
+        let ranked = merge_ranked(&result.rows, &self.continuation_hits(query, fetch_k)?);
+        let candidate_rows: Vec<DataValue> = ranked
             .iter()
-            .filter_map(|row| {
-                row.first()
-                    .and_then(|v| v.get_str())
-                    .map(|id| DataValue::List(vec![dv_str(id)]))
-            })
+            .map(|(id, _)| DataValue::List(vec![dv_str(id)]))
             .collect();
 
         let content = self.fetch_indexed_text(candidate_rows)?;
@@ -297,11 +320,8 @@ impl KbStore for CozoKbStore {
             .filter(|t| !t.is_empty())
             .collect();
         let mut hits = Vec::new();
-        for row in &result.rows {
-            let Some(id) = row.first().and_then(|v| v.get_str()) else {
-                continue;
-            };
-            let score = row.get(1).and_then(|v| v.get_float()).unwrap_or(0.0);
+        for (id, score) in &ranked {
+            let (id, score) = (id.as_str(), *score);
             // A candidate with no row in `nodes` is a stale index entry — drop
             // it, which is what this guard exists for. A candidate whose row IS
             // present passes when it still contains a query term; a query with
@@ -550,6 +570,7 @@ impl KbStore for CozoKbStore {
             }
         }
         self.load_attachments_into(&mut nodes)?;
+        self.load_continuations_into(&mut nodes)?;
         Ok(nodes)
     }
 
@@ -734,4 +755,42 @@ impl KbStore for CozoKbStore {
     fn backend_name(&self) -> &str {
         "cozo"
     }
+}
+
+impl CozoKbStore {
+    /// `[id, score]` rows of the continuation index for `query`.
+    fn continuation_hits(
+        &self,
+        query: &str,
+        fetch_k: usize,
+    ) -> Result<Vec<Vec<DataValue>>, KbStoreError> {
+        Ok(self
+            .run_immut_params(
+                &format!(
+                    r#"?[id, score] := ~node_continuations:fts{{id | query: $query, k: {fetch_k}, bind_score: score}}"#
+                ),
+                btree_params([("query", dv_str(query))]),
+            )
+            .map_err(cozo_err)?
+            .rows)
+    }
+}
+
+/// Two FTS result sets (`[id, score]` rows) as one ranking: each id once, at
+/// its best score, best first; ties keep the order they arrived in.
+fn merge_ranked(a: &[Vec<DataValue>], b: &[Vec<DataValue>]) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for row in a.iter().chain(b) {
+        let Some(id) = row.first().and_then(|v| v.get_str()) else {
+            continue;
+        };
+        let score = row.get(1).and_then(|v| v.get_float()).unwrap_or(0.0);
+        match out.iter_mut().find(|(i, _)| i == id) {
+            Some((_, s)) if score > *s => *s = score,
+            Some(_) => {}
+            None => out.push((id.to_string(), score)),
+        }
+    }
+    out.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
+    out
 }

@@ -1,0 +1,104 @@
+# A node's continuation (mae-org's: the text of its element after its nested
+# nodes, in no node's body): ingested, stored, searched, linked from, kept by
+# the re-derivation, left by writers that never read it, folded at detach.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-continuation/edges-from-body-only"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--test", "continuation_corpus"]
+filter = "test(stored_edges_are_the_links_mae_org_attributes_to_the_body_and_continuation)"
+ref = "#1075: a node's edges are its body's and its continuation's"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''        if self.continuation_text().is_empty() {
+            return body;
+        }'''
+replace = '''        if true {
+            return body;
+        }'''
+
+[[mutant]]
+id = "kb-continuation/not-ingested"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--test", "continuation_corpus"]
+filter = "test(a_node_stores_exactly_its_body_and_continuation)"
+ref = "#1075: ingest stores the text after a node's nested nodes"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''            .map(|span| store_body(&apply_edits(text, span.range(), edits)))'''
+replace = '''            .filter(|_| false)
+            .map(|span| store_body(&apply_edits(text, span.range(), edits)))'''
+
+[[mutant]]
+id = "kb-continuation/rederive-drops-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: the edge re-derivation reads the continuation too"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            node.continuation = stored.continuations.remove(&node.id);'''
+replace = '''            let _ = stored.continuations.remove(&node.id);'''
+
+[[mutant]]
+id = "kb-continuation/not-searched"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: search finds a node by its continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''        let ranked = merge_ranked(&result.rows, &self.continuation_hits(query, fetch_k)?);'''
+replace = '''        let ranked = merge_ranked(&result.rows, &self.continuation_hits(query, fetch_k)?[..0]);'''
+
+[[mutant]]
+id = "kb-continuation/search-verification-vetoes-it"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(the_store_keeps_searches_and_links_from_the_continuation)"
+ref = "#1075: the post-query check covers what the continuation index indexes"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''                        c.push(' ');
+                        c.push_str(text);'''
+replace = '''                        let _ = (c, text);'''
+
+[[mutant]]
+id = "kb-continuation/unknown-overwrites-stored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
+ref = "#1075: a writer that never read the continuation leaves it"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''        if node.continuation.is_some() {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-continuation/kept-after-delete"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
+ref = "#1075: deleting a node removes its continuation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            Self::CONTINUATION_RM_SCRIPT,'''
+replace = '''            NOOP_DELETE_BLOCK,'''
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''fn merge_ranked('''
+replace = '''const NOOP_DELETE_BLOCK: &str = "?[x] <- [[1]]";
+
+fn merge_ranked('''
+
+[[mutant]]
+id = "kb-continuation/not-folded-at-detach"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(detaching_folds_continuations_and_repairs_drawers)"
+ref = "#1075: detach makes the continuation the body's, to edit"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''        let fold = store.fold_continuations();'''
+replace = '''        let fold = Ok::<mae_kb::FoldReport, mae_kb::KbStoreError>(Default::default());'''
