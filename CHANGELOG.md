@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.242] - 2026-11-29
+
+
+
+
+### Kb
+
+- Orphan cleanup counts property references (#1106) ([4fb9c67](https://github.com/cuttlefisch/mae/commit/4fb9c6709f663ff3a40ddc3fd089b5cd00e1b12f))
+- Orphan cleanup refuses on a partial federation or a missing report (#1106 review) ([2ae4970](https://github.com/cuttlefisch/mae/commit/2ae4970f1fa603129a23ffbc7c62df80003b8516))
+
+### Mutants
+
+- Re-anchor the in-memory orphan mutant after rustfmt ([b8a296a](https://github.com/cuttlefisch/mae/commit/b8a296a612b7c33eb0e69a88dea2c4b1ad2647b4))
+
 ## [0.14.241] - 2026-11-29
 
 
@@ -22,6 +36,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(daemon)* A mesh-pushed node-list change must carry its signed op (#727 part 3) ([d4d801e](https://github.com/cuttlefisch/mae/commit/d4d801ee727e85db6fa540a21970696ac7321388))
+
+### Miscellaneous
+
+- Bump version to 0.14.241 ([bafe376](https://github.com/cuttlefisch/mae/commit/bafe3768397332cce8371dbbb5b69cb9fcbc99b0))
 
 ## [0.14.240] - 2026-11-29
 
