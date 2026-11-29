@@ -8,6 +8,7 @@ id = "daemon-activity-p1a/ack-await-removed"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(a_held_writer_refuses_at_the_timeout_and_recovers)"
+equivalent = "suspended, not equivalent: its guard test is quarantined (#1076), so nextest runs 0 tests and the control aborts the shard; re-enable with the #1076 fix"
 ref = "ADR-120 D5: no answer before its event commits"
 [[mutant.edit]]
 file = "daemon/src/activity/writer.rs"
@@ -241,6 +242,7 @@ id = "daemon-activity-p1a/abandoned-event-stored-as-ok"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(a_held_writer_refuses_at_the_timeout_and_recovers)"
+equivalent = "suspended, not equivalent: its guard test is quarantined (#1076), so nextest runs 0 tests and the control aborts the shard; re-enable with the #1076 fix"
 ref = "ADR-120 D5: the record states what the caller received"
 [[mutant.edit]]
 file = "daemon/src/activity/writer.rs"
