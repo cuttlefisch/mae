@@ -13,3 +13,10 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+export type {
+  FocusGraph,
+  FocusGraphOptions,
+  GraphData,
+  GraphEntry,
+  GraphHandle,
+} from "./focus-graph";

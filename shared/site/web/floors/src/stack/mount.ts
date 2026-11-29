@@ -25,7 +25,7 @@ import { placeLabels } from "./labels-grid";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, createLayoutSwitch, loadChoice, saveChoice } from "./switches";
-import { mountFocusedFloor, quartzVarsFrom } from "./focus-graph";
+import { mountFocusedFloor, quartzVarsFrom, type FocusGraph } from "./focus-graph";
 
 export interface StackOptions {
   /** "host": the page draws the layout switch, the pin toggle and the lists; the view draws only the stack. */
@@ -46,6 +46,12 @@ export interface StackOptions {
   onLayout?: (layout: LayoutName) => void;
   /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
   anchorFor?: (id: string) => DOMRect | null;
+  /**
+   * The focused floor's graph view: quartz-chord-graph's mount(), which the
+   * host vendors and passes in (this module carries no copy). Without it, a
+   * focused floor is shown in the stack only.
+   */
+  focusGraph?: FocusGraph;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
   renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -364,9 +370,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     graph = null;
     const body = focusPanel.querySelector(".mae-floors3d-graph");
     body?.remove();
-    focusPanel.hidden = focused === null;
-    view.classList.toggle("is-focusing", focused !== null);
-    if (focused === null) return;
+    const panel = focused !== null && options.focusGraph !== undefined;
+    focusPanel.hidden = !panel;
+    view.classList.toggle("is-focusing", panel);
+    if (!panel || focused === null || !options.focusGraph) return;
     const title =
       focusPanel.querySelector(".mae-floors3d-focus-title") ??
       focusPanel.appendChild(h("h2", "mae-floors3d-focus-title"));
@@ -374,6 +381,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const g = h("div", "mae-floors3d-graph");
     focusPanel.append(g);
     graph = mountFocusedFloor(g, model, focused, {
+      graph: options.focusGraph,
       layout,
       selected,
       locale,

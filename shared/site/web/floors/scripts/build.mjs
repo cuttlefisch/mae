@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds dist/ for hosts that vendor the solid floors view (ADR-122 Amendment 1):
-// one ESM file with three.js and quartz-chord-graph's mount() bundled in, its
+// one ESM file with three.js bundled in (the focused floor's graph is the host's), its
 // stylesheet, its declarations and the third-party notices. Deterministic: the
 // same sources and lockfile give the same bytes, which CI checks (`--check`).
 import { build } from "esbuild";
@@ -27,10 +27,7 @@ await build({
   outfile: join(out, "floors.js"),
   logLevel: "warning",
 });
-const css = [
-  readFileSync(join(here, "src/stack/floors3d.css"), "utf8"),
-  readFileSync(join(here, "vendor/quartz-chord-graph/styles.css"), "utf8"),
-].join("\n");
+const css = readFileSync(join(here, "src/stack/floors3d.css"), "utf8");
 writeFileSync(join(out, "floors.css"), css);
 execFileSync(
   "npx",
@@ -50,10 +47,6 @@ writeFileSync(
     `## three.js ${threeVer} (MIT)`,
     "",
     readFileSync(join(threeDir, "LICENSE"), "utf8").trim(),
-    "",
-    "## quartz-chord-graph, montar 1843d2313e10f9ebfd6bafa3da9fec87e8e991ce (MIT)",
-    "",
-    readFileSync(join(here, "vendor/quartz-chord-graph/LICENSE"), "utf8").trim(),
     "",
   ].join("\n"),
 );

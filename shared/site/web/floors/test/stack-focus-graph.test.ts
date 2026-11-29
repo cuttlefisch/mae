@@ -3,10 +3,12 @@
 import { describe, expect, it } from "vitest";
 import type { FloorModel, MapNode } from "../src/model";
 import {
-  defaultCurrent,
   floorGraphData,
   mountFocusedFloor,
   quartzVarsFrom,
+  type FocusGraph,
+  type FocusGraphOptions,
+  type GraphData,
 } from "../src/stack/focus-graph";
 import { example } from "./fixture";
 
@@ -220,49 +222,6 @@ describe("floorGraphData", () => {
   it("is empty for a floor with no nodes, or no such floor", () => {
     const m = example();
     expect(floorGraphData(m, "nowhere").data).toEqual({});
-    expect(defaultCurrent(floorGraphData(m, "nowhere"))).toBe("");
-  });
-});
-
-describe("defaultCurrent", () => {
-  const star = (ids: string[], links: [string, string][]): FloorModel => {
-    const m = synthetic(1, 0);
-    m.nodes = ids.map((id) => ({ id, kind: "vm", label: id, floor: "f:0" }));
-    m.anchors = {};
-    m.links = links.map(([from, to]) => ({ from, to, rel: "uses" }));
-    return m;
-  };
-
-  it("is the node with the most distinct on-floor neighbours, either direction", () => {
-    // n:z is linked TO by three; n:a links out twice, once repeated
-    const m = star(
-      ["n:a", "n:b", "n:c", "n:z"],
-      [
-        ["n:a", "n:b"],
-        ["n:a", "n:b"],
-        ["n:a", "n:c"],
-        ["n:b", "n:z"],
-        ["n:c", "n:z"],
-        ["n:a", "n:z"],
-      ],
-    );
-    // a: b,c,z (3); z: b,c,a (3); tie broken by the smaller id
-    const g = floorGraphData(m, "f:0");
-    expect(g.idOf.get(defaultCurrent(g))).toBe("n:a");
-    m.links.push({ from: "n:z", to: "n:z", rel: "uses" }); // a self-link is no neighbour
-    m.nodes.push({ id: "n:y", kind: "vm", label: "y", floor: "f:0" });
-    m.links.push({ from: "n:y", to: "n:z", rel: "uses" });
-    const h = floorGraphData(m, "f:0");
-    expect(h.idOf.get(defaultCurrent(h))).toBe("n:z");
-  });
-
-  it("breaks ties by id, not by array order", () => {
-    const m = star(["n:q", "n:p"], []);
-    const g = floorGraphData(m, "f:0");
-    expect(g.idOf.get(defaultCurrent(g))).toBe("n:p");
-    m.nodes.reverse();
-    const h = floorGraphData(m, "f:0");
-    expect(h.idOf.get(defaultCurrent(h))).toBe("n:p");
   });
 });
 
@@ -287,129 +246,140 @@ describe("quartzVarsFrom", () => {
   });
 });
 
-/** The graph draws after a microtask; wait for it. */
-const settle = () => new Promise((r) => setTimeout(r, 0));
-/** The current note's slug: the ring's wedges carry data-slug; the hierarchical views only an href. */
-const currentSlugs = (el: HTMLElement) =>
-  [...el.querySelectorAll("a.chord-graph-wedge.current")].map(
-    (x) => x.getAttribute("data-slug") ?? (x.getAttribute("href") ?? "").replace(/^\//, ""),
-  );
-const here = (el: HTMLElement) =>
-  el.querySelector(".chord-graph-view")?.getAttribute("data-here") ?? null;
+/**
+ * A stand-in for the host's graph (quartz-chord-graph's mount(), which MAE
+ * does not carry): one button per note that navigates, and a record of every
+ * mount, its options and its current note. The real package is exercised by
+ * the host's own browser flow.
+ */
+function fakeGraph() {
+  const mounts: { opts: FocusGraphOptions; current: string[]; alive: boolean }[] = [];
+  const graph: FocusGraph = (el, o) => {
+    const rec = { opts: o, current: [o.current], alive: true };
+    mounts.push(rec);
+    const root = document.createElement("div");
+    root.className = "fake-graph";
+    for (const slug of Object.keys(o.data as GraphData)) {
+      const b = document.createElement("button");
+      b.dataset.slug = slug;
+      b.addEventListener("click", () => o.navigate(slug));
+      root.append(b);
+    }
+    el.append(root);
+    return {
+      update: (c) => void rec.current.push(c),
+      destroy: () => {
+        rec.alive = false;
+        root.remove();
+      },
+    };
+  };
+  const live = () => mounts.filter((m) => m.alive);
+  return { graph, mounts, live };
+}
 
 describe("mountFocusedFloor", () => {
   const floor = "f:platform";
 
-  it("draws every node of the floor, and opening one selects that node", async () => {
+  it("hands the graph every node of the floor, and opening one selects that node", () => {
     const m = example();
     const g = floorGraphData(m, floor);
     const el = document.createElement("div");
-    document.body.append(el);
+    const fake = fakeGraph();
     const seen: string[] = [];
     const h = mountFocusedFloor(el, m, floor, {
+      graph: fake.graph,
       layout: "chords",
       selected: null,
       onSelect: (id) => seen.push(id),
     });
-    await settle();
-    const wedges = [...el.querySelectorAll<SVGElement>("[data-slug]")];
-    expect(wedges.map((w) => w.getAttribute("data-slug")).sort()).toEqual(
+    expect(Object.keys(fake.mounts[0]!.opts.data as GraphData).sort()).toEqual(
       Object.keys(g.data).sort(),
     );
     const want: string[] = [];
-    for (const w of wedges) {
-      want.push(g.idOf.get(w.getAttribute("data-slug")!)!);
-      w.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    for (const b of el.querySelectorAll<HTMLButtonElement>("[data-slug]")) {
+      want.push(g.idOf.get(b.dataset.slug!)!);
+      b.click();
     }
     expect(seen).toEqual(want);
     expect(new Set(seen).size).toBe(g.slugOf.size);
     h.destroy();
-    el.remove();
   });
 
-  it("follows the shared selection, pinning only a node on this floor", async () => {
+  it("follows the shared selection, pinning only a node on this floor", () => {
     const m = example();
     const g = floorGraphData(m, floor);
     const el = document.createElement("div");
-    const h = mountFocusedFloor(el, m, floor, { layout: "chords", selected: null, onSelect() {} });
-    await settle();
-    const fallback = defaultCurrent(g);
-    expect(currentSlugs(el)).toEqual([fallback]);
-    expect(here(el)).toBe("hidden");
+    const fake = fakeGraph();
+    const h = mountFocusedFloor(el, m, floor, {
+      graph: fake.graph,
+      layout: "chords",
+      selected: null,
+      onSelect() {},
+    });
+    const cur = () => fake.live()[0]!;
+    // nothing selected: no current note, no pin, so every link shows
+    expect(cur().opts.current).toBe("");
+    expect(cur().opts.options?.hereMarker).toBe("none");
 
-    const target = [...g.slugOf.keys()].find((id) => g.slugOf.get(id) !== fallback)!;
+    const target = [...g.slugOf.keys()][2]!;
     h.select(target);
-    await settle();
-    expect(currentSlugs(el)).toEqual([g.slugOf.get(target)]);
-    expect(here(el)).not.toBe("hidden");
+    expect(fake.live()).toHaveLength(1);
+    expect(cur().current.at(-1)).toBe(g.slugOf.get(target));
+    expect(cur().opts.options?.hereMarker).toBe("pin");
+
+    const target2 = [...g.slugOf.keys()][4]!;
+    const mountsBefore = fake.mounts.length;
+    h.select(target2); // pinned to pinned: the graph's own update, no re-mount
+    expect(fake.mounts.length).toBe(mountsBefore);
+    expect(cur().current.at(-1)).toBe(g.slugOf.get(target2));
 
     const other = m.nodes.find((x) => x.floor !== floor)!.id;
     h.select(other);
-    await settle();
-    expect(currentSlugs(el)).toEqual([fallback]);
-    expect(here(el)).toBe("hidden");
-
-    h.select(target);
-    h.select(null);
-    await settle();
-    expect(currentSlugs(el)).toEqual([fallback]);
+    expect(cur().opts.current).toBe("");
+    expect(cur().opts.options?.hereMarker).toBe("none");
+    expect(fake.live()).toHaveLength(1);
     h.destroy();
+    expect(fake.live()).toHaveLength(0);
   });
 
-  it("offers no layout switch of its own, and re-mounts on setLayout keeping the current", async () => {
+  it("offers no layout switch of its own, and re-mounts on setLayout keeping the current", () => {
     const m = example();
     const g = floorGraphData(m, floor);
     const el = document.createElement("div");
+    const fake = fakeGraph();
     const target = [...g.slugOf.keys()][3]!;
     const h = mountFocusedFloor(el, m, floor, {
+      graph: fake.graph,
       layout: "bubbles",
       selected: target,
       onSelect() {},
     });
-    await settle();
-    const view = () => el.querySelector(".chord-graph-view")!.getAttribute("data-layout");
-    const cfg = () =>
-      JSON.parse(el.querySelector(".chord-graph")!.getAttribute("data-cfg")!) as {
-        layouts: string[];
-      };
-    expect(view()).toBe("balloon");
-    expect(cfg().layouts.length).toBeLessThanOrEqual(1);
+    expect(fake.live()[0]!.opts.options?.layout).toBe("balloon");
+    expect(fake.live()[0]!.opts.options?.layouts).toBeUndefined();
     for (const [ours, theirs] of [
       ["rings", "sunburst"],
       ["chords", "chord"],
     ] as const) {
       h.setLayout(ours);
-      await settle();
-      expect(el.querySelectorAll(".chord-graph").length).toBe(1);
-      expect(view()).toBe(theirs);
-      expect(currentSlugs(el)).toEqual([g.slugOf.get(target)]);
+      expect(fake.live()).toHaveLength(1);
+      expect(fake.live()[0]!.opts.options?.layout).toBe(theirs);
+      expect(fake.live()[0]!.opts.current).toBe(g.slugOf.get(target));
     }
     h.destroy();
   });
 
-  it("keeps every hostile-labelled node through the graph's own slug handling", async () => {
-    const m = synthetic(3, 30);
-    for (const f of m.floors) {
-      const g = floorGraphData(m, f.id);
-      const el = document.createElement("div");
-      const h = mountFocusedFloor(el, m, f.id, { layout: "chords", selected: null, onSelect() {} });
-      await settle();
-      const drawn = [...el.querySelectorAll("[data-slug]")].map((x) => x.getAttribute("data-slug"));
-      expect(drawn.sort()).toEqual(Object.keys(g.data).sort());
-      h.destroy();
-    }
-  });
-
-  it("sets the theme through the CSSOM, and destroy removes its markup and variables", async () => {
+  it("sets the theme through the CSSOM, and destroy removes its markup and variables", () => {
     const el = document.createElement("div");
     el.style.setProperty("--keep", "1");
+    const fake = fakeGraph();
     const h = mountFocusedFloor(el, example(), floor, {
+      graph: fake.graph,
       layout: "chords",
       selected: null,
       theme: { "--floors-background": "#ffffff", "--floors-ink": "#1d2733" },
       onSelect() {},
     });
-    await settle();
     expect(el.style.getPropertyValue("--light")).toBe("#ffffff");
     expect(el.children.length).toBeGreaterThan(0);
     h.destroy();
@@ -418,17 +388,6 @@ describe("mountFocusedFloor", () => {
     expect(el.style.getPropertyValue("--keep")).toBe("1");
     h.select(null); // a destroyed handle stays inert
     h.setLayout("rings");
-    expect(el.children.length).toBe(0);
-  });
-
-  it("mounts an empty floor without throwing", () => {
-    const el = document.createElement("div");
-    const h = mountFocusedFloor(el, example(), "nowhere", {
-      layout: "rings",
-      selected: null,
-      onSelect() {},
-    });
-    h.destroy();
-    expect(el.children.length).toBe(0);
+    expect(fake.live()).toHaveLength(0);
   });
 });

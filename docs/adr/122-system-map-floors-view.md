@@ -401,7 +401,9 @@ D6, D7a, D9, D10 and D12.
     filtered. The paint is a pure function of the model, the selection, the focus and the filters, tested
     as data.
 - **A6. The focused floor is the graph view.** Focusing a floor opens quartz-chord-graph's host-neutral `mount()`
-  on that floor's nodes and links, in the matching layout. Its labels, hover, search, zoom, keyboard and «Estás
+  on that floor's nodes and links, in the matching layout. The host passes that `mount()` in as `focusGraph`, so
+  this module carries no copy of the package; the types are declared structurally, so neither package depends on
+  the other. Without it, a focused floor is shown in the stack only. Its labels, hover, search, zoom, keyboard and «Estás
   aquí» marker come with it, and its selection is the shared one.
 - **A7. «Estás aquí».** When the view opens from a page, or with a node in the shared selection, that element
   carries the pin: a ring on its solid and a label, «Estás aquí» plus its title. The label is placed beside the
