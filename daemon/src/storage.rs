@@ -20,6 +20,8 @@ use mae_sync::kb::history::{HistoryEntry, HistoryKey, SignedHead, Tip};
 mod editor_record;
 #[path = "storage_history.rs"]
 mod history;
+#[path = "storage_join_checkpoint.rs"]
+mod join_checkpoint;
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
@@ -338,6 +340,24 @@ pub trait StorageBackend: Send + Sync {
         ))
     }
 
+    /// The `issued_at` of the last join checkpoint verified for `kb_id`
+    /// (ADR-036 Amendment 3 H5). Default: none.
+    async fn last_join_checkpoint(&self, _kb_id: &str) -> Result<Option<u64>, StorageError> {
+        Ok(None)
+    }
+
+    /// Record a verified join checkpoint's `issued_at` for `kb_id`, never
+    /// lowering what is held. A backend without the table says so.
+    async fn record_join_checkpoint(
+        &self,
+        _kb_id: &str,
+        _issued_at: u64,
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not persist join checkpoints".into(),
+        ))
+    }
+
     /// A seeded KB's provenance and node rows (`seed::apply`), if it has any.
     ///
     /// The seed methods have no silent default: a backend without the tables
@@ -537,6 +557,7 @@ impl SqlitePool {
                 seed_update::ensure_schema(&conn)?;
                 history::ensure_schema(&conn)?;
                 kb_anchor::ensure_schema(&conn)?;
+                join_checkpoint::ensure_schema(&conn)?;
                 crate::review::store::ensure_schema(&conn)?;
                 // ADR-032 A5: migrate snapshot tables created before the integrity
                 // hash column. Errors (duplicate column on a fresh table) are ignored.
@@ -590,6 +611,7 @@ impl SqlitePool {
         seed_update::ensure_schema(&conn)?;
         history::ensure_schema(&conn)?;
         kb_anchor::ensure_schema(&conn)?;
+        join_checkpoint::ensure_schema(&conn)?;
         crate::review::store::ensure_schema(&conn)?;
         Ok(SqlitePool {
             shards: vec![std::sync::Mutex::new(conn)],
@@ -1194,6 +1216,18 @@ impl StorageBackend for SqliteBackend {
         source: AnchorSource,
     ) -> Result<(), StorageError> {
         kb_anchor::put(&self.pool.lock_primary(), kb_id, pubkey, source)
+    }
+
+    async fn last_join_checkpoint(&self, kb_id: &str) -> Result<Option<u64>, StorageError> {
+        join_checkpoint::get(&self.pool.lock_primary(), kb_id)
+    }
+
+    async fn record_join_checkpoint(
+        &self,
+        kb_id: &str,
+        issued_at: u64,
+    ) -> Result<(), StorageError> {
+        join_checkpoint::put(&self.pool.lock_primary(), kb_id, issued_at)
     }
 }
 

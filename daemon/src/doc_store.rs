@@ -1267,6 +1267,21 @@ impl DocStore {
     }
 
     /// The trust anchor for `kb_id`, if one is registered.
+    /// The `issued_at` of the last join checkpoint this daemon verified for
+    /// `kb_id` (ADR-036 Amendment 3 H5).
+    pub async fn last_join_checkpoint(&self, kb_id: &str) -> Result<Option<u64>, StorageError> {
+        self.storage.last_join_checkpoint(kb_id).await
+    }
+
+    /// Record a verified join checkpoint's `issued_at`, never lowering it.
+    pub async fn record_join_checkpoint(
+        &self,
+        kb_id: &str,
+        issued_at: u64,
+    ) -> Result<(), StorageError> {
+        self.storage.record_join_checkpoint(kb_id, issued_at).await
+    }
+
     pub async fn kb_anchor(&self, kb_id: &str) -> Option<[u8; 32]> {
         self.kb_anchor_record(kb_id).await.map(|(key, _)| key)
     }
