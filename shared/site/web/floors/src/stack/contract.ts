@@ -21,6 +21,10 @@ export const SLAB_RADIUS = 11;
 export const SLAB_THICKNESS = 0.7;
 /** The distance between two floors' slab centres. */
 export const FLOOR_GAP = 5.6;
+/** A solid's footprint at scale 1, in world units (its widest diameter). */
+export const NODE_FOOTPRINT = 1.0;
+/** The least distance between two node centres on a floor, at scale 1. */
+export const NODE_SPACING = 1.15;
 
 export interface P2 {
   x: number;
@@ -52,6 +56,12 @@ export interface FloorPlan {
   positions: Map<string, P2>;
   /** The groups, drawn under the nodes. */
   decos: Deco[];
+  /**
+   * The solids' scale on this floor, in (0, 1]: 1 when every pair of node
+   * centres is at least NODE_SPACING apart at full size; smaller when the
+   * floor is too dense for that, so solids shrink rather than overlap.
+   */
+  nodeScale: number;
   /**
    * How far a same-floor link bows toward the slab's centre: 0 straight,
    * 1 through the centre. The renderer draws the curve; the layout picks the bow.
@@ -146,7 +156,7 @@ export interface Scene {
   floors: { id: string; label: string; y: number }[];
   nodes: SceneNode[];
   /** Per floor, its decos and bend (the plan minus positions). */
-  plans: Map<string, { decos: Deco[]; bend: number }>;
+  plans: Map<string, { decos: Deco[]; bend: number; nodeScale: number }>;
 }
 
 /** What changes with the selection, the focus and the filters. */
