@@ -1,7 +1,7 @@
 [package]
 name = "mae-kb"
 description = "Knowledge base layer (graph store, links)"
-version = "0.14.229"
+version = "0.14.232"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -16,7 +16,10 @@ storage-sled = ["cozo/storage-sled"]
 # migration can read the old store. Editor pulls no rusqlite, so cozo's sqlite3
 # native lib has no `links` conflict.
 storage-sqlite = ["cozo/storage-sqlite", "dep:sqlite"]
-crdt = ["dep:mae-sync"]
+# The CRDT code paths. `mae-sync` itself is always a dependency: its
+# `portable_name::fold_key` is MAE's one caseless key, which the store needs
+# for `nodes.kind_key` whatever the build (ADR-114 D3, principle #8).
+crdt = []
 # ADR-062 Phase C/D: `RemoteHubQueryLayer`, a `KbQueryLayer` backed by blocking HTTP
 # calls to ADR-053's `kb/query.*` surface. Optional because it pulls a TLS+HTTP client
 # into every consumer of `mae-kb`, including the interactive editor GUI/TUI binary —
@@ -33,7 +36,7 @@ tracing = "0.1"
 walkdir = "2"
 notify = "8"
 lru = "0.19"
-mae-sync = { path = "../sync", optional = true }
+mae-sync = { path = "../sync" }
 mae-mcp = { path = "../mcp" }
 # ADR-112 O4: the one org parser. `org_ingest` derives nodes, edges,
 # transclusions and the stored body from its tree.

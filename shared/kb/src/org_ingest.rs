@@ -101,6 +101,7 @@ fn parsed_link(l: &SemanticLink) -> ParsedLink {
         weight: l.weight,
         confidence: l.confidence,
         attrs: l.attrs.clone(),
+        span: Some((l.span.start as usize, l.span.end as usize)),
     }
 }
 
@@ -642,15 +643,238 @@ pub type EdgeRow = (String, String, f64, f64);
 /// first-occurrence order. The one collapse rule, used by
 /// `CozoKbStore::derived_links` and by [`declare_edges`]'s check.
 pub fn edge_rows<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<EdgeRow> {
-    let mut out: Vec<EdgeRow> = Vec::new();
+    edge_rows_full(edges)
+        .into_iter()
+        .map(|e| (e.dst, e.rel_type, e.weight, e.confidence))
+        .collect()
+}
+
+/// Where a stored edge came from (ADR-121 D5.4): the `origin` of its
+/// `link_meta` row.
+pub const ORIGIN_BODY: &str = "body";
+
+/// One stored edge with everything ADR-121 D5.4 keeps about it: the
+/// `links` row's payload, its `display`, and its `link_meta` row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeRowFull {
+    pub dst: String,
+    pub rel_type: String,
+    pub weight: f64,
+    pub confidence: f64,
+    /// The link's description when it has one that differs from its target;
+    /// empty otherwise (a stored empty `display` reads back as none).
+    pub display: String,
+    pub origin: &'static str,
+    /// Byte range of the winning link in the body it was derived from.
+    pub span: Option<(usize, usize)>,
+    /// ADR-030's unrecognised query keys, in source order.
+    pub attrs: Vec<(String, String)>,
+}
+
+/// [`edge_rows`] with each row's metadata, from the same collapse: the
+/// metadata of a row is always that of the link whose payload it holds.
+pub fn edge_rows_full<'a>(edges: impl IntoIterator<Item = &'a ParsedLink>) -> Vec<EdgeRowFull> {
+    let mut out: Vec<EdgeRowFull> = Vec::new();
     for l in edges {
-        let row = (l.target.clone(), l.rel_type.clone(), l.weight, l.confidence);
+        let row = EdgeRowFull {
+            dst: l.target.clone(),
+            rel_type: l.rel_type.clone(),
+            weight: l.weight,
+            confidence: l.confidence,
+            display: if l.display == l.target {
+                String::new()
+            } else {
+                l.display.clone()
+            },
+            origin: ORIGIN_BODY,
+            span: l.span,
+            attrs: l.attrs.clone(),
+        };
         match out
             .iter_mut()
-            .find(|(d, r, _, _)| *d == l.target && *r == l.rel_type)
+            .find(|e| e.dst == l.target && e.rel_type == l.rel_type)
         {
             Some(existing) => *existing = row,
             None => out.push(row),
+        }
+    }
+    out
+}
+
+// ------------------------------------------------ property edges (ADR-121 T1)
+
+/// Where a property-origin edge came from (ADR-121 D5.1/D5.2): the `origin`
+/// of its `link_meta` row.
+pub const ORIGIN_PROPERTY: &str = "property";
+
+/// Drawer keys whose values are never property edges: the node fields and
+/// drawer syntax `node_property` reserves, and org-roam's `ROAM_REFS`
+/// (whose links the semantics already skip).
+const NOT_EDGE_KEYS: &[&str] = &["id", "kind", "aliases", "end", "properties", "roam_refs"];
+
+/// The relation a drawer key names (D5.1): ASCII lower-case, an appending
+/// `+` dropped. `None` for a [`NOT_EDGE_KEYS`] key or a key that is not a
+/// relation name (`mae_org::is_valid_rel`: digits, dots and the like).
+pub fn property_rel(key: &str) -> Option<String> {
+    let rel = key.strip_suffix('+').unwrap_or(key).to_ascii_lowercase();
+    (!NOT_EDGE_KEYS.contains(&rel.as_str()) && mae_org::is_valid_rel(&rel)).then_some(rel)
+}
+
+/// What ADR-121 T1 derives from a node's drawers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PropertyEdges {
+    /// The `prop_links` rows: one per `(dst, rel_type)`, origin
+    /// [`ORIGIN_PROPERTY`]. A row from a drawer inside the body has the
+    /// link's span; one from the node's own properties has none.
+    pub edges: Vec<EdgeRowFull>,
+    /// The `links` rows `(dst, rel_type)` the body derivation makes ONLY from
+    /// links in those drawers' values: each is the same written link as a
+    /// property row, so a reader of both relations counts it once.
+    pub drawer_only: Vec<(String, String)>,
+}
+
+/// The property edges of node `id` (ADR-121 D5.1, D5.2), from its own
+/// properties and from the drawers in its body that are its own: a headline
+/// drawer without an `:ID:` (the headline is part of this node), and a
+/// drawer holding this node's own `:ID:` (#1075: a body that still holds its
+/// node's drawer). A drawer with another `:ID:` belongs to that node.
+///
+/// Links are read exactly as the body derivation reads them (the semantics'
+/// links, [`is_edge`]), so web, mail and file links and `ROAM_REFS` are
+/// never edges; the key replaces any `?rel=`. Deterministic: the node's
+/// properties by key, then the body in document order; per `(dst, rel)` the
+/// last, so a body drawer's (with a span) over the node's own.
+pub fn property_edges(
+    id: &str,
+    properties: &HashMap<String, String>,
+    body: &str,
+    body_edges: &[ParsedLink],
+) -> PropertyEdges {
+    let mut edges: Vec<EdgeRowFull> = Vec::new();
+    let mut keys: Vec<(&String, &String)> = properties.iter().collect();
+    keys.sort();
+    let mut own = String::from(":PROPERTIES:\n");
+    for (k, v) in &keys {
+        // A key or value that would break the drawer line (a line break
+        // forges a property or ends the drawer) is no property at all.
+        if !v.contains(['\n', '\r']) && !k.is_empty() && !k.contains([':', ' ', '\t', '\n', '\r']) {
+            own.push_str(&format!(":{k}: {v}\n"));
+        }
+    }
+    own.push_str(":END:\n");
+    if !keys.is_empty() {
+        for e in drawer_value_edges(&own, |_| true).0 {
+            push_property_edge(&mut edges, EdgeRowFull { span: None, ..e });
+        }
+    }
+    // Most bodies hold no drawer: no `:PROPERTIES:` line, no property edge,
+    // no duplicate, and no second parse of the body (the rederive pass pays
+    // this per node).
+    let (from_body, ranges) = if may_hold_drawer(body) {
+        drawer_value_edges(body, |ids| ids.iter().all(|i| i == id))
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    for e in from_body {
+        push_property_edge(&mut edges, e);
+    }
+    PropertyEdges {
+        edges,
+        drawer_only: drawer_only_rows(body_edges, &ranges),
+    }
+}
+
+/// Whether `text` may hold a property drawer: it has `:PROPERTIES:` in any
+/// case, which every drawer's first line does.
+fn may_hold_drawer(text: &str) -> bool {
+    text.as_bytes()
+        .windows(b":PROPERTIES:".len())
+        .any(|w| w.eq_ignore_ascii_case(b":PROPERTIES:"))
+}
+
+/// Keep one row per `(dst, rel_type)`, the later winning. The node's own
+/// properties are pushed before the body's drawers, so a row with a span
+/// replaces one without.
+fn push_property_edge(out: &mut Vec<EdgeRowFull>, row: EdgeRowFull) {
+    match out
+        .iter_mut()
+        .find(|e| e.dst == row.dst && e.rel_type == row.rel_type)
+    {
+        Some(existing) => *existing = row,
+        None => out.push(row),
+    }
+}
+
+/// The property edges of the drawers of `text` that `own` accepts (given
+/// the drawer's `:ID:` values), and the byte ranges of the values that name
+/// a relation.
+fn drawer_value_edges(
+    text: &str,
+    own: impl Fn(&[String]) -> bool,
+) -> (Vec<EdgeRowFull>, Vec<Range<usize>>) {
+    let (doc, sem) = derive(text);
+    let mut values: Vec<(Range<usize>, Option<String>)> = Vec::new();
+    for drawer in doc
+        .syntax()
+        .descendants()
+        .filter_map(mae_org::PropertyDrawer::cast)
+    {
+        let props = drawer.properties();
+        let ids: Vec<String> = props
+            .iter()
+            .filter(|p| p.key == "ID")
+            .map(|p| p.value.clone())
+            .collect();
+        if !own(&ids) {
+            continue;
+        }
+        for p in props {
+            values.push((p.value_span.range(), property_rel(&p.key)));
+        }
+    }
+    let edges = sem
+        .links
+        .iter()
+        .filter(|l| is_edge(l))
+        .filter_map(|l| {
+            let at = l.span.range();
+            let (_, rel) = values
+                .iter()
+                .find(|(r, _)| r.start <= at.start && at.end <= r.end)?;
+            let mut row = edge_rows_full(std::iter::once(&parsed_link(l))).pop()?;
+            row.rel_type = rel.clone()?;
+            row.origin = ORIGIN_PROPERTY;
+            Some(row)
+        })
+        .collect();
+    // Only a value that makes property rows can make a body row a duplicate
+    // of one: a link under a key that names no relation stays a body edge.
+    let ranges = values
+        .into_iter()
+        .filter_map(|(r, rel)| rel.map(|_| r))
+        .collect();
+    (edges, ranges)
+}
+
+/// The `(dst, rel_type)` of the body edges every occurrence of which lies in
+/// one of `ranges`.
+fn drawer_only_rows(body_edges: &[ParsedLink], ranges: &[Range<usize>]) -> Vec<(String, String)> {
+    let inside = |l: &ParsedLink| {
+        l.span
+            .is_some_and(|(s, e)| ranges.iter().any(|r| r.start <= s && e <= r.end))
+    };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for l in body_edges {
+        let key = (l.target.clone(), l.rel_type.clone());
+        if out.contains(&key) {
+            continue;
+        }
+        if body_edges
+            .iter()
+            .filter(|o| o.target == l.target && o.rel_type == l.rel_type)
+            .all(inside)
+        {
+            out.push(key);
         }
     }
     out
@@ -844,6 +1068,7 @@ pub fn declare_edges(body: &str, wanted: &[WantedEdge]) -> Option<Declared> {
         weight: WantedEdge::unit(w.weight),
         confidence: WantedEdge::unit(w.confidence),
         attrs: Vec::new(),
+        span: None,
     }));
     let got = edges_of_body(&out);
     let same = same_edge_rows;

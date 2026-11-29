@@ -2,6 +2,79 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.232] - 2026-11-29
+
+
+
+
+### Features
+
+- *(org)* A property's value span, and is_valid_rel public (ADR-121 T1; mae-org 0.12.0) ([2f96c56](https://github.com/cuttlefisch/mae/commit/2f96c56962710e9ce55ea7b1bbb0f44e6f72ea3b))
+- *(kb)* Property links are edges in prop_links (ADR-121 T1, storage) ([ca44889](https://github.com/cuttlefisch/mae/commit/ca448895194a1f2b6d5f85f86c6790c2ca842135))
+
+### Bug Fixes
+
+- *(kb)* T1 review: fresh-only property reads, direct link writes, hostile keys ([bd7f24b](https://github.com/cuttlefisch/mae/commit/bd7f24bfcc132d08878659a15e449b22ccbc4037))
+
+### Performance
+
+- *(kb)* Skip the drawer parse for a body with no :PROPERTIES: line ([c25ac9a](https://github.com/cuttlefisch/mae/commit/c25ac9ad7d6ee102da6a6e3667c79c085fc1d9df))
+
+### Refactor
+
+- *(kb)* Bulk_import's property rows in their own function ([80b1829](https://github.com/cuttlefisch/mae/commit/80b182916573ea896a3d82e2f1d56847fafc76ff))
+
+### Documentation
+
+- *(adr)* ADR-121 D5.4's T1 amendment: drawer links inside a body ([b5c3711](https://github.com/cuttlefisch/mae/commit/b5c3711d6a6a360346370ff26ca38b84f1c07cd2))
+
+### Testing
+
+- *(kb)* Declared mutants for ADR-121 T1's property edges; drop a dead guard ([3a91e7d](https://github.com/cuttlefisch/mae/commit/3a91e7d7959a2deb2c6b65027e40511a553fef70))
+- *(kb)* Keep kb-link-meta's anchors unique beside T1's property rows ([0f61397](https://github.com/cuttlefisch/mae/commit/0f613972dc7271453ed125c5628c158e586a9ffe))
+- *(kb)* The union test folds relations in both directions ([6333be0](https://github.com/cuttlefisch/mae/commit/6333be0e613f9fc06c2e862f96af70ee6c8af3d3))
+- *(daemon)* Backup verify's corrupt-store test asserts "not opened", not a panic ([0de56d4](https://github.com/cuttlefisch/mae/commit/0de56d4ed0eb88a0c2b7495c6609706973164f2d))
+
+## [0.14.231] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* The store row keeps a node's kind as written, and its caseless key ([acc0135](https://github.com/cuttlefisch/mae/commit/acc0135b173c4aa4fd2f2cce44808b4498f60aca))
+
+### Bug Fixes
+
+- *(kb)* The kind_key heal is an index lookup, not a scan on every open ([91dbd94](https://github.com/cuttlefisch/mae/commit/91dbd946a1fc9b14d7c6ca99776e8ae4fdabc94b))
+- *(daemon)* Backup verify never opens a store that failed its hash or integrity check ([4d86caa](https://github.com/cuttlefisch/mae/commit/4d86caa6f18eeaa2852782943cdfc7f641e6e719))
+
+### Miscellaneous
+
+- Bump version to 0.14.231 ([d59709b](https://github.com/cuttlefisch/mae/commit/d59709baff82e4eee5ca1aad6213161d04c7de62))
+
+## [0.14.230] - 2026-11-29
+
+
+
+
+### Features
+
+- *(kb)* Link_meta keeps each derived edge's origin, byte span and attrs ([6b56624](https://github.com/cuttlefisch/mae/commit/6b5662499f3ba5b2160df4109d233c958ae5ab91))
+
+### Bug Fixes
+
+- *(scheme)* Kb-add-rel-type! signals that it is retired instead of succeeding ([14c704e](https://github.com/cuttlefisch/mae/commit/14c704e18e68ec5d8800bdfab1dadc808a13935e))
+- *(kb)* Link_meta never reads a span into a body it was not derived from ([9989060](https://github.com/cuttlefisch/mae/commit/99890604d067821943a063d191643531ba5dd25b))
+
+### Refactor
+
+- *(kb)* Ensure_schema uses create_if_absent throughout; flatten the seeded link_meta test ([58f7513](https://github.com/cuttlefisch/mae/commit/58f7513c8f4369ca065d5756350661b492e1e3bd))
+
+### Miscellaneous
+
+- Bump version to 0.14.230 ([ae9da03](https://github.com/cuttlefisch/mae/commit/ae9da03feb0181ddd7363525670e4593e618d359))
+
 ## [0.14.229] - 2026-11-29
 
 
@@ -20,6 +93,10 @@ All notable changes to this project will be documented in this file.
 
 - *(daemon)* Quarantine two more wall-clock timing tests (#1076, #1080) ([6659d3f](https://github.com/cuttlefisch/mae/commit/6659d3fd4e7bc77e7110a45d958f446f3b618fed))
 - *(daemon)* Kb/register refusals assert their kinds ([9bf3ab8](https://github.com/cuttlefisch/mae/commit/9bf3ab874c611df92d9288bc1f86f0518dc7a6f4))
+
+### Miscellaneous
+
+- Bump version to 0.14.229 ([1aa594a](https://github.com/cuttlefisch/mae/commit/1aa594a1a4568e95baa2a8eb4d5ee17fc979695f))
 
 ## [0.14.228] - 2026-11-28
 

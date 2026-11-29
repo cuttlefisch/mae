@@ -112,9 +112,11 @@ pub use kb_identity::{KbTarget, PRIMARY_NAME_ALIASES};
 pub use org::{IngestReport, OrgParseResult, ParsedLink};
 pub use query::{CozoQueryLayer, FederatedQuery, InMemoryQueryLayer, KbQueryLayer};
 pub use query_off_thread::OffThreadQueryLayer;
+pub use store::{rel_match_key, union_edges};
 pub use store::{
     AgendaFilter, Block, BrokenLinkInfo, BrokenLinkReason, HealthReport, IntegrityError, KbStore,
-    KbStoreError, Link, MetaMember, NodeVersion, ReimportStaleFile, SubGraph, VectorHit,
+    KbStoreError, Link, LinkMeta, MetaMember, NodeVersion, PropertyEdgeReading, ReimportStaleFile,
+    SubGraph, VectorHit,
 };
 
 /// Kind of a node. Controls how the node is surfaced to the user

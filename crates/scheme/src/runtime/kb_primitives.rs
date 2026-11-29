@@ -564,27 +564,26 @@ rebind so a fresh primary inherits the lost key's seats (ADR-040 §Recovery-key)
     register_meta_node_fns(vm, shared);
     // --- Relationship type management ---
 
-    // (kb-add-rel-type! NAME LABEL DESCRIPTION INVERSE DIRECTED)
-    let s = shared.clone();
+    // (kb-add-rel-type! NAME LABEL DESCRIPTION INVERSE DIRECTED): retired (#1060).
+    //
+    // It queued an ex-command, `kb-add-rel-type`, that nothing ever
+    // registered, and joined its arguments with spaces, so no call ever
+    // wrote a relation type while every call returned as if it had. The
+    // `rel_types` it meant to write is a local, unreplicated table that
+    // ADR-121 retires: relations are declared in a KB's type note. The
+    // binding stays so an existing call fails loudly, naming why, instead
+    // of failing as an unbound variable or, as before, succeeding silently.
     vm.register_fn(
         "kb-add-rel-type!",
-        "Add a custom relationship type to the KB",
+        "Retired: never registered a relation type (#1060); relations are declared in a KB type note (ADR-121)",
         Arity::Fixed(5),
-        tier::WRITE,
-        move |args: &[Value]| {
-            let name = arg_string(args, 0, "kb-add-rel-type!")?;
-            let label = arg_string(args, 1, "kb-add-rel-type!")?;
-            let desc = arg_string(args, 2, "kb-add-rel-type!")?;
-            let inverse = arg_string(args, 3, "kb-add-rel-type!")?;
-            let directed = match &args[4] {
-                Value::Bool(b) => *b,
-                _ => true,
-            };
-            s.lock().pending_ex_commands.push(format!(
-                "kb-add-rel-type {} {} {} {} {}",
-                name, label, desc, inverse, directed
-            ));
-            Ok(Value::Void)
+        tier::READ,
+        move |_args: &[Value]| {
+            Err(LispError::user(
+                "kb-add-rel-type! is retired: it never registered a relation type (#1060). \
+                 Relation types are declared in a KB's type note (ADR-121).",
+                vec![],
+            ))
         },
     );
 }

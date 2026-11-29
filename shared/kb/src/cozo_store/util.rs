@@ -168,5 +168,17 @@ pub(super) fn row_to_node(row: &[DataValue]) -> Result<Node, KbStoreError> {
     node.source = source;
     node.source_version = source_version;
     node.crdt_doc = crdt_doc;
+    // ADR-114 D1: the kind as written, when the query selected it and it is
+    // known (`''` means unknown: a row written before the column, or by an
+    // older binary). It must resolve to the row's enum to be believed.
+    if let Some(written) = row
+        .get(13)
+        .and_then(|v| v.get_str())
+        .filter(|w| !w.is_empty())
+    {
+        if crate::NodeKind::from_str_lossy(written) == node.kind {
+            node.kind_written = Some(written.to_string());
+        }
+    }
     Ok(node)
 }
