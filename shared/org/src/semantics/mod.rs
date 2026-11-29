@@ -41,7 +41,12 @@
 //!   node, a heading after a child headline node) is in no node's body: the
 //!   write path never touches it, so it is kept byte for byte, but it is not
 //!   editable through any node. Its links and transclusions still belong to
-//!   the innermost node around them. One contiguous span was chosen over a
+//!   the innermost node around them, and its spans are the node's
+//!   `continuation`: the gaps between and after its nested nodes, in order.
+//!   So front matter, body, continuation and the nested nodes' spans tile
+//!   the element exactly, and a reader (search, the node view, edge
+//!   derivation) can read what is the node's without the write path ever
+//!   taking it. One contiguous span was chosen over a
 //!   body with holes because a write is then one splice of one range; a
 //!   body with holes would need the writer to decide which hole new text
 //!   falls into. An empty body is an empty span where the body would start;
@@ -236,6 +241,9 @@ pub struct SemanticNode {
     pub priority: Option<char>,
     pub span: Span,
     pub body_span: Span,
+    /// The parts of the element after the body that belong to no nested node
+    /// (see the module doc): read-only, never part of a write.
+    pub continuation: Vec<Span>,
 }
 
 /// A link in a rendered region.
@@ -512,6 +520,7 @@ pub fn semantics_with(doc: &Document, options: &SemanticsOptions) -> Semantics {
     out.options = options.clone();
     out.defined_notes = defined_notes;
     clip_bodies(&mut out.nodes);
+    continuations(&mut out.nodes);
     out.diagnostics.sort_by_key(|d| (d.span(), d.kind_name()));
     out.unrendered
         .sort_by_key(|u| (u.span.start, std::cmp::Reverse(u.span.end), u.element));
@@ -820,6 +829,7 @@ impl Walk<'_> {
             priority: h.priority,
             span,
             body_span: file_body(root),
+            continuation: Vec::new(),
         });
     }
 
@@ -909,6 +919,7 @@ impl Walk<'_> {
             priority,
             span: core.span,
             body_span: core.body_span,
+            continuation: Vec::new(),
         });
     }
 
@@ -1336,6 +1347,46 @@ fn clip_bodies(nodes: &mut [SemanticNode]) {
         if next < n.span.end && next < n.body_span.end {
             n.body_span.end = next.max(n.body_span.start);
         }
+    }
+}
+
+/// Each node's continuation: the parts of its element after its body that no
+/// nested node covers (see the module doc). Nodes are in document order and
+/// their spans nest, so a node's direct children are reached by starting at
+/// the next node and jumping over each child's own subtree; `past[j]` is the
+/// first node after `j`'s subtree. Each node is visited once as a direct
+/// child, so the pass is linear however deep the nesting.
+fn continuations(nodes: &mut [SemanticNode]) {
+    let len = nodes.len();
+    let mut past = vec![len; len];
+    let mut open: Vec<usize> = Vec::new();
+    for j in 0..len {
+        while let Some(&top) = open.last() {
+            if nodes[j].span.start >= nodes[top].span.end {
+                past[top] = j;
+                open.pop();
+            } else {
+                break;
+            }
+        }
+        open.push(j);
+    }
+    for i in 0..len {
+        let (end, mut cursor) = (nodes[i].span.end, nodes[i].body_span.end);
+        let mut out = Vec::new();
+        let mut j = i + 1;
+        while j < len && nodes[j].span.start < end {
+            let child = nodes[j].span;
+            if child.start > cursor {
+                out.push(Span::new(cursor as usize, child.start as usize));
+            }
+            cursor = cursor.max(child.end);
+            j = past[j];
+        }
+        if cursor < end {
+            out.push(Span::new(cursor as usize, end as usize));
+        }
+        nodes[i].continuation = out;
     }
 }
 

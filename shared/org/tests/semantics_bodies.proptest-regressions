@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 31d9add9cf28b37e3e25c4a2acee2c3349f0ad0d5d7ae4011e2418d1060485a9 # shrinks to pieces = [(0, 0, true, false, 0)], file_id = true
+cc 29a76fa4bb1091790bfd46a1e8ca2cccd79c16db816a18623c174d9373065328 # shrinks to pieces = [(4, 0, false, false, 1), (0, 0, true, false, 0), (4, 0, false, true, 1)], file_id = true
