@@ -20,8 +20,8 @@ filter = "test(the_in_memory_cleanup_counts_property_links_too)"
 ref = "#1106: the in-memory path counts property links too"
 [[mutant.edit]]
 file = "crates/core/src/editor/kb_ops/watchers.rs"
-find = '''            return Ok(orphans.into_iter().filter(|id| !linked.contains(id)).collect());'''
-replace = '''            return Ok(orphans);'''
+find = '''                .filter(|id| !linked.contains(id))'''
+replace = '''                .filter(|_| true)'''
 
 [[mutant]]
 id = "kb-orphan-cleanup/falls-back-to-links"
