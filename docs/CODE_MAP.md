@@ -64,6 +64,7 @@ graph TD
     mae_make[mae-make]
     mae_mcp --> mae_crypto
     mae_mcp --> mae_effect_sandbox
+    mae_names[mae-names]
     mae_org[mae-org]
     mae_org_wasm --> mae_org
     mae_renderer --> mae_core
@@ -79,6 +80,7 @@ graph TD
     mae_snippets[mae-snippets]
     mae_spell[mae-spell]
     mae_sync --> mae_crypto
+    mae_sync --> mae_names
     mae_syntax[mae-syntax]
 ```
 
@@ -463,6 +465,15 @@ Source: `shared/mcp/src/lib.rs`
 | `too_large` | fn |
 | `read_message_limited` | fn |
 | `handle_request` | fn |
+
+## mae-names
+
+Source: `shared/names/src/lib.rs`
+
+| Item | Kind |
+|------|------|
+| `fold_key` | fn |
+| `nfd_len` | fn |
 
 ## mae-org
 

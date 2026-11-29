@@ -147,7 +147,7 @@ targets = ["-p", "mae-sync", "--lib"]
 filter = "test(names_fold_by_unicode_default_case_folding)"
 ref = "the one-file key uses full default case folding (C+F), not lowercase (D4)"
 [[mutant.edit]]
-file = "shared/sync/src/portable_name.rs"
+file = "shared/names/src/lib.rs"
 find = '''    let decomposed: String = name.nfd().collect();
     CaseMapper::new()
         .fold_string(&decomposed)

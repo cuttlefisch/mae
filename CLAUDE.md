@@ -95,6 +95,7 @@ direction **backwards** for five leaf crates.
 | `mae-site` | The web core (ADR-119): one derivation of a KB into sanitised pages, for the daemon's live app and the static export | `mae-org`, `ammonia` |
 | `mae-org` | Org parser — lossless tree, semantics, renderers (ADR-112); its own version line | `rowan` |
 | `mae-org-wasm` | WASM facade over `mae-org` for browser clients | `mae-org` |
+| `mae-names` | The one caseless key for names (`fold_key`: attachment names, kind keys, KB-type labels); its own version line, Unicode crates pinned exactly | `icu_casemap`, `unicode-normalization` |
 | `mae-crypto` | Content-key and identity crypto shared by the editor, daemon and WASM | `chacha20poly1305`, `x25519-dalek`, `ed25519-dalek`, `argon2` |
 | `mae-crypto-wasm` | WASM facade over `mae-crypto` | `mae-crypto` |
 | `mae-effect-sandbox` | Test-time guard: whether the current thread may perform real external effects | *(none)* |

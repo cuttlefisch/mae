@@ -2991,6 +2991,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mae-names"
+version = "0.1.0"
+dependencies = [
+ "icu_casemap",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "mae-org"
 version = "0.13.0"
 dependencies = [
@@ -3017,8 +3025,8 @@ dependencies = [
  "base64 0.23.1",
  "ed25519-dalek 2.2.0",
  "hex",
- "icu_casemap",
  "mae-crypto",
+ "mae-names",
  "rand 0.10.3",
  "ropey",
  "serde",
@@ -3026,7 +3034,6 @@ dependencies = [
  "sha2 0.11.0",
  "similar",
  "tracing",
- "unicode-normalization",
  "yrs",
  "zeroize",
 ]

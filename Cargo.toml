@@ -20,6 +20,7 @@ members = [
     "crates/spell",
     "crates/canvas",
     "shared/kb",
+    "shared/names",
     "shared/sync",
     "shared/mcp",
     "shared/effect-sandbox",

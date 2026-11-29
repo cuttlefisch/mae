@@ -133,8 +133,11 @@ A closed list of values is a vocabulary (D4), never an alternation.
 
 Nothing in a type is evaluated. Selectors and conditions are a small declared grammar (D6.1), not
 code. The type note's reader, the schema export and the composition rules (D14) live in a pure
-crate with no I/O, `mae-kbtypes` (it depends on mae-org only), so the editor, the daemon and the
-browser run the same code. mae-scheme gets read and write primitives over the same data: `(kb-type
+crate with no I/O, `mae-kbtypes`, so the editor, the daemon and the browser run the same code. It
+depends on mae-org and on `mae-names` only. `mae-names` holds ADR-114 D3's one caseless key
+(`fold_key`), moved out of mae-sync, which re-exports it, so the pure crate needs neither the CRDT
+crate nor Unicode case-folding data in mae-org's WASM. The key is stored identity, so its Unicode
+crates are pinned exactly and its keys are pinned in tests. mae-scheme gets read and write primitives over the same data: `(kb-type
 NAME)` returns it as an association list, and a `define-kb-type` helper writes the note through the
 write path.
 

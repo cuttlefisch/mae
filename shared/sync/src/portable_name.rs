@@ -3,40 +3,10 @@
 //! names are the same file there. One definition, for every caller that turns
 //! a stored name into a path.
 
-use icu_casemap::CaseMapper;
-use unicode_normalization::UnicodeNormalization;
-
-/// Two names that are one file on a case-insensitive or
-/// normalization-insensitive filesystem (APFS and NTFS by default, many
-/// mounts) share this key: Unicode canonical caseless matching (Unicode
-/// §3.13, D145), `NFD(toCasefold(NFD(name)))`, written in NFC.
-///
-/// `toCasefold` is full default case folding, the C and F mappings of
-/// `CaseFolding.txt`, from ICU4X's compiled data. Not `str::to_lowercase`:
-/// lowercase keeps `ſ` and `s`, `ς` and `σ`, `ß` and `ss` apart, and folding
-/// does not. Not the Turkic (T) mappings either, and no locale anywhere, so
-/// every peer computes the same key for the same name: `İ` folds to `i` plus
-/// a combining dot (not to `i`), and dotless `ı` folds to itself. Unicode
-/// keeps case folding stable for assigned characters, so a peer on an older
-/// Unicode release only differs on characters it does not know yet.
-///
-/// The NFD before folding is what makes folding see a character's decomposed
-/// marks (`U+0345` folds to `ι` only once separated); the NFC after it is
-/// only the spelling of the key, as NFD and NFC are each one-to-one on
-/// canonically equivalent strings.
-pub fn fold_key(name: &str) -> String {
-    let decomposed: String = name.nfd().collect();
-    CaseMapper::new()
-        .fold_string(&decomposed)
-        .nfc()
-        .collect::<String>()
-}
-
-/// Length in UTF-8 bytes of `name`'s NFD form: what APFS stores, so the
-/// bytes it counts against `NAME_MAX`.
-pub fn nfd_len(name: &str) -> usize {
-    name.nfd().map(char::len_utf8).sum()
-}
+/// The caseless key and the NFD length now live in `mae-names`, so a pure
+/// crate can use them without this one (ADR-121 D2). Re-exported here, the
+/// same functions, so no caller changes.
+pub use mae_names::{fold_key, nfd_len};
 
 /// Unicode general category Cf (format: zero-width and bidirectional
 /// controls, soft hyphen, tags, …), from Unicode 15.1
@@ -120,3 +90,7 @@ pub fn is_windows_device_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
     WINDOWS_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem))
 }
+
+#[cfg(test)]
+#[path = "portable_name_key_tests.rs"]
+mod key_tests;

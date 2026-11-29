@@ -1,0 +1,23 @@
+[package]
+name = "mae-names"
+description = "MAE's one caseless key for names: Unicode canonical caseless matching (ADR-114 D3, ADR-115 D4)"
+# Its own version, not the workspace's: MAE's release bump edits only the root
+# workspace version and the crates it lists. The key is stored identity
+# (attachment names, kind keys, KB-type labels), so a change to what it
+# computes is a new version and a migration, never a patch.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Both pinned EXACTLY: their Unicode data is what the key is computed from, so
+# a version bump is a stored-key change. It gets its own PR, with the pinned
+# keys in this crate's and mae-sync's tests re-checked, never a side effect of
+# `cargo update`. These are the versions both lock files resolved when the key
+# moved here from mae-sync.
+#
+# Canonical decomposition and composition (NFD before folding, NFC after).
+unicode-normalization = "=0.1.26"
+# Full default case folding (CaseFolding.txt C+F). ICU4X, the Unicode
+# Consortium's own library (Unicode-3.0, allowed by deny.toml).
+icu_casemap = "=2.2.0"
