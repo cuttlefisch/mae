@@ -1,0 +1,13 @@
+# kb seed --title (#1118 A1): the title a seed sets when it creates a KB
+# (daemon/src/seed/apply.rs build_collection). Tests:
+# daemon/src/seed/tests/apply_tests.rs.
+
+[[mutant]]
+id = "daemon-seed-title/title-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_seeded_kb_lists_under_its_title_and_keeps_its_id)"
+[[mutant.edit]]
+file = "daemon/src/seed/apply.rs"
+find = '''    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, t.owner.label());'''
+replace = '''    let mut coll = KbCollectionDoc::new_owned(t.kb_id, &fp, t.owner.label());'''
