@@ -738,7 +738,9 @@ pub fn property_edges(
     keys.sort();
     let mut own = String::from(":PROPERTIES:\n");
     for (k, v) in &keys {
-        if !v.contains('\n') && !k.is_empty() && !k.contains([':', ' ', '\t']) {
+        // A key or value that would break the drawer line (a line break
+        // forges a property or ends the drawer) is no property at all.
+        if !v.contains(['\n', '\r']) && !k.is_empty() && !k.contains([':', ' ', '\t', '\n', '\r']) {
             own.push_str(&format!(":{k}: {v}\n"));
         }
     }

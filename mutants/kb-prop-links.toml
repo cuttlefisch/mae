@@ -186,3 +186,47 @@ ref = "Org reads :properties: in any case, so the fast path must too"
 file = "shared/kb/src/org_ingest.rs"
 find = '''        .any(|w| w.eq_ignore_ascii_case(b":PROPERTIES:"))'''
 replace = '''        .any(|w| w == b":PROPERTIES:")'''
+
+[[mutant]]
+id = "kb-prop-links/stale-prop-row-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(after_an_older_binary_rewrote_a_body_stale_rows_are_not_read_and_the_next_open_rederives) | test(the_next_open_collects_the_property_rows_of_a_node_an_older_binary_deleted)"
+ref = "review: a prop_links row derived from another text is never read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                Some(current.as_str()) == r[6].get_str()'''
+replace = '''                !current.is_empty()'''
+
+[[mutant]]
+id = "kb-prop-links/added-link-keeps-drawer-row"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_link_added_after_remove_link_is_never_hidden_as_a_drawer_duplicate)"
+ref = "review: a link written straight into links is never hidden as a drawer duplicate"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            { ?[src, dst, rel_type] <- [[$src, $dst, $rel_type]]'''
+replace = '''            { ?[src, dst, rel_type] <- [['', '', '']]'''
+
+[[mutant]]
+id = "kb-prop-links/remove-link-keeps-drawer-row"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_link_added_after_remove_link_is_never_hidden_as_a_drawer_duplicate)"
+ref = "review: remove_link removes the pair's drawer rows"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            { ?[src, dst, rel_type] := src = $src, dst = $dst, *drawer_body_links{src, dst, rel_type}'''
+replace = '''            { ?[src, dst, rel_type] := src = $src, dst = $dst, *drawer_body_links{src, dst, rel_type}, false'''
+
+[[mutant]]
+id = "kb-prop-links/line-break-key-accepted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "property_edges_tests"]
+filter = "test(a_hostile_key_or_value_forges_nothing)"
+ref = "review: a key with a line break cannot forge a drawer line"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''!k.contains([':', ' ', '\t', '\n', '\r'])'''
+replace = '''!k.contains([':', ' ', '\t'])'''

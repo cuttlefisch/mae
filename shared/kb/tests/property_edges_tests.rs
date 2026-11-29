@@ -190,3 +190,19 @@ fn a_lower_case_or_indented_drawer_is_still_read() {
         assert_eq!(p.drawer_only, pairs(&[("lib:z", "references")]), "{body:?}");
     }
 }
+
+/// A key or value with a line break (or a CR) cannot forge a drawer line in
+/// the node's own properties: it is no property at all.
+#[test]
+fn a_hostile_key_or_value_forges_nothing() {
+    let p = derive(
+        &[
+            ("x\n:cites: [[id:evil:a][a]]\n:end", "[[id:evil:b][b]]"),
+            ("uses\r", "[[id:evil:c][c]]"),
+            ("uses", "[[id:lib:ok][ok]]\r:cites: [[id:evil:d][d]]"),
+            ("owned_by", "[[id:team:x][X]]"),
+        ],
+        "",
+    );
+    assert_eq!(facts(&p), pairs(&[("team:x", "owned_by")]));
+}

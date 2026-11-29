@@ -253,6 +253,27 @@ fn after_an_older_binary_rewrote_a_body_stale_rows_are_not_read_and_the_next_ope
             store.drawer_dups(Some("svc:cart")).unwrap().is_empty(),
             "stale"
         );
+        // Until a rederive runs, no row derived from the old text is read
+        // through any reader: the `all` reading is `links` alone.
+        let keys = |v: Vec<Link>| {
+            let mut v: Vec<Row> = v.into_iter().map(|l| (l.src, l.dst, l.rel_type)).collect();
+            v.sort();
+            v
+        };
+        assert!(store.prop_links_from("svc:cart").unwrap().is_empty());
+        assert!(store.load_all_prop_links().unwrap().is_empty());
+        assert_eq!(
+            keys(
+                store
+                    .edges_from("svc:cart", PropertyEdgeReading::All)
+                    .unwrap()
+            ),
+            keys(store.links_from("svc:cart").unwrap())
+        );
+        assert_eq!(
+            keys(store.all_edges(PropertyEdgeReading::All).unwrap()),
+            keys(store.load_all_links().unwrap())
+        );
         store.set_meta(DERIVATION_VERSION_KEY, "3").unwrap();
     }
     let store = store_at(&path);
@@ -274,6 +295,10 @@ fn the_next_open_collects_the_property_rows_of_a_node_an_older_binary_deleted() 
         store
             .run_mut("?[id] <- [['svc:cart']] :rm nodes {id}")
             .unwrap();
+        assert!(
+            store.load_all_prop_links().unwrap().is_empty(),
+            "a deleted node's rows are never read"
+        );
         store.set_meta(DERIVATION_VERSION_KEY, "3").unwrap();
     }
     let store = store_at(&path);
@@ -397,4 +422,31 @@ fn seeded_random_writes_keep_every_relation_the_derivation() {
             assert_eq!(got_links, want_links, "seed {seed} node {id}");
         }
     }
+}
+
+/// A link written straight into `links` is a fact of its own: a drawer row
+/// left from the body must not hide it in the `all` reading.
+#[test]
+fn a_link_added_after_remove_link_is_never_hidden_as_a_drawer_duplicate() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store_at(&tmp.path().join("kb"));
+    store.insert_node(&shop_node()).unwrap();
+    store.remove_link("svc:cart", "host:a").unwrap();
+    assert!(store.drawer_dups(Some("svc:cart")).unwrap().is_empty());
+    store.insert_node(&shop_node()).unwrap();
+    store
+        .add_typed_link("svc:cart", "host:a", "references", 1.0)
+        .unwrap();
+    let all: Vec<Row> = store
+        .edges_from("svc:cart", PropertyEdgeReading::All)
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.src, l.dst, l.rel_type))
+        .filter(|r| r.1 == "host:a")
+        .collect();
+    assert!(
+        all.contains(&r("svc:cart", "host:a", "references")),
+        "{all:?}"
+    );
+    assert!(all.contains(&r("svc:cart", "host:a", "runs_on")), "{all:?}");
 }

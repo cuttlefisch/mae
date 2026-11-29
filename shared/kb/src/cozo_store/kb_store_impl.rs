@@ -350,8 +350,10 @@ impl KbStore for CozoKbStore {
     fn add_link(&self, src: &str, dst: &str, display: Option<&str>) -> Result<(), KbStoreError> {
         let now = self.now_epoch();
         self.run_mut_params(
-            r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, "related_to", $display, 1.0, 1.0, $now]]
-            :put links {src, dst, rel_type => display, weight, confidence, created_at}"#,
+            r#"{ ?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, "related_to", $display, 1.0, 1.0, $now]]
+            :put links {src, dst, rel_type => display, weight, confidence, created_at} }
+            { ?[src, dst, rel_type] <- [[$src, $dst, "related_to"]]
+            :rm drawer_body_links {src, dst, rel_type} }"#,
             btree_params([
                 ("src", dv_str(src)),
                 ("dst", dv_str(dst)),
@@ -370,6 +372,8 @@ impl KbStore for CozoKbStore {
               :rm links {src, dst, rel_type} }
             { ?[src, dst, rel_type, origin] := src = $src, dst = $dst, origin = 'body', *link_meta{src, dst, rel_type, origin}
               :rm link_meta {src, dst, rel_type, origin} }
+            { ?[src, dst, rel_type] := src = $src, dst = $dst, *drawer_body_links{src, dst, rel_type}
+              :rm drawer_body_links {src, dst, rel_type} }
             "#,
             btree_params([("src", dv_str(src)), ("dst", dv_str(dst))]),
         )
