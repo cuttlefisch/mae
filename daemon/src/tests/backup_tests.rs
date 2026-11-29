@@ -172,6 +172,27 @@ fn verify_fails_on_a_changed_file_and_on_a_count_the_manifest_disagrees_with() {
     bytes[last] ^= 0xff;
     std::fs::write(&store, bytes).unwrap();
     assert_ne!(backup::run_verify(&dir), 0, "a flipped byte must fail");
+    // And the corrupt store is reported, never opened: whether an open of it
+    // would panic depends on which page the flipped byte lands in, so the
+    // exit code alone cannot show that verify kept its hands off it.
+    let report = crate::backup::verify_report(&dir).unwrap();
+    let key = &m.stores[1].key;
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.starts_with(key.as_str()) && p.contains("not opened")),
+        "{:?}",
+        report.problems
+    );
+    assert!(
+        !report
+            .lines
+            .iter()
+            .any(|l| l.starts_with(&format!("{key}="))),
+        "a store that failed its hash gets no count: {:?}",
+        report.lines
+    );
 
     let dir = f.root.join("count");
     backup::run_restore(&archive, &dir).unwrap();

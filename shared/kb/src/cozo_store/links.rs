@@ -6,6 +6,13 @@ use super::util::{btree_params, cozo_err, dv_str, parse_link_row};
 use super::*;
 use crate::LinkMeta;
 
+/// `$id` bound to `id`, or no parameters.
+fn id_param(id: Option<&str>) -> BTreeMap<String, DataValue> {
+    id.map(|i| ("id".to_string(), dv_str(i)))
+        .into_iter()
+        .collect()
+}
+
 impl CozoKbStore {
     /// The graph edges a node's body declares -- the ONE derivation every
     /// write path stores (the editor's `insert_node` and the daemon projector,
@@ -43,6 +50,54 @@ impl CozoKbStore {
                 attrs_json: String,
                 body_sha: String
             }"#;
+
+    /// `prop_links`' definition (ADR-121 D5.4): `links`' shape, holding every
+    /// property-origin edge. An older binary never reads or writes it, which
+    /// is what keeps rollback exact.
+    pub(super) const PROP_LINKS_DDL: &'static str = r#":create prop_links {
+                src: String,
+                dst: String,
+                rel_type: String
+                =>
+                display: String,
+                weight: Float,
+                confidence: Float,
+                created_at: Int
+            }"#;
+
+    /// `drawer_body_links`' definition (ADR-121 T1 amendment): the `links`
+    /// rows every occurrence of which is a link in a property-drawer value
+    /// that also made a `prop_links` row. The same written link, derived
+    /// twice; a reader of both relations counts it once. `body_sha` as in
+    /// `link_meta`: a row an older binary left stale is never read.
+    pub(super) const DRAWER_BODY_LINKS_DDL: &'static str = r#":create drawer_body_links {
+                src: String,
+                dst: String,
+                rel_type: String
+                =>
+                body_sha: String
+            }"#;
+
+    /// The property edges of `node` (ADR-121 D5.1/D5.2) and its drawer-only
+    /// body rows: [`crate::org_ingest::property_edges`] over its stored
+    /// properties and body.
+    pub fn derived_prop_links(node: &Node) -> crate::org_ingest::PropertyEdges {
+        crate::org_ingest::property_edges(&node.id, &node.properties, &node.body, &node.edges())
+    }
+
+    /// A `drawer_body_links` row: `[src, dst, rel_type, body_sha]`.
+    pub(super) fn drawer_row(
+        src: &str,
+        (dst, rel): &(String, String),
+        body_sha: &str,
+    ) -> DataValue {
+        DataValue::List(vec![
+            dv_str(src),
+            dv_str(dst),
+            dv_str(rel),
+            dv_str(body_sha),
+        ])
+    }
 
     /// The fingerprint of the body a `link_meta` row was derived from. A row
     /// whose fingerprint differs from the node's current body is stale (an
@@ -99,8 +154,13 @@ impl CozoKbStore {
                  *nodes{id: $src, body}, \
                  *links{src: $src, dst, rel_type}, \
                  *link_meta{src: $src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha}, \
-                 origin = 'body' \
-                 :order dst, rel_type",
+                 origin = 'body' \n\
+                 ?[dst, rel_type, origin, span_start, span_end, attrs_json, body_sha, body] := \
+                 *nodes{id: $src, body}, \
+                 *prop_links{src: $src, dst, rel_type}, \
+                 *link_meta{src: $src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha}, \
+                 origin = 'property' \
+                 :order dst, rel_type, origin",
                 btree_params([("src", dv_str(src))]),
             )
             .map_err(cozo_err)?
@@ -128,6 +188,124 @@ impl CozoKbStore {
             .collect())
     }
 
+    /// The `prop_links` rows of `src` (ADR-121 T1) derived from its CURRENT
+    /// body and properties (see [`Self::fresh_prop_rows`]).
+    pub fn prop_links_from(&self, src: &str) -> Result<Vec<Link>, KbStoreError> {
+        self.fresh_prop_rows(Some(src))
+    }
+
+    /// Every `prop_links` row derived from its node's current text, ordered
+    /// as [`Self::load_all_links`] orders `links`.
+    pub fn load_all_prop_links(&self) -> Result<Vec<Link>, KbStoreError> {
+        self.fresh_prop_rows(None)
+    }
+
+    /// `prop_links` rows (all, or `src`'s) whose property `link_meta` row was
+    /// derived from the node's CURRENT body. `prop_links` carries no
+    /// fingerprint of its own, so its `link_meta` row's `body_sha` is the
+    /// freshness check: an older binary rewrites a body (or deletes a node)
+    /// without touching either relation, and a rederive pass interrupted, or
+    /// racing a writer, can leave rows of an older text. None of those is
+    /// read. A row of a node's own properties is checked the same way: every
+    /// write that changes the properties rewrites the node's rows with the
+    /// new body's fingerprint.
+    fn fresh_prop_rows(&self, src: Option<&str>) -> Result<Vec<Link>, KbStoreError> {
+        let head = "?[src, dst, rel_type, display, weight, confidence, body_sha, body] :=";
+        let join = "*prop_links{src, dst, rel_type, display, weight, confidence}, \
+                    *link_meta{src, dst, rel_type, origin, body_sha}, origin = 'property', \
+                    *nodes{id: src, body}";
+        let script = match src {
+            Some(_) => format!("{head} src = $id, {join}"),
+            None => format!("{head} {join} :order src, dst"),
+        };
+        let rows = self
+            .run_immut_params(&script, id_param(src))
+            .map_err(cozo_err)?
+            .rows;
+        let mut sha_of: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        Ok(rows
+            .iter()
+            .filter(|r| {
+                let id = r[0].get_str().unwrap_or("").to_string();
+                let current = sha_of
+                    .entry(id)
+                    .or_insert_with(|| Self::body_sha(r[7].get_str().unwrap_or("")));
+                Some(current.as_str()) == r[6].get_str()
+            })
+            .filter_map(|r| parse_link_row(r))
+            .collect())
+    }
+
+    /// The `drawer_body_links` rows (all, or `src`'s) derived from their
+    /// node's CURRENT body: a row an older binary left behind after
+    /// rewriting the body is never read (as [`Self::link_meta_from`]).
+    pub fn drawer_dups(
+        &self,
+        src: Option<&str>,
+    ) -> Result<std::collections::HashSet<(String, String, String)>, KbStoreError> {
+        let script = match src {
+            Some(_) => {
+                "?[src, dst, rel_type, body_sha, body] := src = $id, \
+                 *drawer_body_links{src, dst, rel_type, body_sha}, *nodes{id: src, body}"
+            }
+            None => {
+                "?[src, dst, rel_type, body_sha, body] := \
+                 *drawer_body_links{src, dst, rel_type, body_sha}, *nodes{id: src, body}"
+            }
+        };
+        let rows = self
+            .run_immut_params(script, id_param(src))
+            .map_err(cozo_err)?
+            .rows;
+        let s = |r: &[DataValue], i: usize| r[i].get_str().unwrap_or("").to_string();
+        let mut sha_of: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        Ok(rows
+            .iter()
+            .filter(|r| {
+                let fresh = sha_of
+                    .entry(s(r, 0))
+                    .or_insert_with(|| Self::body_sha(r[4].get_str().unwrap_or("")));
+                *fresh == s(r, 3)
+            })
+            .map(|r| (s(r, 0), s(r, 1), s(r, 2)))
+            .collect())
+    }
+
+    /// `src`'s outgoing edges under `reading` (ADR-121 D1).
+    pub fn edges_from(
+        &self,
+        src: &str,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        let body = KbStore::links_from(self, src)?;
+        match reading {
+            crate::PropertyEdgeReading::Declared => Ok(body),
+            crate::PropertyEdgeReading::All => Ok(crate::union_edges(
+                body,
+                self.prop_links_from(src)?,
+                &self.drawer_dups(Some(src))?,
+            )),
+        }
+    }
+
+    /// Every edge under `reading` (ADR-121 D1).
+    pub fn all_edges(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<Vec<Link>, KbStoreError> {
+        let body = self.load_all_links()?;
+        match reading {
+            crate::PropertyEdgeReading::Declared => Ok(body),
+            crate::PropertyEdgeReading::All => Ok(crate::union_edges(
+                body,
+                self.load_all_prop_links()?,
+                &self.drawer_dups(None)?,
+            )),
+        }
+    }
+
     /// The `meta_members` rows a node's body declares: its `#+TRANSCLUDE:`
     /// members `(member, role)`, in document order (ADR-112 O4).
     pub fn derived_members(node: &Node) -> Vec<(String, String)> {
@@ -144,11 +322,23 @@ impl CozoKbStore {
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
         let sha = Self::body_sha(&node.body);
-        let (link_rows, meta_rows): (Vec<DataValue>, Vec<DataValue>) =
+        let (link_rows, mut meta_rows): (Vec<DataValue>, Vec<DataValue>) =
             Self::derived_links_full(node)
                 .iter()
                 .map(|e| Self::edge_row_values(&node.id, e, now.clone(), &sha))
                 .unzip();
+        let props = Self::derived_prop_links(node);
+        let (prop_rows, prop_meta): (Vec<DataValue>, Vec<DataValue>) = props
+            .edges
+            .iter()
+            .map(|e| Self::edge_row_values(&node.id, e, now.clone(), &sha))
+            .unzip();
+        meta_rows.extend(prop_meta);
+        let drawer_rows: Vec<DataValue> = props
+            .drawer_only
+            .iter()
+            .map(|k| Self::drawer_row(&node.id, k, &sha))
+            .collect();
         let member_rows: Vec<DataValue> = Self::derived_members(node)
             .into_iter()
             .enumerate()
@@ -164,6 +354,8 @@ impl CozoKbStore {
         let mut params = node_params;
         params.insert("link_rows".into(), DataValue::List(link_rows));
         params.insert("meta_rows".into(), DataValue::List(meta_rows));
+        params.insert("prop_rows".into(), DataValue::List(prop_rows));
+        params.insert("drawer_rows".into(), DataValue::List(drawer_rows));
         params.insert("member_rows".into(), DataValue::List(member_rows));
         params.insert(
             "attachment_rows".into(),
@@ -177,10 +369,14 @@ impl CozoKbStore {
         // then saw "database is locked".
         #[allow(unused_mut)]
         let mut script = format!(
-            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::NODE_PUT_SCRIPT,
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_BULK_SCRIPT.replace("$rows", "$link_rows"),
+            Self::PROP_LINKS_FROM_RM_SCRIPT,
+            Self::PROP_LINK_BULK_SCRIPT.replace("$rows", "$prop_rows"),
+            Self::DRAWER_LINKS_FROM_RM_SCRIPT,
+            Self::DRAWER_LINK_BULK_SCRIPT.replace("$rows", "$drawer_rows"),
             Self::LINK_META_FROM_RM_SCRIPT,
             Self::LINK_META_BULK_SCRIPT.replace("$rows", "$meta_rows"),
             Self::META_MEMBERS_RM_SCRIPT,
@@ -240,9 +436,14 @@ impl CozoKbStore {
         confidence: f64,
     ) -> Result<(), KbStoreError> {
         let now = self.now_epoch();
+        // A row written here is a fact of its own, never the duplicate of a
+        // drawer link: its `drawer_body_links` row (if any) goes in the same
+        // transaction.
         self.run_mut_params(
-            r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, $rel_type, "", $weight, $confidence, $now]]
-            :put links {src, dst, rel_type => display, weight, confidence, created_at}"#,
+            r#"{ ?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, $rel_type, "", $weight, $confidence, $now]]
+            :put links {src, dst, rel_type => display, weight, confidence, created_at} }
+            { ?[src, dst, rel_type] <- [[$src, $dst, $rel_type]]
+            :rm drawer_body_links {src, dst, rel_type} }"#,
             btree_params([
                 ("src", dv_str(src)),
                 ("dst", dv_str(dst)),
@@ -268,9 +469,10 @@ impl CozoKbStore {
     ) -> Result<(), KbStoreError> {
         self.run_mut_params(
             &format!(
-                "{{ {} }}\n{{ {} }}",
+                "{{ {} }}\n{{ {} }}\n{{ {} }}",
                 Self::LINKS_FROM_RM_SCRIPT,
-                Self::LINK_META_FROM_RM_SCRIPT
+                Self::LINK_META_BODY_FROM_RM_SCRIPT,
+                Self::DRAWER_LINKS_FROM_RM_SCRIPT
             ),
             btree_params([("id", dv_str(src))]),
         )
@@ -328,25 +530,13 @@ impl CozoKbStore {
     ///
     /// Idempotent — uses :put (upsert) so re-running is safe.
     pub fn seed_typed_relationships(&self) -> Result<usize, KbStoreError> {
-        let now = self.now_epoch();
         let relationships = Self::SEEDED_RELATIONSHIPS;
-        let count = relationships.len();
+        // The one single-row writer of `links` (principle #8): the row, and the
+        // `drawer_body_links` row it makes wrong, in one transaction.
         for (src, dst, rel_type, weight) in relationships {
-            self.run_mut_params(
-                r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- [[$src, $dst, $rel_type, "", $weight, 1.0, $now]]
-                :put links {src, dst, rel_type => display, weight, confidence, created_at}"#,
-                btree_params([
-                    ("src", dv_str(src)),
-                    ("dst", dv_str(dst)),
-                    ("rel_type", dv_str(rel_type)),
-                    ("weight", DataValue::from(*weight)),
-                    ("now", DataValue::from(now)),
-                ]),
-            )
-            .map_err(cozo_err)?;
+            self.add_typed_link_with_confidence(src, dst, rel_type, *weight, 1.0)?;
         }
-
-        Ok(count)
+        Ok(relationships.len())
     }
     /// Load all links from CozoDB.
     pub fn load_all_links(&self) -> Result<Vec<Link>, KbStoreError> {

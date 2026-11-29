@@ -375,6 +375,11 @@ impl CozoKbStore {
         // Readers always join it with `links`, so a row an older binary left
         // behind is never seen.
         self.create_if_absent(Self::LINK_META_DDL)?;
+        // ADR-121 D5.4 and the T1 amendment: property-origin edges, and the
+        // body rows that are the same written link as one. Siblings again,
+        // for the same reason: an older binary never touches them.
+        self.create_if_absent(Self::PROP_LINKS_DDL)?;
+        self.create_if_absent(Self::DRAWER_BODY_LINKS_DDL)?;
 
         // Pending updates (offline queue)
         self.create_if_absent(

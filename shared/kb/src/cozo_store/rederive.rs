@@ -33,7 +33,10 @@ use std::collections::HashMap;
 ///   never deleted by the pass. Before `1`, no stamp.
 /// - `3`: each derived edge's `link_meta` row (ADR-121 D5.4) and its
 ///   `links.display`.
-pub const DERIVATION_VERSION: &str = "3";
+/// - `4`: property edges in `prop_links`, their `link_meta` rows, and the
+///   drawer-only body rows in `drawer_body_links` (ADR-121 T1). `links` is
+///   unchanged.
+pub const DERIVATION_VERSION: &str = "4";
 
 /// `instance_meta` key holding the [`DERIVATION_VERSION`] of the stored rows.
 pub(super) const DERIVATION_VERSION_KEY: &str = "edge_derivation_version";
@@ -58,6 +61,8 @@ pub struct RederiveReport {
     pub links_written: usize,
     /// Nodes whose `meta_members` rows changed.
     pub members_changed: usize,
+    /// `prop_links` rows the pass holds afterwards (ADR-121 T1).
+    pub prop_links: usize,
 }
 
 impl RederiveReport {
@@ -152,11 +157,15 @@ impl CozoKbStore {
         for batch in ids.chunks(REDERIVE_BATCH) {
             self.rederive_batch(batch, &mut report)?;
         }
-        // `link_meta` rows of nodes that no longer exist: an older binary's
-        // `delete_node` removed the node and its links but not these.
+        // Rows of nodes that no longer exist: an older binary's `delete_node`
+        // removed the node and its links but not these.
         self.run_mut(
-            "?[src, dst, rel_type, origin] := *link_meta{src, dst, rel_type, origin}, not *nodes{id: src} \
-             :rm link_meta {src, dst, rel_type, origin}",
+            "{ ?[src, dst, rel_type, origin] := *link_meta{src, dst, rel_type, origin}, not *nodes{id: src} \
+               :rm link_meta {src, dst, rel_type, origin} }\n\
+             { ?[src, dst, rel_type] := *prop_links{src, dst, rel_type}, not *nodes{id: src} \
+               :rm prop_links {src, dst, rel_type} }\n\
+             { ?[src, dst, rel_type] := *drawer_body_links{src, dst, rel_type}, not *nodes{id: src} \
+               :rm drawer_body_links {src, dst, rel_type} }",
         )
         .map_err(cozo_err)?;
         Ok(report)
@@ -172,11 +181,16 @@ impl CozoKbStore {
             now: self.now_epoch(),
             ..Plan::default()
         };
-        for (id, body) in std::mem::take(&mut stored.bodies) {
+        for (id, body, properties) in std::mem::take(&mut stored.bodies) {
             report.nodes += 1;
-            // Only `id` and `body` are read by the derivations.
-            let node = Node::new(id, "", NodeKind::Note, body);
+            // Only `id`, `body` and `properties` are read by the derivations.
+            let mut node = Node::new(id, "", NodeKind::Note, body);
+            node.properties = properties;
             plan.links(&node, stored.links.remove(&node.id).unwrap_or_default());
+            plan.props(
+                &node,
+                stored.prop_created.remove(&node.id).unwrap_or_default(),
+            );
             if plan.members(&node, stored.members.remove(&node.id).unwrap_or_default()) {
                 report.members_changed += 1;
             }
@@ -184,6 +198,7 @@ impl CozoKbStore {
         report.links_removed += plan.rm_links.len();
         report.typed_kept += plan.typed_kept;
         report.links_written += plan.put_links.len();
+        report.prop_links += plan.put_props.len();
         self.write_plan(plan)
     }
 
@@ -202,8 +217,21 @@ impl CozoKbStore {
             r.get(i).and_then(|v| v.get_str()).unwrap_or("").to_string()
         };
         let mut out = Stored::default();
-        for r in rows("ids[id] <- $ids\n?[id, body] := ids[id], *nodes{id, body}")? {
-            out.bodies.push((s(&r, 0), s(&r, 1)));
+        for r in rows(
+            "ids[id] <- $ids\n?[id, body, properties_json] := ids[id], *nodes{id, body, properties_json}",
+        )? {
+            let properties = serde_json::from_str(&s(&r, 2)).unwrap_or_default();
+            out.bodies.push((s(&r, 0), s(&r, 1), properties));
+        }
+        for r in rows(
+            "ids[src] <- $ids\n?[src, dst, rel_type, created_at] := \
+             ids[src], *prop_links{src, dst, rel_type, created_at}",
+        )? {
+            let created = r.get(3).and_then(|v| v.get_int()).unwrap_or(0);
+            out.prop_created
+                .entry(s(&r, 0))
+                .or_default()
+                .insert((s(&r, 1), s(&r, 2)), created);
         }
         for r in rows(
             "ids[src] <- $ids\n?[src, dst, rel_type, weight, confidence, created_at, display] := \
@@ -247,10 +275,20 @@ impl CozoKbStore {
              {{ ids[meta_id] <- $member_ids\n\
                 ?[meta_id, member_id, position] := ids[meta_id], *meta_members{{meta_id, member_id, position}}\n\
                 :rm meta_members {{meta_id, member_id, position}} }}\n\
+             {{ {} }}\n\
+             {{ ids[src] <- $meta_ids\n\
+                ?[src, dst, rel_type] := ids[src], *prop_links{{src, dst, rel_type}}\n\
+                :rm prop_links {{src, dst, rel_type}} }}\n\
+             {{ {} }}\n\
+             {{ ids[src] <- $meta_ids\n\
+                ?[src, dst, rel_type] := ids[src], *drawer_body_links{{src, dst, rel_type}}\n\
+                :rm drawer_body_links {{src, dst, rel_type}} }}\n\
              {{ {} }}",
             Self::LINK_BULK_SCRIPT.replace("$rows", "$put_links"),
             Self::LINK_META_BULK_SCRIPT.replace("$rows", "$put_meta"),
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$put_members"),
+            Self::PROP_LINK_BULK_SCRIPT.replace("$rows", "$put_props"),
+            Self::DRAWER_LINK_BULK_SCRIPT.replace("$rows", "$put_drawer"),
         );
         let params = BTreeMap::from([
             ("rm_links".to_string(), DataValue::List(plan.rm_links)),
@@ -259,6 +297,8 @@ impl CozoKbStore {
             ("put_meta".to_string(), DataValue::List(plan.put_meta)),
             ("member_ids".to_string(), DataValue::List(plan.member_ids)),
             ("put_members".to_string(), DataValue::List(plan.put_members)),
+            ("put_props".to_string(), DataValue::List(plan.put_props)),
+            ("put_drawer".to_string(), DataValue::List(plan.put_drawer)),
         ]);
         self.run_mut_params(&script, params).map_err(cozo_err)?;
         Ok(())
@@ -268,8 +308,10 @@ impl CozoKbStore {
 /// What one batch holds in the store now.
 #[derive(Default)]
 struct Stored {
-    /// `(id, body)` of every node of the batch.
-    bodies: Vec<(String, String)>,
+    /// `(id, body, properties)` of every node of the batch.
+    bodies: Vec<(String, String, HashMap<String, String>)>,
+    /// Each node's `prop_links` rows' `created_at`, by `(dst, rel_type)`.
+    prop_created: HashMap<String, HashMap<(String, String), i64>>,
     /// Each node's `links` rows.
     links: HashMap<String, HashMap<(String, String), LinkPayload>>,
     /// Each node's `meta_members` rows `(member, role)`, by position.
@@ -288,6 +330,10 @@ struct Plan {
     put_meta: Vec<DataValue>,
     member_ids: Vec<DataValue>,
     put_members: Vec<DataValue>,
+    /// Every node's `prop_links` and `drawer_body_links` rows: the batch's
+    /// rows of both are replaced whole (nothing else writes them).
+    put_props: Vec<DataValue>,
+    put_drawer: Vec<DataValue>,
     typed_kept: usize,
 }
 
@@ -324,6 +370,27 @@ impl Plan {
             }
             let key = vec![dv_str(id), dv_str(&dst), dv_str(&rel)];
             self.rm_links.push(DataValue::List(key));
+        }
+    }
+
+    /// `node`'s `prop_links` rows, their `link_meta` rows and its
+    /// `drawer_body_links` rows (ADR-121 T1). A row the node already had
+    /// keeps its `created_at`.
+    fn props(&mut self, node: &Node, created: HashMap<(String, String), i64>) {
+        let sha = CozoKbStore::body_sha(&node.body);
+        let props = CozoKbStore::derived_prop_links(node);
+        for e in &props.edges {
+            let at = created
+                .get(&(e.dst.clone(), e.rel_type.clone()))
+                .copied()
+                .unwrap_or(self.now);
+            let (link, meta) = CozoKbStore::edge_row_values(&node.id, e, DataValue::from(at), &sha);
+            self.put_props.push(link);
+            self.put_meta.push(meta);
+        }
+        for k in &props.drawer_only {
+            self.put_drawer
+                .push(CozoKbStore::drawer_row(&node.id, k, &sha));
         }
     }
 
