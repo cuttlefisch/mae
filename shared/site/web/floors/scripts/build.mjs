@@ -7,7 +7,8 @@ import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 
 const here = new URL("..", import.meta.url).pathname;
 const check = process.argv.includes("--check");
@@ -36,9 +37,10 @@ execFileSync(
   { stdio: "inherit" },
 );
 writeFileSync(join(out, "floors.d.ts"), 'export * from "./types/stack/index";\n');
-const threeVer = JSON.parse(
-  readFileSync(join(here, "node_modules/three/package.json"), "utf8"),
-).version;
+// npm may hoist three to the workspace root: resolve it the way node does.
+// three exports no package.json: its main entry is build/three.cjs, two levels below its root.
+const threeDir = dirname(dirname(createRequire(join(here, "package.json")).resolve("three")));
+const threeVer = JSON.parse(readFileSync(join(threeDir, "package.json"), "utf8")).version;
 writeFileSync(
   join(out, "THIRD_PARTY.md"),
   [
@@ -46,7 +48,7 @@ writeFileSync(
     "",
     `## three.js ${threeVer} (MIT)`,
     "",
-    readFileSync(join(here, "node_modules/three/LICENSE"), "utf8").trim(),
+    readFileSync(join(threeDir, "LICENSE"), "utf8").trim(),
     "",
     "## quartz-chord-graph, montar 1843d2313e10f9ebfd6bafa3da9fec87e8e991ce (MIT)",
     "",

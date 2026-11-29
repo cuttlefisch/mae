@@ -120,6 +120,15 @@
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 18px 18px;
+  container-type: size;
+  display: flex;
+  justify-content: center;
+}
+/* The graph sizes itself to its width; keep it to the panel's smaller side
+   so the whole ring, and its «Estás aquí», stay in view. */
+.mae-floors3d-graph > * {
+  width: min(100cqw, 100cqh);
+  flex: 0 0 auto;
 }
 /* «Estás aquí» (A7): a ring on the element, a label beside it or with a leader. */
 .mae-floors-here {
