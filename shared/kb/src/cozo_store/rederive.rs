@@ -255,8 +255,19 @@ impl CozoKbStore {
             let properties = serde_json::from_str(&s(&r, 2)).unwrap_or_default();
             out.bodies.push((s(&r, 0), s(&r, 1), properties));
         }
-        for r in rows("ids[id] <- $ids\n?[id, text] := ids[id], *node_continuations{id, text}")? {
-            out.continuations.insert(s(&r, 0), s(&r, 1));
+        // A row written beside another body (an older binary's write) is no
+        // continuation of this one (see `continuations`).
+        let shas: HashMap<String, String> = out
+            .bodies
+            .iter()
+            .map(|(id, body, _)| (id.clone(), CozoKbStore::body_sha(body)))
+            .collect();
+        for r in rows(
+            "ids[id] <- $ids\n?[id, text, body_sha] := ids[id], *node_continuations{id, text, body_sha}",
+        )? {
+            if shas.get(&s(&r, 0)) == Some(&s(&r, 2)) {
+                out.continuations.insert(s(&r, 0), s(&r, 1));
+            }
         }
         for r in rows(
             "ids[src] <- $ids\n?[src, dst, rel_type, created_at] := \

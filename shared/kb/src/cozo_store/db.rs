@@ -60,8 +60,8 @@ impl CozoKbStore {
     /// (one `[id, text]` row, or none for an empty continuation).
     pub(super) const CONTINUATION_RM_SCRIPT: &'static str = r#"?[id] := id = $id, *node_continuations{id}
             :rm node_continuations {id}"#;
-    pub(super) const CONTINUATION_PUT_SCRIPT: &'static str = r#"?[id, text] <- $cont_rows
-            :put node_continuations {id => text}"#;
+    pub(super) const CONTINUATION_PUT_SCRIPT: &'static str = r#"?[id, text, body_sha] <- $cont_rows
+            :put node_continuations {id => text, body_sha}"#;
     /// Remove every `prop_links` row of node `$id`.
     pub(super) const PROP_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *prop_links{src, dst, rel_type}
             :rm prop_links {src, dst, rel_type}"#;

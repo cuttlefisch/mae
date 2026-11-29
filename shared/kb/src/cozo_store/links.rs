@@ -396,7 +396,6 @@ impl CozoKbStore {
         // A writer that never read the continuation (`None`) leaves the stored
         // one -- and the rows derived from it: derive from the stored text,
         // or its edges and members would be dropped by the replacement below.
-        let blocks = Self::continuation_blocks(node);
         let node = &*self.with_stored_continuation(node)?;
         let node_params = self.node_put_params(node)?;
         let now = DataValue::from(self.now_epoch());
@@ -453,8 +452,8 @@ impl CozoKbStore {
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$member_rows"),
             Self::ATTACHMENTS_RM_SCRIPT,
             Self::ATTACHMENTS_BULK_SCRIPT.replace("$rows", "$attachment_rows"),
-            blocks.0,
-            blocks.1,
+            Self::CONTINUATION_RM_SCRIPT,
+            Self::CONTINUATION_PUT_SCRIPT,
         );
         #[cfg(test)]
         if super::test_hooks::fail_after_node_row() {
@@ -468,17 +467,16 @@ impl CozoKbStore {
     }
 }
 
-/// A block of a chained write script that changes nothing.
-const NOOP_BLOCK: &str = "?[x] <- [[1]]";
-
 impl CozoKbStore {
     /// The `[id, text]` row of a node's continuation: none for an empty one
     /// (or one not known here, which writes nothing at all).
     pub(super) fn continuation_rows(node: &Node) -> Vec<DataValue> {
         match node.continuation.as_deref() {
-            Some(text) if !text.is_empty() => {
-                vec![DataValue::List(vec![dv_str(&node.id), dv_str(text)])]
-            }
+            Some(text) if !text.is_empty() => vec![DataValue::List(vec![
+                dv_str(&node.id),
+                dv_str(text),
+                dv_str(&Self::body_sha(&node.body)),
+            ])],
             _ => Vec::new(),
         }
     }
@@ -492,8 +490,17 @@ impl CozoKbStore {
         if node.continuation.is_some() {
             return Ok(std::borrow::Cow::Borrowed(node));
         }
+        // What is stored is checked against the body STORED (the row it was
+        // written beside), not this write's: a writer that edits the body
+        // without reading the continuation (the projector, after a collab
+        // edit) does not change the file it came from. This write re-stamps
+        // it beside the new body.
         let mut n = node.clone();
-        n.continuation = self.continuation_of(&node.id)?;
+        n.continuation = Some(
+            self.get_node(&node.id)?
+                .and_then(|stored| stored.continuation)
+                .unwrap_or_default(),
+        );
         Ok(std::borrow::Cow::Owned(n))
     }
 
@@ -512,16 +519,6 @@ impl CozoKbStore {
                 ])
             })
             .collect()
-    }
-
-    /// The node write's two continuation blocks. A node whose continuation
-    /// is not known here (`None`) leaves the stored one: both are no-ops.
-    fn continuation_blocks(node: &Node) -> (&'static str, &'static str) {
-        if node.continuation.is_some() {
-            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)
-        } else {
-            (NOOP_BLOCK, NOOP_BLOCK)
-        }
     }
 }
 

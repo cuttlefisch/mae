@@ -23,6 +23,7 @@ impl CozoKbStore {
     ) -> Result<std::collections::HashMap<String, String>, KbStoreError> {
         let mut content: std::collections::HashMap<String, String> =
             std::collections::HashMap::with_capacity(candidate_rows.len());
+        let mut shas: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         if !candidate_rows.is_empty() {
             let fetched = self
                 .run_immut_params(
@@ -42,6 +43,7 @@ impl CozoKbStore {
                     continue;
                 };
                 content.insert(id.to_string(), format!("{title} {body} {props} {aliases}"));
+                shas.insert(id.to_string(), Self::body_sha(body));
             }
             // The continuation index is verified as the nodes index is: a
             // candidate found only by it must not be vetoed here.
@@ -51,15 +53,20 @@ impl CozoKbStore {
                 .collect();
             let conts = self
                 .run_immut_params(
-                    "cand[id] <- $ids\n?[id, text] := cand[id], *node_continuations{id, text}",
+                    "cand[id] <- $ids\n?[id, text, body_sha] := cand[id], *node_continuations{id, text, body_sha}",
                     btree_params([("ids", DataValue::List(ids))]),
                 )
                 .map_err(cozo_err)?;
             for row in &conts.rows {
-                if let (Some(id), Some(text)) = (
+                if let (Some(id), Some(text), Some(sha)) = (
                     row.first().and_then(|v| v.get_str()),
                     row.get(1).and_then(|v| v.get_str()),
+                    row.get(2).and_then(|v| v.get_str()),
                 ) {
+                    // Only a row written beside this body counts.
+                    if shas.get(id).map(String::as_str) != Some(sha) {
+                        continue;
+                    }
                     if let Some(c) = content.get_mut(id) {
                         c.push(' ');
                         c.push_str(text);
@@ -140,7 +147,7 @@ impl CozoKbStore {
             } else {
                 // Read back with the row, so a load, edit and store keeps the map.
                 node.attachments = self.attachments_of(id)?;
-                node.continuation = self.continuation_of(id)?;
+                node.continuation = self.continuation_of(id, &node.body)?;
                 Ok(Some(node))
             }
         } else {

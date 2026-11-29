@@ -5,6 +5,7 @@
 
 use super::rederive::DERIVATION_VERSION_KEY;
 use super::*;
+use std::collections::HashMap;
 
 const P: &str = "6f1c2a8e-4b1d-4c55-9a3e-0d8f7b1e2c11";
 const C: &str = "b7e0d3f2-9c4a-4e1b-8f6d-2a5c9e8b1d22";
@@ -184,14 +185,21 @@ fn a_migrated_store_keeps_each_continuation() {
 
 #[test]
 fn a_continuation_link_is_never_taken_for_one_inside_a_body_drawer() {
-    // The body holds a drawer (under a heading with no ID) linking X; the
-    // continuation links X at an offset that, read as a BODY offset, falls
-    // inside that drawer. X is declared outside a drawer, so it is not a
-    // drawer-only row.
+    // A body that still holds its own drawer (#1075), which links X: that
+    // body edge lies inside the drawer, so X is a drawer-only row. The
+    // continuation links X too, at an offset that, read as a BODY offset,
+    // also falls inside the drawer: X is declared outside a drawer there, so
+    // it is no longer drawer-only.
     let x = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a55";
-    let body = format!("* H\n:PROPERTIES:\n:SEE: [[{x}]]\n:END:\n");
+    let body = format!(":PROPERTIES:\n:ID: {P}\n:SEE: [[{x}]]\n:END:\nText.\n");
     let mut n = Node::new(P, "P", NodeKind::Note, body);
-    n.continuation = Some(format!("abcdefghijklmnopqrstu[[{x}]]\n"));
+    n.properties = HashMap::from([("see".to_string(), format!("[[{x}]]"))]);
+    let alone = CozoKbStore::derived_prop_links(&n);
+    assert!(
+        alone.drawer_only.iter().any(|(d, _)| d == x),
+        "fixture: X is drawer-only without the continuation"
+    );
+    n.continuation = Some(format!("{}[[{x}]]\n", "a".repeat(30)));
     let props = CozoKbStore::derived_prop_links(&n);
     assert!(
         !props.drawer_only.iter().any(|(d, _)| d == x),
@@ -203,17 +211,88 @@ fn a_continuation_link_is_never_taken_for_one_inside_a_body_drawer() {
 fn a_continuation_match_never_outranks_a_body_match() {
     let tmp = tempfile::tempdir().unwrap();
     let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
-    // T matches in its body; C only in its continuation (a small index,
-    // whose scores run high).
-    let mut c = Node::new(C, "C", NodeKind::Note, "nothing here\n");
-    c.continuation = Some("zxcvbnm\n".into());
-    store.insert_node(&c).unwrap();
+    // T matches once in a long body (a low score); C only in a short
+    // continuation, three times (a high score in a small index).
+    let filler: String = (0..200).map(|i| format!("w{i} ")).collect();
     store
-        .insert_node(&Node::new(T, "T", NodeKind::Note, "zxcvbnm zxcvbnm\n"))
+        .insert_node(&Node::new(
+            T,
+            "T",
+            NodeKind::Note,
+            format!("{filler}zxcvbnm\n"),
+        ))
         .unwrap();
+    let mut c = Node::new(C, "C", NodeKind::Note, "nothing here\n");
+    c.continuation = Some("zxcvbnm zxcvbnm zxcvbnm\n".into());
+    store.insert_node(&c).unwrap();
     let hits = store.fts_search("zxcvbnm", 10).unwrap();
     assert_eq!(
         hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
         vec![T, C]
     );
+}
+
+#[test]
+fn a_row_written_beside_another_body_is_no_continuation() {
+    // After a rollback, an older binary writes `nodes` and never
+    // `node_continuations`: it deletes the node, then a node with the same
+    // id is created again with another body (a rename back, a reimport by
+    // its parser). The new binary must not attach the old text to it.
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    {
+        let store = CozoKbStore::open(&path).unwrap();
+        for id in [T, U] {
+            store
+                .insert_node(&Node::new(id, id, NodeKind::Note, ""))
+                .unwrap();
+        }
+        store.insert_node(by_id(&parsed(), P)).unwrap();
+        // The older binary's delete and re-create: the `nodes` row only.
+        store
+            .run_mut_params(
+                "?[id] <- [[$id]] :rm nodes {id}",
+                BTreeMap::from([("id".to_string(), DataValue::from(P))]),
+            )
+            .unwrap();
+        let again = Node::new(P, "Parent", NodeKind::Note, "A different body.\n");
+        store
+            .run_mut_params(
+                CozoKbStore::NODE_PUT_SCRIPT,
+                store.node_put_params(&again).unwrap(),
+            )
+            .unwrap();
+        store
+            .run_mut_params(
+                "?[key] <- [[$k]] :rm instance_meta {key}",
+                BTreeMap::from([("k".to_string(), DataValue::from(DERIVATION_VERSION_KEY))]),
+            )
+            .unwrap();
+    }
+    let store = CozoKbStore::open(&path).unwrap();
+    let p = store.get_node(P).unwrap().unwrap();
+    assert_eq!(
+        p.continuation_text(),
+        "",
+        "the stale row is ignored on read"
+    );
+    let all = store.load_all().unwrap();
+    assert_eq!(by_id(&all, P).continuation_text(), "");
+    assert!(
+        store.fts_search("qwertyuiop", 10).unwrap().is_empty(),
+        "and by search"
+    );
+    assert!(
+        !store.links_from(P).unwrap().iter().any(|l| l.dst == U),
+        "and by the re-derivation"
+    );
+    // A write by this binary that never read it clears the stale row.
+    store
+        .insert_node(&Node::new(P, "Parent", NodeKind::Note, "Edited.\n"))
+        .unwrap();
+    assert!(store
+        .run_immut("?[id] := *node_continuations{id}")
+        .unwrap()
+        .rows
+        .is_empty());
 }

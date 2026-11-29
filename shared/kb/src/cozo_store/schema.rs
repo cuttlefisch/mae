@@ -63,7 +63,8 @@ const NODES_FTS_DDL: &str = r#"::fts create nodes:fts {
 pub(super) const NODE_CONTINUATIONS_DDL: &str = r#":create node_continuations {
                 id: String
                 =>
-                text: String
+                text: String,
+                body_sha: String
             }"#;
 
 /// The search index over [`NODE_CONTINUATIONS_DDL`]: a continuation is text

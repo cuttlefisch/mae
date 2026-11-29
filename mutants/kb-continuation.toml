@@ -65,19 +65,6 @@ find = '''                        c.push(' ');
 replace = '''                        let _ = (c, text);'''
 
 [[mutant]]
-id = "kb-continuation/unknown-overwrites-stored"
-runner = "editor"
-targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
-filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
-ref = "#1075: a writer that never read the continuation leaves it"
-[[mutant.edit]]
-file = "shared/kb/src/cozo_store/links.rs"
-find = '''        if node.continuation.is_some() {
-            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)'''
-replace = '''        if true {
-            (Self::CONTINUATION_RM_SCRIPT, Self::CONTINUATION_PUT_SCRIPT)'''
-
-[[mutant]]
 id = "kb-continuation/kept-after-delete"
 runner = "editor"
 targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
@@ -113,8 +100,8 @@ filter = "test(a_writer_that_never_read_the_continuation_leaves_it)"
 ref = "#1075 review: a writer that never read the continuation keeps its edges and members"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/links.rs"
-find = '''        n.continuation = self.continuation_of(&node.id)?;'''
-replace = '''        n.continuation = Some(String::new());'''
+find = '''                .and_then(|stored| stored.continuation)'''
+replace = '''                .and_then(|_stored| None::<String>)'''
 
 [[mutant]]
 id = "kb-continuation/migration-drops-it"
@@ -157,3 +144,47 @@ replace = '''            out.push((id, score));
     out.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap_or(std::cmp::Ordering::Equal));
     out
 }'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-get-node"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: a row written beside another body (an older binary's write) is ignored"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/continuations.rs"
+find = '''                .filter(|r| r.get(1).and_then(|v| v.get_str()) == Some(sha.as_str()))'''
+replace = '''                .filter(|_| !sha.is_empty())'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-load-all"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: load_all ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/continuations.rs"
+find = '''                .filter(|(_, sha)| *sha == Self::body_sha(&node.body))'''
+replace = '''                .filter(|(_, sha)| !sha.is_empty())'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-rederive"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: the re-derivation ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            if shas.get(&s(&r, 0)) == Some(&s(&r, 2)) {'''
+replace = '''            if shas.contains_key(&s(&r, 0)) {'''
+
+[[mutant]]
+id = "kb-continuation/stale-row-read-by-search"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_row_written_beside_another_body_is_no_continuation)"
+ref = "#1075: search's check ignores a row written beside another body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''                    if shas.get(id).map(String::as_str) != Some(sha) {'''
+replace = '''                    if !shas.contains_key(id) {'''
