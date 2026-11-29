@@ -92,7 +92,9 @@ async function page() {
 function measure() {
   const stage = document.querySelector(".mae-floors-stage").getBoundingClientRect();
   const circle = (id) => {
-    const c = document.querySelector(`.mae-floors-node[data-id="${CSS.escape(id)}"] circle`);
+    const c = document.querySelector(
+      `.mae-floors-node[data-id="${CSS.escape(id)}"] .mae-floors-dot`,
+    );
     if (!c) return null;
     const r = c.getBoundingClientRect();
     return { x: r.left + r.width / 2 - stage.left, y: r.top + r.height / 2 - stage.top };
@@ -182,6 +184,14 @@ for (const engine of ENGINES) {
       // No wait here on purpose: a fresh mount is drawn in its final pose at once,
       // never animated up from a flat stack.
 
+      // Every visible word is on the overlay: no text is drawn on a floor plane,
+      // where planes stacked above would hide it from a contrast check.
+      assert.equal(
+        await p.evaluate(() => document.querySelectorAll(".mae-floors-floor text").length),
+        0,
+        "text is drawn on a floor plane",
+      );
+
       // The view sits inside its stage: no node is clipped off it.
       const outside = await p.evaluate(() => {
         const s = document.querySelector(".mae-floors-stage").getBoundingClientRect();
@@ -214,7 +224,7 @@ for (const engine of ENGINES) {
       const gBox = await p.evaluate(() => {
         const g = document.querySelector('.mae-floors-node[data-id="m:svc-db"]');
         const a = g.getBoundingClientRect();
-        const c = g.querySelector("circle").getBoundingClientRect();
+        const c = g.querySelector(".mae-floors-dot").getBoundingClientRect();
         return Math.max(
           Math.abs(a.left - c.left),
           Math.abs(a.top - c.top),
@@ -248,7 +258,7 @@ for (const engine of ENGINES) {
       const clickNode = async (id) => {
         const c = await p.evaluate((id) => {
           const r = document
-            .querySelector(`.mae-floors-node[data-id="${id}"] circle`)
+            .querySelector(`.mae-floors-node[data-id="${id}"] .mae-floors-dot`)
             .getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         }, id);
@@ -395,7 +405,7 @@ for (const engine of ENGINES) {
         const circleAt = (id) =>
           p.evaluate((id) => {
             const r = document
-              .querySelector(`.mae-floors-node[data-id="${id}"] circle`)
+              .querySelector(`.mae-floors-node[data-id="${id}"] .mae-floors-dot`)
               .getBoundingClientRect();
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
           }, id);

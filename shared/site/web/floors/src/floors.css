@@ -96,12 +96,18 @@
 .mae-floors-node circle {
   fill: var(--floors-node);
 }
-.mae-floors-node[data-proposed="true"] circle {
+/* The ring behind a group's dot: lighter, and edged so it reads as behind. */
+.mae-floors-stacked {
+  fill-opacity: 0.55;
+  stroke: var(--floors-halo);
+  stroke-width: 1.5;
+}
+.mae-floors-node[data-proposed="true"] .mae-floors-dot {
   stroke-dasharray: 4 3;
   stroke: var(--floors-ink);
   fill-opacity: 0.4;
 }
-.mae-floors-node.is-selected circle {
+.mae-floors-node.is-selected .mae-floors-dot {
   stroke: var(--floors-accent);
   stroke-width: 4;
 }

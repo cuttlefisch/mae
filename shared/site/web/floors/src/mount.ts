@@ -142,12 +142,14 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
       g.dataset.kind = n.kind;
       if (n.status) g.dataset.status = n.status;
       if (n.proposed) g.dataset.proposed = "true";
-      g.append(svg("circle", { r: 14 }));
+      // A group of identical things (a quantity) is drawn as a stack: a
+      // second ring behind the dot, a shape and not text, so every visible
+      // word is on the overlay (labels.ts) and measurable. The count itself
+      // is in the label and the aria-label.
       if (n.quantity) {
-        const badge = svg("text", { class: "mae-floors-badge", x: 12, y: -10 });
-        badge.textContent = `×${n.quantity}`;
-        g.append(badge);
+        g.append(svg("circle", { class: "mae-floors-stacked", r: 14, cx: 5, cy: -5 }));
       }
+      g.append(svg("circle", { class: "mae-floors-dot", r: 14 }));
       // The name is on the overlay, camera-facing (labels.ts); here only as a
       // hover title, which has no box, so the group's box is the circle.
       const title = svg("title", {});
@@ -214,7 +216,7 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   // A node's centre is its circle's, not its group's: the group's box takes in
   // the label under the circle, and a stair must end on the circle.
   const centre = (e: Element): { x: number; y: number } => {
-    const r = (e.querySelector("circle") ?? e).getBoundingClientRect();
+    const r = (e.querySelector(".mae-floors-dot") ?? e).getBoundingClientRect();
     const o = stage.getBoundingClientRect();
     return { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top };
   };
@@ -294,7 +296,7 @@ export function mount(root: HTMLElement, doc: unknown, options: FloorsOptions = 
   function drawTags(): void {
     const o = stage.getBoundingClientRect();
     const circle = (id: string): Box | null => {
-      const c = nodeEls.get(id)?.querySelector("circle");
+      const c = nodeEls.get(id)?.querySelector(".mae-floors-dot");
       if (!c) return null;
       const r = c.getBoundingClientRect();
       return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
