@@ -941,6 +941,20 @@ page is an operator-declared node per KB; ADR-073's view is retired.
 - **Replaces and amends:** replaces ADR-117 D7's operator log, and amends ADR-118 D7.
 - **Evidence:** `docs/research/120-activity-record-prior-art.md`.
 
+**ADR-122** (*proposed, design; phased F0–F5*): **the system map's floors view.** A map type's
+floors (ADR-121 D16) are flat 2D planes stacked in 2.5D, one per ordered facet value, in the web
+core's graph module; never a free 3D cloud.
+- **Seam:** ADR-121's `floor_model/1` only. The view adds nothing to it, and computes every
+  coordinate itself with a pure, deterministic `layoutFloors`. Each floor is aligned over the one
+  below by its `anchors`.
+- **Off the stack:** documents and systems sit beside the stack in their `:MAP_GROUP:` columns, and
+  their `:COVERS:` links reach in. Their placement is a replaceable pure strategy chosen per view.
+- **Camera and selection:** the camera orbits and nodes never move. A shared selection carries the
+  camera, the strategy and the plateau.
+- **Rendering:** SVG floors under CSS 3D, with layout in a Web Worker.
+- **Tests:** an invented RFC 5737 estate with an oracle; performance lives in a non-gating
+  benchmark.
+
 > **This index goes stale silently and has done so before** — ADR-068 through 091 were missing
 > from it entirely until 2026-08-04, i.e. every ADR from the KB-visualization arc and the whole
 > pre-v0.15 audit set, so agents rediscovered decisions that already existed. `docs/adr/` is the
