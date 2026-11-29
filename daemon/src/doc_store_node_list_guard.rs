@@ -92,6 +92,13 @@ impl DocStore {
     /// carries no cleartext title, so the owner's switch blanks every one
     /// (`KbCollectionDoc::blank_node_titles_delta`), unsigned. Blanking adds,
     /// removes and revives nothing.
+    ///
+    /// @ai-caution: [security] This is exactly as strong as the E2E switch
+    /// guard, which runs first in the same write. Where no plaintext is held, an
+    /// unsigned flip to E2E is accepted, so its writer can then blank every
+    /// title, in the same write or the next. Requiring the KB to have been E2E
+    /// before the write would only force the second write. Tightening it means
+    /// tightening the switch.
     pub(super) async fn applied_list_refusal(
         &self,
         base: Option<ListBaseline>,
