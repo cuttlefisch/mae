@@ -270,6 +270,36 @@ for (const engine of ENGINES) {
       await settle();
       // Unfocused, a click on the top floor's node lands too.
       assert.ok(await clickNode("r:dba"), "a click on a top floor's node did not select it");
+
+      // An orbit dragged from the stage's corner across the labels (as a reader
+      // does) never selects their text.
+      await p.evaluate(() => window.view.select("m:svc-db"));
+      await settled(p);
+      const corner = await p.evaluate(() => {
+        const r = document.querySelector(".mae-floors-stage").getBoundingClientRect();
+        return { x0: r.left + 4, y0: r.top + 4, x1: r.right - 4, y1: r.bottom - 4 };
+      });
+      await p.mouse.move(corner.x0, corner.y0);
+      await p.mouse.down();
+      await p.mouse.move(corner.x1, corner.y1, { steps: 12 });
+      await p.mouse.up();
+      await settled(p);
+      assert.equal(
+        await p.evaluate(() => getSelection().toString()),
+        "",
+        "an orbit drag selected text",
+      );
+      // Even a selection made over the stage (as one swept across the page
+      // passes through it) holds none of its text, so ::selection can never
+      // frame a label.
+      const selectable = await p.evaluate(() => {
+        getSelection().selectAllChildren(document.querySelector(".mae-floors-stage"));
+        const text = getSelection().toString();
+        getSelection().removeAllRanges();
+        return text;
+      });
+      assert.equal(selectable, "", "the stage's text can be selected");
+
       await settle();
       await p.screenshot({ path: resolve(out, `${engine.name}.png`) });
       assert.deepEqual(errors, []);
@@ -401,6 +431,10 @@ for (const engine of ENGINES) {
           target,
         );
         assert.ok(still, `${where}: ending a drag cleared the selection`);
+        // A drag never selects the labels' text (the page's ::selection would
+        // paint a frame on every label it crossed).
+        const selectedText = await p.evaluate(() => getSelection().toString());
+        assert.equal(selectedText, "", `${where}: dragging selected text`);
         await p.screenshot({ path: resolve(out, `${engine.name}-zoomed-${viewport.width}.png`) });
       }
       assert.deepEqual(errors, []);

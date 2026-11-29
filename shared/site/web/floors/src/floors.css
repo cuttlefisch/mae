@@ -48,6 +48,10 @@
   perspective: 1400px;
   /* Square, like a floor plan, so a focused floor can fill the width. */
   aspect-ratio: 1;
+  /* Dragging orbits and pans: it must never select the labels' text, which a
+     page's ::selection would then paint as a frame on every label. */
+  -webkit-user-select: none;
+  user-select: none;
   min-height: 28rem;
   max-height: 85vh;
   overflow: hidden;
