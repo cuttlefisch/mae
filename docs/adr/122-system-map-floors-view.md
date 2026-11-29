@@ -100,6 +100,8 @@ job.
   centroid of what it rests on, projected onto its own floor. The floor's layout keeps its hierarchy and honours each
   anchor as a soft constraint. So a VM sits over its host, and a VLAN over its switch.
 - **Unanchored nodes** go where their floor's layout puts them, and are **listed** as a model gap ("a VM on no host").
+  A floor whose nodes rest on nothing declares `"placement": "none"` (an organisation floor: teams, roles), and
+  its nodes are never gaps; the lowest floor's are not either, since nothing is below them.
 - **Deterministic:** the same model gives byte-identical coordinates.
 - **Stable:** adding one node moves no other node by more than a stated bound, and the bound is a test.
 - **Vertical landmarks:** a column that supports several floors (a rack) runs straight up through them.

@@ -89,9 +89,11 @@ export function layoutFloors(model: FloorModel): FloorLayout {
       } while (taken.has(key(c)));
       taken.add(key(c));
       cells.set(id, c);
-      // A gap is a node that should rest on something and does not: the lowest
-      // floor's nodes have nothing below them, so they are never gaps.
-      if (f !== floors[0] && (model.anchors[id] ?? []).length === 0) unanchored.push(id);
+      // A gap is a node that should rest on something and does not. The lowest
+      // floor's nodes have nothing below them, and a "placement": "none" floor
+      // (an organisation) declares that its nodes rest on nothing.
+      const rests = f !== floors[0] && f.placement !== "none";
+      if (rests && (model.anchors[id] ?? []).length === 0) unanchored.push(id);
     }
   }
   let width = 1;

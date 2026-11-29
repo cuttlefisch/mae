@@ -47,5 +47,9 @@ describe("layoutFloors", () => {
     expect(l.unanchored).not.toContain("m:svc-web");
     // The lowest floor rests on nothing, so its nodes are not gaps.
     expect(l.unanchored).not.toContain("i:room-a");
+    // A "placement": "none" floor's nodes rest on nothing by declaration.
+    for (const role of ["t:ops", "r:sys-owner", "r:dba"]) expect(l.unanchored).not.toContain(role);
+    // Every other floor's unanchored node is still a gap, deliberately.
+    expect(l.unanchored).toEqual(["i:sw-spare", "m:vm-new", "m:vm-orphan"]);
   });
 });

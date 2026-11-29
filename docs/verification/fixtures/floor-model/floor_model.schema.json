@@ -45,6 +45,11 @@
             "type": "integer",
             "description": "The vocabulary's :ORDER:; floors are stacked by it, lowest at the bottom."
           },
+          "placement": {
+            "enum": ["anchored", "none"],
+            "default": "anchored",
+            "description": "Whether this floor's nodes rest on something below. On an \"anchored\" floor a node with no anchor is a model gap; on a \"none\" floor (an organisation: teams, roles) it never is. Its links still draw on selection."
+          },
           "page": {
             "$ref": "#/$defs/page"
           }

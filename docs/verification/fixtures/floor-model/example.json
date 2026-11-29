@@ -31,7 +31,8 @@
     {
       "id": "f:org",
       "label": "Roles",
-      "order": 5
+      "order": 5,
+      "placement": "none"
     }
   ],
   "nodes": [

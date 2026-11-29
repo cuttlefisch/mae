@@ -36,6 +36,15 @@ describe("parseModel", () => {
     expect(m.floors.some((f) => !("page" in f))).toBe(true);
   });
 
+  it("reads a floor's placement, and refuses one it does not know", () => {
+    const m = example();
+    expect(m.floors.find((f) => f.id === "f:org")?.placement).toBe("none");
+    expect(m.floors.find((f) => f.id === "f:site")?.placement).toBeUndefined();
+    const doc = exampleDoc();
+    (doc.floors as { placement?: string }[])[0]!.placement = "floating";
+    expect(() => parseModel(doc)).toThrow(ModelError);
+  });
+
   it("refuses another schema, so an unknown version is never drawn", () => {
     for (const schema of ["floor_model/2", "floor_model/0", undefined]) {
       expect(() => parseModel({ ...exampleDoc(), schema })).toThrow(ModelError);

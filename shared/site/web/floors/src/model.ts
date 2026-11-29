@@ -15,6 +15,8 @@ export interface Floor {
   id: string;
   label: string;
   order: number;
+  /** Whether nodes here rest on something below; "none" floors have no gaps. Default "anchored". */
+  placement?: "anchored" | "none";
   page?: Page;
 }
 
@@ -171,10 +173,13 @@ function floorOf(v: unknown, i: number): Floor {
   const w = `floors[${i}]`;
   if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
   if (!Number.isInteger(v.order)) throw new ModelError(`${w}: "order" must be an integer`);
+  if (v.placement !== undefined && v.placement !== "anchored" && v.placement !== "none")
+    throw new ModelError(`${w}: "placement" must be "anchored" or "none"`);
   return {
     id: str(v, "id", w),
     label: str(v, "label", w),
     order: v.order as number,
+    ...opt("placement", v.placement as "anchored" | "none" | undefined),
     ...opt("page", page(v.page, w)),
   };
 }
