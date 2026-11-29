@@ -226,14 +226,11 @@ impl Editor {
             "kb-health" => {
                 self.show_kb_health_report();
             }
-            "kb-cleanup-orphans" => {
-                let count = self.kb_cleanup_orphans();
-                if count == 0 {
-                    self.set_status("No orphan user notes to remove");
-                } else {
-                    self.set_status(format!("Removed {} orphan note(s)", count));
-                }
-            }
+            "kb-cleanup-orphans" => match self.kb_cleanup_orphans() {
+                Ok(0) => self.set_status("No orphan user notes to remove"),
+                Ok(count) => self.set_status(format!("Removed {} orphan note(s)", count)),
+                Err(why) => self.set_status(why),
+            },
             "kb-migrate-stranded" => {
                 let (removed, diverged) = self.kb_migrate_stranded_federation_nodes();
                 self.set_status(match (removed, diverged) {

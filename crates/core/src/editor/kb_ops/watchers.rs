@@ -521,20 +521,15 @@ impl Editor {
     /// legitimately reuse the same bare id — see `kb_owner_of`'s own doc comment).
     /// This transplants `kb_delete_node`'s (`kb_ops/nodes.rs`) owner-aware removal
     /// branch: resolve `kb_owner_of(id)` per id and delete from the resolved owner.
-    pub fn kb_cleanup_orphans(&mut self) -> usize {
+    ///
+    /// #1106: a note another note reaches only through a property link is not an
+    /// orphan. A deletion counts every edge, whatever `kb_show_property_edges` says.
+    /// A layer that cannot read property edges refuses: it cannot tell which notes
+    /// are really unlinked. Any failure to compute the orphans is an `Err` that
+    /// deletes nothing, never "no orphans".
+    pub fn kb_cleanup_orphans(&mut self) -> Result<usize, String> {
         let seed_prefixes = ["cmd:", "concept:", "lesson:", "scheme:", "option:"];
-        let orphan_ids: Vec<String> = if let Some(q) = self.kb.query_layer() {
-            match q.health_report() {
-                Ok(Some(report)) => report.orphan_ids,
-                Ok(None) => Vec::new(),
-                Err(e) => {
-                    tracing::warn!(error = %e, "kb health_report failed during orphan cleanup");
-                    Vec::new()
-                }
-            }
-        } else {
-            self.kb.primary.health_report().orphan_ids
-        };
+        let orphan_ids = self.kb_orphans_counting_every_edge()?;
         let to_remove: Vec<String> = orphan_ids
             .into_iter()
             .filter(|id| !seed_prefixes.iter().any(|p| id.starts_with(p)))
@@ -574,6 +569,31 @@ impl Editor {
         if count > 0 {
             self.fire_hook("after-kb-change");
         }
-        count
+        Ok(count)
+    }
+
+    /// The notes no edge reaches or leaves, note-text and property alike (#1106).
+    fn kb_orphans_counting_every_edge(&self) -> Result<Vec<String>, String> {
+        let all = mae_kb::PropertyEdgeReading::All;
+        let Some(q) = self.kb.query_layer() else {
+            // The in-memory report counts note-text links only: keep the orphans
+            // no edge of the `all` reading touches.
+            let linked: std::collections::HashSet<String> = (self.kb.primary.all_edges(all))
+                .into_iter()
+                .flat_map(|l| [l.src, l.dst])
+                .collect();
+            let orphans = self.kb.primary.health_report().orphan_ids;
+            return Ok(orphans
+                .into_iter()
+                .filter(|id| !linked.contains(id))
+                .collect());
+        };
+        match q.health_report_for(all) {
+            Ok(report) => Ok(report.map(|r| r.orphan_ids).unwrap_or_default()),
+            Err(mae_kb::store::KbStoreError::NotSupported(why)) => Err(format!(
+                "Orphan cleanup refused: this KB cannot read property links ({why}), so it cannot tell which notes are unlinked"
+            )),
+            Err(e) => Err(format!("Orphan cleanup failed computing orphans: {e}")),
+        }
     }
 }
