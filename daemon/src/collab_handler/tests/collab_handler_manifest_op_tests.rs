@@ -330,3 +330,80 @@ async fn the_verifier_refuses_an_unsigned_change_with_the_switch_on() {
     .await;
     assert_eq!(got.map_err(|r| r.kind), Err(RefusalKind::SignatureRequired));
 }
+
+/// The live collection update a subscriber receives: its content header.
+fn received_header(
+    rx: &mut tokio::sync::mpsc::Receiver<mae_mcp::broadcast::EditorEvent>,
+) -> Option<serde_json::Value> {
+    match rx.try_recv().expect("the change is broadcast") {
+        mae_mcp::broadcast::EditorEvent::SyncUpdate {
+            buffer_name,
+            content_header,
+            ..
+        } => {
+            assert_eq!(buffer_name, format!("kbc:{KB}"));
+            content_header
+        }
+        other => panic!("expected SyncUpdate, got {other:?}"),
+    }
+}
+
+/// #727 part 3: a verified node-list change reaches subscribers (a mesh
+/// dialer among them) with the signed op that made it, the change as signed
+/// and its signature, so a joiner can verify it as this hub did. An unsigned
+/// change, accepted with the switch off, carries none. Kills a broadcast
+/// that drops the header, or sends one for an unverified change.
+#[tokio::test]
+async fn a_verified_node_list_change_is_broadcast_with_its_signed_op() {
+    let (mut h, k) = hv(true, false, true).await;
+    let epoch = h.epoch(&k.bob).await;
+    let mut rx = {
+        let mut b = h.bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["sync_update".into()]);
+        b.subscribe_doc(99, &format!("kbc:{KB}"));
+        rx
+    };
+    let add = manifest(&k.bob, "concept:a", true, "A", epoch);
+    let sig = signed(&k.bob, &add);
+    let r = h
+        .call(
+            k.bob.mtls(),
+            node_msg(true, "concept:a", "A", Some(sig.clone())),
+        )
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let mut want = sig;
+    want["action"] = "add".into();
+    want["node_id"] = "concept:a".into();
+    want["title"] = "A".into();
+    assert_eq!(received_header(&mut rx), Some(want));
+
+    let rm = manifest(&k.bob, "concept:a", false, "", epoch);
+    let sig = signed(&k.bob, &rm);
+    // A removal signs no title, whatever the request carries.
+    let r = h
+        .call(
+            k.bob.mtls(),
+            node_msg(false, "concept:a", "ignored", Some(sig.clone())),
+        )
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let mut want = sig;
+    want["action"] = "remove".into();
+    want["node_id"] = "concept:a".into();
+    want["title"] = "".into();
+    assert_eq!(received_header(&mut rx), Some(want));
+
+    let (mut h, k) = hv(false, false, true).await;
+    let mut rx = {
+        let mut b = h.bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["sync_update".into()]);
+        b.subscribe_doc(99, &format!("kbc:{KB}"));
+        rx
+    };
+    let r = h
+        .call(k.bob.mtls(), node_msg(true, "concept:u", "U", None))
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert_eq!(received_header(&mut rx), None, "unsigned: no header");
+}

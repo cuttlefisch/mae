@@ -1503,3 +1503,7 @@ mod tests {
 #[cfg(test)]
 #[path = "dialer_e2e_switch_tests.rs"]
 mod e2e_switch_tests;
+
+#[cfg(test)]
+#[path = "dialer_manifest_tests.rs"]
+mod manifest_tests;
