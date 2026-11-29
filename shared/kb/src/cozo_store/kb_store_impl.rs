@@ -716,6 +716,13 @@ impl KbStore for CozoKbStore {
         CozoKbStore::health_report(self)
     }
 
+    fn health_report_for(
+        &self,
+        reading: crate::PropertyEdgeReading,
+    ) -> Result<HealthReport, KbStoreError> {
+        CozoKbStore::health_report_for(self, reading)
+    }
+
     fn detect_reimport_stale_files(&self) -> Result<Vec<ReimportStaleFile>, KbStoreError> {
         CozoKbStore::detect_reimport_stale_files(self)
     }
