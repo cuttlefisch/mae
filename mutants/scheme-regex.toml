@@ -1,0 +1,70 @@
+# The regex-* primitives (crates/scheme/src/runtime/regex_prims.rs), each
+# guarantee pinned by a test in regex_prims_tests.rs.
+
+[[mutant]]
+id = "scheme-regex/cache-ignores-limit"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_cache_honours_a_changed_limit)"
+ref = "a pattern cached under one limit is not served under a lower one"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''        let key = (pattern.to_string(), limit);'''
+replace = '''        let key = (pattern.to_string(), 0);'''
+
+[[mutant]]
+id = "scheme-regex/cache-unbounded"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_cache_stays_bounded)"
+ref = "the compiled-pattern cache keeps at most CACHE_CAPACITY entries"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''        if self.order.len() == CACHE_CAPACITY {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "scheme-regex/no-size-limit"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_size_limit_decides_whether_a_pattern_compiles)"
+ref = "a pattern compiling past scheme_regex_size_limit is refused"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''        .size_limit(limit)
+'''
+replace = '''        .size_limit(10 << 20)
+'''
+
+[[mutant]]
+id = "scheme-regex/unmatched-group-empty"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_primitives_through_the_runtime)"
+ref = "a group that took no part is #f, not an empty string"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''            .map(|x| x.map_or(Value::Bool(false), Value::string)),'''
+replace = '''            .map(|x| Value::string(x.unwrap_or_default())),'''
+
+[[mutant]]
+id = "scheme-regex/replace-no-expansion"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_primitives_through_the_runtime)"
+ref = "$1 and ${name} in a replacement stand for groups"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''                re.replace_all(&text, with.as_str()).into_owned(),'''
+replace = '''                re.replace_all(&text, regex::NoExpand(with.as_str())).into_owned(),'''
+
+[[mutant]]
+id = "scheme-regex/split-drops-empty"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(the_primitives_through_the_runtime)"
+ref = "regex-split keeps empty pieces"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''strings(re.split(&text).map(str::to_string))'''
+replace = '''strings(re.split(&text).filter(|s| !s.is_empty()).map(str::to_string))'''

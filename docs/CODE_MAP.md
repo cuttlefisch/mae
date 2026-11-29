@@ -793,6 +793,12 @@ Source: `shared/syntax/src/lib.rs`
 | `recent-files-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `recent-projects-add!` | `scheme/src/runtime/shell_agenda.rs` |
 | `redo-available?` | `scheme/src/runtime/state_sync_inject_kb.rs` |
+| `regex-captures` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-captures-all` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-find-all` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-match?` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-replace` | `scheme/src/runtime/regex_prims.rs` |
+| `regex-split` | `scheme/src/runtime/regex_prims.rs` |
 | `region-active?` | `scheme/src/runtime/state_sync_inject.rs` |
 | `region-beginning` | `scheme/src/runtime/state_sync_inject.rs` |
 | `region-end` | `scheme/src/runtime/state_sync_inject.rs` |

@@ -23,6 +23,9 @@ sha2 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 parking_lot = "0.13"
 serde_json = "1"
+# Linear-time regular expressions for (regex-*) (regex_prims.rs); already in
+# the workspace through mae-core, so no new third-party code.
+regex = "1"
 
 [dev-dependencies]
 proptest = "1"

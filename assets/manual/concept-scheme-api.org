@@ -29,6 +29,9 @@ MAE exposes ~50 Scheme functions to extension code. They fall into categories:
 ** File I/O
 ~read-file~, ~file-exists?~, ~list-directory~, ~list-directory-recursive~
 
+** Regular expressions
+~regex-match?~, ~regex-find-all~, ~regex-captures~, ~regex-captures-all~, ~regex-replace~, ~regex-split~ (linear-time)
+
 ** Architecture
 Write-side: ~SharedState~ (Arc<Mutex>) accumulates ~pending_*~ fields during eval.
 Read-side: ~inject_editor_state()~ snapshots editor state as globals before eval.

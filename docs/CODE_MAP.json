@@ -2275,6 +2275,30 @@
       "source": "scheme/src/runtime/state_sync_inject_kb.rs"
     },
     {
+      "name": "regex-captures",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-captures-all",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-find-all",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-match?",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-replace",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
+      "name": "regex-split",
+      "source": "scheme/src/runtime/regex_prims.rs"
+    },
+    {
       "name": "region-active?",
       "source": "scheme/src/runtime/state_sync_inject.rs"
     },

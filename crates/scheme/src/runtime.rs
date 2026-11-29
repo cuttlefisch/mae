@@ -45,6 +45,7 @@ mod lsp_dap;
 mod misc_primitives;
 mod org_tables;
 mod process_run;
+mod regex_prims;
 mod shell_agenda;
 mod state_sync_apply;
 mod state_sync_apply2;
@@ -68,6 +69,7 @@ use lsp_dap::register_lsp_dap_fns;
 use misc_primitives::register_misc_primitive_fns;
 use org_tables::register_org_tables_fn;
 use process_run::register_process_run_fn;
+use regex_prims::register_regex_fns;
 use shell_agenda::register_shell_agenda_fns;
 use test_primitives::register_test_primitive_fns;
 
@@ -637,6 +639,7 @@ impl SchemeRuntime {
         register_shell_agenda_fns(&mut vm, &shared);
         register_io_package_fns(&mut vm, &shared);
         register_file_fns(&mut vm, &shared);
+        register_regex_fns(&mut vm, &shared);
         register_kb_primitive_fns(&mut vm, &shared);
         register_kb_query_fns(&mut vm, &shared);
         register_kb_crud_fns(&mut vm, &shared);
