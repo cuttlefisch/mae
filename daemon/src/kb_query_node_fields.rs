@@ -16,6 +16,9 @@
 //!   route on the daemon's HTTPS listener, `/kb/<kb_id>/blobs/<sha256>`, which
 //!   authorizes the reader again on every request: holding a URL grants
 //!   nothing.
+//! - `source_path`: the repo-relative path of the file a seeded node came from
+//!   (its seed record, at the seeded commit), or null for a node no seed wrote
+//!   (#1119). It names the source; it does not say the node still matches it.
 //! - `created_at` and `modified_at`: RFC 3339 UTC, or null when unknown, with
 //!   `modified_at_basis` saying where `modified_at` came from and, when the edit
 //!   record could not be used, `modified_at_note` saying why.
@@ -44,7 +47,7 @@ pub(super) async fn node_fields(
     let mut m = content_fields(&doc.materialize(), body_format, kb_id);
     m.insert("version".into(), json!(doc.version()));
     m.insert("schema_v".into(), json!(doc.schema_version()));
-    m.extend(modified(store, kb_id, node_id).await);
+    m.extend(seed_fields(store, kb_id, node_id).await);
     m
 }
 
@@ -111,9 +114,9 @@ pub(crate) fn blob_url(kb_id: &str, sha256: &str) -> String {
     format!("/kb/{kb_id}/blobs/{sha256}")
 }
 
-/// `modified_at`, `modified_at_basis` and (when the edit record is not usable)
-/// `modified_at_note`.
-async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, Value> {
+/// `source_path`, `modified_at`, `modified_at_basis` and (when the seed or
+/// edit record is not usable) `modified_at_note`.
+async fn seed_fields(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, Value> {
     let (seed, seed_note) = match store.seed_node(kb_id, node_id).await {
         Ok(row) => (row, None),
         Err(e) => (None, Some(format!("seed record unreadable: {e}"))),
@@ -129,6 +132,10 @@ async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, V
         (None, None) => (None, "unknown"),
     };
     let mut m = Map::new();
+    m.insert(
+        "source_path".into(),
+        json!(seed.as_ref().map(|r| r.path.as_str())),
+    );
     m.insert("modified_at".into(), json!(at.map(rfc3339::utc)));
     m.insert("modified_at_basis".into(), json!(basis));
     if let Some(note) = seed_note.or(edit_note) {

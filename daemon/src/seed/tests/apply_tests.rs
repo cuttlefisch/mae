@@ -169,6 +169,7 @@ async fn a_seeded_kb_reads_back_field_for_field() {
         assert_eq!(g["created_at"], json!("2020-09-13T12:26:40Z"));
         assert_eq!(g["modified_at"], json!("2020-09-13T12:26:40Z"));
         assert_eq!(g["modified_at_basis"], json!("seed"));
+        assert_eq!(g["source_path"], json!(n.path), "the file it came from");
     }
     let alpha = get(&store, &owner, A).await;
     assert_eq!(
@@ -190,7 +191,11 @@ async fn list_and_search_see_the_seeded_kb() {
     let l = query(&store, &owner, "kb/query.list", json!({"kb_id": KB})).await;
     let nodes = l["nodes"].as_array().unwrap();
     assert_eq!(nodes.len(), plan.nodes.len());
+    let paths: std::collections::BTreeSet<&str> =
+        plan.nodes.iter().map(|n| n.path.as_str()).collect();
     for n in nodes {
+        let p = n["source_path"].as_str().unwrap_or_else(|| panic!("{n}"));
+        assert!(paths.contains(p), "{p} is not a seeded file");
         assert_eq!(n["created_at"], json!("2020-09-13T12:26:40Z"));
         assert_eq!(n["modified_at"], json!("2020-09-13T12:26:40Z"));
         assert!(n["property_order"].is_array(), "{n}");
@@ -230,6 +235,10 @@ async fn an_edit_after_the_seed_moves_modified_at() {
         "{g}"
     );
     assert_eq!(g["created_at"], json!("2020-09-13T12:26:40Z"));
+    assert!(
+        g["source_path"].is_string(),
+        "an edit does not erase where the node came from: {g}"
+    );
 }
 
 /// The collection a reader (or a joining editor) receives is daemon-owned,

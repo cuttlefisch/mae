@@ -356,6 +356,11 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
         get_result["body"], "public content mentioning rust\n[[id:n2]]",
         "the body is returned whole, its link line included"
     );
+    assert_eq!(
+        get_result["source_path"],
+        serde_json::Value::Null,
+        "no seed wrote this node, so it has no source file"
+    );
 
     let search_result = extract_result(
         kb_query::dispatch(
