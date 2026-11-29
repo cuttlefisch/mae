@@ -2,14 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.243] - 2026-11-29
+## [0.14.244] - 2026-11-29
 
 
 
+
+### Features
+
+- *(daemon)* A reader of a review-enabled KB has the published view only ([b989225](https://github.com/cuttlefisch/mae/commit/b989225bf33a77372f7fc8239d8dca8ea0b8eecd))
 
 ### Bug Fixes
 
 - *(mutants)* Point fold-by-lowercase at fold_key's new home in mae-names ([1e35fa4](https://github.com/cuttlefisch/mae/commit/1e35fa4787e4e86c8485c476acf3108825384c12))
+- *(daemon)* Close the published-view gaps the independent review found ([8f7f90a](https://github.com/cuttlefisch/mae/commit/8f7f90a2504de93d9b86256f39631dc7ea652385))
+- *(daemon)* Judge a request on every KB it names ([ca8cc0b](https://github.com/cuttlefisch/mae/commit/ca8cc0b9d64feb8aa7103de11836638acf842949))
 
 ### Documentation
 
@@ -19,6 +25,23 @@ All notable changes to this project will be documented in this file.
 - *(adr-036)* Amendment 3, an E2E node's checkpoint entry binds its op-set ([33a66ef](https://github.com/cuttlefisch/mae/commit/33a66ef9175e97c83a42d682f135e1140ef1033c))
 - *(adr-036)* Amendment 3, a closure rule, and a node digest that covers every field ([e080155](https://github.com/cuttlefisch/mae/commit/e08015597a28f0f5e50b347983f3d40ad68f5019))
 - *(adr-036)* Amendment 3, the node digest's encoding is protocol ([009fa0a](https://github.com/cuttlefisch/mae/commit/009fa0a2604a6fe6dc6c55f9f0f6212e926577a6))
+
+### Testing
+
+- *(daemon)* A mutant per published-view guard, and two more reader cases ([96de425](https://github.com/cuttlefisch/mae/commit/96de425d7a75da40556efd8170a31f27792c39b7))
+- *(daemon)* A stranger is never told a KB has review on, on any surface ([698077e](https://github.com/cuttlefisch/mae/commit/698077e926dbfedd7889f20b44d8f82fbded92ae))
+- *(daemon)* The reader-view fixture, and functions kept under the ceiling ([324340a](https://github.com/cuttlefisch/mae/commit/324340a62278f3ad21dbd38bc0b2f56bcb077ef3))
+- Published_view_only in the kinds list; a reader's kb/register is refused ([74e8124](https://github.com/cuttlefisch/mae/commit/74e81247b25a410c78d5f13618ea2f3fbe580345))
+- *(daemon)* The harness holds its ports until the daemon starts (#1103) ([75980b0](https://github.com/cuttlefisch/mae/commit/75980b06d2483a190b0f48f9968fa6a06467e2ea))
+
+### Miscellaneous
+
+- Bump version to 0.14.243 ([1c6843b](https://github.com/cuttlefisch/mae/commit/1c6843b164e30845ea834834ca65b2da5805cb82))
+
+### Kbtypes
+
+- The kb-type note's reader and model (ADR-121 T2a) ([15fd5b3](https://github.com/cuttlefisch/mae/commit/15fd5b361569f2b1a4aab50ccb70cf4fc4951bba))
+- Read a kind's tables in their own function ([0ec6ed7](https://github.com/cuttlefisch/mae/commit/0ec6ed78c0910cf8702f2bf0420bbaf1a5f91989))
 
 ### Names
 
