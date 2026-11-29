@@ -372,6 +372,43 @@ fn a_stored_note_keeps_its_text_when_rewritten() {
     );
 }
 
+/// Every empty association list replaced by the empty list, as the Scheme
+/// runtime hands it back (`()` is both).
+fn empty_assoc_as_list(t: &Tree) -> Tree {
+    match t {
+        Tree::Assoc(e) if e.is_empty() => Tree::List(vec![]),
+        Tree::Assoc(e) => Tree::Assoc(
+            e.iter()
+                .map(|(k, v)| (k.clone(), empty_assoc_as_list(v)))
+                .collect(),
+        ),
+        Tree::List(xs) => Tree::List(xs.iter().map(empty_assoc_as_list).collect()),
+        other => other.clone(),
+    }
+}
+
+#[test]
+fn an_empty_list_stands_for_an_empty_association_list() {
+    let shop = to_tree(&read(SHOP).ty);
+    let scheme = empty_assoc_as_list(&shop);
+    assert_ne!(scheme, shop, "the shop note has empty drawers to replace");
+    assert_eq!(tree_to_org(&scheme), tree_to_org(&shop));
+    assert!(tree_to_org(&shop).is_ok());
+    let mut t = sample();
+    set(&mut t, &["props"], list(vec![s("MAP")]));
+    assert_eq!(
+        tree_to_org(&t).unwrap_err().path,
+        "props",
+        "a non-empty list is no alist"
+    );
+    let mut t = sample();
+    set(&mut t, &["kinds", "0", "values", "0"], list(vec![]));
+    assert!(
+        tree_to_org(&t).is_err(),
+        "a value with no id is still refused"
+    );
+}
+
 #[test]
 fn a_type_note_id_is_derived_from_a_slug_name() {
     assert_eq!(type_note_id("shop-map").unwrap(), "type:shop-map");

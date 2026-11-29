@@ -366,10 +366,18 @@ mod parse {
 
     type R<T> = Result<T, TreeError>;
 
+    /// An association list. The empty list is one too: in Scheme `()` is
+    /// both, so an empty alist comes back from the runtime as a list.
+    fn as_assoc<'t>(t: &'t Tree, path: &str) -> R<&'t [(String, Tree)]> {
+        match t {
+            Tree::Assoc(e) => Ok(e),
+            Tree::List(xs) if xs.is_empty() => Ok(&[]),
+            _ => Err(bad(path, "expected an association list")),
+        }
+    }
+
     fn entries<'t>(t: &'t Tree, path: &str, known: &[&str]) -> R<&'t [(String, Tree)]> {
-        let Tree::Assoc(e) = t else {
-            return Err(bad(path, "expected an association list"));
-        };
+        let e = as_assoc(t, path)?;
         if let Some((k, _)) = e.iter().find(|(k, _)| !known.contains(&k.as_str())) {
             return Err(bad(&join(path, k), format!("not one of {known:?}")));
         }
@@ -428,9 +436,7 @@ mod parse {
         let Some(t) = get(e, "props") else {
             return Ok(Vec::new());
         };
-        let Tree::Assoc(kv) = t else {
-            return Err(bad(&at, "expected an association list"));
-        };
+        let kv = as_assoc(t, &at)?;
         kv.iter()
             .map(|(k, v)| {
                 let here = join(&at, k);
