@@ -20,6 +20,19 @@ pub struct Link {
     pub confidence: f64,
 }
 
+/// What `link_meta` holds about one stored edge (ADR-121 D5.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkMeta {
+    pub dst: String,
+    pub rel_type: String,
+    /// `body` today; `property` once property links are edges (ADR-121 T1).
+    pub origin: String,
+    /// Byte range of the link in the stored body it was derived from.
+    pub span: Option<(usize, usize)>,
+    /// ADR-030's unrecognised query keys, in source order.
+    pub attrs: Vec<(String, String)>,
+}
+
 /// A search hit from FTS.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {

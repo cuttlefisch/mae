@@ -35,6 +35,13 @@ impl CozoKbStore {
     /// `update_links_for_node`, which re-derives only body links as `related_to`).
     pub(super) const LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
             :put links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Bulk upsert into `link_meta` (ADR-121 D5.4) from a `$rows` list of
+    /// `[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha]`.
+    pub(super) const LINK_META_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin, span_start, span_end, attrs_json, body_sha] <- $rows
+            :put link_meta {src, dst, rel_type, origin => span_start, span_end, attrs_json, body_sha}"#;
+    /// Remove every `link_meta` row of node `$id`.
+    pub(super) const LINK_META_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type, origin] := src = $id, *link_meta{src, dst, rel_type, origin}
+            :rm link_meta {src, dst, rel_type, origin}"#;
     /// Remove every outgoing link of node `$id`.
     pub(super) const LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *links{src, dst, rel_type}
             :rm links {src, dst, rel_type}"#;
@@ -225,6 +232,35 @@ impl CozoKbStore {
             self.run_mut_params(
                 Self::LINK_BULK_SCRIPT,
                 btree_params([("rows", DataValue::List(rows))]),
+            )
+            .map_err(cozo_err)?;
+        }
+        // The links above are copied, not derived, so derive their
+        // `link_meta` here (ADR-121 D5.4), for each copied row that its
+        // node's body declares. Not by dropping the derivation stamp: that
+        // would also run the open-time typed-link repair on every migrated
+        // store, which can rewrite bodies.
+        let copied: std::collections::HashSet<(&str, &str, &str)> = links
+            .iter()
+            .map(|l| (l.src.as_str(), l.dst.as_str(), l.rel_type.as_str()))
+            .collect();
+        let meta_rows: Vec<DataValue> = nodes
+            .iter()
+            .flat_map(|n| {
+                let sha = Self::body_sha(&n.body);
+                Self::derived_links_full(n)
+                    .into_iter()
+                    .filter(|e| {
+                        copied.contains(&(n.id.as_str(), e.dst.as_str(), e.rel_type.as_str()))
+                    })
+                    .map(|e| Self::edge_row_values(&n.id, &e, DataValue::from(now), &sha).1)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        if !meta_rows.is_empty() {
+            self.run_mut_params(
+                Self::LINK_META_BULK_SCRIPT,
+                btree_params([("rows", DataValue::List(meta_rows))]),
             )
             .map_err(cozo_err)?;
         }

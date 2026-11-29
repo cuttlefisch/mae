@@ -1,0 +1,166 @@
+# link_meta (ADR-121 D5.4): each derived edge's origin, byte span and
+# unrecognised query keys, in a sibling of `links`. Format:
+# tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-link-meta/span-dropped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(link_meta_holds_each_derived_edges_byte_span_origin_and_attrs)"
+ref = "ADR-121 D5.4: a derived edge keeps the byte span of its link"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        span: Some((l.span.start as usize, l.span.end as usize)),'''
+replace = '''        span: None,'''
+
+[[mutant]]
+id = "kb-link-meta/span-in-chars"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(link_meta_holds_each_derived_edges_byte_span_origin_and_attrs)"
+ref = "ADR-087: a stored position is a byte offset, never a char index"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''        let span = |i: Option<usize>| i.map_or(DataValue::Null, |v| DataValue::from(v as i64));'''
+replace = '''        let span = |i: Option<usize>| i.map_or(DataValue::Null, |v| DataValue::from((v as i64) / 2));'''
+
+[[mutant]]
+id = "kb-link-meta/attrs-dropped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(link_meta_holds_each_derived_edges_byte_span_origin_and_attrs)"
+ref = "ADR-030: unrecognised query keys are carried, not dropped"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''            attrs: l.attrs.clone(),
+        };'''
+replace = '''            attrs: Vec::new(),
+        };'''
+
+[[mutant]]
+id = "kb-link-meta/display-never-filled"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(link_display_is_the_description_when_it_differs_from_the_target)"
+ref = "ADR-121 T0: links.display holds the description"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''            display: if l.display == l.target {'''
+replace = '''            display: if true {'''
+
+[[mutant]]
+id = "kb-link-meta/rewrite-keeps-stale-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_leaves_link_meta_exactly_the_derived_edges) | test(seeded_random_writes_never_leave_a_link_meta_row_without_its_derivation)"
+ref = "a node's write replaces its link_meta rows, as it replaces its links"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            Self::LINK_META_FROM_RM_SCRIPT,
+            Self::LINK_META_BULK_SCRIPT.replace("$rows", "$meta_rows"),'''
+replace = '''            "?[x] <- [[1]]",
+            Self::LINK_META_BULK_SCRIPT.replace("$rows", "$meta_rows"),'''
+
+[[mutant]]
+id = "kb-link-meta/delete-keeps-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_leaves_link_meta_exactly_the_derived_edges)"
+ref = "delete_node removes the node's link_meta rows with its links"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            Self::LINKS_FROM_RM_SCRIPT,
+            Self::LINK_META_FROM_RM_SCRIPT,'''
+replace = '''            Self::LINKS_FROM_RM_SCRIPT,
+            "?[x] <- [[1]]",'''
+
+[[mutant]]
+id = "kb-link-meta/rederive-skips-meta"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_store_derived_by_the_previous_version_gains_link_meta_and_display_on_open)"
+ref = "the open-time pass writes link_meta for a store an older derivation made"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''            self.put_meta.push(meta);'''
+replace = '''            let _ = meta;'''
+
+[[mutant]]
+id = "kb-link-meta/rederive-ignores-display"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_store_derived_by_the_previous_version_gains_link_meta_and_display_on_open)"
+ref = "the open-time pass rewrites a links row whose display changed"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''                    && *od == e.display'''
+replace = '''                    && (*od == e.display || true)'''
+
+[[mutant]]
+id = "kb-link-meta/bulk-import-writes-no-meta"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_bulk_imported_store_derives_its_link_meta_at_once)"
+ref = "bulk_import derives the link_meta of the copied rows its bodies declare"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        if !meta_rows.is_empty() {'''
+replace = '''        if false && !meta_rows.is_empty() {'''
+
+[[mutant]]
+id = "kb-link-meta/reader-without-join"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_link_meta_row_whose_links_row_is_gone_is_never_read)"
+ref = "a link_meta row an older binary left behind is never read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''                 *links{src: $src, dst, rel_type}, \
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-link-meta/stale-body-row-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_span_into_a_body_an_older_binary_replaced_is_never_read_and_the_next_open_rederives_it)"
+ref = "a link_meta row derived from another body is never read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            .filter(|r| r[6].get_str().map(str::to_string) == current)'''
+replace = '''            .filter(|_| true)'''
+
+[[mutant]]
+id = "kb-link-meta/rederive-keeps-stale-meta"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_span_into_a_body_an_older_binary_replaced_is_never_read_and_the_next_open_rederives_it)"
+ref = "the open-time pass replaces every link_meta row of each node it re-derives"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''        self.meta_ids.push(DataValue::List(vec![dv_str(id)]));'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-link-meta/orphans-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_next_open_collects_the_link_meta_of_a_node_an_older_binary_deleted)"
+ref = "the open-time pass collects link_meta rows of deleted nodes"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/rederive.rs"
+find = '''not *nodes{id: src} '''
+replace = '''not *nodes{id: src}, false '''
+
+[[mutant]]
+id = "kb-link-meta/remove-link-keeps-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_path_leaves_link_meta_exactly_the_derived_edges)"
+ref = "remove_link removes the edge's link_meta with its links row"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''*link_meta{src, dst, rel_type, origin}
+              :rm link_meta {src, dst, rel_type, origin} }'''
+replace = '''*link_meta{src, dst, rel_type, origin}, false
+              :rm link_meta {src, dst, rel_type, origin} }'''

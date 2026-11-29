@@ -136,5 +136,5 @@ filter = "test(rederive_reaches_every_node_across_batches)"
 ref = "a row already right is not rewritten"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/rederive.rs"
-find = '''if ow.to_bits() == w.to_bits() && oc.to_bits() == c.to_bits() =>'''
-replace = '''if ow.to_bits() == w.to_bits() && oc.to_bits() == c.to_bits() && false =>'''
+find = '''                if ow.to_bits() == e.weight.to_bits()'''
+replace = '''                if false && ow.to_bits() == e.weight.to_bits()'''

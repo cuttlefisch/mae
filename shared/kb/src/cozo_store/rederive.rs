@@ -31,7 +31,9 @@ use std::collections::HashMap;
 /// - `1`: `mae-org` (ADR-112 O4, never released).
 /// - `2`: typed rows written into the bodies first (#854); typed rows are
 ///   never deleted by the pass. Before `1`, no stamp.
-pub const DERIVATION_VERSION: &str = "2";
+/// - `3`: each derived edge's `link_meta` row (ADR-121 D5.4) and its
+///   `links.display`.
+pub const DERIVATION_VERSION: &str = "3";
 
 /// `instance_meta` key holding the [`DERIVATION_VERSION`] of the stored rows.
 pub(super) const DERIVATION_VERSION_KEY: &str = "edge_derivation_version";
@@ -65,8 +67,9 @@ impl RederiveReport {
     }
 }
 
-/// One stored `links` row's payload, by `(dst, rel_type)`.
-type LinkPayload = (f64, f64, i64);
+/// One stored `links` row's payload, by `(dst, rel_type)`: weight,
+/// confidence, `created_at`, display.
+type LinkPayload = (f64, f64, i64, String);
 
 impl CozoKbStore {
     /// Repair typed rows into their bodies, then re-derive stored rows, if
@@ -149,6 +152,13 @@ impl CozoKbStore {
         for batch in ids.chunks(REDERIVE_BATCH) {
             self.rederive_batch(batch, &mut report)?;
         }
+        // `link_meta` rows of nodes that no longer exist: an older binary's
+        // `delete_node` removed the node and its links but not these.
+        self.run_mut(
+            "?[src, dst, rel_type, origin] := *link_meta{src, dst, rel_type, origin}, not *nodes{id: src} \
+             :rm link_meta {src, dst, rel_type, origin}",
+        )
+        .map_err(cozo_err)?;
         Ok(report)
     }
 
@@ -196,15 +206,15 @@ impl CozoKbStore {
             out.bodies.push((s(&r, 0), s(&r, 1)));
         }
         for r in rows(
-            "ids[src] <- $ids\n?[src, dst, rel_type, weight, confidence, created_at] := \
-             ids[src], *links{src, dst, rel_type, weight, confidence, created_at}",
+            "ids[src] <- $ids\n?[src, dst, rel_type, weight, confidence, created_at, display] := \
+             ids[src], *links{src, dst, rel_type, weight, confidence, created_at, display}",
         )? {
             let f = |i: usize| r.get(i).and_then(|v| v.get_float()).unwrap_or(f64::NAN);
             let created = r.get(5).and_then(|v| v.get_int()).unwrap_or(0);
             out.links
                 .entry(s(&r, 0))
                 .or_default()
-                .insert((s(&r, 1), s(&r, 2)), (f(3), f(4), created));
+                .insert((s(&r, 1), s(&r, 2)), (f(3), f(4), created, s(&r, 6)));
         }
         for r in rows(
             "ids[meta_id] <- $ids\n?[meta_id, position, member_id, role] := \
@@ -220,22 +230,33 @@ impl CozoKbStore {
     /// Apply a batch's [`Plan`] in one transaction (a chained script, as
     /// `write_node_atomically` does). Nothing to change writes nothing.
     fn write_plan(&self, plan: Plan) -> Result<(), KbStoreError> {
-        if plan.rm_links.is_empty() && plan.put_links.is_empty() && plan.member_ids.is_empty() {
+        if plan.rm_links.is_empty()
+            && plan.put_links.is_empty()
+            && plan.member_ids.is_empty()
+            && plan.meta_ids.is_empty()
+        {
             return Ok(());
         }
         let script = format!(
             "{{ ?[src, dst, rel_type] <- $rm_links :rm links {{src, dst, rel_type}} }}\n\
+             {{ {} }}\n\
+             {{ ids[src] <- $meta_ids\n\
+                ?[src, dst, rel_type, origin] := ids[src], *link_meta{{src, dst, rel_type, origin}}\n\
+                :rm link_meta {{src, dst, rel_type, origin}} }}\n\
              {{ {} }}\n\
              {{ ids[meta_id] <- $member_ids\n\
                 ?[meta_id, member_id, position] := ids[meta_id], *meta_members{{meta_id, member_id, position}}\n\
                 :rm meta_members {{meta_id, member_id, position}} }}\n\
              {{ {} }}",
             Self::LINK_BULK_SCRIPT.replace("$rows", "$put_links"),
+            Self::LINK_META_BULK_SCRIPT.replace("$rows", "$put_meta"),
             Self::META_MEMBER_BULK_SCRIPT.replace("$rows", "$put_members"),
         );
         let params = BTreeMap::from([
             ("rm_links".to_string(), DataValue::List(plan.rm_links)),
             ("put_links".to_string(), DataValue::List(plan.put_links)),
+            ("meta_ids".to_string(), DataValue::List(plan.meta_ids)),
+            ("put_meta".to_string(), DataValue::List(plan.put_meta)),
             ("member_ids".to_string(), DataValue::List(plan.member_ids)),
             ("put_members".to_string(), DataValue::List(plan.put_members)),
         ]);
@@ -261,6 +282,10 @@ struct Plan {
     now: i64,
     rm_links: Vec<DataValue>,
     put_links: Vec<DataValue>,
+    /// Nodes whose `link_meta` rows are replaced by `put_meta`: every node
+    /// of the batch, so the pass leaves no row an older derivation wrote.
+    meta_ids: Vec<DataValue>,
+    put_meta: Vec<DataValue>,
     member_ids: Vec<DataValue>,
     put_members: Vec<DataValue>,
     typed_kept: usize,
@@ -272,23 +297,25 @@ impl Plan {
     /// `created_at`; a typed row no body declares is kept (module doc).
     fn links(&mut self, node: &Node, mut old: HashMap<(String, String), LinkPayload>) {
         let id = node.id.as_str();
-        for (dst, rel, w, c) in CozoKbStore::derived_links(node) {
-            let created = match old.remove(&(dst.clone(), rel.clone())) {
-                Some((ow, oc, _)) if ow.to_bits() == w.to_bits() && oc.to_bits() == c.to_bits() => {
-                    continue;
-                }
-                Some((_, _, created)) => created,
+        let sha = CozoKbStore::body_sha(&node.body);
+        self.meta_ids.push(DataValue::List(vec![dv_str(id)]));
+        for e in CozoKbStore::derived_links_full(node) {
+            let old_row = old.remove(&(e.dst.clone(), e.rel_type.clone()));
+            let created = match &old_row {
+                Some((_, _, created, _)) => *created,
                 None => self.now,
             };
-            self.put_links.push(DataValue::List(vec![
-                dv_str(id),
-                dv_str(&dst),
-                dv_str(&rel),
-                dv_str(""),
-                DataValue::from(w),
-                DataValue::from(c),
-                DataValue::from(created),
-            ]));
+            let (link, meta) = CozoKbStore::edge_row_values(id, &e, DataValue::from(created), &sha);
+            self.put_meta.push(meta);
+            if let Some((ow, oc, _, od)) = &old_row {
+                if ow.to_bits() == e.weight.to_bits()
+                    && oc.to_bits() == e.confidence.to_bits()
+                    && *od == e.display
+                {
+                    continue;
+                }
+            }
+            self.put_links.push(link);
         }
         for (dst, rel) in old.into_keys() {
             if rel != mae_org::DEFAULT_REL {

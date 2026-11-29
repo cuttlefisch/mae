@@ -320,7 +320,7 @@ impl CozoKbStore {
     /// Create schema relations if they don't exist.
     fn ensure_schema(&self) -> Result<(), KbStoreError> {
         // Nodes relation
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create nodes {
                 id: String
@@ -345,20 +345,10 @@ impl CozoKbStore {
                 updated_at: Int
             }
             "#,
-        )
-        .or_else(|e| {
-            // :create fails if relation exists — that's fine
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
 
         // Links relation (typed relationships with confidence)
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create links {
                 src: String,
@@ -371,19 +361,18 @@ impl CozoKbStore {
                 created_at: Int
             }
             "#,
-        )
-        .or_else(|e| {
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
+
+        // ADR-121 D5.4: what `links` does not hold about a derived edge (its
+        // origin, its byte span, its unrecognised query keys). A SIBLING of
+        // `links`, never new columns on it: an older binary keeps writing
+        // `links` with its own column list, and never reads this relation.
+        // Readers always join it with `links`, so a row an older binary left
+        // behind is never seen.
+        self.create_if_absent(Self::LINK_META_DDL)?;
 
         // Pending updates (offline queue)
-        self.run_mut(
+        self.create_if_absent(
             r#"
             :create pending_updates {
                 id: Int
@@ -394,16 +383,7 @@ impl CozoKbStore {
                 created_at: Int
             }
             "#,
-        )
-        .or_else(|e| {
-            if e.to_string().contains("already exists") || e.to_string().contains("conflicts with")
-            {
-                Ok(NamedRows::default())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(cozo_err)?;
+        )?;
 
         // Counter for pending_updates auto-increment
         self.create_if_absent(

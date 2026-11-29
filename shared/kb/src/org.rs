@@ -39,6 +39,10 @@ pub struct ParsedLink {
     /// parsed here today, read by tomorrow's code). Recognized keys
     /// (rel/w/weight/c/conf/confidence) are NOT duplicated here.
     pub attrs: Vec<(String, String)>,
+    /// The link's byte range in the text it was parsed from (ADR-087: stored
+    /// positions are bytes; ADR-121 D5.4). `None` from the legacy parser and
+    /// for an edge that has no text of its own.
+    pub span: Option<(usize, usize)>,
 }
 
 /// Result of parsing an org file, including structured metadata
@@ -902,6 +906,7 @@ fn classify_link(target: &str, display: Option<&str>) -> ParsedLink {
         weight,
         confidence,
         attrs,
+        span: None,
     }
 }
 

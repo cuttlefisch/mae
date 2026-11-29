@@ -114,7 +114,7 @@ pub use query::{CozoQueryLayer, FederatedQuery, InMemoryQueryLayer, KbQueryLayer
 pub use query_off_thread::OffThreadQueryLayer;
 pub use store::{
     AgendaFilter, Block, BrokenLinkInfo, BrokenLinkReason, HealthReport, IntegrityError, KbStore,
-    KbStoreError, Link, MetaMember, NodeVersion, ReimportStaleFile, SubGraph, VectorHit,
+    KbStoreError, Link, LinkMeta, MetaMember, NodeVersion, ReimportStaleFile, SubGraph, VectorHit,
 };
 
 /// Kind of a node. Controls how the node is surfaced to the user
