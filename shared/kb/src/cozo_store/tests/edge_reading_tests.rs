@@ -605,3 +605,52 @@ proptest! {
         }
     }
 }
+
+/// An instance that reads `links` only and records one incoming link to
+/// `p:lone`, a node of the primary.
+struct LinksOnlyInstance;
+impl KbQueryLayer for LinksOnlyInstance {
+    fn get(&self, _: &str) -> Option<Node> {
+        None
+    }
+    fn contains(&self, _: &str) -> bool {
+        false
+    }
+    fn search(&self, _: &str, _: usize) -> Result<Vec<SearchHit>, KbStoreError> {
+        Ok(Vec::new())
+    }
+    fn links_from(&self, _: &str) -> Result<Vec<Link>, KbStoreError> {
+        Ok(Vec::new())
+    }
+    fn links_to(&self, _: &str) -> Result<Vec<Link>, KbStoreError> {
+        Ok(Vec::new())
+    }
+    fn list_ids(&self, _: Option<&str>) -> Result<Vec<String>, KbStoreError> {
+        Ok(Vec::new())
+    }
+    fn id_title_pairs(&self, _: Option<&str>) -> Result<Vec<(String, String)>, KbStoreError> {
+        Ok(Vec::new())
+    }
+    fn health_report(&self) -> Result<Option<HealthReport>, KbStoreError> {
+        Ok(None)
+    }
+    fn neighborhood(&self, _: &str, _: u32) -> Result<Option<SubGraph>, KbStoreError> {
+        Ok(None)
+    }
+    fn linked_in_degree(&self) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        Ok([("p:lone".to_string(), 1)].into())
+    }
+}
+
+#[test]
+fn an_instance_without_property_edges_still_counts_its_links_in_degree() {
+    // Orphan cleanup deletes what this report lists (#1106): an instance that
+    // cannot read `all` must not drop the incoming links it does know.
+    let (_t, store) = store_of(&[node("p:lone", "Linked from the instance only.", &[])]);
+    let mut fed = FederatedQuery::new(Arc::new(CozoQueryLayer::new(store)));
+    fed.add_instance("inst".into(), 1, Arc::new(LinksOnlyInstance));
+    let declared = fed.health_report_for(DECLARED).unwrap().unwrap();
+    assert!(declared.orphan_ids.is_empty(), "{:?}", declared.orphan_ids);
+    let all = fed.health_report_for(ALL).unwrap().unwrap();
+    assert!(all.orphan_ids.is_empty(), "{:?}", all.orphan_ids);
+}
