@@ -92,20 +92,6 @@ ignore = [
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained; cozo 0.7.6 (latest) depends on it, no upstream release without it; tracked in #700" },
     { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build unmaintained; build dep of chrono-tz via cozo 0.7.6, no upstream release without it; tracked in #700" },
     { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained; cozo 0.7.6 -> env_logger 0.10 (default features) -> humantime, no upstream release without it; tracked in #700" },
-    # curve25519-dalek AVX-512 backend: wrong scalar multiplication. Fixed only
-    # in >=5.1.0. The daemon's 5.x copy (iroh -> ed25519-dalek 3) is on 5.1.0,
-    # so after that bump this ignore covers ONLY 4.1.3 (ed25519-dalek 2 ->
-    # mae-crypto, mae-mcp, the daemon), which has no fixed 4.x release; leaving
-    # it means ed25519-dalek 3, still a release candidate.
-    # 4.1.3 is affected only when built on a NIGHTLY rustc and run on a CPU
-    # with avx512ifma + avx512vl. Every shipped and CI build is on a pinned
-    # stable rustc, and scripts/check-dalek-backend.sh reads each
-    # curve25519-dalek build script's chosen backend in CI and in every
-    # release job, failing on AVX-512 (shown to fail on a forced build). The
-    # nightly job pins the serial backend. shared/crypto/tests/rfc_vectors.rs
-    # and daemon/tests/rfc8032_iroh_keys.rs hold both lines to RFC 8032.
-    # Review when ed25519-dalek 3.0.0 is final, or by 2027-02-28.
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 only (5.x is on 5.1.0): AVX-512 backend needs a nightly rustc, we build on stable, CI and release check the backend; review when ed25519-dalek 3.0.0 is final or by 2027-02-28" },
 ]
 
 [licenses]
