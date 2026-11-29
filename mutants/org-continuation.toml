@@ -1,0 +1,31 @@
+# A node's continuation (shared/org/src/semantics/mod.rs): the text of its
+# element after its body that no nested node covers, read-only. And the write
+# guard (shared/org/src/render/source.rs), which must expect continuation spans
+# to move with an edit like every other span. Tests: tests/semantics_bodies.rs,
+# tests/render_splice.rs.
+
+[[mutant]]
+id = "org-continuation/tail-dropped"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "semantics_bodies"]
+filter = "test(a_headlines_body_runs_through_children_without_ids)"
+[[mutant.edit]]
+file = "shared/org/src/semantics/mod.rs"
+find = '''        if cursor < end {
+            out.push(Span::new(cursor as usize, end as usize));
+        }'''
+replace = '''        let _ = end;'''
+
+[[mutant]]
+id = "org-continuation/guard-does-not-move-continuation"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "render_splice"]
+filter = "test(a_body_edit_keeps_every_other_byte_and_node)"
+[[mutant.edit]]
+file = "shared/org/src/render/source.rs"
+find = '''            want.continuation = n
+                .continuation
+                .iter()
+                .map(|&c| self.moved_span(c).ok_or_else(|| changed(&n.id)))
+                .collect::<Result<_, _>>()?;'''
+replace = ''''''
