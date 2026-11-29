@@ -6,7 +6,7 @@
     "create": "kb/node_update of the new node first (its content exists, unlisted: nothing else sees it yet), then kb/collection_node_add with its title (it is listed). Never the reverse: a listed node without content would be listed empty.",
     "rename": "kb/node_update changing the node's title, then kb/collection_node_add of the same node_id with the new title. An add of an existing node_id is an upsert: it retitles, it is not refused. The listed title does not follow the content by itself; a client shows both and retries the add when they differ.",
     "delete": "kb/collection_node_remove, with no title. A node holding any publication-review revision is refused (see the refusals); derogate it instead.",
-    "notification": "Each list change reaches every other session subscribed to kbc:<kb_id> as one sync_update event. A node's own kb/node_update is not a list change and sends none to them.",
+    "notification": "Each list change reaches every other session subscribed to kbc:<kb_id> as one sync_update event. A node's own kb/node_update is not a list change and sends none to them. A signed change's event carries content_header: the change as signed (action add|remove, node_id, title, empty for a removal) and the request's header fields, so a mesh peer can verify it (#727 part 3). An unsigned change's event has none. A client may ignore it.",
     "switch": "[collab.auth] require_signed_content_ops. Off, an unsigned change is accepted and counted; on, refused signature_required. A signed change that fails verification is refused at any setting."
   },
   "steps": [
@@ -93,6 +93,16 @@
   "notification": {
     "data": {
       "buffer_name": "kbc:kb-hv",
+      "content_header": {
+        "action": "add",
+        "author": "<the request's author>",
+        "author_pubkey": "<the request's author_pubkey>",
+        "epoch": "0",
+        "issued_at": 1790000000,
+        "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+        "sig": "<the request's sig>",
+        "title": "Release checklist"
+      },
       "update_base64": "<base64: the yrs update of kbc:<kb_id>>",
       "wal_seq": 6
     },

@@ -19,8 +19,10 @@
 //!    the signed op-log on a KB whose log is rooted at a genesis its anchor
 //!    signed, the local roster otherwise.
 //!
-//! What this does NOT cover, tracked by the amendment: collection documents
-//! (`kbc:`, F3) and the mesh join snapshot (F3, its own amendment).
+//! Collection documents (`kbc:`, F3) are covered by Amendment 2's manifest
+//! ops: on the hub by `verify_manifest_op` and the node-list guard, and on the
+//! mesh's live push by [`verify_relayed_manifest_op`] and the same guard
+//! (#727 part 3). Not covered: the mesh join snapshot (Amendment 3).
 
 use super::*;
 use mae_sync::membership::ValidMember;
@@ -149,6 +151,89 @@ pub(crate) async fn verify_manifest_op(
     )
     .await?;
     Ok(Some(op.author))
+}
+
+/// #727 part 3: the header a hub broadcasts with a node-list change whose
+/// manifest op it verified: the change as signed (`action`, `node_id`,
+/// `title`, empty for a removal) and the request's signature fields, so a
+/// mesh joiner can verify the same op ([`verify_relayed_manifest_op`]). One
+/// builder, so the hub's header and the joiner's reading cannot drift.
+pub fn manifest_relay_header(
+    params: &serde_json::Value,
+    (action, node_id, title): (mae_sync::manifest_op::ManifestAction, &str, &str),
+) -> serde_json::Value {
+    let mut h = serde_json::json!({
+        "action": action.as_str(), "node_id": node_id, "title": title,
+    });
+    for k in ["author", "author_pubkey", "epoch", "issued_at", "sig"] {
+        if let Some(v) = params.get(k) {
+            h[k] = v.clone();
+        }
+    }
+    h
+}
+
+/// A node-list change a relayed manifest op vouches for, its signature
+/// verified: the author, and the change (`title` `None` for a removal).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayedManifest {
+    pub author: String,
+    pub node_id: String,
+    pub title: Option<String>,
+}
+
+/// #727 part 3: verify the manifest op a pushed collection update of `kb_id`
+/// carries, as the hub verified it (signature, `Edit` at the author's own
+/// epoch), with the relay as sender: the owner relays others' ops, so
+/// authorship is not the session's. `Ok(None)`: the update carries no signed
+/// op, and the node-list guard decides (it may change nothing on the list).
+/// A header with a signature whose change cannot be read is malformed.
+///
+/// @ai-caution: [security] Two limits, both shared with the hub's own
+/// `verify_manifest_op`; this function introduces neither:
+/// - **Replay.** A manifest op is bound to its change, not to the update's
+///   bytes, and carries no freshness. A relay can resend an old signed add
+///   or remove with an update that makes exactly that change, reviving a
+///   removed node or reverting a retitle. The node-list guard accepts it.
+/// - **Roster membership.** On a KB whose op-log is not rooted at an anchored
+///   genesis, the author's role is read from the local roster
+///   (`author_membership`). The guard judges only the node list, so the
+///   roster itself can arrive unsigned, and "a member signed this" means "a
+///   key the roster lists signed this". On an anchored KB it is read from the
+///   signed op-log.
+pub async fn verify_relayed_manifest_op(
+    doc_store: &DocStore,
+    kb_id: &str,
+    header: Option<&serde_json::Value>,
+) -> Result<Option<RelayedManifest>, Refusal> {
+    use mae_sync::manifest_op::ManifestAction;
+    let Some(h) = header.filter(|h| h.get("sig").is_some()) else {
+        return Ok(None);
+    };
+    let malformed = || {
+        Refusal::new(
+            RefusalKind::SignatureInvalid,
+            "malformed relayed manifest op header",
+        )
+    };
+    let field = |k: &str| h.get(k).and_then(serde_json::Value::as_str);
+    let action = match field("action") {
+        Some("add") => ManifestAction::Add,
+        Some("remove") => ManifestAction::Remove,
+        _ => return Err(malformed()),
+    };
+    let node_id = field("node_id").ok_or_else(malformed)?;
+    let title = field("title").ok_or_else(malformed)?;
+    let coll = load_collection(doc_store, kb_id).await?;
+    let change = (kb_id, node_id, action, title);
+    let author = verify_manifest_op(doc_store, change, h, OpSender::mesh_relay(), &coll)
+        .await?
+        .ok_or_else(malformed)?;
+    Ok(Some(RelayedManifest {
+        author,
+        node_id: node_id.to_string(),
+        title: (action == ManifestAction::Add).then(|| title.to_string()),
+    }))
 }
 
 /// ADR-116 Amendment 2 (R2): the member-signed request behind a

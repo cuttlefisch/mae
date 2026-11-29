@@ -45,7 +45,10 @@ mod sync_methods;
 pub(crate) use access::*;
 pub use access::{kb_membership_source, roster_only_members_report, MembershipSource};
 pub(crate) use content_verify::{adopt_owner_anchor, author_membership};
-pub use content_verify::{operator_anchor_kb, verify_node_op, OpSender, OperatorAnchor};
+pub use content_verify::{
+    manifest_relay_header, operator_anchor_kb, verify_node_op, verify_relayed_manifest_op,
+    OpSender, OperatorAnchor, RelayedManifest,
+};
 pub(crate) use refusal::{require_allow, storage_error};
 pub use refusal::{Refusal, RefusalKind};
 
@@ -1226,10 +1229,13 @@ pub async fn verify_relayed_content_op(
     // @ai-caution: [kb-scoping] (ADR-105 D1) Address TYPE, not string prefix — a node
     // doc that stops matching here returns `Ok(None)` ("not a content op"), which
     // SKIPS ADR-036 signature verification entirely.
-    // @ai-caution: [security] (ADR-036 Amendment 1 F3, open) A `kbc:` collection
-    // document is not verified here: a signed manifest op does not exist yet. The
-    // hub gates raw `kbc:` writes as owner-only (`deny_collection_smuggling`); the
-    // dialer applies the owner's pushed collection unverified.
+    // @ai-caution: [security] (ADR-036 Amendment 1 F3) A `kbc:` collection
+    // document is not a content op and passes through here. It is covered
+    // elsewhere: on the hub, raw `kbc:` writes are owner-only
+    // (`deny_collection_smuggling`) and a node-list change needs a verified
+    // manifest op (the node-list guard); on the mesh's live push, the dialer
+    // verifies the op with `verify_relayed_manifest_op`, under the same guard
+    // (#727 part 3). The join snapshot is Amendment 3's.
     let Some(mae_sync::DocAddress::KbNode {
         kb_id: doc_kb,
         node_id,
@@ -1277,9 +1283,22 @@ async fn persist_and_broadcast_collection(
 async fn persist_and_broadcast_collection_typed(
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
-    (session_id, by): (u64, impl Into<crate::doc_editors::Writer<'_>>),
+    who: (u64, impl Into<crate::doc_editors::Writer<'_>>),
     kb_id: &str,
     update: &[u8],
+) -> Result<u64, crate::storage::StorageError> {
+    persist_and_broadcast_collection_with(doc_store, broadcaster, who, (kb_id, update), None).await
+}
+
+/// [`persist_and_broadcast_collection_typed`], broadcasting `header` with the
+/// update: the signed manifest op behind a verified node-list change, which a
+/// mesh joiner verifies in turn (#727 part 3).
+async fn persist_and_broadcast_collection_with(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    (session_id, by): (u64, impl Into<crate::doc_editors::Writer<'_>>),
+    (kb_id, update): (&str, &[u8]),
+    header: Option<serde_json::Value>,
 ) -> Result<u64, crate::storage::StorageError> {
     let collection_doc = format!("kbc:{kb_id}");
     let result = doc_store
@@ -1293,7 +1312,7 @@ async fn persist_and_broadcast_collection_typed(
                 buffer_name: collection_doc,
                 update_base64: update_to_base64(update),
                 wal_seq: result.wal_seq,
-                content_header: None,
+                content_header: header,
             },
             session_id,
         );
