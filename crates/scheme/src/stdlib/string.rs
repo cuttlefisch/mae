@@ -404,6 +404,11 @@ pub fn register(vm: &mut Vm) {
         |args| Ok(Value::String(Rc::from(fold(args[0].as_str()?).as_ref()))),
     );
 
+    register_unicode(vm);
+}
+
+/// Unicode normalization, kept out of `register`'s already long body.
+fn register_unicode(vm: &mut Vm) {
     vm.register_fn(
         "string-normalize-nfc",
         "The string in Unicode Normalization Form C (composed)",

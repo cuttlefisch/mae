@@ -20,6 +20,8 @@ use crate::vm::Vm;
 
 pub fn register(vm: &mut Vm) {
     register_hash_tables(vm);
+    register_hash_table_views(vm);
+    register_hash_table_whole(vm);
     register_compare(vm);
     register_random(vm);
     bootstrap(vm);
@@ -109,6 +111,11 @@ fn register_hash_tables(vm: &mut Vm) {
             Ok(Value::Void)
         },
     );
+}
+
+/// What a table holds: its size, keys, values and entries, in insertion order.
+fn register_hash_table_views(vm: &mut Vm) {
+    let pure = tier::PURE;
     for name in ["hash-table-size", "hash-table-count"] {
         vm.register_fn(
             name,
@@ -169,6 +176,11 @@ fn register_hash_tables(vm: &mut Vm) {
             Ok(Value::list(pairs))
         },
     );
+}
+
+/// Emptying and copying a table.
+fn register_hash_table_whole(vm: &mut Vm) {
+    let pure = tier::PURE;
     vm.register_fn(
         "hash-table-clear!",
         "Remove every key from TABLE",
