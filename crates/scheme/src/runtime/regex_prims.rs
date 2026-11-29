@@ -109,30 +109,45 @@ fn strings(v: impl IntoIterator<Item = String>) -> Value {
     Value::list(v.into_iter().map(Value::string))
 }
 
-/// Register the regex primitives.
-pub(super) fn register_regex_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>) {
-    let cache = Rc::new(RefCell::new(RegexCache::default()));
-    // Each primitive compiles through the one cache, under the current limit.
-    let with = |name: &'static str| {
-        let cache = Rc::clone(&cache);
-        let shared = Arc::clone(shared);
-        move |args: &[Value]| -> Result<(Rc<Regex>, String), LispError> {
-            let pattern = arg_string(args, 0, name)?;
-            let text = arg_string(args, 1, name)?;
-            let limit = super::io_files::size_option(
-                &shared.lock().option_values,
-                "scheme_regex_size_limit",
-                DEFAULT_REGEX_SIZE_LIMIT,
-            )
-            .map_err(|e| LispError::user(format!("{name}: {e}"), vec![]))?;
-            let re = cache
-                .borrow_mut()
-                .get(&pattern, limit)
-                .map_err(|e| LispError::user(format!("{name}: {e}"), vec![pattern]))?;
-            Ok((re, text))
-        }
-    };
+type Cache = Rc<RefCell<RegexCache>>;
+type Shared = Arc<Mutex<SharedState>>;
 
+/// The (compiled PATTERN, STRING) of a call's first two arguments, compiled
+/// through the one cache under the current `scheme_regex_size_limit`.
+fn compiler(
+    cache: &Cache,
+    shared: &Shared,
+    name: &'static str,
+) -> impl Fn(&[Value]) -> Result<(Rc<Regex>, String), LispError> {
+    let cache = Rc::clone(cache);
+    let shared = Arc::clone(shared);
+    move |args: &[Value]| {
+        let pattern = arg_string(args, 0, name)?;
+        let text = arg_string(args, 1, name)?;
+        let limit = super::io_files::size_option(
+            &shared.lock().option_values,
+            "scheme_regex_size_limit",
+            DEFAULT_REGEX_SIZE_LIMIT,
+        )
+        .map_err(|e| LispError::user(format!("{name}: {e}"), vec![]))?;
+        let re = cache
+            .borrow_mut()
+            .get(&pattern, limit)
+            .map_err(|e| LispError::user(format!("{name}: {e}"), vec![pattern]))?;
+        Ok((re, text))
+    }
+}
+
+/// Register the regex primitives, all sharing one compiled-pattern cache.
+pub(super) fn register_regex_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>) {
+    let cache: Cache = Rc::new(RefCell::new(RegexCache::default()));
+    register_matching(vm, &cache, shared);
+    register_rewriting(vm, &cache, shared);
+}
+
+/// `regex-match?`, `regex-find-all`, `regex-captures`, `regex-captures-all`.
+fn register_matching(vm: &mut Vm, cache: &Cache, shared: &Shared) {
+    let with = |name| compiler(cache, shared, name);
     let f = with("regex-match?");
     vm.register_fn(
         "regex-match?",
@@ -177,7 +192,11 @@ pub(super) fn register_regex_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedState>>) 
             })
         },
     );
+}
 
+/// `regex-replace`, `regex-split`.
+fn register_rewriting(vm: &mut Vm, cache: &Cache, shared: &Shared) {
+    let with = |name| compiler(cache, shared, name);
     let f = with("regex-replace");
     vm.register_fn(
         "regex-replace",
