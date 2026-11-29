@@ -3,7 +3,9 @@
 //! Each test takes one of the daemon's ports away on the first attempt, the
 //! way another process can between the harness finding a free port and the
 //! daemon binding it, and holds it bound but not listening — what another
-//! test's outbound connection looks like from the port's side. A connect to
+//! test's outbound connection looks like from the port's side. It keeps the
+//! socket the harness held the port with ([`Held`]), so no other process can
+//! take that port first (#1103: a second bind raced the machine for it). A connect to
 //! such a port is refused, which is the CI symptom this harness exists for.
 //! The daemon does not exit when its bind fails, so:
 //!
@@ -19,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use daemon_harness::{Launch, OauthProbe, Ports, Process};
+use daemon_harness::{Held, Launch, OauthProbe, Ports, Process};
 
 #[derive(Clone, Copy)]
 enum Steal {
@@ -40,19 +42,16 @@ fn launcher(
     steal: Steal,
     quiet: bool,
     attempts: Arc<Attempts>,
-) -> impl FnMut(Ports) -> Launch + Send {
+) -> impl FnMut(&mut Held) -> Launch + Send {
     let (cert, key) = (root.join("oauth.crt"), root.join("oauth.key"));
     let cert_der = daemon_harness::write_self_signed_cert(&cert, &key);
-    move |ports| {
+    move |held| {
+        let ports = held.ports;
         if attempts.ports.lock().unwrap().is_empty() {
-            let port = match steal {
-                Steal::Collab => ports.collab,
-                Steal::Oauth => ports.oauth,
+            let thief = match steal {
+                Steal::Collab => held.keep_collab(),
+                Steal::Oauth => held.keep_oauth(),
             };
-            let thief = tokio::net::TcpSocket::new_v4().unwrap();
-            thief
-                .bind(std::net::SocketAddr::from(([127, 0, 0, 1], port)))
-                .unwrap();
             attempts.held.lock().unwrap().push(thief);
         }
         attempts.ports.lock().unwrap().push(ports);
@@ -123,17 +122,20 @@ async fn assert_serves_both(proc: &Process, stolen: u16) {
 async fn respawns_after_losing(steal: Steal) {
     let tmp = tempfile::tempdir().unwrap();
     let attempts = new_attempts();
-    let proc = daemon_harness::spawn_ready(launcher(
+    let proc = daemon_harness::spawn_ready_holding(launcher(
         tmp.path().to_path_buf(),
         steal,
         false,
         Arc::clone(&attempts),
     ))
     .await;
-    assert_eq!(
-        attempts.ports.lock().unwrap().len(),
-        2,
-        "one lost attempt, one good one"
+    // At least the stolen attempt and a good one. A further attempt can lose
+    // a port to another process in the moment between the harness releasing
+    // it and the daemon binding it, which the harness handles by respawning.
+    let n = attempts.ports.lock().unwrap().len();
+    assert!(
+        n >= 2,
+        "the stolen attempt was not respawned: {n} attempt(s)"
     );
     assert_serves_both(&proc, stolen(&attempts, steal)).await;
 }
@@ -144,7 +146,7 @@ async fn refuses_a_daemon_missing(steal: Steal, root: &Path) {
     let attempts = new_attempts();
     let launch = launcher(root.to_path_buf(), steal, true, Arc::clone(&attempts));
     let spawned = tokio::spawn(async move {
-        daemon_harness::spawn_ready_within(Duration::from_secs(5), launch).await
+        daemon_harness::spawn_ready_holding_within(Duration::from_secs(5), launch).await
     })
     .await;
     match spawned {
