@@ -9,8 +9,8 @@ filter = "test(a_note_reached_only_by_a_property_link_survives_the_cleanup)"
 ref = "#1106: a note reached only by a property link is not an orphan"
 [[mutant.edit]]
 file = "crates/core/src/editor/kb_ops/watchers.rs"
-find = '''        match q.health_report_for(all) {'''
-replace = '''        match q.health_report_for(mae_kb::PropertyEdgeReading::Declared) {'''
+find = '''match q.health_report_for(all) {'''
+replace = '''match q.health_report_for(mae_kb::PropertyEdgeReading::Declared) {'''
 
 [[mutant]]
 id = "kb-orphan-cleanup/in-memory-reads-links-only"
@@ -31,5 +31,16 @@ filter = "test(a_layer_that_cannot_read_property_links_refuses_and_deletes_nothi
 ref = "#1106: a layer that cannot read property links refuses, never deletes on links"
 [[mutant.edit]]
 file = "crates/core/src/editor/kb_ops/watchers.rs"
-find = '''        match q.health_report_for(all) {'''
-replace = '''        match mae_kb::read_or_declared(all, |r| q.health_report_for(r)).0 {'''
+find = '''match q.health_report_for(all) {'''
+replace = '''match mae_kb::read_or_declared(all, |r| q.health_report_for(r)).0 {'''
+
+[[mutant]]
+id = "kb-orphan-cleanup/deletes-on-a-partial-federation"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_federation_missing_an_instance_refuses_and_deletes_nothing)"
+ref = "#1106 review: an instance that did not report may hold the only link"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watchers.rs"
+find = '''            .filter(|(_, i)| !i.reachable)'''
+replace = '''            .filter(|(_, i)| !i.reachable && false)'''

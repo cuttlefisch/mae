@@ -155,3 +155,82 @@ fn the_refusal_reaches_the_status_line() {
         editor.status_msg
     );
 }
+
+/// A federated instance that fails every report (a timeout, a locked store).
+struct Failing;
+impl KbQueryLayer for Failing {
+    fn get(&self, _: &str) -> Option<Node> {
+        None
+    }
+    fn contains(&self, _: &str) -> bool {
+        false
+    }
+    fn search(&self, _: &str, _: usize) -> Result<Vec<SearchHit>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn links_from(&self, _: &str) -> Result<Vec<Link>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn links_to(&self, _: &str) -> Result<Vec<Link>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn list_ids(&self, _: Option<&str>) -> Result<Vec<String>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn id_title_pairs(&self, _: Option<&str>) -> Result<Vec<(String, String)>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn health_report(&self) -> Result<Option<HealthReport>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn neighborhood(&self, _: &str, _: u32) -> Result<Option<SubGraph>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn health_report_for(
+        &self,
+        _: mae_kb::PropertyEdgeReading,
+    ) -> Result<Option<HealthReport>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+    fn linked_in_degree_for(
+        &self,
+        _: mae_kb::PropertyEdgeReading,
+    ) -> Result<std::collections::HashMap<String, usize>, KbStoreError> {
+        Err(KbStoreError::Transient("timed out".into()))
+    }
+}
+
+#[test]
+fn a_federation_missing_an_instance_refuses_and_deletes_nothing() {
+    // The missing instance may hold the only link to `user:alone`.
+    let tmp = TempDir::new().unwrap();
+    let (mut editor, store) = editor_with_store(&tmp);
+    let mut fed = mae_kb::FederatedQuery::new(Arc::new(CozoQueryLayer::new(store.clone())));
+    fed.add_instance("sibling".into(), 1, Arc::new(Failing));
+    editor.kb.set_daemon_query_layer(Some(Arc::new(fed)));
+    let err = editor.kb_cleanup_orphans().unwrap_err();
+    assert!(err.contains("refused") && err.contains("sibling"), "{err}");
+    for id in ["team:x", "user:alone", "svc:cart"] {
+        assert!(editor.kb.primary.contains(id), "{id} kept");
+        assert!(
+            store.get_node(id).unwrap().is_some(),
+            "{id} kept in the store"
+        );
+    }
+}
+
+#[test]
+fn a_layer_with_no_health_report_refuses_rather_than_report_no_orphans() {
+    let tmp = TempDir::new().unwrap();
+    let (mut editor, _store) = editor_with_store(&tmp);
+    let mut mem = mae_kb::KnowledgeBase::new();
+    for n in nodes() {
+        mem.insert(n);
+    }
+    editor
+        .kb
+        .set_daemon_query_layer(Some(Arc::new(mae_kb::InMemoryQueryLayer::new(mem))));
+    let err = editor.kb_cleanup_orphans().unwrap_err();
+    assert!(err.contains("no health report"), "{err}");
+    assert!(editor.kb.primary.contains("user:alone"));
+}

@@ -588,12 +588,38 @@ impl Editor {
                 .filter(|id| !linked.contains(id))
                 .collect());
         };
-        match q.health_report_for(all) {
-            Ok(report) => Ok(report.map(|r| r.orphan_ids).unwrap_or_default()),
-            Err(mae_kb::store::KbStoreError::NotSupported(why)) => Err(format!(
-                "Orphan cleanup refused: this KB cannot read property links ({why}), so it cannot tell which notes are unlinked"
-            )),
-            Err(e) => Err(format!("Orphan cleanup failed computing orphans: {e}")),
+        let report = match q.health_report_for(all) {
+            Ok(Some(report)) => report,
+            Ok(None) => {
+                return Err(
+                    "Orphan cleanup refused: this KB layer has no health report, \
+                     so it cannot tell which notes are unlinked"
+                        .to_string(),
+                )
+            }
+            Err(mae_kb::store::KbStoreError::NotSupported(why)) => {
+                return Err(format!(
+                    "Orphan cleanup refused: this KB cannot read property links ({why}), \
+                     so it cannot tell which notes are unlinked"
+                ))
+            }
+            Err(e) => return Err(format!("Orphan cleanup failed computing orphans: {e}")),
+        };
+        // A federated instance that did not answer under `all` may hold the only
+        // link (note-text or property) to a node listed here: refuse rather than
+        // delete on a partial federation.
+        let mut partial: Vec<&str> = (report.by_instance.iter())
+            .filter(|(_, i)| !i.reachable)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !partial.is_empty() {
+            partial.sort();
+            return Err(format!(
+                "Orphan cleanup refused: KB {} did not report its links and property links, \
+                 so a note it links to could look unlinked",
+                partial.join(", ")
+            ));
         }
+        Ok(report.orphan_ids)
     }
 }
