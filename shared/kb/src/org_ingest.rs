@@ -283,6 +283,23 @@ fn node_of(text: &str, sem: &Semantics, n: &SemanticNode, edits: &[Edit]) -> Nod
     node
 }
 
+/// The file node of `text` as `mae-org` reads it (Org's rule: a property
+/// drawer with an `:ID:`, preceded by nothing but blank lines and comments):
+/// its id, and the byte offset where its property drawer ends. `None` when
+/// `text` has no file node. Only the drawer: what follows it (keywords, a
+/// comment that starts the body) is the caller's to read.
+pub fn file_node_drawer_end(text: &str) -> Option<(String, usize)> {
+    let (doc, sem) = derive(text);
+    let id = sem
+        .nodes
+        .iter()
+        .find(|n| n.origin == NodeOrigin::File)?
+        .id
+        .clone();
+    let end = doc.property_drawer()?.syntax().text_range().end();
+    Some((id, usize::from(end)))
+}
+
 /// A node's properties as the store keeps them (#941 G2): keys lower-cased,
 /// without `ID`, and for the file node without the `KIND`/`ALIASES` it holds
 /// as fields. `mae-org` gives each key once (canonical, first-occurrence
