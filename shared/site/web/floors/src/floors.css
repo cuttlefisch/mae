@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The floors view's stylesheet. Colours come from custom properties a site sets. */
+.mae-floors {
+  --floors-node: #4a6fa5;
+  --floors-accent: #d9822b;
+  --floors-floor: rgba(120, 140, 170, 0.12);
+  --floors-ink: #1d2733;
+  /* Behind label text, so a label stays legible over floors and stairs. */
+  --floors-halo: #ffffff;
+  /* The focused floor's plane: opaque enough that the floors below are a hint. */
+  --floors-focus-plane: rgba(244, 246, 250, 0.94);
+  container-type: inline-size;
+  height: 100%;
+  color: var(--floors-ink);
+}
+.mae-floors-body {
+  display: grid;
+  grid-template-columns: auto minmax(20rem, 1fr) auto;
+  grid-template-areas: "list stage rail" "list stage aside";
+  grid-template-rows: auto 1fr;
+  height: 100%;
+  gap: 12px;
+}
+/* In a narrow column the rail and the aside go below the stage, which keeps
+   the width: they must never starve it. */
+@container (max-width: 56rem) {
+  .mae-floors-body {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "list stage" "rail rail" "aside aside";
+    grid-template-rows: auto auto auto;
+  }
+}
+.mae-floors-list {
+  grid-area: list;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mae-floors-floor-button.is-focused {
+  font-weight: 600;
+}
+.mae-floors-floor-button.is-reached {
+  outline: 2px solid var(--floors-accent);
+}
+.mae-floors-stage {
+  grid-area: stage;
+  position: relative;
+  perspective: 1400px;
+  /* Square, like a floor plan, so a focused floor can fill the width. */
+  aspect-ratio: 1;
+  /* Dragging orbits and pans: it must never select the labels' text, which a
+     page's ::selection would then paint as a frame on every label. */
+  -webkit-user-select: none;
+  user-select: none;
+  min-height: 28rem;
+  max-height: 85vh;
+  overflow: hidden;
+}
+.mae-floors-stack {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  transition: transform 0.25s ease;
+}
+.mae-floors.is-focusing .mae-floors-stage {
+  perspective: none;
+}
+.mae-floors.is-instant .mae-floors-stack {
+  transition: none;
+}
+.mae-floors-floor {
+  position: absolute;
+  transform-style: preserve-3d;
+  background: var(--floors-floor);
+  border-radius: 8px;
+  /* A plane never takes a click: hit-testing falls through to the nodes, so a
+     floor stacked above can never swallow a click meant for one below. */
+  pointer-events: none;
+}
+.mae-floors-node {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mae-floors-floor.is-focused {
+  background: var(--floors-focus-plane);
+}
+/* While a floor is focused the others are a hint: no fill, and no clicks. */
+.mae-floors-floor.is-context {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--floors-floor);
+}
+.mae-floors-floor.is-context .mae-floors-node {
+  pointer-events: none;
+}
+.mae-floors-node circle {
+  fill: var(--floors-node);
+}
+/* The ring behind a group's dot: lighter, and edged so it reads as behind. */
+.mae-floors-stacked {
+  fill-opacity: 0.55;
+  stroke: var(--floors-halo);
+  stroke-width: 1.5;
+}
+.mae-floors-node[data-proposed="true"] .mae-floors-dot {
+  stroke-dasharray: 4 3;
+  stroke: var(--floors-ink);
+  fill-opacity: 0.4;
+}
+.mae-floors-node.is-selected .mae-floors-dot {
+  stroke: var(--floors-accent);
+  stroke-width: 4;
+}
+.mae-floors-tag {
+  font: 12px sans-serif;
+  fill: var(--floors-ink);
+  stroke: var(--floors-halo);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.mae-floors-region {
+  fill: none;
+  stroke: var(--floors-node);
+  stroke-dasharray: 6 4;
+}
+.mae-floors-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mae-floors-column {
+  fill: none;
+  stroke: var(--floors-node);
+  stroke-width: 6;
+  stroke-opacity: 0.5;
+}
+.mae-floors-stair {
+  stroke: var(--floors-accent);
+  stroke-width: 2;
+}
+.mae-floors-stair-links-to {
+  stroke-dasharray: 3 4;
+  stroke-opacity: 0.5;
+}
+.mae-floors-rail {
+  grid-area: rail;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.mae-floors-aside {
+  grid-area: aside;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mae-floors-rail-entry.is-selected,
+.mae-floors-aspect.is-selected {
+  outline: 2px solid var(--floors-accent);
+}

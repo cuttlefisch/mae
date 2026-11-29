@@ -1,0 +1,85 @@
+# ADR-114 D1/D3 (A3): the store row keeps the kind as written and its
+# caseless key, with a migration for older stores. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-kind-row/written-not-stored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_written_kind_survives_a_reopen_and_groups_by_its_caseless_key)"
+ref = "the row stores the kind as written"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        let written = if node.kind_written.is_some() {'''
+replace = '''        let written = if false {'''
+
+[[mutant]]
+id = "kb-kind-row/key-lowercased-not-folded"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_written_kind_survives_a_reopen_and_groups_by_its_caseless_key)"
+ref = "ADR-114 D3: full case folding, MAE's one caseless key"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        let key = mae_sync::portable_name::fold_key(node.kind_str().trim());'''
+replace = '''        let key = node.kind_str().trim().to_lowercase();'''
+
+[[mutant]]
+id = "kb-kind-row/load-all-skips-written"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_written_kind_survives_a_reopen_and_groups_by_its_caseless_key)"
+ref = "load_all reads the written kind"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''                    aliases_json, properties_json, crdt_doc, has_crdt, kind_written]
+                    := *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
+                              aliases_json, properties_json, crdt_doc, has_crdt, kind_written},
+                    title != ""'''
+replace = '''                    aliases_json, properties_json, crdt_doc, has_crdt]
+                    := *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
+                              aliases_json, properties_json, crdt_doc, has_crdt},
+                    title != ""'''
+
+[[mutant]]
+id = "kb-kind-row/migration-skipped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_store_made_before_the_kind_columns_gains_them_with_every_row_intact_once)"
+ref = "a store made before the kind columns gains them"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/schema.rs"
+find = '''        if !cols.iter().any(|c| c == "kind_written") {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-kind-row/damaged-nodes-migrated"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_damaged_nodes_relation_is_left_exactly_as_it_was)"
+ref = "a damaged nodes relation is left exactly as it is"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/schema.rs"
+find = '''            if !carried.iter().all(|c| cols.iter().any(|have| have == c)) {'''
+replace = '''            if false {'''
+
+[[mutant]]
+id = "kb-kind-row/contradicting-written-kind-believed"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_written_kind_that_does_not_resolve_to_the_rows_enum_is_not_believed)"
+ref = "a written kind is believed only if it resolves to the row's enum"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/util.rs"
+find = '''        if crate::NodeKind::from_str_lossy(written) == node.kind {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-kind-row/heal-finds-nothing"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_older_binarys_write_works_on_a_migrated_store_and_its_reset_key_heals_on_open)"
+ref = "an older binary's reset kind_key heals on open, found through the kind_key index"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/schema.rs"
+find = '''*nodes:kind_key{kind_key: '', id}, *nodes{id, kind}, kind_key = kind'''
+replace = '''*nodes:kind_key{kind_key: 'never', id}, *nodes{id, kind}, kind_key = kind'''

@@ -1,0 +1,36 @@
+# #1075: a node-buffer save never stores a body that holds the node's own
+# property drawer. `org::parse_org` takes the file node and its body start from
+# mae-org. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-buffer-save-drawer/header-scan-decides"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "parse_org_file_drawer_tests"]
+filter = "test(a_drawer_org_does_not_read_as_the_files_gives_no_node)"
+ref = "#1075: the bug itself, the old header scan taking an :ID: mae-org reads no file node for"
+[[mutant.edit]]
+file = "shared/kb/src/org.rs"
+find = '''    let (id, drawer_end) = crate::org_ingest::file_node_drawer_end(content)?;'''
+replace = '''    let (id, drawer_end) = (header.file_id.clone()?, 0);'''
+
+[[mutant]]
+id = "kb-buffer-save-drawer/body-from-line-zero"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "parse_org_file_drawer_tests"]
+filter = "test(a_prefix_org_allows_gives_the_same_node_as_none)"
+ref = "#1075: the body starts after the drawer mae-org picked, not at the text's start"
+[[mutant.edit]]
+file = "shared/kb/src/org.rs"
+find = '''    let after_drawer = head.matches('\n').count() + usize::from(!head.ends_with('\n'));'''
+replace = '''    let after_drawer = 0;'''
+
+[[mutant]]
+id = "kb-buffer-save-drawer/id-mismatch-accepted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "parse_org_file_drawer_tests"]
+filter = "test(a_header_id_that_is_not_the_file_nodes_gives_no_node)"
+ref = "#1075: a header :ID: that is not the file node's identifies nothing"
+[[mutant.edit]]
+file = "shared/kb/src/org.rs"
+find = '''    if header.file_id.as_deref() != Some(id.as_str()) {'''
+replace = '''    if false {'''

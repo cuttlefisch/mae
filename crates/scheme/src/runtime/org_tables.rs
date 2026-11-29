@@ -11,11 +11,6 @@
 //! written, trimmed: links and markup are kept verbatim. Org's table.el
 //! tables (`+---+` borders) have no rows and are skipped.
 
-use mae_org::SyntaxKind::{
-    AFFILIATED_KEYWORD, HEADLINE, HEADLINE_TITLE, TABLE, TABLE_CELL, TABLE_ROW,
-};
-use mae_org::SyntaxNode;
-
 use crate::lisp_error::Arity;
 use crate::permission::tier;
 use crate::value::Value;
@@ -33,56 +28,8 @@ pub struct Table {
     pub rows: Vec<(usize, Vec<String>)>,
 }
 
-fn is_rule(row: &SyntaxNode) -> bool {
-    row.text().to_string().trim_start().starts_with("|-")
-}
-
-fn cells(row: &SyntaxNode) -> Vec<String> {
-    row.children()
-        .filter(|c| c.kind() == TABLE_CELL)
-        .map(|c| {
-            // A cell node holds its closing `|` (org has no literal pipe in a
-            // cell: it is written `\vert`).
-            let t = c.text().to_string();
-            let t = t.trim_end_matches([' ', '\t']);
-            t.strip_suffix('|')
-                .unwrap_or(t)
-                .trim_matches([' ', '\t'])
-                .to_string()
-        })
-        .collect()
-}
-
-/// `#+NAME:`'s value among the table's affiliated keywords.
-fn name_of(table: &SyntaxNode) -> Option<String> {
-    table
-        .children()
-        .filter(|c| c.kind() == AFFILIATED_KEYWORD)
-        .find_map(|k| {
-            let text = k.text().to_string();
-            let rest = text.trim().strip_prefix("#+")?;
-            let (key, value) = rest.split_once(':')?;
-            key.eq_ignore_ascii_case("NAME")
-                .then(|| value.trim().to_string())
-        })
-}
-
-/// The titles of the headlines `node` sits under, outermost first.
-fn headlines_of(node: &SyntaxNode) -> Vec<String> {
-    let mut out: Vec<String> = node
-        .ancestors()
-        .filter(|a| a.kind() == HEADLINE)
-        .filter_map(|h| {
-            h.children()
-                .find(|c| c.kind() == HEADLINE_TITLE)
-                .map(|t| t.text().to_string().trim().to_string())
-        })
-        .collect();
-    out.reverse();
-    out
-}
-
-/// Every org table in `text`.
+/// Every org table in `text`, through mae-org's table view (the one table
+/// derivation, ADR-121 D2), parsed with the KB's own options.
 pub fn tables(text: &str) -> Vec<Table> {
     let options = &mae_kb::org_ingest::org_options().parse;
     let doc = mae_org::parse(text, options);
@@ -90,33 +37,24 @@ pub fn tables(text: &str) -> Vec<Table> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(i, _)| i + 1))
         .collect();
-    let line_of = |n: &SyntaxNode| {
-        let at = usize::from(n.text_range().start());
-        starts.partition_point(|s| *s <= at)
-    };
-    let mut out = Vec::new();
-    for table in doc.syntax().descendants().filter(|n| n.kind() == TABLE) {
-        let rows: Vec<SyntaxNode> = table.children().filter(|c| c.kind() == TABLE_ROW).collect();
-        let Some(first) = rows.first() else {
-            continue; // a table.el table: no rows to read
-        };
-        let header_follows = rows.get(1).is_some_and(is_rule) && !is_rule(first);
-        let header = header_follows.then(|| cells(first));
-        let body = rows
-            .iter()
-            .skip(usize::from(header_follows))
-            .filter(|r| !is_rule(r))
-            .map(|r| (line_of(r), cells(r)))
-            .collect();
-        out.push(Table {
-            name: name_of(&table),
-            headlines: headlines_of(&table),
-            line: line_of(first),
-            header,
-            rows: body,
-        });
-    }
-    out
+    let line_at = |at: u32| starts.partition_point(|s| *s <= at as usize);
+    let texts = |row: &mae_org::TableRow| row.cells().into_iter().map(|c| c.text).collect();
+    doc.syntax()
+        .descendants()
+        .filter_map(mae_org::Table::cast)
+        .filter(|t| !t.is_table_el())
+        .map(|t| Table {
+            name: t.name(),
+            headlines: t.headline_path(),
+            line: line_at(t.rows()[0].span().start),
+            header: t.header().as_ref().map(texts),
+            rows: t
+                .body()
+                .iter()
+                .map(|r| (line_at(r.span().start), texts(r)))
+                .collect(),
+        })
+        .collect()
 }
 
 fn strings(v: &[String]) -> Value {

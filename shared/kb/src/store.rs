@@ -20,6 +20,90 @@ pub struct Link {
     pub confidence: f64,
 }
 
+/// How many hubs a health report lists.
+pub const HUB_COUNT: usize = 10;
+
+/// The [`HUB_COUNT`] nodes of highest in-degree, ties broken by id, so the
+/// same graph always gives the same list (an in-degree map's iteration
+/// order is arbitrary, and a count-only sort kept it). The one ranking every
+/// health report uses: the store's, the federated merge's and the daemon's.
+pub fn top_hubs<K: Ord>(mut hubs: Vec<(K, usize)>) -> Vec<(K, usize)> {
+    hubs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hubs.truncate(HUB_COUNT);
+    hubs
+}
+
+/// What `link_meta` holds about one stored edge (ADR-121 D5.4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkMeta {
+    pub dst: String,
+    pub rel_type: String,
+    /// `body` (the edge is a `links` row) or `property` (a `prop_links`
+    /// row, ADR-121 T1).
+    pub origin: String,
+    /// Byte range of the link in the stored body it was derived from.
+    pub span: Option<(usize, usize)>,
+    /// ADR-030's unrecognised query keys, in source order.
+    pub attrs: Vec<(String, String)>,
+}
+
+/// Which property-origin edges a reading of the graph includes (ADR-121
+/// D1, the `kb_show_property_edges` option).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PropertyEdgeReading {
+    /// Body edges (`links`) plus the property edges whose relation a pinned
+    /// KB type declares. No type can be pinned before ADR-121 T2, so today
+    /// this is `links` alone: every type-unaware surface is unchanged.
+    #[default]
+    Declared,
+    /// Body edges and every property edge, each fact once.
+    All,
+}
+
+impl PropertyEdgeReading {
+    /// The option's value: `all`, or anything else for the default.
+    pub fn from_option(value: &str) -> Self {
+        if value.eq_ignore_ascii_case("all") {
+            PropertyEdgeReading::All
+        } else {
+            PropertyEdgeReading::Declared
+        }
+    }
+}
+
+/// ADR-121 D5.5's relation match key: ASCII lower case, `-` read as `_`.
+pub fn rel_match_key(rel: &str) -> String {
+    rel.to_ascii_lowercase().replace('-', "_")
+}
+
+/// `links` and `prop_links` read as one set of facts (ADR-121 D1, the T1
+/// amendment). A body row in `drawer_dups` is the same written link as a
+/// property row and is not counted; a property fact a body row already
+/// states (same `src`, `dst` and relation match key) is not counted again.
+/// Body rows keep their order, then property rows.
+pub fn union_edges(
+    body: Vec<Link>,
+    props: Vec<Link>,
+    drawer_dups: &std::collections::HashSet<(String, String, String)>,
+) -> Vec<Link> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(body.len() + props.len());
+    for l in body {
+        if drawer_dups.contains(&(l.src.clone(), l.dst.clone(), l.rel_type.clone())) {
+            continue;
+        }
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {
+            out.push(l);
+        }
+    }
+    for l in props {
+        if seen.insert((l.src.clone(), l.dst.clone(), rel_match_key(&l.rel_type))) {
+            out.push(l);
+        }
+    }
+    out
+}
+
 /// A search hit from FTS.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {

@@ -1,0 +1,13 @@
+# Health-report hubs: one ranking, count descending then id, so the same
+# graph gives the same list. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-hub-ranking/count-only-sort"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(tied_hubs_are_ranked_by_id_on_every_report)"
+ref = "the bug: ties left in the in-degree map's arbitrary order"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''    hubs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));'''
+replace = '''    hubs.sort_by(|a, b| b.1.cmp(&a.1));'''

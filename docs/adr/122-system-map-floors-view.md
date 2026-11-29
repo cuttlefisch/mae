@@ -1,0 +1,349 @@
+# ADR-122: The system map's floors view: flat 2D floors, stacked in 2.5D, with documents beside the stack
+
+**Status:** Proposed (design). Nothing here is built. The owner's decisions of 2026-11-28 are recorded in D1, D5a,
+D6, D7, D7a and D10.
+
+**Depends on:**
+- ADR-121 D16 and its read contract `floor_model/1`, the seam. This ADR reads that contract and never edits ADR-121.
+- ADR-119, the web core's graph module, where the view lives.
+- ADR-113 Amendment 5, which governs what a reader receives.
+
+## Context
+
+A KB type declared `:MAP: in` (ADR-121 D16) is a system map: its nodes sit on **floors**, one per value of an ordered
+facet, such as physical, network, platform and service. Types declared `:MAP: tied` (procedures, guides, installation
+instructions, designs, records, and platforms or projects) refer to the map without being part of it. ADR-121 supplies
+one read contract for this and leaves the drawing to the graph module.
+
+The owner's direction for the drawing (2026-11-28):
+- the layers are flat 2D maps, stacked in 2.5D and moved through like a game's minimap, never a free 3D cloud;
+- the projection is isometric, and the reader orbits it;
+- documents sit **outside** the stack, with their links reaching in to the components they cover, "so users can see
+  what parts of the system those procedures and documentation etc links to";
+- the design is grounded and tested on an invented estate, as the KB-type work was.
+
+### Prior art each part rests on
+
+| Part | Rests on |
+|---|---|
+| Stacked 2D planes as one view among several, judged by tasks | McGee et al., "The State of the Art in Multilayer Network Visualization", *Computer Graphics Forum* 38(6), 2019, for the juxtaposed, superimposed and stacked taxonomy. Feyer et al., "2D, 2.5D, or 3D? An Exploratory Study on Multilayer Network Visualisations in Virtual Reality", *IEEE TVCG* 30(1), 2024: no arrangement wins every task. |
+| Floors aligned to one another | Brandes, Dwyer and Schreiber, "Visual understanding of metabolic pathways across organisms using layout in two and a half dimensions", *Journal of Integrative Bioinformatics*, 2004: related 2D layouts stacked and computed together so shared structure lines up. |
+| Links between planes, revealed by interaction | Collins and Carpendale, "VisLink: Revealing Relationships Amongst Visualizations", *IEEE TVCG* 13(6), 2007. |
+| Live rotation | Ware and Franck, "Evaluating Stereo and Motion Cues for Visualizing Information Nets in Three Dimensions", *ACM TOG* 15(2), 1996: motion helps reading 3D networks. |
+| The camera moves, nodes don't; layouts stable under edits | Misue, Eades, Lai and Sugiyama, "Layout Adjustment and the Mental Map", *Journal of Visual Languages and Computing*, 1995. |
+| The focused floor read top-down | Li and Giudice, on 2D and 3D maps of multi-level indoor spaces, 2013: top-down 2D maps gave higher accuracy than 3D bird's-eye maps. |
+| One floor sharp, its neighbours as context | Furnas, "Generalized fisheye views", CHI 1986. |
+| Bundled links | Holten, "Hierarchical Edge Bundles", *IEEE TVCG* 12(5), 2006. |
+| Address ranges as space-filling maps | Hilbert-curve address maps: neighbouring addresses stay together, and a /24 is a 16 × 16 square. |
+
+## Decision
+
+### D1. One view among linked views
+
+The stacked view is one view of a map type's model. The 2D views share its **selection**:
+- a single floor alone;
+- a table;
+- the graph module's existing layouts.
+
+The reader moves between them without losing it, since no arrangement wins every task. A keyboard order and the table
+view are the accessible fallback, and give the same answers.
+
+### D2. A floor is a flat 2D plane, and a vocabulary value
+
+- **A floor is a value of the map facet,** and each value is a note: an atom of the facet's vocabulary (ADR-121 D4).
+  Selecting a floor's label opens that note.
+- **The floors' order is the vocabulary's `:ORDER:`,** as `floor_model/1`'s `floors` ships it. The view never picks
+  an order.
+- **Every node sits on exactly one floor,** at 2D coordinates from that floor's layout. Nothing is placed in free 3D
+  space. The third dimension only stacks floors.
+
+### D3. What sits on a floor, and what never does
+
+The view reads each note's **role** (source, atom, molecule, hub) and its **kind** (its type's), which are independent
+axes.
+
+**On a floor:**
+- **One thing, one node.** A node on a floor is an atom of an in-map kind with an implied floor value. A device with
+  several layer roles is several atoms, one per floor, joined by a placement relation.
+- **The floor's own hierarchy** is made by the placement relations within the layer (a room holds racks, a VLAN holds
+  its subnet). The graph module's existing layouts lay it out.
+- **A group atom** (`quantity`) is one node with a count badge, for units nobody models one by one.
+- **A modelled set is a region, never a node** (`regions`): a hull around its members, so the same members are never
+  drawn twice.
+
+**Never on a floor:**
+
+| Role or kind | Where it appears | Why |
+|---|---|---|
+| Molecules of a tied type (procedures, guides, designs, records) | The off-stack groups (D6), linked in by the type's `:COVERS:` path | A synthesis about components is not a component. |
+| Composed molecules (a procedure made of steps) | One entry off the stack; its steps listed in its inspector | Coverage derives through composition, and `tie_links.via` names the step. |
+| Atoms of a tied type (one step, one check) | Under their molecule; alone only when no molecule includes them | They are part of a document, not of the system. |
+| Hubs | Never drawn. A stored hub may be offered as a starting selection. | The view is itself a generated hub. |
+| Sources | In a node's inspector, behind each fact they back | Provenance is read per fact, not drawn. |
+| Aspects (a grant, a backup tier, a certificate) | Overlays on the focused floor (`overlays`) | An aspect attaches to any layer. |
+| Proposed nodes (ADR-121 D15) | On their floor, marked proposed, **for editors only**. A reader's model holds none (ADR-113 Amendment 5). | Not yet accepted. |
+
+**Several KBs.** In-map KBs share the floors: two sites' racks are two labelled regions of one floor. Tied KBs form
+the off-stack groups. Every cross-KB link resolves under the reader's access, and only `some_hidden` says that
+something is missing, with no count and no floor.
+
+### D4. Layout: each floor laid out over the one below
+
+The layout is a **pure, deterministic function**:
+
+`layoutFloors(model: FloorModel, options) -> FloorLayout`
+
+It returns 2D coordinates per node per floor. The contract never ships coordinates, so layout is this view's single
+job.
+
+- **Bottom-up, in `:ORDER:`.** A node with `anchors` (its placement links one hop down) is given an anchor: the
+  centroid of what it rests on, projected onto its own floor. The floor's layout keeps its hierarchy and honours each
+  anchor as a soft constraint. So a VM sits over its host, and a VLAN over its switch.
+- **Unanchored nodes** go where their floor's layout puts them, and are **listed** as a model gap ("a VM on no host").
+  A floor whose nodes rest on nothing declares `"placement": "none"` (an organisation floor: teams, roles), and
+  its nodes are never gaps; the lowest floor's are not either, since nothing is below them.
+- **Deterministic:** the same model gives byte-identical coordinates.
+- **Stable:** adding one node moves no other node by more than a stated bound, and the bound is a test.
+- **Vertical landmarks:** a column that supports several floors (a rack) runs straight up through them.
+
+### D5. Links between floors are revealed, not drawn
+
+- **Nothing between floors is drawn by default.** Selecting a node shows its links between floors: down to what it
+  rests on, and up to what rests on it or uses it.
+- **The floors those links reach light up in the minimap,** and one key follows a link to its floor.
+- **Links are bundled,** so a rack's twenty servers send one strand.
+- **A link that breaks the model's binding rules is drawn as a defect.** Two examples: a placement pointing up, or a
+  service spanning layers it should not. The map shows the model's defects; it never hides them.
+- **Crossing edges (`crossing`)** are fetched on demand through ADR-121 D8, never shipped whole.
+
+### D5a. A component that spans layers is a column (owner's decision)
+
+A service or component realised on several floors (a `realises` chain, one atom per layer role, ADR-121's
+model unchanged) is drawn **as one column through those floors**: a disc on each floor it spans, joined
+through their axis.
+
+- **The discs are floor geometry,** in each floor's SVG at the atom's coordinates.
+- **The column is drawn on the overlay** (D11), camera-facing, between the discs' projected centres: the same
+  mechanism as the links between floors. A shape crossing the CSS-transformed planes would be sliced by them
+  and flatten under orbit, as a prototype showed.
+- **The model is unchanged.** The view derives the column from the chain and never stores one.
+
+### D6. Documents and systems beside the stack; their placement is a strategy (owner's decision)
+
+Tied KBs are drawn **beside** the stack, in the off-stack groups that `tied[].group` (`:MAP_GROUP:`) names, for
+example a documents column and a systems column. The view never infers a group.
+
+- **Selecting an entry** draws its `tie_links` from its point beside the stack to each component it covers, on
+  whatever floor, and lights those floors up in the minimap.
+- **Selecting a component** lists every entry that covers it (`covered_by`), across the tied KBs the reader may read.
+- **Only the declared `:COVERS:` path draws.** A body link or passing mention never does.
+- **Coverage gaps are visible.** The components on the focused floor that nothing covers can be highlighted: the map's
+  answer to "what has no procedure".
+
+**Placement is a strategy, not a constant** (the owner: "architect for this to be something not written in stone").
+
+- **The contract.** A placement strategy is a pure function:
+
+  `placeGroups(groups, derivedFacets, stackGeometry) -> positions`
+
+  It maps the off-stack groups, each entry's derived facet set and the stack's geometry to a position per entry. It
+  never touches the floors' layout or the contract.
+- **Two strategies ship:**
+  - **the fixed column**, the default, at a fixed position relative to the stack so that it turns with the stack;
+  - **level with the floors**: each entry beside the floor it mostly covers.
+- **More can be added** without touching the floors' layout or the contract.
+- **Chosen per view.** The strategy is part of the shared selection (D10).
+- **Tested:** each shipped strategy gives deterministic positions, stable under one added entry.
+
+### D7. The camera turns; nodes never move (owner's decision)
+
+- **Isometric by default.** The reader orbits the stack live: yaw freely, and tilt from top-down (0°) to a steep side
+  view (about 75°).
+- **The camera turns, never a node.** Every node keeps its floor and coordinates at every angle, and the oracle tests
+  that.
+- **Focus and context.** One floor is in focus, full size and fully labelled. The floors above and below are dimmed,
+  unlabelled context that shows outlines and where the selection's links land.
+- **The focused floor eases towards top-down while the reader works in it,** and back to the chosen angle when they
+  move between floors.
+- **Moving between floors:** scroll, PageUp/PageDown, the floor list, or the minimap. The camera glides and keeps the
+  point under the reader's eye.
+- **Labels** face the camera and keep a minimum size.
+- **Presets:** isometric, top-down onto the focused floor, and side view. Yaw snaps to 90° steps when released near
+  one.
+
+### D7a. Opacity follows attention, per element (owner's decision)
+
+As the reader moves through the map, elements grow more opaque or more transparent by their relevance. This is
+a pure function of the selection, the focused floor and the filters, tested as data. The order, most opaque
+first:
+1. the selection and everything it is tied to (links, columns, covering entries), opaque on every floor;
+2. the focused floor's other elements;
+3. the context floors' elements, faded;
+4. elements a filter excludes, nearly transparent but never removed, so the layout never shifts.
+
+Opacity is decided **per element, never per floor**: fading a whole floor would fade the selection on it, as
+the prototype showed.
+
+### D8. Floor renderers by kind: the address map
+
+A floor draws with the graph module's 2D renderers. A kind may name a specialised floor renderer. The first is the
+**address map**:
+- each VLAN is a disc over its switch;
+- inside each disc, its subnet is a Hilbert map, one cell per address (a /24 is 16 × 16);
+- an occupied cell links up to the host that holds it;
+- two holders in one cell are drawn as a conflict, and a reserved range is shaded.
+
+A renderer is chosen by kind, never by a KB's name.
+
+### D9. One model, several states
+
+A **plateau** control shows the model at a lifecycle position: planned, active or retiring. It reads the plateau
+attributes that `floor_model/1` carries on nodes and edges. "As is" and "to be" are one map at two positions, so a
+change can be shown before it is made.
+
+### D10. A shared selection carries the whole picture (owner's decision)
+
+A selection is plain, serialisable data that two people can exchange to see the same picture:
+- the KB, type and facet;
+- the focused floor;
+- the selected nodes;
+- the camera (yaw, tilt, zoom, target);
+- the placement strategy (D6);
+- the plateau position (D9).
+
+It travels in the URL fragment, and every linked view (D1) reads it.
+
+### D11. Rendering: SVG floors under CSS 3D, layout off the main thread
+
+- **Each floor is the existing 2D renderer's SVG,** placed with CSS 3D transforms: a `translateZ` per floor, and one
+  camera rotation and perspective on the container. The browser composites it, so there is no 3D engine.
+- **Layout runs in a Web Worker.** The layouts are pure, with no DOM, so they move as they are. Layout never blocks
+  the page.
+- **Level of detail is aggregation, not only culling.** At the whole view everything is in view, so culling alone
+  saves nothing.
+  - Context floors carry no labels.
+  - A rack is one glyph until zoomed into.
+  - A subnet's address map is one image per subnet, not one element per address.
+- **Links between floors and off-stack links** are drawn on one overlay. Their endpoints are projected through the
+  same matrix (`DOMMatrix`), recomputed per camera move, and only for the selection.
+- **Text under rotation.** A browser composites 3D-transformed layers as rasters, so text can soften mid-rotation. If
+  a real GPU shows it, the focused floor's SVG is redrawn at its scale when the camera comes to rest.
+- **WebGL only if a measured case needs it.**
+
+### D12. Access
+
+- **The model is served under the KB's ordinary access check** (`floor_model/1`). A reader of a review-enabled KB gets
+  a model derived from published revisions only (ADR-113 Amendment 5).
+- **A tied KB or link the reader cannot read** is never listed, and sets `some_hidden`.
+- **The view computes nothing a reader could not compute** from what it was served.
+
+## Performance
+
+A gut check of the graph module's stack (headless Chromium without a GPU, so these are main-thread floors and not a
+verdict):
+
+| Nodes | Measurement |
+|---|---|
+| 5,000 | Layout takes 0.3–0.5 s and the floors build in under 0.15 s. Orbiting holds 60 fps, with occasional frames of 24–63 ms. |
+| 20,000 | Layout takes 1.6–2.3 s on the main thread. The worst frames are 100–180 ms. |
+
+Layout grows at about N^1.2, which should be profiled before it matters.
+
+The conclusion is the stack in D11: pure TypeScript layouts, SVG and CSS 3D, with no library change.
+
+All of this lives in the **non-gating benchmark job**, never in a gating test:
+- layout time, the links drawn per selection, and memory;
+- sizes of 2,000, 5,000 and 20,000 nodes from the estate generator;
+- runs on real GPUs in Firefox and Chromium, measuring presented frames and text legibility at angles.
+
+## The test estate
+
+The view gets its own invented world, built the way ADR-121's test KB is: hand-written files, an oracle beside them,
+and a generator for scale. Every name is invented, and every address is in an RFC 5737 documentation range
+(192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+
+### The estate (about 150 nodes)
+
+The estate is a company with two sites, in several KBs:
+- **In-map:**
+  - two sites (rooms, racks, power);
+  - hardware (servers, switches, a firewall pair, out-of-band controllers, and one group atom);
+  - network (six VLANs, with subnets and assigned addresses);
+  - platform (hypervisors, about twenty VMs, a container host, and a cluster as a region);
+  - services (DNS, directory, object storage, a web application and its database, monitoring).
+- **Tied:**
+  - runbooks (procedures composed of step atoms);
+  - designs (two design molecules and an installation guide).
+- **A restricted in-map KB** the test reader cannot read: it holds the out-of-band network and one host that a
+  readable VM rests on.
+
+### Seeded cases, each with a near miss that must stay silent
+
+| Case | The seed | The near miss |
+|---|---|---|
+| A placement pointing up | a server hosted on a VM | a VM hosted on a hypervisor |
+| A service spanning two layers | an application calling the physical floor directly | an application using DNS |
+| An unanchored node | a VM resting on nothing | a VM resting on a host in the restricted KB (anchored, and `some_hidden`) |
+| An address conflict | two hosts on one address | two addresses on one host |
+| A passing mention | a design mentioning a host in its body | the same design covering it by the declared relation |
+| Coverage through composition | a procedure whose steps cover three components | a procedure with direct covers and no steps |
+| Members drawn twice | a cluster also listed as a node | a cluster as a region only |
+| A proposed node | a proposed VM | an accepted VM with a proposed property |
+
+### The oracle
+
+- `floor_model.json` for the estate, under the test reader's access, from ADR-121's golden fixtures.
+- **Layout properties as tests, not pictures:**
+  - determinism (byte-identical coordinates);
+  - alignment (each anchored node within a stated offset of its anchor);
+  - stability (one added VM moves nothing else beyond the bound);
+  - rotation (2D coordinates identical at every camera angle);
+  - access (nothing from the restricted KB appears, and `some_hidden` is true);
+  - each placement strategy's positions (deterministic, stable under one added entry);
+  - opacity (for a given selection, focus and filters, each element's tier is as D7a orders it, and the
+    selection is opaque on every floor).
+- **Tasks with known answers** (ADR-121 D13):
+  - which VMs stop if this rack loses power;
+  - is any address used twice;
+  - which procedures cover this database;
+  - what on the network floor has no procedure;
+  - what changes when the planned firewall goes live.
+
+### The generator
+
+A seeded, deterministic script, whose parameters are sites, racks per site, servers per rack, VMs per host, VLANs
+and procedures. It writes the same estate shape at 150 to 20,000 nodes. It feeds the benchmark job and the stability
+tests at size. It never gates: only the hand-written estate's oracle gates.
+
+## Phases (each starts with a test that fails)
+
+- **F0.** The estate, its oracle and the generator, with `floor_model/1` (ADR-121's own phase).
+- **F1.** `layoutFloors`: per-floor layouts, anchors, unanchored listing, determinism and the stability bound, in a
+  Web Worker.
+- **F2.** The stacked view:
+  - floors under CSS 3D;
+  - the camera (D7), focus and context, and the minimap;
+  - the shared selection (D10) and the linked 2D views (D1), with the table as the accessible fallback.
+- **F3.** Links between floors (D5), spanning columns (D5a), per-element opacity (D7a), and the off-stack groups with
+  both shipped placement strategies (D6), including the coverage-gap highlight.
+- **F4.** The address-map floor renderer (D8) and the plateau control (D9).
+- **F5.** The benchmark job on real GPUs, and re-rasterizing at rest if text blurs.
+
+## Consequences
+
+- **What's settled.** The seam is ADR-121's `floor_model/1`, and this view adds nothing to it. When the view needs
+  data the contract lacks, it asks for it there, as the anchors, regions and counts were asked for.
+- **What the view must keep.** Every view behaviour stays a pure function of the model, the options and the
+  selection, which keeps it testable as data.
+- **What's left open.** Whether a service offered to people is a map node or a tied node stays with ADR-121's
+  structure experiment. The view draws both.
+
+## Rejected
+
+- **A free 3D node cloud.** The owner ruled it out, and the evidence favours stacked 2D planes for reading structure.
+- **A 3D engine (WebGL) up front.** No measured case needs it yet. SVG under CSS 3D held 60 fps at the sizes
+  measured.
+- **Drawing every link between floors.** It is unreadable at the estate's size. Links are revealed by selection
+  instead.
+- **A fixed position for the off-stack groups.** That would be a constant where the owner asked for a strategy.
+- **Inferring placement, groups or regions from content.** Only declarations place, as in ADR-121 D16.

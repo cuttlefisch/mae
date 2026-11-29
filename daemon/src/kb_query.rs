@@ -1342,13 +1342,13 @@ async fn health(
         .filter(|n| n.links.is_empty() && !in_degree.contains_key(n.id.as_str()))
         .map(|n| n.id.as_str())
         .collect();
-    let mut hubs: Vec<(&str, usize)> = in_degree
-        .iter()
-        .filter(|(id, _)| present.contains(*id))
-        .map(|(id, d)| (*id, *d))
-        .collect();
-    hubs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    hubs.truncate(10);
+    let hubs: Vec<(&str, usize)> = mae_kb::top_hubs(
+        in_degree
+            .iter()
+            .filter(|(id, _)| present.contains(*id))
+            .map(|(id, d)| (*id, *d))
+            .collect(),
+    );
 
     Ok(json!({
         "kb_id": kb_id,

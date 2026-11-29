@@ -9,6 +9,7 @@
 //! Order matters: every file is hashed BEFORE any store is opened, because a
 //! Cozo open rewrites the file header (it switches the database to WAL mode).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use mae_mcp::identity::{Identity, PublicKey};
@@ -32,9 +33,20 @@ pub(crate) fn verify(dir: &Path) -> Result<Report, String> {
     })?;
     let m = Manifest::parse(&bytes)?;
     let mut report = Report::default();
-    check_hashes(&m, dir, &mut report.problems);
-    check_sqlite_integrity(&m, dir, &mut report.problems);
+    let mut bad = check_hashes(&m, dir, &mut report.problems);
+    bad.extend(check_sqlite_integrity(&m, dir, &mut report.problems));
     for store in &m.stores {
+        // A store that failed its hash or its integrity check is never opened:
+        // its failure is already recorded, and opening a corrupt file proves
+        // nothing and can abort the process (Cozo panics on some corrupt
+        // pages, which a store's open-time schema checks can reach).
+        if bad.contains(store.file.as_str()) {
+            report.problems.push(format!(
+                "{}: not opened (failed its hash or integrity check)",
+                store.key
+            ));
+            continue;
+        }
         match count_nodes(&dir.join(&store.file)) {
             Ok(n) => {
                 report.lines.push(format!("{}={n}", store.key));
@@ -55,18 +67,28 @@ pub(crate) fn verify(dir: &Path) -> Result<Report, String> {
     Ok(report)
 }
 
-fn check_hashes(m: &Manifest, dir: &Path, problems: &mut Vec<String>) {
+/// Every file's hash against the manifest; the paths that disagree.
+fn check_hashes<'m>(m: &'m Manifest, dir: &Path, problems: &mut Vec<String>) -> HashSet<&'m str> {
+    let mut bad = HashSet::new();
     for f in &m.files {
         match manifest::hash_file(&dir.join(&f.path)) {
-            Ok((sha, bytes)) if sha == f.sha256 && bytes == f.bytes => {}
+            Ok((sha, bytes)) if sha == f.sha256 && bytes == f.bytes => continue,
             Ok(_) => problems.push(format!("{}: content differs from the manifest", f.path)),
             Err(e) => problems.push(format!("{}: {e}", f.path)),
         }
+        bad.insert(f.path.as_str());
     }
+    bad
 }
 
-/// `PRAGMA integrity_check` on every SQLite file, read-only.
-fn check_sqlite_integrity(m: &Manifest, dir: &Path, problems: &mut Vec<String>) {
+/// `PRAGMA integrity_check` on every SQLite file, read-only; the paths that
+/// fail it.
+fn check_sqlite_integrity<'m>(
+    m: &'m Manifest,
+    dir: &Path,
+    problems: &mut Vec<String>,
+) -> HashSet<&'m str> {
+    let mut bad = HashSet::new();
     let sqlite_files = m
         .stores
         .iter()
@@ -86,8 +108,10 @@ fn check_sqlite_integrity(m: &Manifest, dir: &Path, problems: &mut Vec<String>) 
     for path in sqlite_files {
         if let Err(e) = integrity_ok(&dir.join(path)) {
             problems.push(format!("{path}: {e}"));
+            bad.insert(path);
         }
     }
+    bad
 }
 
 fn integrity_ok(path: &Path) -> Result<(), String> {
