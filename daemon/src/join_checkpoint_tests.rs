@@ -432,6 +432,9 @@ async fn a_write_while_the_reply_is_built_does_not_break_it() {
         check_it(&p, &r).await,
         Ok(Checked::Verified { issued_at: 200 })
     );
+    // The diff node's state vector is the signed reading's, not the earlier one.
+    let (_, now_sv) = p.owner.encode_state_and_sv(&n).await.unwrap();
+    assert_eq!(r["nodes"][1]["sv"], json!(update_to_base64(&now_sv)));
 }
 
 /// The whole collection is signed, not only its node list: a roster change

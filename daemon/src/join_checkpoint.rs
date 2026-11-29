@@ -64,6 +64,11 @@ pub async fn build(
                 let sv = member_svs.get(&id)?;
                 let diff = mae_sync::kb::join_checkpoint::diff_since(&state, sv).ok()?;
                 node["diff"] = json!(update_to_base64(&diff));
+                // The node's own state vector, of the same reading.
+                let own = mae_sync::text::TextSync::from_state(&state)
+                    .ok()?
+                    .state_vector();
+                node["sv"] = json!(update_to_base64(&own));
                 state
             }
         };
