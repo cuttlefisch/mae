@@ -45,5 +45,7 @@ describe("layoutFloors", () => {
     const l = layoutFloors(example());
     expect(l.unanchored).toContain("m:vm-orphan");
     expect(l.unanchored).not.toContain("m:svc-web");
+    // The lowest floor rests on nothing, so its nodes are not gaps.
+    expect(l.unanchored).not.toContain("i:room-a");
   });
 });
