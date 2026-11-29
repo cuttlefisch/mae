@@ -740,6 +740,19 @@ pub trait KbStore: Send + Sync {
         ))
     }
 
+    /// The health report under `reading` (ADR-121 D1). The default reads
+    /// `Declared` through [`Self::health_report`] and answers `All` with
+    /// `NotSupported`, as `KbQueryLayer`'s readers do.
+    fn health_report_for(
+        &self,
+        reading: PropertyEdgeReading,
+    ) -> Result<HealthReport, KbStoreError> {
+        match reading {
+            PropertyEdgeReading::Declared => self.health_report(),
+            PropertyEdgeReading::All => Err(crate::property_edges_unsupported("this store")),
+        }
+    }
+
     /// Return (id, title) pairs for all nodes, optionally filtered by prefix.
     fn id_title_pairs(&self, _prefix: Option<&str>) -> Result<Vec<(String, String)>, KbStoreError> {
         Err(KbStoreError::NotSupported(

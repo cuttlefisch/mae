@@ -459,14 +459,13 @@ fn the_remote_hub_cannot_read_property_edges_and_says_so() {
 #[test]
 fn the_in_memory_graph_follows_the_reading() {
     let kb = kb_of(&shop());
-    let spec = |reading| crate::SubgraphSpec {
+    let spec = crate::SubgraphSpec {
         starter_nodes: vec!["team:x".into()],
         max_depth: 1,
         include_backlinks: true,
         node_cap: None,
         include_body: false,
         required_tag: None,
-        reading,
     };
     let ids = |r: &crate::SubgraphResult| {
         r.nodes
@@ -474,11 +473,13 @@ fn the_in_memory_graph_follows_the_reading() {
             .map(|n| n.id.clone())
             .collect::<BTreeSet<_>>()
     };
-    assert_eq!(
-        ids(&kb.extract_subgraph(&spec(DECLARED))),
-        ["team:x".to_string()].into()
-    );
-    let all = kb.extract_subgraph(&spec(ALL));
+    for declared in [
+        kb.extract_subgraph(&spec),
+        kb.extract_subgraph_for(&spec, DECLARED),
+    ] {
+        assert_eq!(ids(&declared), ["team:x".to_string()].into());
+    }
+    let all = kb.extract_subgraph_for(&spec, ALL);
     assert_eq!(
         ids(&all),
         ["team:x".to_string(), "svc:cart".to_string()].into()

@@ -111,7 +111,10 @@ pub use federation::{
 };
 pub use kb_identity::{KbTarget, PRIMARY_NAME_ALIASES};
 pub use org::{IngestReport, OrgParseResult, ParsedLink};
-pub use query::{CozoQueryLayer, FederatedQuery, InMemoryQueryLayer, KbQueryLayer};
+pub use query::{
+    property_edges_unsupported, read_or_declared, CozoQueryLayer, FederatedQuery,
+    InMemoryQueryLayer, KbQueryLayer,
+};
 pub use query_off_thread::OffThreadQueryLayer;
 pub use store::{node_edges, rel_match_key, union_edges};
 pub use store::{top_hubs, HUB_COUNT};
@@ -253,9 +256,6 @@ pub struct SubgraphSpec {
     /// no new link-classification path needed. `None` = no filter
     /// (preserves every pre-existing caller's behavior exactly).
     pub required_tag: Option<String>,
-    /// Which property edges the walk and the result include (ADR-121 D1,
-    /// the `kb_show_property_edges` option).
-    pub reading: PropertyEdgeReading,
 }
 
 /// A typed link within a `SubgraphResult` — carries the ADR-030
@@ -1664,7 +1664,16 @@ impl KnowledgeBase {
     /// Returns the set of included nodes and any boundary links (links from
     /// included nodes to excluded nodes).
     pub fn extract_subgraph(&self, spec: &SubgraphSpec) -> SubgraphResult {
-        let adj = self.adjacency(spec.reading);
+        self.extract_subgraph_for(spec, PropertyEdgeReading::Declared)
+    }
+
+    /// [`Self::extract_subgraph`] over the edges of `reading` (ADR-121 D1).
+    pub fn extract_subgraph_for(
+        &self,
+        spec: &SubgraphSpec,
+        reading: PropertyEdgeReading,
+    ) -> SubgraphResult {
+        let adj = self.adjacency(reading);
         let mut included: HashSet<String> = HashSet::new();
         let mut frontier: Vec<String> = spec.starter_nodes.clone();
         let mut depth = 0;
@@ -4876,7 +4885,6 @@ mod tests {
             node_cap: None,
             include_body: true,
             required_tag: None,
-            reading: PropertyEdgeReading::Declared,
         }
     }
 

@@ -43,6 +43,21 @@ pub fn property_edges_unsupported(layer: &str) -> KbStoreError {
         "{layer} cannot read property edges (kb_show_property_edges = all)"
     ))
 }
+
+/// Run a surface's read under `reading`. When the layer cannot read property
+/// edges, read under `Declared` instead and return why, so the surface shows
+/// the note-text links and says what it left out, rather than nothing.
+pub fn read_or_declared<T>(
+    reading: PropertyEdgeReading,
+    mut read: impl FnMut(PropertyEdgeReading) -> Result<T, KbStoreError>,
+) -> (Result<T, KbStoreError>, Option<String>) {
+    match read(reading) {
+        Err(KbStoreError::NotSupported(why)) if reading == PropertyEdgeReading::All => {
+            (read(PropertyEdgeReading::Declared), Some(why))
+        }
+        r => (r, None),
+    }
+}
 use std::sync::Arc;
 
 /// Read-only query interface for knowledge base operations.
