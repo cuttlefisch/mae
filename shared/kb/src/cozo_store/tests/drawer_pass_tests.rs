@@ -110,7 +110,14 @@ fn a_native_store_is_repaired_on_open_and_its_edges_come_from_the_repaired_body(
 fn file_backed_crdt_seed_and_refused_nodes_are_left_alone() {
     let tmp = tempfile::tempdir().unwrap();
     let store = CozoKbStore::open(tmp.path().join("kb")).unwrap();
-    let ids = ["f-file", "g-gone", "e-crdt", "s-seed", "r-refused"];
+    let ids = [
+        "f-file",
+        "g-gone",
+        "e-crdt",
+        "s-seed",
+        "r-refused",
+        "l-relative",
+    ];
     let file = tmp.path().join("f.org");
     std::fs::write(&file, "x").unwrap();
     for id in ids {
@@ -133,6 +140,11 @@ fn file_backed_crdt_seed_and_refused_nodes_are_left_alone() {
     store
         .record_source_file(&gone.to_string_lossy(), "h", 0, &["g-gone".to_string()])
         .unwrap();
+    // A relative path would resolve against the cwd, which differs between
+    // the editor and the daemon: it counts as existing.
+    store
+        .record_source_file("notes/l.org", "h", 0, &["l-relative".to_string()])
+        .unwrap();
     let before: HashMap<String, String> = ids
         .iter()
         .map(|id| (id.to_string(), store.get_node(id).unwrap().unwrap().body))
@@ -140,7 +152,7 @@ fn file_backed_crdt_seed_and_refused_nodes_are_left_alone() {
 
     let r = store.repair_own_drawers(true).unwrap();
     assert_eq!(r.repaired, 1, "only the node whose source file is gone");
-    assert_eq!(r.file_backed, 1);
+    assert_eq!(r.file_backed, 2);
     assert_eq!(r.crdt_skipped, 1);
     assert_eq!(r.refused.get("TextBeforeDrawer"), Some(&1));
     assert_eq!(r.kinds_restored, 1);
@@ -157,7 +169,10 @@ fn file_backed_crdt_seed_and_refused_nodes_are_left_alone() {
 
     // Detach: the store becomes the truth while the archive is on disk.
     let r = store.repair_own_drawers(false).unwrap();
-    assert_eq!(r.repaired, 1);
+    assert_eq!(
+        r.repaired, 2,
+        "the existing and the relative file-backed node"
+    );
     assert_eq!(store.get_node("f-file").unwrap().unwrap().body, REPAIRED);
     assert_eq!(
         store.get_node("e-crdt").unwrap().unwrap().body,

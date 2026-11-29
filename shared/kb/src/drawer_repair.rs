@@ -95,6 +95,49 @@ fn headline(t: &str) -> Option<&str> {
     (stars > 0 && t[stars..].starts_with(' ')).then(|| t[stars..].trim())
 }
 
+/// Whether a headline's text (after its stars) holds nothing the fields do
+/// not: `[TODO ][[#P] ]TITLE[ :tag:…:]`, where TODO is the node's todo
+/// state, P its priority, TITLE exactly its title and every tag one of its
+/// tags. Anything else (a keyword, cookie or word the fields lack, an empty
+/// title) means removing the headline would lose it.
+fn headline_matches(node: &Node, text: &str) -> bool {
+    let title = node.title.trim();
+    if title.is_empty() {
+        return false;
+    }
+    let mut rest = text.trim();
+    if let Some(todo) = node.todo_state.as_deref() {
+        match rest.strip_prefix(todo).filter(|r| r.starts_with(' ')) {
+            Some(r) => rest = r.trim_start(),
+            None => return false,
+        }
+    }
+    if let Some(p) = node.priority {
+        match rest
+            .strip_prefix(&format!("[#{p}]"))
+            .filter(|r| r.starts_with(' '))
+        {
+            Some(r) => rest = r.trim_start(),
+            None => return false,
+        }
+    }
+    // Trailing `:a:b:` tags, each one the node holds.
+    if let Some(at) = rest.rfind(char::is_whitespace) {
+        let last = &rest[at..].trim();
+        if last.len() > 2 && last.starts_with(':') && last.ends_with(':') {
+            let ok = last
+                .trim_matches(':')
+                .split(':')
+                .all(|t| !t.is_empty() && node.tags.iter().any(|n| n == t));
+            if !ok {
+                return false;
+            }
+            rest = rest[..at].trim_end();
+        }
+    }
+    rest == title
+}
+
 fn is_planning(t: &str) -> bool {
     let t = t.trim_start();
     ["SCHEDULED:", "DEADLINE:", "CLOSED:"]
@@ -154,7 +197,9 @@ fn check_drawer(node: &Node, props: &[(String, String)]) -> Result<Option<String
     let mut kind = None;
     for (k, v) in props {
         match k.as_str() {
-            "ID" => {}
+            "ID" if *v == node.id => {}
+            // A second `:ID:` naming another node: not this node's to drop.
+            "ID" => return Err(Refusal::MalformedDrawer),
             "KIND" => {
                 let row = node.kind_str();
                 if is_note(v) || same_kind(v, row) {
@@ -260,7 +305,7 @@ pub fn plan(node: &Node) -> Plan {
         if !props.iter().any(|(k, v)| k == "ID" && *v == node.id) {
             return Plan::Clean;
         }
-        if !h.contains(node.title.as_str()) {
+        if !headline_matches(node, h) {
             return Plan::Refuse(Refusal::HeadlineDiffers);
         }
         if planning {

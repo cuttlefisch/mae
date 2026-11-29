@@ -36,7 +36,8 @@ fn a_file_drawer_and_its_keywords_are_removed_and_the_rest_kept_byte_for_byte() 
 fn a_headline_nodes_own_headline_and_drawer_are_removed() {
     let body =
         "** TODO Restart :ops:\n:PROPERTIES:\n:ID: h1\n:END:\n\nStep one.\n\n*** Detail\nx\n";
-    let n = node("h1", "Restart", body);
+    let mut n = node("h1", "Restart", body).with_tags(["ops"]);
+    n.todo_state = Some("TODO".into());
     let (b, kind) = repaired(plan(&n));
     // Blank lines between the drawer and the text go, as the node-buffer
     // save drops them; blank lines inside the text stay.
@@ -49,6 +50,72 @@ fn a_headline_nodes_own_headline_and_drawer_are_removed() {
         again.body, fixed.body,
         "the repaired body survives an unchanged node-buffer save"
     );
+}
+
+#[test]
+fn a_headline_holding_anything_its_fields_lack_is_refused() {
+    let drawer = ":PROPERTIES:\n:ID: n1\n:END:\nx\n";
+    let with = |head: &str, title: &str, todo: Option<&str>, pri: Option<char>, tags: &[&str]| {
+        let mut n = node("n1", title, &format!("{head}\n{drawer}")).with_tags(tags.iter().copied());
+        n.todo_state = todo.map(str::to_string);
+        n.priority = pri;
+        plan(&n)
+    };
+    let refused = Plan::Refuse(Refusal::HeadlineDiffers);
+    // Every part of the headline is in the fields: repaired.
+    assert!(matches!(
+        with(
+            "* DONE [#A] Fix it :ops:x:",
+            "Fix it",
+            Some("DONE"),
+            Some('A'),
+            &["ops", "x"]
+        ),
+        Plan::Repair { .. }
+    ));
+    assert!(matches!(
+        with("*** Fix it", "Fix it", None, None, &[]),
+        Plan::Repair { .. }
+    ));
+    // A part the fields lack would be lost: refused.
+    assert_eq!(
+        with("* DONE Fix it", "Fix it", None, None, &[]),
+        refused,
+        "todo keyword"
+    );
+    assert_eq!(
+        with("* [#A] Fix it", "Fix it", None, None, &[]),
+        refused,
+        "priority cookie"
+    );
+    assert_eq!(
+        with("* Fix it :ops:", "Fix it", None, None, &[]),
+        refused,
+        "tag"
+    );
+    assert_eq!(
+        with("* Fix it now", "Fix it", None, None, &[]),
+        refused,
+        "an extra word"
+    );
+    assert_eq!(
+        with("* Banana", "an", None, None, &[]),
+        refused,
+        "a substring is not the title"
+    );
+    assert_eq!(
+        with("* Whatever", "", None, None, &[]),
+        refused,
+        "an empty title holds nothing"
+    );
+    assert_eq!(
+        with("* TODO Fix it", "Fix it", Some("DONE"), None, &[]),
+        refused,
+        "another todo state"
+    );
+    // A second `:ID:` naming another node.
+    let n = node("n1", "T", ":PROPERTIES:\n:ID: n1\n:ID: other\n:END:\nx\n");
+    assert_eq!(plan(&n), Plan::Refuse(Refusal::MalformedDrawer));
 }
 
 #[test]

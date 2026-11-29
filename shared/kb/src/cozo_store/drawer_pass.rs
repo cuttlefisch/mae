@@ -4,7 +4,10 @@
 //! plans. It runs inside open, in the version-gated pass, after the typed-link
 //! repair and before the edge re-derivation (`ensure_derivation_current`), so
 //! the re-derivation sees the repaired bodies. The same lock, ordering and
-//! re-read-before-write rules as `typed_repair` hold (see its module doc).
+//! re-read-before-write rules as `typed_repair` hold (see its module doc),
+//! with the same residual window: an ordinary write by another process that
+//! lands between a node's re-read and its write is replaced by the repaired
+//! version of the body read just before it.
 //!
 //! @ai-caution: [kb-truth] Which nodes it may touch:
 //! - **A node whose recorded source file exists is left alone.** That file is
@@ -15,6 +18,9 @@
 //!   existence, never the row: measured on real stores, every repairable
 //!   native node still had one. Detach (the store becomes the truth while the
 //!   archive is still on disk) runs it with `files_are_truth = false`.
+//!   A relative recorded path counts as existing: it would resolve against
+//!   the cwd, which differs between the editor and the daemon, so the two
+//!   could disagree about the same node.
 //! - **A CRDT-backed node is never edited** (`typed_repair`'s reasons: every
 //!   peer would insert the same text under its own client id, and the op would
 //!   be unsigned). Counted.
@@ -89,7 +95,10 @@ impl CozoKbStore {
                 Plan::Clean => {}
                 Plan::Refuse(r) => *report.refused.entry(refusal_key(&r)).or_default() += 1,
                 Plan::Repair { .. }
-                    if files_are_truth && files.get(&id).is_some_and(|p| p.exists()) =>
+                    if files_are_truth
+                        && files
+                            .get(&id)
+                            .is_some_and(|p| p.is_relative() || p.exists()) =>
                 {
                     report.file_backed += 1
                 }

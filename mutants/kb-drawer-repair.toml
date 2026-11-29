@@ -45,8 +45,8 @@ filter = "test(file_backed_crdt_seed_and_refused_nodes_are_left_alone)"
 ref = "#1075: a node whose source file exists is the file's to re-derive"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/drawer_pass.rs"
-find = '''                    if files_are_truth && files.get(&id).is_some_and(|p| p.exists()) =>'''
-replace = '''                    if files_are_truth && files.get(&id).is_some_and(|p| p.as_os_str().is_empty()) =>'''
+find = '''.is_some_and(|p| p.is_relative() || p.exists()) =>'''
+replace = '''.is_some_and(|p| p.is_relative()) =>'''
 
 [[mutant]]
 id = "kb-drawer-repair/crdt-node-edited"
@@ -84,3 +84,38 @@ ref = "#1075: a store gets a backup before the repair's first change"
 file = "shared/kb/src/cozo_store/drawer_pass.rs"
 find = '''        report.backup = self.backup_before_repair(BACKUP_INFIX, "drawer-repair")?;'''
 replace = '''        report.backup = None;'''
+
+[[mutant]]
+id = "kb-drawer-repair/headline-checked-by-substring"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_headline_holding_anything_its_fields_lack_is_refused)"
+ref = "#1075: a headline's todo, priority, tags and words must all be in the fields"
+[[mutant.edit]]
+file = "shared/kb/src/drawer_repair.rs"
+find = '''    rest == title
+}'''
+replace = '''    rest.contains(title)
+}'''
+
+[[mutant]]
+id = "kb-drawer-repair/second-id-dropped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(a_headline_holding_anything_its_fields_lack_is_refused)"
+ref = "#1075: a second :ID: naming another node refuses the node"
+[[mutant.edit]]
+file = "shared/kb/src/drawer_repair.rs"
+find = '''            "ID" => return Err(Refusal::MalformedDrawer),'''
+replace = '''            "ID" => {}'''
+
+[[mutant]]
+id = "kb-drawer-repair/relative-source-path-repaired"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib", "--features", "crdt"]
+filter = "test(file_backed_crdt_seed_and_refused_nodes_are_left_alone)"
+ref = "#1075: a relative recorded path is never resolved against the cwd"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/drawer_pass.rs"
+find = '''is_some_and(|p| p.is_relative() || p.exists())'''
+replace = '''is_some_and(|p| p.exists())'''
