@@ -418,7 +418,9 @@ fn rc_str(v: &Value) -> Result<&Rc<str>, LispError> {
 
 /// Full Unicode case folding (CaseFolding.txt, statuses C and F), as R7RS
 /// asks of string-foldcase and the string-ci procedures: "Straße" and
-/// "STRASSE" fold alike, which lowercasing does not do.
+/// "STRASSE" fold alike, which lowercasing does not do. Deliberately not
+/// `mae_names::fold_key`: R7RS folds without normalizing, and this is string
+/// comparison for Scheme code, not a stored name's identity.
 pub(crate) fn fold(s: &str) -> std::borrow::Cow<'_, str> {
     icu_casemap::CaseMapper::new().fold_string(s)
 }

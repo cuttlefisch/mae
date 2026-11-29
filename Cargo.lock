@@ -3459,6 +3459,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mae-names"
+version = "0.1.0"
+dependencies = [
+ "icu_casemap",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "mae-org"
 version = "0.13.0"
 dependencies = [
@@ -3562,8 +3570,8 @@ dependencies = [
  "criterion",
  "ed25519-dalek",
  "hex",
- "icu_casemap",
  "mae-crypto",
+ "mae-names",
  "proptest",
  "rand 0.10.3",
  "ropey",

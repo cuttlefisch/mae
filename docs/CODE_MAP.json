@@ -1203,6 +1203,20 @@
         }
       ]
     },
+    "mae-names": {
+      "path": "shared/names/src/lib.rs",
+      "dependencies": [],
+      "public_items": [
+        {
+          "name": "fold_key",
+          "kind": "fn"
+        },
+        {
+          "name": "nfd_len",
+          "kind": "fn"
+        }
+      ]
+    },
     "mae-org": {
       "path": "shared/org/src/lib.rs",
       "dependencies": [],
@@ -1485,7 +1499,8 @@
     "mae-sync": {
       "path": "shared/sync/src/lib.rs",
       "dependencies": [
-        "mae-crypto"
+        "mae-crypto",
+        "mae-names"
       ],
       "public_items": [
         {
