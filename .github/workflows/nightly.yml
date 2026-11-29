@@ -31,6 +31,12 @@ jobs:
       matrix:
         step: [test, clippy]
     continue-on-error: true
+    # RUSTSEC-2026-0620: on a nightly rustc, curve25519-dalek 4.x compiles its
+    # AVX-512 backend and selects it at run time on a CPU with avx512ifma,
+    # which a hosted runner may have. Pin the serial backend so this job never
+    # runs the affected code; the step after the tests reads that it held.
+    env:
+      RUSTFLAGS: '--cfg curve25519_dalek_backend="serial"'
     steps:
       - uses: actions/checkout@v7
 
@@ -60,6 +66,10 @@ jobs:
           # (all CozoDB or #[ignore])
           # collab_bridge_integration and collab_stress moved to daemon workspace
           cargo test --doc --workspace --features gui
+
+      - name: Check no curve25519-dalek build uses the AVX-512 backend
+        if: matrix.step == 'test'
+        run: scripts/check-dalek-backend.sh target
 
       - name: cargo clippy
         if: matrix.step == 'clippy'
