@@ -180,3 +180,77 @@ async fn a_reconnect_over_an_unsent_edit_asks_for_the_node_whole() {
     assert_eq!(merged.title(), "Unsent");
     assert_eq!(merged.body(), "The owner's edit.");
 }
+
+/// The whole join over a stream: a fake owner answers each `kb/join`, with a
+/// diff while the request names the node's state vector and whole once it
+/// does not. A joiner holding an unsent edit asks a second time without it,
+/// verifies the whole node and merges it.
+#[tokio::test]
+async fn pull_kb_asks_again_for_a_node_it_cannot_check_and_merges_it_whole() {
+    let p = Arc::new(pair().await);
+    assert_eq!(
+        apply(&p, &reply(&p, 500, false).await).await,
+        JoinOutcome::Pulled { nodes: 1 }
+    );
+    let name = mae_sync::kb_node_doc_name(KB, "n");
+    let st = p.joiner.encode_state(&name).await.unwrap();
+    let mut mine = KbNodeDoc::from_bytes_with_client_id(&st, 9).unwrap();
+    let up = mine.set_title("Unsent");
+    p.joiner.apply_update(&name, &up, None, BY).await.unwrap();
+
+    let (joiner_end, owner_end) = tokio::io::duplex(1 << 20);
+    let (j_read, mut j_write) = tokio::io::split(joiner_end);
+    let (o_read, mut o_write) = tokio::io::split(owner_end);
+    let owner = Arc::clone(&p);
+    let fake_owner = tokio::spawn(async move {
+        let mut o_read = tokio::io::BufReader::new(o_read);
+        let mut asked = Vec::new();
+        for _ in 0..2 {
+            let Ok(Some(req)) = mae_mcp::read_message(&mut o_read).await else {
+                break;
+            };
+            let req: Value = serde_json::from_str(&req).unwrap();
+            let names_n = req["params"]["node_svs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["id"] == "n");
+            asked.push(names_n);
+            let r = reply(&owner, 600, names_n).await;
+            mae_mcp::write_framed(
+                &mut o_write,
+                r.to_string().as_bytes(),
+                std::time::Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        }
+        asked
+    });
+    let ticket = JoinTicket::new(
+        iroh::EndpointAddr::from_parts(
+            iroh::SecretKey::from(Identity::generate("o").secret_bytes()).public(),
+            Vec::new(),
+        ),
+        KB,
+    );
+    let mut j_read = tokio::io::BufReader::new(j_read);
+    let out = pull_kb(
+        &mut j_write,
+        &mut j_read,
+        &p.joiner,
+        None,
+        (7, &p.me),
+        &ticket,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out, JoinOutcome::Pulled { nodes: 1 });
+    assert_eq!(
+        fake_owner.await.unwrap(),
+        [true, false],
+        "asked again without n's sv"
+    );
+    let merged = KbNodeDoc::from_bytes(&p.joiner.encode_state(&name).await.unwrap()).unwrap();
+    assert_eq!(merged.title(), "Unsent", "the joiner's own edit kept");
+}
