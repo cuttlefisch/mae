@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The solid floors view's public entry (ADR-122 Amendment 1): what dist/floors.js exports.
-export { mount, sceneFor, ISO, THEME_VARS, type StackHandle, type StackOptions } from "./mount";
+export {
+  mount,
+  sceneFor,
+  ISO,
+  SOME_HIDDEN,
+  THEME_VARS,
+  type StackHandle,
+  type StackOptions,
+} from "./mount";
 export {
   DEFAULT_LAYOUT,
   FloorsWebGLUnavailable,

@@ -395,3 +395,37 @@ describe("links at rest (A5)", () => {
     );
   });
 });
+
+describe("some_hidden (agreed wording with the vendoring site)", () => {
+  const withHidden = (on: boolean) => ({ ...exampleDoc(), some_hidden: on });
+  const note = () => root.querySelector<HTMLElement>(".mae-floors3d-hidden-note");
+
+  it("says so, in exactly the agreed words, as a note, in English by default and Spanish for es", () => {
+    root = document.createElement("div");
+    document.body.append(root);
+    views.push(mount(root, withHidden(true), { renderer: () => fake(), locale: "en" }));
+    expect(note()?.textContent).toBe("Some items are in KBs you can't read.");
+    expect(note()?.getAttribute("role")).toBe("note");
+    views.forEach((v) => v.destroy());
+    views = [];
+    root = document.createElement("div");
+    document.body.append(root);
+    views.push(mount(root, withHidden(true), { renderer: () => fake(), locale: "es" }));
+    expect(note()?.textContent).toBe("Algunos elementos están en KBs que no puedes leer.");
+  });
+
+  it("is absent when nothing is withheld, and under host controls (the host shows its own)", () => {
+    root = document.createElement("div");
+    document.body.append(root);
+    views.push(mount(root, withHidden(false), { renderer: () => fake(), locale: "en" }));
+    expect(note()).toBeNull();
+    views.forEach((v) => v.destroy());
+    views = [];
+    root = document.createElement("div");
+    document.body.append(root);
+    views.push(
+      mount(root, withHidden(true), { renderer: () => fake(), locale: "en", controls: "host" }),
+    );
+    expect(note()).toBeNull();
+  });
+});

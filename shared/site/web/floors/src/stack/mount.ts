@@ -96,6 +96,16 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   rim: ["--floors-rim", "#9aa3b0"],
 };
 
+/**
+ * The note shown when the model withholds items (some_hidden): the same words
+ * as the vendoring site's own callout, agreed with it and pinned by tests on
+ * both sides. English is the default; Spanish for an "es" locale.
+ */
+export const SOME_HIDDEN = {
+  en: "Some items are in KBs you can't read.",
+  es: "Algunos elementos están en KBs que no puedes leer.",
+} as const;
+
 export const ISO: StackCamera = { yaw: 32, tilt: 66, zoom: 1 };
 const TILT_MIN = 0;
 const TILT_MAX = 80;
@@ -181,6 +191,14 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   focusPanel.hidden = true;
   view.append(stage, focusPanel);
   if (own) view.append(controls);
+  // The model withholds some items the reader cannot read (floor_model/1's
+  // some_hidden). A host with its own controls shows its own note instead,
+  // so it is never shown twice.
+  if (own && model.some_hidden) {
+    const note = h("p", "mae-floors3d-hidden-note", es ? SOME_HIDDEN.es : SOME_HIDDEN.en);
+    note.setAttribute("role", "note");
+    view.append(note);
+  }
   root.append(view);
 
   // ---- state ------------------------------------------------------------------
