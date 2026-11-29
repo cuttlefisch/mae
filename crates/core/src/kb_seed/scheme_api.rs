@@ -2387,6 +2387,19 @@ mod tests {
         names
     }
 
+    /// Stdlib files whose registrations may back a `scheme:*` doc entry, read
+    /// only by the doc→registration direction. `string-split`, `string-join`,
+    /// `string-trim`, `string-upcase` and `string-downcase` were registered
+    /// twice, in the runtime and in `stdlib/string.rs`; the runtime's copies
+    /// shadowed the stdlib's and were removed, so their documented home is
+    /// now the stdlib. The other direction (registered ⇒ documented) still
+    /// reads `RUNTIME_SOURCES` alone: most stdlib functions are R7RS's, with
+    /// no `scheme:*` node.
+    const DOCUMENTED_STDLIB_SOURCES: &[(&str, &str)] = &[(
+        "scheme/stdlib/string.rs",
+        include_str!("../../../scheme/src/stdlib/string.rs"),
+    )];
+
     /// `SCHEME_API_FUNCTIONS` entries that document a pure-Scheme library
     /// function (defined in `scheme/lib/mae-test.scm`, the BDD test
     /// framework) rather than a native `register_fn`/
@@ -2541,7 +2554,7 @@ mod tests {
     #[test]
     fn every_scheme_api_doc_corresponds_to_a_real_registration_or_library_fn() {
         let mut registered: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for (_path, src) in RUNTIME_SOURCES {
+        for (_path, src) in RUNTIME_SOURCES.iter().chain(DOCUMENTED_STDLIB_SOURCES) {
             for name in extract_registered_names(src) {
                 registered.insert(name);
             }
