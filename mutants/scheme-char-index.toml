@@ -1,0 +1,35 @@
+# Constant-time character indexing (crates/scheme/src/stdlib/char_index.rs),
+# each guarantee pinned by a test in char_index_tests.rs.
+
+[[mutant]]
+id = "scheme-char-index/cache-ignores-identity"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(an_index_never_answers_for_another_string)"
+ref = "an index answers only for the string it was built for"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/char_index.rs"
+find = '''.is_some_and(|live| Rc::ptr_eq(&live, s))'''
+replace = '''.is_some_and(|_live| true)'''
+
+[[mutant]]
+id = "scheme-char-index/never-cached"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_loop_over_a_long_string_builds_one_index)"
+ref = "a long string's index is built once and reused"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/char_index.rs"
+find = '''        cache.push((Rc::downgrade(s), Rc::clone(&index)));'''
+replace = '''        let _ = Rc::downgrade(s);'''
+
+[[mutant]]
+id = "scheme-char-index/range-unchecked"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_bad_range_is_an_error_never_a_panic)"
+ref = "an inverted or out-of-range range is an error, never a panic"
+[[mutant.edit]]
+file = "crates/scheme/src/stdlib/char_index.rs"
+find = '''    if start < 0 || end < start || end > n {'''
+replace = '''    if start < 0 {'''

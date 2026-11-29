@@ -18,6 +18,7 @@
 
 mod base;
 mod char;
+mod char_index;
 pub mod collections;
 mod io;
 pub mod json;

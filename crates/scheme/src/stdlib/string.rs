@@ -29,6 +29,8 @@ use std::rc::Rc;
 
 use unicode_normalization::UnicodeNormalization;
 
+use super::char_index::{char_range, index_of};
+
 use crate::lisp_error::{Arity, LispError};
 use crate::permission::tier;
 use crate::value::Value;
@@ -71,7 +73,7 @@ pub fn register(vm: &mut Vm) {
         "Length of string",
         Arity::Fixed(1),
         tier::PURE,
-        |args| Ok(Value::Int(args[0].as_str()?.chars().count() as i64)),
+        |args| Ok(Value::Int(index_of(rc_str(&args[0])?).chars() as i64)),
     );
 
     vm.register_fn(
@@ -80,10 +82,13 @@ pub fn register(vm: &mut Vm) {
         Arity::Fixed(2),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
+            let s = rc_str(&args[0])?;
             let k = args[1].as_int()? as usize;
-            s.chars()
-                .nth(k)
+            let index = index_of(s);
+            index
+                .byte(k)
+                .filter(|_| k < index.chars())
+                .and_then(|b| s[b..].chars().next())
                 .map(Value::Char)
                 .ok_or_else(|| LispError::user("string-ref: index out of range", vec![]))
         },
@@ -95,20 +100,10 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(2),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            // Handle UTF-8 properly via char indices
-            let chars: Vec<char> = s.chars().collect();
-            let start = args[1].as_int()? as usize;
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            if start > end || end > chars.len() {
-                return Err(LispError::user("substring: index out of range", vec![]));
-            }
-            let sub: String = chars[start..end].iter().collect();
-            Ok(Value::String(Rc::from(sub.as_str())))
+            // Character indices to byte offsets through the cached index
+            // (char_index.rs), so a substring costs its own length, not the string's.
+            let part = char_range(&args[0], args, 1, "substring")?;
+            Ok(Value::String(Rc::from(part)))
         },
     );
 
@@ -235,20 +230,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(1),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            let chars: Vec<char> = s.chars().collect();
-            let start = if args.len() > 1 {
-                args[1].as_int()? as usize
-            } else {
-                0
-            };
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            let result: Vec<Value> = chars[start..end].iter().map(|c| Value::Char(*c)).collect();
-            Ok(Value::list(result))
+            let part = char_range(&args[0], args, 1, "string->list")?;
+            Ok(Value::list(part.chars().map(Value::Char)))
         },
     );
 
@@ -273,20 +256,8 @@ pub fn register(vm: &mut Vm) {
         Arity::Variadic(1),
         tier::PURE,
         |args| {
-            let s = args[0].as_str()?;
-            let chars: Vec<char> = s.chars().collect();
-            let start = if args.len() > 1 {
-                args[1].as_int()? as usize
-            } else {
-                0
-            };
-            let end = if args.len() > 2 {
-                args[2].as_int()? as usize
-            } else {
-                chars.len()
-            };
-            let result: String = chars[start..end].iter().collect();
-            Ok(Value::String(Rc::from(result.as_str())))
+            let part = char_range(&args[0], args, 1, "string-copy")?;
+            Ok(Value::String(Rc::from(part)))
         },
     );
 
@@ -424,6 +395,14 @@ fn register_unicode(vm: &mut Vm) {
         tier::PURE,
         |args| Ok(Value::string(args[0].as_str()?.nfd().collect::<String>())),
     );
+}
+
+/// The string's shared allocation, which the character index is keyed by.
+fn rc_str(v: &Value) -> Result<&Rc<str>, LispError> {
+    match v {
+        Value::String(s) => Ok(s),
+        other => Err(LispError::type_error("string", other.type_name())),
+    }
 }
 
 /// Full Unicode case folding (CaseFolding.txt, statuses C and F), as R7RS
