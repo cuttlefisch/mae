@@ -1,0 +1,97 @@
+Hand-written seeded cases (ADR-122 "Seeded cases"), each beside the near
+miss that must stay silent. The generated estate is the rest of this KB.
+
+* A placement pointing up: a server hosted on a VM
+:PROPERTIES:
+:ID: srv:upside-down
+:KIND: server
+:HOSTED_ON: [[id:vm:001][VM 001]]
+:END:
+
+* A service spanning two layers: it uses a server directly
+:PROPERTIES:
+:ID: svc:legacy
+:KIND: service
+:RUNS_ON: [[id:vm:006][VM 006]]
+:USES: [[id:srv:a1-1][Server A1-1]]
+:END:
+The near miss is the web application, which uses DNS (a service).
+
+* An unanchored VM: it rests on nothing
+:PROPERTIES:
+:ID: vm:adrift
+:KIND: vm
+:END:
+
+* A VM on a host outside the map
+:PROPERTIES:
+:ID: vm:offsite
+:KIND: vm
+:HOSTED_ON: [[id:hv:offsite][an offsite hypervisor]]
+:END:
+
+* Near miss: a VM on a host in the restricted KB (anchored, hidden)
+:PROPERTIES:
+:ID: vm:shadow
+:KIND: vm
+:HOSTED_ON: [[id:oob:host-1?kb=e5a70000-0000-4000-8000-000000000004][out-of-band host]]
+:END:
+
+* 203.0.113.250
+:PROPERTIES:
+:ID: addr:conflict
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][Subnet 3]]
+:ASSIGNED_TO: [[id:srv:b1-1][Server B1-1]] [[id:srv:b1-2][Server B1-2]]
+:END:
+An address conflict: one address, two hosts.
+
+* 203.0.113.251
+:PROPERTIES:
+:ID: addr:fw-a-1
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][Subnet 1]]
+:ASSIGNED_TO: [[id:fw:a][Firewall A]]
+:END:
+Near miss: two addresses on one host (the firewall), each used once.
+
+* 203.0.113.252
+:PROPERTIES:
+:ID: addr:fw-a-2
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][Subnet 2]]
+:ASSIGNED_TO: [[id:fw:a][Firewall A]]
+:END:
+
+* Edge cluster
+:PROPERTIES:
+:ID: cluster:edge
+:KIND: cluster
+:HAS_MEMBER: [[id:hv:b1-1][HV B1-1]] [[id:hv:b1-2][HV B1-2]]
+:END:
+Members drawn twice: the cluster kind implies a floor, yet a cluster is a
+region only, never a node. The production cluster is the near miss.
+
+* A proposed VM
+:PROPERTIES:
+:ID: vm:planned
+:KIND: vm
+:PROPOSAL: proposed
+:HOSTED_ON: [[id:hv:a1-1][HV A1-1]]
+:END:
+
+* Near miss: an accepted VM, once proposed
+:PROPERTIES:
+:ID: vm:accepted
+:KIND: vm
+:PROPOSAL: accepted
+:HOSTED_ON: [[id:hv:a1-1][HV A1-1]]
+:END:
+
+* A rejected VM
+:PROPERTIES:
+:ID: vm:rejected
+:KIND: vm
+:PROPOSAL: rejected
+:HOSTED_ON: [[id:hv:a1-2][HV A1-2]]
+:END:

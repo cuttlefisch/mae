@@ -1,0 +1,84 @@
+* VLAN 1
+:PROPERTIES:
+:ID: vlan:1
+:KIND: vlan
+:CARRIED_BY: [[id:sw:a1][switch]]
+:END:
+
+* Subnet 1
+:PROPERTIES:
+:ID: subnet:1
+:KIND: subnet
+:IN_VLAN: [[id:vlan:1][vlan]]
+:END:
+
+* VLAN 2
+:PROPERTIES:
+:ID: vlan:2
+:KIND: vlan
+:CARRIED_BY: [[id:sw:a2][switch]]
+:END:
+
+* Subnet 2
+:PROPERTIES:
+:ID: subnet:2
+:KIND: subnet
+:IN_VLAN: [[id:vlan:2][vlan]]
+:END:
+
+* VLAN 3
+:PROPERTIES:
+:ID: vlan:3
+:KIND: vlan
+:CARRIED_BY: [[id:sw:b1][switch]]
+:END:
+
+* Subnet 3
+:PROPERTIES:
+:ID: subnet:3
+:KIND: subnet
+:IN_VLAN: [[id:vlan:3][vlan]]
+:END:
+
+* VLAN 4
+:PROPERTIES:
+:ID: vlan:4
+:KIND: vlan
+:CARRIED_BY: [[id:sw:b2][switch]]
+:END:
+
+* Subnet 4
+:PROPERTIES:
+:ID: subnet:4
+:KIND: subnet
+:IN_VLAN: [[id:vlan:4][vlan]]
+:END:
+
+* VLAN 5
+:PROPERTIES:
+:ID: vlan:5
+:KIND: vlan
+:CARRIED_BY: [[id:sw:a1][switch]]
+:END:
+
+* Subnet 5
+:PROPERTIES:
+:ID: subnet:5
+:KIND: subnet
+:IN_VLAN: [[id:vlan:5][vlan]]
+:END:
+
+* VLAN 6
+:PROPERTIES:
+:ID: vlan:6
+:KIND: vlan
+:CARRIED_BY: [[id:sw:a2][switch]]
+:END:
+
+* Subnet 6
+:PROPERTIES:
+:ID: subnet:6
+:KIND: subnet
+:IN_VLAN: [[id:vlan:6][vlan]]
+:END:
+

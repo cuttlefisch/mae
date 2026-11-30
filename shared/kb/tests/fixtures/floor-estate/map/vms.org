@@ -1,0 +1,182 @@
+* VM 001
+:PROPERTIES:
+:ID: vm:001
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-1][hypervisor]]
+:END:
+
+* VM 002
+:PROPERTIES:
+:ID: vm:002
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-1][hypervisor]]
+:END:
+
+* VM 003
+:PROPERTIES:
+:ID: vm:003
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-1][hypervisor]]
+:END:
+
+* VM 004
+:PROPERTIES:
+:ID: vm:004
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-2][hypervisor]]
+:END:
+
+* VM 005
+:PROPERTIES:
+:ID: vm:005
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-2][hypervisor]]
+:END:
+
+* VM 006
+:PROPERTIES:
+:ID: vm:006
+:KIND: vm
+:HOSTED_ON: [[id:hv:a1-2][hypervisor]]
+:END:
+
+* VM 007
+:PROPERTIES:
+:ID: vm:007
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-1][hypervisor]]
+:END:
+
+* VM 008
+:PROPERTIES:
+:ID: vm:008
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-1][hypervisor]]
+:END:
+
+* VM 009
+:PROPERTIES:
+:ID: vm:009
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-1][hypervisor]]
+:END:
+
+* VM 010
+:PROPERTIES:
+:ID: vm:010
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-2][hypervisor]]
+:END:
+
+* VM 011
+:PROPERTIES:
+:ID: vm:011
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-2][hypervisor]]
+:END:
+
+* VM 012
+:PROPERTIES:
+:ID: vm:012
+:KIND: vm
+:HOSTED_ON: [[id:hv:a2-2][hypervisor]]
+:END:
+
+* VM 013
+:PROPERTIES:
+:ID: vm:013
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-1][hypervisor]]
+:END:
+
+* VM 014
+:PROPERTIES:
+:ID: vm:014
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-1][hypervisor]]
+:END:
+
+* VM 015
+:PROPERTIES:
+:ID: vm:015
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-1][hypervisor]]
+:END:
+
+* VM 016
+:PROPERTIES:
+:ID: vm:016
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-2][hypervisor]]
+:END:
+
+* VM 017
+:PROPERTIES:
+:ID: vm:017
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-2][hypervisor]]
+:END:
+
+* VM 018
+:PROPERTIES:
+:ID: vm:018
+:KIND: vm
+:HOSTED_ON: [[id:hv:b1-2][hypervisor]]
+:END:
+
+* VM 019
+:PROPERTIES:
+:ID: vm:019
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-1][hypervisor]]
+:END:
+
+* VM 020
+:PROPERTIES:
+:ID: vm:020
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-1][hypervisor]]
+:END:
+
+* VM 021
+:PROPERTIES:
+:ID: vm:021
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-1][hypervisor]]
+:END:
+
+* VM 022
+:PROPERTIES:
+:ID: vm:022
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-2][hypervisor]]
+:END:
+
+* VM 023
+:PROPERTIES:
+:ID: vm:023
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-2][hypervisor]]
+:END:
+
+* VM 024
+:PROPERTIES:
+:ID: vm:024
+:KIND: vm
+:HOSTED_ON: [[id:hv:b2-2][hypervisor]]
+:END:
+
+* Container host
+:PROPERTIES:
+:ID: ctr:1
+:KIND: container-host
+:HOSTED_ON: [[id:srv:a1-1][server]]
+:END:
+
+* Production cluster
+:PROPERTIES:
+:ID: cluster:prod
+:KIND: cluster
+:HAS_MEMBER: [[id:hv:a1-1][hv]] [[id:hv:a1-2][hv]] [[id:hv:a2-1][hv]] [[id:hv:a2-2][hv]]
+:END:
+

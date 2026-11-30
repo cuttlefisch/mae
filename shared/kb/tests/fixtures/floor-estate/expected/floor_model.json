@@ -1,0 +1,3740 @@
+{
+  "schema": "floor_model/1",
+  "kb": "e5a70000-0000-4000-8000-000000000001",
+  "type": "type:estate-map",
+  "facet": "layer",
+  "floors": [
+    {
+      "id": "layer:site",
+      "label": "Site",
+      "order": 1,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "layer:site"
+      }
+    },
+    {
+      "id": "layer:hardware",
+      "label": "Hardware",
+      "order": 2,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "layer:hardware"
+      }
+    },
+    {
+      "id": "layer:network",
+      "label": "Network",
+      "order": 3,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "layer:network"
+      }
+    },
+    {
+      "id": "layer:platform",
+      "label": "Platform",
+      "order": 4,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "layer:platform"
+      }
+    },
+    {
+      "id": "layer:service",
+      "label": "Service",
+      "order": 5,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "layer:service"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "acc:a",
+      "kind": "access-switches",
+      "label": "Access switches A",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "quantity": 20,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "acc:a"
+      }
+    },
+    {
+      "id": "acc:b",
+      "kind": "access-switches",
+      "label": "Access switches B",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "quantity": 20,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "acc:b"
+      }
+    },
+    {
+      "id": "addr:1",
+      "kind": "address",
+      "label": "192.0.2.1",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:1"
+      }
+    },
+    {
+      "id": "addr:10",
+      "kind": "address",
+      "label": "192.0.2.10",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:10"
+      }
+    },
+    {
+      "id": "addr:11",
+      "kind": "address",
+      "label": "192.0.2.11",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:11"
+      }
+    },
+    {
+      "id": "addr:12",
+      "kind": "address",
+      "label": "192.0.2.12",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:12"
+      }
+    },
+    {
+      "id": "addr:13",
+      "kind": "address",
+      "label": "192.0.2.13",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:13"
+      }
+    },
+    {
+      "id": "addr:14",
+      "kind": "address",
+      "label": "192.0.2.14",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:14"
+      }
+    },
+    {
+      "id": "addr:15",
+      "kind": "address",
+      "label": "192.0.2.15",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:15"
+      }
+    },
+    {
+      "id": "addr:16",
+      "kind": "address",
+      "label": "192.0.2.16",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:16"
+      }
+    },
+    {
+      "id": "addr:17",
+      "kind": "address",
+      "label": "192.0.2.17",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:17"
+      }
+    },
+    {
+      "id": "addr:18",
+      "kind": "address",
+      "label": "192.0.2.18",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:18"
+      }
+    },
+    {
+      "id": "addr:19",
+      "kind": "address",
+      "label": "192.0.2.19",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:19"
+      }
+    },
+    {
+      "id": "addr:2",
+      "kind": "address",
+      "label": "192.0.2.2",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:2"
+      }
+    },
+    {
+      "id": "addr:20",
+      "kind": "address",
+      "label": "192.0.2.20",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:20"
+      }
+    },
+    {
+      "id": "addr:21",
+      "kind": "address",
+      "label": "192.0.2.21",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:21"
+      }
+    },
+    {
+      "id": "addr:22",
+      "kind": "address",
+      "label": "192.0.2.22",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:22"
+      }
+    },
+    {
+      "id": "addr:23",
+      "kind": "address",
+      "label": "192.0.2.23",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:23"
+      }
+    },
+    {
+      "id": "addr:24",
+      "kind": "address",
+      "label": "192.0.2.24",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:24"
+      }
+    },
+    {
+      "id": "addr:25",
+      "kind": "address",
+      "label": "192.0.2.25",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:25"
+      }
+    },
+    {
+      "id": "addr:26",
+      "kind": "address",
+      "label": "192.0.2.26",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:26"
+      }
+    },
+    {
+      "id": "addr:27",
+      "kind": "address",
+      "label": "192.0.2.27",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:27"
+      }
+    },
+    {
+      "id": "addr:28",
+      "kind": "address",
+      "label": "192.0.2.28",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:28"
+      }
+    },
+    {
+      "id": "addr:29",
+      "kind": "address",
+      "label": "192.0.2.29",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:29"
+      }
+    },
+    {
+      "id": "addr:3",
+      "kind": "address",
+      "label": "192.0.2.3",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:3"
+      }
+    },
+    {
+      "id": "addr:30",
+      "kind": "address",
+      "label": "192.0.2.30",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:30"
+      }
+    },
+    {
+      "id": "addr:31",
+      "kind": "address",
+      "label": "192.0.2.31",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:31"
+      }
+    },
+    {
+      "id": "addr:32",
+      "kind": "address",
+      "label": "192.0.2.32",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:32"
+      }
+    },
+    {
+      "id": "addr:4",
+      "kind": "address",
+      "label": "192.0.2.4",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:4"
+      }
+    },
+    {
+      "id": "addr:5",
+      "kind": "address",
+      "label": "192.0.2.5",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:5"
+      }
+    },
+    {
+      "id": "addr:6",
+      "kind": "address",
+      "label": "192.0.2.6",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:6"
+      }
+    },
+    {
+      "id": "addr:7",
+      "kind": "address",
+      "label": "192.0.2.7",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:7"
+      }
+    },
+    {
+      "id": "addr:8",
+      "kind": "address",
+      "label": "192.0.2.8",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:8"
+      }
+    },
+    {
+      "id": "addr:9",
+      "kind": "address",
+      "label": "192.0.2.9",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:9"
+      }
+    },
+    {
+      "id": "addr:conflict",
+      "kind": "address",
+      "label": "203.0.113.250",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:conflict"
+      }
+    },
+    {
+      "id": "addr:fw-a-1",
+      "kind": "address",
+      "label": "203.0.113.251",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:fw-a-1"
+      }
+    },
+    {
+      "id": "addr:fw-a-2",
+      "kind": "address",
+      "label": "203.0.113.252",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "addr:fw-a-2"
+      }
+    },
+    {
+      "id": "ctr:1",
+      "kind": "container-host",
+      "label": "Container host",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "ctr:1"
+      }
+    },
+    {
+      "id": "fw:a",
+      "kind": "firewall",
+      "label": "Firewall A",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "fw:a"
+      }
+    },
+    {
+      "id": "fw:b",
+      "kind": "firewall",
+      "label": "Firewall B",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "fw:b"
+      }
+    },
+    {
+      "id": "hv:a1-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor A1-1",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:a1-1"
+      }
+    },
+    {
+      "id": "hv:a1-2",
+      "kind": "hypervisor",
+      "label": "Hypervisor A1-2",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:a1-2"
+      }
+    },
+    {
+      "id": "hv:a2-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor A2-1",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:a2-1"
+      }
+    },
+    {
+      "id": "hv:a2-2",
+      "kind": "hypervisor",
+      "label": "Hypervisor A2-2",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:a2-2"
+      }
+    },
+    {
+      "id": "hv:b1-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor B1-1",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:b1-1"
+      }
+    },
+    {
+      "id": "hv:b1-2",
+      "kind": "hypervisor",
+      "label": "Hypervisor B1-2",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:b1-2"
+      }
+    },
+    {
+      "id": "hv:b2-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor B2-1",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:b2-1"
+      }
+    },
+    {
+      "id": "hv:b2-2",
+      "kind": "hypervisor",
+      "label": "Hypervisor B2-2",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "hv:b2-2"
+      }
+    },
+    {
+      "id": "pdu:a1",
+      "kind": "pdu",
+      "label": "PDU A1",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "pdu:a1"
+      }
+    },
+    {
+      "id": "pdu:a2",
+      "kind": "pdu",
+      "label": "PDU A2",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "pdu:a2"
+      }
+    },
+    {
+      "id": "pdu:b1",
+      "kind": "pdu",
+      "label": "PDU B1",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "pdu:b1"
+      }
+    },
+    {
+      "id": "pdu:b2",
+      "kind": "pdu",
+      "label": "PDU B2",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "pdu:b2"
+      }
+    },
+    {
+      "id": "rack:a1",
+      "kind": "rack",
+      "label": "Rack A1",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "rack:a1"
+      }
+    },
+    {
+      "id": "rack:a2",
+      "kind": "rack",
+      "label": "Rack A2",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "rack:a2"
+      }
+    },
+    {
+      "id": "rack:b1",
+      "kind": "rack",
+      "label": "Rack B1",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "rack:b1"
+      }
+    },
+    {
+      "id": "rack:b2",
+      "kind": "rack",
+      "label": "Rack B2",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "rack:b2"
+      }
+    },
+    {
+      "id": "room:a",
+      "kind": "room",
+      "label": "Room A",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "room:a"
+      }
+    },
+    {
+      "id": "room:b",
+      "kind": "room",
+      "label": "Room B",
+      "floor": "layer:site",
+      "facets": {
+        "layer": [
+          "layer:site"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "room:b"
+      }
+    },
+    {
+      "id": "srv:a1-1",
+      "kind": "server",
+      "label": "Server A1-1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:a1-1"
+      }
+    },
+    {
+      "id": "srv:a1-2",
+      "kind": "server",
+      "label": "Server A1-2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:a1-2"
+      }
+    },
+    {
+      "id": "srv:a2-1",
+      "kind": "server",
+      "label": "Server A2-1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:a2-1"
+      }
+    },
+    {
+      "id": "srv:a2-2",
+      "kind": "server",
+      "label": "Server A2-2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:a2-2"
+      }
+    },
+    {
+      "id": "srv:b1-1",
+      "kind": "server",
+      "label": "Server B1-1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:b1-1"
+      }
+    },
+    {
+      "id": "srv:b1-2",
+      "kind": "server",
+      "label": "Server B1-2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:b1-2"
+      }
+    },
+    {
+      "id": "srv:b2-1",
+      "kind": "server",
+      "label": "Server B2-1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:b2-1"
+      }
+    },
+    {
+      "id": "srv:b2-2",
+      "kind": "server",
+      "label": "Server B2-2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:b2-2"
+      }
+    },
+    {
+      "id": "srv:upside-down",
+      "kind": "server",
+      "label": "A placement pointing up: a server hosted on a VM",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "srv:upside-down"
+      }
+    },
+    {
+      "id": "subnet:1",
+      "kind": "subnet",
+      "label": "Subnet 1",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:1"
+      }
+    },
+    {
+      "id": "subnet:2",
+      "kind": "subnet",
+      "label": "Subnet 2",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:2"
+      }
+    },
+    {
+      "id": "subnet:3",
+      "kind": "subnet",
+      "label": "Subnet 3",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:3"
+      }
+    },
+    {
+      "id": "subnet:4",
+      "kind": "subnet",
+      "label": "Subnet 4",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:4"
+      }
+    },
+    {
+      "id": "subnet:5",
+      "kind": "subnet",
+      "label": "Subnet 5",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:5"
+      }
+    },
+    {
+      "id": "subnet:6",
+      "kind": "subnet",
+      "label": "Subnet 6",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "subnet:6"
+      }
+    },
+    {
+      "id": "svc:db",
+      "kind": "service",
+      "label": "Database",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:db"
+      }
+    },
+    {
+      "id": "svc:directory",
+      "kind": "service",
+      "label": "Directory",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:directory"
+      }
+    },
+    {
+      "id": "svc:dns-1",
+      "kind": "service",
+      "label": "DNS 1",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:dns-1"
+      }
+    },
+    {
+      "id": "svc:dns-2",
+      "kind": "service",
+      "label": "DNS 2",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:dns-2"
+      }
+    },
+    {
+      "id": "svc:legacy",
+      "kind": "service",
+      "label": "A service spanning two layers: it uses a server directly",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:legacy"
+      }
+    },
+    {
+      "id": "svc:monitoring",
+      "kind": "service",
+      "label": "Monitoring",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:monitoring"
+      }
+    },
+    {
+      "id": "svc:storage",
+      "kind": "service",
+      "label": "Object storage",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:storage"
+      }
+    },
+    {
+      "id": "svc:web",
+      "kind": "service",
+      "label": "Web application",
+      "floor": "layer:service",
+      "facets": {
+        "layer": [
+          "layer:service"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "svc:web"
+      }
+    },
+    {
+      "id": "sw:a1",
+      "kind": "switch",
+      "label": "Switch A1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "sw:a1"
+      }
+    },
+    {
+      "id": "sw:a2",
+      "kind": "switch",
+      "label": "Switch A2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "sw:a2"
+      }
+    },
+    {
+      "id": "sw:b1",
+      "kind": "switch",
+      "label": "Switch B1",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "sw:b1"
+      }
+    },
+    {
+      "id": "sw:b2",
+      "kind": "switch",
+      "label": "Switch B2",
+      "floor": "layer:hardware",
+      "facets": {
+        "layer": [
+          "layer:hardware"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "sw:b2"
+      }
+    },
+    {
+      "id": "vlan:1",
+      "kind": "vlan",
+      "label": "VLAN 1",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:1"
+      }
+    },
+    {
+      "id": "vlan:2",
+      "kind": "vlan",
+      "label": "VLAN 2",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:2"
+      }
+    },
+    {
+      "id": "vlan:3",
+      "kind": "vlan",
+      "label": "VLAN 3",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:3"
+      }
+    },
+    {
+      "id": "vlan:4",
+      "kind": "vlan",
+      "label": "VLAN 4",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:4"
+      }
+    },
+    {
+      "id": "vlan:5",
+      "kind": "vlan",
+      "label": "VLAN 5",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:5"
+      }
+    },
+    {
+      "id": "vlan:6",
+      "kind": "vlan",
+      "label": "VLAN 6",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vlan:6"
+      }
+    },
+    {
+      "id": "vm:001",
+      "kind": "vm",
+      "label": "VM 001",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:001"
+      }
+    },
+    {
+      "id": "vm:002",
+      "kind": "vm",
+      "label": "VM 002",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:002"
+      }
+    },
+    {
+      "id": "vm:003",
+      "kind": "vm",
+      "label": "VM 003",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:003"
+      }
+    },
+    {
+      "id": "vm:004",
+      "kind": "vm",
+      "label": "VM 004",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:004"
+      }
+    },
+    {
+      "id": "vm:005",
+      "kind": "vm",
+      "label": "VM 005",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:005"
+      }
+    },
+    {
+      "id": "vm:006",
+      "kind": "vm",
+      "label": "VM 006",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:006"
+      }
+    },
+    {
+      "id": "vm:007",
+      "kind": "vm",
+      "label": "VM 007",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:007"
+      }
+    },
+    {
+      "id": "vm:008",
+      "kind": "vm",
+      "label": "VM 008",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:008"
+      }
+    },
+    {
+      "id": "vm:009",
+      "kind": "vm",
+      "label": "VM 009",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:009"
+      }
+    },
+    {
+      "id": "vm:010",
+      "kind": "vm",
+      "label": "VM 010",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:010"
+      }
+    },
+    {
+      "id": "vm:011",
+      "kind": "vm",
+      "label": "VM 011",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:011"
+      }
+    },
+    {
+      "id": "vm:012",
+      "kind": "vm",
+      "label": "VM 012",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:012"
+      }
+    },
+    {
+      "id": "vm:013",
+      "kind": "vm",
+      "label": "VM 013",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:013"
+      }
+    },
+    {
+      "id": "vm:014",
+      "kind": "vm",
+      "label": "VM 014",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:014"
+      }
+    },
+    {
+      "id": "vm:015",
+      "kind": "vm",
+      "label": "VM 015",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:015"
+      }
+    },
+    {
+      "id": "vm:016",
+      "kind": "vm",
+      "label": "VM 016",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:016"
+      }
+    },
+    {
+      "id": "vm:017",
+      "kind": "vm",
+      "label": "VM 017",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:017"
+      }
+    },
+    {
+      "id": "vm:018",
+      "kind": "vm",
+      "label": "VM 018",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:018"
+      }
+    },
+    {
+      "id": "vm:019",
+      "kind": "vm",
+      "label": "VM 019",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:019"
+      }
+    },
+    {
+      "id": "vm:020",
+      "kind": "vm",
+      "label": "VM 020",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:020"
+      }
+    },
+    {
+      "id": "vm:021",
+      "kind": "vm",
+      "label": "VM 021",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:021"
+      }
+    },
+    {
+      "id": "vm:022",
+      "kind": "vm",
+      "label": "VM 022",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:022"
+      }
+    },
+    {
+      "id": "vm:023",
+      "kind": "vm",
+      "label": "VM 023",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:023"
+      }
+    },
+    {
+      "id": "vm:024",
+      "kind": "vm",
+      "label": "VM 024",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:024"
+      }
+    },
+    {
+      "id": "vm:accepted",
+      "kind": "vm",
+      "label": "Near miss: an accepted VM, once proposed",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:accepted"
+      }
+    },
+    {
+      "id": "vm:adrift",
+      "kind": "vm",
+      "label": "An unanchored VM: it rests on nothing",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:adrift"
+      }
+    },
+    {
+      "id": "vm:offsite",
+      "kind": "vm",
+      "label": "A VM on a host outside the map",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:offsite"
+      }
+    },
+    {
+      "id": "vm:planned",
+      "kind": "vm",
+      "label": "A proposed VM",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "proposed": true,
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:planned"
+      }
+    },
+    {
+      "id": "vm:shadow",
+      "kind": "vm",
+      "label": "Near miss: a VM on a host in the restricted KB (anchored, hidden)",
+      "floor": "layer:platform",
+      "facets": {
+        "layer": [
+          "layer:platform"
+        ]
+      },
+      "page": {
+        "kb": "e5a70000-0000-4000-8000-000000000001",
+        "node_id": "vm:shadow"
+      }
+    }
+  ],
+  "anchors": {
+    "acc:a": [
+      "rack:a1"
+    ],
+    "acc:b": [
+      "rack:b1"
+    ],
+    "addr:1": [
+      "subnet:1"
+    ],
+    "addr:10": [
+      "subnet:4"
+    ],
+    "addr:11": [
+      "subnet:5"
+    ],
+    "addr:12": [
+      "subnet:6"
+    ],
+    "addr:13": [
+      "subnet:1"
+    ],
+    "addr:14": [
+      "subnet:2"
+    ],
+    "addr:15": [
+      "subnet:3"
+    ],
+    "addr:16": [
+      "subnet:4"
+    ],
+    "addr:17": [
+      "subnet:5"
+    ],
+    "addr:18": [
+      "subnet:6"
+    ],
+    "addr:19": [
+      "subnet:1"
+    ],
+    "addr:2": [
+      "subnet:2"
+    ],
+    "addr:20": [
+      "subnet:2"
+    ],
+    "addr:21": [
+      "subnet:3"
+    ],
+    "addr:22": [
+      "subnet:4"
+    ],
+    "addr:23": [
+      "subnet:5"
+    ],
+    "addr:24": [
+      "subnet:6"
+    ],
+    "addr:25": [
+      "subnet:1"
+    ],
+    "addr:26": [
+      "subnet:2"
+    ],
+    "addr:27": [
+      "subnet:3"
+    ],
+    "addr:28": [
+      "subnet:4"
+    ],
+    "addr:29": [
+      "subnet:5"
+    ],
+    "addr:3": [
+      "subnet:3"
+    ],
+    "addr:30": [
+      "subnet:6"
+    ],
+    "addr:31": [
+      "subnet:1"
+    ],
+    "addr:32": [
+      "subnet:2"
+    ],
+    "addr:4": [
+      "subnet:4"
+    ],
+    "addr:5": [
+      "subnet:5"
+    ],
+    "addr:6": [
+      "subnet:6"
+    ],
+    "addr:7": [
+      "subnet:1"
+    ],
+    "addr:8": [
+      "subnet:2"
+    ],
+    "addr:9": [
+      "subnet:3"
+    ],
+    "addr:conflict": [
+      "subnet:3"
+    ],
+    "addr:fw-a-1": [
+      "subnet:1"
+    ],
+    "addr:fw-a-2": [
+      "subnet:2"
+    ],
+    "ctr:1": [
+      "srv:a1-1"
+    ],
+    "fw:a": [
+      "rack:a1"
+    ],
+    "fw:b": [
+      "rack:b1"
+    ],
+    "hv:a1-1": [
+      "srv:a1-1"
+    ],
+    "hv:a1-2": [
+      "srv:a1-2"
+    ],
+    "hv:a2-1": [
+      "srv:a2-1"
+    ],
+    "hv:a2-2": [
+      "srv:a2-2"
+    ],
+    "hv:b1-1": [
+      "srv:b1-1"
+    ],
+    "hv:b1-2": [
+      "srv:b1-2"
+    ],
+    "hv:b2-1": [
+      "srv:b2-1"
+    ],
+    "hv:b2-2": [
+      "srv:b2-2"
+    ],
+    "pdu:a1": [
+      "room:a"
+    ],
+    "pdu:a2": [
+      "room:a"
+    ],
+    "pdu:b1": [
+      "room:b"
+    ],
+    "pdu:b2": [
+      "room:b"
+    ],
+    "rack:a1": [
+      "room:a"
+    ],
+    "rack:a2": [
+      "room:a"
+    ],
+    "rack:b1": [
+      "room:b"
+    ],
+    "rack:b2": [
+      "room:b"
+    ],
+    "srv:a1-1": [
+      "rack:a1"
+    ],
+    "srv:a1-2": [
+      "rack:a1"
+    ],
+    "srv:a2-1": [
+      "rack:a2"
+    ],
+    "srv:a2-2": [
+      "rack:a2"
+    ],
+    "srv:b1-1": [
+      "rack:b1"
+    ],
+    "srv:b1-2": [
+      "rack:b1"
+    ],
+    "srv:b2-1": [
+      "rack:b2"
+    ],
+    "srv:b2-2": [
+      "rack:b2"
+    ],
+    "srv:upside-down": [
+      "vm:001"
+    ],
+    "subnet:1": [
+      "vlan:1"
+    ],
+    "subnet:2": [
+      "vlan:2"
+    ],
+    "subnet:3": [
+      "vlan:3"
+    ],
+    "subnet:4": [
+      "vlan:4"
+    ],
+    "subnet:5": [
+      "vlan:5"
+    ],
+    "subnet:6": [
+      "vlan:6"
+    ],
+    "svc:db": [
+      "vm:005"
+    ],
+    "svc:directory": [
+      "vm:003"
+    ],
+    "svc:dns-1": [
+      "vm:001"
+    ],
+    "svc:dns-2": [
+      "vm:002"
+    ],
+    "svc:legacy": [
+      "vm:006"
+    ],
+    "svc:monitoring": [
+      "ctr:1"
+    ],
+    "svc:storage": [
+      "vm:004"
+    ],
+    "svc:web": [
+      "vm:006"
+    ],
+    "sw:a1": [
+      "rack:a1"
+    ],
+    "sw:a2": [
+      "rack:a2"
+    ],
+    "sw:b1": [
+      "rack:b1"
+    ],
+    "sw:b2": [
+      "rack:b2"
+    ],
+    "vlan:1": [
+      "sw:a1"
+    ],
+    "vlan:2": [
+      "sw:a2"
+    ],
+    "vlan:3": [
+      "sw:b1"
+    ],
+    "vlan:4": [
+      "sw:b2"
+    ],
+    "vlan:5": [
+      "sw:a1"
+    ],
+    "vlan:6": [
+      "sw:a2"
+    ],
+    "vm:001": [
+      "hv:a1-1"
+    ],
+    "vm:002": [
+      "hv:a1-1"
+    ],
+    "vm:003": [
+      "hv:a1-1"
+    ],
+    "vm:004": [
+      "hv:a1-2"
+    ],
+    "vm:005": [
+      "hv:a1-2"
+    ],
+    "vm:006": [
+      "hv:a1-2"
+    ],
+    "vm:007": [
+      "hv:a2-1"
+    ],
+    "vm:008": [
+      "hv:a2-1"
+    ],
+    "vm:009": [
+      "hv:a2-1"
+    ],
+    "vm:010": [
+      "hv:a2-2"
+    ],
+    "vm:011": [
+      "hv:a2-2"
+    ],
+    "vm:012": [
+      "hv:a2-2"
+    ],
+    "vm:013": [
+      "hv:b1-1"
+    ],
+    "vm:014": [
+      "hv:b1-1"
+    ],
+    "vm:015": [
+      "hv:b1-1"
+    ],
+    "vm:016": [
+      "hv:b1-2"
+    ],
+    "vm:017": [
+      "hv:b1-2"
+    ],
+    "vm:018": [
+      "hv:b1-2"
+    ],
+    "vm:019": [
+      "hv:b2-1"
+    ],
+    "vm:020": [
+      "hv:b2-1"
+    ],
+    "vm:021": [
+      "hv:b2-1"
+    ],
+    "vm:022": [
+      "hv:b2-2"
+    ],
+    "vm:023": [
+      "hv:b2-2"
+    ],
+    "vm:024": [
+      "hv:b2-2"
+    ],
+    "vm:accepted": [
+      "hv:a1-1"
+    ],
+    "vm:planned": [
+      "hv:a1-1"
+    ]
+  },
+  "regions": [
+    {
+      "id": "cluster:edge",
+      "kind": "cluster",
+      "label": "Edge cluster",
+      "floor": "layer:platform",
+      "members": [
+        "hv:b1-1",
+        "hv:b1-2"
+      ]
+    },
+    {
+      "id": "cluster:prod",
+      "kind": "cluster",
+      "label": "Production cluster",
+      "floor": "layer:platform",
+      "members": [
+        "hv:a1-1",
+        "hv:a1-2",
+        "hv:a2-1",
+        "hv:a2-2"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "acc:a",
+      "to": "rack:a1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "acc:b",
+      "to": "rack:b1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "addr:1",
+      "to": "srv:a1-1",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:1",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:10",
+      "to": "subnet:4",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:10",
+      "to": "vm:002",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:11",
+      "to": "subnet:5",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:11",
+      "to": "vm:003",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:12",
+      "to": "subnet:6",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:12",
+      "to": "vm:004",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:13",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:13",
+      "to": "vm:005",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:14",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:14",
+      "to": "vm:006",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:15",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:15",
+      "to": "vm:007",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:16",
+      "to": "subnet:4",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:16",
+      "to": "vm:008",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:17",
+      "to": "subnet:5",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:17",
+      "to": "vm:009",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:18",
+      "to": "subnet:6",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:18",
+      "to": "vm:010",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:19",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:19",
+      "to": "vm:011",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:2",
+      "to": "srv:a1-2",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:2",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:20",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:20",
+      "to": "vm:012",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:21",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:21",
+      "to": "vm:013",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:22",
+      "to": "subnet:4",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:22",
+      "to": "vm:014",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:23",
+      "to": "subnet:5",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:23",
+      "to": "vm:015",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:24",
+      "to": "subnet:6",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:24",
+      "to": "vm:016",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:25",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:25",
+      "to": "vm:017",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:26",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:26",
+      "to": "vm:018",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:27",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:27",
+      "to": "vm:019",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:28",
+      "to": "subnet:4",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:28",
+      "to": "vm:020",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:29",
+      "to": "subnet:5",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:29",
+      "to": "vm:021",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:3",
+      "to": "srv:a2-1",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:3",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:30",
+      "to": "subnet:6",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:30",
+      "to": "vm:022",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:31",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:31",
+      "to": "vm:023",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:32",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:32",
+      "to": "vm:024",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:4",
+      "to": "srv:a2-2",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:4",
+      "to": "subnet:4",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:5",
+      "to": "srv:b1-1",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:5",
+      "to": "subnet:5",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:6",
+      "to": "srv:b1-2",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:6",
+      "to": "subnet:6",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:7",
+      "to": "srv:b2-1",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:7",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:8",
+      "to": "srv:b2-2",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:8",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:9",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:9",
+      "to": "vm:001",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:conflict",
+      "to": "srv:b1-1",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:conflict",
+      "to": "srv:b1-2",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:conflict",
+      "to": "subnet:3",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:fw-a-1",
+      "to": "fw:a",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:fw-a-1",
+      "to": "subnet:1",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "addr:fw-a-2",
+      "to": "fw:a",
+      "rel": "assigned-to"
+    },
+    {
+      "from": "addr:fw-a-2",
+      "to": "subnet:2",
+      "rel": "in-subnet"
+    },
+    {
+      "from": "ctr:1",
+      "to": "srv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "fw:a",
+      "to": "rack:a1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "fw:b",
+      "to": "rack:b1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "hv:a1-1",
+      "to": "srv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:a1-2",
+      "to": "srv:a1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:a2-1",
+      "to": "srv:a2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:a2-2",
+      "to": "srv:a2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:b1-1",
+      "to": "srv:b1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:b1-2",
+      "to": "srv:b1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:b2-1",
+      "to": "srv:b2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "hv:b2-2",
+      "to": "srv:b2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "pdu:a1",
+      "to": "room:a",
+      "rel": "in-room"
+    },
+    {
+      "from": "pdu:a2",
+      "to": "room:a",
+      "rel": "in-room"
+    },
+    {
+      "from": "pdu:b1",
+      "to": "room:b",
+      "rel": "in-room"
+    },
+    {
+      "from": "pdu:b2",
+      "to": "room:b",
+      "rel": "in-room"
+    },
+    {
+      "from": "rack:a1",
+      "to": "pdu:a1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "rack:a1",
+      "to": "room:a",
+      "rel": "in-room"
+    },
+    {
+      "from": "rack:a2",
+      "to": "pdu:a2",
+      "rel": "powered-by"
+    },
+    {
+      "from": "rack:a2",
+      "to": "room:a",
+      "rel": "in-room"
+    },
+    {
+      "from": "rack:b1",
+      "to": "pdu:b1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "rack:b1",
+      "to": "room:b",
+      "rel": "in-room"
+    },
+    {
+      "from": "rack:b2",
+      "to": "pdu:b2",
+      "rel": "powered-by"
+    },
+    {
+      "from": "rack:b2",
+      "to": "room:b",
+      "rel": "in-room"
+    },
+    {
+      "from": "srv:a1-1",
+      "to": "rack:a1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:a1-2",
+      "to": "rack:a1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:a2-1",
+      "to": "rack:a2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:a2-2",
+      "to": "rack:a2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:b1-1",
+      "to": "rack:b1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:b1-2",
+      "to": "rack:b1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:b2-1",
+      "to": "rack:b2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:b2-2",
+      "to": "rack:b2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "srv:upside-down",
+      "to": "vm:001",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "subnet:1",
+      "to": "vlan:1",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "subnet:2",
+      "to": "vlan:2",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "subnet:3",
+      "to": "vlan:3",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "subnet:4",
+      "to": "vlan:4",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "subnet:5",
+      "to": "vlan:5",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "subnet:6",
+      "to": "vlan:6",
+      "rel": "in-vlan"
+    },
+    {
+      "from": "svc:db",
+      "to": "vm:005",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:directory",
+      "to": "vm:003",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:dns-1",
+      "to": "vm:001",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:dns-2",
+      "to": "vm:002",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:legacy",
+      "to": "srv:a1-1",
+      "rel": "uses"
+    },
+    {
+      "from": "svc:legacy",
+      "to": "vm:006",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:monitoring",
+      "to": "ctr:1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:storage",
+      "to": "vm:004",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:web",
+      "to": "svc:db",
+      "rel": "uses"
+    },
+    {
+      "from": "svc:web",
+      "to": "svc:dns-1",
+      "rel": "uses"
+    },
+    {
+      "from": "svc:web",
+      "to": "vm:006",
+      "rel": "runs-on"
+    },
+    {
+      "from": "sw:a1",
+      "to": "rack:a1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "sw:a2",
+      "to": "rack:a2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "sw:b1",
+      "to": "rack:b1",
+      "rel": "in-rack"
+    },
+    {
+      "from": "sw:b2",
+      "to": "rack:b2",
+      "rel": "in-rack"
+    },
+    {
+      "from": "vlan:1",
+      "to": "sw:a1",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vlan:2",
+      "to": "sw:a2",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vlan:3",
+      "to": "sw:b1",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vlan:4",
+      "to": "sw:b2",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vlan:5",
+      "to": "sw:a1",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vlan:6",
+      "to": "sw:a2",
+      "rel": "carried-by"
+    },
+    {
+      "from": "vm:001",
+      "to": "hv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:002",
+      "to": "hv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:003",
+      "to": "hv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:004",
+      "to": "hv:a1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:005",
+      "to": "hv:a1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:006",
+      "to": "hv:a1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:007",
+      "to": "hv:a2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:008",
+      "to": "hv:a2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:009",
+      "to": "hv:a2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:010",
+      "to": "hv:a2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:011",
+      "to": "hv:a2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:012",
+      "to": "hv:a2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:013",
+      "to": "hv:b1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:014",
+      "to": "hv:b1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:015",
+      "to": "hv:b1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:016",
+      "to": "hv:b1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:017",
+      "to": "hv:b1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:018",
+      "to": "hv:b1-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:019",
+      "to": "hv:b2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:020",
+      "to": "hv:b2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:021",
+      "to": "hv:b2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:022",
+      "to": "hv:b2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:023",
+      "to": "hv:b2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:024",
+      "to": "hv:b2-2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:accepted",
+      "to": "hv:a1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:planned",
+      "to": "hv:a1-1",
+      "rel": "hosted-on"
+    }
+  ],
+  "tied": [
+    {
+      "kb": "e5a70000-0000-4000-8000-000000000002",
+      "type": "type:estate-runbooks",
+      "group": "documents",
+      "covers": "has-step, covers",
+      "nodes": [
+        {
+          "id": "proc:1",
+          "kind": "procedure",
+          "label": "Procedure 1",
+          "facets": {
+            "layer": [
+              "layer:hardware",
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:1"
+          }
+        },
+        {
+          "id": "proc:2",
+          "kind": "procedure",
+          "label": "Procedure 2",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:2"
+          }
+        },
+        {
+          "id": "proc:3",
+          "kind": "procedure",
+          "label": "Procedure 3",
+          "facets": {
+            "layer": [
+              "layer:network",
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:3"
+          }
+        },
+        {
+          "id": "proc:4",
+          "kind": "procedure",
+          "label": "Procedure 4",
+          "facets": {
+            "layer": [
+              "layer:hardware",
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:4"
+          }
+        },
+        {
+          "id": "proc:failover",
+          "kind": "procedure",
+          "label": "Database failover",
+          "facets": {
+            "layer": [
+              "layer:hardware",
+              "layer:platform",
+              "layer:service"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:failover"
+          }
+        },
+        {
+          "id": "proc:restart-web",
+          "kind": "procedure",
+          "label": "Restart the web application",
+          "facets": {
+            "layer": [
+              "layer:service"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "proc:restart-web"
+          }
+        },
+        {
+          "id": "step:1-1",
+          "kind": "step",
+          "label": "Step step:1-1",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:1-1"
+          }
+        },
+        {
+          "id": "step:1-2",
+          "kind": "step",
+          "label": "Step step:1-2",
+          "facets": {
+            "layer": [
+              "layer:hardware"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:1-2"
+          }
+        },
+        {
+          "id": "step:2-1",
+          "kind": "step",
+          "label": "Step step:2-1",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:2-1"
+          }
+        },
+        {
+          "id": "step:2-2",
+          "kind": "step",
+          "label": "Step step:2-2",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:2-2"
+          }
+        },
+        {
+          "id": "step:3-1",
+          "kind": "step",
+          "label": "Step step:3-1",
+          "facets": {
+            "layer": [
+              "layer:network"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:3-1"
+          }
+        },
+        {
+          "id": "step:3-2",
+          "kind": "step",
+          "label": "Step step:3-2",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:3-2"
+          }
+        },
+        {
+          "id": "step:4-1",
+          "kind": "step",
+          "label": "Step step:4-1",
+          "facets": {
+            "layer": [
+              "layer:hardware"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:4-1"
+          }
+        },
+        {
+          "id": "step:4-2",
+          "kind": "step",
+          "label": "Step step:4-2",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:4-2"
+          }
+        },
+        {
+          "id": "step:failover-1",
+          "kind": "step",
+          "label": "Promote the replica",
+          "facets": {
+            "layer": [
+              "layer:service"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:failover-1"
+          }
+        },
+        {
+          "id": "step:failover-2",
+          "kind": "step",
+          "label": "Repoint the application VM",
+          "facets": {
+            "layer": [
+              "layer:platform"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:failover-2"
+          }
+        },
+        {
+          "id": "step:failover-3",
+          "kind": "step",
+          "label": "Check the server",
+          "facets": {
+            "layer": [
+              "layer:hardware"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000002",
+            "node_id": "step:failover-3"
+          }
+        }
+      ]
+    },
+    {
+      "kb": "e5a70000-0000-4000-8000-000000000003",
+      "type": "type:estate-designs",
+      "group": "documents",
+      "covers": "covers",
+      "nodes": [
+        {
+          "id": "design:network",
+          "kind": "design",
+          "label": "Network design",
+          "facets": {
+            "layer": [
+              "layer:network"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000003",
+            "node_id": "design:network"
+          }
+        },
+        {
+          "id": "design:storage",
+          "kind": "design",
+          "label": "Storage design",
+          "facets": {
+            "layer": [
+              "layer:hardware",
+              "layer:service"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000003",
+            "node_id": "design:storage"
+          }
+        },
+        {
+          "id": "guide:dns",
+          "kind": "install-guide",
+          "label": "DNS installation guide",
+          "facets": {
+            "layer": [
+              "layer:service"
+            ]
+          },
+          "page": {
+            "kb": "e5a70000-0000-4000-8000-000000000003",
+            "node_id": "guide:dns"
+          }
+        }
+      ]
+    }
+  ],
+  "tie_links": [
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:1",
+      "dst": "srv:a1-2",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:1-2"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:1",
+      "dst": "vm:015",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:1-1"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:2",
+      "dst": "vm:011",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:2-2"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:2",
+      "dst": "vm:023",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:2-1"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:3",
+      "dst": "vlan:5",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:3-1"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:3",
+      "dst": "vm:022",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:3-2"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:4",
+      "dst": "srv:b2-1",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:4-1"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:4",
+      "dst": "vm:021",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:4-2"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:failover",
+      "dst": "srv:a1-1",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:failover-3"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:failover",
+      "dst": "svc:db",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:failover-1"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:failover",
+      "dst": "vm:005",
+      "rel": "covers",
+      "origin": "property",
+      "via": [
+        "step:failover-2"
+      ]
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "proc:restart-web",
+      "dst": "svc:web",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:1-1",
+      "dst": "vm:015",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:1-2",
+      "dst": "srv:a1-2",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:2-1",
+      "dst": "vm:023",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:2-2",
+      "dst": "vm:011",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:3-1",
+      "dst": "vlan:5",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:3-2",
+      "dst": "vm:022",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:4-1",
+      "dst": "srv:b2-1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:4-2",
+      "dst": "vm:021",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:failover-1",
+      "dst": "svc:db",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:failover-2",
+      "dst": "vm:005",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000002",
+      "src": "step:failover-3",
+      "dst": "srv:a1-1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000003",
+      "src": "design:network",
+      "dst": "vlan:1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000003",
+      "src": "design:storage",
+      "dst": "fw:a",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000003",
+      "src": "design:storage",
+      "dst": "svc:storage",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000003",
+      "src": "guide:dns",
+      "dst": "svc:dns-1",
+      "rel": "covers",
+      "origin": "property"
+    },
+    {
+      "src_kb": "e5a70000-0000-4000-8000-000000000003",
+      "src": "guide:dns",
+      "dst": "svc:dns-2",
+      "rel": "covers",
+      "origin": "property"
+    }
+  ],
+  "covered_by": {
+    "fw:a": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000003",
+        "src": "design:storage"
+      }
+    ],
+    "srv:a1-1": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:failover"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:failover-3"
+      }
+    ],
+    "srv:a1-2": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:1"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:1-2"
+      }
+    ],
+    "srv:b2-1": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:4"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:4-1"
+      }
+    ],
+    "svc:db": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:failover"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:failover-1"
+      }
+    ],
+    "svc:dns-1": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000003",
+        "src": "guide:dns"
+      }
+    ],
+    "svc:dns-2": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000003",
+        "src": "guide:dns"
+      }
+    ],
+    "svc:storage": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000003",
+        "src": "design:storage"
+      }
+    ],
+    "svc:web": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:restart-web"
+      }
+    ],
+    "vlan:1": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000003",
+        "src": "design:network"
+      }
+    ],
+    "vlan:5": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:3"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:3-1"
+      }
+    ],
+    "vm:005": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:failover"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:failover-2"
+      }
+    ],
+    "vm:011": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:2"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:2-2"
+      }
+    ],
+    "vm:015": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:1"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:1-1"
+      }
+    ],
+    "vm:021": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:4"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:4-2"
+      }
+    ],
+    "vm:022": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:3"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:3-2"
+      }
+    ],
+    "vm:023": [
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "proc:2"
+      },
+      {
+        "src_kb": "e5a70000-0000-4000-8000-000000000002",
+        "src": "step:2-1"
+      }
+    ]
+  },
+  "crossing": [
+    {
+      "name": "carried-by"
+    },
+    {
+      "name": "hosted-on",
+      "inverse": "hosts"
+    },
+    {
+      "name": "in-rack"
+    },
+    {
+      "name": "runs-on",
+      "inverse": "runs"
+    }
+  ],
+  "overlays": [
+    {
+      "name": "coverage",
+      "kinds": [
+        "design",
+        "procedure",
+        "step"
+      ],
+      "relations": [
+        "covers"
+      ]
+    }
+  ],
+  "unanchored": [
+    {
+      "node": "vm:offsite",
+      "host": "hv:offsite"
+    }
+  ],
+  "some_hidden": true
+}

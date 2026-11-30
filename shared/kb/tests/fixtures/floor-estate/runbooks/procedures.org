@@ -1,0 +1,84 @@
+* Procedure 1
+:PROPERTIES:
+:ID: proc:1
+:KIND: procedure
+:HAS_STEP: [[id:step:1-1][step]] [[id:step:1-2][step]]
+:END:
+
+* Step step:1-1
+:PROPERTIES:
+:ID: step:1-1
+:KIND: step
+:COVERS: [[id:vm:015][target]]
+:END:
+
+* Step step:1-2
+:PROPERTIES:
+:ID: step:1-2
+:KIND: step
+:COVERS: [[id:srv:a1-2][target]]
+:END:
+
+* Procedure 2
+:PROPERTIES:
+:ID: proc:2
+:KIND: procedure
+:HAS_STEP: [[id:step:2-1][step]] [[id:step:2-2][step]]
+:END:
+
+* Step step:2-1
+:PROPERTIES:
+:ID: step:2-1
+:KIND: step
+:COVERS: [[id:vm:023][target]]
+:END:
+
+* Step step:2-2
+:PROPERTIES:
+:ID: step:2-2
+:KIND: step
+:COVERS: [[id:vm:011][target]]
+:END:
+
+* Procedure 3
+:PROPERTIES:
+:ID: proc:3
+:KIND: procedure
+:HAS_STEP: [[id:step:3-1][step]] [[id:step:3-2][step]]
+:END:
+
+* Step step:3-1
+:PROPERTIES:
+:ID: step:3-1
+:KIND: step
+:COVERS: [[id:vlan:5][target]]
+:END:
+
+* Step step:3-2
+:PROPERTIES:
+:ID: step:3-2
+:KIND: step
+:COVERS: [[id:vm:022][target]]
+:END:
+
+* Procedure 4
+:PROPERTIES:
+:ID: proc:4
+:KIND: procedure
+:HAS_STEP: [[id:step:4-1][step]] [[id:step:4-2][step]]
+:END:
+
+* Step step:4-1
+:PROPERTIES:
+:ID: step:4-1
+:KIND: step
+:COVERS: [[id:srv:b2-1][target]]
+:END:
+
+* Step step:4-2
+:PROPERTIES:
+:ID: step:4-2
+:KIND: step
+:COVERS: [[id:vm:021][target]]
+:END:
+

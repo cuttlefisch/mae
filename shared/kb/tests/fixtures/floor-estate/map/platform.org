@@ -1,0 +1,56 @@
+* Hypervisor A1-1
+:PROPERTIES:
+:ID: hv:a1-1
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:a1-1][server]]
+:END:
+
+* Hypervisor A1-2
+:PROPERTIES:
+:ID: hv:a1-2
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:a1-2][server]]
+:END:
+
+* Hypervisor A2-1
+:PROPERTIES:
+:ID: hv:a2-1
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:a2-1][server]]
+:END:
+
+* Hypervisor A2-2
+:PROPERTIES:
+:ID: hv:a2-2
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:a2-2][server]]
+:END:
+
+* Hypervisor B1-1
+:PROPERTIES:
+:ID: hv:b1-1
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:b1-1][server]]
+:END:
+
+* Hypervisor B1-2
+:PROPERTIES:
+:ID: hv:b1-2
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:b1-2][server]]
+:END:
+
+* Hypervisor B2-1
+:PROPERTIES:
+:ID: hv:b2-1
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:b2-1][server]]
+:END:
+
+* Hypervisor B2-2
+:PROPERTIES:
+:ID: hv:b2-2
+:KIND: hypervisor
+:HOSTED_ON: [[id:srv:b2-2][server]]
+:END:
+

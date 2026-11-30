@@ -1,0 +1,72 @@
+* Room A
+:PROPERTIES:
+:ID: room:a
+:KIND: room
+:END:
+
+* PDU A1
+:PROPERTIES:
+:ID: pdu:a1
+:KIND: pdu
+:IN_ROOM: [[id:room:a][room]]
+:END:
+
+* Rack A1
+:PROPERTIES:
+:ID: rack:a1
+:KIND: rack
+:IN_ROOM: [[id:room:a][room]]
+:POWERED_BY: [[id:pdu:a1][pdu]]
+:END:
+
+* PDU A2
+:PROPERTIES:
+:ID: pdu:a2
+:KIND: pdu
+:IN_ROOM: [[id:room:a][room]]
+:END:
+
+* Rack A2
+:PROPERTIES:
+:ID: rack:a2
+:KIND: rack
+:IN_ROOM: [[id:room:a][room]]
+:POWERED_BY: [[id:pdu:a2][pdu]]
+:END:
+
+* Room B
+:PROPERTIES:
+:ID: room:b
+:KIND: room
+:END:
+
+* PDU B1
+:PROPERTIES:
+:ID: pdu:b1
+:KIND: pdu
+:IN_ROOM: [[id:room:b][room]]
+:END:
+
+* Rack B1
+:PROPERTIES:
+:ID: rack:b1
+:KIND: rack
+:IN_ROOM: [[id:room:b][room]]
+:POWERED_BY: [[id:pdu:b1][pdu]]
+:END:
+
+* PDU B2
+:PROPERTIES:
+:ID: pdu:b2
+:KIND: pdu
+:IN_ROOM: [[id:room:b][room]]
+:END:
+
+* Rack B2
+:PROPERTIES:
+:ID: rack:b2
+:KIND: rack
+:IN_ROOM: [[id:room:b][room]]
+:POWERED_BY: [[id:pdu:b2][pdu]]
+:END:
+

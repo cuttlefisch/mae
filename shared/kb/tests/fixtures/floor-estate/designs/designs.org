@@ -1,0 +1,25 @@
+* Network design
+:PROPERTIES:
+:ID: design:network
+:KIND: design
+:COVERS: [[id:vlan:1][VLAN 1]]
+:END:
+A passing mention: this design discusses [[id:fw:a][Firewall A]] in its
+prose, which never ties it to the firewall. It covers VLAN 1 by the
+declared relation.
+
+* Storage design
+:PROPERTIES:
+:ID: design:storage
+:KIND: design
+:COVERS: [[id:svc:storage][Object storage]] [[id:fw:a][Firewall A]]
+:END:
+Near miss for the passing mention: the same component, covered by the
+declared relation.
+
+* DNS installation guide
+:PROPERTIES:
+:ID: guide:dns
+:KIND: install-guide
+:COVERS: [[id:svc:dns-1][DNS 1]] [[id:svc:dns-2][DNS 2]]
+:END:

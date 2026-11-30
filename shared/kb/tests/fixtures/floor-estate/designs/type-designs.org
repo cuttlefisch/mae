@@ -1,0 +1,28 @@
+:PROPERTIES:
+:ID: type:estate-designs
+:KIND: kb-type
+:TYPE_VERSION: 1
+:MAP: tied
+:TIES_TO: type:estate-map@1
+:COVERS: covers
+:COVERS_ORIGINS: property
+:MAP_GROUP: documents
+:END:
+#+title: Estate designs
+
+Design molecules and an installation guide. Only a declared `:COVERS:` ties
+a design to a component; a mention in its prose never does.
+
+* Kind design
+:PROPERTIES:
+:DECL: kind
+:NAME: design
+:DERIVED_FACET_LAYER: covers
+:END:
+
+* Kind install-guide
+:PROPERTIES:
+:DECL: kind
+:NAME: install-guide
+:DERIVED_FACET_LAYER: covers
+:END:

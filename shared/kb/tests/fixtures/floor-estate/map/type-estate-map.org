@@ -1,0 +1,269 @@
+:PROPERTIES:
+:ID: type:estate-map
+:KIND: kb-type
+:TYPE_VERSION: 1
+:MAP: in
+:MAP_FACET: layer
+:END:
+#+title: Estate map
+
+The invented company's system map (ADR-122 "The test estate"): five floors,
+bottom first. Placement relations are marked `:PLACEMENT: true`, so each
+component sits over what it rests on.
+
+* Vocabulary layer
+:PROPERTIES:
+:DECL: kind
+:NAME: layer
+:VOCABULARY: closed
+:FACET: ordered
+:END:
+** Site
+:PROPERTIES:
+:ID: layer:site
+:ORDER: 1
+:END:
+** Hardware
+:PROPERTIES:
+:ID: layer:hardware
+:ORDER: 2
+:END:
+** Network
+:PROPERTIES:
+:ID: layer:network
+:ORDER: 3
+:END:
+** Platform
+:PROPERTIES:
+:ID: layer:platform
+:ORDER: 4
+:END:
+** Service
+:PROPERTIES:
+:ID: layer:service
+:ORDER: 5
+:END:
+
+* Kind room
+:PROPERTIES:
+:DECL: kind
+:NAME: room
+:FACET_LAYER: layer:site
+:END:
+
+* Kind rack
+:PROPERTIES:
+:DECL: kind
+:NAME: rack
+:FACET_LAYER: layer:site
+:END:
+
+* Kind pdu
+:PROPERTIES:
+:DECL: kind
+:NAME: pdu
+:FACET_LAYER: layer:site
+:END:
+
+* Kind server
+:PROPERTIES:
+:DECL: kind
+:NAME: server
+:FACET_LAYER: layer:hardware
+:END:
+
+* Kind switch
+:PROPERTIES:
+:DECL: kind
+:NAME: switch
+:FACET_LAYER: layer:hardware
+:END:
+
+* Kind firewall
+:PROPERTIES:
+:DECL: kind
+:NAME: firewall
+:FACET_LAYER: layer:hardware
+:END:
+
+* Kind access-switches
+:PROPERTIES:
+:DECL: kind
+:NAME: access-switches
+:FACET_LAYER: layer:hardware
+:GROUP_OF: switch
+:END:
+| property | required | value |
+|----------+----------+-------|
+| count    | yes      | int   |
+
+* Kind vlan
+:PROPERTIES:
+:DECL: kind
+:NAME: vlan
+:FACET_LAYER: layer:network
+:END:
+
+* Kind subnet
+:PROPERTIES:
+:DECL: kind
+:NAME: subnet
+:FACET_LAYER: layer:network
+:END:
+
+* Kind address
+:PROPERTIES:
+:DECL: kind
+:NAME: address
+:FACET_LAYER: layer:network
+:END:
+
+* Kind hypervisor
+:PROPERTIES:
+:DECL: kind
+:NAME: hypervisor
+:FACET_LAYER: layer:platform
+:END:
+
+* Kind vm
+:PROPERTIES:
+:DECL: kind
+:NAME: vm
+:FACET_LAYER: layer:platform
+:END:
+
+* Kind container-host
+:PROPERTIES:
+:DECL: kind
+:NAME: container-host
+:FACET_LAYER: layer:platform
+:END:
+
+* Kind cluster
+:PROPERTIES:
+:DECL: kind
+:NAME: cluster
+:FACET_LAYER: layer:platform
+:REGION: has-member
+:END:
+A modelled set: drawn as a hull around its members, never as a node, even
+though the kind also implies a floor.
+
+* Kind service
+:PROPERTIES:
+:DECL: kind
+:NAME: service
+:FACET_LAYER: layer:service
+:END:
+
+* Relation in-room
+:PROPERTIES:
+:DECL: relation
+:NAME: in-room
+:DOMAIN: rack pdu
+:RANGE: room
+:PLACEMENT: true
+:END:
+
+* Relation in-rack
+:PROPERTIES:
+:DECL: relation
+:NAME: in-rack
+:DOMAIN: server switch firewall access-switches
+:RANGE: rack
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation powered-by
+:PROPERTIES:
+:DECL: relation
+:NAME: powered-by
+:INVERSE: powers
+:DOMAIN: rack
+:RANGE: pdu
+:END:
+
+* Relation carried-by
+:PROPERTIES:
+:DECL: relation
+:NAME: carried-by
+:DOMAIN: vlan
+:RANGE: switch
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation in-vlan
+:PROPERTIES:
+:DECL: relation
+:NAME: in-vlan
+:DOMAIN: subnet
+:RANGE: vlan
+:PLACEMENT: true
+:END:
+
+* Relation in-subnet
+:PROPERTIES:
+:DECL: relation
+:NAME: in-subnet
+:DOMAIN: address
+:RANGE: subnet
+:PLACEMENT: true
+:END:
+
+* Relation assigned-to
+:PROPERTIES:
+:DECL: relation
+:NAME: assigned-to
+:DOMAIN: address
+:RANGE: server vm firewall
+:END:
+
+* Relation hosted-on
+:PROPERTIES:
+:DECL: relation
+:NAME: hosted-on
+:INVERSE: hosts
+:DOMAIN: hypervisor vm container-host
+:RANGE: server hypervisor
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation has-member
+:PROPERTIES:
+:DECL: relation
+:NAME: has-member
+:DOMAIN: cluster
+:RANGE: hypervisor
+:END:
+
+* Relation runs-on
+:PROPERTIES:
+:DECL: relation
+:NAME: runs-on
+:INVERSE: runs
+:DOMAIN: service
+:RANGE: vm container-host
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation uses
+:PROPERTIES:
+:DECL: relation
+:NAME: uses
+:DOMAIN: service
+:RANGE: service
+:END:
+
+* Relation covers
+:PROPERTIES:
+:DECL: relation
+:NAME: covers
+:INVERSE: covered-by
+:DOMAIN: procedure step design
+:RANGE: server switch firewall vlan subnet hypervisor vm service
+:OVERLAY: coverage
+:END:

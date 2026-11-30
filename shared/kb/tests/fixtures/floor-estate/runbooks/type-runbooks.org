@@ -1,0 +1,36 @@
+:PROPERTIES:
+:ID: type:estate-runbooks
+:KIND: kb-type
+:TYPE_VERSION: 1
+:MAP: tied
+:TIES_TO: type:estate-map@1
+:COVERS: has-step, covers
+:COVERS_ORIGINS: property
+:MAP_GROUP: documents
+:END:
+#+title: Estate runbooks
+
+Procedures composed of steps. A procedure covers the union of what its steps
+cover; a step covers what its own drawer names.
+
+* Kind procedure
+:PROPERTIES:
+:DECL: kind
+:NAME: procedure
+:DERIVED_FACET_LAYER: covers
+:END:
+
+* Kind step
+:PROPERTIES:
+:DECL: kind
+:NAME: step
+:DERIVED_FACET_LAYER: covers
+:END:
+
+* Relation has-step
+:PROPERTIES:
+:DECL: relation
+:NAME: has-step
+:DOMAIN: procedure
+:RANGE: step
+:END:

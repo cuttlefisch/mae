@@ -1,0 +1,50 @@
+* DNS 1
+:PROPERTIES:
+:ID: svc:dns-1
+:KIND: service
+:RUNS_ON: [[id:vm:001][vm]]
+:END:
+
+* DNS 2
+:PROPERTIES:
+:ID: svc:dns-2
+:KIND: service
+:RUNS_ON: [[id:vm:002][vm]]
+:END:
+
+* Directory
+:PROPERTIES:
+:ID: svc:directory
+:KIND: service
+:RUNS_ON: [[id:vm:003][vm]]
+:END:
+
+* Object storage
+:PROPERTIES:
+:ID: svc:storage
+:KIND: service
+:RUNS_ON: [[id:vm:004][vm]]
+:END:
+
+* Database
+:PROPERTIES:
+:ID: svc:db
+:KIND: service
+:RUNS_ON: [[id:vm:005][vm]]
+:END:
+
+* Web application
+:PROPERTIES:
+:ID: svc:web
+:KIND: service
+:RUNS_ON: [[id:vm:006][vm]]
+:USES: [[id:svc:db][db]] [[id:svc:dns-1][dns]]
+:END:
+
+* Monitoring
+:PROPERTIES:
+:ID: svc:monitoring
+:KIND: service
+:RUNS_ON: [[id:ctr:1][ctr]]
+:END:
+

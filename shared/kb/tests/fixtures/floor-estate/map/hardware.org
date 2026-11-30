@@ -1,0 +1,114 @@
+* Switch A1
+:PROPERTIES:
+:ID: sw:a1
+:KIND: switch
+:IN_RACK: [[id:rack:a1][rack]]
+:END:
+
+* Server A1-1
+:PROPERTIES:
+:ID: srv:a1-1
+:KIND: server
+:IN_RACK: [[id:rack:a1][rack]]
+:END:
+
+* Server A1-2
+:PROPERTIES:
+:ID: srv:a1-2
+:KIND: server
+:IN_RACK: [[id:rack:a1][rack]]
+:END:
+
+* Switch A2
+:PROPERTIES:
+:ID: sw:a2
+:KIND: switch
+:IN_RACK: [[id:rack:a2][rack]]
+:END:
+
+* Server A2-1
+:PROPERTIES:
+:ID: srv:a2-1
+:KIND: server
+:IN_RACK: [[id:rack:a2][rack]]
+:END:
+
+* Server A2-2
+:PROPERTIES:
+:ID: srv:a2-2
+:KIND: server
+:IN_RACK: [[id:rack:a2][rack]]
+:END:
+
+* Firewall A
+:PROPERTIES:
+:ID: fw:a
+:KIND: firewall
+:IN_RACK: [[id:rack:a1][rack]]
+:END:
+
+* Access switches A
+:PROPERTIES:
+:ID: acc:a
+:KIND: access-switches
+:IN_RACK: [[id:rack:a1][rack]]
+:COUNT: 20
+:END:
+
+* Switch B1
+:PROPERTIES:
+:ID: sw:b1
+:KIND: switch
+:IN_RACK: [[id:rack:b1][rack]]
+:END:
+
+* Server B1-1
+:PROPERTIES:
+:ID: srv:b1-1
+:KIND: server
+:IN_RACK: [[id:rack:b1][rack]]
+:END:
+
+* Server B1-2
+:PROPERTIES:
+:ID: srv:b1-2
+:KIND: server
+:IN_RACK: [[id:rack:b1][rack]]
+:END:
+
+* Switch B2
+:PROPERTIES:
+:ID: sw:b2
+:KIND: switch
+:IN_RACK: [[id:rack:b2][rack]]
+:END:
+
+* Server B2-1
+:PROPERTIES:
+:ID: srv:b2-1
+:KIND: server
+:IN_RACK: [[id:rack:b2][rack]]
+:END:
+
+* Server B2-2
+:PROPERTIES:
+:ID: srv:b2-2
+:KIND: server
+:IN_RACK: [[id:rack:b2][rack]]
+:END:
+
+* Firewall B
+:PROPERTIES:
+:ID: fw:b
+:KIND: firewall
+:IN_RACK: [[id:rack:b1][rack]]
+:END:
+
+* Access switches B
+:PROPERTIES:
+:ID: acc:b
+:KIND: access-switches
+:IN_RACK: [[id:rack:b1][rack]]
+:COUNT: 20
+:END:
+
