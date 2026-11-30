@@ -97,3 +97,29 @@ ref = "kb_get with no KB reads an anchor through the one resolver"
 file = "crates/ai/src/tool_impls/kb.rs"
 find = '''            None => match editor.kb_anchor_anywhere(id)? {'''
 replace = '''            None => match Ok::<_, String>(None::<(String, String)>)? {'''
+
+[[mutant]]
+id = "kb-anchor-resolve/instances-keyed-by-name"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_instance_named_local_is_not_mistaken_for_the_primary) | test(an_anchor_found_anywhere_names_its_kb_by_uuid_and_says_whether_it_is_one)"
+ref = "an instance may be named local; kb_get_in reads that name as the primary"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                    name: inst.uuid.clone(),'''
+replace = '''                    name: inst.name.clone(),'''
+
+[[mutant]]
+id = "kb-anchor-resolve/a-node-reported-as-its-own-anchor"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_anchor_found_anywhere_names_its_kb_by_uuid_and_says_whether_it_is_one)"
+ref = "anchor is the resolver's answer, not assumed from the path taken"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                node,
+                anchor,
+            })),'''
+replace = '''                node,
+                anchor: anchor.or_else(|| Some(id.to_string())),
+            })),'''

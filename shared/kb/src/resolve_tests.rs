@@ -305,6 +305,25 @@ fn every_kind_of_anchor_conflict_resolves_to_nothing_and_is_reported() {
     assert_eq!(r.resolve("own", "shadow", None), ok("own", "shadow"));
 }
 
+/// A lookup by id alone never consults a KB the reader may not read
+/// (`never` panics if asked), and an anchor it holds does not count.
+#[test]
+fn a_lookup_by_id_alone_skips_an_unreadable_kb() {
+    let open = anchored(&["n"], &[("part:1", &["n"])]);
+    let hidden = never(&["part:1", "secret"]);
+    let readable = |kb: &str| kb != "hidden";
+    let r = Resolver::new(
+        vec![
+            entry("open", Some(U1), &open),
+            entry("hidden", Some(U2), &hidden),
+        ],
+        &readable,
+    )
+    .unwrap();
+    assert_eq!(r.resolve_anywhere("part:1"), at("open", "n", "part:1"));
+    assert_eq!(r.resolve_anywhere("secret"), Resolution::Dangling);
+}
+
 /// The resolver over a real store reads the anchor index: a headline id
 /// resolves to its node, stops resolving when the headline goes, and two
 /// claimants resolve to nothing.

@@ -140,9 +140,9 @@ pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<Strin
         None => match node_json(editor, id)? {
             Some(v) => Some(v),
             None => match editor.kb_anchor_anywhere(id)? {
-                Some((kb, node)) => editor.kb_get_in(&kb, &node)?.map(|mut s| {
-                    s.anchor = Some(id.to_string());
-                    scoped_json(s, &kb)
+                Some(hit) => editor.kb_get_in(&hit.kb, &hit.node)?.map(|mut s| {
+                    s.anchor = hit.anchor;
+                    scoped_json(s, &hit.name)
                 }),
                 None => None,
             },

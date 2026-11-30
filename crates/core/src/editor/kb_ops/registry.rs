@@ -1354,13 +1354,15 @@ impl Editor {
         })
     }
 
-    /// The KB and node an id resolves to through the anchor index when no
-    /// tier holds it as a node: the user's stores (the primary as `local`,
-    /// then each registered instance) resolved by ADR-121 D10's one rule, so
-    /// one holder resolves and a conflict is an error naming it. System KBs
-    /// are not consulted, as [`Self::kb_resolve_anywhere`] does not consult
-    /// them.
-    pub fn kb_anchor_anywhere(&self, id: &str) -> Result<Option<(String, String)>, String> {
+    /// What an id resolves to through the anchor index when no tier holds it
+    /// as a node: the user's stores (the primary, then each registered
+    /// instance) resolved by ADR-121 D10's one rule, so one holder resolves and
+    /// a conflict is an error naming it. System KBs are not consulted, as
+    /// [`Self::kb_resolve_anywhere`] does not consult them.
+    ///
+    /// Instances are keyed by uuid, not name: an instance may be registered
+    /// under the name `local`, which `kb_get_in` reads as the primary.
+    pub fn kb_anchor_anywhere(&self, id: &str) -> Result<Option<AnchorHit>, String> {
         use mae_kb::resolve::{Resolution, Resolver, ResolverKb, StoreNodes};
         let primary = self.kb.store.as_deref().map(StoreNodes);
         let mut kbs = Vec::new();
@@ -1374,30 +1376,59 @@ impl Editor {
         for inst in &self.kb.registry.instances {
             if let Some(store) = self.kb.instance_stores.get(&inst.uuid) {
                 kbs.push(ResolverKb {
-                    name: inst.name.clone(),
+                    name: inst.uuid.clone(),
                     kb_id: None,
                     nodes: &**store,
                 });
             }
         }
+        let name = |key: &str| match self.kb.registry.find_by_uuid(key) {
+            Some(inst) => inst.name.clone(),
+            None => key.to_string(),
+        };
         let readable = |_: &str| true;
         // No KB carries a declared identity here, so two cannot clash.
         let r = Resolver::new(kbs, &readable).map_err(|e| e.to_string())?;
         match r.resolve_anywhere(id) {
-            Resolution::Resolved { kb, id, .. } => Ok(Some((kb, id))),
+            Resolution::Resolved {
+                kb,
+                id: node,
+                anchor,
+            } => Ok(Some(AnchorHit {
+                name: name(&kb),
+                kb,
+                node,
+                anchor,
+            })),
             Resolution::Dangling => Ok(None),
-            Resolution::AmbiguousAnchor { kb, nodes } => {
-                Err(format!("{} (KB '{kb}')", anchor_conflict(id, &nodes)))
-            }
+            Resolution::AmbiguousAnchor { kb, nodes } => Err(format!(
+                "{} (KB '{}')",
+                anchor_conflict(id, &nodes),
+                name(&kb)
+            )),
             Resolution::Ambiguous { kbs } => Err(format!(
                 "'{id}' is held in more than one KB ({}): name one with `kb`",
-                kbs.join(", ")
+                kbs.iter().map(|k| name(k)).collect::<Vec<_>>().join(", ")
             )),
             Resolution::Unresolvable => Err(format!(
                 "'{id}' could not be looked up: a KB is unavailable"
             )),
         }
     }
+}
+
+/// Where [`Editor::kb_anchor_anywhere`] found an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorHit {
+    /// The KB, as `kb_get_in` takes it: `local` or an instance's uuid.
+    pub kb: String,
+    /// The KB's name, for the reader.
+    pub name: String,
+    /// The node.
+    pub node: String,
+    /// The id asked for, when it names a place inside the node; `None` when
+    /// it is the node's own id (a store held it that no tier had answered).
+    pub anchor: Option<String>,
 }
 
 impl Editor {

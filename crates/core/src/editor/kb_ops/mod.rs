@@ -8,7 +8,7 @@ use mae_kb::KbStore;
 use super::Editor;
 
 pub use node_buffer::EditSurface;
-pub use registry::{open_instance_store_with_engine, KbResolution, ScopedNode};
+pub use registry::{open_instance_store_with_engine, AnchorHit, KbResolution, ScopedNode};
 pub use search::QueryVector;
 
 /// The honest, point-of-action advisory shown when a user enables E2E content
