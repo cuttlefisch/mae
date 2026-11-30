@@ -83,6 +83,7 @@ pub(super) fn memory_store() -> Arc<DocStore> {
 pub(super) fn target<'a>(owner: &'a Identity, hash: &'a str) -> ApplyTarget<'a> {
     ApplyTarget {
         kb_id: KB,
+        title: None,
         plan_hash: hash,
         owner,
         now: T + 10,
@@ -503,4 +504,73 @@ async fn an_authorized_member_can_write_a_seeded_node_and_a_stranger_cannot() {
     )
     .await;
     assert!(stranger.is_err(), "a non-member reads nothing");
+}
+
+/// `kb seed --title` (#1118): a seeded KB lists under its title, keeps its id,
+/// and an untitled seed still lists under its id. A seed resumed after its
+/// collection was written, with another title, never retitles: the title is
+/// set when the KB is created, and a rename is an owner's signed op.
+#[tokio::test]
+async fn a_seeded_kb_lists_under_its_title_and_keeps_its_id() {
+    let mine = |v: &Value| -> Vec<(String, Option<String>)> {
+        v["kbs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| {
+                (
+                    k["kb_id"].as_str().unwrap().to_string(),
+                    k["title"].as_str().map(str::to_string),
+                )
+            })
+            .collect()
+    };
+    let r = fixture_repo(&fixture_files());
+    let plan = r.plan("v1");
+    let hash = plan.plan_hash().unwrap();
+    let owner = Arc::new(Identity::generate("daemon"));
+
+    let store = memory_store();
+    let titled = ApplyTarget {
+        title: Some("Mapa del sistema"),
+        ..target(&owner, &hash)
+    };
+    let out = apply(&store, &plan, &titled).await.unwrap();
+    assert!(matches!(out, ApplyOutcome::Applied { .. }), "{out:?}");
+    store.set_signer(Arc::clone(&owner));
+    let listed = mine(&query(&store, &owner, "kb/query.my_kbs", json!({})).await);
+    assert_eq!(
+        listed,
+        vec![(KB.to_string(), Some("Mapa del sistema".to_string()))]
+    );
+
+    // A resume of a seed cut short AFTER its collection was written, with
+    // another title: the collection exists, so it is kept as it is. (A rerun of
+    // a finished seed returns AlreadyApplied before the collection is touched,
+    // so it would prove nothing here; the review of #1118 found that.)
+    let resumed_store = memory_store();
+    crate::seed::apply::crash::BEFORE_NODE.with(|c| c.set(Some(plan.nodes.len() + 1)));
+    let cut = apply(&resumed_store, &plan, &titled).await;
+    crate::seed::apply::crash::BEFORE_NODE.with(|c| c.set(None));
+    assert!(
+        cut.is_err(),
+        "the injected crash after the collection write"
+    );
+    let again = ApplyTarget {
+        title: Some("Another title"),
+        ..target(&owner, &hash)
+    };
+    let out = apply(&resumed_store, &plan, &again).await.unwrap();
+    assert!(matches!(out, ApplyOutcome::Applied { .. }), "{out:?}");
+    resumed_store.set_signer(Arc::clone(&owner));
+    let listed = mine(&query(&resumed_store, &owner, "kb/query.my_kbs", json!({})).await);
+    assert_eq!(
+        listed,
+        vec![(KB.to_string(), Some("Mapa del sistema".to_string()))]
+    );
+
+    // untitled: as before, the id is the name
+    let (plain, owner2, _) = seeded(&r).await;
+    let listed = mine(&query(&plain, &owner2, "kb/query.my_kbs", json!({})).await);
+    assert_eq!(listed, vec![(KB.to_string(), Some(KB.to_string()))]);
 }
