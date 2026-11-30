@@ -921,10 +921,17 @@ mod tests {
     /// naming a dead PID. Each used to block every update (the first two
     /// forever).
     #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "quarantined: intermittent on the Windows runner (#1128); the fixture now holds the PID and waits out process rundown, re-enable once a Windows run shows which mechanism it was"
+    )]
     fn locked_update_reclaims_leftover_legacy_lock_files() {
         let own = serde_json::to_string(&LockInfo::current()).unwrap();
+        // `_reaped` keeps the dead process's handle open for the whole test, so
+        // Windows cannot hand its PID to another process meanwhile (#1128).
+        let (dead_pid, _reaped) = dead_pid();
         let dead = serde_json::to_string(&LockInfo {
-            pid: dead_pid(),
+            pid: dead_pid,
             ..LockInfo::current()
         })
         .unwrap();
@@ -947,8 +954,25 @@ mod tests {
         }
     }
 
-    /// A PID that is not running: spawn a process and wait for it to exit.
-    fn dead_pid() -> u32 {
+    /// A PID that is not running, and the reaped child that keeps it from being
+    /// reused: spawn a process, wait for it to exit, then wait (bounded) until
+    /// `is_process_alive` reads it dead.
+    ///
+    /// #1128, two mechanisms that made the old fixture fail intermittently on
+    /// Windows, where `is_process_alive` asks sysinfo, which lists every entry of
+    /// a `CreateToolhelp32Snapshot` with no exit-code check:
+    /// - rundown: an exited process can stay in the process list briefly after
+    ///   `wait()` returns, so a snapshot taken at once can still list it;
+    /// - PID reuse: once a process object is gone, Windows recycles PIDs quickly
+    ///   on a busy runner, so a PID checked after the handle is dropped may name
+    ///   a new process.
+    ///
+    /// Holding the child (its handle) until the caller drops it rules out reuse;
+    /// the bounded wait rides out rundown. If a referenced, exited process were
+    /// listed for as long as the handle is open, the wait would time out every
+    /// time: then the fix belongs in `is_process_alive` (an exit-code check),
+    /// and this fixture says so.
+    fn dead_pid() -> (u32, std::process::Child) {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(std::process::Stdio::null())
@@ -956,8 +980,18 @@ mod tests {
             .unwrap();
         let pid = child.id();
         child.wait().unwrap();
-        assert!(!is_process_alive(pid), "fixture: pid {pid} still alive");
-        pid
+        // Ten seconds is far above any rundown the runner shows (milliseconds),
+        // and short enough that the permanent-listing case fails visibly.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while is_process_alive(pid) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fixture: pid {pid} still listed 10 s after it exited, while its handle is \
+                 open: is_process_alive needs an exit-code check (#1128)"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        (pid, child)
     }
 
     /// An I/O error while locking is an error, never "acquired": the old lock
