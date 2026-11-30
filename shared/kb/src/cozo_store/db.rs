@@ -56,6 +56,12 @@ impl CozoKbStore {
     /// Bulk upsert into `prop_links` (ADR-121 D5.4), `links`' columns.
     pub(super) const PROP_LINK_BULK_SCRIPT: &'static str = r#"?[src, dst, rel_type, display, weight, confidence, created_at] <- $rows
             :put prop_links {src, dst, rel_type => display, weight, confidence, created_at}"#;
+    /// Replace node `$id`'s continuation row: remove it, then put `$cont_rows`
+    /// (one `[id, text]` row, or none for an empty continuation).
+    pub(super) const CONTINUATION_RM_SCRIPT: &'static str = r#"?[id] := id = $id, *node_continuations{id}
+            :rm node_continuations {id}"#;
+    pub(super) const CONTINUATION_PUT_SCRIPT: &'static str = r#"?[id, text, body_sha] <- $cont_rows
+            :put node_continuations {id => text, body_sha}"#;
     /// Remove every `prop_links` row of node `$id`.
     pub(super) const PROP_LINKS_FROM_RM_SCRIPT: &'static str = r#"?[src, dst, rel_type] := src = $id, *prop_links{src, dst, rel_type}
             :rm prop_links {src, dst, rel_type}"#;
@@ -350,7 +356,22 @@ impl CozoKbStore {
             )
             .map_err(cozo_err)?;
         }
+        self.bulk_put_continuations(nodes)?;
         Ok((nodes.len(), links.len()))
+    }
+    /// [`Self::bulk_import`]'s continuation rows. Each node's continuation,
+    /// which the copied `links` rows already derive from: without it a
+    /// migrated store kept the edges and lost the text and its search entry.
+    fn bulk_put_continuations(&self, nodes: &[Node]) -> Result<(), KbStoreError> {
+        let cont_rows: Vec<DataValue> = nodes.iter().flat_map(Self::continuation_rows).collect();
+        if !cont_rows.is_empty() {
+            self.run_mut_params(
+                Self::CONTINUATION_PUT_SCRIPT,
+                btree_params([("cont_rows", DataValue::List(cont_rows))]),
+            )
+            .map_err(cozo_err)?;
+        }
+        Ok(())
     }
     /// Run a mutable CozoScript, retrying on SQLite BUSY/locked contention.
     pub(super) fn run_mut(&self, script: &str) -> Result<NamedRows, cozo::Error> {

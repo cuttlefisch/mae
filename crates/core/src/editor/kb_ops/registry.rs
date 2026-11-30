@@ -1890,15 +1890,55 @@ impl Editor {
         if !changed {
             return Err(format!("No such KB: {name_or_uuid}"));
         }
+        let became_truth = if policy.allows_ingest() {
+            String::new()
+        } else {
+            self.kb_store_became_truth(name_or_uuid)
+        };
         Ok(if policy.allows_ingest() {
             format!("'{name_or_uuid}' attached — its org directory is authoritative and will overwrite the store on ingest")
         } else {
             format!(
                 "'{name_or_uuid}' detached — its store is now the source of truth; no org \
                  ingest will overwrite it. Re-attaching later verifies the directory against \
-                 the store first (:kb-attach)."
+                 the store first (:kb-attach).{became_truth}"
             )
         })
+    }
+
+    /// The moment a KB's store becomes its truth while its files are still on
+    /// disk (detach, ADR-110): what was read-only because a file held it
+    /// becomes the node's to edit. Each node's continuation is folded into its
+    /// body, and bodies still holding their own drawer are repaired even
+    /// though their file exists (#1075). A failure is reported, not fatal:
+    /// the detach itself already happened, and both steps are idempotent, so
+    /// running `:kb-detach` again retries them.
+    fn kb_store_became_truth(&mut self, name_or_uuid: &str) -> String {
+        let Some(uuid) = self.kb.registry.find(name_or_uuid).map(|i| i.uuid.clone()) else {
+            return String::new();
+        };
+        let Some(store) = self.kb.instance_stores.get(&uuid).cloned() else {
+            return String::new();
+        };
+        let fold = store.fold_continuations();
+        let repair = store.repair_own_drawers(false);
+        match (fold, repair) {
+            (Ok(f), Ok(r)) if f.folded == 0 && r.repaired == 0 => String::new(),
+            (Ok(f), Ok(r)) => format!(
+                " {} node(s) gained the text after their nested nodes; {} node body(ies) \
+                 lost a duplicated drawer.",
+                f.folded, r.repaired
+            ),
+            (f, r) => {
+                let why = f
+                    .err()
+                    .or(r.err())
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+                tracing::warn!(error = %why, "kb-detach: folding continuations or repairing drawers failed");
+                format!(" Warning: could not finish making the store the truth ({why}); run :kb-detach again.")
+            }
+        }
     }
 }
 
