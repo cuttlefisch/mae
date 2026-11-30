@@ -64,7 +64,7 @@ leave it. Name a mutant for what the mutation does, neutrally.
 ## Commands
 
 ```sh
-make mutate-check                         # anchors, ids, runners; runs no cargo
+make mutate-check                         # anchors, ids, runners, filters; runs no cargo
 make mutate ARGS="--since origin/main"    # the mutants touched by this branch
 make mutate ARGS="--area hub-verify"      # one area
 make mutate ARGS="--only a/x,a/y"         # these ids, always re-run
