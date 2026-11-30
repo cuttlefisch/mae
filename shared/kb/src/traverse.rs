@@ -40,6 +40,9 @@ pub trait EdgeSource {
     fn in_edges(&self, id: &str) -> Result<Option<Vec<TypedEdge>>, KbStoreError>;
 }
 
+/// Per hop: cheap forward (a prefix seek), a full read of `links` and
+/// `prop_links` per inverse hop (no `dst` index). For a walk of more than one
+/// hop, [`walk_store`] reads once into an [`EdgeIndex`] instead.
 impl EdgeSource for crate::CozoKbStore {
     fn out_edges(&self, id: &str) -> Result<Option<Vec<TypedEdge>>, KbStoreError> {
         self.typed_edges_from(id).map(Some)
@@ -316,10 +319,11 @@ pub fn walk(
     let mut queue = VecDeque::from([start.to_string()]);
     while let Some(id) = queue.pop_front() {
         let d = depth_of[&id];
-        if d >= spec.depth {
+        // `depth` is a public field: the bound holds however the spec was made.
+        if d >= spec.depth.min(MAX_DEPTH) {
             continue;
         }
-        let next = hop(src, spec, &id)?;
+        let mut next = hop(src, spec, &id)?;
         for (_, n) in &next {
             if !depth_of.contains_key(n) {
                 if out.reached.len() >= limits.max_nodes {
@@ -331,9 +335,18 @@ pub fn walk(
                 queue.push_back(n.clone());
             }
         }
+        // An edge to a node the budget left out is not walked: every path
+        // ends at a node in `reached`.
+        next.retain(|(_, n)| depth_of.contains_key(n));
         adj.insert(id, next);
     }
-    simple_paths(&adj, start, spec.depth, limits.max_paths, &mut out);
+    simple_paths(
+        &adj,
+        start,
+        spec.depth.min(MAX_DEPTH),
+        limits.max_paths,
+        &mut out,
+    );
     out.cycles = cycles(&adj);
     Ok(out)
 }

@@ -226,6 +226,30 @@ fn a_budget_breach_says_truncated_and_keeps_what_it_found() {
     let w = walk(&g, &spec("over r depth 5"), "0", lim).unwrap();
     assert!(w.truncated);
     assert_eq!(w.reached.len(), 2, "{:?}", w.reached);
+    // Every path ends at a node the walk reports: an edge to a node the
+    // budget left out is not walked.
+    for p in &w.paths {
+        let last = &p.last().unwrap().dst;
+        assert!(w.reached.iter().any(|(n, _)| n == last), "{}", hops(p));
+    }
+    assert!(!w.paths.is_empty());
+}
+
+#[test]
+fn depth_is_bounded_however_the_spec_was_made() {
+    let mut g = Mem::default();
+    for i in 0..40 {
+        g = g.add(&i.to_string(), "next", &(i + 1).to_string(), "body");
+    }
+    let sp = PathSpec {
+        rels: vec!["next".into()],
+        inverse: false,
+        depth: u32::MAX,
+        origins: vec![],
+    };
+    let w = walk(&g, &sp, "0", Limits::default()).unwrap();
+    assert_eq!(w.reached.len(), MAX_DEPTH as usize);
+    assert!(w.paths.iter().all(|p| p.len() <= MAX_DEPTH as usize));
 }
 
 #[test]

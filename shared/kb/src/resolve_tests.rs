@@ -38,6 +38,9 @@ fn a_kb_declares_its_identity_in_one_node() {
     let mut d = decl(&format!("kb:{up}"), Some(&format!(" {up} ")));
     d.kind_written = Some("KB-Declaration".into());
     assert_eq!(declaration_in([&d]).unwrap().unwrap().kb_id, U1);
+    // The kind index's own caseless key: a Kelvin sign is a K there too.
+    d.kind_written = Some("\u{212A}B-DECLARATION".into());
+    assert_eq!(declaration_in([&d]).unwrap().unwrap().kb_id, U1);
     // A node named kb:<uuid> that is not of the kind declares nothing.
     let mut n = Node::new(format!("kb:{U1}"), "N", NodeKind::Note, "");
     n.properties.insert("kb_id".into(), U1.into());
@@ -346,40 +349,60 @@ fn two_kbs_declaring_one_identity_are_refused_with_both_named() {
     assert!(Resolver::new(vec![entry("a", None, &a), entry("b", None, &b)], &readable).is_ok());
 }
 
+#[test]
+fn an_unreadable_kb_sharing_an_identity_is_neither_named_nor_an_error() {
+    let (mine, secret) = (has(&["x"]), never(&["x"]));
+    let readable = |kb: &str| kb != "secret";
+    let r = Resolver::new(
+        vec![
+            entry("secret", Some(U1), &secret),
+            entry("mine", Some(U1), &mine),
+        ],
+        &readable,
+    )
+    .expect("an unreadable KB cannot make the resolver fail");
+    assert_eq!(r.resolve("mine", "x", Some(U1)), ok("mine", "x"));
+    assert_eq!(r.resolve("mine", "y", Some(U1)), Resolution::Dangling);
+}
+
 proptest! {
-    /// Whatever an unreadable KB holds, every answer is the same: it is
-    /// never consulted (`Never` panics), and replacing its content changes
-    /// nothing.
+    /// Whatever an unreadable KB holds or declares, every answer is the
+    /// same, refusals included: it is never consulted (`Never` panics), and
+    /// replacing its content or its identity changes nothing.
     #[test]
     fn unreadable_content_never_changes_an_answer(
         held in prop::collection::vec(prop::collection::btree_set(0u8..6, 0..6), 4),
         other in prop::collection::vec(prop::collection::btree_set(0u8..6, 0..6), 4),
+        held_ids in prop::collection::vec(prop::option::of(0usize..3), 4),
+        other_ids in prop::collection::vec(prop::option::of(0usize..3), 4),
         readable in prop::collection::vec(any::<bool>(), 4),
         target in 0u8..6,
-        qual in prop::option::of(0usize..4),
+        qual in prop::option::of(0usize..3),
     ) {
-        let ids = [U1, U2, U3, "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f77"];
+        // Three identities for four KBs: collisions are drawn often.
+        let pool = [U1, U2, U3];
         let names = ["k0", "k1", "k2", "k3"];
         let set = |s: &BTreeSet<u8>| s.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
-        let build = |content: &Vec<BTreeSet<u8>>| -> Vec<Kb> {
-            (0..4)
-                .map(|i| if i == 0 || readable[i] { Kb::Has(set(&content[i])) } else { Kb::Never(set(&content[i])) })
-                .collect()
-        };
+        let can = |i: usize| i == 0 || readable[i];
         // k0 is the reader's own KB, readable; the others as drawn.
-        let ok_read = |kb: &str| kb == "k0" || readable[names.iter().position(|n| *n == kb).unwrap()];
-        let first = build(&held);
+        let ok_read = |kb: &str| can(names.iter().position(|n| *n == kb).unwrap());
+        let world = |content: &Vec<BTreeSet<u8>>, ids: &Vec<Option<usize>>| -> (Vec<Kb>, Vec<Option<&str>>) {
+            let kbs = (0..4)
+                .map(|i| if can(i) { Kb::Has(set(&content[i])) } else { Kb::Never(set(&content[i])) })
+                .collect();
+            (kbs, ids.iter().map(|o| o.map(|q| pool[q])).collect())
+        };
         // The second world differs from the first only inside unreadable KBs.
-        let mixed: Vec<BTreeSet<u8>> =
-            (0..4).map(|i| if i == 0 || readable[i] { held[i].clone() } else { other[i].clone() }).collect();
-        let second = build(&mixed);
-        let answer = |kbs: &Vec<Kb>| {
-            let r = Resolver::new(
-                (0..4).map(|i| entry(names[i], Some(ids[i]), &kbs[i])).collect(),
-                &ok_read,
-            )
-            .unwrap();
-            r.resolve("k0", &target.to_string(), qual.map(|q| ids[q]))
+        let pick = |a: &Vec<BTreeSet<u8>>, b: &Vec<BTreeSet<u8>>| -> Vec<BTreeSet<u8>> {
+            (0..4).map(|i| if can(i) { a[i].clone() } else { b[i].clone() }).collect()
+        };
+        let pick_ids: Vec<Option<usize>> =
+            (0..4).map(|i| if can(i) { held_ids[i] } else { other_ids[i] }).collect();
+        let first = world(&held, &held_ids);
+        let second = world(&pick(&held, &other), &pick_ids);
+        let answer = |(kbs, ids): &(Vec<Kb>, Vec<Option<&str>>)| {
+            Resolver::new((0..4).map(|i| entry(names[i], ids[i], &kbs[i])).collect(), &ok_read)
+                .map(|r| r.resolve("k0", &target.to_string(), qual.map(|q| pool[q])))
         };
         prop_assert_eq!(answer(&first), answer(&second));
     }

@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 
 use crate::store::{KbStore, KbStoreError};
 use crate::Node;
+use mae_sync::portable_name::fold_key;
 
 /// The kind of the node that declares a KB's identity.
 pub const DECLARATION_KIND: &str = "kb-declaration";
@@ -73,10 +74,12 @@ pub fn canonical_uuid(s: &str) -> Option<String> {
     shape.then(|| s.to_ascii_lowercase())
 }
 
+/// The same caseless key the kind index uses (`ids_of_kind`), so the node
+/// the index finds is the node read as the declaration.
 fn is_declaration(n: &Node) -> bool {
     n.kind_written
         .as_deref()
-        .is_some_and(|k| k.trim().eq_ignore_ascii_case(DECLARATION_KIND))
+        .is_some_and(|k| fold_key(k.trim()) == fold_key(DECLARATION_KIND))
 }
 
 /// The declaration among `nodes`: `None` when no node declares the KB.
@@ -199,11 +202,23 @@ pub struct Resolver<'a> {
 impl<'a> Resolver<'a> {
     /// A resolver over `kbs`, under `readable` (the access predicate: the
     /// editor's "registered and readable", the daemon's per-principal
-    /// `kb_access`). Refuses two KBs that declare one identity.
+    /// `kb_access`). Refuses two readable KBs that declare one identity.
+    ///
+    /// A KB the reader may not read is dropped here, before anything else:
+    /// it is then exactly a KB that is not registered, so neither an answer
+    /// nor this refusal can name it or confirm its identity (D10, ADR-115).
+    /// Refusing federation of same-identity KBs as such, which the operator
+    /// sees whole, is T7's.
+    ///
+    /// Identity is self-declared: a readable KB that copies the identity of
+    /// one the reader cannot see receives the targets qualified to it. Binding
+    /// `:KB_ID:` to the daemon's `kb_id` when a KB is shared (ADR-105) is what
+    /// closes that; until then a qualified target names a claim, not a proof.
     pub fn new(
         mut kbs: Vec<ResolverKb<'a>>,
         readable: &'a dyn Fn(&str) -> bool,
     ) -> Result<Self, SameIdentity> {
+        kbs.retain(|k| readable(&k.name));
         kbs.sort_by(|a, b| a.name.cmp(&b.name));
         let mut seen: BTreeMap<String, &str> = BTreeMap::new();
         for kb in &kbs {
