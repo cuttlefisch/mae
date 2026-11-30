@@ -934,9 +934,13 @@ jobs:
       # The palette's and the router's dist/ are committed: the daemon embeds them (owner,
       # 2026-11-22). The build is byte-deterministic, so the copy npm test just
       # rebuilt must equal the committed one exactly.
-      - name: Committed dist/ (palette, router) matches a fresh build
+      # The floors view's dist/ is committed too: mae-web vendors it byte for byte
+      # (ADR-122 Amendment 1). It bundles three.js; the focused graph is the host's.
+      - name: Build the floors view's dist/
+        run: npm run build --workspace floors
+      - name: Committed dist/ (palette, router, floors) matches a fresh build
         run: |
-          for d in palette/dist router/dist; do
+          for d in palette/dist router/dist floors/dist; do
             git diff --exit-code -- "$d"
             if [ -n "$(git status --porcelain -- "$d")" ]; then
               git status --porcelain -- "$d"
