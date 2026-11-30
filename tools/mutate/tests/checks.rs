@@ -49,6 +49,36 @@ fn a_second_edit_is_checked_against_the_first_ones_result() {
 }
 
 #[test]
+fn a_filter_naming_no_test_is_refused_and_a_real_one_passes() {
+    // #1145: a renamed test left a filter that selected nothing, and only the
+    // nightly run's control step noticed.
+    let stale = mutant(
+        "f",
+        "{ 5 }",
+        "{ 6 }",
+        "test(one_was_one) | test(one_is_one)",
+    );
+    let out = Fx::committed("filter-stale", &stale).mutate(&["--check"]);
+    assert_eq!(out.code(), Some(2), "{}", out.all());
+    assert!(
+        out.stderr()
+            .contains("f: filter names \"one_was_one\", which no test in . contains"),
+        "{}",
+        out.all()
+    );
+    assert!(!out.stderr().contains("\"one_is_one\""), "{}", out.all());
+
+    let real = mutant(
+        "f",
+        "{ 5 }",
+        "{ 6 }",
+        "test(/^one_is_one$/) | test(=always_fails)",
+    );
+    let out = Fx::committed("filter-real", &real).mutate(&["--check"]);
+    assert_eq!(out.code(), Some(0), "{}", out.all());
+}
+
+#[test]
 fn a_valid_list_passes_the_check() {
     let fx = Fx::committed("check-ok", &(caught_a() + &survives_b()));
     let out = fx.mutate(&["--check"]);

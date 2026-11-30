@@ -15,6 +15,7 @@
 
 mod config;
 mod exec;
+mod filters;
 mod git;
 mod journal;
 mod results;
@@ -115,10 +116,14 @@ fn real_main(args: Args) -> Result<u8, Stop> {
     if !anchors.is_empty() {
         return Err(Stop::Error(anchors.join("\n")));
     }
+    let filters = filters::check_filters(&root, &lists, &selected);
+    if !filters.is_empty() {
+        return Err(Stop::Error(filters.join("\n")));
+    }
     match args.cmd {
         Cmd::Check => {
             println!(
-                "{} mutants: ids unique, runners known, anchors match once",
+                "{} mutants: ids unique, runners known, anchors match once, filters name tests",
                 selected.len()
             );
             Ok(0)

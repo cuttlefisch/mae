@@ -242,7 +242,7 @@ replace = '''    if false && parse_key(str_field(header, "daemon_key", 1)?) != S
 id = "daemon-review-pr4/a-viewer-requests"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_viewer_reads_but_does_not_request)"
+filter = "test(a_viewer_neither_requests_nor_reads_drafts)"
 ref = "E1: a request is by a member with Edit"
 [[mutant.edit]]
 file = "daemon/src/review/methods.rs"
