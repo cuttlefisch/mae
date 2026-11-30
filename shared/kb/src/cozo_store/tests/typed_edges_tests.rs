@@ -119,3 +119,51 @@ fn a_body_row_without_its_own_meta_stays_a_body_edge_beside_a_property_meta_row(
         ]
     );
 }
+
+const P: &str = "6f1c2a8e-4b1d-4c55-9a3e-0d8f7b1e2c11";
+const C: &str = "b7e0d3f2-9c4a-4e1b-8f6d-2a5c9e8b1d22";
+const U: &str = "d9e8f7a6-5b4c-4d3e-8f2a-1b0c9d8e7f44";
+
+/// A parent whose continuation (the text after its child, in no node's
+/// body) holds a typed link.
+fn with_continuation(store: &CozoKbStore) {
+    let file = format!(
+        ":PROPERTIES:\n:ID: {P}\n:END:\n#+title: Parent\n\nIntro.\n\
+         * Child\n:PROPERTIES:\n:ID: {C}\n:END:\nChild text.\n\
+         * Plain heading\nthen [[id:{U}?rel=has-step][u]].\n"
+    );
+    for n in crate::org_ingest::parse_file(&file).nodes {
+        store.insert_node(&n).unwrap();
+    }
+}
+
+fn origins_to_u(store: &CozoKbStore) -> Vec<String> {
+    store
+        .typed_edges_from(P)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.dst == U)
+        .map(|e| e.origin)
+        .collect()
+}
+
+#[test]
+fn a_fresh_continuation_row_is_a_continuation_edge() {
+    let (_t, store) = make_store();
+    with_continuation(&store);
+    assert_eq!(origins_to_u(&store), vec!["continuation"]);
+}
+
+#[test]
+fn a_continuation_row_an_older_binary_left_stale_is_a_body_edge() {
+    let (_t, store) = make_store();
+    with_continuation(&store);
+    // An older binary rewrote the body; the links row stays, its
+    // continuation meta row is now of an older text.
+    store
+        .run_mut(&format!(
+            "?[id, body] <- [['{P}', 'Rewritten intro.\n']] :update nodes {{id => body}}"
+        ))
+        .unwrap();
+    assert_eq!(origins_to_u(&store), vec!["body"]);
+}

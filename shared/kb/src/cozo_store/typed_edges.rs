@@ -21,20 +21,29 @@ use super::util::cozo_err;
 use super::*;
 use crate::traverse::TypedEdge;
 
-/// `?[src, dst, rel, origin, body_sha, body]`: every `links` row (with an
-/// empty origin), each of its body and continuation `link_meta` rows, and
-/// every `prop_links` row with its property `link_meta` row. `{cond}` binds
-/// one end, as [`EdgeEnd::bind`] writes it.
-fn script(cond: &str) -> String {
+/// `?[src, dst, rel, origin, body_sha]`: every `links` row (with an empty
+/// origin), each of its body and continuation `link_meta` rows, and every
+/// `prop_links` row with its property `link_meta` row. `{cond}` binds one
+/// end, as [`EdgeEnd::bind`] writes it.
+fn rows_script(cond: &str) -> String {
     format!(
         "rows[src, dst, rel_type] := {cond}*links{{src, dst, rel_type}}\n\
-         ?[src, dst, rel_type, g, sha, body] := rows[src, dst, rel_type], g = '', sha = '', body = ''\n\
-         ?[src, dst, rel_type, g, sha, body] := rows[src, dst, rel_type], \
-             *link_meta{{src, dst, rel_type, origin: g, body_sha: sha}}, g != 'property', \
-             *nodes{{id: src, body}}\n\
-         ?[src, dst, rel_type, g, sha, body] := {cond}*prop_links{{src, dst, rel_type}}, \
-             *link_meta{{src, dst, rel_type, origin: g, body_sha: sha}}, g = 'property', \
-             *nodes{{id: src, body}}"
+         ?[src, dst, rel_type, g, sha] := rows[src, dst, rel_type], g = '', sha = ''\n\
+         ?[src, dst, rel_type, g, sha] := rows[src, dst, rel_type], \
+             *link_meta{{src, dst, rel_type, origin: g, body_sha: sha}}, g != 'property'\n\
+         ?[src, dst, rel_type, g, sha] := {cond}*prop_links{{src, dst, rel_type}}, \
+             *link_meta{{src, dst, rel_type, origin: g, body_sha: sha}}, g = 'property'"
+    )
+}
+
+/// `?[src, body]` for each source the rows above can need a fingerprint of:
+/// one body per node, not one per edge (carrying the body on every meta row
+/// made a full read 7x slower, measured).
+fn bodies_script(cond: &str) -> String {
+    format!(
+        "s[src] := {cond}*links{{src, dst, rel_type}}, *link_meta{{src, dst, rel_type}}\n\
+         s[src] := {cond}*prop_links{{src, dst}}\n\
+         ?[src, body] := s[src], *nodes{{id: src, body}}"
     )
 }
 
@@ -63,18 +72,20 @@ impl CozoKbStore {
     fn typed_edges(&self, end: EdgeEnd<'_>) -> Result<Vec<TypedEdge>, KbStoreError> {
         let (cond, params) = end.bind();
         let rows = self
-            .run_immut_params(&script(cond), params)
+            .run_immut_params(&rows_script(cond), params.clone())
             .map_err(cozo_err)?
             .rows;
         let s = |r: &Vec<DataValue>, i: usize| r[i].get_str().unwrap_or("").to_string();
-        // The current body's fingerprint, once per node.
-        let mut sha_of: HashMap<String, String> = HashMap::new();
-        let mut fresh = |r: &Vec<DataValue>| {
-            let current = sha_of
-                .entry(s(r, 0))
-                .or_insert_with(|| Self::body_sha(r[5].get_str().unwrap_or("")));
-            *current == s(r, 4)
-        };
+        // The current body's fingerprint, once per node; a node with no row
+        // has none, so none of its meta rows is fresh.
+        let sha_of: HashMap<String, String> = self
+            .run_immut_params(&bodies_script(cond), params)
+            .map_err(cozo_err)?
+            .rows
+            .iter()
+            .map(|r| (s(r, 0), Self::body_sha(r[1].get_str().unwrap_or(""))))
+            .collect();
+        let fresh = |r: &Vec<DataValue>| sha_of.get(&s(r, 0)).is_some_and(|c| *c == s(r, 4));
         // links rows, and the fresh origins each has.
         let mut links: BTreeMap<(String, String, String), BTreeSet<String>> = BTreeMap::new();
         let mut edges = BTreeSet::new();

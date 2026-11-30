@@ -40,7 +40,8 @@ pub trait EdgeSource {
     fn in_edges(&self, id: &str) -> Result<Option<Vec<TypedEdge>>, KbStoreError>;
 }
 
-/// Per hop: cheap forward (a prefix seek), a full read of `links` and
+/// Per hop: forward binds `src` before the relation (the pre-bound form
+/// `cozo_store/tests/query_plan_tests.rs` pins as a prefix seek); a full read of `links` and
 /// `prop_links` per inverse hop (no `dst` index). For a walk of more than one
 /// hop, [`walk_store`] reads once into an [`EdgeIndex`] instead.
 impl EdgeSource for crate::CozoKbStore {
@@ -357,13 +358,13 @@ pub fn walk(
 ///
 /// | read                       | 10 walks, depth 1 | 10 walks, depth 3 | 3 impacts, depth 3 |
 /// |----------------------------|-------------------|-------------------|--------------------|
-/// | per hop                    | 80 ms             | 5.4 s             | 110 s              |
-/// | one read + [`EdgeIndex`]   | 420 ms + 7 ms     | 420 ms + 65 ms    | 420 ms + 13 ms     |
+/// | per hop                    | 86 ms             | 9.6 s             | 110 s              |
+/// | one read + [`EdgeIndex`]   | 524 ms + 8 ms     | 524 ms + 65 ms    | 524 ms + 33 ms     |
 ///
 /// An inverse hop reads `links` whole (no `dst` index, #265/#753), so a
 /// per-hop impact costs one full read per node it expands. Depth 1 reads per
 /// hop (one read at most); deeper walks read once. Cozo recursive rules
-/// found the depth-3 reachable sets in 125 ms (10 forward) and 347 ms (3
+/// found the depth-3 reachable sets in 136 ms (10 forward) and 289 ms (3
 /// inverse) but return no paths, cycles or origins; a region read in Cozo
 /// feeding this walk is the candidate when a surface needs one interactive
 /// walk faster than one read.
