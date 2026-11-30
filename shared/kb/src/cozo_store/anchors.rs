@@ -35,25 +35,75 @@ pub(super) const ANCHOR_INDEX_VERSION_KEY: &str = "anchor_index_version";
 pub(super) const ANCHOR_INDEX_VERSION: &str = "1";
 
 impl CozoKbStore {
-    /// Build the index for a store made before it (or by an older version
-    /// of it), once. Never blocks open: a failure is logged, the stamp is
-    /// left stale, and the next open retries. Runs under the derivation lock.
+    /// Keep the index whole, at every open, under the derivation lock:
+    /// - a store made before the index (or by an older version of it, see
+    ///   [`ANCHOR_INDEX_VERSION`]) is backfilled whole, once;
+    /// - otherwise, only the nodes whose marker (`anchors_derived`, the
+    ///   `updated_at` their claims were derived at) is missing or differs are
+    ///   derived again: what an older binary created or rewrote, a rollback
+    ///   round trip included. Integers only, no body is read: cheap;
+    /// - the claims and markers of nodes that no longer exist are dropped.
+    ///
+    /// Never fails an open: an error is logged, and the next open retries.
     pub(super) fn ensure_anchor_index_current(&self) -> Result<(), KbStoreError> {
-        if self.get_meta(ANCHOR_INDEX_VERSION_KEY)?.as_deref() == Some(ANCHOR_INDEX_VERSION) {
-            return Ok(());
+        if let Err(e) = self.keep_anchor_index() {
+            tracing::warn!(
+                error = %e,
+                "KB store: could not bring the anchor index up to date; an anchor \
+                 resolves to nothing until a later open succeeds"
+            );
         }
-        match self.rederive_anchors() {
-            Ok(claims) => tracing::info!(claims, "KB store: anchor index built"),
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    "KB store: could not build the anchor index; anchors resolve to nothing \
-                     until this succeeds on a later open"
-                );
-                return Ok(());
-            }
+        Ok(())
+    }
+
+    fn keep_anchor_index(&self) -> Result<(), KbStoreError> {
+        if self.get_meta(ANCHOR_INDEX_VERSION_KEY)?.as_deref() != Some(ANCHOR_INDEX_VERSION) {
+            let claims = self.rederive_anchors()?;
+            tracing::info!(claims, "KB store: anchor index built");
+            return self.set_meta(ANCHOR_INDEX_VERSION_KEY, ANCHOR_INDEX_VERSION);
         }
-        self.set_meta(ANCHOR_INDEX_VERSION_KEY, ANCHOR_INDEX_VERSION)
+        let stale = self.nodes_without_current_anchors()?;
+        for batch in stale.chunks(super::rederive::REDERIVE_BATCH) {
+            self.rederive_anchor_batch(batch)?;
+        }
+        if !stale.is_empty() {
+            tracing::info!(
+                nodes = stale.len(),
+                "KB store: anchor claims re-derived for nodes written without them"
+            );
+        }
+        self.drop_orphan_anchors()
+    }
+
+    /// Nodes whose row moved on without their claims (no marker, or one of
+    /// another `updated_at`): what the next open re-derives.
+    pub(super) fn nodes_without_current_anchors(&self) -> Result<Vec<String>, KbStoreError> {
+        self.ids_of(
+            "?[id] := *nodes{id, updated_at}, not *anchors_derived{node_id: id, updated_at}",
+        )
+    }
+
+    fn ids_of(&self, query: &str) -> Result<Vec<String>, KbStoreError> {
+        Ok(self
+            .run_immut(query)
+            .map_err(cozo_err)?
+            .rows
+            .iter()
+            .filter_map(|r| r.first()?.get_str().map(str::to_string))
+            .collect())
+    }
+
+    /// Claims and markers of nodes that no longer exist (an older binary's
+    /// `delete_node` knows neither relation).
+    fn drop_orphan_anchors(&self) -> Result<(), KbStoreError> {
+        self.run_mut(
+            "{ ?[node_id, anchor_id] := *anchors{node_id, anchor_id}, not *nodes{id: node_id} \
+               :rm anchors {node_id, anchor_id} }\n\
+             { ?[node_id] := *anchors_derived{node_id}, not *nodes{id: node_id} \
+               :rm anchors_derived {node_id} }",
+        )
+        .map_err(cozo_err)?;
+        Ok(())
     }
 
     /// `(node_id, anchor_id) => body_sha`: one row per claim.
@@ -63,12 +113,31 @@ impl CozoKbStore {
                 =>
                 body_sha: String
             }"#;
+    /// `node_id => updated_at`: the node row's `updated_at` its claims were
+    /// derived at. A node whose row moved on without its claims (an older
+    /// binary's write) is found by comparing integers, not bodies.
+    pub(super) const ANCHORS_DERIVED_DDL: &'static str = r#":create anchors_derived {
+                node_id: String
+                =>
+                updated_at: Int
+            }"#;
+    /// The claims on anchor `$id`, each with its node's body: three prefix
+    /// seeks (the index, `anchors`, `nodes`), pinned by a plan test.
+    pub(super) const ANCHOR_LOOKUP_SCRIPT: &'static str = "?[node_id, body_sha, body] := a = $id, \
+         *anchors:by_anchor{anchor_id: a, node_id}, \
+         *anchors{node_id, anchor_id: a, body_sha}, *nodes{id: node_id, body}";
     /// Lookup by anchor (the relation's key leads with the node).
     pub(super) const ANCHORS_INDEX_DDL: &'static str =
         "::index create anchors:by_anchor {anchor_id, node_id}";
     /// Remove node `$id`'s claims (a prefix seek).
     pub(super) const ANCHORS_RM_SCRIPT: &'static str = r#"?[node_id, anchor_id] := node_id = $id, *anchors{node_id, anchor_id}
             :rm anchors {node_id, anchor_id}"#;
+    /// Mark node `$id` derived at the `$now` its row was written with.
+    pub(super) const ANCHORS_DERIVED_PUT_SCRIPT: &'static str = r#"?[node_id, updated_at] <- [[$id, $now]]
+            :put anchors_derived {node_id => updated_at}"#;
+    /// Remove node `$id`'s marker.
+    pub(super) const ANCHORS_DERIVED_RM_SCRIPT: &'static str = r#"?[node_id] <- [[$id]]
+            :rm anchors_derived {node_id}"#;
     /// Put `$anchor_rows`, `[node_id, anchor_id, body_sha]` each.
     pub(super) const ANCHORS_PUT_SCRIPT: &'static str = r#"?[node_id, anchor_id, body_sha] <- $anchor_rows
             :put anchors {node_id, anchor_id => body_sha}"#;
@@ -108,11 +177,7 @@ impl CozoKbStore {
             return Ok(AnchorLookup::NotAnchor);
         }
         let rows = self
-            .run_immut_params(
-                "?[node_id, body_sha, body] := a = $id, *anchors:by_anchor{anchor_id: a, node_id}, \
-                 *anchors{node_id, anchor_id: a, body_sha}, *nodes{id: node_id, body}",
-                p(),
-            )
+            .run_immut_params(Self::ANCHOR_LOOKUP_SCRIPT, p())
             .map_err(cozo_err)?
             .rows;
         let s = |r: &Vec<DataValue>, i: usize| r[i].get_str().unwrap_or("").to_string();
@@ -178,32 +243,34 @@ impl CozoKbStore {
     /// in batches, one transaction each; then drop the claims of nodes that
     /// no longer exist. Idempotent. Node rows are only read.
     pub(super) fn rederive_anchors(&self) -> Result<usize, KbStoreError> {
-        let ids: Vec<String> = self
-            .run_immut("?[id] := *nodes{id}")
-            .map_err(cozo_err)?
-            .rows
-            .iter()
-            .filter_map(|r| r.first()?.get_str().map(str::to_string))
-            .collect();
+        let ids = self.ids_of("?[id] := *nodes{id}")?;
         let mut claims = 0;
         for batch in ids.chunks(super::rederive::REDERIVE_BATCH) {
             claims += self.rederive_anchor_batch(batch)?;
         }
-        self.run_mut(
-            "?[node_id, anchor_id] := *anchors{node_id, anchor_id}, not *nodes{id: node_id} \
-             :rm anchors {node_id, anchor_id}",
-        )
-        .map_err(cozo_err)?;
+        self.drop_orphan_anchors()?;
         Ok(claims)
     }
 
-    fn rederive_anchor_batch(&self, ids: &[String]) -> Result<usize, KbStoreError> {
+    /// Re-derive `ids`' claims and markers in one transaction; also used by
+    /// bulk import, so a node imported over an older one keeps no stale claim.
+    pub(super) fn rederive_anchor_batch(&self, ids: &[String]) -> Result<usize, KbStoreError> {
         let mut rows = Vec::new();
         for id in ids {
             if let Some(node) = self.get_node(id)? {
                 rows.extend(Self::anchor_rows(&node));
             }
         }
+        self.write_anchor_batch(ids, rows)
+    }
+
+    /// Replace `ids`' claims with `rows`, and mark each derived at its row's
+    /// `updated_at`, in one transaction.
+    pub(super) fn write_anchor_batch(
+        &self,
+        ids: &[String],
+        rows: Vec<DataValue>,
+    ) -> Result<usize, KbStoreError> {
         let n = rows.len();
         let id_rows: Vec<DataValue> = ids
             .iter()
@@ -214,7 +281,10 @@ impl CozoKbStore {
                ?[node_id, anchor_id] := ids[node_id], *anchors{node_id, anchor_id}\n\
                :rm anchors {node_id, anchor_id} }\n\
              { ?[node_id, anchor_id, body_sha] <- $anchor_rows\n\
-               :put anchors {node_id, anchor_id => body_sha} }",
+               :put anchors {node_id, anchor_id => body_sha} }\n\
+             { ids[x] <- $ids\n\
+               ?[node_id, updated_at] := ids[node_id], *nodes{id: node_id, updated_at}\n\
+               :put anchors_derived {node_id => updated_at} }",
             BTreeMap::from([
                 ("ids".to_string(), DataValue::List(id_rows)),
                 ("anchor_rows".to_string(), DataValue::List(rows)),

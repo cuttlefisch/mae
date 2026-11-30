@@ -373,13 +373,8 @@ impl CozoKbStore {
             .map_err(cozo_err)?;
         }
         let anchor_rows: Vec<DataValue> = nodes.iter().flat_map(Self::anchor_rows).collect();
-        if !anchor_rows.is_empty() {
-            self.run_mut_params(
-                Self::ANCHORS_PUT_SCRIPT,
-                btree_params([("anchor_rows", DataValue::List(anchor_rows))]),
-            )
-            .map_err(cozo_err)?;
-        }
+        let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
+        self.write_anchor_batch(&ids, anchor_rows)?;
         Ok(())
     }
     /// Run a mutable CozoScript, retrying on SQLite BUSY/locked contention.

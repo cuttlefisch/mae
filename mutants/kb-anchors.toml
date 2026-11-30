@@ -69,9 +69,11 @@ ref = "removing a node removes its claims, not just their answers"
 file = "shared/kb/src/cozo_store/kb_store_impl.rs"
 find = '''            Self::CONTINUATION_RM_SCRIPT,
             Self::ANCHORS_RM_SCRIPT,
+            Self::ANCHORS_DERIVED_RM_SCRIPT,
         );'''
 replace = '''            Self::CONTINUATION_RM_SCRIPT,
-            "?[node_id, anchor_id] <- [] :rm anchors {node_id, anchor_id}",
+            "?[node_id, anchor_id] := node_id = '', anchor_id = '' :rm anchors {node_id, anchor_id}",
+            Self::ANCHORS_DERIVED_RM_SCRIPT,
         );'''
 
 [[mutant]]
@@ -95,3 +97,42 @@ ref = "bulk import records anchors as a node write does"
 file = "shared/kb/src/cozo_store/db.rs"
 find = '''        let anchor_rows: Vec<DataValue> = nodes.iter().flat_map(Self::anchor_rows).collect();'''
 replace = '''        let anchor_rows: Vec<DataValue> = Vec::new();'''
+[[mutant]]
+id = "kb-anchors/heal-off"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_round_trip_through_an_older_binary_is_healed_at_the_next_open)"
+ref = "an open re-derives what an older binary wrote without claims"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''        let stale = self.nodes_without_current_anchors()?;'''
+replace = '''        let stale: Vec<String> = Vec::new();'''
+
+[[mutant]]
+id = "kb-anchors/marker-not-written"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_leaves_its_claims_current_so_an_open_re_derives_nothing)"
+ref = "a write marks its claims current, so an open re-derives nothing"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            Self::ANCHORS_PUT_SCRIPT,
+            Self::ANCHORS_DERIVED_PUT_SCRIPT,'''
+replace = '''            Self::ANCHORS_PUT_SCRIPT,
+            "?[node_id, updated_at] := node_id = '', updated_at = 0 :rm anchors_derived {node_id}",'''
+
+[[mutant]]
+id = "kb-anchors/lookup-scans"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_anchor_lookup_is_index_seeks_not_a_scan)"
+ref = "an anchor lookup seeks the index, never scans the relation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''"?[node_id, body_sha, body] := a = $id, \
+         *anchors:by_anchor{anchor_id: a, node_id}, \
+         *anchors{node_id, anchor_id: a, body_sha}, *nodes{id: node_id, body}";'''
+replace = '''"?[node_id, body_sha, body] := *anchors{node_id, anchor_id: a, body_sha}, \
+         *nodes{id: node_id, body}, a = $id, \
+         *anchors:by_anchor{anchor_id: a, node_id}";'''
+

@@ -187,3 +187,96 @@ fn the_open_time_pass_backfills_a_store_made_before_it_and_is_idempotent() {
         .unwrap();
     assert!(rows.rows.is_empty());
 }
+
+#[test]
+fn an_anchor_in_the_continuation_resolves_to_its_node() {
+    let (_t, store) = make_store();
+    let mut n = seeded(N, "Intro.\n");
+    n.continuation = Some("* After\n:PROPERTIES:\n:ID: cont:one\n:END:\nText.\n".into());
+    store.insert_node(&n).unwrap();
+    assert_eq!(
+        store.node_of_anchor("cont:one").unwrap(),
+        AnchorLookup::Node(N.into())
+    );
+}
+
+/// What an older binary leaves: rows it wrote or rewrote with no claims and
+/// no marker kept current. The next open re-derives exactly those nodes.
+#[test]
+fn a_round_trip_through_an_older_binary_is_healed_at_the_next_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    {
+        let store = CozoKbStore::open(&path).unwrap();
+        store.insert_node(&seeded(N, BODY)).unwrap();
+        store
+            .insert_node(&seeded(
+                "node:new",
+                "* X\n:PROPERTIES:\n:ID: new:x\n:END:\n",
+            ))
+            .unwrap();
+        // An older binary rewrites N (a later `updated_at`, no headings) ...
+        store
+            .run_mut(&format!(
+                "?[id, body, updated_at] <- [['{N}', 'Rewritten.\n', 9999999999]] \
+                 :update nodes {{id => body, updated_at}}"
+            ))
+            .unwrap();
+        // ... and creates `node:new`: as if it never had claims or a marker.
+        store
+            .run_mut(
+                "{ ?[node_id, anchor_id] := node_id = 'node:new', *anchors{node_id, anchor_id} \
+                   :rm anchors {node_id, anchor_id} }\n\
+                 { ?[node_id] <- [['node:new']] :rm anchors_derived {node_id} }",
+            )
+            .unwrap();
+        assert_eq!(store.node_of_anchor("new:x").unwrap(), AnchorLookup::None);
+    }
+    let store = CozoKbStore::open(&path).unwrap();
+    assert_eq!(
+        store.node_of_anchor("new:x").unwrap(),
+        AnchorLookup::Node("node:new".into())
+    );
+    assert_eq!(
+        store.node_of_anchor("step:one").unwrap(),
+        AnchorLookup::None
+    );
+    let r = store.anchor_report().unwrap();
+    assert_eq!((r.claims, r.stale), (1, 0), "{r:?}");
+}
+
+#[test]
+fn an_anchor_lookup_is_index_seeks_not_a_scan() {
+    let (_t, store) = make_store();
+    store.insert_node(&seeded(N, BODY)).unwrap();
+    let explained = store
+        .run_immut_params(
+            &format!("::explain {{ {} }}", CozoKbStore::ANCHOR_LOOKUP_SCRIPT),
+            crate::cozo_store::util::btree_params([("id", DataValue::from("step:one"))]),
+        )
+        .unwrap();
+    let ops: Vec<String> = explained
+        .rows
+        .iter()
+        .filter_map(|r| r.get(4).and_then(|v| v.get_str()).map(str::to_string))
+        .collect();
+    // Each of the three atoms (the index, `anchors`, `nodes`) is joined by a
+    // prefix seek; a non-prefix bind would show `stored_mat_join` (a full
+    // read), as `query_plan_tests` pins.
+    assert!(!ops.iter().any(|o| o == "stored_mat_join"), "{ops:?}");
+    assert_eq!(
+        ops.iter().filter(|o| *o == "stored_prefix_join").count(),
+        3,
+        "{ops:?}"
+    );
+}
+
+#[test]
+fn every_write_leaves_its_claims_current_so_an_open_re_derives_nothing() {
+    let (_t, store) = make_store();
+    store.insert_node(&seeded(N, BODY)).unwrap();
+    store
+        .bulk_import(&[seeded("node:b", "Plain.\n")], &[])
+        .unwrap();
+    assert!(store.nodes_without_current_anchors().unwrap().is_empty());
+}

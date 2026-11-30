@@ -409,6 +409,7 @@ impl CozoKbStore {
         // The anchor index: a sibling of `nodes` again, with each row's body
         // fingerprint, so a row an older binary's rewrite left is never read.
         self.create_if_absent(Self::ANCHORS_DDL)?;
+        self.create_if_absent(Self::ANCHORS_DERIVED_DDL)?;
         if let Err(e) = self.run_mut(Self::ANCHORS_INDEX_DDL) {
             let msg = e.to_string();
             if !msg.contains("already exists") && !msg.contains("conflicts with") {
