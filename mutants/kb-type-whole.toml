@@ -56,3 +56,36 @@ ref = "a type note an earlier ingest split is reported"
 file = "shared/kb/src/cozo_store/source_files.rs"
 find = '''            if parts.is_empty() {'''
 replace = '''            if !parts.is_empty() {'''
+
+[[mutant]]
+id = "kb-type-whole/reimport-deletes-without-history"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(reimporting_a_split_type_note_keeps_each_part_restorable)"
+ref = "a node a reimport removes stays restorable in its history"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/source_files.rs"
+find = '''                self.snapshot_version(old_id, "removed: its file no longer makes it a node")?;'''
+replace = '''                let _ = old_id;'''
+
+[[mutant]]
+id = "kb-type-whole/health-breaks-links-to-anchors"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(reimporting_a_split_type_note_keeps_each_part_restorable)"
+ref = "a link to an anchor one node holds is not a broken link"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/health.rs"
+find = '''        .filter(|l| !exists.contains(l.dst.as_str()) && !anchors.contains_key(&l.dst))'''
+replace = '''        .filter(|l| !exists.contains(l.dst.as_str()))'''
+
+[[mutant]]
+id = "kb-type-whole/split-report-reads-any-nodes-kind"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(only_a_file_type_note_with_parts_that_exist_is_reported)"
+ref = "only a FILE whose kind is kb-type is a type note"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/source_files.rs"
+find = '''            let Some(note) = ids.first().filter(|i| types.contains(*i)) else {'''
+replace = '''            let Some(note) = ids.iter().find(|i| types.contains(*i)) else {'''

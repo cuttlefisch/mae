@@ -206,6 +206,8 @@ fn a_link_to_an_anchor_resolves_and_one_to_a_shared_anchor_is_reported() {
         .map(|x| (x.class.as_str(), x.related.join(",")))
         .map(|(c, r)| (c, Box::leak(r.into_boxed_str()) as &str))
         .collect();
+    let mut got = got;
+    got.sort();
     assert_eq!(
         got,
         vec![

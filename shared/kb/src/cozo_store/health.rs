@@ -33,19 +33,25 @@ struct EdgeHealth {
 }
 
 /// The edge half of a health report. `titled` is sorted, so orphans come in
-/// id order; broken links come sorted by source, target and relation.
-fn edge_health(titled: &[String], edges: &[Link]) -> EdgeHealth {
+/// id order; broken links come sorted by source, target and relation. A link
+/// to an id in `anchors` (a place inside a node that one node holds, D10)
+/// resolves to that node and is not broken.
+fn edge_health(titled: &[String], edges: &[Link], anchors: &HashMap<String, String>) -> EdgeHealth {
     let mut by_rel_type: HashMap<String, usize> = HashMap::new();
     let mut linked: HashSet<&str> = HashSet::new();
     for l in edges {
         *by_rel_type.entry(l.rel_type.clone()).or_default() += 1;
         linked.insert(&l.src);
         linked.insert(&l.dst);
+        // A link to an anchor links the node that holds it.
+        if let Some(holder) = anchors.get(&l.dst) {
+            linked.insert(holder);
+        }
     }
     let exists: HashSet<&str> = titled.iter().map(String::as_str).collect();
     let mut broken: Vec<&Link> = edges
         .iter()
-        .filter(|l| !exists.contains(l.dst.as_str()))
+        .filter(|l| !exists.contains(l.dst.as_str()) && !anchors.contains_key(&l.dst))
         .collect();
     broken.sort_by(|a, b| (&a.src, &a.dst, &a.rel_type).cmp(&(&b.src, &b.dst, &b.rel_type)));
     EdgeHealth {
@@ -130,7 +136,9 @@ impl CozoKbStore {
             *namespace_counts.entry(ns.to_string()).or_default() += 1;
         }
 
-        let edges = edge_health(&titled, &self.all_edges(reading)?);
+        let anchors: HashMap<String, String> =
+            self.anchor_report()?.resolvable_ids.into_iter().collect();
+        let edges = edge_health(&titled, &self.all_edges(reading)?, &anchors);
         Ok(HealthReport {
             total_nodes: titled.len(),
             total_links: edges.total_links,

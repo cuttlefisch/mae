@@ -54,8 +54,8 @@ filter = "test(the_all_health_report_counts_property_facts)"
 ref = "D1: the health report's orphans, broken links and hubs follow the reading"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/health.rs"
-find = '''        let edges = edge_health(&titled, &self.all_edges(reading)?);'''
-replace = '''        let edges = edge_health(&titled, &self.all_edges(crate::PropertyEdgeReading::Declared)?);'''
+find = '''        let edges = edge_health(&titled, &self.all_edges(reading)?, &anchors);'''
+replace = '''        let edges = edge_health(&titled, &self.all_edges(crate::PropertyEdgeReading::Declared)?, &anchors);'''
 
 [[mutant]]
 id = "kb-edge-reading/federation-drops-the-reading"

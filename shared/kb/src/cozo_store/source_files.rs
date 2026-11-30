@@ -45,6 +45,17 @@ impl CozoKbStore {
             if self.claimed_by_another_file(old_id, file_path)? {
                 continue;
             }
+            // Its file no longer makes it a node (a headline removed, or a
+            // type note's headline now read as an anchor of the note). Keep
+            // what it held restorable first (ADR-116): node history outlives
+            // the node. Seeded content is regenerable and is not versioned,
+            // as on insert.
+            if self
+                .get_node_light(old_id)?
+                .is_some_and(|n| n.source != Some(crate::NodeSource::Seed))
+            {
+                self.snapshot_version(old_id, "removed: its file no longer makes it a node")?;
+            }
             self.delete_node(old_id)?;
         }
         let node_ids_json =
@@ -300,10 +311,18 @@ impl CozoKbStore {
         let mut out = Vec::new();
         for (file, _, _) in self.list_source_files()? {
             let ids = self.get_source_file_node_ids(&file)?;
-            let Some(note) = ids.iter().find(|i| types.contains(*i)) else {
+            // The file's own node is the first an ingest records; only a
+            // FILE whose kind is kb-type is a type note (a headline written
+            // `:KIND: kb-type` is split like any other, and is no finding).
+            let Some(note) = ids.first().filter(|i| types.contains(*i)) else {
                 continue;
             };
-            let mut parts: Vec<String> = ids.iter().filter(|i| *i != note).cloned().collect();
+            let mut parts = Vec::new();
+            for id in ids.iter().filter(|i| *i != note) {
+                if self.get_node_light(id)?.is_some() {
+                    parts.push(id.clone());
+                }
+            }
             if parts.is_empty() {
                 continue;
             }

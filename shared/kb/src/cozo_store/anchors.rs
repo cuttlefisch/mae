@@ -243,6 +243,7 @@ impl CozoKbStore {
                 report.ambiguous.push(anchor);
             } else {
                 report.resolvable += 1;
+                report.resolvable_ids.push((anchor, holders[0].clone()));
             }
         }
         Ok(report)
@@ -361,6 +362,9 @@ pub struct AnchorReport {
     pub claims: usize,
     /// Anchors exactly one node holds, and no node is.
     pub resolvable: usize,
+    /// Those anchors with the node that holds each, sorted: what a link may
+    /// name and resolve.
+    pub resolvable_ids: Vec<(String, String)>,
     /// Anchors two or more nodes claim.
     pub ambiguous: Vec<String>,
     /// Anchors that are also a node's id (the node wins).

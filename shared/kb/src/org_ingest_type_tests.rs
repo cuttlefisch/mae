@@ -46,6 +46,26 @@ fn a_type_note_is_one_node_whose_headline_ids_are_anchors() {
     assert!(split_of(TYPE_NOTE).nodes.len() > 1);
 }
 
+/// The edges of the file: CRLF line ends kept, text before the drawer and a
+/// note with nothing after its front matter.
+#[test]
+fn a_type_note_reads_whole_at_the_edges_of_the_file() {
+    let crlf = TYPE_NOTE.replace('\n', "\r\n");
+    let r = parse_file(&crlf);
+    assert_eq!(r.nodes.len(), 1);
+    assert!(r.nodes[0].body.contains("Trailing text of the note.\r\n"));
+    assert!(anchors_of_text(&r.nodes[0].body).contains(&"layer:platform".to_string()));
+
+    let leading = format!("# a comment first\n{TYPE_NOTE}");
+    let r = parse_file(&leading);
+    assert_eq!((r.nodes.len(), r.nodes[0].id.as_str()), (1, "type:t"));
+    assert_eq!(r.nodes[0].body, parse_file(TYPE_NOTE).nodes[0].body);
+
+    let empty = ":PROPERTIES:\n:ID: type:e\n:KIND: kb-type\n:END:\n#+title: E\n";
+    let r = parse_file(empty);
+    assert_eq!((r.nodes.len(), r.nodes[0].body.as_str()), (1, ""));
+}
+
 #[test]
 fn any_other_file_is_split_as_before() {
     let text = TYPE_NOTE.replace(":KIND: kb-type", ":KIND: note");
@@ -86,6 +106,16 @@ fn reading_a_type_note_whole_loses_no_line_and_no_id() {
                 assert!(
                     lines.contains(l),
                     "{}: line {l:?} of {} vanished",
+                    note.id,
+                    n.id
+                );
+            }
+            // Whole, not just its lines: each part's body is a run of the
+            // note's, in order.
+            for piece in [n.body.as_str(), n.continuation_text()] {
+                assert!(
+                    note.body.contains(piece.trim_end_matches('\n')),
+                    "{}: {}'s text is not one run of the note's body",
                     note.id,
                     n.id
                 );
