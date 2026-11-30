@@ -1,5 +1,6 @@
 //! Tests for the seed planner. Every fixture is synthetic text written here.
 
+mod anchor_tests;
 mod apply_tests;
 mod attach_tests;
 mod attest_tests;

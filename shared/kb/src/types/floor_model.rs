@@ -29,6 +29,9 @@
 //!   `:COVERS:`. Its `:COVERS:` path, under `:COVERS_ORIGINS:`, from each of
 //!   its nodes reaches map nodes: those are its tie links, `via` the nodes in
 //!   between. Only that path ties; a passing mention never does (D16).
+//! - **ambiguous**: a covering tie whose target is held in two or more KBs,
+//!   or is an anchor two or more nodes of one KB claim, is not drawn and is
+//!   listed here (D10's no-pick rule); never silently dropped.
 //! - **some_hidden**: any edge from a node in the model resolves
 //!   `unresolvable` (D10). No count, no floor.
 //!
@@ -125,6 +128,11 @@ pub struct FloorModel {
     pub overlays: Vec<Overlay>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unanchored: Vec<Unanchored>,
+    /// Ties whose target resolves to more than one place: left out, and
+    /// reported here (D10's no-pick rule). Absent when there are none, so
+    /// a model without one reads as `floor_model/1` always has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ambiguous: Vec<AmbiguousTarget>,
     pub some_hidden: bool,
 }
 
@@ -222,6 +230,20 @@ pub struct Overlay {
     pub name: String,
     pub kinds: Vec<String>,
     pub relations: Vec<String>,
+}
+
+/// A covering tie whose target is held in two or more KBs (`kbs`), or is an
+/// anchor two or more nodes of one KB claim (`kbs` that one KB, `nodes` the
+/// claimants). The tie is not drawn; nothing is picked.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct AmbiguousTarget {
+    pub src_kb: String,
+    pub src: String,
+    /// The target as written.
+    pub target: String,
+    pub kbs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -579,15 +601,17 @@ pub fn floor_model(
         crossing: crossing(map.ty),
         overlays: overlays(map.ty),
         unanchored: Vec::new(),
+        ambiguous: Vec::new(),
         some_hidden: false,
     };
     placement(map, &part, resolver, &mut model);
     model.links = links(map.ty, &part);
     for t in tied {
         match tied_group(map, t, &part, &facet, resolver, audience) {
-            Ok((group, ties, hidden)) => {
+            Ok((group, ties, hidden, ambiguous)) => {
                 model.tied.push(group);
                 model.tie_links.extend(ties);
+                model.ambiguous.extend(ambiguous);
                 model.some_hidden |= hidden;
             }
             Err(why) => notes.push(MapNote {
@@ -737,7 +761,7 @@ fn ties_to(t: &KbType, map: &KbType) -> bool {
         .any(|p| p.name == map.id && Some(p.version) == map.version)
 }
 
-type TiedResult = Result<(TiedGroup, Vec<TieLink>, bool), String>;
+type TiedResult = Result<(TiedGroup, Vec<TieLink>, bool, Vec<AmbiguousTarget>), String>;
 
 /// One tied KB's group, its tie links, and whether any of its edges hides
 /// something; or why it does not tie in.
@@ -801,10 +825,10 @@ fn tied_group(
         part,
         r,
     };
-    let mut ties = BTreeSet::new();
+    let (mut ties, mut ambiguous) = (BTreeSet::new(), Vec::new());
     let mut nodes = Vec::new();
     for (node, proposed) in members {
-        let (mine, h) = ties_of(&ctx, node);
+        let (mine, h) = ties_of(&ctx, node, &mut ambiguous);
         hidden |= h;
         let mut floors: BTreeSet<String> = BTreeSet::new();
         floors.extend(mine.iter().map(|l| part.floor_of[&l.dst].clone()));
@@ -826,7 +850,7 @@ fn tied_group(
         covers: covers.to_string(),
         nodes,
     };
-    Ok((g, ties.into_iter().collect(), hidden))
+    Ok((g, ties.into_iter().collect(), hidden, ambiguous))
 }
 
 /// What walking one tied KB's covering paths needs.
@@ -858,12 +882,26 @@ impl TieCtx<'_> {
 /// The tie links from one tied node: every covering path that ends, on the
 /// covering relation, at a map node, `via` the nodes between; and whether a
 /// member's last hop resolves `unresolvable`.
-fn ties_of(c: &TieCtx<'_>, node: &Node) -> (Vec<TieLink>, bool) {
+/// A node's ties and whether any of its covering hops is hidden; the ties
+/// whose target resolves to more than one place go to `ambiguous` (reported,
+/// never drawn).
+fn ties_of(
+    c: &TieCtx<'_>,
+    node: &Node,
+    ambiguous: &mut Vec<AmbiguousTarget>,
+) -> (Vec<TieLink>, bool) {
     let Ok(w) = walk(c.ix, c.spec, &node.id, Limits::default()) else {
         return (Vec::new(), false);
     };
     let mut out = Vec::new();
     let mut hidden = false;
+    let amb = |kbs: Vec<String>, nodes: Vec<String>| AmbiguousTarget {
+        src_kb: c.kb.to_string(),
+        src: node.id.clone(),
+        target: String::new(),
+        kbs,
+        nodes,
+    };
     for path in &w.paths {
         let (last, between) = path.split_last().expect("a path has an edge");
         if !same_rel(&last.rel, c.last_rel) || between.iter().any(|e| c.foreign(e)) {
@@ -885,7 +923,15 @@ fn ties_of(c: &TieCtx<'_>, node: &Node) -> (Vec<TieLink>, bool) {
                     })
                 }
                 Resolution::Unresolvable => hidden |= c.members.contains(last.src.as_str()),
-                _ => {}
+                Resolution::Ambiguous { kbs } => ambiguous.push(AmbiguousTarget {
+                    target: last.dst.clone(),
+                    ..amb(kbs, Vec::new())
+                }),
+                Resolution::AmbiguousAnchor { kb, nodes } => ambiguous.push(AmbiguousTarget {
+                    target: last.dst.clone(),
+                    ..amb(vec![kb], nodes)
+                }),
+                Resolution::Resolved { .. } | Resolution::Dangling => {}
             }
         }
     }
@@ -896,6 +942,8 @@ fn ties_of(c: &TieCtx<'_>, node: &Node) -> (Vec<TieLink>, bool) {
 fn finish(model: &mut FloorModel, map: &KbNodes<'_>, part: &MapPart, r: &Resolver<'_>) {
     model.tie_links.sort();
     model.tie_links.dedup();
+    model.ambiguous.sort();
+    model.ambiguous.dedup();
     for l in &model.tie_links {
         let c = Coverer {
             src_kb: l.src_kb.clone(),

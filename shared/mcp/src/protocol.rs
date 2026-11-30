@@ -285,6 +285,18 @@ impl McpError {
         Self::kinded(-32603, message, "node_not_in_kb", serde_json::json!({}))
     }
 
+    /// The caller may read the KB, the KB holds no node of this id, and two or
+    /// more of its nodes hold it as an anchor (ADR-121 D10): it names none of
+    /// them. `nodes` are the claimants, all in the KB the caller may read.
+    pub fn ambiguous_anchor(message: String, nodes: &[String]) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "ambiguous_anchor",
+            serde_json::json!({ "nodes": nodes }),
+        )
+    }
+
     /// A write carries an op from a stale authorization epoch (ADR-023): adopt
     /// the authoritative state and re-author under `current_epoch`.
     /// `caller_epoch` is the epoch the op claimed, when the op names one (a
@@ -939,6 +951,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "kb_not_found",
     "collection_unavailable",
     "node_not_in_kb",
+    "ambiguous_anchor",
     "epoch_fenced",
     "signature_invalid",
     "signature_required",
@@ -1160,6 +1173,7 @@ mod tests {
             McpError::kb_not_found(m()),
             McpError::collection_unavailable(m()),
             McpError::node_not_in_kb(m()),
+            McpError::ambiguous_anchor(m(), &["n1".to_string(), "n2".to_string()]),
             McpError::epoch_fenced(m(), 9, Some(3)),
             McpError::signature_invalid(m()),
             McpError::signature_required(m()),

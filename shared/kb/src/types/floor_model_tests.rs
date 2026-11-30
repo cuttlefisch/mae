@@ -3,7 +3,7 @@
 //! the near miss that must stay silent.
 
 use super::*;
-use crate::resolve::{declaration_in, ResolverKb};
+use crate::resolve::{declaration_in, NodeSet, ResolverKb};
 use crate::KnowledgeBase;
 use std::path::{Path, PathBuf};
 
@@ -409,9 +409,13 @@ fn mini_model_with(
     audience: Audience,
 ) -> (FloorModel, Vec<MapNote>) {
     let ty = mini_type();
-    let m1 = in_memory(&map_nodes);
-    let m3 = in_memory(&secret);
-    let tied_mems: Vec<KnowledgeBase> = tied.iter().map(|(_, _, ns)| in_memory(ns)).collect();
+    // Each KB as the daemon holds it: its nodes and the anchors they claim.
+    let m1 = NodeSet::from_nodes(&map_nodes);
+    let m3 = NodeSet::from_nodes(&secret);
+    let tied_mems: Vec<NodeSet> = tied
+        .iter()
+        .map(|(_, _, ns)| NodeSet::from_nodes(*ns))
+        .collect();
     let readable = |kb: &str| kb != SECRET;
     let mut entries = vec![
         ResolverKb {
@@ -830,4 +834,77 @@ fn a_value_node_without_an_order_refuses_the_map() {
             value: "layer:x".into()
         }
     );
+}
+
+// ---- D10 through the anchor index: ties to anchors, and conflicts ----
+
+/// A body holding headlines with these ids, as a seed stores a note.
+fn headlines(ids: &[&str]) -> String {
+    ids.iter()
+        .map(|id| format!("* Part\n:PROPERTIES:\n:ID: {id}\n:END:\nText.\n"))
+        .collect()
+}
+
+/// A tie to an anchor inside a floor node ties to that node. A tie whose
+/// target two KBs hold, or two nodes of one KB claim as an anchor, is drawn
+/// nowhere and listed in `ambiguous`, never dropped and never picked.
+#[test]
+fn a_tie_to_an_anchor_ties_its_node_and_an_ambiguous_tie_is_reported() {
+    const OTHER: &str = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a55";
+    let mut nodes = mini_nodes();
+    for node in nodes.iter_mut() {
+        match node.id.as_str() {
+            "host:a" => node.body = headlines(&["rack:1"]),
+            "host:b" | "vm:1" => node.body = headlines(&["part:x"]),
+            _ => {}
+        }
+    }
+    nodes.push(n("dup:x", "note", &[], ""));
+    let docs = vec![
+        n("proc:z", "procedure", &[("covers", "[[id:rack:1][r]]")], ""),
+        n("proc:y", "procedure", &[("covers", "[[id:part:x][p]]")], ""),
+        n("proc:w", "procedure", &[("covers", "[[id:dup:x][d]]")], ""),
+    ];
+    let other = vec![n("dup:x", "note", &[], "")];
+    let ok = tied_type(TIED_OK);
+    let (m, _) = mini_model_with(
+        nodes,
+        &[(DOCS, &ok, &docs), (OTHER, &ok, &other)],
+        Vec::new(),
+        Audience::Editor,
+    );
+    let ties: Vec<(&str, &str)> = m
+        .tie_links
+        .iter()
+        .map(|l| (l.src.as_str(), l.dst.as_str()))
+        .collect();
+    assert!(ties.contains(&("proc:z", "host:a")), "{ties:?}");
+    assert!(
+        !ties.iter().any(|(s, _)| *s == "proc:y" || *s == "proc:w"),
+        "an ambiguous tie was drawn: {ties:?}"
+    );
+    let mut kbs_w = vec![MINI.to_string(), OTHER.to_string()];
+    kbs_w.sort();
+    assert_eq!(
+        m.ambiguous,
+        vec![
+            AmbiguousTarget {
+                src_kb: DOCS.into(),
+                src: "proc:w".into(),
+                target: "dup:x".into(),
+                kbs: kbs_w,
+                nodes: Vec::new(),
+            },
+            AmbiguousTarget {
+                src_kb: DOCS.into(),
+                src: "proc:y".into(),
+                target: "part:x".into(),
+                kbs: vec![MINI.into()],
+                nodes: vec!["host:b".into(), "vm:1".into()],
+            },
+        ]
+    );
+    // Reported in the model a reader receives.
+    let v = serde_json::to_value(&m).unwrap();
+    assert_eq!(v["ambiguous"].as_array().map(Vec::len), Some(2));
 }

@@ -569,3 +569,37 @@ proptest! {
         prop_assert_eq!(answer(&first), answer(&second));
     }
 }
+
+/// `NodeSet` holds a KB read as nodes to the store's rules: a node's own id
+/// is never its anchor, a node wins over an anchor of the same text, one
+/// claimant resolves and two are a conflict.
+#[test]
+fn a_node_set_reads_anchors_from_its_nodes_by_the_stores_rules() {
+    let part = |ids: &[&str]| -> String {
+        ids.iter()
+            .map(|id| format!("* P\n:PROPERTIES:\n:ID: {id}\n:END:\nT.\n"))
+            .collect()
+    };
+    let nodes = vec![
+        Node::new(
+            "n1",
+            "T",
+            NodeKind::Note,
+            part(&["n1", "a:1", "both", "n2"]),
+        ),
+        Node::new("n2", "T", NodeKind::Note, part(&["both"])),
+    ];
+    let set = NodeSet::from_nodes(&nodes);
+    assert_eq!(set.locate("a:1").unwrap(), AnchorLookup::Node("n1".into()));
+    assert_eq!(
+        set.locate("both").unwrap(),
+        AnchorLookup::Ambiguous(vec!["n1".into(), "n2".into()])
+    );
+    assert_eq!(
+        set.locate("n2").unwrap(),
+        AnchorLookup::NotAnchor,
+        "a node wins"
+    );
+    assert_eq!(set.locate("n1").unwrap(), AnchorLookup::NotAnchor);
+    assert_eq!(set.locate("none").unwrap(), AnchorLookup::None);
+}

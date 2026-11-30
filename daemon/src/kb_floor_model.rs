@@ -26,9 +26,9 @@
 
 use std::collections::BTreeSet;
 
-use mae_kb::resolve::{NodeExists, Resolver, ResolverKb};
+use mae_kb::resolve::{NodeExists, NodeSet, Resolver, ResolverKb};
 use mae_kb::types::{floor_model as derive, Audience, KbNodes};
-use mae_kb::{AnchorLookup, KbStoreError, Node, NodeKind, NodeSource};
+use mae_kb::{KbStoreError, Node, NodeKind, NodeSource};
 use mae_kbtypes::{KbType, MapRole};
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::{Encryption, KbNodeDoc, Transport};
@@ -55,13 +55,39 @@ use crate::kb_query::load_gated;
 /// slopes), well inside ADR-109's per-host ceiling.
 pub const DEFAULT_MAX_MODEL_NODES: usize = 25_000;
 
-/// A KB's node ids: existence only, for the resolver. No anchors yet: the
-/// daemon's hub KBs have no anchor index until it is built for them.
-struct Ids(BTreeSet<String>);
+/// A KB's node ids and the anchors its nodes hold (`node_anchors`, the same
+/// claims `kb/query.get` resolves through), for the resolver; `Err` when its
+/// claims could not be read, so the resolver treats it as unavailable
+/// (`unresolvable`, hiding what might be there) rather than anchor-less.
+struct Ids(BTreeSet<String>, Result<NodeSet, String>);
 
 impl NodeExists for Ids {
-    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
-        Ok(AnchorLookup::of_node(self.0.contains(id)))
+    fn locate(&self, id: &str) -> Result<mae_kb::AnchorLookup, KbStoreError> {
+        match &self.1 {
+            Ok(set) => set.locate(id),
+            Err(e) => Err(KbStoreError::Storage(e.clone())),
+        }
+    }
+}
+
+impl Ids {
+    /// `kb_id`'s ids and fresh anchor claims. The documents read to get the
+    /// claims count against `budget`, as every node read does.
+    async fn of(
+        doc_store: &DocStore,
+        kb_id: &str,
+        coll: &mae_sync::kb::KbCollectionDoc,
+        budget: &mut Budget,
+    ) -> Result<Ids, McpError> {
+        let ids: BTreeSet<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
+        let set = match crate::node_anchors::claims(doc_store, kb_id, coll).await {
+            Ok((claims, read)) => {
+                budget.take(read)?;
+                Ok(NodeSet::new(ids.iter().cloned(), claims))
+            }
+            Err(e) => Err(e),
+        };
+        Ok(Ids(ids, set))
     }
 }
 
@@ -110,19 +136,25 @@ impl Budget {
 }
 
 /// Whether the caller may read `kb_id` whole (see the module doc).
-async fn readable(doc_store: &DocStore, kb_id: &str, principal: Option<&str>) -> Option<Readable> {
-    let (coll, enc) = load_gated(doc_store, kb_id, principal).await.ok()?;
+async fn readable(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    budget: &mut Budget,
+) -> Result<Option<Readable>, McpError> {
+    let Ok((coll, enc)) = load_gated(doc_store, kb_id, principal).await else {
+        return Ok(None);
+    };
     if enc == Encryption::E2e
         || collab_handler::published_view::is_reader(doc_store, kb_id, principal, Transport::Hub)
             .await
     {
-        return None;
+        return Ok(None);
     }
-    let ids = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
-    Some(Readable {
+    Ok(Some(Readable {
         kb_id: kb_id.to_string(),
-        ids: Ids(ids),
-    })
+        ids: Ids::of(doc_store, kb_id, &coll, budget).await?,
+    }))
 }
 
 async fn node_of(doc_store: &DocStore, kb_id: &str, id: &str) -> Option<Node> {
@@ -331,22 +363,28 @@ pub(crate) async fn floor_model(
         ));
     }
     let named = params.get("type").and_then(Value::as_str);
-    let ids: BTreeSet<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
     let mut budget = Budget {
         used: 0,
         max: max_model_nodes,
     };
-    let map = load(doc_store, kb_id, &ids, &mut budget).await?;
+    let ids = Ids::of(doc_store, kb_id, &coll, &mut budget).await?;
+    // The map's own anchors must be readable: its model is built on them.
+    if let Err(e) = &ids.1 {
+        return Err(McpError::internal_fault(format!(
+            "anchors of KB '{kb_id}': {e}"
+        )));
+    }
+    let map = load(doc_store, kb_id, &ids.0, &mut budget).await?;
     let ty = map_type(&map, named)?.clone();
     // Every KB the caller may read whole, the map first: the resolver's
     // world, and the candidates to tie in.
     let mut world = vec![Readable {
         kb_id: kb_id.to_string(),
-        ids: Ids(ids),
+        ids,
     }];
     for other in doc_store.list_collection_ids().await {
         if other != kb_id {
-            if let Some(r) = readable(doc_store, &other, principal).await {
+            if let Some(r) = readable(doc_store, &other, principal, &mut budget).await? {
                 world.push(r);
             }
         }

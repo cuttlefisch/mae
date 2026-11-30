@@ -418,6 +418,7 @@ async fn main() {
             }
             spawn_operator_socket(&config, Arc::clone(&doc_store), broadcaster.clone()).await;
             spawn_projector(&config, Arc::clone(&state), Arc::clone(&doc_store)).await;
+            spawn_node_anchor_refresh(Arc::clone(&doc_store));
             daemon_identity_for_oauth = spawn_collab_server(
                 &config,
                 Arc::clone(&state),
@@ -1032,6 +1033,28 @@ async fn init_doc_store(
 /// A projection failure is logged, never fatal: Cozo is a derived view (ADR-029), so a
 /// daemon that cannot project must still serve sync. That is also why this is
 /// best-effort per KB — one unreadable collection must not stop the others.
+/// Derive every readable hosted KB's anchor claims in the background, so a
+/// seeded KB (which has no Cozo projection) resolves its headline ids from
+/// the first lookup. Incremental: only nodes written since their claims were
+/// derived are read. Lookups refresh on their own too, so a slow or failed
+/// pass costs time, never a wrong answer.
+fn spawn_node_anchor_refresh(doc_store: Arc<doc_store::DocStore>) {
+    tokio::spawn(async move {
+        let t = std::time::Instant::now();
+        let (kbs, e2e, failed, r) = mae_daemon::node_anchors::refresh_all(&doc_store).await;
+        info!(
+            kbs,
+            e2e_skipped = e2e,
+            failed,
+            nodes = r.nodes,
+            derived = r.derived,
+            forgotten = r.forgotten,
+            ms = t.elapsed().as_millis() as u64,
+            "node anchors: refreshed"
+        );
+    });
+}
+
 async fn spawn_projector(
     config: &DaemonConfig,
     state: Arc<Mutex<DaemonState>>,

@@ -23,6 +23,8 @@ mod history;
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
+#[path = "storage_node_anchor.rs"]
+mod node_anchor;
 #[path = "storage_seed_record.rs"]
 mod seed_record;
 #[path = "storage_seed_update.rs"]
@@ -338,6 +340,66 @@ pub trait StorageBackend: Send + Sync {
         ))
     }
 
+    /// Each node of `kb_id` whose anchors were derived, with the WAL
+    /// high-water and rule version they were derived at (`node_anchors`).
+    ///
+    /// The node-anchor methods have no silent default: a backend without the
+    /// tables answers an error, never "no anchors", which would read every
+    /// anchor as absent.
+    async fn node_anchors_derived(
+        &self,
+        _kb_id: &str,
+    ) -> Result<Vec<(String, u64, i64)>, StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
+    /// The claims on `anchor_id` in `kb_id` (`None`: every claim), as
+    /// `(anchor_id, node_id, body_sha)`.
+    async fn node_anchor_claims(
+        &self,
+        _kb_id: &str,
+        _anchor_id: Option<&str>,
+    ) -> Result<Vec<(String, String, String)>, StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
+    /// Replace one node's claims and its derivation mark, atomically.
+    async fn node_anchors_replace(
+        &self,
+        _kb_id: &str,
+        _node_id: &str,
+        _anchors: &[String],
+        _body_sha: &str,
+        _wal: u64,
+        _rule: i64,
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
+    /// The WAL high-water of every document whose name starts with `prefix`.
+    async fn wal_high_waters(&self, _prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
+    /// Drop the claims and marks of nodes `kb_id` no longer holds.
+    async fn node_anchors_forget(
+        &self,
+        _kb_id: &str,
+        _nodes: &[String],
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
     /// A seeded KB's provenance and node rows (`seed::apply`), if it has any.
     ///
     /// The seed methods have no silent default: a backend without the tables
@@ -442,6 +504,19 @@ pub type ReviewOut = Box<dyn std::any::Any + Send>;
 /// An operation over the review tables (see [`StorageBackend::review_txn`]).
 pub type ReviewOp = Box<dyn FnOnce(&sqlite::Connection) -> Result<ReviewOut, StorageError> + Send>;
 
+/// The tables each module keeps beside the documents, created if absent: one
+/// list, for the file store and the in-memory one alike.
+fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
+    editor_record::ensure_schema(conn)?;
+    seed_record::ensure_schema(conn)?;
+    seed_update::ensure_schema(conn)?;
+    history::ensure_schema(conn)?;
+    kb_anchor::ensure_schema(conn)?;
+    node_anchor::ensure_schema(conn)?;
+    crate::review::store::ensure_schema(conn)?;
+    Ok(())
+}
+
 fn no_seed_tables() -> StorageError {
     StorageError::Sqlite("this storage backend has no seed record".into())
 }
@@ -532,12 +607,7 @@ impl SqlitePool {
                          PRIMARY KEY (kb_id, principal)
                      );",
                 )?;
-                editor_record::ensure_schema(&conn)?;
-                seed_record::ensure_schema(&conn)?;
-                seed_update::ensure_schema(&conn)?;
-                history::ensure_schema(&conn)?;
-                kb_anchor::ensure_schema(&conn)?;
-                crate::review::store::ensure_schema(&conn)?;
+                ensure_side_tables(&conn)?;
                 // ADR-032 A5: migrate snapshot tables created before the integrity
                 // hash column. Errors (duplicate column on a fresh table) are ignored.
                 let _ =
@@ -585,12 +655,7 @@ impl SqlitePool {
                  PRIMARY KEY (kb_id, principal)
              );",
         )?;
-        editor_record::ensure_schema(&conn)?;
-        seed_record::ensure_schema(&conn)?;
-        seed_update::ensure_schema(&conn)?;
-        history::ensure_schema(&conn)?;
-        kb_anchor::ensure_schema(&conn)?;
-        crate::review::store::ensure_schema(&conn)?;
+        ensure_side_tables(&conn)?;
         Ok(SqlitePool {
             shards: vec![std::sync::Mutex::new(conn)],
             writer: WriterLock::default(),
@@ -893,6 +958,42 @@ impl StorageBackend for SqliteBackend {
     async fn forget_editors(&self, doc_name: &str) -> Result<(), StorageError> {
         let conn = self.pool.write_shard(doc_name).await;
         Ok(editor_record::forget(&conn, doc_name)?)
+    }
+
+    async fn node_anchors_derived(
+        &self,
+        kb_id: &str,
+    ) -> Result<Vec<(String, u64, i64)>, StorageError> {
+        node_anchor::derived(&self.pool.lock_primary(), kb_id)
+    }
+
+    async fn node_anchor_claims(
+        &self,
+        kb_id: &str,
+        anchor_id: Option<&str>,
+    ) -> Result<Vec<(String, String, String)>, StorageError> {
+        node_anchor::claims(&self.pool.lock_primary(), kb_id, anchor_id)
+    }
+
+    async fn node_anchors_replace(
+        &self,
+        kb_id: &str,
+        node_id: &str,
+        anchors: &[String],
+        body_sha: &str,
+        wal: u64,
+        rule: i64,
+    ) -> Result<(), StorageError> {
+        let conn = self.pool.write_primary().await;
+        node_anchor::replace(&conn, kb_id, node_id, anchors, body_sha, wal, rule)
+    }
+
+    async fn wal_high_waters(&self, prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        node_anchor::high_waters(&self.pool.lock_primary(), prefix)
+    }
+
+    async fn node_anchors_forget(&self, kb_id: &str, nodes: &[String]) -> Result<(), StorageError> {
+        node_anchor::forget(&*self.pool.write_primary().await, kb_id, nodes)
     }
 
     async fn seed_record(
