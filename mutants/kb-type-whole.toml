@@ -1,0 +1,58 @@
+# Ingest keeps a type note whole (ADR-121 D4): one node, its headline ids
+# anchors, nothing of the file lost; the dangling check resolves anchors;
+# earlier split notes are reported only. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-type-whole/type-note-split-again"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_type_note_is_one_node_whose_headline_ids_are_anchors)"
+ref = "a type note is one node"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        Some(file) => whole(text, &sem, file, &edits),'''
+replace = '''        Some(_) => split(text, &sem, &edits),'''
+
+[[mutant]]
+id = "kb-type-whole/nested-links-dropped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(reading_a_type_note_whole_loses_no_line_and_no_id) | test(a_type_note_is_one_node_whose_headline_ids_are_anchors)"
+ref = "every link inside a type note is the note's edge"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        .filter(|l| is_edge(l) && l.from.is_some())'''
+replace = '''        .filter(|l| is_edge(l) && l.from.as_deref() == Some(file.id.as_str()))'''
+
+[[mutant]]
+id = "kb-type-whole/body-stops-at-the-first-headline"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(reading_a_type_note_whole_loses_no_line_and_no_id)"
+ref = "nothing of a type note's file is lost"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''    node.body = store_body(&apply_edits(text, start..text.len(), edits));'''
+replace = '''    let _ = start;'''
+
+[[mutant]]
+id = "kb-type-whole/dangling-ignores-anchors"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_link_to_an_anchor_resolves_and_one_to_a_shared_anchor_is_reported) | test(the_shop_fixture_reads_as_its_expected_report_says)"
+ref = "a link to an anchor one node holds is not dangling"
+[[mutant.edit]]
+file = "shared/kb/src/check/dangling.rs"
+find = '''            if holders.len() == 1 {'''
+replace = '''            if holders.len() == usize::MAX {'''
+
+[[mutant]]
+id = "kb-type-whole/split-note-not-reported"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_split_type_note_is_reported_and_left_byte_identical)"
+ref = "a type note an earlier ingest split is reported"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/source_files.rs"
+find = '''            if parts.is_empty() {'''
+replace = '''            if !parts.is_empty() {'''
