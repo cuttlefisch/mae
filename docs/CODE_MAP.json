@@ -887,11 +887,19 @@
           "kind": "mod"
         },
         {
+          "name": "resolve",
+          "kind": "mod"
+        },
+        {
           "name": "store",
           "kind": "mod"
         },
         {
           "name": "system_kb",
+          "kind": "mod"
+        },
+        {
+          "name": "traverse",
           "kind": "mod"
         },
         {

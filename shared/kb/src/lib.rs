@@ -77,8 +77,10 @@ pub(crate) mod search_work {
         VISITS.with(|v| v.replace(0))
     }
 }
+pub mod resolve;
 pub mod store;
 pub mod system_kb;
+pub mod traverse;
 pub mod watch;
 
 pub mod cache;

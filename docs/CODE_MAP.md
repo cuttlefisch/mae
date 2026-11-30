@@ -367,8 +367,10 @@ Source: `shared/kb/src/lib.rs`
 | `org` | mod |
 | `org_ingest` | mod |
 | `project_identity` | mod |
+| `resolve` | mod |
 | `store` | mod |
 | `system_kb` | mod |
+| `traverse` | mod |
 | `watch` | mod |
 | `cache` | mod |
 | `cozo_store` | mod |
