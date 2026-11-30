@@ -96,7 +96,7 @@ ref = "kb_get with no KB reads an anchor through the one resolver"
 [[mutant.edit]]
 file = "crates/ai/src/tool_impls/kb.rs"
 find = '''            None => match editor.kb_anchor_anywhere(id)? {'''
-replace = '''            None => match Ok::<_, String>(None::<(String, String)>)? {'''
+replace = '''            None => match editor.kb_anchor_anywhere(id)?.filter(|_| false) {'''
 
 [[mutant]]
 id = "kb-anchor-resolve/instances-keyed-by-name"
