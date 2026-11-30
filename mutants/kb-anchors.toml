@@ -1,0 +1,149 @@
+# The anchor index (an id inside a stored node's text resolves to that node):
+# written with every node write, trusted only when fresh, conflicts resolve to
+# nothing (ADR-121 D10), backfilled once per store at open. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-anchors/write-no-anchors"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_headline_id_inside_a_stored_node_resolves_to_that_node)"
+ref = "every node write records its anchors, in the same transaction"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            ("anchor_rows", Self::anchor_rows(node)),'''
+replace = '''            ("anchor_rows", Vec::new()),'''
+
+[[mutant]]
+id = "kb-anchors/stale-claim-trusted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_claim_an_older_binarys_rewrite_left_is_never_read)"
+ref = "a claim is trusted only against its node's current body"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''            .filter(|r| Self::body_sha(&s(r, 2)) == s(r, 1))'''
+replace = '''            .filter(|_| true)'''
+
+[[mutant]]
+id = "kb-anchors/ambiguous-picks-one"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_anchor_two_nodes_claim_resolves_to_nothing_and_is_reported)"
+ref = "D10's no-pick rule: two claimants resolve to nothing"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''            _ => AnchorLookup::Ambiguous(holders),'''
+replace = '''            _ => AnchorLookup::Node(holders.remove(0)),'''
+
+[[mutant]]
+id = "kb-anchors/node-id-not-first"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_anchor_that_is_a_nodes_id_is_that_node_and_is_reported_shadowed)"
+ref = "a node's own id always wins over a claim"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''        if is_node {
+            return Ok(AnchorLookup::NotAnchor);
+        }'''
+replace = '''        let _ = is_node;'''
+
+[[mutant]]
+id = "kb-anchors/backfill-noop"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_open_time_pass_backfills_a_store_made_before_it_and_is_idempotent)"
+ref = "the open-time pass builds the index for a store made before it"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''            claims += self.rederive_anchor_batch(batch)?;'''
+replace = '''            let _ = batch;'''
+
+[[mutant]]
+id = "kb-anchors/delete-keeps-claims"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(rewriting_or_removing_the_node_drops_its_claims)"
+ref = "removing a node removes its claims, not just their answers"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''            Self::CONTINUATION_RM_SCRIPT,
+            Self::ANCHORS_RM_SCRIPT,
+            Self::ANCHORS_DERIVED_RM_SCRIPT,
+        );'''
+replace = '''            Self::CONTINUATION_RM_SCRIPT,
+            "?[node_id, anchor_id] := node_id = '', anchor_id = '' :rm anchors {node_id, anchor_id}",
+            Self::ANCHORS_DERIVED_RM_SCRIPT,
+        );'''
+
+[[mutant]]
+id = "kb-anchors/own-id-claimed"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_node_never_anchors_its_own_id)"
+ref = "a node never claims its own id (#1075's drawer in the body)"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''        out.remove(&node.id);'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-anchors/bulk-import-no-claims"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(bulk_import_writes_the_claims_too)"
+ref = "bulk import records anchors as a node write does"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''        let anchor_rows: Vec<DataValue> = nodes.iter().flat_map(Self::anchor_rows).collect();'''
+replace = '''        let anchor_rows: Vec<DataValue> = Vec::new();'''
+[[mutant]]
+id = "kb-anchors/heal-off"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_round_trip_through_an_older_binary_is_healed_at_the_next_open)"
+ref = "an open re-derives what an older binary wrote without claims"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''        let stale = self.nodes_without_current_anchors()?;'''
+replace = '''        let stale: Vec<String> = Vec::new();'''
+
+[[mutant]]
+id = "kb-anchors/marker-not-written"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_write_leaves_its_claims_current_so_an_open_re_derives_nothing)"
+ref = "a write marks its claims current, so an open re-derives nothing"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/links.rs"
+find = '''            Self::ANCHORS_PUT_SCRIPT,
+            Self::ANCHORS_DERIVED_PUT_SCRIPT,'''
+replace = '''            Self::ANCHORS_PUT_SCRIPT,
+            "?[node_id, updated_at] := node_id = '', updated_at = 0 :rm anchors_derived {node_id}",'''
+
+[[mutant]]
+id = "kb-anchors/lookup-scans"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_anchor_lookup_is_index_seeks_not_a_scan)"
+ref = "an anchor lookup seeks the index, never scans the relation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''"?[node_id, body_sha, body] := a = $id, \
+         *anchors:by_anchor{anchor_id: a, node_id}, \
+         *anchors{node_id, anchor_id: a, body_sha}, *nodes{id: node_id, body}";'''
+replace = '''"?[node_id, body_sha, body] := *anchors{node_id, anchor_id: a, body_sha}, \
+         *nodes{id: node_id, body}, a = $id, \
+         *anchors:by_anchor{anchor_id: a, node_id}";'''
+
+[[mutant]]
+id = "kb-anchors/batch-overwrites-a-concurrent-write"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_write_landing_inside_a_re_derivation_batch_is_kept)"
+ref = "a re-derivation batch replaces only nodes whose row is still the one it read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''               same[n] := m[n, u], *nodes{id: n, updated_at: u}\n\'''
+replace = '''               same[n] := m[n, u]\n\'''
+

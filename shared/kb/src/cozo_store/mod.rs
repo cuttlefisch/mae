@@ -32,6 +32,8 @@ pub use rederive::{RederiveReport, DERIVATION_VERSION};
 pub use typed_repair::{TypedRepairReport, TYPED_REPAIR_SUMMARY};
 
 mod agenda;
+mod anchors;
+pub use anchors::{AnchorLookup, AnchorReport};
 mod attachments;
 mod blocks;
 mod continuations;

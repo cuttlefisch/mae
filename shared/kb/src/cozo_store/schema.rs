@@ -319,6 +319,7 @@ impl CozoKbStore {
         // are held by the derivation lock above, with its longer budget).
         drop(_create_guard);
         store.ensure_derivation_current()?;
+        store.ensure_anchor_index_current()?;
         Ok(store)
     }
     /// Open an in-memory CozoDB store (for tests). No storage backend needed.
@@ -333,6 +334,7 @@ impl CozoKbStore {
         };
         store.ensure_schema()?;
         store.ensure_derivation_current()?;
+        store.ensure_anchor_index_current()?;
         Ok(store)
     }
     /// Create schema relations if they don't exist.
@@ -404,6 +406,16 @@ impl CozoKbStore {
         // a row it leaves behind is joined only through `nodes`.
         self.create_if_absent(NODE_CONTINUATIONS_DDL)?;
         self.create_if_absent(NODE_CONTINUATIONS_FTS_DDL)?;
+        // The anchor index: a sibling of `nodes` again, with each row's body
+        // fingerprint, so a row an older binary's rewrite left is never read.
+        self.create_if_absent(Self::ANCHORS_DDL)?;
+        self.create_if_absent(Self::ANCHORS_DERIVED_DDL)?;
+        if let Err(e) = self.run_mut(Self::ANCHORS_INDEX_DDL) {
+            let msg = e.to_string();
+            if !msg.contains("already exists") && !msg.contains("conflicts with") {
+                return Err(cozo_err(e));
+            }
+        }
 
         // Pending updates (offline queue)
         self.create_if_absent(
