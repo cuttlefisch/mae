@@ -5,7 +5,7 @@
 use crate::error::{DeclError, DeclErrorKind as E};
 use crate::model::*;
 use crate::tables::{read_table, schema_rows, Shape};
-use mae_org::{Headline, ParseOptions, Span, Table};
+use mae_org::{Headline, ParseOptions, Span, SyntaxKind, SyntaxNode, Table};
 
 /// A type note as read: the model, and everything wrong with it.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,8 +92,21 @@ pub fn read(text: &str) -> Reading {
         read_decl(&h, &mut ty, &mut errors);
     }
     duplicates(&ty, &mut errors);
+    with_lines(text, &mut errors);
     errors.sort_by_key(|e| (e.span.start, e.kind));
     Reading { ty, errors }
+}
+
+/// A misplaced drawer's error says its line: the text there is not where a
+/// reader of the note would look for a declaration.
+fn with_lines(text: &str, errors: &mut [DeclError]) {
+    for e in errors.iter_mut().filter(|e| e.kind == E::MisplacedDrawer) {
+        let line = text[..(e.span.start as usize).min(text.len())]
+            .matches('\n')
+            .count()
+            + 1;
+        e.detail = format!("line {line}: {}", e.detail);
+    }
 }
 
 fn props_of(properties: Vec<mae_org::Property>) -> Vec<Prop> {
@@ -125,10 +138,50 @@ fn pins(p: &Prop, errors: &mut Vec<DeclError>) -> Vec<Pin> {
         .collect()
 }
 
+/// A `:PROPERTIES:` drawer in `h`'s own section that is not its property
+/// drawer (text comes first), and that holds a line with `key`. Org reads it
+/// as a plain drawer; so does this reader, and says so.
+fn misplaced_drawer(h: &Headline, key: &str) -> Option<SyntaxNode> {
+    let section = h.section()?;
+    let has_key = |text: &str| {
+        text.lines().any(|l| {
+            l.trim_start()
+                .to_ascii_uppercase()
+                .starts_with(&format!(":{key}:"))
+        })
+    };
+    section.descendants().find(|n| {
+        let text = n.text().to_string();
+        n.kind() == SyntaxKind::DRAWER
+            && text
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with(":PROPERTIES:")
+            && has_key(&text)
+    })
+}
+
+fn misplaced(h: &Headline, drawer: &SyntaxNode, what: &str) -> DeclError {
+    DeclError::new(
+        E::MisplacedDrawer,
+        Span::of(drawer),
+        format!(
+            "the :PROPERTIES: drawer under \"{}\" follows text, so Org reads it as a plain drawer \
+             and {what} is not read: move the text after :END:",
+            h.title()
+        ),
+    )
+}
+
 fn read_decl(h: &Headline, ty: &mut KbType, errors: &mut Vec<DeclError>) {
     let span = Span::of(h.syntax());
     let Some(drawer) = h.property_drawer() else {
-        return; // prose: a headline with no drawer declares nothing
+        // Prose: a headline with no drawer declares nothing. A declaration
+        // drawer placed after text is refused, never dropped in silence.
+        if let Some(d) = misplaced_drawer(h, "DECL") {
+            errors.push(misplaced(h, &d, "its declaration"));
+        }
+        return;
     };
     let props = props_of(drawer.properties());
     let title = h.title();
@@ -301,6 +354,12 @@ fn kind_tables(kind: &mut Kind, errors: &mut Vec<DeclError>) {
 
 fn vocab_value(h: &Headline, errors: &mut Vec<DeclError>) -> Option<VocabValue> {
     let span = Span::of(h.syntax());
+    if h.property_drawer().is_none() {
+        if let Some(d) = misplaced_drawer(h, "ID") {
+            errors.push(misplaced(h, &d, "the value"));
+            return None;
+        }
+    }
     let props = h
         .property_drawer()
         .map(|d| props_of(d.properties()))

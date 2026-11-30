@@ -49,6 +49,11 @@ pub enum DeclErrorKind {
     BadVocabulary,
     /// A vocabulary value headline without an `:ID:`.
     ValueWithoutId,
+    /// A `:PROPERTIES:` drawer holding a declaration (or a value's `:ID:`)
+    /// that is not its headline's, because text comes between them: Org
+    /// reads it as a plain drawer, so neither this reader nor any other
+    /// may take it as the headline's (#1137, the #1075 shape).
+    MisplacedDrawer,
     /// `:ORDER:` that is not an integer.
     BadOrder,
     // Composition (D3, D16): across a KB's type notes and what they extend.
@@ -111,6 +116,7 @@ impl DeclErrorKind {
             BadIdentifiedBy => "bad-identified-by",
             BadVocabulary => "bad-vocabulary",
             ValueWithoutId => "value-without-id",
+            MisplacedDrawer => "misplaced-drawer",
             BadOrder => "bad-order",
             UnknownPin => "unknown-pin",
             ExtendsCycle => "extends-cycle",
