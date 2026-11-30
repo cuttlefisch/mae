@@ -437,6 +437,12 @@ pub trait KbStore: Send + Sync {
         self.get_node(id)
     }
 
+    /// Where `id` is held: a node, an anchor inside one node, claimed by
+    /// several, or nowhere. No default: a store without an anchor index says
+    /// so in its impl (`AnchorLookup::of_node`), rather than inheriting a
+    /// silent "nowhere".
+    fn node_of_anchor(&self, id: &str) -> Result<crate::AnchorLookup, KbStoreError>;
+
     fn list_ids(&self, prefix: Option<&str>) -> Result<Vec<String>, KbStoreError>;
 
     // --- Search ---

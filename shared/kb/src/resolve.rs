@@ -11,6 +11,13 @@
 //! among the other KBs the reader may read: one match resolves, two or more
 //! are `Ambiguous` (never settled by KB order), none is `Dangling`.
 //!
+//! **Anchors.** An id may name a place inside a node rather than a node (a
+//! headline or item id in its body, [`crate::CozoKbStore::node_of_anchor`]).
+//! It resolves to the node that holds it, with the id kept as the `anchor`.
+//! A node's own id always wins over an anchor of the same text, and an anchor
+//! two nodes of one KB claim resolves to nothing (`AmbiguousAnchor`), in its
+//! own KB as in any other: the conflict is reported, never settled by a pick.
+//!
 //! @ai-caution: [kb-access] A KB the reader may not read is never looked
 //! into: a target qualified to it is `Unresolvable` whether the node exists
 //! there or not, and identically when the KB is unknown or unavailable (no
@@ -20,6 +27,7 @@
 use std::collections::BTreeMap;
 
 use crate::store::{KbStore, KbStoreError};
+use crate::AnchorLookup;
 use crate::Node;
 use mae_sync::portable_name::fold_key;
 
@@ -136,20 +144,46 @@ impl crate::CozoKbStore {
     }
 }
 
-/// Whether a KB holds a node. Existence only: no content is read.
+/// Where a KB holds an id: as a node (`NotAnchor`), as an anchor inside one
+/// node, in conflict, or not at all. Existence only: no content is returned.
+///
+/// There is no default: a holder with no anchor index says so in its own
+/// impl ([`AnchorLookup::of_node`]), so one that has an index cannot lose it
+/// by forgetting to override a method.
 pub trait NodeExists {
-    fn has_node(&self, id: &str) -> Result<bool, KbStoreError>;
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError>;
 }
 
-impl NodeExists for crate::CozoKbStore {
-    fn has_node(&self, id: &str) -> Result<bool, KbStoreError> {
-        Ok(self.get_node_light(id)?.is_some())
+impl AnchorLookup {
+    /// The answer of a holder that has nodes but no anchor index.
+    pub fn of_node(exists: bool) -> AnchorLookup {
+        if exists {
+            AnchorLookup::NotAnchor
+        } else {
+            AnchorLookup::None
+        }
     }
 }
 
+impl NodeExists for crate::CozoKbStore {
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
+        self.node_of_anchor(id)
+    }
+}
+
+/// A store held as `dyn KbStore`, for the resolver.
+pub struct StoreNodes<'a>(pub &'a dyn KbStore);
+
+impl NodeExists for StoreNodes<'_> {
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
+        self.0.node_of_anchor(id)
+    }
+}
+
+/// The in-memory KB keeps no anchor index: nodes only.
 impl NodeExists for crate::KnowledgeBase {
-    fn has_node(&self, id: &str) -> Result<bool, KbStoreError> {
-        Ok(self.get(id).is_some())
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
+        Ok(AnchorLookup::of_node(self.get(id).is_some()))
     }
 }
 
@@ -165,12 +199,20 @@ pub struct ResolverKb<'a> {
 /// What a target resolves to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
-    /// The node, in the KB named.
-    Resolved { kb: String, id: String },
+    /// The node, in the KB named. `anchor` is the id as written when it names
+    /// a place inside that node rather than the node itself.
+    Resolved {
+        kb: String,
+        id: String,
+        anchor: Option<String>,
+    },
     /// In no KB the reader may read.
     Dangling,
     /// Absent from its own KB and in two or more others (their names, sorted).
     Ambiguous { kbs: Vec<String> },
+    /// An anchor two or more nodes of one KB claim: it resolves to none of
+    /// them (ADR-121 D10's no-pick rule). Their ids, sorted.
+    AmbiguousAnchor { kb: String, nodes: Vec<String> },
     /// Names a KB the reader may not read, or one unknown or unavailable.
     Unresolvable,
 }
@@ -259,12 +301,9 @@ impl<'a> Resolver<'a> {
                 .find(|k| k.kb_id.as_deref().and_then(canonical_uuid).as_deref() == Some(w))
         });
         match target {
-            Some(k) if (self.readable)(&k.name) => match k.nodes.has_node(id) {
-                Ok(true) => Resolution::Resolved {
-                    kb: k.name.clone(),
-                    id: id.to_string(),
-                },
-                Ok(false) => Resolution::Dangling,
+            Some(k) if (self.readable)(&k.name) => match k.nodes.locate(id) {
+                Ok(AnchorLookup::None) => Resolution::Dangling,
+                Ok(found) => in_kb(&k.name, id, found),
                 Err(_) => Resolution::Unresolvable,
             },
             _ => Resolution::Unresolvable,
@@ -276,39 +315,72 @@ impl<'a> Resolver<'a> {
             Some(k) if (self.readable)(&k.name) => k,
             _ => return Resolution::Unresolvable,
         };
-        match own.nodes.has_node(id) {
-            Ok(true) => {
-                return Resolution::Resolved {
-                    kb: own.name.clone(),
-                    id: id.to_string(),
-                }
-            }
-            Ok(false) => {}
+        // Held in its own KB, as a node or an anchor, or claimed there by
+        // several nodes: settled there. A conflict is not passed on to the
+        // other KBs, which would let one of them pick.
+        match own.nodes.locate(id) {
+            Ok(AnchorLookup::None) => {}
+            Ok(found) => return in_kb(&own.name, id, found),
             Err(_) => return Resolution::Unresolvable,
         }
+        self.elsewhere(Some(from), id)
+    }
+
+    /// Resolve `id` written in no KB (a lookup by id alone, as `kb_get`
+    /// without a KB): every readable KB counts alike, so one holder resolves
+    /// and two are `Ambiguous`, by the same rule as an unqualified target's
+    /// lookup outside its own KB.
+    pub fn resolve_anywhere(&self, id: &str) -> Resolution {
+        self.elsewhere(None, id)
+    }
+
+    fn elsewhere(&self, skip: Option<&str>, id: &str) -> Resolution {
         let mut found = Vec::new();
         let mut unavailable = false;
         for k in self
             .kbs
             .iter()
-            .filter(|k| k.name != from && (self.readable)(&k.name))
+            .filter(|k| Some(k.name.as_str()) != skip && (self.readable)(&k.name))
         {
-            match k.nodes.has_node(id) {
-                Ok(true) => found.push(k.name.clone()),
-                Ok(false) => {}
+            match k.nodes.locate(id) {
+                Ok(AnchorLookup::None) => {}
+                Ok(at) => found.push((k.name.clone(), at)),
                 Err(_) => unavailable = true,
             }
         }
         match (found.len(), unavailable) {
-            (n, _) if n >= 2 => Resolution::Ambiguous { kbs: found },
+            (n, _) if n >= 2 => Resolution::Ambiguous {
+                kbs: found.into_iter().map(|(kb, _)| kb).collect(),
+            },
             // An unavailable KB might hold it too: one match is not "exactly one".
             (_, true) => Resolution::Unresolvable,
-            (1, false) => Resolution::Resolved {
-                kb: found.remove(0),
-                id: id.to_string(),
-            },
+            (1, false) => {
+                let (kb, at) = found.remove(0);
+                in_kb(&kb, id, at)
+            }
             _ => Resolution::Dangling,
         }
+    }
+}
+
+/// What `id`, found in `kb` as `at` (never `AnchorLookup::None`), resolves to.
+fn in_kb(kb: &str, id: &str, at: AnchorLookup) -> Resolution {
+    match at {
+        AnchorLookup::NotAnchor => Resolution::Resolved {
+            kb: kb.to_string(),
+            id: id.to_string(),
+            anchor: None,
+        },
+        AnchorLookup::Node(node) => Resolution::Resolved {
+            kb: kb.to_string(),
+            id: node,
+            anchor: Some(id.to_string()),
+        },
+        AnchorLookup::Ambiguous(nodes) => Resolution::AmbiguousAnchor {
+            kb: kb.to_string(),
+            nodes,
+        },
+        AnchorLookup::None => Resolution::Dangling,
     }
 }
 

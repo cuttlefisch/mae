@@ -4,6 +4,7 @@ pub(crate) use super::*;
 pub(crate) use tempfile::TempDir;
 
 mod kb_ops_activity_tests;
+mod kb_ops_anchor_tests;
 mod kb_ops_attach_tests;
 mod kb_ops_civil_date_tests;
 mod kb_ops_collab_sync_tests;
