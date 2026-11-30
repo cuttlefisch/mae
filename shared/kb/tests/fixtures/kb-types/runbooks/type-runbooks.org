@@ -6,6 +6,7 @@
 :TIES_TO: type:shop-map@1
 :COVERS: covers
 :COVERS_ORIGINS: property
+:MAP_GROUP: documents
 :END:
 #+title: Runbooks
 

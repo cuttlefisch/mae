@@ -12,6 +12,7 @@
       "type": "type:runbooks",
       "ties_to": "type:shop-map@1",
       "covers": "covers",
+      "group": "documents",
       "origins": [
         "property"
       ]
