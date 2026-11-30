@@ -405,6 +405,10 @@ struct MapPart {
     /// Model node id -> floor.
     floor_of: BTreeMap<String, String>,
     edges: Vec<NodeEdge>,
+    /// Map-KB nodes this audience may not see (proposed for a published
+    /// reader, rejected for anyone): never named, not even as a placement
+    /// target.
+    excluded: BTreeSet<String>,
 }
 
 fn map_part(
@@ -418,10 +422,12 @@ fn map_part(
         regions: Vec::new(),
         floor_of: BTreeMap::new(),
         edges: Vec::new(),
+        excluded: BTreeSet::new(),
     };
     let mut region_nodes = Vec::new();
     for node in map.nodes {
         let Some(proposed) = admitted(node, audience) else {
+            part.excluded.insert(node.id.clone());
             continue;
         };
         let Some(kind) = kind_of(map.ty, node) else {
@@ -442,7 +448,7 @@ fn map_part(
         part.nodes
             .push(map_node(map.kb, node, kind, facet, floor, proposed));
     }
-    part.regions = regions(&region_nodes, &part.floor_of);
+    part.regions = regions(map.kb, &region_nodes, &part.floor_of);
     part.nodes.sort_by(|a, b| a.id.cmp(&b.id));
     part
 }
@@ -479,7 +485,7 @@ fn map_node(
 
 /// Regions: a `:REGION: <relation>` node's members among model nodes, when
 /// they are all on one floor (a region spanning floors is a defect, left out).
-fn regions(nodes: &[(&Node, &Kind)], floor_of: &BTreeMap<String, String>) -> Vec<Region> {
+fn regions(kb: &str, nodes: &[(&Node, &Kind)], floor_of: &BTreeMap<String, String>) -> Vec<Region> {
     let mut out = Vec::new();
     for (node, kind) in nodes {
         let rel = kind
@@ -490,6 +496,8 @@ fn regions(nodes: &[(&Node, &Kind)], floor_of: &BTreeMap<String, String>) -> Vec
         let members: BTreeSet<String> = node_edges(node)
             .into_iter()
             .filter(|e| same_rel(&e.edge.rel, rel) && floor_of.contains_key(&e.edge.dst))
+            // A member qualified to another KB is not this KB's node.
+            .filter(|e| e.kb.as_deref().is_none_or(|k| k == kb))
             .map(|e| e.edge.dst)
             .collect();
         let floors: BTreeSet<&String> = members.iter().map(|m| &floor_of[m]).collect();
@@ -554,6 +562,9 @@ pub fn floor_model(
             }),
         }
     }
+    model
+        .tied
+        .sort_by(|a, b| (&a.kb, &a.ty).cmp(&(&b.kb, &b.ty)));
     finish(&mut model, map, &part, resolver);
     model.nodes = part.nodes;
     model.regions = part.regions;
@@ -573,7 +584,7 @@ fn placement(map: &KbNodes<'_>, part: &MapPart, r: &Resolver<'_>, model: &mut Fl
     for e in &part.edges {
         let placed = part.floor_of.contains_key(&e.edge.src)
             && placing.iter().any(|p| same_rel(p, &e.edge.rel));
-        if !placed {
+        if !placed || part.excluded.contains(&e.edge.dst) {
             continue;
         }
         if part.floor_of.contains_key(&e.edge.dst) && e.kb.as_deref().is_none_or(|k| k == map.kb) {
@@ -729,15 +740,15 @@ fn tied_group(
         }
         edges.extend(ne);
     }
-    let qualifier: BTreeMap<(String, String, String), Option<String>> = edges
-        .iter()
-        .map(|e| {
-            (
-                (e.edge.src.clone(), e.edge.dst.clone(), e.edge.rel.clone()),
-                e.kb.clone(),
-            )
-        })
-        .collect();
+    // Every qualifier each edge was written with (an edge is one per
+    // `(dst, rel, origin)`, so a second one comes from another origin).
+    let mut quals: BTreeMap<TypedEdge, BTreeSet<Option<String>>> = BTreeMap::new();
+    for e in &edges {
+        quals
+            .entry(e.edge.clone())
+            .or_default()
+            .insert(e.kb.clone());
+    }
     let ix = EdgeIndex::new(edges.iter().map(|e| e.edge.clone()));
     // Only the group's own nodes are in the model.
     let member_ids: BTreeSet<&str> = members.iter().map(|(n, _)| n.id.as_str()).collect();
@@ -745,10 +756,21 @@ fn tied_group(
         .iter()
         .filter(|e| member_ids.contains(e.edge.src.as_str()))
         .any(|e| resolve(r, t.kb, e) == Resolution::Unresolvable);
+    let ctx = TieCtx {
+        kb: t.kb,
+        spec: &spec,
+        last_rel: spec.rels.last().map(String::as_str).unwrap_or(""),
+        ix: &ix,
+        quals: &quals,
+        members: &member_ids,
+        map_kb: map.kb,
+        part,
+        r,
+    };
     let mut ties = BTreeSet::new();
     let mut nodes = Vec::new();
     for (node, proposed) in members {
-        let (mine, h) = ties_of(t.kb, node, &spec, &ix, &qualifier, map.kb, part, r);
+        let (mine, h) = ties_of(&ctx, node);
         hidden |= h;
         let mut floors: BTreeSet<String> = BTreeSet::new();
         floors.extend(mine.iter().map(|l| part.floor_of[&l.dst].clone()));
@@ -773,48 +795,64 @@ fn tied_group(
     Ok((g, ties.into_iter().collect(), hidden))
 }
 
-/// The tie links from one tied node: every covering path that ends at a map
-/// node, `via` the nodes between.
-#[allow(clippy::too_many_arguments)]
-fn ties_of(
-    kb: &str,
-    node: &Node,
-    spec: &PathSpec,
-    ix: &EdgeIndex,
-    qualifier: &BTreeMap<(String, String, String), Option<String>>,
-    map_kb: &str,
-    part: &MapPart,
-    r: &Resolver<'_>,
-) -> (Vec<TieLink>, bool) {
-    let Ok(w) = walk(ix, spec, &node.id, Limits::default()) else {
+/// What walking one tied KB's covering paths needs.
+struct TieCtx<'a> {
+    kb: &'a str,
+    spec: &'a PathSpec,
+    /// The covering relation itself: the path's last listed relation, the
+    /// only one a tie may end on (`has-step, covers` ends on `covers`).
+    last_rel: &'a str,
+    ix: &'a EdgeIndex,
+    quals: &'a BTreeMap<TypedEdge, BTreeSet<Option<String>>>,
+    members: &'a BTreeSet<&'a str>,
+    map_kb: &'a str,
+    part: &'a MapPart,
+    r: &'a Resolver<'a>,
+}
+
+impl TieCtx<'_> {
+    /// Whether every written form of `e` names another KB: a hop that may
+    /// not be followed inside this one.
+    fn foreign(&self, e: &TypedEdge) -> bool {
+        self.quals.get(e).is_some_and(|qs| {
+            qs.iter()
+                .all(|q| q.as_deref().is_some_and(|k| k != self.kb))
+        })
+    }
+}
+
+/// The tie links from one tied node: every covering path that ends, on the
+/// covering relation, at a map node, `via` the nodes between; and whether a
+/// member's last hop resolves `unresolvable`.
+fn ties_of(c: &TieCtx<'_>, node: &Node) -> (Vec<TieLink>, bool) {
+    let Ok(w) = walk(c.ix, c.spec, &node.id, Limits::default()) else {
         return (Vec::new(), false);
     };
     let mut out = Vec::new();
     let mut hidden = false;
     for path in &w.paths {
-        let last = path.last().expect("a path has an edge");
-        let q = qualifier
-            .get(&(last.src.clone(), last.dst.clone(), last.rel.clone()))
-            .cloned()
-            .flatten();
-        match r.resolve(kb, &last.dst, q.as_deref()) {
-            Resolution::Resolved { kb: k, id }
-                if k == map_kb && part.floor_of.contains_key(&id) =>
-            {
-                out.push(TieLink {
-                    src_kb: kb.to_string(),
-                    src: node.id.clone(),
-                    dst: id,
-                    rel: "covers",
-                    origin: last.origin.clone(),
-                    via: path[..path.len() - 1]
-                        .iter()
-                        .map(|e| e.dst.clone())
-                        .collect(),
-                })
+        let (last, between) = path.split_last().expect("a path has an edge");
+        if !same_rel(&last.rel, c.last_rel) || between.iter().any(|e| c.foreign(e)) {
+            continue;
+        }
+        let via: Vec<String> = between.iter().map(|e| e.dst.clone()).collect();
+        for q in c.quals.get(last).into_iter().flatten() {
+            match c.r.resolve(c.kb, &last.dst, q.as_deref()) {
+                Resolution::Resolved { kb, id }
+                    if kb == c.map_kb && c.part.floor_of.contains_key(&id) =>
+                {
+                    out.push(TieLink {
+                        src_kb: c.kb.to_string(),
+                        src: node.id.clone(),
+                        dst: id,
+                        rel: "covers",
+                        origin: last.origin.clone(),
+                        via: via.clone(),
+                    })
+                }
+                Resolution::Unresolvable => hidden |= c.members.contains(last.src.as_str()),
+                _ => {}
             }
-            Resolution::Unresolvable => hidden = true,
-            _ => {}
         }
     }
     (out, hidden)

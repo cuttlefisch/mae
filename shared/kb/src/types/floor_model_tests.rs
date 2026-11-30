@@ -395,41 +395,57 @@ fn docs_nodes() -> Vec<Node> {
 }
 
 fn mini_model(tied_ty: &KbType, audience: Audience) -> (FloorModel, Vec<MapNote>) {
-    let (ty, nodes, docs) = (mini_type(), mini_nodes(), docs_nodes());
     let secret = vec![n("host:secret", "host", &[], "")];
-    let (m1, m2, m3) = (in_memory(&nodes), in_memory(&docs), in_memory(&secret));
+    let docs = docs_nodes();
+    mini_model_with(mini_nodes(), &[(DOCS, tied_ty, &docs)], secret, audience)
+}
+
+/// The mini map with `extra` map nodes, the tied KBs given (in the order
+/// given), and the unreadable KB holding `secret`.
+fn mini_model_with(
+    map_nodes: Vec<Node>,
+    tied: &[(&str, &KbType, &[Node])],
+    secret: Vec<Node>,
+    audience: Audience,
+) -> (FloorModel, Vec<MapNote>) {
+    let ty = mini_type();
+    let m1 = in_memory(&map_nodes);
+    let m3 = in_memory(&secret);
+    let tied_mems: Vec<KnowledgeBase> = tied.iter().map(|(_, _, ns)| in_memory(ns)).collect();
     let readable = |kb: &str| kb != SECRET;
-    let r = Resolver::new(
-        vec![
-            ResolverKb {
-                name: MINI.into(),
-                kb_id: Some(MINI.into()),
-                nodes: &m1,
-            },
-            ResolverKb {
-                name: DOCS.into(),
-                kb_id: Some(DOCS.into()),
-                nodes: &m2,
-            },
-            ResolverKb {
-                name: SECRET.into(),
-                kb_id: Some(SECRET.into()),
-                nodes: &m3,
-            },
-        ],
-        &readable,
-    )
-    .unwrap();
+    let mut entries = vec![
+        ResolverKb {
+            name: MINI.into(),
+            kb_id: Some(MINI.into()),
+            nodes: &m1,
+        },
+        ResolverKb {
+            name: SECRET.into(),
+            kb_id: Some(SECRET.into()),
+            nodes: &m3,
+        },
+    ];
+    for ((id, _, _), mem) in tied.iter().zip(&tied_mems) {
+        entries.push(ResolverKb {
+            name: id.to_string(),
+            kb_id: Some(id.to_string()),
+            nodes: mem,
+        });
+    }
+    let r = Resolver::new(entries, &readable).unwrap();
     let map = KbNodes {
         kb: MINI,
         ty: &ty,
-        nodes: &nodes,
+        nodes: &map_nodes,
     };
-    let tied = [KbNodes {
-        kb: DOCS,
-        ty: tied_ty,
-        nodes: &docs,
-    }];
+    let tied: Vec<KbNodes> = tied
+        .iter()
+        .map(|(id, ty, ns)| KbNodes {
+            kb: id,
+            ty,
+            nodes: ns,
+        })
+        .collect();
     let out = floor_model(&map, &tied, &r, audience).unwrap();
     valid(&serde_json::to_value(&out.0).unwrap()).unwrap();
     out
@@ -558,4 +574,174 @@ fn a_tied_kb_that_does_not_tie_in_is_left_out_and_said() {
         assert_eq!(notes.len(), 1, "{extra}");
         assert!(notes[0].why.contains(why), "{extra}: {:?}", notes[0]);
     }
+}
+
+// ---- from the review: nothing excluded or foreign is named or followed ----
+
+#[test]
+fn a_hidden_or_excluded_placement_target_is_never_named() {
+    let mut nodes = mini_nodes();
+    nodes.push(n("vm:9", "vm", &[("hosted_on", "[[id:vm:p][p]]")], ""));
+    nodes.push(n("vm:10", "vm", &[("hosted_on", "[[id:vm:r][r]]")], ""));
+    let docs = docs_nodes();
+    let secret = || vec![n("host:secret", "host", &[], "")];
+    let ok = tied_type(TIED_OK);
+    let (p, _) = mini_model_with(
+        nodes.clone(),
+        &[(DOCS, &ok, &docs)],
+        secret(),
+        Audience::Published,
+    );
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(
+        !json.contains("vm:p") && !json.contains("vm:r"),
+        "{:?}",
+        p.unanchored
+    );
+    let (e, _) = mini_model_with(
+        nodes.clone(),
+        &[(DOCS, &ok, &docs)],
+        secret(),
+        Audience::Editor,
+    );
+    assert_eq!(
+        e.anchors.get("vm:9"),
+        Some(&vec!["vm:p".to_string()]),
+        "an editor sees it"
+    );
+    assert!(
+        !serde_json::to_string(&e).unwrap().contains("vm:r"),
+        "rejected: for no one"
+    );
+    // No existence oracle: whether the unreadable KB holds the host or not,
+    // the model is the same.
+    let (with, _) = mini_model_with(
+        nodes.clone(),
+        &[(DOCS, &ok, &docs)],
+        secret(),
+        Audience::Editor,
+    );
+    let (without, _) = mini_model_with(nodes, &[(DOCS, &ok, &docs)], Vec::new(), Audience::Editor);
+    assert_eq!(
+        serde_json::to_value(&with).unwrap(),
+        serde_json::to_value(&without).unwrap()
+    );
+}
+
+#[test]
+fn a_tie_ends_on_the_covering_relation_and_never_through_another_kb() {
+    let mut docs = docs_nodes();
+    // has-step straight to a host: no step covers it, so nothing is covered.
+    docs.push(n(
+        "proc:s",
+        "procedure",
+        &[("has_step", "[[id:host:b][b]]")],
+        "",
+    ));
+    // A step written as another KB's is not this KB's step:1.
+    docs.push(n(
+        "proc:f",
+        "procedure",
+        &[("has_step", &format!("[[id:step:1?kb={SECRET}][1]]"))],
+        "",
+    ));
+    let ok = tied_type(TIED_OK);
+    let (m, _) = mini_model_with(
+        mini_nodes(),
+        &[(DOCS, &ok, &docs)],
+        Vec::new(),
+        Audience::Editor,
+    );
+    let from = |src: &str| m.tie_links.iter().filter(|l| l.src == src).count();
+    assert_eq!(from("proc:s"), 0, "{:?}", m.tie_links);
+    assert_eq!(from("proc:f"), 0, "{:?}", m.tie_links);
+    assert_eq!(from("proc:a"), 1, "the composed path still ties");
+}
+
+#[test]
+fn a_region_member_qualified_to_another_kb_is_not_this_kbs_node() {
+    let mut nodes = mini_nodes();
+    nodes.push(n(
+        "cluster:q",
+        "cluster",
+        &[(
+            "has_member",
+            &format!("[[id:vm:1?kb={SECRET}][1]] [[id:vm:2][2]]"),
+        )],
+        "",
+    ));
+    let ok = tied_type(TIED_OK);
+    let docs = docs_nodes();
+    let (m, _) = mini_model_with(nodes, &[(DOCS, &ok, &docs)], Vec::new(), Audience::Editor);
+    let q = m.regions.iter().find(|r| r.id == "cluster:q").unwrap();
+    assert_eq!(q.members, ["vm:2"]);
+}
+
+#[test]
+fn tied_groups_come_out_in_one_order_whatever_order_they_are_given() {
+    const DOCS2: &str = "d9e8f7a6-5b4c-4d3e-8f2a-1b0c9d8e7f44";
+    let ok = tied_type(TIED_OK);
+    let docs = docs_nodes();
+    let other = vec![n(
+        "proc:z",
+        "procedure",
+        &[("covers", "[[id:host:b][b]]")],
+        "",
+    )];
+    let order = |m: &FloorModel| m.tied.iter().map(|g| g.kb.clone()).collect::<Vec<_>>();
+    let (a, _) = mini_model_with(
+        mini_nodes(),
+        &[(DOCS, &ok, &docs), (DOCS2, &ok, &other)],
+        Vec::new(),
+        Audience::Editor,
+    );
+    let (b, _) = mini_model_with(
+        mini_nodes(),
+        &[(DOCS2, &ok, &other), (DOCS, &ok, &docs)],
+        Vec::new(),
+        Audience::Editor,
+    );
+    assert_eq!(order(&a), order(&b));
+    assert_eq!(
+        serde_json::to_value(&a).unwrap(),
+        serde_json::to_value(&b).unwrap()
+    );
+}
+
+#[test]
+fn only_a_node_in_the_model_can_hide_something() {
+    // A world with nothing hidden from the model's own nodes...
+    let nodes: Vec<Node> = mini_nodes()
+        .into_iter()
+        .filter(|n| n.id != "vm:3")
+        .collect();
+    let mut docs: Vec<Node> = docs_nodes()
+        .into_iter()
+        .filter(|n| n.id != "proc:h")
+        .collect();
+    // ... and a note that is no member (no kind of the tied type) linking
+    // into the unreadable KB, reached through a member's step.
+    let secret = format!("[[id:host:secret?kb={SECRET}][s]]");
+    docs.push(n("note:x", "note", &[("covers", &secret)], ""));
+    docs.push(n(
+        "proc:n",
+        "procedure",
+        &[("has_step", "[[id:note:x][x]]")],
+        "",
+    ));
+    let ok = tied_type(TIED_OK);
+    let (m, _) = mini_model_with(
+        nodes.clone(),
+        &[(DOCS, &ok, &docs)],
+        Vec::new(),
+        Audience::Editor,
+    );
+    assert!(
+        !m.some_hidden,
+        "a link from outside the model hides nothing in it"
+    );
+    // The same link from a member does.
+    docs.push(n("proc:m", "procedure", &[("covers", &secret)], ""));
+    let (m, _) = mini_model_with(nodes, &[(DOCS, &ok, &docs)], Vec::new(), Audience::Editor);
+    assert!(m.some_hidden);
 }
