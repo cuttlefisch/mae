@@ -5,7 +5,7 @@
 use super::*;
 use crate::NodeKind;
 use proptest::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const U1: &str = "6f1c2a8e-4b1d-4c55-9a3e-0d8f7b1e2c11";
 const U2: &str = "b7e0d3f2-9c4a-4e1b-8f6d-2a5c9e8b1d22";
@@ -136,16 +136,22 @@ fn the_store_finds_its_declaration_through_the_kind_index() {
 /// A KB's nodes, or one that fails (unavailable), or one that must never be
 /// asked (a KB the reader may not read).
 enum Kb {
-    Has(BTreeSet<String>),
+    /// Its nodes, and the anchors its nodes claim (anchor -> claimants).
+    Has(BTreeSet<String>, BTreeMap<String, Vec<String>>),
     Fails,
     // Held only to say what the reader may not see; never read.
     Never(#[allow(dead_code)] BTreeSet<String>),
 }
 
 impl NodeExists for Kb {
-    fn has_node(&self, id: &str) -> Result<bool, KbStoreError> {
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
         match self {
-            Kb::Has(s) => Ok(s.contains(id)),
+            Kb::Has(s, _) if s.contains(id) => Ok(AnchorLookup::NotAnchor),
+            Kb::Has(_, anchors) => Ok(match anchors.get(id).map(Vec::as_slice) {
+                Some([one]) => AnchorLookup::Node(one.clone()),
+                Some(many) if many.len() > 1 => AnchorLookup::Ambiguous(many.to_vec()),
+                _ => AnchorLookup::None,
+            }),
             Kb::Fails => Err(KbStoreError::Storage("unavailable".into())),
             Kb::Never(_) => panic!("an unreadable KB was consulted for {id}"),
         }
@@ -153,7 +159,18 @@ impl NodeExists for Kb {
 }
 
 fn has(ids: &[&str]) -> Kb {
-    Kb::Has(ids.iter().map(|s| s.to_string()).collect())
+    anchored(ids, &[])
+}
+
+/// A KB with `ids`, whose nodes claim `anchors` (anchor, claimants).
+fn anchored(ids: &[&str], anchors: &[(&str, &[&str])]) -> Kb {
+    Kb::Has(
+        ids.iter().map(|s| s.to_string()).collect(),
+        anchors
+            .iter()
+            .map(|(a, by)| (a.to_string(), by.iter().map(|s| s.to_string()).collect()))
+            .collect(),
+    )
 }
 
 fn never(ids: &[&str]) -> Kb {
@@ -172,6 +189,7 @@ fn ok(kb: &str, id: &str) -> Resolution {
     Resolution::Resolved {
         kb: kb.into(),
         id: id.into(),
+        anchor: None,
     }
 }
 
@@ -204,6 +222,131 @@ fn unqualified_targets_resolve_in_their_own_kb_first_then_once_elsewhere() {
     // From another KB, "its own" is that KB.
     assert_eq!(r.resolve("a", "x", None), ok("a", "x"));
     assert_eq!(r.resolve("b", "y", None), ok("own", "y"));
+}
+
+fn at(kb: &str, node: &str, anchor: &str) -> Resolution {
+    Resolution::Resolved {
+        kb: kb.into(),
+        id: node.into(),
+        anchor: Some(anchor.into()),
+    }
+}
+
+#[test]
+fn an_anchor_resolves_to_the_node_that_holds_it_in_any_kb_and_qualified() {
+    let own = anchored(&["n"], &[("step:1", &["n"])]);
+    let other = anchored(&["m"], &[("step:2", &["m"])]);
+    let readable = |_: &str| true;
+    let r = Resolver::new(
+        vec![
+            entry("own", Some(U1), &own),
+            entry("other", Some(U2), &other),
+        ],
+        &readable,
+    )
+    .unwrap();
+    assert_eq!(r.resolve("own", "step:1", None), at("own", "n", "step:1"));
+    assert_eq!(r.resolve("own", "step:2", None), at("other", "m", "step:2"));
+    assert_eq!(
+        r.resolve("own", "step:2", Some(U2)),
+        at("other", "m", "step:2")
+    );
+    assert_eq!(r.resolve("own", "step:1", Some(U2)), Resolution::Dangling);
+    assert_eq!(
+        r.resolve("own", "n", None),
+        ok("own", "n"),
+        "a node is itself"
+    );
+}
+
+/// ADR-121 D10, decision (a): every kind of anchor conflict resolves to
+/// nothing and says why; none is settled by picking a claimant or a KB.
+#[test]
+fn every_kind_of_anchor_conflict_resolves_to_nothing_and_is_reported() {
+    let own = anchored(
+        &["n1", "n2", "shadow"],
+        &[("twice", &["n1", "n2"]), ("shadow", &["n1"])],
+    );
+    // Another KB holds "twice" as a node: the own KB's conflict must not be
+    // passed on to it, which would pick it.
+    let a = anchored(&["twice", "split"], &[("both", &["m1", "m2"])]);
+    let b = anchored(&["b1"], &[("split", &["b1"])]);
+    let readable = |_: &str| true;
+    let r = Resolver::new(
+        vec![
+            entry("own", Some(U1), &own),
+            entry("a", Some(U2), &a),
+            entry("b", Some(U3), &b),
+        ],
+        &readable,
+    )
+    .unwrap();
+    let two_in = |kb: &str, n: [&str; 2]| Resolution::AmbiguousAnchor {
+        kb: kb.into(),
+        nodes: n.iter().map(|s| s.to_string()).collect(),
+    };
+    // Two nodes of its own KB claim it.
+    assert_eq!(r.resolve("own", "twice", None), two_in("own", ["n1", "n2"]));
+    // Two nodes of the one other KB that holds it claim it.
+    assert_eq!(r.resolve("own", "both", None), two_in("a", ["m1", "m2"]));
+    // Qualified to that KB: the same, not a pick.
+    assert_eq!(
+        r.resolve("own", "both", Some(U2)),
+        two_in("a", ["m1", "m2"])
+    );
+    // A node in one other KB and an anchor in another: two KBs hold it.
+    assert_eq!(
+        r.resolve("own", "split", None),
+        Resolution::Ambiguous {
+            kbs: vec!["a".into(), "b".into()]
+        }
+    );
+    // A node's own id that a body also claims: the node, never the anchor.
+    assert_eq!(r.resolve("own", "shadow", None), ok("own", "shadow"));
+}
+
+/// The resolver over a real store reads the anchor index: a headline id
+/// resolves to its node, stops resolving when the headline goes, and two
+/// claimants resolve to nothing.
+#[test]
+fn the_resolver_reads_a_stores_anchor_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = crate::CozoKbStore::open(tmp.path().join("kb")).unwrap();
+    let with = |id: &str, anchor: &str| {
+        Node::new(
+            id,
+            "T",
+            NodeKind::Note,
+            format!("Intro.\n* Part\n:PROPERTIES:\n:ID: {anchor}\n:END:\nText.\n"),
+        )
+    };
+    store.insert_node(&with("n1", "part:a")).unwrap();
+    let readable = |_: &str| true;
+    let resolve = |id: &str| {
+        let kb = ResolverKb {
+            name: "kb".into(),
+            kb_id: Some(U1.into()),
+            nodes: &store,
+        };
+        Resolver::new(vec![kb], &readable)
+            .unwrap()
+            .resolve("kb", id, None)
+    };
+    assert_eq!(resolve("part:a"), at("kb", "n1", "part:a"));
+    store.insert_node(&with("n2", "part:a")).unwrap();
+    assert_eq!(
+        resolve("part:a"),
+        Resolution::AmbiguousAnchor {
+            kb: "kb".into(),
+            nodes: vec!["n1".into(), "n2".into()]
+        }
+    );
+    store.insert_node(&with("n2", "part:b")).unwrap();
+    store
+        .insert_node(&Node::new("n1", "T", NodeKind::Note, "No parts."))
+        .unwrap();
+    assert_eq!(resolve("part:a"), Resolution::Dangling);
+    assert_eq!(resolve("part:b"), at("kb", "n2", "part:b"));
 }
 
 #[test]
@@ -388,7 +531,7 @@ proptest! {
         let ok_read = |kb: &str| can(names.iter().position(|n| *n == kb).unwrap());
         let world = |content: &Vec<BTreeSet<u8>>, ids: &Vec<Option<usize>>| -> (Vec<Kb>, Vec<Option<&str>>) {
             let kbs = (0..4)
-                .map(|i| if can(i) { Kb::Has(set(&content[i])) } else { Kb::Never(set(&content[i])) })
+                .map(|i| if can(i) { Kb::Has(set(&content[i]), BTreeMap::new()) } else { Kb::Never(set(&content[i])) })
                 .collect();
             (kbs, ids.iter().map(|o| o.map(|q| pool[q])).collect())
         };

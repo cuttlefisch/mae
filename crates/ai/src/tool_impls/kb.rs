@@ -109,25 +109,44 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
     Ok(Some(val))
 }
 
+/// A node read from one named KB. `anchor` is present only when the id asked
+/// for names a place inside the node rather than the node.
+fn scoped_json(s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
+    let mut v = serde_json::json!({
+        "id": s.node.id,
+        "title": s.node.title,
+        "kind": s.node.kind,
+        "body": s.node.body,
+        "tags": s.node.tags,
+        "links_from": s.links_from,
+        "links_to": s.links_to,
+        "instance": kb,
+    });
+    if let Some(anchor) = s.anchor {
+        v["anchor"] = serde_json::json!(anchor);
+    }
+    v
+}
+
 pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<String, String> {
     let id = args
         .get("id")
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let found = match args.get("kb").and_then(|v| v.as_str()) {
-        Some(kb) => editor.kb_get_in(kb, id)?.map(|s| {
-            serde_json::json!({
-                "id": s.node.id,
-                "title": s.node.title,
-                "kind": s.node.kind,
-                "body": s.node.body,
-                "tags": s.node.tags,
-                "links_from": s.links_from,
-                "links_to": s.links_to,
-                "instance": kb,
-            })
-        }),
-        None => node_json(editor, id)?,
+        Some(kb) => editor.kb_get_in(kb, id)?.map(|s| scoped_json(s, kb)),
+        // An id no tier holds as a node may name a place inside one (an
+        // anchor, ADR-121 D10): it reads as that node, saying so.
+        None => match node_json(editor, id)? {
+            Some(v) => Some(v),
+            None => match editor.kb_anchor_anywhere(id)? {
+                Some((kb, node)) => editor.kb_get_in(&kb, &node)?.map(|mut s| {
+                    s.anchor = Some(id.to_string());
+                    scoped_json(s, &kb)
+                }),
+                None => None,
+            },
+        },
     };
     match found {
         Some(v) => {

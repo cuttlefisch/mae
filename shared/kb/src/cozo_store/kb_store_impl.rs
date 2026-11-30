@@ -208,6 +208,10 @@ impl KbStore for CozoKbStore {
         )
     }
 
+    fn node_of_anchor(&self, id: &str) -> Result<crate::AnchorLookup, KbStoreError> {
+        CozoKbStore::node_of_anchor(self, id)
+    }
+
     fn get_node_light(&self, id: &str) -> Result<Option<Node>, KbStoreError> {
         // Same column ORDER as `get_node`, stopping before `crdt_doc`, so the
         // shared `row_to_node` decoder works unchanged: it reads `has_crdt`
