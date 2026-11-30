@@ -362,12 +362,21 @@ impl CozoKbStore {
     /// [`Self::bulk_import`]'s continuation rows. Each node's continuation,
     /// which the copied `links` rows already derive from: without it a
     /// migrated store kept the edges and lost the text and its search entry.
+    /// And their anchor claims, which the same text derives.
     fn bulk_put_continuations(&self, nodes: &[Node]) -> Result<(), KbStoreError> {
         let cont_rows: Vec<DataValue> = nodes.iter().flat_map(Self::continuation_rows).collect();
         if !cont_rows.is_empty() {
             self.run_mut_params(
                 Self::CONTINUATION_PUT_SCRIPT,
                 btree_params([("cont_rows", DataValue::List(cont_rows))]),
+            )
+            .map_err(cozo_err)?;
+        }
+        let anchor_rows: Vec<DataValue> = nodes.iter().flat_map(Self::anchor_rows).collect();
+        if !anchor_rows.is_empty() {
+            self.run_mut_params(
+                Self::ANCHORS_PUT_SCRIPT,
+                btree_params([("anchor_rows", DataValue::List(anchor_rows))]),
             )
             .map_err(cozo_err)?;
         }

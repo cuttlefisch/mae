@@ -427,6 +427,7 @@ impl CozoKbStore {
         for (key, rows) in [
             ("attachment_rows", Self::attachment_rows(node)),
             ("cont_rows", Self::continuation_rows(node)),
+            ("anchor_rows", Self::anchor_rows(node)),
         ] {
             params.insert(key.into(), DataValue::List(rows));
         }
@@ -438,7 +439,7 @@ impl CozoKbStore {
         // then saw "database is locked".
         #[allow(unused_mut)]
         let mut script = format!(
-            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::NODE_PUT_SCRIPT,
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_BULK_SCRIPT.replace("$rows", "$link_rows"),
@@ -454,6 +455,8 @@ impl CozoKbStore {
             Self::ATTACHMENTS_BULK_SCRIPT.replace("$rows", "$attachment_rows"),
             Self::CONTINUATION_RM_SCRIPT,
             Self::CONTINUATION_PUT_SCRIPT,
+            Self::ANCHORS_RM_SCRIPT,
+            Self::ANCHORS_PUT_SCRIPT,
         );
         #[cfg(test)]
         if super::test_hooks::fail_after_node_row() {

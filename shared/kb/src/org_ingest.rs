@@ -232,6 +232,29 @@ pub fn transclusions_of_body(body: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The ids `text` holds below its file level: every headline and list item
+/// with an `:ID:`, and every `:ID:` in a region Org does not render, sorted
+/// and once each. In a stored body (a seeded file is one node, ADR-112) these
+/// are the node's anchors: ids that name a place in it, not a node of their
+/// own. The same set the seed calls anchors.
+pub fn anchors_of_text(text: &str) -> Vec<String> {
+    let (_, sem) = derive(text);
+    let mut out: Vec<String> = sem
+        .nodes
+        .iter()
+        .filter(|n| n.origin != mae_org::NodeOrigin::File)
+        .map(|n| n.id.clone())
+        .collect();
+    for d in &sem.diagnostics {
+        if let mae_org::SemanticDiagnostic::IdInUnrenderedRegion { id, .. } = d {
+            out.push(id.clone());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Every node of an org file. See [`parse_file`].
 pub fn parse_nodes(text: &str) -> Vec<Node> {
     parse_file(text).nodes

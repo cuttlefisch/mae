@@ -103,7 +103,9 @@ pub mod remote_hub;
 pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};
-pub use cozo_store::{CozoKbStore, DrawerRepairReport, FoldReport, TypedRepairReport};
+pub use cozo_store::{
+    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, TypedRepairReport,
+};
 
 /// The `source_version` MAE stamps on the nodes it seeds (`NodeSource::Seed`).
 /// Bump when what a seeded node holds is derived differently, so a consumer
