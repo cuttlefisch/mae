@@ -520,3 +520,66 @@ async fn a_broken_map_type_is_named_in_the_refusal() {
         e.message
     );
 }
+
+/// A covering step that names a place inside a map node (a headline id in its
+/// text, read from the daemon's own anchor claims; no projection exists here)
+/// ties to that node; one whose target two map nodes hold is listed as
+/// ambiguous and drawn nowhere.
+#[tokio::test]
+async fn a_tie_through_a_hub_anchor_ties_its_node_and_an_ambiguous_one_is_listed() {
+    let w = world(None).await;
+    let part = |id: &str| format!("\n* Part\n:PROPERTIES:\n:ID: {id}\n:END:\nText.\n");
+    let mut map = nodes("map");
+    for n in map.iter_mut() {
+        match n.id.as_str() {
+            "srv:a1-2" => n
+                .body
+                .push_str(&format!("{}{}", part("port:a1-2"), part("port:both"))),
+            "vm:015" => n.body.push_str(&part("port:both")),
+            _ => {}
+        }
+    }
+    put_kb(&w.store, MAP, &w.me, &[], &map).await;
+    let mut runbooks = nodes("runbooks");
+    let step = |id: &str, to: &str| {
+        let text = format!(
+            ":PROPERTIES:\n:ID: {id}\n:KIND: step\n:COVERS: [[id:{to}][target]]\n:END:\n#+title: S\n"
+        );
+        mae_kb::org_ingest::parse_file(&text).nodes.remove(0)
+    };
+    runbooks.push(step("step:anchor", "port:a1-2"));
+    runbooks.push(step("step:amb", "port:both"));
+    let proc = ":PROPERTIES:\n:ID: proc:anchors\n:KIND: procedure\n\
+                :HAS_STEP: [[id:step:anchor][s]] [[id:step:amb][s]]\n:END:\n#+title: P\n";
+    runbooks.push(mae_kb::org_ingest::parse_file(proc).nodes.remove(0));
+    put_kb(&w.store, RUNBOOKS, &w.me, &[], &runbooks).await;
+
+    let got = model_as(&w, &w.me, MAP, 20_000).await.unwrap();
+    let ties: Vec<(&str, &str)> = got["tie_links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["src"].as_str().unwrap(), l["dst"].as_str().unwrap()))
+        .collect();
+    assert!(ties.contains(&("proc:anchors", "srv:a1-2")), "{ties:?}");
+    assert_eq!(
+        ties.iter().filter(|(s, _)| *s == "proc:anchors").count(),
+        1,
+        "the ambiguous step tied somewhere: {ties:?}"
+    );
+    // The procedure (through its step) and the step itself are both members
+    // whose covering tie names the conflicted anchor: each is listed.
+    let amb = |src: &str| {
+        json!({
+            "src_kb": RUNBOOKS,
+            "src": src,
+            "target": "port:both",
+            "kbs": [MAP],
+            "nodes": ["srv:a1-2", "vm:015"],
+        })
+    };
+    assert_eq!(
+        got["ambiguous"],
+        json!([amb("proc:anchors"), amb("step:amb")])
+    );
+}

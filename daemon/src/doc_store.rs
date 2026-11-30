@@ -532,6 +532,48 @@ impl DocStore {
         self.storage.editors_since_wal(doc_name, after_wal_id).await
     }
 
+    /// Each node of `kb_id` whose anchors were derived: `(node, wal, rule)`
+    /// (see `node_anchors`).
+    pub async fn node_anchors_derived(
+        &self,
+        kb_id: &str,
+    ) -> Result<Vec<(String, u64, i64)>, StorageError> {
+        self.storage.node_anchors_derived(kb_id).await
+    }
+
+    /// The claims on `anchor_id` (`None`: all) in `kb_id`: `(anchor, node, sha)`.
+    pub async fn node_anchor_claims(
+        &self,
+        kb_id: &str,
+        anchor_id: Option<&str>,
+    ) -> Result<Vec<(String, String, String)>, StorageError> {
+        self.storage.node_anchor_claims(kb_id, anchor_id).await
+    }
+
+    /// Replace one node's claims and derivation mark.
+    pub async fn node_anchors_replace(
+        &self,
+        kb_id: &str,
+        node_id: &str,
+        anchors: &[String],
+        body_sha: &str,
+        wal: u64,
+        rule: i64,
+    ) -> Result<(), StorageError> {
+        self.storage
+            .node_anchors_replace(kb_id, node_id, anchors, body_sha, wal, rule)
+            .await
+    }
+
+    /// Drop the claims and marks of nodes `kb_id` no longer holds.
+    pub async fn node_anchors_forget(
+        &self,
+        kb_id: &str,
+        nodes: &[String],
+    ) -> Result<(), StorageError> {
+        self.storage.node_anchors_forget(kb_id, nodes).await
+    }
+
     /// A seeded KB's provenance record and node rows (see `seed::apply`).
     pub async fn seed_record(
         &self,

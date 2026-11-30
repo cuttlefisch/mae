@@ -526,6 +526,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `kb_not_found` | No KB with this id is hosted here. | as `not_member` | — |
 | `collection_unavailable` | The KB's collection document exists but cannot be read or decoded. | as `not_member`, `kb/share` | — |
 | `node_not_in_kb` | The caller may read the KB, and its manifest does not list the node. | `kb/node_fetch`, `kb/query.get`, `kb/query.links`, `kb/query.neighborhood` | — |
+| `ambiguous_anchor` | The caller may read the KB, it holds no node of that id, and two or more of its nodes hold the id as an anchor (a headline id inside them): it resolves to none of them. | `kb/query.get` | `nodes` |
 | `epoch_fenced` | The write carries an op from a stale authorization epoch (ADR-023). Adopt the authoritative state (`kb/node_fetch`) and re-author under `current_epoch`. | `kb/node_update`, `sync/update` | `current_epoch`; `caller_epoch` for a signed op |
 | `signature_invalid` | A signed content op or its header does not verify. | `kb/node_update`, `sync/update` | — |
 | `signature_required` | An unsigned content op where signatures are required: always on the P2P mesh, and on the hub once `[collab.auth] require_signed_content_ops` is on. | `kb/node_update`, `sync/update` | — |

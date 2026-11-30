@@ -180,6 +180,69 @@ impl NodeExists for StoreNodes<'_> {
     }
 }
 
+/// A KB's node ids and the anchors its nodes claim, held in memory: the
+/// resolver's view of a KB whose nodes were read rather than a store's index.
+/// One rule for every holder: a node's own id wins, one claimant resolves,
+/// two or more are a conflict.
+#[derive(Debug, Clone, Default)]
+pub struct NodeSet {
+    nodes: std::collections::BTreeSet<String>,
+    anchors: BTreeMap<String, Vec<String>>,
+}
+
+impl NodeSet {
+    /// `ids`, with `claims` as `(anchor, node)` pairs already known to be
+    /// current (the caller checked each against its node's body).
+    pub fn new(
+        ids: impl IntoIterator<Item = String>,
+        claims: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        let mut anchors: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (anchor, node) in claims {
+            anchors.entry(anchor).or_default().push(node);
+        }
+        for holders in anchors.values_mut() {
+            holders.sort();
+            holders.dedup();
+        }
+        NodeSet {
+            nodes: ids.into_iter().collect(),
+            anchors,
+        }
+    }
+
+    /// The set `nodes` make, their claims read from their own text by the
+    /// store's rule ([`crate::CozoKbStore::anchors_of`]).
+    pub fn from_nodes<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> Self {
+        let mut ids = Vec::new();
+        let mut claims = Vec::new();
+        for n in nodes {
+            ids.push(n.id.clone());
+            for a in crate::CozoKbStore::anchors_of(n) {
+                claims.push((a, n.id.clone()));
+            }
+        }
+        NodeSet::new(ids, claims)
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.nodes.contains(id)
+    }
+}
+
+impl NodeExists for NodeSet {
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
+        if self.nodes.contains(id) {
+            return Ok(AnchorLookup::NotAnchor);
+        }
+        Ok(match self.anchors.get(id).map(Vec::as_slice) {
+            Some([one]) => AnchorLookup::Node(one.clone()),
+            Some(many) if many.len() > 1 => AnchorLookup::Ambiguous(many.to_vec()),
+            _ => AnchorLookup::None,
+        })
+    }
+}
+
 /// The in-memory KB keeps no anchor index: nodes only.
 impl NodeExists for crate::KnowledgeBase {
     fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {

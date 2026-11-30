@@ -1,0 +1,81 @@
+# The daemon's side of the anchor index (ADR-121 D10): a hosted KB's claims,
+# derived from its node documents (seeded KBs have no projection), kb/query.get
+# through them, and floor_model's ambiguous ties. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-anchor-daemon/refresh-derives-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_seeded_kb_resolves_a_headline_id_through_kb_query_get) | test(the_generated_estate_seeded_resolves_every_entity_id_to_its_note)"
+ref = "a seeded KB gets its claims from the node documents, not from later writes or a projection"
+[[mutant.edit]]
+file = "daemon/src/node_anchors.rs"
+find = '''        if marks.get(id) == Some(&(wal, RULE)) {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-anchor-daemon/stale-claim-believed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_claim_left_stale_by_another_writer_is_a_miss_never_the_wrong_node)"
+ref = "a claim is kept only while its node's current text has the sha it was read from"
+[[mutant.edit]]
+file = "daemon/src/node_anchors.rs"
+find = '''        if shas[&node] == sha {'''
+replace = '''        if !sha.is_empty() {'''
+
+[[mutant]]
+id = "kb-anchor-daemon/ambiguity-picks-first"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_anchor_two_nodes_hold_is_refused_naming_both_and_a_dropped_one_is_gone)"
+ref = "decision (a): two claimants name none"
+[[mutant.edit]]
+file = "daemon/src/node_anchors.rs"
+find = '''        _ => AnchorLookup::Ambiguous(holders),'''
+replace = '''        _ => AnchorLookup::Node(holders.remove(0)),'''
+
+[[mutant]]
+id = "kb-anchor-daemon/get-ignores-anchors"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_seeded_kb_resolves_a_headline_id_through_kb_query_get)"
+ref = "kb/query.get serves the node an anchor names"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        Ok(mae_kb::AnchorLookup::Node(holder)) => Ok((holder, Some(node_id.to_string()))),'''
+replace = '''        Ok(mae_kb::AnchorLookup::Node(_)) => as_is(),'''
+
+[[mutant]]
+id = "kb-anchor-daemon/floor-ids-have-no-anchors"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_tie_through_a_hub_anchor_ties_its_node_and_an_ambiguous_one_is_listed)"
+ref = "floor_model resolves through the same claims kb/query.get does"
+[[mutant.edit]]
+file = "daemon/src/kb_floor_model.rs"
+find = '''        let set = NodeSet::new(ids.iter().cloned(), claims);'''
+replace = '''        let _ = claims;
+        let set = NodeSet::new(ids.iter().cloned(), Vec::<(String, String)>::new());'''
+
+[[mutant]]
+id = "kb-anchor-daemon/floor-model-drops-ambiguous-ties"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_tie_to_an_anchor_ties_its_node_and_an_ambiguous_tie_is_reported)"
+ref = "an ambiguous tie is reported, never silently dropped"
+[[mutant.edit]]
+file = "shared/kb/src/types/floor_model.rs"
+find = '''                model.ambiguous.extend(ambiguous);'''
+replace = '''                let _ = ambiguous;'''
+
+[[mutant]]
+id = "kb-anchor-daemon/node-set-anchor-shadows-node"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_node_set_reads_anchors_from_its_nodes_by_the_stores_rules)"
+ref = "a node's own id wins over an anchor of the same text"
+[[mutant.edit]]
+file = "shared/kb/src/resolve.rs"
+find = '''        if self.nodes.contains(id) {'''
+replace = '''        if self.nodes.contains(id) && !self.anchors.contains_key(id) {'''

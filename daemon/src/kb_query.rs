@@ -626,7 +626,26 @@ async fn get(
     reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
+    let (node_id, anchor) = through_anchor(doc_store, kb_id, node_id, &coll, encryption).await?;
+    let loaded = (coll, encryption);
+    let mut out = get_loaded(doc_store, kb_id, &node_id, loaded, max_body_bytes, reading).await?;
+    // Present only when the id asked for named a place inside the node, so
+    // every other answer keeps its shape.
+    if let (Some(a), Value::Object(o)) = (anchor, &mut out) {
+        o.insert("anchor".into(), Value::from(a));
+    }
+    Ok(out)
+}
 
+/// [`get`] for a KB `load_gated` already admitted the caller to.
+async fn get_loaded(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    (coll, encryption): (KbCollectionDoc, Encryption),
+    max_body_bytes: usize,
+    reading: mae_kb::PropertyEdgeReading,
+) -> Result<Value, McpError> {
     // #571: `load_gated` authorized the KB; this authorizes the DOCUMENT. When
     // written, the doc namespace was flat (`kb:{node_id}`) and this was the only
     // thing stopping a member of any KB from reading any node of any other KB
@@ -1129,6 +1148,44 @@ async fn titles(
 }
 
 /// A node's document, if it exists and decodes.
+/// The node `get` serves for `node_id`: the node itself, or, when the KB holds
+/// no node of that id, the one node whose text holds it as an anchor (ADR-121
+/// D10), with the id kept as `anchor`.
+///
+/// Runs only after `load_gated` admitted the caller, inside that one KB, so
+/// nothing here can say anything about another KB. An id no node holds, an
+/// end-to-end encrypted KB (whose text the daemon cannot read) and a lookup
+/// that cannot be made all fall through to the caller's usual answer
+/// (`require_node_in_kb`'s `node_not_in_kb`), except a storage failure, which
+/// is a fault and never reads as absence. Two claimants are refused as an
+/// ambiguity naming them, never settled by a pick.
+async fn through_anchor(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    coll: &KbCollectionDoc,
+    encryption: Encryption,
+) -> Result<(String, Option<String>), McpError> {
+    let as_is = || Ok((node_id.to_string(), None));
+    if encryption != Encryption::None || coll.has_node(node_id) {
+        return as_is();
+    }
+    match crate::node_anchors::locate(doc_store, kb_id, coll, node_id).await {
+        Ok(mae_kb::AnchorLookup::Node(holder)) => Ok((holder, Some(node_id.to_string()))),
+        Ok(mae_kb::AnchorLookup::Ambiguous(nodes)) => Err(McpError::ambiguous_anchor(
+            format!(
+                "'{node_id}' is no node of KB '{kb_id}' and {} of its nodes hold it: it names none of them",
+                nodes.len()
+            ),
+            &nodes,
+        )),
+        Ok(mae_kb::AnchorLookup::NotAnchor | mae_kb::AnchorLookup::None) => as_is(),
+        Err(e) => Err(McpError::internal_fault(format!(
+            "anchor lookup in KB '{kb_id}' failed: {e}"
+        ))),
+    }
+}
+
 async fn node_doc(doc_store: &DocStore, kb_id: &str, id: &str) -> Option<KbNodeDoc> {
     let state = doc_store
         .encode_state(&mae_sync::kb_node_doc_name(kb_id, id))
