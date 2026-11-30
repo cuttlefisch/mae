@@ -16,6 +16,12 @@
 //! - **Freshness.** A row is trusted only when its `body_sha` is its node's
 //!   current body's, as `link_meta` and continuations are: an older binary
 //!   rewrites a body without touching this relation.
+//! - **Healing.** What an older binary wrote without claims is found by its
+//!   marker and re-derived at the next open. Known limit: `updated_at` is in
+//!   seconds, so an older binary's write in the same second as this one's,
+//!   to the same node, keeps a matching marker; its claims stay what they
+//!   were (stale claims are still never read, so the anchor answers nothing
+//!   rather than wrongly) until the node is next written.
 //!
 //! Written with every node write, in the same transaction
 //! (`write_node_atomically`), by bulk import and node removal, and backfilled
@@ -41,7 +47,10 @@ impl CozoKbStore {
     /// - otherwise, only the nodes whose marker (`anchors_derived`, the
     ///   `updated_at` their claims were derived at) is missing or differs are
     ///   derived again: what an older binary created or rewrote, a rollback
-    ///   round trip included. Integers only, no body is read: cheap;
+    ///   round trip included. The comparison is of integers, but the scan reads
+    ///   each `nodes` row whole: measured 106 ms on a 9,808-node, 861 MB store
+    ///   (65 ms for an id-only scan). An `updated_at` index is the lever if a
+    ///   far larger KB makes that matter;
     /// - the claims and markers of nodes that no longer exist are dropped.
     ///
     /// Never fails an open: an error is logged, and the next open retries.
@@ -254,40 +263,77 @@ impl CozoKbStore {
 
     /// Re-derive `ids`' claims and markers in one transaction; also used by
     /// bulk import, so a node imported over an older one keeps no stale claim.
+    ///
+    /// Each node's `updated_at` is read BEFORE its text, and its marker is
+    /// that value, never the row's at commit: a writer that lands between the
+    /// read and the write (the daemon on the same store) leaves a marker of
+    /// an older `updated_at`, which the next open sees and re-derives. Never
+    /// a newer marker over older claims.
     pub(super) fn rederive_anchor_batch(&self, ids: &[String]) -> Result<usize, KbStoreError> {
+        let markers = self.marker_rows(ids)?;
+        #[cfg(test)]
+        super::test_hooks::run_after_anchor_read();
         let mut rows = Vec::new();
         for id in ids {
             if let Some(node) = self.get_node(id)? {
                 rows.extend(Self::anchor_rows(&node));
             }
         }
-        self.write_anchor_batch(ids, rows)
+        self.write_anchor_batch(ids, rows, markers)
     }
 
-    /// Replace `ids`' claims with `rows`, and mark each derived at its row's
-    /// `updated_at`, in one transaction.
-    pub(super) fn write_anchor_batch(
-        &self,
-        ids: &[String],
-        rows: Vec<DataValue>,
-    ) -> Result<usize, KbStoreError> {
-        let n = rows.len();
+    /// `[node_id, updated_at]` of each of `ids` that is a node, as stored now.
+    pub(super) fn marker_rows(&self, ids: &[String]) -> Result<Vec<DataValue>, KbStoreError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let id_rows: Vec<DataValue> = ids
             .iter()
             .map(|i| DataValue::List(vec![dv_str(i)]))
             .collect();
+        Ok(self
+            .run_immut_params(
+                "ids[x] <- $ids\n?[id, updated_at] := ids[id], *nodes{id, updated_at}",
+                BTreeMap::from([("ids".to_string(), DataValue::List(id_rows))]),
+            )
+            .map_err(cozo_err)?
+            .rows
+            .into_iter()
+            .map(DataValue::List)
+            .collect())
+    }
+
+    /// Replace `ids`' claims with `rows` and their markers with `markers`
+    /// (`[node_id, updated_at]`), in one transaction.
+    pub(super) fn write_anchor_batch(
+        &self,
+        ids: &[String],
+        rows: Vec<DataValue>,
+        markers: Vec<DataValue>,
+    ) -> Result<usize, KbStoreError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let n = rows.len();
         self.run_mut_params(
-            "{ ids[x] <- $ids\n\
-               ?[node_id, anchor_id] := ids[node_id], *anchors{node_id, anchor_id}\n\
+            // Only nodes whose row is still the one read (`same`): a node a
+            // writer changed meanwhile keeps what that writer left.
+            "{ m[n, u] <- $markers\n\
+               same[n] := m[n, u], *nodes{id: n, updated_at: u}\n\
+               ?[node_id, anchor_id] := same[node_id], *anchors{node_id, anchor_id}\n\
                :rm anchors {node_id, anchor_id} }\n\
-             { ?[node_id, anchor_id, body_sha] <- $anchor_rows\n\
+             { m[n, u] <- $markers\n\
+               r[n, a, h] <- $anchor_rows\n\
+               ?[node_id, anchor_id, body_sha] := r[node_id, anchor_id, body_sha], \
+                   m[node_id, u], *nodes{id: node_id, updated_at: u}\n\
                :put anchors {node_id, anchor_id => body_sha} }\n\
-             { ids[x] <- $ids\n\
-               ?[node_id, updated_at] := ids[node_id], *nodes{id: node_id, updated_at}\n\
+             { m[n, u] <- $markers\n\
+               ?[node_id, updated_at] := m[node_id, updated_at], \
+                   *nodes{id: node_id, updated_at}\n\
                :put anchors_derived {node_id => updated_at} }",
             BTreeMap::from([
-                ("ids".to_string(), DataValue::List(id_rows)),
                 ("anchor_rows".to_string(), DataValue::List(rows)),
+                ("markers".to_string(), DataValue::List(markers)),
             ]),
         )
         .map_err(cozo_err)?;

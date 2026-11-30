@@ -136,3 +136,14 @@ replace = '''"?[node_id, body_sha, body] := *anchors{node_id, anchor_id: a, body
          *nodes{id: node_id, body}, a = $id, \
          *anchors:by_anchor{anchor_id: a, node_id}";'''
 
+[[mutant]]
+id = "kb-anchors/batch-overwrites-a-concurrent-write"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_write_landing_inside_a_re_derivation_batch_is_kept)"
+ref = "a re-derivation batch replaces only nodes whose row is still the one it read"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/anchors.rs"
+find = '''               same[n] := m[n, u], *nodes{id: n, updated_at: u}\n\'''
+replace = '''               same[n] := m[n, u]\n\'''
+

@@ -276,7 +276,70 @@ fn every_write_leaves_its_claims_current_so_an_open_re_derives_nothing() {
     let (_t, store) = make_store();
     store.insert_node(&seeded(N, BODY)).unwrap();
     store
-        .bulk_import(&[seeded("node:b", "Plain.\n")], &[])
+        .bulk_import(
+            &[seeded("node:b", "* B1\n:PROPERTIES:\n:ID: b:one\n:END:\n")],
+            &[],
+        )
         .unwrap();
     assert!(store.nodes_without_current_anchors().unwrap().is_empty());
+    assert_eq!(store.anchor_report().unwrap().claims, 3);
+}
+
+/// A writer that lands between a batch's read and its write keeps what it
+/// wrote: the batch replaces only nodes whose row is still the one it read.
+#[test]
+fn a_write_landing_inside_a_re_derivation_batch_is_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = std::rc::Rc::new(CozoKbStore::open(tmp.path().join("kb")).unwrap());
+    store.insert_node(&seeded(N, BODY)).unwrap();
+    let writer = std::rc::Rc::clone(&store);
+    super::test_hooks::set_after_anchor_read(move || {
+        // Another writer, a second later: a new body, its claims and marker.
+        writer
+            .insert_node(&seeded(N, "* Y\n:PROPERTIES:\n:ID: y:one\n:END:\n"))
+            .unwrap();
+        writer
+            .run_mut(&format!(
+                "{{ ?[id, updated_at] <- [['{N}', 9999999999]] :update nodes {{id => updated_at}} }}\n\
+                 {{ ?[node_id, updated_at] <- [['{N}', 9999999999]] :put anchors_derived {{node_id => updated_at}} }}"
+            ))
+            .unwrap();
+    });
+    store.rederive_anchor_batch(&[N.to_string()]).unwrap();
+    assert_eq!(
+        store.node_of_anchor("y:one").unwrap(),
+        AnchorLookup::Node(N.into())
+    );
+    assert!(store.nodes_without_current_anchors().unwrap().is_empty());
+}
+
+#[test]
+fn an_older_binarys_delete_leaves_no_claim_or_marker_after_the_next_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("kb");
+    {
+        let store = CozoKbStore::open(&path).unwrap();
+        store.insert_node(&seeded(N, BODY)).unwrap();
+        // An older binary's delete: the node row only.
+        store
+            .run_mut(&format!("?[id] <- [['{N}']] :rm nodes {{id}}"))
+            .unwrap();
+    }
+    let store = CozoKbStore::open(&path).unwrap();
+    for rel in ["anchors{node_id: n}", "anchors_derived{node_id: n}"] {
+        let rows = store.run_immut(&format!("?[n] := *{rel}")).unwrap();
+        assert!(rows.rows.is_empty(), "{rel}: {:?}", rows.rows);
+    }
+}
+
+#[test]
+fn bulk_import_replaces_a_nodes_claims_and_takes_an_empty_batch() {
+    let (_t, store) = make_store();
+    store.insert_node(&seeded(N, BODY)).unwrap();
+    store
+        .bulk_import(&[seeded(N, "Plain now.\n")], &[])
+        .unwrap();
+    let raw = store.run_immut("?[a] := *anchors{anchor_id: a}").unwrap();
+    assert!(raw.rows.is_empty(), "{:?}", raw.rows);
+    store.bulk_import(&[], &[]).unwrap();
 }

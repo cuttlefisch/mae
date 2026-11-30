@@ -374,7 +374,8 @@ impl CozoKbStore {
         }
         let anchor_rows: Vec<DataValue> = nodes.iter().flat_map(Self::anchor_rows).collect();
         let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
-        self.write_anchor_batch(&ids, anchor_rows)?;
+        let markers = self.marker_rows(&ids)?;
+        self.write_anchor_batch(&ids, anchor_rows, markers)?;
         Ok(())
     }
     /// Run a mutable CozoScript, retrying on SQLite BUSY/locked contention.
