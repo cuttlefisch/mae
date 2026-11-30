@@ -40,11 +40,14 @@ const USAGE: &str = "usage: mae-daemon kb seed --dry-run --git <repo> --rev <tag
      \x20   [--max-body-bytes <n>] [--code-property <KEY>]\n\
      \x20   [--allow-received-times] [--json]\n\
      \x20   [--name <name>] [--owner <principal>] [--owner-label <label>] [--kb-id <id>]\n\
+     \x20   [--title <title>]\n\
      \x20 --include: repo-relative glob, repeatable; `**` crosses directories, `*` does not\n\
      \x20            (default: **/*.org)\n\
      \x20 --exclude: an exact selected path to leave out, repeatable; always reported\n\
      \x20 --discard-edits: the edits_hash an --update dry run printed; the update overwrites\n\
      \x20            exactly those edits outside the seed, and refuses if they changed\n\
+     \x20 --title: the KB's title, set when the seed creates it (--kb-id stays its identity);\n\
+     \x20            up to 200 characters, no control characters. Not with --update\n\
      \x20 --author: the member who wrote the seeded content, attested by the operator; recorded\n\
      \x20            per write and in the review log, so a publication review knows its authors";
 
@@ -96,6 +99,9 @@ pub(crate) struct SeedArgs {
     owner: Option<String>,
     owner_label: Option<String>,
     pub(crate) kb_id: Option<String>,
+    /// The KB's title, set when the seed creates the KB (#1118); its identity
+    /// stays `kb_id`. Validated by `seed_title`.
+    pub(crate) title: Option<String>,
     code_property: Option<String>,
     /// The `plan_hash` reviewed in the dry run; required to apply.
     pub(crate) plan_hash: Option<String>,
@@ -248,6 +254,7 @@ fn set_value(a: &mut SeedArgs, flag: &str, value: String) -> Result<(), String> 
         "--owner" => a.owner = Some(value),
         "--owner-label" => a.owner_label = Some(value),
         "--kb-id" => a.kb_id = Some(value),
+        "--title" => a.title = Some(seed_title(&value)?),
         "--code-property" => a.code_property = Some(value),
         "--plan-hash" => a.plan_hash = Some(value),
         "--author" if !mae_daemon::identity_binding::is_fingerprint(&value) => {
@@ -265,9 +272,41 @@ fn set_value(a: &mut SeedArgs, flag: &str, value: String) -> Result<(), String> 
     Ok(())
 }
 
+/// The longest KB title a seed sets, in characters: room for a descriptive
+/// title, short enough for a header and a list.
+pub(crate) const MAX_TITLE_CHARS: usize = 200;
+
+/// A seed's `--title`: trimmed, not empty, at most MAX_TITLE_CHARS characters
+/// and free of control characters, which would corrupt a header or a log line.
+pub(crate) fn seed_title(value: &str) -> Result<String, String> {
+    let t = value.trim();
+    if t.is_empty() {
+        return Err("--title needs a title".into());
+    }
+    if t.chars().count() > MAX_TITLE_CHARS {
+        return Err(format!(
+            "--title is longer than {MAX_TITLE_CHARS} characters"
+        ));
+    }
+    if t.chars().any(char::is_control) {
+        return Err("--title holds a control character".into());
+    }
+    Ok(t.to_string())
+}
+
 /// An apply needs the KB id and the reviewed hash, and takes none of the
 /// ownership flags: the KB is the daemon's (members come with ADR-098).
 fn validate_mode(a: SeedArgs) -> Result<SeedArgs, String> {
+    if a.title.is_some() && a.update {
+        return Err(
+            "--title applies when a seed creates a KB; an existing KB's title changes by an \
+             owner's signed rename, not by an update"
+                .into(),
+        );
+    }
+    if a.title.is_some() && a.dry_run {
+        return Err("--title applies to an apply, not a dry run: a dry run writes nothing".into());
+    }
     if a.discard_edits.is_some() && !a.update {
         return Err("--discard-edits applies only to --update".into());
     }
@@ -331,6 +370,51 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// `--title` (#1118): kept trimmed for an apply; refused empty, too long,
+    /// with a control character, with --update and on a dry run.
+    #[test]
+    fn a_title_is_validated_and_only_for_creating_apply() {
+        let apply = |extra: &[&str]| {
+            let mut v = vec!["--git=/r", "--rev=v1", "--kb-id", "k", "--plan-hash", "h"];
+            v.extend_from_slice(extra);
+            parse_seed_args(&args(&v)).and_then(validate_mode)
+        };
+        assert_eq!(
+            apply(&["--title", "  Mapa del sistema "])
+                .unwrap()
+                .title
+                .as_deref(),
+            Some("Mapa del sistema")
+        );
+        assert_eq!(apply(&[]).unwrap().title, None);
+        let long = "x".repeat(MAX_TITLE_CHARS + 1);
+        let exact = "é".repeat(MAX_TITLE_CHARS); // counted in characters, not bytes
+        assert!(apply(&["--title", &exact]).is_ok());
+        for bad in [
+            "   ",
+            long.as_str(),
+            "line\nbreak",
+            "tab\there",
+            "nul\u{0}x",
+        ] {
+            assert!(apply(&["--title", bad]).is_err(), "{bad:?} was accepted");
+        }
+        let update = parse_seed_args(&args(&[
+            "--git=/r", "--rev=v1", "--kb-id", "k", "--update", "--title", "T",
+        ]))
+        .and_then(validate_mode);
+        assert!(update.unwrap_err().contains("signed rename"));
+        let dry = parse_seed_args(&args(&[
+            "--dry-run",
+            "--git=/r",
+            "--rev=v1",
+            "--title",
+            "T",
+        ]))
+        .and_then(validate_mode);
+        assert!(dry.unwrap_err().contains("dry run"));
     }
 
     fn exit(step: Step) -> i32 {

@@ -69,6 +69,10 @@ const NODE_SOURCE: &str = "user_org";
 /// What to apply, and as whom.
 pub struct ApplyTarget<'a> {
     pub kb_id: &'a str,
+    /// The KB's title when this apply creates it (#1118, `kb seed --title`);
+    /// none: the collection is named by its id, as before. Never changes an
+    /// existing collection.
+    pub title: Option<&'a str>,
     /// The `plan_hash` the operator reviewed in the dry run.
     pub plan_hash: &'a str,
     /// The daemon's identity: the KB's owner and the genesis signer.
@@ -458,7 +462,7 @@ async fn write_collection(
 /// and every planned node in its manifest.
 pub fn build_collection(plan: &SeedPlan, t: &ApplyTarget<'_>) -> KbCollectionDoc {
     let fp = t.owner.fingerprint();
-    let mut coll = KbCollectionDoc::new_owned(t.kb_id, &fp, t.owner.label());
+    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, t.owner.label());
     let _ = coll.set_transport_policy(TransportPolicy::Hub);
     let _ = coll.set_body_format(BODY_FORMAT_ORG_LITERAL_V1);
     for n in &plan.nodes {
