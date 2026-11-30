@@ -307,6 +307,12 @@ async fn measure_the_estate_at_size() {
         .unwrap();
     let get_ms = t.elapsed().as_millis();
     assert!(g.get("anchor").is_some());
+    // The same node asked by its own id: what a get of a note that size costs.
+    let t = std::time::Instant::now();
+    ask(&store, &owner, KB, g["node_id"].as_str().unwrap())
+        .await
+        .unwrap();
+    let direct_ms = t.elapsed().as_millis();
     let claims = store.node_anchor_claims(KB, None).await.unwrap();
     let bytes: usize = claims
         .iter()
@@ -314,11 +320,13 @@ async fn measure_the_estate_at_size() {
         .sum();
     println!(
         "MEASURE files={} entity_ids={} seed_ms={seed_ms} cold_pass_ms={cold_ms} derived={} \
-         warm_pass_ms={warm_ms} warm_derived={} get_ms={get_ms} claim_rows={} claim_text_bytes={bytes}",
+         warm_pass_ms={warm_ms} warm_derived={} get_ms={get_ms} direct_get_ms={direct_ms} \
+         holder_body_bytes={} claim_rows={} claim_text_bytes={bytes}",
         files.len(),
         ids.len(),
         cold.derived,
         warm.derived,
+        g["body"].as_str().map_or(0, str::len),
         claims.len()
     );
 }
