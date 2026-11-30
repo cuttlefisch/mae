@@ -15,6 +15,7 @@ mod agenda_tests;
 mod atomicity_tests;
 mod attachments_tests;
 mod blocks_tests;
+mod continuation_tests;
 mod d4_bench;
 mod db_tests;
 mod drawer_pass_tests;

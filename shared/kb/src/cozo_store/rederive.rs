@@ -38,7 +38,10 @@ use std::collections::HashMap;
 ///   unchanged.
 /// - `5`: bodies that hold their own drawer are repaired first (#1075,
 ///   `drawer_pass`), so the edges are derived from the repaired bodies.
-pub const DERIVATION_VERSION: &str = "5";
+/// - `6`: a node's edges and `#+TRANSCLUDE` members come from its body AND
+///   its continuation (mae-org's text after its nested nodes); a
+///   continuation's edges carry `link_meta` origin `continuation`.
+pub const DERIVATION_VERSION: &str = "6";
 
 /// `instance_meta` key holding the [`DERIVATION_VERSION`] of the stored rows.
 pub(super) const DERIVATION_VERSION_KEY: &str = "edge_derivation_version";
@@ -209,9 +212,12 @@ impl CozoKbStore {
         };
         for (id, body, properties) in std::mem::take(&mut stored.bodies) {
             report.nodes += 1;
-            // Only `id`, `body` and `properties` are read by the derivations.
+            // Only `id`, `body`, `continuation` and `properties` are read by
+            // the derivations. Without the continuation, every pass would
+            // delete the edges a node's continuation declares.
             let mut node = Node::new(id, "", NodeKind::Note, body);
             node.properties = properties;
+            node.continuation = stored.continuations.remove(&node.id);
             plan.links(&node, stored.links.remove(&node.id).unwrap_or_default());
             plan.props(
                 &node,
@@ -248,6 +254,20 @@ impl CozoKbStore {
         )? {
             let properties = serde_json::from_str(&s(&r, 2)).unwrap_or_default();
             out.bodies.push((s(&r, 0), s(&r, 1), properties));
+        }
+        // A row written beside another body (an older binary's write) is no
+        // continuation of this one (see `continuations`).
+        let shas: HashMap<String, String> = out
+            .bodies
+            .iter()
+            .map(|(id, body, _)| (id.clone(), CozoKbStore::body_sha(body)))
+            .collect();
+        for r in rows(
+            "ids[id] <- $ids\n?[id, text, body_sha] := ids[id], *node_continuations{id, text, body_sha}",
+        )? {
+            if shas.get(&s(&r, 0)) == Some(&s(&r, 2)) {
+                out.continuations.insert(s(&r, 0), s(&r, 1));
+            }
         }
         for r in rows(
             "ids[src] <- $ids\n?[src, dst, rel_type, created_at] := \
@@ -336,6 +356,8 @@ impl CozoKbStore {
 struct Stored {
     /// `(id, body, properties)` of every node of the batch.
     bodies: Vec<(String, String, HashMap<String, String>)>,
+    /// Each node's continuation, when it has one.
+    continuations: HashMap<String, String>,
     /// Each node's `prop_links` rows' `created_at`, by `(dst, rel_type)`.
     prop_created: HashMap<String, HashMap<(String, String), i64>>,
     /// Each node's `links` rows.

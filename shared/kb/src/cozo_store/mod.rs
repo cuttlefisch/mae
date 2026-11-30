@@ -34,6 +34,8 @@ pub use typed_repair::{TypedRepairReport, TYPED_REPAIR_SUMMARY};
 mod agenda;
 mod attachments;
 mod blocks;
+mod continuations;
+pub use continuations::{FoldReport, CONTINUATION_FOLD_SUMMARY};
 mod db;
 mod drawer_pass;
 mod graph;

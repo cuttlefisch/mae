@@ -2,15 +2,48 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.246] - 2026-11-29
+## [0.14.247] - 2026-11-29
 
 
 
+
+### Features
+
+- *(kb)* A node's continuation is stored, searched, linked from and shown (#1075, derivation v6) ([1615f54](https://github.com/cuttlefisch/mae/commit/1615f546baceace02a5cdf925908f63918baabb8))
+
+### Bug Fixes
+
+- *(kb)* Repair stored bodies that hold their own drawer, at open (#1075) ([64d0e10](https://github.com/cuttlefisch/mae/commit/64d0e104d2367d33dc4734875d098f5c2c7ed39d))
+- *(deps)* RUSTSEC-2026-0620, curve25519-dalek's AVX-512 backend ([52a2e69](https://github.com/cuttlefisch/mae/commit/52a2e69f7254f28b91786832f28feb19bfe509dd))
+- *(kb)* Drawer repair: a headline must hold nothing its fields lack; refuse a second :ID:; a relative source path counts as existing (review) ([bc5e40e](https://github.com/cuttlefisch/mae/commit/bc5e40e62403f93759e7538207eeaf7f65cd8525))
+- *(kb)* Continuation review: a writer that never read it keeps its edges; bulk_import keeps it; spans never read as body offsets; body hits rank first ([cb0dd18](https://github.com/cuttlefisch/mae/commit/cb0dd184102fe6a380bb590d3f7802804ae6139b))
+- *(kb)* A continuation row records the body it was written beside; a row an older binary left under another body is ignored (#1075) ([ef4c89a](https://github.com/cuttlefisch/mae/commit/ef4c89a50aff366b03fe9ffdfcf58181fb022a81))
+
+### Testing
+
+- *(mutants)* Suspend the three mutants whose guard test is quarantined ([4f11ac6](https://github.com/cuttlefisch/mae/commit/4f11ac629dc47c0131d7057aba50ae7d72bd0a54))
+- *(kb)* The span test puts the continuation link at the body link's offset ([048b3e9](https://github.com/cuttlefisch/mae/commit/048b3e98143341208c0c509568d74d6b86e165e3))
+
+### CI
+
+- The AVX-512 probe must be refused for AVX-512, not for finding nothing ([d86a784](https://github.com/cuttlefisch/mae/commit/d86a78452479e327dbb2b54f7fabdb923180e629))
+
+### Miscellaneous
+
+- Bump version to 0.14.246 ([d8b4347](https://github.com/cuttlefisch/mae/commit/d8b434798d02455d3494e3b300bfc798d80b97f6))
+- *(org)* Mae-org and mae-org-wasm 0.14.0 (SemanticNode::continuation) ([389df07](https://github.com/cuttlefisch/mae/commit/389df073dad119199f2fc8ea9ba225ae22379939))
+- *(org)* Mae-org 0.14.0, for SemanticNode::continuation (#1126) ([df0b5e9](https://github.com/cuttlefisch/mae/commit/df0b5e9d3748998fd29eee1c2ac19e86859cc3ca))
 
 ### Kbtypes
 
 - A neutral tree of a type note, and its writer (ADR-121 T2c) ([114be5e](https://github.com/cuttlefisch/mae/commit/114be5e224cf5335bfaff6fba5685c7586c52c05))
 - An empty list stands for an empty association list in a tree ([5ebcc75](https://github.com/cuttlefisch/mae/commit/5ebcc75667a77ff0648fa68540e6ba29de691be6))
+
+### Mae-org
+
+- A node's continuation, the text after its nested nodes that is in no body ([4f8a9df](https://github.com/cuttlefisch/mae/commit/4f8a9df22c2c466558a8a0c855b5e028d947bdaa))
+- Keep the proptest seeds the continuation work found (the footnote-definition link case among them) ([ab919c5](https://github.com/cuttlefisch/mae/commit/ab919c52a0a0c1890409a5e0823bdef84d964ffe))
+- Pin that an edit before a nested node keeps the continuation after it ([f196d04](https://github.com/cuttlefisch/mae/commit/f196d049513f91f69f35e1c2f39444ecead7b8de))
 
 ## [0.14.245] - 2026-11-29
 

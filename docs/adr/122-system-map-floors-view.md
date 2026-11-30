@@ -347,3 +347,72 @@ tests at size. It never gates: only the hand-written estate's oracle gates.
   instead.
 - **A fixed position for the off-stack groups.** That would be a constant where the owner asked for a strategy.
 - **Inferring placement, groups or regions from content.** Only declarations place, as in ADR-121 D16.
+
+## Amendment 1 (2026-11-29): solid floors, three layouts, an orthographic camera, WebGL
+
+The owner looked at the first build on the live map and at prototypes of the same map. Four of his findings
+overturn D2, D4, D7 and D11. Grids flattened the structure. Flat discs vanished when seen edge-on. The scale
+changed while orbiting. The focused floor did not read as a graph. Everything else stands: D1, D3, D5, D5a,
+D6, D7a, D9, D10 and D12.
+
+- **A1. Solids and slabs (replaces D2's "flat plane").**
+  - A floor is a round slab with thickness and a rim.
+  - A node is a lit solid standing on it. The solid's shape tells its broad kind:
+    - cylinder: a service or data store;
+    - hexagonal prism: a component;
+    - box: a machine;
+    - tall rack: network or physical gear;
+    - sphere: a person, role or team (a team drawn larger);
+    - pyramid: a site.
+    An unknown kind is a component.
+  - Colour never tells kind. Colour tells role (A5). A legend names the shapes.
+- **A2. Three layouts per floor (replaces D4's single layout).** Each floor's nodes are grouped by their anchor
+  parent (what they rest on), or by kind when they rest on nothing.
+  - **Cuerdas** (chords): one ring, with groups as arcs and same-floor links as chords. It is the default.
+  - **Anillos** (rings): a sunburst, with the groups as an inner band and the nodes on the outer ring.
+  - **Globos** (bubbles): one packed bubble per group.
+
+  Each layout is a pure function. It is deterministic, and stable: one added node moves nothing on another floor,
+  and moves nodes on its own floor by no more than a bound its tests state. The reader switches layouts; the
+  choice is kept per browser, and the selection and camera survive a switch. D4's soft anchoring is now the
+  grouping by anchor parent.
+- **A3. An orthographic camera (replaces D7's perspective).**
+  - The scale is fitted once to the stack's bounding sphere. Orbiting never changes it; only the reader's zoom
+    does. D7's angles, presets and "the camera turns, never a node" stand.
+  - Labels are DOM, at a constant screen size, projected through the camera. They are placed by one grid pass
+    and shown only where they do not collide.
+  - Hit targets are DOM: one button per visible node.
+  - With `prefers-reduced-motion`, nothing tweens.
+- **A4. WebGL through one renderer interface (replaces D11's "no 3D engine").** D11's own escape clause is met:
+  solids, slabs and an orthographic camera are the measured case. The renderer sits behind one interface
+  (`Renderer`), so the engine can change without touching layouts, selection or the overlay.
+  - Route A, three.js, is what ships. Measured: 137 KB gzip tree-shaken. It contains no eval, `new Function`,
+    innerHTML, worker, blob or fetch, and it ran under the site's CSP with Trusted Types and no violation.
+  - Route B, our own WebGL2, stays the replacement if size or ownership calls for it.
+  - Without WebGL, `mount` throws `FloorsWebGLUnavailable`, and the host mounts the 2D view.
+  - D11's Web Worker is dropped: the layouts are linear-time, and the 1,500-node bench is the tripwire.
+- **A5. The selection lights only its own links.**
+  - With a selection, only its links are drawn, in the accent:
+    - same-floor links as curves on the slab;
+    - links between floors as stairs.
+    Everything untied fades. A document's tied elements carry a mark and their label. At rest, only same-floor
+    links are drawn, faint.
+  - Roles, not kinds, give colour: selected (the accent), tied (a second hue), rest (one ink), faded, and
+    filtered. The paint is a pure function of the model, the selection, the focus and the filters, tested
+    as data.
+- **A6. The focused floor is the graph view.** Focusing a floor opens quartz-chord-graph's host-neutral `mount()`
+  on that floor's nodes and links, in the matching layout. The host passes that `mount()` in as `focusGraph`, so
+  this module carries no copy of the package; the types are declared structurally, so neither package depends on
+  the other. Without it, a focused floor is shown in the stack only. Its labels, hover, search, zoom, keyboard and «Estás
+  aquí» marker come with it, and its selection is the shared one.
+- **A7. «Estás aquí».** When the view opens from a page, or with a node in the shared selection, that element
+  carries the pin: a ring on its solid and a label, «Estás aquí» plus its title. The label is placed beside the
+  element, or else in the nearest free space with a leader line. It never covers a solid, a name or a control,
+  and it is re-placed when the camera settles. A switch shows or hides the pin; the choice is kept per browser,
+  and the host may own the button.
+
+**Consequences.**
+- The module's first runtime dependency, three.js 0.170.0, MIT, is bundled and pinned in a committed `dist/`.
+  CI checks that the committed `dist/` equals a rebuild.
+- Labels and hit targets stay DOM, so contrast, overlap and keyboard tests keep working on text.
+- The 1,500-node bench runs in the non-gating performance job.
