@@ -213,6 +213,7 @@ fn every_error_code_is_distinct_kebab_case() {
         BadIdentifiedBy,
         BadVocabulary,
         ValueWithoutId,
+        MisplacedDrawer,
         BadOrder,
         UnknownPin,
         ExtendsCycle,
