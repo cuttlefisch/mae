@@ -2946,6 +2946,7 @@ dependencies = [
  "cozo",
  "hex",
  "lru 0.19.0",
+ "mae-kbtypes",
  "mae-mcp",
  "mae-org",
  "mae-sync",
@@ -2960,6 +2961,14 @@ dependencies = [
  "toml",
  "tracing",
  "walkdir",
+]
+
+[[package]]
+name = "mae-kbtypes"
+version = "0.1.0"
+dependencies = [
+ "mae-names",
+ "mae-org",
 ]
 
 [[package]]

@@ -81,6 +81,7 @@ pub mod resolve;
 pub mod store;
 pub mod system_kb;
 pub mod traverse;
+pub mod types;
 pub mod watch;
 
 pub mod cache;
