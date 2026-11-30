@@ -111,6 +111,27 @@ fn a_node_stores_exactly_its_body_and_continuation() {
         };
         let sem = semantics(&text);
         let nodes = mae_kb::org_ingest::parse_file(&text).nodes;
+        // A type note is read whole (ADR-121 D4): one node, its body every
+        // byte after the front matter, no continuation.
+        let type_note = sem.nodes.iter().find(|n| {
+            n.origin == mae_org::NodeOrigin::File
+                && n.kind
+                    .as_deref()
+                    .is_some_and(|k| k.trim().eq_ignore_ascii_case("kb-type"))
+        });
+        if let Some(file) = type_note {
+            assert_eq!(nodes.len(), 1, "{}", path.display());
+            let start = file.body_span.range().start;
+            assert_eq!(
+                nodes[0].body,
+                mae_kb::org_ingest::store_body(&text[start..]),
+                "{}",
+                path.display()
+            );
+            assert_eq!(nodes[0].continuation_text(), "", "{}", path.display());
+            checked += 1;
+            continue;
+        }
         for sn in &sem.nodes {
             let Some(n) = nodes.iter().find(|n| n.id == sn.id) else {
                 continue;

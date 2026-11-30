@@ -278,3 +278,43 @@ impl CozoKbStore {
         Ok(out)
     }
 }
+
+/// A type note an earlier ingest split into nodes (ADR-121 D4): its file's
+/// row lists the type note and the nodes made of its headlines, which an
+/// ingest now keeps whole as anchors. Reported, never rewritten here: a
+/// native KB has no file to re-read, and turning its nodes back into one is
+/// a repair of its own, with backups, on an owner's word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitTypeNote {
+    pub file: String,
+    pub type_note: String,
+    /// The other nodes made from the same file, sorted.
+    pub parts: Vec<String>,
+}
+
+impl CozoKbStore {
+    /// Every type note an earlier ingest split. Reads only.
+    pub fn split_type_notes(&self) -> Result<Vec<SplitTypeNote>, KbStoreError> {
+        let types: std::collections::BTreeSet<String> =
+            self.ids_of_kind("kb-type")?.into_iter().collect();
+        let mut out = Vec::new();
+        for (file, _, _) in self.list_source_files()? {
+            let ids = self.get_source_file_node_ids(&file)?;
+            let Some(note) = ids.iter().find(|i| types.contains(*i)) else {
+                continue;
+            };
+            let mut parts: Vec<String> = ids.iter().filter(|i| *i != note).cloned().collect();
+            if parts.is_empty() {
+                continue;
+            }
+            parts.sort();
+            out.push(SplitTypeNote {
+                file: file.clone(),
+                type_note: note.clone(),
+                parts,
+            });
+        }
+        out.sort_by(|a, b| a.file.cmp(&b.file));
+        Ok(out)
+    }
+}

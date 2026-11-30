@@ -175,3 +175,42 @@ fn the_exit_code_counts_unsuppressed_errors_only() {
     assert_eq!(exit_code(&[warn.clone(), quiet]), 0);
     assert_eq!(exit_code(&[warn, err]), 1);
 }
+
+/// A link to an id inside a type note (an anchor, now that a type note is
+/// read whole) names that note; one two notes hold names neither and is
+/// reported as such, never passed as resolved.
+#[test]
+fn a_link_to_an_anchor_resolves_and_one_to_a_shared_anchor_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let note = |id: &str, values: &[&str]| {
+        let mut t = format!(":PROPERTIES:\n:ID: {id}\n:KIND: kb-type\n:END:\n#+title: T\n");
+        for v in values {
+            t.push_str(&format!("* V\n:PROPERTIES:\n:ID: {v}\n:END:\n"));
+        }
+        t
+    };
+    std::fs::write(
+        dir.path().join("t1.org"),
+        note("type:1", &["v:own", "v:both"]),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("t2.org"), note("type:2", &["v:both"])).unwrap();
+    std::fs::write(
+        dir.path().join("n.org"),
+        ":PROPERTIES:\n:ID: n:1\n:END:\n#+title: N\n[[id:v:own][o]] [[id:v:both][b]] [[id:v:none][x]]\n",
+    )
+    .unwrap();
+    let f = dangling(dir.path()).unwrap();
+    let got: Vec<(&str, &str)> = f
+        .iter()
+        .map(|x| (x.class.as_str(), x.related.join(",")))
+        .map(|(c, r)| (c, Box::leak(r.into_boxed_str()) as &str))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("ambiguous-anchor", "type:1,type:2"),
+            ("dangling", "v:none")
+        ]
+    );
+}

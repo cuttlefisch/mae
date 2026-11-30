@@ -20,6 +20,9 @@
 //!   derived from it (ADR-114 D1);
 //! - **tags**: the file tags, then the node's own ([`Semantics::tags_of`]);
 //! - **edges**: KB links with a target or a fragment ([`is_edge`]);
+//! - **type notes** (ADR-121 D4): a file whose `:KIND:` is `kb-type` is one
+//!   node, read whole ([`whole`]); its headline ids are anchors, as a seed
+//!   stores it. Every other file is split as below.
 //! - **bodies** (#941 G4): a node's body is its `body_span`, the write
 //!   contract's unit, through [`store_body`]'s link rewrite. It stops at the
 //!   first node nested in it and holds no front matter, unlike
@@ -267,10 +270,18 @@ pub fn parse_nodes(text: &str) -> Vec<Node> {
 pub fn parse_file(text: &str) -> OrgParseResult {
     let (doc, sem) = derive(text);
     let edits = checked_edits(text, &doc, &sem);
+    match type_note(&sem) {
+        Some(file) => whole(text, &sem, file, &edits),
+        None => split(text, &sem, &edits),
+    }
+}
+
+/// Every node of the file its own node, as every file but a type note reads.
+fn split(text: &str, sem: &Semantics, edits: &[Edit]) -> OrgParseResult {
     let nodes = sem
         .nodes
         .iter()
-        .map(|n| node_of(text, &sem, n, &edits))
+        .map(|n| node_of(text, sem, n, edits))
         .collect();
     let typed_links = sem
         .links
@@ -285,6 +296,50 @@ pub fn parse_file(text: &str) -> OrgParseResult {
         .collect();
     OrgParseResult {
         nodes,
+        typed_links,
+        transclusions,
+    }
+}
+
+/// The kind a type note is written with (ADR-121).
+const TYPE_KIND: &str = "kb-type";
+
+/// The file node of a type note: a file whose own `:KIND:` is `kb-type`.
+fn type_note(sem: &Semantics) -> Option<&SemanticNode> {
+    sem.nodes.iter().find(|n| {
+        n.origin == NodeOrigin::File
+            && n.kind
+                .as_deref()
+                .is_some_and(|k| k.trim().eq_ignore_ascii_case(TYPE_KIND))
+    })
+}
+
+/// A type note read whole (ADR-121 D4, the seed contract): ONE node, its
+/// body everything after the file's front matter, so the headlines that
+/// declare its kinds and vocabulary values (their `:ID:`s included) stay in
+/// its text as anchors rather than becoming nodes of their own, which loses
+/// each value's membership of its vocabulary. Every link inside it is the
+/// note's edge. Nothing in the file is dropped: the nested headlines' text is
+/// the note's body, byte for byte (in store form).
+fn whole(text: &str, sem: &Semantics, file: &SemanticNode, edits: &[Edit]) -> OrgParseResult {
+    let mut node = node_of(text, sem, file, edits);
+    let start = file.body_span.range().start;
+    node.body = store_body(&apply_edits(text, start..text.len(), edits));
+    node.continuation = Some(String::new());
+    let typed_links = sem
+        .links
+        .iter()
+        .filter(|l| is_edge(l) && l.from.is_some())
+        .map(|l| (file.id.clone(), parsed_link(l)))
+        .collect();
+    let transclusions = sem
+        .transclusions
+        .iter()
+        .filter(|t| t.from.is_some())
+        .map(|t| (file.id.clone(), t.member.clone(), t.role.clone()))
+        .collect();
+    OrgParseResult {
+        nodes: vec![node],
         typed_links,
         transclusions,
     }
@@ -1206,3 +1261,7 @@ impl KnowledgeBase {
         ids
     }
 }
+
+#[cfg(test)]
+#[path = "org_ingest_type_tests.rs"]
+mod type_tests;
