@@ -1,0 +1,14 @@
+The out-of-band network: a KB the test reader may not read. A readable VM
+rests on `oob:host-1`; the model must say only that something is hidden.
+
+* Out-of-band VLAN
+:PROPERTIES:
+:ID: oob:vlan
+:KIND: vlan
+:END:
+
+* Out-of-band host 1
+:PROPERTIES:
+:ID: oob:host-1
+:KIND: server
+:END:

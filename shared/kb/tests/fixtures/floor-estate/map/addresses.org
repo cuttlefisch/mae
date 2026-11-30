@@ -1,0 +1,256 @@
+* 192.0.2.1
+:PROPERTIES:
+:ID: addr:1
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:srv:a1-1][host]]
+:END:
+
+* 192.0.2.2
+:PROPERTIES:
+:ID: addr:2
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:srv:a1-2][host]]
+:END:
+
+* 192.0.2.3
+:PROPERTIES:
+:ID: addr:3
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][subnet]]
+:ASSIGNED_TO: [[id:srv:a2-1][host]]
+:END:
+
+* 192.0.2.4
+:PROPERTIES:
+:ID: addr:4
+:KIND: address
+:IN_SUBNET: [[id:subnet:4][subnet]]
+:ASSIGNED_TO: [[id:srv:a2-2][host]]
+:END:
+
+* 192.0.2.5
+:PROPERTIES:
+:ID: addr:5
+:KIND: address
+:IN_SUBNET: [[id:subnet:5][subnet]]
+:ASSIGNED_TO: [[id:srv:b1-1][host]]
+:END:
+
+* 192.0.2.6
+:PROPERTIES:
+:ID: addr:6
+:KIND: address
+:IN_SUBNET: [[id:subnet:6][subnet]]
+:ASSIGNED_TO: [[id:srv:b1-2][host]]
+:END:
+
+* 192.0.2.7
+:PROPERTIES:
+:ID: addr:7
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:srv:b2-1][host]]
+:END:
+
+* 192.0.2.8
+:PROPERTIES:
+:ID: addr:8
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:srv:b2-2][host]]
+:END:
+
+* 192.0.2.9
+:PROPERTIES:
+:ID: addr:9
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][subnet]]
+:ASSIGNED_TO: [[id:vm:001][host]]
+:END:
+
+* 192.0.2.10
+:PROPERTIES:
+:ID: addr:10
+:KIND: address
+:IN_SUBNET: [[id:subnet:4][subnet]]
+:ASSIGNED_TO: [[id:vm:002][host]]
+:END:
+
+* 192.0.2.11
+:PROPERTIES:
+:ID: addr:11
+:KIND: address
+:IN_SUBNET: [[id:subnet:5][subnet]]
+:ASSIGNED_TO: [[id:vm:003][host]]
+:END:
+
+* 192.0.2.12
+:PROPERTIES:
+:ID: addr:12
+:KIND: address
+:IN_SUBNET: [[id:subnet:6][subnet]]
+:ASSIGNED_TO: [[id:vm:004][host]]
+:END:
+
+* 192.0.2.13
+:PROPERTIES:
+:ID: addr:13
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:vm:005][host]]
+:END:
+
+* 192.0.2.14
+:PROPERTIES:
+:ID: addr:14
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:vm:006][host]]
+:END:
+
+* 192.0.2.15
+:PROPERTIES:
+:ID: addr:15
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][subnet]]
+:ASSIGNED_TO: [[id:vm:007][host]]
+:END:
+
+* 192.0.2.16
+:PROPERTIES:
+:ID: addr:16
+:KIND: address
+:IN_SUBNET: [[id:subnet:4][subnet]]
+:ASSIGNED_TO: [[id:vm:008][host]]
+:END:
+
+* 192.0.2.17
+:PROPERTIES:
+:ID: addr:17
+:KIND: address
+:IN_SUBNET: [[id:subnet:5][subnet]]
+:ASSIGNED_TO: [[id:vm:009][host]]
+:END:
+
+* 192.0.2.18
+:PROPERTIES:
+:ID: addr:18
+:KIND: address
+:IN_SUBNET: [[id:subnet:6][subnet]]
+:ASSIGNED_TO: [[id:vm:010][host]]
+:END:
+
+* 192.0.2.19
+:PROPERTIES:
+:ID: addr:19
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:vm:011][host]]
+:END:
+
+* 192.0.2.20
+:PROPERTIES:
+:ID: addr:20
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:vm:012][host]]
+:END:
+
+* 192.0.2.21
+:PROPERTIES:
+:ID: addr:21
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][subnet]]
+:ASSIGNED_TO: [[id:vm:013][host]]
+:END:
+
+* 192.0.2.22
+:PROPERTIES:
+:ID: addr:22
+:KIND: address
+:IN_SUBNET: [[id:subnet:4][subnet]]
+:ASSIGNED_TO: [[id:vm:014][host]]
+:END:
+
+* 192.0.2.23
+:PROPERTIES:
+:ID: addr:23
+:KIND: address
+:IN_SUBNET: [[id:subnet:5][subnet]]
+:ASSIGNED_TO: [[id:vm:015][host]]
+:END:
+
+* 192.0.2.24
+:PROPERTIES:
+:ID: addr:24
+:KIND: address
+:IN_SUBNET: [[id:subnet:6][subnet]]
+:ASSIGNED_TO: [[id:vm:016][host]]
+:END:
+
+* 192.0.2.25
+:PROPERTIES:
+:ID: addr:25
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:vm:017][host]]
+:END:
+
+* 192.0.2.26
+:PROPERTIES:
+:ID: addr:26
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:vm:018][host]]
+:END:
+
+* 192.0.2.27
+:PROPERTIES:
+:ID: addr:27
+:KIND: address
+:IN_SUBNET: [[id:subnet:3][subnet]]
+:ASSIGNED_TO: [[id:vm:019][host]]
+:END:
+
+* 192.0.2.28
+:PROPERTIES:
+:ID: addr:28
+:KIND: address
+:IN_SUBNET: [[id:subnet:4][subnet]]
+:ASSIGNED_TO: [[id:vm:020][host]]
+:END:
+
+* 192.0.2.29
+:PROPERTIES:
+:ID: addr:29
+:KIND: address
+:IN_SUBNET: [[id:subnet:5][subnet]]
+:ASSIGNED_TO: [[id:vm:021][host]]
+:END:
+
+* 192.0.2.30
+:PROPERTIES:
+:ID: addr:30
+:KIND: address
+:IN_SUBNET: [[id:subnet:6][subnet]]
+:ASSIGNED_TO: [[id:vm:022][host]]
+:END:
+
+* 192.0.2.31
+:PROPERTIES:
+:ID: addr:31
+:KIND: address
+:IN_SUBNET: [[id:subnet:1][subnet]]
+:ASSIGNED_TO: [[id:vm:023][host]]
+:END:
+
+* 192.0.2.32
+:PROPERTIES:
+:ID: addr:32
+:KIND: address
+:IN_SUBNET: [[id:subnet:2][subnet]]
+:ASSIGNED_TO: [[id:vm:024][host]]
+:END:
+

@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: kb:e5a70000-0000-4000-8000-000000000004
+:KIND: kb-declaration
+:KB_ID: e5a70000-0000-4000-8000-000000000004
+:END:
+#+title: restricted out-of-band network

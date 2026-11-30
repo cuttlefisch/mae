@@ -1,0 +1,38 @@
+Hand-written seeded cases: coverage through composition, and its near miss.
+
+* Database failover
+:PROPERTIES:
+:ID: proc:failover
+:KIND: procedure
+:HAS_STEP: [[id:step:failover-1][promote]] [[id:step:failover-2][repoint]] [[id:step:failover-3][check]]
+:END:
+A procedure whose steps cover three components.
+
+* Promote the replica
+:PROPERTIES:
+:ID: step:failover-1
+:KIND: step
+:COVERS: [[id:svc:db][Database]]
+:END:
+
+* Repoint the application VM
+:PROPERTIES:
+:ID: step:failover-2
+:KIND: step
+:COVERS: [[id:vm:005][VM 005]]
+:END:
+
+* Check the server
+:PROPERTIES:
+:ID: step:failover-3
+:KIND: step
+:COVERS: [[id:srv:a1-1][Server A1-1]]
+:END:
+
+* Restart the web application
+:PROPERTIES:
+:ID: proc:restart-web
+:KIND: procedure
+:COVERS: [[id:svc:web][Web application]]
+:END:
+Near miss: a procedure with direct covers and no steps.
