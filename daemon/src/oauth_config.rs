@@ -191,6 +191,11 @@ pub struct OAuthConfig {
     pub kb_query_max_scan_nodes: usize,
     /// Cap on the number of results a single `kb/query.search` call returns.
     pub kb_query_max_search_results: usize,
+    /// Most nodes `kb/query.floor_model` reads, the map KB's and its tied
+    /// KBs' together, before it refuses (never truncates: a partial map is
+    /// drawn wrong). The default comes from a measurement
+    /// (`docs/DAEMON_ADMIN.md`).
+    pub kb_query_max_model_nodes: usize,
     /// Hard cap on concurrent connections this listener will accept
     /// (ADR-054's `#342` failure class — found missing here via an
     /// independent security review: every OTHER listener in this daemon
@@ -340,6 +345,17 @@ impl OAuthConfig {
                 .max(1)
         })
     }
+
+    /// The `kb/query.*` limits these settings make: one place, so the
+    /// listener and the collab transport can never disagree.
+    pub fn kb_query_limits(&self) -> mae_daemon::kb_query::KbQueryLimits {
+        mae_daemon::kb_query::KbQueryLimits {
+            max_body_bytes: self.kb_query_max_body_bytes,
+            max_scan_nodes: self.kb_query_max_scan_nodes,
+            max_search_results: self.kb_query_max_search_results,
+            max_model_nodes: self.kb_query_max_model_nodes,
+        }
+    }
 }
 
 impl Default for OAuthConfig {
@@ -381,6 +397,7 @@ impl Default for OAuthConfig {
             kb_query_max_body_bytes: mae_daemon::kb_query::DEFAULT_MAX_BODY_BYTES,
             kb_query_max_scan_nodes: 500,
             kb_query_max_search_results: 20,
+            kb_query_max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
             max_connections: 256,
             webview_enabled: false,
             self_issued_tokens_enabled: false,

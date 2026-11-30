@@ -2906,6 +2906,7 @@ dependencies = [
  "libc",
  "mae-effect-sandbox",
  "mae-kb",
+ "mae-kbtypes",
  "mae-mcp",
  "mae-org",
  "mae-site",

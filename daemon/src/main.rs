@@ -704,6 +704,7 @@ async fn spawn_oauth_listener(
         kb_query_max_body_bytes: config.oauth.kb_query_max_body_bytes,
         kb_query_max_scan_nodes: config.oauth.kb_query_max_scan_nodes,
         kb_query_max_search_results: config.oauth.kb_query_max_search_results,
+        kb_query_max_model_nodes: config.oauth.kb_query_max_model_nodes,
         second_factor: config.oauth.second_factor_rule(),
     };
     let bind = config.oauth.bind;
@@ -843,11 +844,7 @@ async fn oauth_ws_state(
             start_time: st.started_at,
             artifact_store: Arc::new(handler::DaemonArtifactStore(Arc::clone(state))),
             quota: Arc::clone(quota),
-            kb_query_limits: mae_daemon::kb_query::KbQueryLimits {
-                max_body_bytes: config.oauth.kb_query_max_body_bytes,
-                max_scan_nodes: config.oauth.kb_query_max_scan_nodes,
-                max_search_results: config.oauth.kb_query_max_search_results,
-            },
+            kb_query_limits: config.oauth.kb_query_limits(),
         }),
         _ => None,
     };
@@ -1117,11 +1114,7 @@ async fn spawn_collab_server(
     // from daemon.toml entirely, so this needs no new config surface to
     // work out of the box; a deployment wanting different limits per
     // transport would need a real config split, not attempted here).
-    let kb_query_limits = mae_daemon::kb_query::KbQueryLimits {
-        max_body_bytes: config.oauth.kb_query_max_body_bytes,
-        max_scan_nodes: config.oauth.kb_query_max_scan_nodes,
-        max_search_results: config.oauth.kb_query_max_search_results,
-    };
+    let kb_query_limits = config.oauth.kb_query_limits();
 
     // Create the auth provider for this listener.
     //   "psk": trust a SET of symmetric keys (keystore + legacy psk/psk_command).

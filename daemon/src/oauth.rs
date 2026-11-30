@@ -86,6 +86,7 @@ pub struct ResourceServerConfig {
     pub kb_query_max_scan_nodes: usize,
     /// Cap on the number of results a single `kb/query.search` call returns.
     pub kb_query_max_search_results: usize,
+    pub kb_query_max_model_nodes: usize,
     /// ADR-098, for ADR-113 B7: the `amr`/`acr` values the operator counts as
     /// a second factor. Empty (the default): none does. The bare probe reports
     /// whether the caller's sign-in meets it.
@@ -1150,6 +1151,7 @@ pub(crate) async fn route_authenticated_request(
                 max_body_bytes: config.kb_query_max_body_bytes,
                 max_scan_nodes: config.kb_query_max_scan_nodes,
                 max_search_results: config.kb_query_max_search_results,
+                max_model_nodes: config.kb_query_max_model_nodes,
             };
             let params = rpc.params.unwrap_or(serde_json::Value::Null);
             // ADR-060 Phase C (#456): each listener charges at its OWN entry —

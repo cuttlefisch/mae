@@ -745,3 +745,89 @@ fn only_a_node_in_the_model_can_hide_something() {
     let (m, _) = mini_model_with(nodes, &[(DOCS, &ok, &docs)], Vec::new(), Audience::Editor);
     assert!(m.some_hidden);
 }
+
+// ---- D4: a vocabulary's values may be nodes of its kind, anywhere ----
+
+fn bare_vocab_type() -> KbType {
+    let text = [
+        ":PROPERTIES:\n:ID: type:nodes\n:KIND: kb-type\n:TYPE_VERSION: 1\n:MAP: in\n:MAP_FACET: layer\n:END:\n#+title: N\n".to_string(),
+        "* Vocabulary layer\n:PROPERTIES:\n:DECL: kind\n:NAME: layer\n:VOCABULARY: closed\n:FACET: ordered\n:END:\n\
+         ** Physical\n:PROPERTIES:\n:ID: layer:physical\n:ORDER: 1\n:END:\n"
+            .to_string(),
+        decl("Kind", "host", ":FACET_LAYER: layer:physical\n"),
+        decl("Kind", "vm", ":FACET_LAYER: Platform\n"),
+    ]
+    .concat();
+    let r = mae_kbtypes::read(&text);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    r.ty
+}
+
+fn nodes_model(nodes: Vec<Node>) -> Result<(FloorModel, Vec<MapNote>), MapRefusal> {
+    let ty = bare_vocab_type();
+    let mem = in_memory(&nodes);
+    let all = |_: &str| true;
+    let r = Resolver::new(
+        vec![ResolverKb {
+            name: MINI.into(),
+            kb_id: Some(MINI.into()),
+            nodes: &mem,
+        }],
+        &all,
+    )
+    .unwrap();
+    let map = KbNodes {
+        kb: MINI,
+        ty: &ty,
+        nodes: &nodes,
+    };
+    floor_model(&map, &[], &r, Audience::Editor)
+}
+
+#[test]
+fn floors_come_from_the_type_note_and_from_nodes_of_the_vocabularys_kind() {
+    let mut platform = n("layer:platform", "layer", &[("order", "2")], "");
+    platform.title = "Platform".into();
+    let nodes = vec![
+        platform,
+        // The type note's own value, also written as a node: one floor.
+        n("layer:physical", "layer", &[("order", "9")], ""),
+        // A proposed value is no floor.
+        n(
+            "layer:service",
+            "layer",
+            &[("order", "3"), ("proposal", "proposed")],
+            "",
+        ),
+        n("host:a", "host", &[], ""),
+        n("vm:1", "vm", &[], ""),
+    ];
+    let (m, notes) = nodes_model(nodes).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    let floors: Vec<(&str, i64)> = m.floors.iter().map(|f| (f.id.as_str(), f.order)).collect();
+    assert_eq!(floors, [("layer:physical", 1), ("layer:platform", 2)]);
+    // A kind's floor resolves among node values too, by label as by id.
+    assert_eq!(
+        m.nodes.iter().find(|n| n.id == "vm:1").unwrap().floor,
+        "layer:platform"
+    );
+    assert_eq!(
+        m.nodes.iter().find(|n| n.id == "host:a").unwrap().floor,
+        "layer:physical"
+    );
+    assert!(
+        !m.nodes.iter().any(|n| n.kind == "layer"),
+        "a value is no node on a floor"
+    );
+}
+
+#[test]
+fn a_value_node_without_an_order_refuses_the_map() {
+    let nodes = vec![n("layer:x", "layer", &[], "")];
+    assert_eq!(
+        nodes_model(nodes).unwrap_err(),
+        MapRefusal::FloorOrder {
+            value: "layer:x".into()
+        }
+    );
+}
