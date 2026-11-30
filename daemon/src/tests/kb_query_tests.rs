@@ -369,7 +369,12 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
         )
         .await,
     );
-    assert_eq!(graph_result["edges"][0], json!(["n1", "n2"]));
+    // `[src, dst, rel, origin]`: the first two are what they always were. This
+    // fixture's link is in the node document's `links` field (ADR-101's
+    // structured edges), not in its text.
+    let e = &graph_result["edges"][0];
+    assert_eq!((&e[0], &e[1]), (&json!("n1"), &json!("n2")));
+    assert_eq!(e[3], "structured");
 }
 
 #[tokio::test]
@@ -1720,4 +1725,104 @@ async fn kb_query_list_page_size_is_capped_by_the_scan_limit() {
     let page = list_page(&doc_store, "cap-kb", None, 1000, tight).await;
     assert_eq!(page["nodes"].as_array().unwrap().len(), 2);
     assert_eq!(page["next_after"], "n2");
+}
+
+/// A hub KB `kb_id` whose node documents are `nodes`' `Node::to_crdt_doc`,
+/// as the editor's `kb_share` writes them.
+async fn share_from_editor(
+    doc_store: &DocStore,
+    owner: &Arc<Identity>,
+    kb_id: &str,
+    nodes: &[mae_kb::Node],
+) {
+    doc_store.set_signer(Arc::clone(owner));
+    let mut coll = KbCollectionDoc::new_owned(kb_id, &owner.fingerprint(), "owner");
+    coll.set_transport_policy(TransportPolicy::Hub);
+    for n in nodes {
+        let _ = coll.add_node(&n.id, &n.title);
+    }
+    doc_store
+        .share_doc(&format!("kbc:{kb_id}"), &coll.encode_state(), TEST_BY)
+        .await
+        .unwrap();
+    for n in nodes {
+        doc_store
+            .share_doc(
+                &mae_sync::kb_node_doc_name(kb_id, &n.id),
+                &n.to_crdt_doc().unwrap().encode_state(),
+                TEST_BY,
+            )
+            .await
+            .unwrap();
+    }
+}
+
+/// The `(src, dst)` of each `[src, dst, …]` edge of a response.
+fn edge_pairs(edges: &serde_json::Value) -> std::collections::BTreeSet<(String, String)> {
+    edges
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e[0].as_str().unwrap().to_string(),
+                e[1].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// #1119, the editor's path: a KB whose node documents come from
+/// `Node::to_crdt_doc` (as `kb_share` writes them) serves the edges its text
+/// declares, the same set the editor's store derives for the same nodes.
+#[tokio::test]
+async fn a_kb_shared_from_the_editor_serves_the_edges_its_text_declares() {
+    let doc_store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    let (a, b, c) = ("ed-a", "ed-b", "ed-c");
+    let nodes = [
+        mae_kb::Node::new(
+            a,
+            "A",
+            mae_kb::NodeKind::Note,
+            format!("See [[{b}|b]] and [[id:{c}][c]].\n"),
+        ),
+        mae_kb::Node::new(
+            b,
+            "B",
+            mae_kb::NodeKind::Note,
+            format!("Back to [[{a}]].\n"),
+        ),
+        mae_kb::Node::new(c, "C", mae_kb::NodeKind::Note, "Nothing.\n"),
+    ];
+    share_from_editor(&doc_store, &owner, "shared-kb", &nodes).await;
+    let want: std::collections::BTreeSet<(String, String)> = nodes
+        .iter()
+        .flat_map(|n| mae_kb::node_edges(n, mae_kb::PropertyEdgeReading::Declared))
+        .map(|l| (l.src, l.dst))
+        .collect();
+    assert_eq!(want.len(), 3, "fixture: three edges in the text");
+    let fp = owner.fingerprint();
+    let ask = |method: &'static str, params: serde_json::Value| {
+        let (doc_store, fp) = (&doc_store, fp.clone());
+        async move {
+            extract_result(
+                kb_query::dispatch(method, &params, doc_store, Some(&fp), generous_limits()).await,
+            )
+        }
+    };
+    let graph = ask("kb/query.graph", json!({"kb_id": "shared-kb"})).await;
+    assert_eq!(edge_pairs(&graph["edges"]), want);
+    // Neighborhood: the same edges around A, both directions.
+    let hood = ask(
+        "kb/query.neighborhood",
+        json!({"kb_id": "shared-kb", "node_id": a}),
+    )
+    .await;
+    let around: std::collections::BTreeSet<(String, String)> = want
+        .iter()
+        .filter(|(s, d)| s == a || d == a)
+        .cloned()
+        .collect();
+    assert_eq!(edge_pairs(&hood["edges"]), around);
 }
