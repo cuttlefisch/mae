@@ -211,7 +211,7 @@ fn a_link_to_an_anchor_resolves_and_one_to_a_shared_anchor_is_reported() {
     assert_eq!(
         got,
         vec![
-            ("ambiguous-anchor", "type:1,type:2"),
+            ("ambiguous-target", "type:1,type:2"),
             ("dangling", "v:none")
         ]
     );

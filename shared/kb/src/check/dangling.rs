@@ -77,7 +77,7 @@ pub fn dangling(root: &Path) -> Result<Vec<Finding>, String> {
                     vec![l.target.clone()],
                 ),
                 many => (
-                    "ambiguous-anchor",
+                    "ambiguous-target",
                     format!(
                         "link to {} names a place {} nodes hold, so it names none",
                         l.target,
