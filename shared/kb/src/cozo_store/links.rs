@@ -16,7 +16,7 @@ fn id_param(id: Option<&str>) -> BTreeMap<String, DataValue> {
 /// Which rows of an edge relation a read wants: every row, or those of one
 /// source or one target.
 #[derive(Clone, Copy)]
-enum EdgeEnd<'a> {
+pub(super) enum EdgeEnd<'a> {
     Any,
     Src(&'a str),
     Dst(&'a str),
@@ -28,7 +28,7 @@ impl<'a> EdgeEnd<'a> {
     }
 
     /// The Datalog condition binding `$id`, and the `$id` parameter.
-    fn bind(self) -> (&'static str, BTreeMap<String, DataValue>) {
+    pub(super) fn bind(self) -> (&'static str, BTreeMap<String, DataValue>) {
         match self {
             EdgeEnd::Any => ("", id_param(None)),
             EdgeEnd::Src(id) => ("src = $id, ", id_param(Some(id))),

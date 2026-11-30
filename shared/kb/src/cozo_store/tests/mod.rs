@@ -35,6 +35,7 @@ mod query_plan_tests;
 mod rederive_tests;
 mod schema_tests;
 mod source_files_tests;
+mod typed_edges_tests;
 mod typed_repair_tests;
 mod vector_tests;
 mod versioning_tests;
