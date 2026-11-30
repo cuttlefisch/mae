@@ -188,7 +188,7 @@ replace = '''            let mut n = KbNodeDoc::new_with_client_id_created_at("n
 id = "sync-attachment-map/size-media-test-built-a-tick-apart"
 runner = "editor"
 targets = ["-p", "mae-sync", "--lib"]
-filter = "test(the_attachment_s_size_and_media_type_are_in_the_version) | test(size_and_media)"
+filter = "test(equal_text_with_different_maps_is_a_different_version)"
 ref = "#1073: the assert_ne comparisons must differ for the attachment, not the clock"
 equivalent = "A tick between the two builds makes the versions differ, which is what assert_ne wants, so no test fails: the fix removes a way to pass for the wrong reason, which a mutant of this kind cannot show. Pinned instead by the fixed creation time in the helper."
 [[mutant.edit]]
