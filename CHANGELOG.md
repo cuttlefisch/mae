@@ -2,6 +2,50 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.248] - 2026-11-30
+
+
+
+
+### Features
+
+- *(daemon)* Kb seed --title sets a seeded KB's title (#1118 A1) ([d9de89b](https://github.com/cuttlefisch/mae/commit/d9de89b7e6d707089f59c0e6d6f43d662309b8f8))
+
+### Bug Fixes
+
+- *(daemon)* Kb/query serves the edges a node's text declares (#1119) ([0bb5bd6](https://github.com/cuttlefisch/mae/commit/0bb5bd60dd584bee2f73e26785ec9e6395805b2f))
+
+### Performance
+
+- The floors view's 1,500-node bench, daily and non-gating ([3a91576](https://github.com/cuttlefisch/mae/commit/3a9157660e81a3f4747d9be48a12b0f7fb24fb02))
+
+### Documentation
+
+- *(adr-122)* Amendment 1, solid floors; floors: the stack's contracts and the selection as data ([4f1d803](https://github.com/cuttlefisch/mae/commit/4f1d803bdd8d2e7a9b64a6107e67ac09dc2790ee))
+
+### Testing
+
+- *(file_lock)* Quarantine the Windows flake (#1128); the fixture holds the dead PID and waits out rundown ([3a3d9e6](https://github.com/cuttlefisch/mae/commit/3a3d9e6639d5b92e96a97a23dce0ca14db03516f))
+- *(mutants)* Kb seed --title's title must reach the collection (#1118 A1) ([b4aeb02](https://github.com/cuttlefisch/mae/commit/b4aeb0261fb495d63d8e6a78b24d1a9050853d9a))
+- *(seed)* A seed resumed with another title keeps the title it wrote (#1118, from review) ([f1f5b25](https://github.com/cuttlefisch/mae/commit/f1f5b25fef669cb52527e36b8318b0eb6724c7ac))
+
+### CI
+
+- The floors dist/ step's comment: three.js is bundled, the focused graph is the host's ([c3edfb6](https://github.com/cuttlefisch/mae/commit/c3edfb6af987e99b6d9ace957551305349a295d4))
+- *(windows)* The quarantined file-lock test still runs, non-gating (#1128) ([06c9943](https://github.com/cuttlefisch/mae/commit/06c99439cedaaf1800b35bbf333519d03545e4bd))
+
+### Floors
+
+- Keep vendor/ out of lint and format ([d649621](https://github.com/cuttlefisch/mae/commit/d6496210e0db2f9675c7accee8c2bdad9676cd55))
+- A floor plan carries its solids' scale, so a dense floor shrinks rather than overlaps ([01c3140](https://github.com/cuttlefisch/mae/commit/01c314068bfbbf3b9a7cba8bc4f0f14f619fd292))
+- The three per-floor layouts, Cuerdas, Anillos and Globos (ADR-122 A2) ([7a93f21](https://github.com/cuttlefisch/mae/commit/7a93f21cd888987f1ac923e411f6558f9010a528))
+- The solid view joined, its focused floor as the graph view, and the bundle build ([024a89a](https://github.com/cuttlefisch/mae/commit/024a89acd355ca21e9868d23750cd0274c33fa4c))
+- «Estás aquí», the layout switch and the pin toggle (ADR-122 A2, A7) ([141f98d](https://github.com/cuttlefisch/mae/commit/141f98dd740632576f798f0c33ad096352d33cdf))
+- The three.js renderer behind its interface, batched lines, the grid label pass, and the 1.5k bench ([58aafe3](https://github.com/cuttlefisch/mae/commit/58aafe3e6d9e2afdc32f9904bcf7fd354f0af86c))
+- Lit links drawn over the slabs, the focused graph kept in view ([6ad8e29](https://github.com/cuttlefisch/mae/commit/6ad8e29c7ca21b6482e4b05404bc7282c6d7f390))
+- An orbit drag keeps the selection; the handle is inert after destroy; keys in a field are text ([5329093](https://github.com/cuttlefisch/mae/commit/5329093202fcd2d8fbe2fc3740b2c7f06c0614b4))
+- The focused floor's graph is the host's (focusGraph); MAE carries no copy of it ([826e763](https://github.com/cuttlefisch/mae/commit/826e7634d777d4436fcd1b0cb826f0b123cf7cbd))
+
 ## [0.14.247] - 2026-11-29
 
 
@@ -33,6 +77,7 @@ All notable changes to this project will be documented in this file.
 - Bump version to 0.14.246 ([d8b4347](https://github.com/cuttlefisch/mae/commit/d8b434798d02455d3494e3b300bfc798d80b97f6))
 - *(org)* Mae-org and mae-org-wasm 0.14.0 (SemanticNode::continuation) ([389df07](https://github.com/cuttlefisch/mae/commit/389df073dad119199f2fc8ea9ba225ae22379939))
 - *(org)* Mae-org 0.14.0, for SemanticNode::continuation (#1126) ([df0b5e9](https://github.com/cuttlefisch/mae/commit/df0b5e9d3748998fd29eee1c2ac19e86859cc3ca))
+- Bump version to 0.14.247 ([cfe7198](https://github.com/cuttlefisch/mae/commit/cfe71985256c5f8fa106b197b3dad4465c73510d))
 
 ### Kbtypes
 
