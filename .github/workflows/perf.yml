@@ -53,3 +53,24 @@ jobs:
         run: >-
           cargo nextest run -p mae --test headless_idle_cpu_e2e --no-capture
           --run-ignored only
+
+  floors-bench:
+    # The solid floors view's pure stages at 1,500 nodes (ADR-122 Amendment 1):
+    # the three layouts, the paint, the line batches and the label pass. It
+    # prints medians and asserts nothing; a regression is read from the log.
+    name: perf / floors view at 1,500 nodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: shared/site/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install (from the lock)
+        run: npm ci --no-audit --no-fund
+      - name: Bench
+        working-directory: shared/site/web/floors
+        run: npx vite-node bench/stack-bench.ts
