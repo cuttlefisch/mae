@@ -1,314 +1,516 @@
 {
-  "contract": "floor_model/1",
+  "schema": "floor_model/1",
+  "kb": "0b000000-0000-4000-8000-000000000000",
   "type": "type:shop-map",
   "facet": "layer",
   "floors": [
     {
       "id": "layer:physical",
       "label": "Physical",
-      "order": 1
+      "order": 1,
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "layer:physical"
+      }
     },
     {
       "id": "layer:platform",
       "label": "Platform",
-      "order": 2
+      "order": 2,
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "layer:platform"
+      }
     },
     {
       "id": "layer:service",
       "label": "Service",
-      "order": 3
+      "order": 3,
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "layer:service"
+      }
     }
   ],
   "nodes": [
     {
       "id": "7a1e0000-0000-4000-8000-000000000001",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-web-1",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000001"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000002",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-web-2",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000002"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000003",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-db",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000003"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000004",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-cache",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000004"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000005",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-batch",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000005"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000006",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-web-1-copy",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000006"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000007",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-web-1b",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000007"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000008",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-moved",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000008"
       }
     },
     {
       "id": "7a1e0000-0000-4000-8000-000000000009",
       "kind": "vm",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "vm-moved-recorded",
       "floor": "layer:platform",
       "facets": {
         "layer": [
           "layer:platform"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "7a1e0000-0000-4000-8000-000000000009"
       }
     },
     {
       "id": "host:rack-a1",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a1",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a1"
       }
     },
     {
       "id": "host:rack-a2",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a2",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a2"
       }
     },
     {
       "id": "host:rack-a3",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a3",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a3"
       }
     },
     {
       "id": "host:rack-a4",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a4",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a4"
       }
     },
     {
       "id": "host:rack-a5",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a5",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a5"
       }
     },
     {
       "id": "host:rack-a6",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a6",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a6"
       }
     },
     {
       "id": "host:rack-a7",
       "kind": "host",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "rack-a7",
       "floor": "layer:physical",
       "facets": {
         "layer": [
           "layer:physical"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "host:rack-a7"
       }
     },
     {
       "id": "svc:catalog",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "catalog",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:catalog"
       }
     },
     {
       "id": "svc:checkout",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "checkout",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:checkout"
       }
     },
     {
       "id": "svc:ledger",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "ledger",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:ledger"
       }
     },
     {
       "id": "svc:orphan",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "orphan",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:orphan"
       }
     },
     {
       "id": "svc:payments",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "payments",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:payments"
       }
     },
     {
       "id": "svc:recommendations",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
-      "proposed": true,
+      "label": "recommendations",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "proposed": true,
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:recommendations"
       }
     },
     {
       "id": "svc:search",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "search",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:search"
       }
     },
     {
       "id": "svc:storefront-api",
       "kind": "service",
-      "kb": "0b000000-0000-4000-8000-000000000000",
+      "label": "storefront-api",
       "floor": "layer:service",
       "facets": {
         "layer": [
           "layer:service"
         ]
+      },
+      "page": {
+        "kb": "0b000000-0000-4000-8000-000000000000",
+        "node_id": "svc:storefront-api"
       }
+    }
+  ],
+  "links": [
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000001",
+      "to": "host:rack-a1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000003",
+      "to": "svc:checkout",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000005",
+      "to": "host:rack-a1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000005",
+      "to": "host:rack-a2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000006",
+      "to": "host:rack-a1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000007",
+      "to": "host:rack-a2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000008",
+      "to": "host:rack-a2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "7a1e0000-0000-4000-8000-000000000009",
+      "to": "host:rack-a2",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "svc:catalog",
+      "to": "svc:search",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:checkout",
+      "to": "7a1e0000-0000-4000-8000-000000000001",
+      "rel": "runs-on"
+    },
+    {
+      "from": "svc:checkout",
+      "to": "svc:catalog",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:checkout",
+      "to": "svc:payments",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:ledger",
+      "to": "svc:payments",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:payments",
+      "to": "svc:ledger",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:storefront-api",
+      "to": "svc:payments",
+      "rel": "depends-on"
+    },
+    {
+      "from": "svc:storefront-api",
+      "to": "svc:recommendations",
+      "rel": "depends-on"
     }
   ],
   "tied": [
     {
       "kb": "0b000000-0000-4000-8000-000000000004",
       "type": "type:runbooks",
+      "group": "documents",
       "covers": "covers",
       "nodes": [
         {
           "id": "proc:backup",
           "kind": "procedure",
+          "label": "Backup",
           "facets": {
             "layer": [
               "layer:physical",
               "layer:platform"
             ]
+          },
+          "page": {
+            "kb": "0b000000-0000-4000-8000-000000000004",
+            "node_id": "proc:backup"
           }
         },
         {
           "id": "proc:patching",
           "kind": "procedure",
+          "label": "Patching",
           "facets": {
             "layer": [
               "layer:physical"
             ]
+          },
+          "page": {
+            "kb": "0b000000-0000-4000-8000-000000000004",
+            "node_id": "proc:patching"
           }
         }
       ]
@@ -318,14 +520,14 @@
     {
       "src_kb": "0b000000-0000-4000-8000-000000000004",
       "src": "proc:backup",
-      "dst": "host:rack-a1",
+      "dst": "7a1e0000-0000-4000-8000-000000000001",
       "rel": "covers",
       "origin": "property"
     },
     {
       "src_kb": "0b000000-0000-4000-8000-000000000004",
       "src": "proc:backup",
-      "dst": "7a1e0000-0000-4000-8000-000000000001",
+      "dst": "host:rack-a1",
       "rel": "covers",
       "origin": "property"
     },

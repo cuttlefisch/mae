@@ -784,6 +784,7 @@
     "mae-kb": {
       "path": "shared/kb/src/lib.rs",
       "dependencies": [
+        "mae-kbtypes",
         "mae-mcp",
         "mae-org",
         "mae-sync",
@@ -900,6 +901,10 @@
         },
         {
           "name": "traverse",
+          "kind": "mod"
+        },
+        {
+          "name": "types",
           "kind": "mod"
         },
         {

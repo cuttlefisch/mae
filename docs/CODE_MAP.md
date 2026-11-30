@@ -55,6 +55,7 @@ graph TD
     mae_gui --> mae_core
     mae_gui --> mae_renderer
     mae_gui --> mae_shell
+    mae_kb --> mae_kbtypes
     mae_kb --> mae_mcp
     mae_kb --> mae_org
     mae_kb --> mae_sync
@@ -371,6 +372,7 @@ Source: `shared/kb/src/lib.rs`
 | `store` | mod |
 | `system_kb` | mod |
 | `traverse` | mod |
+| `types` | mod |
 | `watch` | mod |
 | `cache` | mod |
 | `cozo_store` | mod |
