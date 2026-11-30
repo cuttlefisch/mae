@@ -16,6 +16,7 @@ pub mod doc_store;
 pub mod history_verify;
 pub mod identity_binding;
 pub mod kb_doc_migration;
+pub mod kb_floor_model;
 pub mod kb_query;
 pub mod lease_fence;
 pub mod message_limits;

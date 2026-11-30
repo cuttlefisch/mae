@@ -138,6 +138,9 @@ pub struct KbQueryLimits {
     pub max_body_bytes: usize,
     pub max_scan_nodes: usize,
     pub max_search_results: usize,
+    /// Most nodes `kb/query.floor_model` reads (the map's and its tied KBs'
+    /// together) before it refuses: a model is never partial.
+    pub max_model_nodes: usize,
 }
 
 impl Default for KbQueryLimits {
@@ -154,6 +157,7 @@ impl Default for KbQueryLimits {
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             max_scan_nodes: 500,
             max_search_results: 20,
+            max_model_nodes: crate::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         }
     }
 }
@@ -174,6 +178,7 @@ pub const METHODS: &[&str] = &[
     "kb/query.neighborhood",
     "kb/query.agenda",
     "kb/query.health",
+    "kb/query.floor_model",
 ];
 
 /// Dispatch one `kb/query.*` method. `principal` is always `Some` in
@@ -420,6 +425,11 @@ async fn dispatch_scanning(
             agenda(doc_store, kb_id, filter, value, principal, n).await
         }
         "kb/query.health" => health(doc_store, kb_id, principal, n).await,
+        // ADR-121 T11b: never partial, so its own cap, not the scan cap.
+        "kb/query.floor_model" => {
+            let max = limits.max_model_nodes;
+            crate::kb_floor_model::floor_model(doc_store, kb_id, params, principal, max).await
+        }
         other => Err(McpError::method_not_found(format!(
             "unknown kb/query method '{other}'"
         ))),

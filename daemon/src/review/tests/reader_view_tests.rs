@@ -197,6 +197,8 @@ async fn a_reader_queries_the_published_view_only() {
         "kb/query.neighborhood",
         "kb/query.agenda",
         "kb/query.health",
+        // ADR-121 T11b: the map waits on a published derivation too.
+        "kb/query.floor_model",
     ] {
         let r = q(m, json!({"kb_id": KB, "node_id": "n1", "query": "Draft"})).await;
         assert_eq!(err_kind(r), "published_view_only", "{m}");

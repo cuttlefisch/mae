@@ -258,6 +258,7 @@ self_issued_tokens_enabled = true               # accept this daemon's own token
 self_issued_token_ttl_secs = 3600               # default lifetime of `token mint`
 self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` refuses to exceed
 # kb_query_max_scan_nodes = 500                 # search/agenda/health scan cap — see below
+# kb_query_max_model_nodes = 25000              # kb/query.floor_model refuses above this — see below
 # site_enabled = true                          # the live KB site, GET /kb/<kb-id>/<id> (ADR-119)
 # site_cache_kbs = 8                           # KBs whose derived site is held; 0 = derive per request
 # attachments_enabled = true                   # a KB's attachments (ADR-115), below
@@ -297,6 +298,19 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   `503` naming both settings. The site derives a KB once per change and holds it for later requests
   (`site_cache_kbs` KBs at a time), so a raised cap costs one derivation per change, not one per
   page.
+- **`kb/query.floor_model` is never partial.** The floors view's model (ADR-121 T11b) reads a map
+  KB and the KBs tied to it whole, and refuses above `kb_query_max_model_nodes` nodes read (all of
+  them, type notes and declarations included) rather than serving part of a map. The default,
+  25,000, comes from a measurement over the generated test estate:
+
+  | Nodes read | Time | Response | Peak memory added |
+  |---|---|---|---|
+  | 2,040 | 128 ms | 0.6 MB | +19 MB |
+  | 5,389 | 579 ms | 1.5 MB | +44 MB |
+  | 21,178 | 2,217 ms | 5.9 MB | +167 MB |
+
+  About 280 bytes a node, so the response meets `kb/query.get`'s 10 MiB cap near 36,000 nodes;
+  raise the cap only with that in view.
 - **`kb/query.my_kbs` lists the caller's own KBs.** It takes no `kb_id` and answers
   `{"kbs": [{"kb_id", "title", "role", "encryption", "review_enabled"}]}`, sorted by `kb_id`: every KB
   on this daemon the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`,

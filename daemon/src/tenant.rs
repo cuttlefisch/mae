@@ -82,7 +82,7 @@ pub fn collab_method_cost(method: &str) -> RequestCost {
         // Same shape over the durable collection set, on the HTTPS listener.
         "kb/query.my_kbs" => RequestCost::Scan,
         // Server-side scans over node content (ADR-053's live query surface).
-        "kb/query.search" | "kb/query.graph" => RequestCost::Scan,
+        "kb/query.search" | "kb/query.graph" | "kb/query.floor_model" => RequestCost::Scan,
         // Artifact bodies are unbounded blobs.
         "kb/fetch_artifact" => RequestCost::Scan,
 

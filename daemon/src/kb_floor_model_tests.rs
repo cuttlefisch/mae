@@ -1,0 +1,522 @@
+//! `kb/query.floor_model` through the real dispatcher, over the floors test
+//! estate (ADR-122 F0) put into a real `DocStore`: the member's answer is
+//! the estate's editor golden, the access rules hold (no member, a reader
+//! of a review-enabled map, a review-enabled tied KB, the restricted KB),
+//! and the node cap refuses rather than truncates.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use mae_kb::Node;
+use mae_mcp::identity::Identity;
+use mae_sync::kb::{KbCollectionDoc, Role, TransportPolicy};
+use serde_json::{json, Value};
+
+use crate::doc_editors::Attribution;
+use crate::doc_store::DocStore;
+use crate::kb_query::{self, KbQueryLimits};
+use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
+use crate::storage::SqliteBackend;
+
+const MAP: &str = "e5a70000-0000-4000-8000-000000000001";
+const RUNBOOKS: &str = "e5a70000-0000-4000-8000-000000000002";
+const DESIGNS: &str = "e5a70000-0000-4000-8000-000000000003";
+const RESTRICTED: &str = "e5a70000-0000-4000-8000-000000000004";
+
+fn estate_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/kb/tests/fixtures/floor-estate")
+}
+
+/// One estate KB's nodes, as the editor's ingest reads its files.
+fn nodes(dir: &str) -> Vec<Node> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(estate_dir().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "org"))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .flat_map(|f| {
+            let text = std::fs::read_to_string(f).unwrap();
+            if text.contains(":KIND: kb-type") {
+                vec![whole_type_note(&text)]
+            } else {
+                mae_kb::org_ingest::parse_file(&text).nodes
+            }
+        })
+        .collect()
+}
+
+/// A type note as a seed stores it: one node, the whole subtree in its body
+/// (its value headlines are anchors). The editor's ingest still splits a
+/// type note's ID'd headlines into nodes of their own, losing the values'
+/// membership (D4 route 1); keeping the note whole there is the next change.
+fn whole_type_note(text: &str) -> Node {
+    let mut node = mae_kb::org_ingest::parse_file(text).nodes.remove(0);
+    let at = text.find("#+title:").expect("a type note has a title");
+    let after = text[at..].find('\n').map_or(text.len(), |i| at + i + 1);
+    node.body = text[after..].to_string();
+    node
+}
+
+fn fp(label: &str) -> String {
+    Identity::generate(label).fingerprint()
+}
+
+/// A KB owned by `owner`, with `members`, holding `nodes`.
+async fn put_kb(store: &DocStore, kb: &str, owner: &str, members: &[(&str, Role)], nodes: &[Node]) {
+    let mut coll = KbCollectionDoc::new_owned(kb, owner, "owner");
+    coll.set_transport_policy(TransportPolicy::Hub);
+    for (m, role) in members {
+        coll.upsert_member(m, "member", *role);
+    }
+    for n in nodes {
+        let _ = coll.add_node(&n.id, &n.title);
+    }
+    let by = Attribution::Principal("seed");
+    store
+        .share_doc(&format!("kbc:{kb}"), &coll.encode_state(), by)
+        .await
+        .unwrap();
+    for n in nodes {
+        let doc = n.to_crdt_doc().unwrap();
+        store
+            .share_doc(
+                &mae_sync::kb_node_doc_name(kb, &n.id),
+                &doc.encode_state(),
+                by,
+            )
+            .await
+            .unwrap();
+    }
+}
+
+struct World {
+    store: Arc<DocStore>,
+    me: String,
+    owner: String,
+}
+
+/// The estate: `me` owns the map and designs; runbooks are `me`'s or the
+/// other owner's with `me` as `runbooks_role`; the restricted KB is the
+/// other owner's, and `me` is no member of it.
+async fn world(runbooks_role: Option<Role>) -> World {
+    let store = Arc::new(DocStore::new(
+        Arc::new(SqliteBackend::open_memory().unwrap()),
+        500,
+    ));
+    let daemon = Arc::new(Identity::generate("daemon"));
+    store.set_signer(daemon);
+    let (me, owner) = (fp("me"), fp("other"));
+    put_kb(&store, MAP, &me, &[], &nodes("map")).await;
+    put_kb(&store, DESIGNS, &me, &[], &nodes("designs")).await;
+    match runbooks_role {
+        None => put_kb(&store, RUNBOOKS, &me, &[], &nodes("runbooks")).await,
+        Some(r) => put_kb(&store, RUNBOOKS, &owner, &[(&me, r)], &nodes("runbooks")).await,
+    }
+    put_kb(&store, RESTRICTED, &owner, &[], &nodes("restricted")).await;
+    World { store, me, owner }
+}
+
+fn limits(max_model_nodes: usize) -> KbQueryLimits {
+    KbQueryLimits {
+        max_model_nodes,
+        ..KbQueryLimits::default()
+    }
+}
+
+async fn model_as(
+    w: &World,
+    who: &str,
+    kb: &str,
+    max: usize,
+) -> Result<Value, mae_mcp::protocol::McpError> {
+    kb_query::dispatch(
+        "kb/query.floor_model",
+        &json!({"kb_id": kb}),
+        &w.store,
+        Some(who),
+        limits(max),
+    )
+    .await
+}
+
+fn golden() -> Value {
+    let text = std::fs::read_to_string(estate_dir().join("expected/floor_model.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[tokio::test]
+async fn a_member_gets_the_estates_editor_model() {
+    let w = world(None).await;
+    let got = model_as(&w, &w.me, MAP, 20_000).await.unwrap();
+    assert!(
+        got == golden(),
+        "the RPC's model differs from the estate's editor golden:\n{got:#}"
+    );
+    let s = got.to_string();
+    assert!(
+        !s.contains("oob:") && !s.contains(RESTRICTED),
+        "nothing of the restricted KB"
+    );
+}
+
+#[tokio::test]
+async fn a_non_member_gets_nothing() {
+    let w = world(None).await;
+    let stranger = fp("stranger");
+    assert!(model_as(&w, &stranger, MAP, 20_000).await.is_err());
+    // The other owner may read the restricted KB, but it is no map.
+    let e = model_as(&w, &w.owner, RESTRICTED, 20_000)
+        .await
+        .unwrap_err();
+    assert!(e.message.contains(":MAP: in"), "{}", e.message);
+}
+
+fn person(p: &str) -> ValidatedPrincipal {
+    ValidatedPrincipal {
+        principal: p.to_string(),
+        audience: vec!["https://mae.example/mcp".into()],
+        expires_at: u64::MAX,
+        issuer: "https://idp.example".into(),
+        subject: format!("sub-{}", &p[7..15]),
+        credential: Credential::IdpBound,
+        kind: PrincipalKind::Person,
+        sign_in: None,
+    }
+}
+
+async fn enable_review(w: &World, kb: &str, owner: &str) {
+    crate::review::dispatch(
+        "kb/review.set_policy",
+        &json!({"kb_id": kb, "review_enabled": true, "code_prefixes": ["PRO"]}),
+        &w.store,
+        &person(owner),
+        KbQueryLimits::default(),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_reader_of_a_review_enabled_map_is_refused() {
+    let w = world(None).await;
+    let reader = fp("reader");
+    // `me` owns the map; a viewer joins it, then review is switched on.
+    let mut coll = crate::collab_handler::load_collection(&w.store, MAP)
+        .await
+        .unwrap();
+    coll.upsert_member(&reader, "reader", Role::Viewer);
+    w.store
+        .share_doc(
+            &format!("kbc:{MAP}"),
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    enable_review(&w, MAP, &w.me).await;
+    let e = model_as(&w, &reader, MAP, 20_000).await.unwrap_err();
+    let kind = e
+        .data
+        .as_ref()
+        .and_then(|d| d["kind"].as_str().map(String::from));
+    assert_eq!(kind.as_deref(), Some("published_view_only"), "{e:?}");
+    // The owner, an editor, still gets the model.
+    assert!(model_as(&w, &w.me, MAP, 20_000).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_review_enabled_tied_kb_read_as_a_reader_is_absent_like_an_unreadable_one() {
+    // `me` only views the runbooks, and their owner turns review on.
+    let viewer = world(Some(Role::Viewer)).await;
+    enable_review(&viewer, RUNBOOKS, &viewer.owner).await;
+    let as_reader = model_as(&viewer, &viewer.me, MAP, 20_000).await.unwrap();
+    assert!(as_reader["tied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["kb"] != RUNBOOKS));
+    assert!(
+        !as_reader.to_string().contains("proc:failover"),
+        "no runbook leaks through the tie"
+    );
+    // Exactly what a caller who cannot read the runbooks at all gets.
+    let unreadable = world_without_runbooks().await;
+    let as_outsider = model_as(&unreadable, &unreadable.me, MAP, 20_000)
+        .await
+        .unwrap();
+    assert_eq!(as_reader, as_outsider);
+    // An editor of the same review-enabled runbooks has them tied in.
+    let editor = world(Some(Role::Editor)).await;
+    enable_review(&editor, RUNBOOKS, &editor.owner).await;
+    let as_editor = model_as(&editor, &editor.me, MAP, 20_000).await.unwrap();
+    assert!(as_editor["tied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["kb"] == RUNBOOKS));
+}
+
+/// The estate with the runbooks owned by someone else, `me` no member.
+async fn world_without_runbooks() -> World {
+    let store = Arc::new(DocStore::new(
+        Arc::new(SqliteBackend::open_memory().unwrap()),
+        500,
+    ));
+    store.set_signer(Arc::new(Identity::generate("daemon")));
+    let (me, owner) = (fp("me"), fp("other"));
+    put_kb(&store, MAP, &me, &[], &nodes("map")).await;
+    put_kb(&store, DESIGNS, &me, &[], &nodes("designs")).await;
+    put_kb(&store, RUNBOOKS, &owner, &[], &nodes("runbooks")).await;
+    put_kb(&store, RESTRICTED, &owner, &[], &nodes("restricted")).await;
+    World { store, me, owner }
+}
+
+#[tokio::test]
+async fn above_the_node_cap_the_model_is_refused_never_partial() {
+    let w = world(None).await;
+    // Every node of the map and its tied KBs, plus the type note read in
+    // each tied KB to find its tie (read again when it is loaded).
+    let total = nodes("map").len() + nodes("runbooks").len() + nodes("designs").len() + 2;
+    assert!(
+        model_as(&w, &w.me, MAP, total).await.is_ok(),
+        "exactly at the cap"
+    );
+    let e = model_as(&w, &w.me, MAP, total - 1).await.unwrap_err();
+    assert!(
+        e.message.contains("max_model_nodes") && e.message.contains("never"),
+        "{}",
+        e.message
+    );
+    let small = model_as(&w, &w.me, MAP, 10).await.unwrap_err();
+    assert!(small.message.contains("max_model_nodes"));
+}
+
+/// The measurement behind `DEFAULT_MAX_MODEL_NODES` (`docs/DAEMON_ADMIN.md`):
+/// the generated estate at `FLOOR_ESTATE` (written by mae-kb's
+/// `write_sized_estate`) through the real dispatcher, as a member. Prints the
+/// nodes read, the time, the response's size and the process's peak memory.
+/// Run one size per process, release build. Never gates.
+#[tokio::test]
+#[ignore]
+async fn measure_floor_model_at_size() {
+    let dir = PathBuf::from(std::env::var("FLOOR_ESTATE").unwrap());
+    let load = |sub: &str, from: &Path| -> Vec<Node> {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(from.join(sub))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "org"))
+            .collect();
+        files.sort();
+        files
+            .iter()
+            .flat_map(|f| {
+                let text = std::fs::read_to_string(f).unwrap();
+                if text.contains(":KIND: kb-type") {
+                    vec![whole_type_note(&text)]
+                } else {
+                    mae_kb::org_ingest::parse_file(&text).nodes
+                }
+            })
+            .collect()
+    };
+    let store = Arc::new(DocStore::new(
+        Arc::new(SqliteBackend::open_memory().unwrap()),
+        500,
+    ));
+    store.set_signer(Arc::new(Identity::generate("daemon")));
+    let (me, other) = (fp("me"), fp("other"));
+    let (map, runbooks) = (load("map", &dir), load("runbooks", &dir));
+    let total = map.len() + runbooks.len() + nodes("designs").len();
+    put_kb(&store, MAP, &me, &[], &map).await;
+    put_kb(&store, RUNBOOKS, &me, &[], &runbooks).await;
+    put_kb(&store, DESIGNS, &me, &[], &nodes("designs")).await;
+    put_kb(&store, RESTRICTED, &other, &[], &nodes("restricted")).await;
+    let hwm = || {
+        std::fs::read_to_string("/proc/self/status")
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("VmHWM:"))
+            .unwrap()
+            .to_string()
+    };
+    let before = hwm();
+    let t = std::time::Instant::now();
+    let w = World {
+        store,
+        me: me.clone(),
+        owner: other,
+    };
+    let v = model_as(&w, &me, MAP, usize::MAX).await.unwrap();
+    let elapsed = t.elapsed();
+    let bytes = v.to_string().len();
+    println!(
+        "MEASURE nodes_read={total} model_nodes={} time_ms={} response_bytes={bytes} hwm_before=[{before}] hwm_after=[{}]",
+        v["nodes"].as_array().unwrap().len(),
+        elapsed.as_millis(),
+        hwm()
+    );
+}
+
+#[tokio::test]
+async fn a_kb_with_two_map_types_needs_one_named() {
+    let w = world(None).await;
+    // A second map type in the map KB: the estate's, under another id.
+    let text = std::fs::read_to_string(estate_dir().join("map/type-estate-map.org"))
+        .unwrap()
+        .replace(":ID: type:estate-map", ":ID: type:other-map");
+    let other = whole_type_note(&text);
+    let mut coll = crate::collab_handler::load_collection(&w.store, MAP)
+        .await
+        .unwrap();
+    let _ = coll.add_node(&other.id, &other.title);
+    let by = Attribution::Principal("seed");
+    w.store
+        .share_doc(&format!("kbc:{MAP}"), &coll.encode_state(), by)
+        .await
+        .unwrap();
+    let doc = other.to_crdt_doc().unwrap();
+    w.store
+        .share_doc(
+            &mae_sync::kb_node_doc_name(MAP, &other.id),
+            &doc.encode_state(),
+            by,
+        )
+        .await
+        .unwrap();
+    let call = |params: Value| {
+        let store = Arc::clone(&w.store);
+        let me = w.me.clone();
+        async move {
+            kb_query::dispatch(
+                "kb/query.floor_model",
+                &params,
+                &store,
+                Some(&me),
+                limits(30_000),
+            )
+            .await
+        }
+    };
+    let e = call(json!({"kb_id": MAP})).await.unwrap_err();
+    assert!(
+        e.message.contains("type:estate-map") && e.message.contains("type:other-map"),
+        "{}",
+        e.message
+    );
+    let named = call(json!({"kb_id": MAP, "type": "type:estate-map"}))
+        .await
+        .unwrap();
+    assert_eq!(named["type"], "type:estate-map");
+    assert!(
+        !named["tied"].as_array().unwrap().is_empty(),
+        "the tied KBs tie to this one"
+    );
+    let other = call(json!({"kb_id": MAP, "type": "type:other-map"}))
+        .await
+        .unwrap();
+    assert!(
+        other.get("tied").is_none(),
+        "nothing ties to the other type"
+    );
+    let none = call(json!({"kb_id": MAP, "type": "type:nope"}))
+        .await
+        .unwrap_err();
+    assert!(none.message.contains("type:nope"));
+}
+
+/// A KB the caller reads, holding `nodes`, owned by `me` (no members).
+async fn add_readable(w: &World, kb: &str, nodes: &[Node]) {
+    put_kb(&w.store, kb, &w.me, &[], nodes).await;
+}
+
+fn plain(id: &str) -> Node {
+    Node::new(id, id, mae_kb::NodeKind::Note, "")
+}
+
+fn without_notes(mut v: Value) -> Value {
+    v.as_object_mut().unwrap().remove("notes");
+    v
+}
+
+#[tokio::test]
+async fn a_readable_copy_of_the_maps_identity_cannot_deny_the_map() {
+    let w = world(None).await;
+    // A KB the caller reads that declares the map's identity (a copy).
+    let mut decl = Node::new(format!("kb:{MAP}"), "copy", mae_kb::NodeKind::Note, "")
+        .with_kind_written("kb-declaration");
+    decl.properties.insert("kb_id".into(), MAP.into());
+    add_readable(&w, "copy-of-map", &[decl]).await;
+    let got = model_as(&w, &w.me, MAP, 30_000).await.unwrap();
+    let notes = got["notes"].to_string();
+    assert!(notes.contains("copy-of-map"), "{notes}");
+    assert_eq!(
+        without_notes(got),
+        golden(),
+        "the map's own identity still resolves"
+    );
+}
+
+#[tokio::test]
+async fn notes_read_only_to_find_tied_kbs_count_against_the_cap() {
+    let w = world(None).await;
+    let fits = nodes("map").len() + nodes("runbooks").len() + nodes("designs").len() + 2;
+    assert!(model_as(&w, &w.me, MAP, fits + 5).await.is_ok());
+    // A readable KB of many `type:*` notes, none a type: each is read to
+    // look for a tie, so together they pass the cap.
+    let flood: Vec<Node> = (0..20)
+        .map(|i| plain(&format!("type:noise-{i:02}")))
+        .collect();
+    add_readable(&w, "flood", &flood).await;
+    let e = model_as(&w, &w.me, MAP, fits + 5).await.unwrap_err();
+    assert!(e.message.contains("max_model_nodes"), "{}", e.message);
+}
+
+#[tokio::test]
+async fn a_tied_type_of_another_version_does_not_tie_in() {
+    let w = world_without_runbooks().await;
+    let text = std::fs::read_to_string(estate_dir().join("runbooks/type-runbooks.org"))
+        .unwrap()
+        .replace("type:estate-map@1", "type:estate-map@2");
+    let mut rb = nodes("runbooks");
+    rb.retain(|n| n.kind_str() != "kb-type");
+    rb.push(whole_type_note(&text));
+    add_readable(&w, "runbooks-v2", &rb).await;
+    let got = model_as(&w, &w.me, MAP, 30_000).await.unwrap();
+    assert!(got["tied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["kb"] != "runbooks-v2"));
+}
+
+#[tokio::test]
+async fn a_broken_map_type_is_named_in_the_refusal() {
+    let store = Arc::new(DocStore::new(
+        Arc::new(SqliteBackend::open_memory().unwrap()),
+        500,
+    ));
+    store.set_signer(Arc::new(Identity::generate("daemon")));
+    let me = fp("me");
+    let text = std::fs::read_to_string(estate_dir().join("map/type-estate-map.org"))
+        .unwrap()
+        .replace(":TYPE_VERSION: 1", ":TYPE_VERSION: one");
+    let mut map = nodes("map");
+    map.retain(|n| n.kind_str() != "kb-type");
+    map.push(whole_type_note(&text));
+    put_kb(&store, MAP, &me, &[], &map).await;
+    let w = World {
+        store,
+        me: me.clone(),
+        owner: fp("x"),
+    };
+    let e = model_as(&w, &me, MAP, 30_000).await.unwrap_err();
+    assert!(
+        e.message
+            .contains("1 type note in it has declaration errors"),
+        "{}",
+        e.message
+    );
+}

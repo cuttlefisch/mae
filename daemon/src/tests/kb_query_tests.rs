@@ -34,6 +34,7 @@ pub(super) fn generous_limits() -> KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 500,
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     }
 }
 
@@ -409,6 +410,7 @@ async fn unencrypted_kb_search_is_capped_and_cannot_full_dump() {
         max_body_bytes: 65_536,
         max_scan_nodes: 10, // « N
         max_search_results: 5,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let search_result = extract_result(
         kb_query::dispatch(
@@ -464,6 +466,7 @@ async fn kb_query_get_body_cap_is_enforced_in_bytes_not_chars() {
         max_body_bytes: 10, // deliberately not a multiple of 4
         max_scan_nodes: 500,
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let result = extract_result(
         kb_query::dispatch(
@@ -523,6 +526,7 @@ async fn kb_query_graph_edge_count_is_capped_even_from_a_single_densely_linked_h
         max_body_bytes: 65_536,
         max_scan_nodes: 20, // « LINK_COUNT
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let result = extract_result(
         kb_query::dispatch(
@@ -637,6 +641,7 @@ async fn kb_query_unreachable_when_disabled() {
         kb_query_max_body_bytes: 65_536,
         kb_query_max_scan_nodes: 500,
         kb_query_max_search_results: 20,
+        kb_query_max_model_nodes: 20_000,
         second_factor: Default::default(),
     };
     let principal = mae_mcp_test_principal("oauth:someone@example.com");
@@ -695,6 +700,7 @@ async fn kb_query_enabled_but_no_doc_store_gets_a_distinct_jsonrpc_error() {
         kb_query_max_body_bytes: 65_536,
         kb_query_max_scan_nodes: 500,
         kb_query_max_search_results: 20,
+        kb_query_max_model_nodes: 20_000,
         second_factor: Default::default(),
     };
     let principal = mae_mcp_test_principal("oauth:someone@example.com");
@@ -1023,6 +1029,7 @@ fn wide_limits() -> KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 500,
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     }
 }
 
@@ -1115,6 +1122,7 @@ async fn a_truncated_backlink_scan_says_so_rather_than_reading_as_no_backlinks()
         max_body_bytes: 65_536,
         max_scan_nodes: 5, // « the node count
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let result = extract_result(
         kb_query::dispatch(
@@ -1278,6 +1286,7 @@ async fn titles_returns_the_manifest_in_one_call_and_caps_it() {
         max_body_bytes: 65_536,
         max_scan_nodes: 1,
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let capped = extract_result(
         kb_query::dispatch(
@@ -1371,6 +1380,7 @@ async fn search_with(
         max_body_bytes: 65_536,
         max_scan_nodes,
         max_search_results: 1_000,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     extract_result(
         kb_query::dispatch(
@@ -1721,6 +1731,7 @@ async fn kb_query_list_page_size_is_capped_by_the_scan_limit() {
         max_body_bytes: 65_536,
         max_scan_nodes: 2,
         max_search_results: 20,
+        max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
     };
     let page = list_page(&doc_store, "cap-kb", None, 1000, tight).await;
     assert_eq!(page["nodes"].as_array().unwrap().len(), 2);
@@ -1825,4 +1836,35 @@ async fn a_kb_shared_from_the_editor_serves_the_edges_its_text_declares() {
         .cloned()
         .collect();
     assert_eq!(edge_pairs(&hood["edges"]), around);
+}
+
+/// ADR-121 T11b: the daemon cannot read an E2E KB's content, so it derives
+/// no map from one; it says so rather than serving an empty model.
+#[tokio::test]
+async fn an_e2e_kb_refuses_a_floor_model() {
+    let doc_store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    let member = Identity::generate("member");
+    let principal = "oauth:member@example.com";
+    seed_e2e_kb(
+        &doc_store,
+        &owner,
+        "e2e-kb",
+        principal,
+        &member,
+        "n1",
+        "Secret",
+        "secret body",
+    )
+    .await;
+    let e = kb_query::dispatch(
+        "kb/query.floor_model",
+        &json!({"kb_id": "e2e-kb"}),
+        &doc_store,
+        Some(principal),
+        wide_limits(),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.message.contains("end-to-end"), "{}", e.message);
 }

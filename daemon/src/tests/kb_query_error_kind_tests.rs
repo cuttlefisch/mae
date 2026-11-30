@@ -50,6 +50,7 @@ pub(super) fn config(kb_query_enabled: bool) -> crate::oauth::ResourceServerConf
         kb_query_max_body_bytes: 65_536,
         kb_query_max_scan_nodes: 500,
         kb_query_max_search_results: 20,
+        kb_query_max_model_nodes: 20_000,
         second_factor: Default::default(),
     }
 }

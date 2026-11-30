@@ -38,7 +38,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mae_kbtypes::{key_matches, resolve_value, KbType, Kind, MapRole, ValueMatch, ValueType};
+use mae_kbtypes::{
+    key_matches, resolve_value, KbType, Kind, MapRole, ValueMatch, ValueType, VocabValue,
+};
 use serde::Serialize;
 
 use crate::resolve::{Resolution, Resolver};
@@ -314,7 +316,38 @@ fn label(node: &Node) -> String {
 }
 
 /// The map facet and its floors, or why there is no map.
-fn floors<'a>(ty: &'a KbType, kb: &str) -> Result<(String, Vec<Floor>, &'a Kind), MapRefusal> {
+/// A vocabulary's values (D4): its type note's child headlines, then every
+/// node of the KB that carries `:KIND: <vocabulary>` (a value outside the
+/// type note), accepted ones only; the type note's own come first.
+fn vocab_values(vocab: &Kind, nodes: &[Node]) -> Vec<VocabValue> {
+    let mut values = vocab.values.clone();
+    for n in nodes {
+        let accepted = proposal(n).is_none_or(|p| p == "accepted");
+        if !accepted
+            || !key_matches(&vocab.decl.name, n.kind_str())
+            || values.iter().any(|v| v.id == n.id)
+        {
+            continue;
+        }
+        let order = n
+            .properties
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("order"))
+            .and_then(|(_, v)| v.trim().parse::<i64>().ok());
+        values.push(VocabValue {
+            id: n.id.clone(),
+            label: label(n),
+            order,
+            aliases: n.aliases.clone(),
+            span: Default::default(),
+        });
+    }
+    values
+}
+
+type Floors = (String, Vec<Floor>, Vec<VocabValue>);
+
+fn floors(ty: &KbType, kb: &str, nodes: &[Node]) -> Result<Floors, MapRefusal> {
     let refuse = |why: &str| MapRefusal::NotAMap {
         ty: ty.id.clone(),
         why: why.to_string(),
@@ -339,8 +372,9 @@ fn floors<'a>(ty: &'a KbType, kb: &str) -> Result<(String, Vec<Floor>, &'a Kind)
         .find(|k| k.vocabulary.is_some() && key_matches(&k.decl.name, facet))
         .filter(|k| k.ordered_facet)
         .ok_or_else(|| facet_err("the facet is not an ordered vocabulary of this type"))?;
+    let values = vocab_values(vocab, nodes);
     let mut out = Vec::new();
-    for v in &vocab.values {
+    for v in &values {
         let order = v.order.ok_or_else(|| MapRefusal::FloorOrder {
             value: v.id.clone(),
         })?;
@@ -352,14 +386,14 @@ fn floors<'a>(ty: &'a KbType, kb: &str) -> Result<(String, Vec<Floor>, &'a Kind)
         });
     }
     out.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
-    Ok((facet.to_ascii_lowercase(), out, vocab))
+    Ok((facet.to_ascii_lowercase(), out, values))
 }
 
 /// The floor each floor kind's implied facet value resolves to.
 fn floor_kinds<'a>(
     ty: &'a KbType,
     facet: &str,
-    vocab: &Kind,
+    values: &[VocabValue],
     notes: &mut Vec<MapNote>,
 ) -> Vec<(&'a Kind, String)> {
     let mut out = Vec::new();
@@ -367,7 +401,7 @@ fn floor_kinds<'a>(
         let Some((_, v)) = k.implied_facets.iter().find(|(f, _)| key_matches(f, facet)) else {
             continue;
         };
-        match resolve_value(&vocab.values, v) {
+        match resolve_value(values, v) {
             ValueMatch::Value(value) => out.push((k, value.id.clone())),
             _ => notes.push(MapNote {
                 subject: k.decl.name.clone(),
@@ -526,8 +560,8 @@ pub fn floor_model(
     audience: Audience,
 ) -> Result<(FloorModel, Vec<MapNote>), MapRefusal> {
     let mut notes = Vec::new();
-    let (facet, floors, vocab) = floors(map.ty, map.kb)?;
-    let kinds = floor_kinds(map.ty, &facet, vocab, &mut notes);
+    let (facet, floors, values) = floors(map.ty, map.kb, map.nodes)?;
+    let kinds = floor_kinds(map.ty, &facet, &values, &mut notes);
     let part = map_part(map, &kinds, &facet, audience);
     let mut model = FloorModel {
         schema: FLOOR_MODEL_SCHEMA,
