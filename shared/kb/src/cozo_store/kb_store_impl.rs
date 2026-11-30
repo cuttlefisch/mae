@@ -181,7 +181,7 @@ impl KbStore for CozoKbStore {
     fn delete_node(&self, id: &str) -> Result<(), KbStoreError> {
         // `:rm` (not `:delete`): `:rm` removes whole rows.
         let script = format!(
-            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
+            "{{ ?[id] <- [[$id]]\n:rm nodes {{id}} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}\n{{ {} }}",
             Self::LINKS_FROM_RM_SCRIPT,
             Self::LINK_META_FROM_RM_SCRIPT,
             Self::PROP_LINKS_FROM_RM_SCRIPT,
@@ -189,6 +189,8 @@ impl KbStore for CozoKbStore {
             Self::META_MEMBERS_RM_SCRIPT,
             Self::ATTACHMENTS_RM_SCRIPT,
             Self::CONTINUATION_RM_SCRIPT,
+            Self::ANCHORS_RM_SCRIPT,
+            Self::ANCHORS_DERIVED_RM_SCRIPT,
         );
         self.run_mut_params(&script, btree_params([("id", dv_str(id))]))
             .map_err(cozo_err)?;
@@ -204,6 +206,10 @@ impl KbStore for CozoKbStore {
                        *nodes{id, title, kind, body, tags_json, todo_state, priority, source, source_version,
                               aliases_json, properties_json, crdt_doc, has_crdt, kind_written}"#,
         )
+    }
+
+    fn node_of_anchor(&self, id: &str) -> Result<crate::AnchorLookup, KbStoreError> {
+        CozoKbStore::node_of_anchor(self, id)
     }
 
     fn get_node_light(&self, id: &str) -> Result<Option<Node>, KbStoreError> {

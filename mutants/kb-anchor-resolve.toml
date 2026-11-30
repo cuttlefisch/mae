@@ -1,0 +1,125 @@
+# Resolution through the anchor index (ADR-121 D10): the one resolver, and the
+# editor's kb_get, read an id that names a place inside a node as that node;
+# every conflict resolves to nothing and is reported. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-anchor-resolve/resolver-ignores-anchors"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_anchor_resolves_to_the_node_that_holds_it_in_any_kb_and_qualified) | test(the_resolver_reads_a_stores_anchor_index)"
+ref = "an anchor resolves to the node that holds it"
+[[mutant.edit]]
+file = "shared/kb/src/resolve.rs"
+find = '''        AnchorLookup::Node(node) => Resolution::Resolved {
+            kb: kb.to_string(),
+            id: node,
+            anchor: Some(id.to_string()),
+        },'''
+replace = '''        AnchorLookup::Node(_) => Resolution::Dangling,'''
+
+[[mutant]]
+id = "kb-anchor-resolve/conflict-picks-first"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_kind_of_anchor_conflict_resolves_to_nothing_and_is_reported) | test(the_resolver_reads_a_stores_anchor_index)"
+ref = "decision (a): an anchor several nodes claim resolves to none of them"
+[[mutant.edit]]
+file = "shared/kb/src/resolve.rs"
+find = '''        AnchorLookup::Ambiguous(nodes) => Resolution::AmbiguousAnchor {
+            kb: kb.to_string(),
+            nodes,
+        },'''
+replace = '''        AnchorLookup::Ambiguous(nodes) => Resolution::Resolved {
+            kb: kb.to_string(),
+            id: nodes[0].clone(),
+            anchor: Some(id.to_string()),
+        },'''
+
+[[mutant]]
+id = "kb-anchor-resolve/own-conflict-passed-on"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(every_kind_of_anchor_conflict_resolves_to_nothing_and_is_reported)"
+ref = "a conflict in a target's own KB is settled there, not handed to another KB to pick"
+[[mutant.edit]]
+file = "shared/kb/src/resolve.rs"
+find = '''        match own.nodes.locate(id) {
+            Ok(AnchorLookup::None) => {}'''
+replace = '''        match own.nodes.locate(id) {
+            Ok(AnchorLookup::None) | Ok(AnchorLookup::Ambiguous(_)) => {}'''
+
+[[mutant]]
+id = "kb-anchor-resolve/store-trait-has-no-anchors"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_anchor_reads_as_the_node_that_holds_it_and_says_so) | test(every_anchor_conflict_is_an_error_that_names_it)"
+ref = "a store held as dyn KbStore answers from its anchor index"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''        CozoKbStore::node_of_anchor(self, id)'''
+replace = '''        let _ = id;
+        Ok(crate::AnchorLookup::None)'''
+
+[[mutant]]
+id = "kb-anchor-resolve/kb-get-in-ignores-anchors"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_anchor_reads_as_the_node_that_holds_it_and_says_so)"
+ref = "kb_get_in reads an anchor as the node that holds it"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                    Some(node) => (node, Some(id.to_string())),'''
+replace = '''                    Some(_) => return Ok(None),'''
+
+[[mutant]]
+id = "kb-anchor-resolve/kb-get-in-conflict-silent"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(every_anchor_conflict_is_an_error_that_names_it)"
+ref = "decision (a): a conflict is reported, not read as absence"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''            mae_kb::AnchorLookup::Ambiguous(nodes) => {
+                return Err(anchor_conflict(id, &nodes));
+            }'''
+replace = '''            mae_kb::AnchorLookup::Ambiguous(nodes) => {
+                let _ = nodes;
+                return Ok(None);
+            }'''
+
+[[mutant]]
+id = "kb-anchor-resolve/kb-get-no-anchor-fallback"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(kb_get_reads_an_anchor_as_its_node_with_or_without_a_kb) | test(kb_get_on_an_anchor_two_nodes_claim_names_both_and_picks_neither)"
+ref = "kb_get with no KB reads an anchor through the one resolver"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/kb.rs"
+find = '''            None => match editor.kb_anchor_anywhere(id)? {'''
+replace = '''            None => match editor.kb_anchor_anywhere(id)?.filter(|_| false) {'''
+
+[[mutant]]
+id = "kb-anchor-resolve/instances-keyed-by-name"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_instance_named_local_is_not_mistaken_for_the_primary) | test(an_anchor_found_anywhere_names_its_kb_by_uuid_and_says_whether_it_is_one)"
+ref = "an instance may be named local; kb_get_in reads that name as the primary"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                    name: inst.uuid.clone(),'''
+replace = '''                    name: inst.name.clone(),'''
+
+[[mutant]]
+id = "kb-anchor-resolve/a-node-reported-as-its-own-anchor"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_anchor_found_anywhere_names_its_kb_by_uuid_and_says_whether_it_is_one)"
+ref = "anchor is the resolver's answer, not assumed from the path taken"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                node,
+                anchor,
+            })),'''
+replace = '''                node,
+                anchor: anchor.or_else(|| Some(id.to_string())),
+            })),'''

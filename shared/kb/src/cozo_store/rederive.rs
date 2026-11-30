@@ -50,7 +50,7 @@ pub(super) const DERIVATION_VERSION_KEY: &str = "edge_derivation_version";
 /// bodies and rows whatever the store's size, and each transaction is short,
 /// so a writer waiting on the store is held for one batch, not the whole
 /// pass.
-const REDERIVE_BATCH: usize = 256;
+pub(super) const REDERIVE_BATCH: usize = 256;
 
 /// What [`CozoKbStore::rederive_all_links`] changed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

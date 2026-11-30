@@ -1353,6 +1353,82 @@ impl Editor {
                 .map(|n| (n.clone(), KbResolution::Instance(uuid.clone())))
         })
     }
+
+    /// What an id resolves to through the anchor index when no tier holds it
+    /// as a node: the user's stores (the primary, then each registered
+    /// instance) resolved by ADR-121 D10's one rule, so one holder resolves and
+    /// a conflict is an error naming it. System KBs are not consulted, as
+    /// [`Self::kb_resolve_anywhere`] does not consult them.
+    ///
+    /// Instances are keyed by uuid, not name: an instance may be registered
+    /// under the name `local`, which `kb_get_in` reads as the primary.
+    pub fn kb_anchor_anywhere(&self, id: &str) -> Result<Option<AnchorHit>, String> {
+        use mae_kb::resolve::{Resolution, Resolver, ResolverKb, StoreNodes};
+        let primary = self.kb.store.as_deref().map(StoreNodes);
+        let mut kbs = Vec::new();
+        if let Some(store) = &primary {
+            kbs.push(ResolverKb {
+                name: "local".into(),
+                kb_id: None,
+                nodes: store,
+            });
+        }
+        for inst in &self.kb.registry.instances {
+            if let Some(store) = self.kb.instance_stores.get(&inst.uuid) {
+                kbs.push(ResolverKb {
+                    name: inst.uuid.clone(),
+                    kb_id: None,
+                    nodes: &**store,
+                });
+            }
+        }
+        let name = |key: &str| match self.kb.registry.find_by_uuid(key) {
+            Some(inst) => inst.name.clone(),
+            None => key.to_string(),
+        };
+        let readable = |_: &str| true;
+        // No KB carries a declared identity here, so two cannot clash.
+        let r = Resolver::new(kbs, &readable).map_err(|e| e.to_string())?;
+        match r.resolve_anywhere(id) {
+            Resolution::Resolved {
+                kb,
+                id: node,
+                anchor,
+            } => Ok(Some(AnchorHit {
+                name: name(&kb),
+                kb,
+                node,
+                anchor,
+            })),
+            Resolution::Dangling => Ok(None),
+            Resolution::AmbiguousAnchor { kb, nodes } => Err(format!(
+                "{} (KB '{}')",
+                anchor_conflict(id, &nodes),
+                name(&kb)
+            )),
+            Resolution::Ambiguous { kbs } => Err(format!(
+                "'{id}' is held in more than one KB ({}): name one with `kb`",
+                kbs.iter().map(|k| name(k)).collect::<Vec<_>>().join(", ")
+            )),
+            Resolution::Unresolvable => Err(format!(
+                "'{id}' could not be looked up: a KB is unavailable"
+            )),
+        }
+    }
+}
+
+/// Where [`Editor::kb_anchor_anywhere`] found an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorHit {
+    /// The KB, as `kb_get_in` takes it: `local` or an instance's uuid.
+    pub kb: String,
+    /// The KB's name, for the reader.
+    pub name: String,
+    /// The node.
+    pub node: String,
+    /// The id asked for, when it names a place inside the node; `None` when
+    /// it is the node's own id (a store held it that no tier had answered).
+    pub anchor: Option<String>,
 }
 
 impl Editor {
@@ -1401,6 +1477,7 @@ impl Editor {
                             node: n.clone(),
                             links_from: mem.links_from(id),
                             links_to: mem.links_to(id),
+                            anchor: None,
                         }));
                     }
                 }
@@ -1417,19 +1494,37 @@ impl Editor {
                 node: n.clone(),
                 links_from: self.kb.primary.links_from(id),
                 links_to: self.kb.primary.links_to(id),
+                anchor: None,
             })),
         }
     }
 }
 
-/// `id` and the ids it links to and from, read from one store.
+/// `id` and the ids it links to and from, read from one store. An id that is
+/// no node there but an anchor one node holds reads as that node, with the
+/// anchor kept; an anchor several nodes claim is an error naming them, never
+/// a pick (ADR-121 D10).
 fn scoped_node_in_store(
     store: &dyn mae_kb::KbStore,
     id: &str,
 ) -> Result<Option<ScopedNode>, String> {
-    let Some(node) = store.get_node(id).map_err(|e| e.to_string())? else {
-        return Ok(None);
+    let (node, anchor) = match store.get_node(id).map_err(|e| e.to_string())? {
+        Some(node) => (node, None),
+        None => match store.node_of_anchor(id).map_err(|e| e.to_string())? {
+            mae_kb::AnchorLookup::Node(holder) => {
+                match store.get_node(&holder).map_err(|e| e.to_string())? {
+                    Some(node) => (node, Some(id.to_string())),
+                    None => return Ok(None),
+                }
+            }
+            mae_kb::AnchorLookup::Ambiguous(nodes) => {
+                return Err(anchor_conflict(id, &nodes));
+            }
+            mae_kb::AnchorLookup::NotAnchor | mae_kb::AnchorLookup::None => return Ok(None),
+        },
     };
+    let id = node.id.clone();
+    let id = id.as_str();
     let ids = |links: Vec<mae_kb::Link>, src: bool| -> Vec<String> {
         links
             .into_iter()
@@ -1440,7 +1535,15 @@ fn scoped_node_in_store(
         node,
         links_from: ids(store.links_from(id).map_err(|e| e.to_string())?, false),
         links_to: ids(store.links_to(id).map_err(|e| e.to_string())?, true),
+        anchor,
     }))
+}
+
+fn anchor_conflict(id: &str, nodes: &[String]) -> String {
+    format!(
+        "'{id}' is an anchor that more than one node claims ({}): it resolves to none of them",
+        nodes.join(", ")
+    )
 }
 
 /// A node read from one named KB by [`Editor::kb_get_in`], with the ids it
@@ -1450,6 +1553,9 @@ pub struct ScopedNode {
     pub node: mae_kb::Node,
     pub links_from: Vec<String>,
     pub links_to: Vec<String>,
+    /// The id asked for, when it names a place inside `node` rather than
+    /// `node` itself.
+    pub anchor: Option<String>,
 }
 
 /// Which KB tier a [`Editor::kb_resolve_anywhere`] lookup resolved through.

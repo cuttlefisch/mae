@@ -872,7 +872,7 @@ fn ties_of(c: &TieCtx<'_>, node: &Node) -> (Vec<TieLink>, bool) {
         let via: Vec<String> = between.iter().map(|e| e.dst.clone()).collect();
         for q in c.quals.get(last).into_iter().flatten() {
             match c.r.resolve(c.kb, &last.dst, q.as_deref()) {
-                Resolution::Resolved { kb, id }
+                Resolution::Resolved { kb, id, .. }
                     if kb == c.map_kb && c.part.floor_of.contains_key(&id) =>
                 {
                     out.push(TieLink {

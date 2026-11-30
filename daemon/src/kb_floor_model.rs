@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use mae_kb::resolve::{NodeExists, Resolver, ResolverKb};
 use mae_kb::types::{floor_model as derive, Audience, KbNodes};
-use mae_kb::{KbStoreError, Node, NodeKind, NodeSource};
+use mae_kb::{AnchorLookup, KbStoreError, Node, NodeKind, NodeSource};
 use mae_kbtypes::{KbType, MapRole};
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::{Encryption, KbNodeDoc, Transport};
@@ -55,12 +55,13 @@ use crate::kb_query::load_gated;
 /// slopes), well inside ADR-109's per-host ceiling.
 pub const DEFAULT_MAX_MODEL_NODES: usize = 25_000;
 
-/// A KB's node ids: existence only, for the resolver.
+/// A KB's node ids: existence only, for the resolver. No anchors yet: the
+/// daemon's hub KBs have no anchor index until it is built for them.
 struct Ids(BTreeSet<String>);
 
 impl NodeExists for Ids {
-    fn has_node(&self, id: &str) -> Result<bool, KbStoreError> {
-        Ok(self.0.contains(id))
+    fn locate(&self, id: &str) -> Result<AnchorLookup, KbStoreError> {
+        Ok(AnchorLookup::of_node(self.0.contains(id)))
     }
 }
 

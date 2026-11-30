@@ -80,3 +80,21 @@ pub(crate) fn passes_run(path: &std::path::Path) -> usize {
         .filter(|p| p.as_path() == path)
         .count()
 }
+
+thread_local! {
+    static AFTER_ANCHOR_READ: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` once in THIS thread's next anchor re-derivation batch, after its
+/// markers are read and before the nodes' text is: where another writer on
+/// the same store could land.
+pub(crate) fn set_after_anchor_read(f: impl FnOnce() + 'static) {
+    AFTER_ANCHOR_READ.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+}
+
+pub(crate) fn run_after_anchor_read() {
+    if let Some(f) = AFTER_ANCHOR_READ.with(|h| h.borrow_mut().take()) {
+        f();
+    }
+}
