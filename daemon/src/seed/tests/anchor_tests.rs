@@ -113,6 +113,48 @@ async fn the_startup_pass_derives_each_node_once_and_then_only_what_was_written(
     assert_eq!(claims[0].1, B);
 }
 
+/// A lookup in a KB nothing was written to since its last full refresh reads
+/// no document; a write anywhere makes the next lookup refresh.
+#[tokio::test]
+async fn a_lookup_refreshes_only_after_a_write() {
+    let files = vec![("notes/a.org", note(A, "Alpha", &["step:1"]))];
+    let (store, owner, _) = seeded(&fixture_repo(&files)).await;
+    assert!(!store.anchors_current(KB), "never refreshed");
+    ask(&store, &owner, KB, "step:1").await.unwrap();
+    assert!(store.anchors_current(KB));
+    rewrite(&store, KB, A, &note(A, "Alpha", &["step:2"])).await;
+    assert!(!store.anchors_current(KB), "a write makes it stale");
+    assert_eq!(
+        ask(&store, &owner, KB, "step:2").await.unwrap()["node_id"],
+        A
+    );
+    assert!(store.anchors_current(KB));
+}
+
+/// Two refreshes of one node race: the one that read the older document
+/// must not overwrite the newer one's claims and mark.
+#[tokio::test]
+async fn an_older_derivation_never_overwrites_a_newer_one() {
+    let files = vec![("notes/a.org", note(A, "Alpha", &[]))];
+    let (store, _owner, _) = seeded(&fixture_repo(&files)).await;
+    let rule = node_anchors::RULE;
+    store
+        .node_anchors_replace(KB, A, &["new:1".to_string()], "sha-new", 9, rule)
+        .await
+        .unwrap();
+    store
+        .node_anchors_replace(KB, A, &["old:1".to_string()], "sha-old", 5, rule)
+        .await
+        .unwrap();
+    let claims = store.node_anchor_claims(KB, None).await.unwrap();
+    assert_eq!(
+        claims,
+        vec![("new:1".to_string(), A.to_string(), "sha-new".to_string())]
+    );
+    let marks = store.node_anchors_derived(KB).await.unwrap();
+    assert_eq!(marks, vec![(A.to_string(), 9, rule)]);
+}
+
 /// Decision (a): an anchor two nodes hold names neither, and says so; a
 /// rewrite that drops a headline drops its claim.
 #[tokio::test]

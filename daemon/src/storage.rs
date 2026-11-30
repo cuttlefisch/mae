@@ -382,6 +382,13 @@ pub trait StorageBackend: Send + Sync {
         ))
     }
 
+    /// The WAL high-water of every document whose name starts with `prefix`.
+    async fn wal_high_waters(&self, _prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not keep node anchors".into(),
+        ))
+    }
+
     /// Drop the claims and marks of nodes `kb_id` no longer holds.
     async fn node_anchors_forget(
         &self,
@@ -979,6 +986,10 @@ impl StorageBackend for SqliteBackend {
     ) -> Result<(), StorageError> {
         let conn = self.pool.write_primary().await;
         node_anchor::replace(&conn, kb_id, node_id, anchors, body_sha, wal, rule)
+    }
+
+    async fn wal_high_waters(&self, prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        node_anchor::high_waters(&self.pool.lock_primary(), prefix)
     }
 
     async fn node_anchors_forget(&self, kb_id: &str, nodes: &[String]) -> Result<(), StorageError> {

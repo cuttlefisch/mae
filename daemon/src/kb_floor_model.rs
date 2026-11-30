@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use mae_kb::resolve::{NodeExists, NodeSet, Resolver, ResolverKb};
 use mae_kb::types::{floor_model as derive, Audience, KbNodes};
-use mae_kb::{Node, NodeKind, NodeSource};
+use mae_kb::{KbStoreError, Node, NodeKind, NodeSource};
 use mae_kbtypes::{KbType, MapRole};
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::{Encryption, KbNodeDoc, Transport};
@@ -56,23 +56,37 @@ use crate::kb_query::load_gated;
 pub const DEFAULT_MAX_MODEL_NODES: usize = 25_000;
 
 /// A KB's node ids and the anchors its nodes hold (`node_anchors`, the same
-/// claims `kb/query.get` resolves through), for the resolver.
-struct Ids(BTreeSet<String>, NodeSet);
+/// claims `kb/query.get` resolves through), for the resolver; `Err` when its
+/// claims could not be read, so the resolver treats it as unavailable
+/// (`unresolvable`, hiding what might be there) rather than anchor-less.
+struct Ids(BTreeSet<String>, Result<NodeSet, String>);
+
+impl NodeExists for Ids {
+    fn locate(&self, id: &str) -> Result<mae_kb::AnchorLookup, KbStoreError> {
+        match &self.1 {
+            Ok(set) => set.locate(id),
+            Err(e) => Err(KbStoreError::Storage(e.clone())),
+        }
+    }
+}
 
 impl Ids {
-    /// `kb_id`'s ids and fresh anchor claims. A KB whose claims cannot be
-    /// read fails the model: answering it as "no anchors" would resolve its
-    /// anchors as absent.
+    /// `kb_id`'s ids and fresh anchor claims. The documents read to get the
+    /// claims count against `budget`, as every node read does.
     async fn of(
         doc_store: &DocStore,
         kb_id: &str,
         coll: &mae_sync::kb::KbCollectionDoc,
+        budget: &mut Budget,
     ) -> Result<Ids, McpError> {
         let ids: BTreeSet<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
-        let claims = crate::node_anchors::claims(doc_store, kb_id, coll)
-            .await
-            .map_err(|e| McpError::internal_fault(format!("anchors of KB '{kb_id}': {e}")))?;
-        let set = NodeSet::new(ids.iter().cloned(), claims);
+        let set = match crate::node_anchors::claims(doc_store, kb_id, coll).await {
+            Ok((claims, read)) => {
+                budget.take(read)?;
+                Ok(NodeSet::new(ids.iter().cloned(), claims))
+            }
+            Err(e) => Err(e),
+        };
         Ok(Ids(ids, set))
     }
 }
@@ -126,6 +140,7 @@ async fn readable(
     doc_store: &DocStore,
     kb_id: &str,
     principal: Option<&str>,
+    budget: &mut Budget,
 ) -> Result<Option<Readable>, McpError> {
     let Ok((coll, enc)) = load_gated(doc_store, kb_id, principal).await else {
         return Ok(None);
@@ -138,7 +153,7 @@ async fn readable(
     }
     Ok(Some(Readable {
         kb_id: kb_id.to_string(),
-        ids: Ids::of(doc_store, kb_id, &coll).await?,
+        ids: Ids::of(doc_store, kb_id, &coll, budget).await?,
     }))
 }
 
@@ -348,11 +363,17 @@ pub(crate) async fn floor_model(
         ));
     }
     let named = params.get("type").and_then(Value::as_str);
-    let ids = Ids::of(doc_store, kb_id, &coll).await?;
     let mut budget = Budget {
         used: 0,
         max: max_model_nodes,
     };
+    let ids = Ids::of(doc_store, kb_id, &coll, &mut budget).await?;
+    // The map's own anchors must be readable: its model is built on them.
+    if let Err(e) = &ids.1 {
+        return Err(McpError::internal_fault(format!(
+            "anchors of KB '{kb_id}': {e}"
+        )));
+    }
     let map = load(doc_store, kb_id, &ids.0, &mut budget).await?;
     let ty = map_type(&map, named)?.clone();
     // Every KB the caller may read whole, the map first: the resolver's
@@ -363,7 +384,7 @@ pub(crate) async fn floor_model(
     }];
     for other in doc_store.list_collection_ids().await {
         if other != kb_id {
-            if let Some(r) = readable(doc_store, &other, principal).await? {
+            if let Some(r) = readable(doc_store, &other, principal, &mut budget).await? {
                 world.push(r);
             }
         }
@@ -403,7 +424,7 @@ fn serve(
         .map(|(kb, id)| ResolverKb {
             name: kb.kb_id.clone(),
             kb_id: id,
-            nodes: &kb.ids.1 as &dyn NodeExists,
+            nodes: &kb.ids as &dyn NodeExists,
         })
         .collect();
     let resolver = Resolver::new(entries, &all).map_err(|e| refuse(e.to_string()))?;

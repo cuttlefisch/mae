@@ -38,12 +38,14 @@ use crate::doc_store::DocStore;
 /// anchor changes, and every node is re-derived at its next refresh.
 pub const RULE: i64 = 1;
 
-/// What a refresh did, counts only.
+/// What a refresh did, counts only. `failed` nodes could not be read; they
+/// keep no mark, so the next refresh tries them again.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Refreshed {
     pub nodes: usize,
     pub derived: usize,
     pub forgotten: usize,
+    pub failed: usize,
 }
 
 /// The text a node's claims are read from, hashed: its body and any
@@ -73,11 +75,15 @@ async fn current(doc_store: &DocStore, kb_id: &str, node_id: &str) -> Result<Nod
 
 /// Bring `kb_id`'s claims up to date with its node documents: re-derive the
 /// nodes written since their mark, and forget the nodes it no longer holds.
+/// A node that cannot be read is counted, not fatal; the KB is recorded as
+/// current only when every node was.
 pub async fn refresh(
     doc_store: &DocStore,
     kb_id: &str,
     coll: &KbCollectionDoc,
 ) -> Result<Refreshed, String> {
+    // Read before anything else: a write after this is seen by the next one.
+    let gen = doc_store.kb_generation(kb_id);
     let ids: BTreeSet<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
     let marks: HashMap<String, (u64, i64)> = doc_store
         .node_anchors_derived(kb_id)
@@ -86,20 +92,27 @@ pub async fn refresh(
         .into_iter()
         .map(|(n, wal, rule)| (n, (wal, rule)))
         .collect();
+    // One read for every node's high-water, before any content is read.
+    let prefix = mae_sync::kb_node_doc_name(kb_id, "");
+    let waters: HashMap<String, u64> = doc_store
+        .wal_high_waters(&prefix)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .collect();
     let mut out = Refreshed {
         nodes: ids.len(),
         ..Refreshed::default()
     };
     for id in &ids {
-        let name = mae_sync::kb_node_doc_name(kb_id, id);
-        let wal = doc_store
-            .wal_high_water(&name)
-            .await
-            .map_err(|e| e.to_string())?;
+        let wal = waters.get(&format!("{prefix}{id}")).copied().unwrap_or(0);
         if marks.get(id) == Some(&(wal, RULE)) {
             continue;
         }
-        let node = current(doc_store, kb_id, id).await?;
+        let Ok(node) = current(doc_store, kb_id, id).await else {
+            out.failed += 1;
+            continue;
+        };
         let anchors = CozoKbStore::anchors_of(&node);
         doc_store
             .node_anchors_replace(kb_id, id, &anchors, &text_sha(&node), wal, RULE)
@@ -115,17 +128,42 @@ pub async fn refresh(
             .map_err(|e| e.to_string())?;
         out.forgotten = gone.len();
     }
+    if out.failed == 0 {
+        doc_store.set_anchors_current(kb_id, gen);
+    }
     Ok(out)
 }
 
+/// Refresh `kb_id` unless nothing has been written since it was last fully
+/// refreshed. `Err` when some node could not be read: an answer that might
+/// miss its claim is a fault, never an absence.
+async fn ensure_current(
+    doc_store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+) -> Result<(), String> {
+    if doc_store.anchors_current(kb_id) {
+        return Ok(());
+    }
+    let r = refresh(doc_store, kb_id, coll).await?;
+    if r.failed > 0 {
+        return Err(format!(
+            "{} node(s) of KB '{kb_id}' could not be read for anchors",
+            r.failed
+        ));
+    }
+    Ok(())
+}
+
 /// Of `claims` as `(anchor, node, sha)`, those whose node `coll` holds and
-/// whose current text still has that sha. Each node is read once.
+/// whose current text still has that sha, and how many nodes were read to
+/// check them (each once).
 async fn fresh(
     doc_store: &DocStore,
     kb_id: &str,
     coll: &KbCollectionDoc,
     claims: Vec<(String, String, String)>,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<(Vec<(String, String)>, usize), String> {
     let mut shas: BTreeMap<String, String> = BTreeMap::new();
     let mut out = Vec::new();
     for (anchor, node, sha) in claims {
@@ -140,7 +178,7 @@ async fn fresh(
             out.push((anchor, node));
         }
     }
-    Ok(out)
+    Ok((out, shas.len()))
 }
 
 /// What `id` names in `kb_id`: a node of its own (`NotAnchor`), the one node
@@ -154,13 +192,14 @@ pub async fn locate(
     if coll.has_node(id) {
         return Ok(AnchorLookup::NotAnchor);
     }
-    refresh(doc_store, kb_id, coll).await?;
+    ensure_current(doc_store, kb_id, coll).await?;
     let claims = doc_store
         .node_anchor_claims(kb_id, Some(id))
         .await
         .map_err(|e| e.to_string())?;
     let mut holders: Vec<String> = fresh(doc_store, kb_id, coll, claims)
         .await?
+        .0
         .into_iter()
         .map(|(_, node)| node)
         .collect();
@@ -173,14 +212,18 @@ pub async fn locate(
     })
 }
 
-/// Every fresh claim in `kb_id`, as `(anchor, node)`: a KB's anchors for the
-/// resolver when its nodes are not otherwise read.
+/// Every fresh claim in `kb_id`, as `(anchor, node)`, and how many node
+/// documents were read to check them: one per node that claims an anchor,
+/// the same whatever the cache holds, so a caller can charge it to a node
+/// budget. Deriving claims for nodes written since the last refresh is not
+/// counted: it is bounded by what was written, not by the caller, and
+/// counting it would make one request's answer depend on the cache.
 pub async fn claims(
     doc_store: &DocStore,
     kb_id: &str,
     coll: &KbCollectionDoc,
-) -> Result<Vec<(String, String)>, String> {
-    refresh(doc_store, kb_id, coll).await?;
+) -> Result<(Vec<(String, String)>, usize), String> {
+    ensure_current(doc_store, kb_id, coll).await?;
     let all = doc_store
         .node_anchor_claims(kb_id, None)
         .await
@@ -213,6 +256,7 @@ pub async fn refresh_all(doc_store: &DocStore) -> (usize, usize, usize, Refreshe
                 total.nodes += r.nodes;
                 total.derived += r.derived;
                 total.forgotten += r.forgotten;
+                total.failed += r.failed;
             }
             Err(e) => {
                 failed += 1;

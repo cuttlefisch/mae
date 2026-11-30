@@ -138,6 +138,10 @@ pub struct DocStore {
     /// seam for hub (`collab_handler`) and p2p (`dialer`) — both land at `apply_update`.
     /// Absent ⇒ no projector wired (e.g. a pure relay); emits are dropped.
     change_tx: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<String>>,
+    /// Per KB: the content generation (`kb_generation`) its anchor claims
+    /// were last fully refreshed at, so a lookup in an unchanged KB reads no
+    /// document (`node_anchors`).
+    anchors_clean: std::sync::Mutex<HashMap<String, u64>>,
     /// Per-KB content generation: moves after every committed write to a KB's
     /// collection or node documents (and a deletion of one), so a reader that
     /// took it BEFORE reading content can tell whether what it read is still
@@ -430,6 +434,7 @@ impl DocStore {
             kb_anchors: RwLock::new(HashMap::new()),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
+            anchors_clean: std::sync::Mutex::new(HashMap::new()),
             kb_generations: std::sync::Mutex::new(HashMap::new()),
             kb_access_generations: std::sync::Mutex::new(HashMap::new()),
             published_blobs: std::sync::Mutex::new(HashMap::new()),
@@ -563,6 +568,25 @@ impl DocStore {
         self.storage
             .node_anchors_replace(kb_id, node_id, anchors, body_sha, wal, rule)
             .await
+    }
+
+    /// The WAL high-water of every document named `prefix…`.
+    pub async fn wal_high_waters(&self, prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        self.storage.wal_high_waters(prefix).await
+    }
+
+    /// Whether `kb_id`'s anchor claims were fully refreshed at the current
+    /// write generation, i.e. nothing has been written since.
+    pub fn anchors_current(&self, kb_id: &str) -> bool {
+        let clean = self.anchors_clean.lock().unwrap_or_else(|p| p.into_inner());
+        clean.get(kb_id) == Some(&self.kb_generation(kb_id))
+    }
+
+    /// Record that `kb_id`'s claims were fully refreshed from what was
+    /// written up to generation `gen` (read before the refresh began).
+    pub fn set_anchors_current(&self, kb_id: &str, gen: u64) {
+        let mut clean = self.anchors_clean.lock().unwrap_or_else(|p| p.into_inner());
+        clean.insert(kb_id.to_string(), gen);
     }
 
     /// Drop the claims and marks of nodes `kb_id` no longer holds.

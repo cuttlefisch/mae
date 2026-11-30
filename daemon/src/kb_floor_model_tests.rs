@@ -60,6 +60,16 @@ fn whole_type_note(text: &str) -> Node {
     node
 }
 
+/// The nodes of the KBs `me` may read whose text claims an anchor: each is
+/// read once to check its claims, and counts against the cap.
+fn anchor_holders() -> usize {
+    ["map", "runbooks", "designs"]
+        .iter()
+        .flat_map(|d| nodes(d))
+        .filter(|n| !mae_kb::CozoKbStore::anchors_of(n).is_empty())
+        .count()
+}
+
 fn fp(label: &str) -> String {
     Identity::generate(label).fingerprint()
 }
@@ -278,8 +288,14 @@ async fn world_without_runbooks() -> World {
 async fn above_the_node_cap_the_model_is_refused_never_partial() {
     let w = world(None).await;
     // Every node of the map and its tied KBs, plus the type note read in
-    // each tied KB to find its tie (read again when it is loaded).
-    let total = nodes("map").len() + nodes("runbooks").len() + nodes("designs").len() + 2;
+    // each tied KB to find its tie (read again when it is loaded), plus each
+    // node read to check the anchors it claims.
+    let total = nodes("map").len()
+        + nodes("runbooks").len()
+        + nodes("designs").len()
+        + 2
+        + anchor_holders();
+    assert!(anchor_holders() > 0, "the estate's type notes hold anchors");
     assert!(
         model_as(&w, &w.me, MAP, total).await.is_ok(),
         "exactly at the cap"
@@ -462,7 +478,11 @@ async fn a_readable_copy_of_the_maps_identity_cannot_deny_the_map() {
 #[tokio::test]
 async fn notes_read_only_to_find_tied_kbs_count_against_the_cap() {
     let w = world(None).await;
-    let fits = nodes("map").len() + nodes("runbooks").len() + nodes("designs").len() + 2;
+    let fits = nodes("map").len()
+        + nodes("runbooks").len()
+        + nodes("designs").len()
+        + 2
+        + anchor_holders();
     assert!(model_as(&w, &w.me, MAP, fits + 5).await.is_ok());
     // A readable KB of many `type:*` notes, none a type: each is read to
     // look for a tie, so together they pass the cap.
@@ -582,4 +602,88 @@ async fn a_tie_through_a_hub_anchor_ties_its_node_and_an_ambiguous_one_is_listed
         got["ambiguous"],
         json!([amb("proc:anchors"), amb("step:amb")])
     );
+}
+
+fn kind_of(e: &mae_mcp::protocol::McpError) -> Option<String> {
+    e.data
+        .as_ref()
+        .and_then(|d| d["kind"].as_str().map(String::from))
+}
+
+async fn get_as(
+    w: &World,
+    who: &str,
+    kb: &str,
+    id: &str,
+) -> Result<Value, mae_mcp::protocol::McpError> {
+    kb_query::dispatch(
+        "kb/query.get",
+        &json!({"kb_id": kb, "node_id": id}),
+        &w.store,
+        Some(who),
+        limits(20_000),
+    )
+    .await
+}
+
+/// A node the KB lists but whose document cannot be read stops nothing else:
+/// the other nodes' claims are derived. A lookup that might miss its claim is
+/// a fault, never "not in the KB"; another KB's model, which only might
+/// resolve into this one, is still served.
+#[tokio::test]
+async fn an_unreadable_node_makes_a_lookup_a_fault_not_an_absence_and_spares_other_kbs() {
+    const X: &str = "e5a70000-0000-4000-8000-0000000000aa";
+    let w = world(None).await;
+    let text = ":PROPERTIES:\n:ID: x:a\n:END:\n#+title: A\n* P\n:PROPERTIES:\n:ID: p:1\n:END:\n";
+    let a = mae_kb::org_ingest::parse_file(text).nodes.remove(0);
+    let mut a = a;
+    a.body = text[text.find("* P").unwrap()..].to_string();
+    put_kb(&w.store, X, &w.me, &[], &[a]).await;
+    // A second node in the manifest, with no document.
+    let mut coll = crate::collab_handler::load_collection(&w.store, X)
+        .await
+        .unwrap();
+    // It sorts first, so a refresh that stopped at it would derive nothing.
+    let _ = coll.add_node("a:ghost", "Ghost");
+    w.store
+        .share_doc(
+            &format!("kbc:{X}"),
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    let e = get_as(&w, &w.me, X, "p:1").await.unwrap_err();
+    assert_eq!(kind_of(&e).as_deref(), Some("internal"), "{e:?}");
+    let claims = w.store.node_anchor_claims(X, Some("p:1")).await.unwrap();
+    assert_eq!(claims.len(), 1, "the readable node was derived");
+    assert!(!w.store.anchors_current(X), "not recorded as current");
+    // The map's model reads X as unavailable, and is served.
+    model_as(&w, &w.me, MAP, 20_000).await.unwrap();
+}
+
+/// A reader of a review-enabled KB reads the published view: an anchor id
+/// there is answered as any id the view does not hold, never resolved from
+/// the live text (which could reveal a draft).
+#[tokio::test]
+async fn a_published_view_reader_gets_no_anchor_resolution() {
+    let w = world(None).await;
+    let reader = fp("reader");
+    let mut map = nodes("map");
+    let part = "\n* Part\n:PROPERTIES:\n:ID: port:draft\n:END:\n";
+    map.iter_mut()
+        .find(|n| n.id == "srv:a1-2")
+        .unwrap()
+        .body
+        .push_str(part);
+    put_kb(&w.store, MAP, &w.me, &[(&reader, Role::Viewer)], &map).await;
+    assert_eq!(
+        get_as(&w, &w.me, MAP, "port:draft").await.unwrap()["node_id"],
+        "srv:a1-2"
+    );
+    enable_review(&w, MAP, &w.me).await;
+    let anchor = get_as(&w, &reader, MAP, "port:draft").await.unwrap_err();
+    let missing = get_as(&w, &reader, MAP, "port:none").await.unwrap_err();
+    assert_eq!(kind_of(&anchor), kind_of(&missing), "{anchor:?}");
+    assert!(!format!("{anchor:?}").contains("srv:a1-2"), "{anchor:?}");
 }

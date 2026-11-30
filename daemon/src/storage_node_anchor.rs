@@ -28,8 +28,39 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_node_anchors (
      PRIMARY KEY (kb_id, node_id)
  );";
 
+/// Created on every connection of the pool with the other side tables; read
+/// and written only through the primary one (they are one database).
 pub(super) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Error> {
     conn.execute(SCHEMA)
+}
+
+/// The WAL high-water of every document named `prefix…`, in one read: what
+/// `wal_high_water` answers per document (the larger of its last WAL id and
+/// its snapshot's), for a whole KB at once.
+pub(super) fn high_waters(
+    conn: &sqlite::Connection,
+    prefix: &str,
+) -> Result<Vec<(String, u64)>, StorageError> {
+    // Every name starting with `prefix` sorts in [prefix, prefix + U+10FFFF).
+    let upper = format!("{prefix}\u{10FFFF}");
+    let mut st = conn.prepare(
+        "SELECT doc_name, MAX(w) AS hw FROM ( \
+           SELECT doc_name, MAX(id) AS w FROM wal \
+             WHERE doc_name >= ?1 AND doc_name < ?2 GROUP BY doc_name \
+           UNION ALL SELECT doc_name, wal_id AS w FROM snapshots \
+             WHERE doc_name >= ?1 AND doc_name < ?2 \
+         ) GROUP BY doc_name",
+    )?;
+    st.bind((1, prefix))?;
+    st.bind((2, upper.as_str()))?;
+    let mut out = Vec::new();
+    while let sqlite::State::Row = st.next()? {
+        out.push((
+            st.read::<String, _>("doc_name")?,
+            st.read::<i64, _>("hw")? as u64,
+        ));
+    }
+    Ok(out)
 }
 
 /// Each node's derivation mark: `node_id -> (wal, rule)`.
@@ -107,6 +138,18 @@ fn replace_rows(
     wal: u64,
     rule: i64,
 ) -> Result<(), sqlite::Error> {
+    // Two refreshes of one node can race; the one that read the older
+    // document must not overwrite the newer one's claims and mark.
+    let mut st =
+        conn.prepare("SELECT wal FROM kb_node_anchors_derived WHERE kb_id = ?1 AND node_id = ?2")?;
+    st.bind((1, kb_id))?;
+    st.bind((2, node_id))?;
+    if let sqlite::State::Row = st.next()? {
+        if st.read::<i64, _>("wal")? as u64 > wal {
+            return Ok(());
+        }
+    }
+    drop(st);
     delete_node_rows(conn, kb_id, node_id)?;
     let mut st = conn.prepare(
         "INSERT INTO kb_node_anchors (kb_id, anchor_id, node_id, body_sha) VALUES (?1, ?2, ?3, ?4)",
