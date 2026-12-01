@@ -567,9 +567,14 @@ mod tests {
         // store form (`org_ingest::store_body`); either way the projected
         // `links` and `meta_members` rows are the same, and the store form
         // must not lose a link's ADR-030 query.
+        // Two links the old parser read as edges and mae-org does not (#1144,
+        // ADR-112 O4): one in a comment line, one in a fixed-width line.
+        // Projected through the old parser, they would be rows.
         let raw = "See [[id:concept:b?rel=answers&w=0.5&c=0.7][the b]], \
                    [[https://e.org][web]], [[help:x]], [[#local]] and [[concept:c]].\n\
-                   #+TRANSCLUDE: concept:d reference\n";
+                   #+TRANSCLUDE: concept:d reference\n\
+                   # a comment naming [[id:concept:commented][c]]\n\
+                   : fixed width [[id:concept:fixed][f]]\n";
         let stored = mae_kb::org_ingest::store_body(raw);
         assert_ne!(
             stored, raw,

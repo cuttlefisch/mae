@@ -1,16 +1,13 @@
 # The collab store's lock (daemon/src/store_lock.rs): a held lock is retried
 # for GRACE before it is refused, because a lock dropped while another thread
 # spawns stays held until the child execs (#1008). Tests: store_lock::tests.
-
-[[mutant]]
-id = "daemon-store-lock/no-retry"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_lock_released_while_other_threads_spawn_is_acquired)"
-[[mutant.edit]]
-file = "daemon/src/store_lock.rs"
-find = '''                Err(TryLockError::WouldBlock) if start.elapsed() < grace => wait(),'''
-replace = '''                Err(TryLockError::WouldBlock) if false && start.elapsed() < grace => wait(),'''
+#
+# The retry has ONE mutant, judged by the clockless test, which forces the
+# contention it is about (#1142). The fork-storm test
+# (a_lock_released_while_other_threads_spawn_is_acquired) stays as a stress
+# check of the real mechanism, but is no mutant's oracle: a refusal there needs
+# a fork to land while the lock is open, and the nightly runner went 300 tries
+# without one, so the same edit judged by it survived by chance.
 
 [[mutant]]
 id = "daemon-store-lock/no-retry-deterministic"
