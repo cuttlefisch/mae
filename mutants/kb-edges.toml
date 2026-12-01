@@ -40,11 +40,13 @@ id = "kb-edges/projection-on-old-parser"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(raw_org_and_store_form_bodies_project_identical_link_rows)"
-ref = "#941 PR2: the projector's edges are mae-org's, through insert_node"
+ref = "#941 PR2: the projector's edges are mae-org's, through insert_node (#1144: the stored rows come from derived_links_full)"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/links.rs"
-find = '''        crate::org_ingest::edge_rows(node.edges().iter())'''
-replace = '''        crate::org_ingest::edge_rows(crate::org::parse_typed_links(&node.body, &node.id).iter())'''
+find = '''        let (body, cont) = (node.body_edges(), node.continuation_edges());'''
+replace = '''        let old: std::sync::Arc<[crate::org::ParsedLink]> =
+            crate::org::parse_typed_links(&node.body, &node.id).into();
+        let (body, cont) = (old, node.continuation_edges());'''
 
 [[mutant]]
 id = "kb-edges/cache-never-invalidated"
