@@ -48,6 +48,7 @@ mod links;
 mod rederive;
 mod schema;
 mod source_files;
+pub use source_files::SplitTypeNote;
 mod suggestions;
 mod typed_edges;
 mod typed_repair;

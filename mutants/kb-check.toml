@@ -9,8 +9,8 @@ filter = "test(the_shop_fixture_reads_as_its_expected_report_says)"
 ref = "a qualified (?kb=) link is never dangling"
 [[mutant.edit]]
 file = "shared/kb/src/check/dangling.rs"
-find = '''            if l.target.is_empty() || qualified || ids.contains(&l.target) {'''
-replace = '''            if l.target.is_empty() || ids.contains(&l.target) {'''
+find = '''            if l.target.is_empty() || qualified || ids.contains(l.target.as_str()) {'''
+replace = '''            if l.target.is_empty() || ids.contains(l.target.as_str()) {'''
 
 [[mutant]]
 id = "kb-check/key-stripped"

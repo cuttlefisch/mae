@@ -104,7 +104,8 @@ pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};
 pub use cozo_store::{
-    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, TypedRepairReport,
+    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, SplitTypeNote,
+    TypedRepairReport,
 };
 
 /// The `source_version` MAE stamps on the nodes it seeds (`NodeSource::Seed`).
