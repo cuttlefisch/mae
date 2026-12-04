@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.251] - 2026-12-04
+
+
+
+
+### Features
+
+- *(site)* Floors v2 view: grouped regions, sized slabs, one-click select ([d56f180](https://github.com/cuttlefisch/mae/commit/d56f180d8ecd1526c0cd24e9282b2bab4b62fc7e))
+- *(kb)* Port tables in floor_model/1 (ADR-121 Amendment 1, E2-E3) ([1d9d6cc](https://github.com/cuttlefisch/mae/commit/1d9d6ccaaf3376c7e85df58ef4be9f4202d6fabe))
+
+### Bug Fixes
+
+- *(kb)* Index port lookups; ADR-121 matches what is built; view tests on ports ([f76d2cf](https://github.com/cuttlefisch/mae/commit/f76d2cfb70088b7fd5c1ac17fa821da4a609711b))
+- *(kb)* A port table's cells cost their own links, not the note's ([2b5e982](https://github.com/cuttlefisch/mae/commit/2b5e982990c0fbf3daed370f87c02cc89be3c08b))
+
+### Documentation
+
+- *(adr)* Floors v2, ADR-122 Amendment 2 and ADR-121 Amendment 1; the inventory estate ([bf3029b](https://github.com/cuttlefisch/mae/commit/bf3029b3cf2b0b6aa640d8018fbcb050ef5a9cbd))
+- *(adr)* ADR-122 Amendment 2, grids for a region's leaves and one-click selection ([43a4425](https://github.com/cuttlefisch/mae/commit/43a4425e0fc2b63e3c926cee7ed155513ee1c4c4))
+
+### Floors
+
+- Amendment 2's pure parts: group tree, packing, camera reducer, link paint, label cut ([a267950](https://github.com/cuttlefisch/mae/commit/a267950393302a85beb5ac480c14cd5d2480c9b2))
+
 ## [0.14.250] - 2026-12-04
 
 
@@ -18,6 +42,10 @@ All notable changes to this project will be documented in this file.
 - *(daemon)* `kb import` in the lifecycle e2e, on a synthetic set ([29dd8aa](https://github.com/cuttlefisch/mae/commit/29dd8aa93ba76a1a1289a0a0c763421274c42bf9))
 - *(daemon)* The lifecycle e2e as one function per phase ([7d36110](https://github.com/cuttlefisch/mae/commit/7d36110f2612dfe63f5c1cac22924ca6b11eb990))
 - *(daemon)* The approver uploads the signed PDF through the real route ([40812cb](https://github.com/cuttlefisch/mae/commit/40812cb0276e789d2024b7af89a3051e736f7c4a))
+
+### Miscellaneous
+
+- Bump version to 0.14.250 ([0eba45e](https://github.com/cuttlefisch/mae/commit/0eba45ea08043b619cdef79824640bc3cfdad735))
 
 ## [0.14.249] - 2026-12-04
 
