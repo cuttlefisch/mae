@@ -138,6 +138,40 @@ impl Calls {
         resp
     }
 
+    /// `kb/review.status` of document `i` of [`DOCS`].
+    async fn status(&mut self, who: (&str, &str), i: usize) -> Value {
+        let params = json!({"kb_id": KB, "node_id": DOCS[i].0});
+        self.ok(who, "kb/review.status", params).await
+    }
+
+    /// Request review of documents `docs` at their working versions (a set
+    /// when `set_name` is given): the request's id and its revisions' ids.
+    async fn request(
+        &mut self,
+        who: (&str, &str),
+        docs: &[usize],
+        set_name: Option<&str>,
+    ) -> (String, Vec<String>) {
+        let mut nodes = Vec::new();
+        for &i in docs {
+            let s = self.status(who, i).await;
+            nodes.push(json!({"node_id": DOCS[i].0, "version": s["working_version"]}));
+        }
+        let mut params = json!({"kb_id": KB, "reason": "first issue", "nodes": nodes});
+        if let Some(name) = set_name {
+            params["set_name"] = json!(name);
+        }
+        let req = self.ok(who, "kb/review.request", params).await;
+        assert_eq!(req["state"], json!("in_review"), "{req}");
+        let revs = req["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["revision_id"].as_str().unwrap().to_string())
+            .collect();
+        (req["request_id"].as_str().unwrap().to_string(), revs)
+    }
+
     /// [`Self::rpc`] that must succeed: its result.
     async fn ok(&mut self, who: (&str, &str), method: &str, params: Value) -> Value {
         let resp = self.rpc(who, method, params).await;
@@ -180,6 +214,8 @@ fn revision_in(status: &Value, revision_id: &str) -> Value {
         .clone()
 }
 
+type Who<'a> = (&'a str, &'a str);
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     let (pem, jwks) = idp_keys();
@@ -196,73 +232,8 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
         ..Opts::default()
     })
     .await;
-
-    // The operator's side, with the daemon stopped where a command needs it.
     d.stop().await;
-    let repo = tempfile::tempdir().unwrap();
-    docs_repo(repo.path());
-    let git_dir = repo.path().display().to_string();
-    let seed = ["kb", "seed", "--git", &git_dir, "--rev", "v1"];
-    let plan: Value =
-        serde_json::from_str(&cli_ok(&d, &[&seed[..], &["--dry-run", "--json"]].concat())).unwrap();
-    let hash = plan["plan_hash"].as_str().unwrap().to_string();
-    let (author, approver) = (
-        Identity::generate("author").fingerprint(),
-        Identity::generate("approver").fingerprint(),
-    );
-    // Seeded under its author: without `--author`, a seeded document's
-    // authors are unknown and every approval must acknowledge that.
-    let apply = ["--kb-id", KB, "--plan-hash", &hash, "--author", &author];
-    cli_ok(&d, &[&seed[..], &apply].concat());
-    for (sub, fp, role) in [("ana", &author, "editor"), ("luis", &approver, "viewer")] {
-        let member = [
-            "kb", "member", "add", "--kb-id", KB, "--member", fp, "--role", role,
-        ];
-        cli_ok(&d, &member);
-        let bind = [
-            "binding",
-            "bind",
-            "--issuer",
-            ISS,
-            "--subject",
-            sub,
-            "--fingerprint",
-            fp,
-        ];
-        cli_ok(&d, &bind);
-        cli_ok(
-            &d,
-            &[
-                "binding",
-                "set-kind",
-                "--fingerprint",
-                fp,
-                "--kind",
-                "person",
-            ],
-        );
-    }
-    let policy = json!({"review_enabled": true, "approval_record": "signed_pdf",
-        "reason": "signed originals are the record", "in_force_on_approval": true,
-        "approvers": [{"group": APPROVERS}]});
-    let set = cli_ok(
-        &d,
-        &[
-            "kb",
-            "review",
-            "set-policy",
-            "--kb-id",
-            KB,
-            "--json",
-            &policy.to_string(),
-        ],
-    );
-    let set: Value = serde_json::from_str(&set).unwrap();
-    assert_eq!(
-        set["policy"]["approval_record"],
-        json!("signed_pdf"),
-        "{set}"
-    );
+    configure(&d);
     import_history(&d);
     d.start().await;
 
@@ -277,30 +248,94 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
         base: format!("https://{}/", d.addr),
         log: Vec::new(),
     };
-    let node = |i: usize| DOCS[i].0;
-    let version = |s: &Value| s["working_version"].as_str().unwrap().to_string();
+    into_force_by_signed_pdf(&mut c, ana, luis).await;
+    reject_and_withdraw(&mut c, ana, luis).await;
+    one_rejection_ends_a_set(&mut c, ana, luis).await;
+    // The imported document's history: its last revision is in force.
+    let s = c.status(ana, 5).await;
+    assert_eq!(s["in_force"]["rev"], json!(1), "{s}");
+    assert_eq!(s["in_force"]["approval_record"], json!("signed_pdf"), "{s}");
+    // The chain names principals: on a KB the daemon owns, no person reads
+    // it over the network.
+    for who in [ana, luis] {
+        let r = c.rpc(who, "kb/review.events", json!({"kb_id": KB})).await;
+        assert_eq!(kind(&r), "role_forbidden", "{r}");
+    }
+    write_transcript(&c.log);
+    d.stop().await;
+    the_operators_export_verifies(&d);
+}
 
-    // 1. Request, approve, attach the signed PDF: in force.
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(0)}),
-        )
-        .await;
-    let req = c
-        .ok(
-            ana,
-            "kb/review.request",
-            json!({"kb_id": KB, "reason": "first issue",
-            "nodes": [{"node_id": node(0), "version": version(&s)}]}),
-        )
-        .await;
-    assert_eq!(req["state"], json!("in_review"), "{req}");
-    let rev = req["revisions"][0]["revision_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+/// The operator's side, on the stopped daemon: seed from a git tag under its
+/// author, add the two people and bind them as persons, set the policy.
+fn configure(d: &Daemon) {
+    let repo = tempfile::tempdir().unwrap();
+    docs_repo(repo.path());
+    let git_dir = repo.path().display().to_string();
+    let seed = ["kb", "seed", "--git", &git_dir, "--rev", "v1"];
+    let plan: Value =
+        serde_json::from_str(&cli_ok(d, &[&seed[..], &["--dry-run", "--json"]].concat())).unwrap();
+    let hash = plan["plan_hash"].as_str().unwrap().to_string();
+    let (author, approver) = (
+        Identity::generate("author").fingerprint(),
+        Identity::generate("approver").fingerprint(),
+    );
+    // Seeded under its author: without `--author`, a seeded document's
+    // authors are unknown and every approval must acknowledge that.
+    let apply = ["--kb-id", KB, "--plan-hash", &hash, "--author", &author];
+    cli_ok(d, &[&seed[..], &apply].concat());
+    for (sub, fp, role) in [("ana", &author, "editor"), ("luis", &approver, "viewer")] {
+        cli_ok(
+            d,
+            &[
+                "kb", "member", "add", "--kb-id", KB, "--member", fp, "--role", role,
+            ],
+        );
+        cli_ok(
+            d,
+            &[
+                "binding",
+                "bind",
+                "--issuer",
+                ISS,
+                "--subject",
+                sub,
+                "--fingerprint",
+                fp,
+            ],
+        );
+        cli_ok(
+            d,
+            &[
+                "binding",
+                "set-kind",
+                "--fingerprint",
+                fp,
+                "--kind",
+                "person",
+            ],
+        );
+    }
+    let policy = json!({"review_enabled": true, "approval_record": "signed_pdf",
+        "reason": "signed originals are the record", "in_force_on_approval": true,
+        "approvers": [{"group": APPROVERS}]});
+    let json = policy.to_string();
+    let set = cli_ok(
+        d,
+        &["kb", "review", "set-policy", "--kb-id", KB, "--json", &json],
+    );
+    let set: Value = serde_json::from_str(&set).unwrap();
+    assert_eq!(
+        set["policy"]["approval_record"],
+        json!("signed_pdf"),
+        "{set}"
+    );
+}
+
+/// Request, approve, attach the signed PDF: the document is in force.
+async fn into_force_by_signed_pdf(c: &mut Calls, ana: Who<'_>, luis: Who<'_>) {
+    let (_, revs) = c.request(ana, &[0], None).await;
+    let rev = &revs[0];
     let approved = c
         .ok(
             luis,
@@ -326,150 +361,43 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     );
     let (status, up) = c.upload_pdf(ana, pdf).await;
     assert_eq!(status, 200, "{up}");
-    let sha = up["sha256"].as_str().unwrap().to_string();
-    let attached = c
-        .ok(
-            luis,
-            "kb/review.attach_signed_pdf",
-            json!({"kb_id": KB, "revision_id": rev, "blob_sha256": sha}),
-        )
-        .await;
+    let attach = json!({"kb_id": KB, "revision_id": rev, "blob_sha256": up["sha256"]});
+    let attached = c.ok(luis, "kb/review.attach_signed_pdf", attach).await;
     assert!(attached["in_force_since"].is_string(), "{attached}");
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(0)}),
-        )
-        .await;
+    let s = c.status(ana, 0).await;
     assert_eq!(s["in_force"]["revision_id"], json!(rev), "{s}");
     assert_eq!(s["in_review"], Value::Null, "{s}");
+}
 
-    // 2. Reject.
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(1)}),
-        )
-        .await;
-    let req = c
-        .ok(
-            ana,
-            "kb/review.request",
-            json!({"kb_id": KB, "reason": "first issue",
-            "nodes": [{"node_id": node(1), "version": version(&s)}]}),
-        )
-        .await;
-    let (rq, rev) = (
-        req["request_id"].as_str().unwrap().to_string(),
-        req["revisions"][0]["revision_id"]
-            .as_str()
-            .unwrap()
-            .to_string(),
-    );
-    c.ok(
-        luis,
-        "kb/review.reject",
-        json!({"kb_id": KB, "request_id": rq,
-        "revision_id": rev, "reason": "Section 2 is missing."}),
-    )
-    .await;
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(1)}),
-        )
-        .await;
-    assert_eq!(revision_in(&s, &rev)["state"], json!("rejected"), "{s}");
+/// A rejected request, and a withdrawn one, each as status reports it.
+async fn reject_and_withdraw(c: &mut Calls, ana: Who<'_>, luis: Who<'_>) {
+    let (rq, revs) = c.request(ana, &[1], None).await;
+    let reject = json!({"kb_id": KB, "request_id": rq, "revision_id": revs[0],
+        "reason": "Section 2 is missing."});
+    c.ok(luis, "kb/review.reject", reject).await;
+    let s = c.status(ana, 1).await;
+    assert_eq!(revision_in(&s, &revs[0])["state"], json!("rejected"), "{s}");
 
-    // 3. Withdraw.
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(2)}),
-        )
-        .await;
-    let req = c
-        .ok(
-            ana,
-            "kb/review.request",
-            json!({"kb_id": KB, "reason": "first issue",
-            "nodes": [{"node_id": node(2), "version": version(&s)}]}),
-        )
-        .await;
-    let (rq, rev) = (
-        req["request_id"].as_str().unwrap().to_string(),
-        req["revisions"][0]["revision_id"]
-            .as_str()
-            .unwrap()
-            .to_string(),
+    let (rq, revs) = c.request(ana, &[2], None).await;
+    let withdraw = json!({"kb_id": KB, "request_id": rq, "reason": "Superseded."});
+    c.ok(ana, "kb/review.withdraw", withdraw).await;
+    let s = c.status(ana, 2).await;
+    assert_eq!(
+        revision_in(&s, &revs[0])["state"],
+        json!("withdrawn"),
+        "{s}"
     );
-    c.ok(
-        ana,
-        "kb/review.withdraw",
-        json!({"kb_id": KB, "request_id": rq,
-        "reason": "Superseded."}),
-    )
-    .await;
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(2)}),
-        )
-        .await;
-    assert_eq!(revision_in(&s, &rev)["state"], json!("withdrawn"), "{s}");
+}
 
-    // 4. A two-document set: rejecting one member ends the set.
-    let (s3, s4) = (
-        c.ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(3)}),
-        )
-        .await,
-        c.ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(4)}),
-        )
-        .await,
-    );
-    let req = c
-        .ok(
-            ana,
-            "kb/review.request",
-            json!({"kb_id": KB, "reason": "supplier set",
-            "set_name": "Supplier procedures",
-            "nodes": [{"node_id": node(3), "version": version(&s3)},
-                      {"node_id": node(4), "version": version(&s4)}]}),
-        )
-        .await;
-    let rq = req["request_id"].as_str().unwrap().to_string();
-    let revs: Vec<String> = req["revisions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["revision_id"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(revs.len(), 2, "{req}");
-    c.ok(
-        luis,
-        "kb/review.reject",
-        json!({"kb_id": KB, "request_id": rq,
-        "revision_id": revs[0], "reason": "Wrong template."}),
-    )
-    .await;
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(4)}),
-        )
-        .await;
+/// A two-document set: rejecting one member ends the set, and the other can
+/// no longer be approved.
+async fn one_rejection_ends_a_set(c: &mut Calls, ana: Who<'_>, luis: Who<'_>) {
+    let (rq, revs) = c.request(ana, &[3, 4], Some("Supplier procedures")).await;
+    assert_eq!(revs.len(), 2);
+    let reject = json!({"kb_id": KB, "request_id": rq, "revision_id": revs[0],
+        "reason": "Wrong template."});
+    c.ok(luis, "kb/review.reject", reject).await;
+    let s = c.status(ana, 4).await;
     let other = revision_in(&s, &revs[1]);
     assert_eq!(
         (other["state"].clone(), other["rejected_with"].clone()),
@@ -484,38 +412,15 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
         )
         .await;
     assert_eq!(kind(&again), "invalid_transition", "{again}");
+}
 
-    // 5. The imported document's history: its last revision is in force.
-    let s = c
-        .ok(
-            ana,
-            "kb/review.status",
-            json!({"kb_id": KB, "node_id": node(5)}),
-        )
-        .await;
-    assert_eq!(s["in_force"]["rev"], json!(1), "{s}");
-    assert_eq!(s["in_force"]["approval_record"], json!("signed_pdf"), "{s}");
-
-    // 6. The chain names principals: on a KB the daemon owns, no person reads
-    // it over the network; the operator exports it, and it verifies.
-    for who in [ana, luis] {
-        let r = c.rpc(who, "kb/review.events", json!({"kb_id": KB})).await;
-        assert_eq!(kind(&r), "role_forbidden", "{r}");
-    }
-    write_transcript(&c.log);
-    d.stop().await;
-    let export = d.root().join("chain.jsonl");
-    let out = cli_ok(
-        &d,
-        &[
-            "kb",
-            "review",
-            "export",
-            "--kb-id",
-            KB,
-            "--out",
-            &export.display().to_string(),
-        ],
+/// The operator exports the chain (daemon stopped); it verifies under the
+/// daemon's key and holds exactly the lifecycle's events, in order.
+fn the_operators_export_verifies(d: &Daemon) {
+    let export = d.root().join("chain.jsonl").display().to_string();
+    cli_ok(
+        d,
+        &["kb", "review", "export", "--kb-id", KB, "--out", &export],
     );
     let lines: Vec<Value> = std::fs::read_to_string(&export)
         .unwrap()
@@ -525,21 +430,10 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     let key = d.identity.public().encoded();
     assert_eq!(lines[0]["daemon_key"], json!(key));
     let verified = cli_ok(
-        &d,
-        &[
-            "kb",
-            "review",
-            "verify",
-            "--in",
-            &export.display().to_string(),
-            "--key",
-            &key,
-        ],
+        d,
+        &["kb", "review", "verify", "--in", &export, "--key", &key],
     );
-    assert!(
-        verified.trim_end().ends_with("verified"),
-        "{out}\n{verified}"
-    );
+    assert!(verified.trim_end().ends_with("verified"), "{verified}");
     let kinds: Vec<String> = lines
         .iter()
         .filter(|l| l["type"] == "event")
@@ -549,9 +443,8 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
             e["kind"].as_str().unwrap().to_string()
         })
         .collect();
-    // Exactly the lifecycle, in order: the seed's attested authorship, the
-    // operator's policy, then each call above; the set's one rejection is one
-    // event that ends both members.
+    // The seed's attested authorship, the operator's policy and import, then
+    // each call above; the set's one rejection is one event ending both.
     let mut expected = vec!["authorship_attested"; DOCS.len()];
     expected.extend([
         "policy_changed",
