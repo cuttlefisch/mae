@@ -74,6 +74,39 @@ export interface TieLink {
     rel: "covers" | "links-to";
     via?: string[];
 }
+/**
+ * One row of a node's port table (ADR-121 Amendment 1, E1/E3). A link-valued
+ * cell (`vlan`, `subnet`, …) is given in `attrs` as node ids; any other cell
+ * is text.
+ */
+export interface PortRow {
+    port: string;
+    peer?: string[];
+    peer_port?: string;
+    attrs?: Record<string, string | string[]>;
+}
+/** One end of a connection. The far end's port may be unspecified (E3). */
+export interface PortEnd {
+    node: string;
+    port: string;
+}
+/** One connection, whichever side or sides state it (E3). */
+export interface PortLink {
+    a: PortEnd;
+    b: {
+        node: string;
+        port?: string;
+    };
+    /** The sides whose tables say so: one is normal, both is confirmation. */
+    stated_by: string[];
+}
+/** Two tables that disagree about a port: never drawn, never picked (E3). */
+export interface PortConflict {
+    node: string;
+    port: string;
+    /** The claims as the model gives them; the view lists them and reads nothing in them. */
+    claims: unknown[];
+}
 export interface FloorModel {
     schema: typeof SCHEMA;
     kb: string;
@@ -91,6 +124,10 @@ export interface FloorModel {
     tied: TiedGroup[];
     tie_links: TieLink[];
     some_hidden: boolean;
+    /** Per node with a table: every row, in table order. Absent means none. */
+    ports: Record<string, PortRow[]>;
+    port_links: PortLink[];
+    port_conflicts: PortConflict[];
 }
 /** Why a document is not a floor model this view can draw. */
 export declare class ModelError extends Error {
