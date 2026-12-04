@@ -430,9 +430,28 @@ impl Vm {
 
     /// Evaluate a string of Scheme code with a source file name for diagnostics.
     pub fn eval_with_file(&mut self, code: &str, file: &str) -> Result<Value, LispError> {
+        let Some(code_id) = self.compile_source(code, file)? else {
+            return Ok(Value::Void);
+        };
+        let result = self.execute(code_id);
+
+        // Update GC stats
+        self.gc_stats.eval_count += 1;
+        if self.stack.len() > self.gc_stats.stack_hwm {
+            self.gc_stats.stack_hwm = self.stack.len();
+        }
+        self.gc_stats.globals_count = self.globals.len();
+
+        result
+    }
+
+    /// Read and compile `code` into this VM's code pool, returning the
+    /// top-level code object to run, or `None` when nothing is left to run
+    /// (empty input, or only imports, libraries and loads, which run here).
+    fn compile_source(&mut self, code: &str, file: &str) -> Result<Option<usize>, LispError> {
         let located_datums = reader::read_all_located(code, file)?;
         if located_datums.is_empty() {
-            return Ok(Value::Void);
+            return Ok(None);
         }
 
         // Pre-process top-level forms: handle import, define-library, and load
@@ -451,7 +470,7 @@ impl Vm {
         }
 
         if to_compile.is_empty() {
-            return Ok(Value::Void);
+            return Ok(None);
         }
 
         let mut compiler = Compiler::new();
@@ -482,17 +501,34 @@ impl Vm {
             }
             self.code_pool.push(code_obj);
         }
+        Ok(Some(base + code_id))
+    }
 
-        let result = self.execute(base + code_id);
-
-        // Update GC stats
-        self.gc_stats.eval_count += 1;
-        if self.stack.len() > self.gc_stats.stack_hwm {
-            self.gc_stats.stack_hwm = self.stack.len();
+    /// `eval` and `load` from running code: compile `code` and run it as a
+    /// new frame of the loop already running. Its `Return` pushes the result,
+    /// as a call's does.
+    ///
+    /// @ai-caution: [vm-reentry] Never call `self.eval` from inside `run`.
+    /// `run` returns only when every frame is gone, so a nested `run` would
+    /// execute the rest of the caller's program as well, and each `eval` in a
+    /// loop added a Rust stack level until the process aborted (about 600
+    /// iterations on a 2 MiB thread).
+    fn push_source_frame(&mut self, code: &str, file: &str) -> Result<(), LispError> {
+        match self.compile_source(code, file)? {
+            Some(code_id) => self.frames.push(Frame {
+                code_id,
+                ip: 0,
+                bp: self.stack.len(),
+                upvalues: Vec::new(),
+                name: self.code_pool[code_id].name.clone(),
+                local_cells: HashMap::new(),
+                module_env: None,
+                closure: None,
+            }),
+            None => self.stack.push(Value::Void),
         }
-        self.gc_stats.globals_count = self.globals.len();
-
-        result
+        self.gc_stats.eval_count += 1;
+        Ok(())
     }
 
     /// Evaluate Scheme code, returning yield requests to the caller
@@ -841,6 +877,26 @@ impl Vm {
 
     /// Execute a code object by index.
     fn execute(&mut self, code_id: usize) -> Result<Value, LispError> {
+        if self.frames.is_empty() {
+            return self.execute_here(code_id);
+        }
+        // Entered from running code (a top-level `load` or `import` inside
+        // text being evaluated): `run` returns only when every frame is gone,
+        // so run this code in a context of its own, as `call_thunk_with_args`
+        // does, rather than let it run the caller's frames too.
+        let saved_stack = std::mem::take(&mut self.stack);
+        let saved_frames = std::mem::take(&mut self.frames);
+        let saved_handlers = std::mem::take(&mut self.handlers);
+        let saved_winders = self.winders.clone();
+        let result = self.execute_here(code_id);
+        self.stack = saved_stack;
+        self.frames = saved_frames;
+        self.handlers = saved_handlers;
+        self.winders = saved_winders;
+        result
+    }
+
+    fn execute_here(&mut self, code_id: usize) -> Result<Value, LispError> {
         // Push initial frame
         self.frames.push(Frame {
             code_id,
@@ -1328,16 +1384,7 @@ impl Vm {
                     self.winders.pop();
                 }
 
-                Op::Eval => {
-                    // R7RS §6.12: evaluate a datum at runtime.
-                    // Stack has the expression (as a Value/datum).
-                    let datum = self.stack.pop().unwrap_or(Value::Void);
-                    // Convert datum to string, then parse and eval it.
-                    // This handles quoted data: (eval '(+ 1 2) ...)
-                    let code = format!("{datum}");
-                    let result = self.eval(&code)?;
-                    self.stack.push(result);
-                }
+                Op::Eval => self.op_eval()?,
                 Op::Load => self.op_load()?,
             }
         }
@@ -1359,9 +1406,27 @@ impl Vm {
             .map_err(|_| LispError::type_error("string", format!("{filename_val}")))?;
         let content = std::fs::read_to_string(filename)
             .map_err(|e| LispError::user(format!("load: {e}"), vec![]))?;
-        let result = self.eval(&content)?;
-        self.stack.push(result);
-        Ok(())
+        let file = filename.to_string();
+        self.run_source(&content, &file)
+    }
+
+    /// `Op::Eval` — R7RS §6.12: evaluate a datum. The environment argument
+    /// is accepted and ignored: all eval happens in the interaction
+    /// environment.
+    fn op_eval(&mut self) -> Result<(), LispError> {
+        let datum = self.stack.pop().unwrap_or(Value::Void);
+        // Print, then re-read: this handles quoted data such as (eval '(+ 1 2)).
+        let code = format!("{datum}");
+        self.run_source(&code, "<eval>")
+    }
+
+    /// Start `code` as a frame of the running loop; a read or compile error
+    /// goes to the exception handlers, so a guard can catch it.
+    fn run_source(&mut self, code: &str, file: &str) -> Result<(), LispError> {
+        match self.push_source_frame(code, file) {
+            Err(e) if !self.handlers.is_empty() => self.handle_exception(e),
+            other => other,
+        }
     }
 
     /// Handle a Rust-level error by dispatching to exception handlers or propagating.

@@ -14635,3 +14635,95 @@ fn named_let_semantics_survive_the_self_binding() {
         Value::Int(10)
     );
 }
+
+// --- eval and load run on the loop already running ---
+// They used to start a nested `run`, which returned only when every frame was
+// gone: it ran the rest of the caller's program too, and each eval in a loop
+// added a Rust stack level until the process aborted.
+
+/// Run `code` on a thread with a 2 MiB stack, the size that aborted at about
+/// 600 nested evals.
+fn eval_small_stack(code: &'static str) -> String {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(code).to_string())
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn eval_in_a_loop_runs_in_constant_rust_stack() {
+    let code = "(do ((i 0 (+ i 1)) (s 0 (+ s (eval '(* 2 3))))) ((= i 5000) s))";
+    assert_eq!(eval_small_stack(code), "30000");
+}
+
+#[test]
+fn eval_results_flow_like_a_call() {
+    assert_eq!(eval("(+ 1 (eval '(* 2 3)) 10)"), Value::Int(17));
+    assert_eq!(
+        eval("(begin (eval '(define zz 41)) (+ zz 1))"),
+        Value::Int(42)
+    );
+    assert_eq!(
+        eval("(let ((x (eval '(list 1 2)))) (length x))"),
+        Value::Int(2)
+    );
+    // A syntax error inside eval is an error a guard catches.
+    assert_eq!(
+        eval("(guard (e (#t 'caught)) (eval '(if)))").to_string(),
+        "caught"
+    );
+}
+
+#[test]
+fn load_in_a_loop_runs_in_constant_rust_stack() {
+    let dir = std::env::temp_dir().join(format!("mae-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("inc.scm");
+    std::fs::write(&file, "(set! counter (+ counter 1))").unwrap();
+    let code = format!(
+        "(begin (define counter 0) (do ((i 0 (+ i 1))) ((= i 2000) counter) (load \"{}\")))",
+        file.display()
+    );
+    let got = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(&code).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got, "2000");
+}
+
+#[test]
+fn nested_loads_do_not_run_the_callers_program() {
+    // a.scm loads b.scm at top level; both are loaded from inside a loop and
+    // through eval, so the nested load runs while the caller's frames live.
+    let dir = std::env::temp_dir().join(format!("mae-nested-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let b = dir.join("b.scm");
+    std::fs::write(&b, "(set! hits (+ hits 1))").unwrap();
+    let a = dir.join("a.scm");
+    std::fs::write(
+        &a,
+        format!("(load \"{}\")\n(set! hits (+ hits 10))", b.display()),
+    )
+    .unwrap();
+    let code = format!(
+        "(begin (define hits 0) \
+           (do ((i 0 (+ i 1))) ((= i 300)) (load \"{a}\") (eval '(load \"{b}\"))) \
+           (list hits 'after))",
+        a = a.display(),
+        b = b.display()
+    );
+    let got = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(&code).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    // 300 × (1 + 10 from a.scm, 1 from the eval'd load of b.scm)
+    assert_eq!(got, "(3600 after)");
+}
