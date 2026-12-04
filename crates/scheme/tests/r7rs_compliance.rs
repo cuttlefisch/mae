@@ -14596,6 +14596,112 @@ fn named_let_and_do_do_not_leak_captures() {
 }
 
 #[test]
+fn self_recursive_internal_define_and_letrec_do_not_leak_captures() {
+    for expr in [
+        "(define (f k) (if (> k 0) (begin (string-length s) (f (- k 1))))) (f 3)",
+        "(define f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1)))))) (f 3)",
+        "(letrec ((f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1))))))) (f 3))",
+        "(letrec* ((n 3) (f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1))))))) (f n))",
+        // An inner closure that captures the procedure's name.
+        "(define (f k) (if (> k 0) ((lambda () (string-length s) (f (- k 1)))))) (f 3)",
+        // A letrec whose body has its own definitions.
+        "(letrec ((f (lambda (k) (if (> k 0) (f (- k 1)) s)))) (define g f) (g 3))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
+
+#[test]
+fn internal_define_semantics_survive_the_self_binding() {
+    let body = |b: &str| eval(&format!("((lambda () {b}))")).to_string();
+    // The name escapes and is the procedure itself.
+    assert_eq!(body("(define (f) f) (eq? (f) f)"), "#t");
+    // set! of the name: recursive calls must see the new value.
+    assert_eq!(
+        body(
+            "(define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (set! f (lambda (n) 'replaced)) (g 3)"
+        ),
+        "replaced"
+    );
+    // A second definition assigns too.
+    assert_eq!(
+        body(
+            "(define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (define (f n) 'second) (g 3)"
+        ),
+        "second"
+    );
+    assert_eq!(
+        body(
+            "(define f (lambda (n) (if (= n 0) 'base (f (- n 1))))) (define g f) \
+              (define f (lambda (n) 'second)) (g 3)"
+        ),
+        "second"
+    );
+    // Deep self tail calls run in constant space.
+    assert_eq!(
+        body("(define (f n) (if (= n 0) 'done (f (- n 1)))) (f 200000)"),
+        "done"
+    );
+}
+
+#[test]
+fn a_macro_that_assigns_the_name_keeps_the_cell() {
+    // The set! appears only after expansion, which a scan of the body
+    // cannot see: the body must be treated as opaque.
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    vm.eval("(define-syntax reset! (syntax-rules () ((_ v x) (set! v x))))")
+        .unwrap();
+    let out = vm
+        .eval(
+            "((lambda () (define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (reset! f (lambda (n) 'replaced)) (g 3)))",
+        )
+        .unwrap();
+    assert_eq!(out.to_string(), "replaced");
+    let out = vm
+        .eval(
+            "(letrec ((f (lambda (n) (if (= n 0) 'base (f (- n 1)))))) \
+               (define g f) (reset! f (lambda (n) 'replaced)) (g 3))",
+        )
+        .unwrap();
+    assert_eq!(out.to_string(), "replaced");
+}
+
+#[test]
+fn letrec_semantics_survive_the_define_expansion() {
+    // letrec* evaluates in order, each init seeing the earlier ones.
+    assert_eq!(eval("(letrec* ((a 1) (b (+ a 1))) b)"), Value::Int(2));
+    // Mutual recursion.
+    assert_eq!(
+        eval(
+            "(letrec ((ev? (lambda (n) (if (= n 0) #t (od? (- n 1))))) \
+                       (od? (lambda (n) (if (= n 0) #f (ev? (- n 1)))))) (ev? 1001))"
+        ),
+        Value::Bool(false)
+    );
+    // The body's definitions shadow the letrec's names.
+    assert_eq!(eval("(letrec ((x 1)) (define x 2) x)"), Value::Int(2));
+    assert_eq!(
+        eval("(letrec ((x 1) (f (lambda () x))) (define x 2) (f))"),
+        Value::Int(1)
+    );
+    // A non-procedure init and a set! of a letrec name.
+    assert_eq!(
+        eval("(letrec ((n 1) (f (lambda () n))) (set! n 5) (f))"),
+        Value::Int(5)
+    );
+    // In tail position, deep.
+    assert_eq!(
+        eval("(define (count n) (letrec ((go (lambda (k) (if (= k 0) 'ok (go (- k 1)))))) (go n))) (count 100000)")
+            .to_string(),
+        "ok"
+    );
+}
+
+#[test]
 fn named_let_semantics_survive_the_self_binding() {
     // The loop name escapes and stays callable.
     // n = 0 returns the loop itself; calling it with 5 runs the body again.

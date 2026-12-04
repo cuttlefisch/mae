@@ -7,7 +7,7 @@
 //! @stability: unstable (Phase 13)
 //! @since: 0.12.0
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::lisp_error::{LispError, SourceLocation};
 use crate::macros::{self, SyntaxRules};
@@ -175,6 +175,13 @@ struct CompileScope {
     locals: Vec<Local>,
     upvalues: Vec<UpvalueDesc>,
     scope_depth: usize,
+    /// Names this function's body `set!`s, or defines more than once. An
+    /// internal procedure definition binds its own name with `LoadSelf`
+    /// only when its name is in neither and the body is not `opaque`.
+    assigned: HashSet<String>,
+    /// The body uses or defines a macro, or includes a file, so `assigned`
+    /// may miss a `set!` that only appears after expansion.
+    opaque: bool,
 }
 
 impl CompileScope {
@@ -184,6 +191,8 @@ impl CompileScope {
             locals: Vec::new(),
             upvalues: Vec::new(),
             scope_depth: 0,
+            assigned: HashSet::new(),
+            opaque: false,
         }
     }
 
@@ -607,6 +616,7 @@ impl Compiler {
             scope.code.arity = params.len() - 1;
         }
 
+        scope.opaque = self.scan_assigned(&items[2..], &mut scope.assigned);
         self.scopes.push(scope);
 
         // Add parameters as locals
@@ -713,7 +723,10 @@ impl Compiler {
                     ));
                 }
                 let name = sym.name().to_string();
-                self.compile_expr(&items[2], false)?;
+                match (lambda_form(&items[2]), self.self_bindable(&name)) {
+                    (Some(lambda), Some(me)) => self.compile_lambda_named(&lambda, Some(&me))?,
+                    _ => self.compile_expr(&items[2], false)?,
+                }
 
                 if self.scopes.len() == 1 {
                     // Top-level define
@@ -742,7 +755,8 @@ impl Compiler {
                 let mut lambda_items = vec![Value::symbol("lambda"), formals];
                 lambda_items.extend_from_slice(&items[2..]);
 
-                self.compile_lambda(&lambda_items)?;
+                let self_name = self.self_bindable(&name);
+                self.compile_lambda_named(&lambda_items, self_name.as_deref())?;
 
                 // Set the name on the closure's code object
                 if let Some(code) = self.code_pool.last_mut() {
@@ -860,6 +874,64 @@ impl Compiler {
         }
     }
 
+    /// An internal definition of `name` may bind its own name from its frame
+    /// (`Op::LoadSelf`) rather than through the cell its enclosing body
+    /// holds, when nothing reassigns `name`. See `compile_named_let`.
+    fn self_bindable(&self, name: &str) -> Option<String> {
+        let scope = self.current_scope();
+        (self.scopes.len() > 1 && !scope.opaque && !scope.assigned.contains(name))
+            .then(|| name.to_string())
+    }
+
+    /// Collect every `(set! name ...)` target in `forms`, and every name
+    /// defined more than once (a redefinition assigns), into `out`, and
+    /// return whether the forms are opaque: they use a macro known now, or
+    /// define or include code, so expansion may produce a `set!` this scan
+    /// cannot see. Conservative: quoted data counts too, which only costs
+    /// the self-binding.
+    fn scan_assigned(&self, forms: &[Value], out: &mut HashSet<String>) -> bool {
+        const OPAQUE: [&str; 6] = [
+            "define-syntax",
+            "let-syntax",
+            "letrec-syntax",
+            "define-macro",
+            "include",
+            "include-ci",
+        ];
+        let mut opaque = false;
+        let mut defined = HashSet::new();
+        let mut stack: Vec<Value> = forms.to_vec();
+        while let Some(expr) = stack.pop() {
+            let Value::Pair(p) = &expr else { continue };
+            if let Value::Symbol(head) = &p.0 {
+                let head = head.name();
+                if let Value::Pair(rest) = &p.1 {
+                    let target = match (head, &rest.0) {
+                        ("set!", Value::Symbol(t)) => Some(t.name().to_string()),
+                        ("define", Value::Symbol(t)) if !defined.insert(t.name().to_string()) => {
+                            Some(t.name().to_string())
+                        }
+                        ("define", Value::Pair(sig)) => match &sig.0 {
+                            Value::Symbol(t) if !defined.insert(t.name().to_string()) => {
+                                Some(t.name().to_string())
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    out.extend(target);
+                }
+                opaque |= OPAQUE.contains(&head) || self.macros.contains_key(head);
+            }
+            let mut cur = expr.clone();
+            while let Value::Pair(p) = cur {
+                stack.push(p.0.clone());
+                cur = p.1.clone();
+            }
+        }
+        opaque
+    }
+
     fn compile_let(&mut self, items: &[Value], tail: bool) -> Result<(), LispError> {
         // (let ((x 1) (y 2)) body...)
         // Desugars to: ((lambda (x y) body...) 1 2)
@@ -968,7 +1040,8 @@ impl Compiler {
         // from its frame instead (`Op::LoadSelf`), and inits are evaluated
         // outside the loop name's scope, as R7RS §4.2.4 specifies. Only a
         // body that assigns the name needs the shared cell of letrec.
-        if !items[1..].iter().any(|e| assigns(e, name)) {
+        let mut assigned = HashSet::new();
+        if !self.scan_assigned(&items[1..], &mut assigned) && !assigned.contains(name) {
             self.compile_lambda_named(&lambda_items, Some(name))?;
             for init in &inits {
                 self.compile_expr(init, false)?;
@@ -1063,43 +1136,29 @@ impl Compiler {
             init_exprs.push(pair[1].clone());
         }
 
-        // Desugar letrec to: ((lambda (n1 n2 ...) (set! n1 init1) (set! n2 init2) ... body...) undef undef ...)
-        // This ensures proper scoping (each letrec creates its own scope via lambda)
-        // and allows mutually recursive references (all names are in scope when inits run).
-        let formals = Value::list(names.iter().map(|n| Value::symbol(n)));
-        let mut lambda_body = Vec::new();
-        for (name, init) in names.iter().zip(init_exprs.iter()) {
-            lambda_body.push(Value::list(vec![
-                Value::symbol("set!"),
+        // letrec* is a body of internal definitions (R7RS §5.3.2):
+        //   ((lambda () (define n1 i1) ... (let () body...))))
+        // so a procedure init binds its own name without a cell (see
+        // `compile_define`), unless something assigns it. A body with
+        // definitions gets its own scope, as they may shadow the letrec names.
+        let mut lambda_items = vec![Value::symbol("lambda"), Value::Null];
+        for (name, init) in names.iter().zip(init_exprs) {
+            lambda_items.push(Value::list(vec![
+                Value::symbol("define"),
                 Value::symbol(name),
-                init.clone(),
+                init,
             ]));
         }
-        lambda_body.extend_from_slice(&items[2..]);
-
-        let mut lambda_items = vec![Value::symbol("lambda"), formals];
-        lambda_items.extend(lambda_body);
-        let lambda = Value::list(lambda_items);
-
-        // Build call: (lambda-expr undef undef ...)
-        let mut call_items = vec![lambda];
-        for _ in &names {
-            call_items.push(Value::Undefined);
-        }
-        let call = Value::list(call_items);
-
-        let call_vec = call.to_vec().unwrap();
-        // Compile as a function call
-        self.compile_expr(&call_vec[0], false)?;
-        for arg in &call_vec[1..] {
-            self.compile_expr(arg, false)?;
-        }
-        if tail {
-            self.emit(Op::TailCall(names.len()));
+        let body = &items[2..];
+        if body.iter().any(|e| self.extract_define_name(e).is_some()) {
+            let mut scoped = vec![Value::symbol("let"), Value::Null];
+            scoped.extend_from_slice(body);
+            lambda_items.push(Value::list(scoped));
         } else {
-            self.emit(Op::Call(names.len()));
+            lambda_items.extend_from_slice(body);
         }
-
+        self.compile_lambda(&lambda_items)?;
+        self.emit(if tail { Op::TailCall(0) } else { Op::Call(0) });
         Ok(())
     }
 
@@ -3167,24 +3226,11 @@ impl Default for Compiler {
     }
 }
 
-/// Whether `expr` contains `(set! name ...)` anywhere. Conservative: a
-/// quoted list that looks like one counts too, which only costs the
-/// named-let fast path.
-fn assigns(expr: &Value, name: &str) -> bool {
-    let Value::Pair(p) = expr else {
-        return false;
-    };
-    if let (Value::Symbol(head), Value::Pair(rest)) = (&p.0, &p.1) {
-        if head.name() == "set!" && matches!(&rest.0, Value::Symbol(s) if s.name() == name) {
-            return true;
-        }
+/// The `(lambda ...)` items of `expr`, if it is a lambda expression.
+fn lambda_form(expr: &Value) -> Option<Vec<Value>> {
+    let Value::Pair(p) = expr else { return None };
+    match &p.0 {
+        Value::Symbol(s) if s.name() == "lambda" => expr.to_vec().ok(),
+        _ => None,
     }
-    let mut cur = expr.clone();
-    while let Value::Pair(p) = cur {
-        if assigns(&p.0, name) {
-            return true;
-        }
-        cur = p.1.clone();
-    }
-    false
 }
