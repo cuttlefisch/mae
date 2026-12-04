@@ -1385,6 +1385,10 @@
           "kind": "mod"
         },
         {
+          "name": "cycles",
+          "kind": "mod"
+        },
+        {
           "name": "env",
           "kind": "mod"
         },
@@ -1414,6 +1418,10 @@
         },
         {
           "name": "macros",
+          "kind": "mod"
+        },
+        {
+          "name": "numeric",
           "kind": "mod"
         },
         {

@@ -1132,3 +1132,174 @@ Everything here is additive. `floor_model/1` stays the contract's version.
 The inventory estate (`shared/kb/tests/fixtures/floor-inventory`) carries the seeds: the U04–05 overlap, an
 item on four Us, two items sharing a shelf span, a bare shelf, a free-standing item, an unstated item, an
 item with a position and two placement targets, and two 24U racks.
+
+## Amendment 3 (2026-12-04, decided by the owner): the inventory at full granularity
+
+**Status: decided (design), 2026-12-04.** The owner read the review and took its recommendation on every
+open question (note §7). E7, E8, E9 and E11 are built (see "As built" at the end); E10 and E12 are not yet. The owner
+wants every VM on its host, every port on its switch and every NIC on its host. Amendments 1 and 2 cite
+no prior art for the inventory form. The review, `docs/research/121-inventory-model-prior-art.md`, compares
+them with NetBox and Nautobot, RackTables, openDCIM, Ralph, RFC 8345 and 8343, LLDP-MIB, vSphere, CIM and
+a CMDB.
+
+**The verdict:** keep the authoring form. A connection is stated on a port row from either side, and the
+model derives one link and says who stated it. That is LLDP's and openDCIM's shape, and it fits notes.
+What a row can say needs widening. Everything below is additive: today's tables keep their meaning, and
+`floor_model/1` stays the version.
+
+**E7. Interface type, and physical versus logical links** (note §3.4).
+- A new `type` column takes one of `physical`, `lag`, `vlan`, `svi`, `bridge`, `tunnel`, `wireless`,
+  `virtual`, `console` or `mgmt`. Each maps to its IANA ifType name in the model.
+  - `virtual` is any interface with no connector: a VM's NIC, and a device's internal port to its own
+    hosted apps or containers, which the device's OS lists beside its physical ports.
+- **When `type` is empty, it is inferred:**
+  - a row named in another row's `lag` is `lag`;
+  - a row in a VM's table is `virtual`;
+  - a row with no `parent`, which no row names as its `parent`, is `physical`;
+  - a row with a `parent`, or named as one, is unspecified. E1's `parent` covers a subinterface, a bridge over a NIC and a
+    member of a hardware switch. In the last case the child is physical, and the row it names (the
+    fixture's `internal`) is not, while a port carrying subinterfaces (`port1`) is. Only a stated `type`
+    tells them apart.
+- **Each `port_link` gains a `kind`:**
+  - `physical` when both ends are `physical`, `wireless` or `mgmt`;
+  - `logical` when either end is `lag`, `vlan`, `svi`, `bridge`, `tunnel` or `virtual`, such as a
+    tunnel's far end;
+  - `unspecified` otherwise.
+
+  The view never draws a logical link as a cable.
+- **Two new checks:** a peer on a `lag` row, and a peer on an `svi` row.
+
+**E8. Stacks: one logical switch, members as rack items** (note §3.3; decided: one logical switch).
+- The logical switch is one node, with one port table written as its operating system shows it.
+- Each member is a node `member-of` the stack. It is placed at its own U and carries no ports.
+- A new `member` column links a physical row to the member it is on.
+  - `lag` and `parent` stay within the one table, so a port-channel spanning members is written as
+    usual.
+  - A `member` cell must name a node `member-of` this stack, and only a physical row may have one.
+- A member that is `instance-of` a model adds the model's rows to the stack's table. Their names take the
+  member's `STACK_POSITION` where the template says `{member}`.
+- `stacked-with` keeps its current meaning: two separate devices cabled as peers. It is no longer how a
+  stack is written.
+
+**E9. Hardware models, modules, combo ports** (note §3.5; decided: models now).
+- **A model node** (kind `model`) carries:
+  - a template port table in E1's form, plus `module` and faceplate `row`/`col`;
+  - a `modules` table of slots;
+  - a height in U.
+- **A device is `instance-of` a model.** The model derives the device's full table:
+  - rows the device states win, by port name;
+  - the model's remaining rows are added, marked `"from": "model"`;
+  - the note is never changed (D1).
+- **A device's `modules` table** has the columns `slot`, `type`, `state` (`fitted` | `empty` | `unknown`),
+  `serial` and `parent`.
+  - A port row's `module` names a slot, checked like `lag`.
+  - An `empty` slot adds no rows from the model.
+  - An `unknown` slot adds them, marked unknown.
+- **A storage controller is a module.**
+- **A combo port is two rows,** one per medium, each naming the other in `combo`. If both have a peer,
+  that is a `port_conflict` (`combo-both-used`).
+
+**E10. Patch panels as nodes; a cable label** (note §3.1, §3.2).
+- `patch` may be a link to a panel's node, with `patch_port` as text. Text in `patch` stays valid.
+- The model derives each panel's occupancy from the connections that name it.
+- **Conflicts:**
+  - two connections through one `(panel, patch_port)`;
+  - two rows naming one `cable` label for different connections.
+- Cable nodes, with colour and length, wait until an estate needs them.
+
+**E11. Status and provenance** (note §3.6; decided: a source per row).
+- **Every in-map kind takes one `:STATUS:`** and the model splits it into the fields `floor_model/1`
+  already has, so a reader that predates this amendment keeps working:
+  - `planned`, `transitional`, `active`, `retiring` and `retired` (with `decommissioned` read as
+    `retired`) go to the node's existing lifecycle `status`, whose enum is unchanged;
+  - `spare` and `template` go to a new node field, `use`, which an older reader ignores;
+  - `offline` (on record but not running, like a dead host) goes to the existing `state` as
+    `{"declared": true, "observed": false}`.
+
+  Any other value is an error, named on the node, and nothing is set. Ownership is a free attribute.
+- **Port rows get `status`:** `active`, `planned`, `disabled`, or `in-use` (connected to something not
+  recorded).
+- **A `source` column** links a row to a source node. The device's `:SOURCE:` is the default for its
+  rows.
+- **A source node declares its `:EVIDENCE:`:** `live` (read from the device), `datasheet`, `record` (a
+  note or a cabling sheet), or `provisional` (known to be in flux, such as a lab being rebuilt). Each
+  fact carries its source's evidence.
+  - Provisional is about how sure a fact is, not about the thing's life, so it is never a `STATUS`. A
+    rack being rebuilt is still `active`, and its rows say `provisional` through their source.
+- **The model marks how sure each fact is:**
+  - `stated_by` gives one side or both;
+  - `from: model` marks a row known only from the model;
+  - `unsourced` marks a fact with no source.
+
+**E12. Clusters, addresses, port ties** (note §3.7–§3.9).
+- **A cluster is a region over its hosts** (`:REGION: has-host`).
+  - `hosted-on` accepts a hypervisor or a cluster.
+  - A host named for a VM in a cluster must belong to that cluster; otherwise it is a placement error.
+- **A derived check, `duplicate-address`,** flags one `ip` on two rows in the same subnet.
+- **A tie (D16) may target `node#port`,** resolved against the derived table. This waits until a tied
+  type needs it.
+
+**Not adopted, with reasons:**
+- **Cable objects as the authoring form:** they need one record per hop, and most links are known from
+  one end.
+- **Ports as nodes:** a switch would become dozens of notes, and ports never sit on a floor.
+- **Power outlets and VRFs:** `powered-by` and `subnet` cover what the map draws.
+- **Rack face and depth:** E6 already reports two items sharing a U as a conflict, which is the safe
+  default.
+
+**Fixtures.** The inventory estate gains these seeds, each with a near miss:
+- a three-member stack with a port-channel across members, and a spare;
+- a model with a datasheet port count and an unmanaged instance;
+- a host whose ports are onboard, on a card and on the BMC;
+- an array with two controllers;
+- a combo pair;
+- a panel with an occupied position, and a second claim on it;
+- a tunnel;
+- a VM in a cluster with no host;
+- one row of each status.
+
+**As built (E7, E8, E9, E11; 2026-12-05).** Where the text above names a relation, a kind or a rule,
+the build follows D16 instead and has the type declare it. Each difference is listed here, so the text
+above isn't read as describing the build.
+
+- **E7:**
+  - "a row in a VM's table is `virtual`" is the kind's `:PORT_TYPE: virtual`, which stands for every row
+    of that kind's tables that states no type.
+  - A `console` end carries a cable as `physical`, `wireless` and `mgmt` do.
+- **E8:**
+  - A stack is a node of a kind declaring `:MEMBERS: <relation>`. Its members are what that relation
+    names from the stack, or what its `:INVERSE:` names from a member. `member-of` was not used, because
+    it already means person to team.
+  - A member is named by `member`, which is a link. The stack is anchored over its members, and the
+    model lists them as `members`.
+  - A member's model fills the stack's table and never the member's own.
+- **E9:**
+  - A model is any off-floor node whose kind has `:PORTS:` or `:MODULES:`, not a kind named `model`.
+  - A unit names its model through a relation declared `:TEMPLATE: true`. `instance-of` was not used,
+    because it already means service instance to service.
+  - A model's rows cite the model's `:SOURCE:` (its datasheet). A row the unit states cites the unit's.
+  - A stated row takes from the model's row of the same name every cell it leaves blank (type, module,
+    combo, text cells, and on a stack its member). Peers and link cells never come from a model.
+  - A row on an `unknown` slot is not marked on the row. Its `module` names the slot, and the slot's
+    `state` says unknown.
+  - Each half of a combo pair used twice lists both uses. A conflict therefore keeps the contract's two
+    claims.
+  - The faceplate `row`/`col` and a model's height in U pass through as text cells. Nothing draws them
+    yet.
+- **E11:**
+  - `:STATUS:` is split only where the map type names the property, as `:INVENTORY_STATUS: STATUS`.
+    Another type's `status` may be a vocabulary of its own (the kb-types estate's is), and is left to
+    its own rules.
+  - The model lists every cited source in `sources`, with its `evidence`.
+  - "Unsourced" is the absence of `source` on a row and of `sources` on a link. No field marks it.
+- **Errors:**
+  - Whatever cannot stand is named in `inventory_errors` (node, row, reason, value), and nothing is
+    guessed around it.
+  - The reasons are:
+    - `unknown-type`, `unknown-status`, `unknown-row-status`, `unknown-evidence` and
+      `unknown-module-state`;
+    - `two-models`, `two-sources`, `two-members` and `member-of-two-stacks`;
+    - `member-not-in-stack`, `member-mismatch`, `member-on-logical`, `no-stack-position`,
+      `stack-position-taken`, `model-needs-stack` (a model whose names hold `{member}`, named outside a
+      stack) and `model-names-no-member` (a member's model whose names don't);
+    - `module-dangling`, `combo-dangling`, `peer-on-lag` and `peer-on-svi`.

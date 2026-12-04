@@ -47,7 +47,7 @@ pub fn arg_int(args: &[Value], idx: usize, fn_name: &str) -> Result<i64, LispErr
 pub fn arg_float(args: &[Value], idx: usize, fn_name: &str) -> Result<f64, LispError> {
     match args.get(idx) {
         Some(Value::Float(f)) => Ok(*f),
-        Some(Value::Int(n)) => Ok(*n as f64),
+        Some(n) if n.is_number() => Ok(n.to_f64().unwrap_or(f64::NAN)),
         Some(other) => Err(LispError::type_error(
             "number",
             format!("{} got {:?}", fn_name, other),

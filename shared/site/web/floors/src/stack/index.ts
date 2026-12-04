@@ -94,3 +94,4 @@ export type {
   USpan,
 } from "../model";
 export { belowColumn, elevationOf, type ElevationRow, type RackElevation } from "./elevation";
+export { MIN_BLOCK_HIT } from "./hit-box";

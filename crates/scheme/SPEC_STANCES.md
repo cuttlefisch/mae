@@ -65,23 +65,38 @@ editor extension workloads.
 Rationals, bignums, and complex numbers are optional.
 
 **mae-scheme stance**:
-- **Exact integers**: `i64` fixnums (range: -2^63 to 2^63-1)
-- **Inexact reals**: `f64` IEEE 754 double precision
-- **Bignums**: Not yet supported. Overflow wraps (planned: `num-bigint`)
-- **Rationals**: Not supported. `(/ 1 3)` returns inexact `0.333...`
+- **Exact integers**: unlimited size. An `i64` fixnum, promoted to a bignum
+  (`num-bigint`) when a result does not fit. Exact arithmetic never becomes a
+  float and never wraps.
+- **Rationals**: exact. `(/ 6 4)` is `3/2`; `(/ 6 3)` is `2`.
+- **Inexact reals**: `f64` IEEE 754 double precision. Only an inexact operand
+  makes a result inexact (§6.2.2 contagion).
+- **Comparison** between an exact number and a float is exact, so `=` and `<`
+  stay transitive: `(= 9007199254740993 9007199254740992.0)` is `#f`.
+- **`exact`** of a float is its exact binary value: `(exact 2.5)` is `5/2`.
+  `#e2.5` reads the digits, so `#e0.1` is exactly `1/10`. `(exact +inf.0)`
+  is an error.
+- **Implementation restriction**: an exact result wider than 2^24 bits (from
+  `expt` or `arithmetic-shift`) is an error rather than an allocation.
+- **Bitwise**: the SRFI 151 subset `bitwise-and`/`-ior`/`-xor`/`-not`,
+  `arithmetic-shift`, `bit-count`, `integer-length`, also as `(srfi 151)`.
 - **Complex numbers**: Not supported. `(scheme complex)` library is absent.
 
 **Rationale**:
-- `i64` covers all practical editor use cases (line numbers, byte offsets,
-  Unicode codepoints, timestamps)
-- `f64` provides sufficient precision for floating-point math
-- Complex numbers have no editor use case
-- Bignums will be added when needed (num-bigint crate)
+- A wrong answer is worse than an error. Before the tower, overflow silently
+  became a float, comparison went through `f64` (so distinct integers above
+  2^53 compared equal) and `exact` truncated; a program checking a count or a
+  hash could not tell.
+- One module, `src/numeric.rs`, owns every numeric operation; the primitives
+  (`src/stdlib/numbers.rs`) and the reader both go through it.
+- Complex numbers have no editor use case.
 
-**Effect on extension authors**: `exact->inexact` and `inexact->exact` work.
-Integer division `(/ 6 3)` returns exact `2`. Non-divisible `(/ 1 3)` returns
-inexact. `complex?` returns `#t` for all numbers (R7RS §6.2.1 permits this
-when there is no separate complex type).
+**Effect on extension authors**: `(/ 1 3)` is now the exact `1/3`, and prints
+as `1/3`. For a decimal, ask for one: `(exact->inexact (/ 1 3))`. An index
+computed by division needs `quotient` or `(exact (floor x))`, as R7RS always
+required. `json-encode` writes a ratio as its nearest double, and refuses an
+integer beyond 64 bits. `complex?` returns `#t` for all numbers (R7RS §6.2.1
+permits this when there is no separate complex type).
 
 ---
 

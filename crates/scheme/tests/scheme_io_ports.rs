@@ -1129,7 +1129,14 @@ fn load_nonexistent_errors() {
 
 #[test]
 fn exact_from_float() {
-    assert_eq!(eval("(exact 3.14)"), Value::Int(3));
+    // The exact value of the binary double nearest 3.14, never a truncation.
+    assert_eq!(
+        eval("(exact 3.14)").to_string(),
+        "7070651414971679/2251799813685248"
+    );
+    assert_eq!(eval("(exact 3.0)"), Value::Int(3));
+    // The idiom for an integer from a float rounds first.
+    assert_eq!(eval("(exact (round 3.7))"), Value::Int(4));
 }
 
 #[test]

@@ -1998,7 +1998,8 @@ fn s6_13_write_char_port() {
 // §6.2.6 exact/inexact aliases
 #[test]
 fn s6_2_exact_inexact_aliases() {
-    is_int("(exact 2.75)", 2);
+    // The float's exact value, not a truncation.
+    assert_eq!(eval("(exact 2.75)").to_string(), "11/4");
     is_int("(exact 42)", 42);
     assert_eq!(eval("(inexact 42)"), Value::Float(42.0));
     assert_eq!(eval("(inexact 2.75)"), Value::Float(2.75));
@@ -2362,7 +2363,7 @@ fn edge_numeric_no_args() {
 fn edge_numeric_unary_minus_div() {
     // (- x) => negation, (/ x) => reciprocal
     is_int("(- 5)", -5);
-    assert_eq!(eval("(/ 4)"), Value::Float(0.25));
+    assert_eq!(eval("(/ 4)").to_string(), "1/4");
 }
 
 #[test]
@@ -8661,13 +8662,11 @@ fn audit_record_type_accessor_matching_order() {
 
 #[test]
 fn audit_abs_min_int_no_panic() {
-    // abs of most negative fixnum should not panic
+    // abs of the most negative fixnum is one past i64::MAX: a bignum, exact,
+    // not i64::MAX (which the old saturating abs returned, a wrong answer).
     let result = eval(&format!("(abs {})", i64::MIN));
-    // Should return i64::MAX (saturated) rather than panicking
-    match result {
-        Value::Int(n) => assert!(n > 0, "abs of MIN should be positive, got {n}"),
-        _ => panic!("abs should return integer"),
-    }
+    assert_eq!(result.to_string(), "9223372036854775808");
+    assert!(result.is_exact());
 }
 
 // --- Issue #3: expt exact integer preservation ---
@@ -8688,13 +8687,11 @@ fn audit_expt_large_exact() {
 }
 
 #[test]
-fn audit_expt_overflow_to_float() {
-    // 2^63 overflows i64, should fall back to float
+fn audit_expt_overflow_to_bignum() {
+    // 2^63 does not fit in i64; it is an exact bignum
     let r = eval("(expt 2 63)");
-    assert!(
-        matches!(r, Value::Float(_)),
-        "2^63 should overflow to float, got {r}"
-    );
+    assert_eq!(r.to_string(), "9223372036854775808");
+    assert!(r.is_exact());
 }
 
 // --- Issue #4: unary / exactness ---
@@ -8863,15 +8860,13 @@ fn audit_parameterize_restores_on_exception() {
 // ============================================================
 
 #[test]
-fn audit_addition_overflow_promotes_to_float() {
-    // i64::MAX + 1 should promote to float, not panic
+fn audit_addition_overflow_promotes_to_bignum() {
+    // i64::MAX + 1 is an exact bignum: neither a panic nor a float
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(+ 9223372036854775807 1)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 9.2e18, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "9223372036854775808");
+    assert!(result.is_exact());
 }
 
 #[test]
@@ -8883,15 +8878,13 @@ fn audit_addition_no_overflow_stays_exact() {
 }
 
 #[test]
-fn audit_multiplication_overflow_promotes_to_float() {
-    // i64::MAX * 2 should promote to float, not panic
+fn audit_multiplication_overflow_promotes_to_bignum() {
+    // i64::MAX * 2 is an exact bignum: neither a panic nor a float
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(* 9223372036854775807 2)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 1.8e19, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "18446744073709551614");
+    assert!(result.is_exact());
 }
 
 #[test]
@@ -8902,15 +8895,12 @@ fn audit_multiplication_no_overflow_stays_exact() {
 }
 
 #[test]
-fn audit_square_overflow_promotes_to_float() {
-    // (square large-int) should promote, not panic
+fn audit_square_overflow_promotes_to_bignum() {
+    // (square large-int) is exact
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(square 9223372036854775807)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 8.5e37, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "85070591730234615847396907784232501249");
 }
 
 #[test]
@@ -10717,8 +10707,8 @@ fn branch_arithmetic_edge_cases() {
     is_int("(*)", 1);
     // - with one arg (negation)
     is_int("(- 5)", -5);
-    // / with one arg (reciprocal)
-    assert_eq!(eval("(/ 2)"), Value::Float(0.5));
+    // / with one arg (reciprocal), exact
+    assert_eq!(eval("(/ 2)").to_string(), "1/2");
     // Mixed exact/inexact
     assert_eq!(eval("(+ 1 2.0)"), Value::Float(3.0));
     assert_eq!(eval("(* 2 3.0)"), Value::Float(6.0));
@@ -10729,8 +10719,8 @@ fn branch_division_exact() {
     // Exact division when divisible
     is_int("(/ 6 3)", 2);
     is_int("(/ 12 3 2)", 2);
-    // Inexact when not divisible
-    assert_eq!(eval("(/ 1 3)"), Value::Float(1.0 / 3.0));
+    // An exact ratio when not divisible
+    assert_eq!(eval("(/ 1 3)").to_string(), "1/3");
 }
 
 #[test]
@@ -11057,8 +11047,8 @@ fn branch_reader_radix_prefixes() {
 fn branch_reader_exactness_prefixes() {
     // #e makes inexact exact
     is_int("#e1.0", 1);
-    is_int("#e2.5", 2); // truncates
-                        // #i makes exact inexact
+    assert_eq!(eval("#e2.5").to_string(), "5/2"); // exact, not truncated
+                                                  // #i makes exact inexact
     assert_eq!(eval("#i42"), Value::Float(42.0));
 }
 
@@ -11487,23 +11477,17 @@ fn branch_read_bytevector_mut_range() {
 // --- base.rs: arithmetic overflow branches ---
 #[test]
 fn branch_add_overflow() {
-    // i64::MAX + 1 should overflow to float
+    // i64::MAX + 1 promotes to an exact bignum
     let max = i64::MAX;
     let result = eval(&format!("(+ {max} 1)"));
-    assert!(
-        matches!(result, Value::Float(_)),
-        "overflow should produce float"
-    );
+    assert!(result.is_exact(), "overflow must stay exact, got {result}");
 }
 
 #[test]
 fn branch_mul_overflow() {
-    // Large int multiplication should overflow to float
+    // Large int multiplication promotes to an exact bignum
     let result = eval("(* 9223372036854775807 2)");
-    assert!(
-        matches!(result, Value::Float(_)),
-        "overflow should produce float"
-    );
+    assert!(result.is_exact(), "overflow must stay exact, got {result}");
 }
 
 // --- base.rs: subtraction type error ---
@@ -11524,10 +11508,10 @@ fn branch_sub_type_error() {
 // --- base.rs: division single arg (reciprocal) ---
 #[test]
 fn branch_div_reciprocal() {
-    assert_eq!(eval("(/ 2)"), Value::Float(0.5)); // 1/2 = 0.5 (inexact)
+    assert_eq!(eval("(/ 2)").to_string(), "1/2"); // exact ratio
     assert_eq!(eval("(/ 1)"), Value::Int(1)); // 1/1 = 1 (exact)
-    assert_eq!(eval("(/ 4)"), Value::Float(0.25)); // 1/4 = 0.25
-                                                   // Division by zero with single arg
+    assert_eq!(eval("(/ 4.0)"), Value::Float(0.25)); // inexact in, inexact out
+                                                     // Division by zero with single arg
     let msg = eval_err("(/ 0)");
     assert!(msg.contains("zero"), "1/0 should error: {msg}");
 }
@@ -11577,11 +11561,11 @@ fn branch_modulo_negative() {
 // --- base.rs: expt overflow and negative exponent ---
 #[test]
 fn branch_expt_overflow() {
-    // Large exponent overflows to float
+    // Past i64: an exact bignum
     let result = eval("(expt 2 63)");
-    assert!(matches!(result, Value::Float(_)) || matches!(result, Value::Int(_)));
-    // Negative exponent
-    assert_eq!(eval("(expt 2 -1)"), Value::Float(0.5));
+    assert_eq!(result.to_string(), "9223372036854775808");
+    // Negative exponent: an exact ratio
+    assert_eq!(eval("(expt 2 -1)").to_string(), "1/2");
     // 0^0 = 1
     is_int("(expt 0 0)", 1);
 }
@@ -13577,7 +13561,7 @@ fn branch_reader_radix_positive_sign() {
 fn branch_reader_radix_no_digits() {
     let err = mae_scheme::reader::read_all("#b").unwrap_err();
     assert!(
-        err.message().contains("digits") || err.message().contains("radix"),
+        err.message().contains("invalid number"),
         "no digits after radix: {}",
         err.message()
     );
@@ -13596,7 +13580,7 @@ fn branch_reader_exactness_chained_radix() {
 fn branch_reader_exactness_bad_radix() {
     let err = mae_scheme::reader::read_all("#e#z42").unwrap_err();
     assert!(
-        err.message().contains("radix") || err.message().contains("expected"),
+        err.message().contains("invalid number"),
         "bad radix after exactness: {}",
         err.message()
     );
@@ -13604,7 +13588,8 @@ fn branch_reader_exactness_bad_radix() {
 
 #[test]
 fn branch_reader_exactness_float_to_exact() {
-    assert_eq!(eval("#e3.7"), Value::Int(3));
+    // Exactly 37/10, read from the digits; not truncated to 3.
+    assert_eq!(eval("#e3.7").to_string(), "37/10");
 }
 
 #[test]
@@ -13616,7 +13601,7 @@ fn branch_reader_exactness_int_to_inexact() {
 fn branch_reader_rational_zero_denominator() {
     let err = mae_scheme::reader::read_all("1/0").unwrap_err();
     assert!(
-        err.message().contains("zero") || err.message().contains("division"),
+        err.message().contains("invalid number"),
         "rational /0: {}",
         err.message()
     );
@@ -14478,7 +14463,8 @@ fn branch_base_expt_zero_base() {
 
 #[test]
 fn branch_base_expt_negative() {
-    assert_eq!(eval("(expt 2 -1)"), Value::Float(0.5));
+    assert_eq!(eval("(expt 2 -1)").to_string(), "1/2");
+    assert_eq!(eval("(expt 2.0 -1)"), Value::Float(0.5));
 }
 
 #[test]
@@ -14513,4 +14499,471 @@ fn branch_base_char_predicates() {
     is_false("(char-upper-case? #\\a)");
     is_true("(char-lower-case? #\\a)");
     is_false("(char-lower-case? #\\A)");
+}
+
+// --- List operations run in constant stack ---
+// Each was a non-tail recursion that overflowed the VM's frame limit at a
+// few thousand elements ("stack overflow: 10000 frames").
+
+const BIG_LIST: &str = "(define big (let loop ((i 0) (acc '())) \
+                        (if (= i 30000) acc (loop (+ i 1) (cons i acc)))))";
+
+fn eval_with_big(expr: &str) -> Value {
+    eval(&format!("(begin {BIG_LIST} {expr})"))
+}
+
+#[test]
+fn list_ops_are_iterative_on_long_lists() {
+    // big is (29999 ... 0); each oracle pins order as well as length.
+    assert_eq!(
+        eval_with_big("(car (map (lambda (x) (* 2 x)) big))"),
+        Value::Int(59998)
+    );
+    assert_eq!(eval_with_big("(length (map + big big))"), Value::Int(30000));
+    assert_eq!(eval_with_big("(car (map + big big))"), Value::Int(59998));
+    assert_eq!(eval_with_big("(car (filter even? big))"), Value::Int(29998));
+    assert_eq!(
+        eval_with_big("(length (filter even? big))"),
+        Value::Int(15000)
+    );
+    assert_eq!(
+        eval_with_big("(car (fold-right cons '() big))"),
+        Value::Int(29999)
+    );
+    assert_eq!(eval_with_big("(fold-right - 0 '(1 2 3))"), Value::Int(2));
+    assert_eq!(
+        eval_with_big("(let ((n 0)) (for-each (lambda (a b) (set! n (+ n 1))) big big) n)"),
+        Value::Int(30000)
+    );
+    assert_eq!(
+        eval_with_big("(vector-length (vector-map - (list->vector big)))"),
+        Value::Int(30000)
+    );
+}
+
+#[test]
+fn multi_list_map_stops_at_the_shortest() {
+    assert_eq!(eval("(map + '(1 2 3) '(10 20))").to_string(), "(11 22)");
+    assert_eq!(eval("(map + '() '(1))").to_string(), "()");
+}
+
+// --- Calls do not leak what their closures capture ---
+// The heap is reference-counted with no cycle collector, so a closure that
+// reaches itself through a captured cell is never freed. That kept every
+// value a named-let loop captured alive forever: about 10 KB per call when
+// the capture was a 10 KB string.
+
+/// After `expr` runs and `keep` is dropped from the globals, the string
+/// `keep` named must have exactly one owner left: this test's handle.
+fn owners_after(expr: &str) -> usize {
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!("((lambda (s) {expr}) keep)")).unwrap();
+    vm.eval("(set! keep #f)").unwrap();
+    std::rc::Rc::strong_count(&handle)
+}
+
+#[test]
+fn list_ops_do_not_leak_captures() {
+    for expr in [
+        "(map (lambda (x) (string-length s)) '(1 2 3))",
+        "(map (lambda (x y) (string-length s)) '(1 2) '(3 4))",
+        "(for-each (lambda (x y) (string-length s)) '(1 2) '(3 4))",
+        "(filter (lambda (x) (string? s)) '(1 2 3))",
+        "(fold-right (lambda (x acc) (string-length s)) 0 '(1 2 3))",
+        "(member s (list 1 s))",
+        "(assoc s (list (cons s 1)))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
+
+#[test]
+fn named_let_and_do_do_not_leak_captures() {
+    for expr in [
+        "(let loop ((k 3)) (if (> k 0) (begin (string-length s) (loop (- k 1)))))",
+        "(do ((k 0 (+ k 1))) ((= k 3)) (string-length s))",
+        // An inner closure that captures the loop name is fine too.
+        "(let loop ((k 3)) (if (> k 0) ((lambda () (string-length s) (loop (- k 1))))))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
+
+#[test]
+fn self_recursive_internal_define_and_letrec_do_not_leak_captures() {
+    for expr in [
+        "(define (f k) (if (> k 0) (begin (string-length s) (f (- k 1))))) (f 3)",
+        "(define f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1)))))) (f 3)",
+        "(letrec ((f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1))))))) (f 3))",
+        "(letrec* ((n 3) (f (lambda (k) (if (> k 0) (begin (string-length s) (f (- k 1))))))) (f n))",
+        // An inner closure that captures the procedure's name.
+        "(define (f k) (if (> k 0) ((lambda () (string-length s) (f (- k 1)))))) (f 3)",
+        // A letrec whose body has its own definitions.
+        "(letrec ((f (lambda (k) (if (> k 0) (f (- k 1)) s)))) (define g f) (g 3))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
+
+#[test]
+fn internal_define_semantics_survive_the_self_binding() {
+    let body = |b: &str| eval(&format!("((lambda () {b}))")).to_string();
+    // The name escapes and is the procedure itself.
+    assert_eq!(body("(define (f) f) (eq? (f) f)"), "#t");
+    // set! of the name: recursive calls must see the new value.
+    assert_eq!(
+        body(
+            "(define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (set! f (lambda (n) 'replaced)) (g 3)"
+        ),
+        "replaced"
+    );
+    // A second definition assigns too.
+    assert_eq!(
+        body(
+            "(define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (define (f n) 'second) (g 3)"
+        ),
+        "second"
+    );
+    assert_eq!(
+        body(
+            "(define f (lambda (n) (if (= n 0) 'base (f (- n 1))))) (define g f) \
+              (define f (lambda (n) 'second)) (g 3)"
+        ),
+        "second"
+    );
+    // Deep self tail calls run in constant space.
+    assert_eq!(
+        body("(define (f n) (if (= n 0) 'done (f (- n 1)))) (f 200000)"),
+        "done"
+    );
+}
+
+#[test]
+fn a_macro_that_assigns_the_name_keeps_the_cell() {
+    // The set! appears only after expansion, which a scan of the body
+    // cannot see: the body must be treated as opaque.
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    vm.eval("(define-syntax reset! (syntax-rules () ((_ v x) (set! v x))))")
+        .unwrap();
+    let out = vm
+        .eval(
+            "((lambda () (define (f n) (if (= n 0) 'base (f (- n 1)))) (define g f) \
+              (reset! f (lambda (n) 'replaced)) (g 3)))",
+        )
+        .unwrap();
+    assert_eq!(out.to_string(), "replaced");
+    let out = vm
+        .eval(
+            "(letrec ((f (lambda (n) (if (= n 0) 'base (f (- n 1)))))) \
+               (define g f) (reset! f (lambda (n) 'replaced)) (g 3))",
+        )
+        .unwrap();
+    assert_eq!(out.to_string(), "replaced");
+}
+
+#[test]
+fn letrec_semantics_survive_the_define_expansion() {
+    // letrec* evaluates in order, each init seeing the earlier ones.
+    assert_eq!(eval("(letrec* ((a 1) (b (+ a 1))) b)"), Value::Int(2));
+    // Mutual recursion.
+    assert_eq!(
+        eval(
+            "(letrec ((ev? (lambda (n) (if (= n 0) #t (od? (- n 1))))) \
+                       (od? (lambda (n) (if (= n 0) #f (ev? (- n 1)))))) (ev? 1001))"
+        ),
+        Value::Bool(false)
+    );
+    // The body's definitions shadow the letrec's names.
+    assert_eq!(eval("(letrec ((x 1)) (define x 2) x)"), Value::Int(2));
+    assert_eq!(
+        eval("(letrec ((x 1) (f (lambda () x))) (define x 2) (f))"),
+        Value::Int(1)
+    );
+    // A non-procedure init and a set! of a letrec name.
+    assert_eq!(
+        eval("(letrec ((n 1) (f (lambda () n))) (set! n 5) (f))"),
+        Value::Int(5)
+    );
+    // In tail position, deep.
+    assert_eq!(
+        eval("(define (count n) (letrec ((go (lambda (k) (if (= k 0) 'ok (go (- k 1)))))) (go n))) (count 100000)")
+            .to_string(),
+        "ok"
+    );
+}
+
+// --- the cycle collector, through Scheme ---
+
+fn gc_vm() -> Vm {
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    mae_scheme::introspect::register_introspection(&mut vm);
+    vm
+}
+
+/// Like `owners_after`, then a `(gc-collect!)` if `collect`.
+fn owners_after_gc(expr: &str, collect: bool) -> usize {
+    let mut vm = gc_vm();
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!("((lambda (s) {expr}) keep)")).unwrap();
+    vm.eval("(set! keep #f)").unwrap();
+    if collect {
+        vm.eval("(gc-collect!)").unwrap();
+    }
+    std::rc::Rc::strong_count(&handle)
+}
+
+const MUTUAL: [&str; 3] = [
+    "(define (ev? n) (string-length s) (if (= n 0) #t (od? (- n 1)))) \
+     (define (od? n) (if (= n 0) #f (ev? (- n 1)))) (ev? 10)",
+    "(letrec ((ev? (lambda (n) (string-length s) (if (= n 0) #t (od? (- n 1))))) \
+              (od? (lambda (n) (if (= n 0) #f (ev? (- n 1)))))) (ev? 10))",
+    // A closure stored in a list that a variable it captures holds.
+    "(define handlers '()) \
+     (set! handlers (list (lambda () (string-length s) handlers))) \
+     ((car handlers))",
+];
+
+#[test]
+fn gc_collect_frees_mutual_recursion_and_stored_closures() {
+    for expr in MUTUAL {
+        // The cycle is real: refcounting alone keeps the capture.
+        assert_eq!(
+            owners_after_gc(expr, false),
+            2,
+            "no cycle to collect: {expr}"
+        );
+        assert_eq!(owners_after_gc(expr, true), 1, "cycle survived: {expr}");
+    }
+}
+
+#[test]
+fn collections_run_automatically() {
+    // Each call leaves a cycle; without a collector all 30,000 would hold
+    // the string.
+    let mut vm = gc_vm();
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!(
+        "(define (once s) {}) \
+         (let loop ((i 0)) (when (< i 30000) (once keep) (loop (+ i 1))))",
+        MUTUAL[0]
+    ))
+    .unwrap();
+    let owners = std::rc::Rc::strong_count(&handle);
+    assert!(owners < 10_000, "{owners} owners after 30,000 calls");
+    let stats = vm.gc_stats_now();
+    assert!(stats.collections_count >= 1, "{stats:?}");
+    assert!(stats.cells_cleared >= 20_000, "{stats:?}");
+}
+
+#[test]
+fn gc_collect_leaves_live_state_alone() {
+    let vm_eval = |code: &str| {
+        let mut vm = gc_vm();
+        vm.eval(code).unwrap().to_string()
+    };
+    // Counters whose cells are live in closures held by a list.
+    assert_eq!(
+        vm_eval(
+            "(define (make-counter) (let ((n 0)) (lambda () (set! n (+ n 1)) n))) \
+             (define cs (list (make-counter) (make-counter))) \
+             ((car cs)) (gc-collect!) ((car cs)) (gc-collect!) \
+             (list ((car cs)) ((cadr cs)))"
+        ),
+        "(3 1)"
+    );
+    // Collecting deep inside mutual recursion, whose cells only frames and
+    // the running closures hold.
+    assert_eq!(
+        vm_eval(
+            "(define (f k) \
+               (define (ev? n) (if (= n 0) (begin (gc-collect!) #t) (od? (- n 1)))) \
+               (define (od? n) (if (= n 0) (begin (gc-collect!) #f) (ev? (- n 1)))) \
+               (list (ev? k) (od? k) (ev? (+ k 1)))) \
+             (f 7)"
+        ),
+        "(#f #t #t)"
+    );
+    // A generator whose state a continuation holds.
+    assert_eq!(
+        vm_eval(
+            "(define (gen lst) \
+               (define return #f) \
+               (define resume #f) \
+               (lambda () \
+                 (call/cc (lambda (r) \
+                   (set! return r) \
+                   (if resume \
+                       (resume #f) \
+                       (begin \
+                         (for-each (lambda (x) \
+                                     (call/cc (lambda (k) (set! resume k) (return x)))) \
+                                   lst) \
+                         (set! resume (lambda (v) (return 'done))) \
+                         (return 'done))))))) \
+             (define g (gen '(1 2 3))) \
+             (define a (g)) (gc-collect!) (define b (g)) (gc-collect!) \
+             (list a b (g) (g))"
+        ),
+        "(1 2 3 done)"
+    );
+    // Collecting reports what it cleared, and counts.
+    let mut vm = gc_vm();
+    vm.eval(&format!("((lambda (s) {}) \"x\")", MUTUAL[0]))
+        .unwrap();
+    let before = vm.gc_stats_now().collections_count;
+    let cleared = vm.eval("(gc-collect!)").unwrap();
+    assert!(matches!(cleared, Value::Int(n) if n >= 2), "{cleared:?}");
+    assert_eq!(vm.eval("(gc-collect!)").unwrap(), Value::Int(0));
+    assert_eq!(vm.gc_stats_now().collections_count, before + 2);
+}
+
+#[test]
+fn named_let_semantics_survive_the_self_binding() {
+    // The loop name escapes and stays callable.
+    // n = 0 returns the loop itself; calling it with 5 runs the body again.
+    assert_eq!(
+        eval("((let loop ((n 0)) (if (= n 0) loop n)) 5)"),
+        Value::Int(5)
+    );
+    // An inner lambda that calls the loop.
+    assert_eq!(
+        eval("(let loop ((n 5) (acc '())) (if (= n 0) acc ((lambda () (loop (- n 1) (cons n acc))))))")
+            .to_string(),
+        "(1 2 3 4 5)"
+    );
+    // The loop name is the same procedure on every iteration.
+    assert_eq!(
+        eval("(let loop ((n 2) (prev #f)) (if (= n 0) #t (if (and prev (not (eq? prev loop))) #f (loop (- n 1) loop))))"),
+        Value::Bool(true)
+    );
+    // Inits are evaluated outside the loop name's scope (R7RS 4.2.4).
+    assert_eq!(
+        eval("(let ((loop 7)) (let loop ((x loop)) x))"),
+        Value::Int(7)
+    );
+    // A body that assigns the loop name falls back to letrec and still works.
+    assert_eq!(
+        eval("(let loop ((n 3)) (if (= n 0) (begin (set! loop 'gone) 'ok) (loop (- n 1))))")
+            .to_string(),
+        "ok"
+    );
+    // Long loops still run in constant stack.
+    assert_eq!(
+        eval("(let loop ((i 0)) (if (= i 200000) i (loop (+ i 1))))"),
+        Value::Int(200000)
+    );
+    assert_eq!(
+        eval("(do ((i 0 (+ i 1)) (s 0 (+ s i))) ((= i 5) s))"),
+        Value::Int(10)
+    );
+}
+
+// --- eval and load run on the loop already running ---
+// They used to start a nested `run`, which returned only when every frame was
+// gone: it ran the rest of the caller's program too, and each eval in a loop
+// added a Rust stack level until the process aborted.
+
+/// Run `code` on a thread with a 2 MiB stack, the size that aborted at about
+/// 600 nested evals.
+fn eval_small_stack(code: &'static str) -> String {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(code).to_string())
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn eval_in_a_loop_runs_in_constant_rust_stack() {
+    let code = "(do ((i 0 (+ i 1)) (s 0 (+ s (eval '(* 2 3))))) ((= i 5000) s))";
+    assert_eq!(eval_small_stack(code), "30000");
+}
+
+#[test]
+fn eval_results_flow_like_a_call() {
+    assert_eq!(eval("(+ 1 (eval '(* 2 3)) 10)"), Value::Int(17));
+    assert_eq!(
+        eval("(begin (eval '(define zz 41)) (+ zz 1))"),
+        Value::Int(42)
+    );
+    assert_eq!(
+        eval("(let ((x (eval '(list 1 2)))) (length x))"),
+        Value::Int(2)
+    );
+    // A syntax error inside eval is an error a guard catches.
+    assert_eq!(
+        eval("(guard (e (#t 'caught)) (eval '(if)))").to_string(),
+        "caught"
+    );
+}
+
+#[test]
+fn load_in_a_loop_runs_in_constant_rust_stack() {
+    let dir = std::env::temp_dir().join(format!("mae-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("inc.scm");
+    std::fs::write(&file, "(set! counter (+ counter 1))").unwrap();
+    let code = format!(
+        "(begin (define counter 0) (do ((i 0 (+ i 1))) ((= i 2000) counter) (load \"{}\")))",
+        file.display()
+    );
+    let got = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(&code).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got, "2000");
+}
+
+#[test]
+fn nested_loads_do_not_run_the_callers_program() {
+    // a.scm loads b.scm at top level; both are loaded from inside a loop and
+    // through eval, so the nested load runs while the caller's frames live.
+    let dir = std::env::temp_dir().join(format!("mae-nested-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let b = dir.join("b.scm");
+    std::fs::write(&b, "(set! hits (+ hits 1))").unwrap();
+    let a = dir.join("a.scm");
+    std::fs::write(
+        &a,
+        format!("(load \"{}\")\n(set! hits (+ hits 10))", b.display()),
+    )
+    .unwrap();
+    let code = format!(
+        "(begin (define hits 0) \
+           (do ((i 0 (+ i 1))) ((= i 300)) (load \"{a}\") (eval '(load \"{b}\"))) \
+           (list hits 'after))",
+        a = a.display(),
+        b = b.display()
+    );
+    let got = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || eval(&code).to_string())
+        .unwrap()
+        .join()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    // 300 × (1 + 10 from a.scm, 1 from the eval'd load of b.scm)
+    assert_eq!(got, "(3600 after)");
 }
