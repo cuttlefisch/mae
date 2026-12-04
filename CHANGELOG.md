@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.252] - 2026-12-04
+
+
+
+
+### Features
+
+- *(kb)* Rack elevations in floor_model (positions by U) ([a2f1d20](https://github.com/cuttlefisch/mae/commit/a2f1d20cd68e3dcb0e7feb5e8e3aef4c05ce1ea1))
+- *(kb)* A shelf may sit on one span and be shared ([c2f45af](https://github.com/cuttlefisch/mae/commit/c2f45afb23f0657b69f305dd4483ca9adad2744f))
+- *(floors)* Racks drawn as elevations, top U at the back ([67f0342](https://github.com/cuttlefisch/mae/commit/67f0342bcb7543f483698640ca1caeff5615da47))
+
+### Refactor
+
+- *(kb)* Elevation derivation in functions under the length ceiling ([fb3110f](https://github.com/cuttlefisch/mae/commit/fb3110fcfcf30709e7e34378c8c50ffcd5d1f6aa))
+
 ## [0.14.251] - 2026-12-04
 
 
@@ -21,6 +36,10 @@ All notable changes to this project will be documented in this file.
 
 - *(adr)* Floors v2, ADR-122 Amendment 2 and ADR-121 Amendment 1; the inventory estate ([bf3029b](https://github.com/cuttlefisch/mae/commit/bf3029b3cf2b0b6aa640d8018fbcb050ef5a9cbd))
 - *(adr)* ADR-122 Amendment 2, grids for a region's leaves and one-click selection ([43a4425](https://github.com/cuttlefisch/mae/commit/43a4425e0fc2b63e3c926cee7ed155513ee1c4c4))
+
+### Miscellaneous
+
+- Bump version to 0.14.251 ([acea9f0](https://github.com/cuttlefisch/mae/commit/acea9f098897e83c589db080f1d9eaaf8fa64160))
 
 ### Floors
 
