@@ -725,11 +725,12 @@ async fn the_inventory_serves_its_ports_and_above_the_port_cap_is_refused() {
         .sum();
     // 50 stated before Amendment 3; then the stack's 16 stated and 11 from
     // its members' models, the host's 7, the desk switch's 8 (all from its
-    // model), the array's 5, the branch router's 3 and the odd unit's 1. The
-    // cap counts rows after a model fills them.
+    // model), the array's 5, the branch router's 3 and the odd unit's 1;
+    // then E10/E12's cabling switch's 5, its four hosts' 5, a cluster node's
+    // 2 and three VMs' 3. The cap counts rows after a model fills them.
     assert_eq!(
         rows,
-        50 + 27 + 7 + 8 + 5 + 3 + 1,
+        50 + 27 + 7 + 8 + 5 + 3 + 1 + 5 + 5 + 2 + 3,
         "the estate's port rows, counted from the org files"
     );
     let got = port_model(&w, rows).await.expect("exactly at the cap");
@@ -740,6 +741,8 @@ async fn the_inventory_serves_its_ports_and_above_the_port_cap_is_refused() {
         "members",
         "modules",
         "sources",
+        "panels",
+        "address_conflicts",
         "inventory_errors",
     ] {
         assert!(!golden[k].is_null(), "{k}: the golden has it");

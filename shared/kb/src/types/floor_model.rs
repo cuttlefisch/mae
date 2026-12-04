@@ -61,6 +61,12 @@ use crate::Node;
 #[path = "floor_ports.rs"]
 pub mod ports;
 pub use ports::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
+#[path = "floor_address.rs"]
+pub mod address;
+#[path = "floor_cabling.rs"]
+pub mod cabling;
+#[path = "floor_cluster.rs"]
+mod cluster;
 #[path = "floor_elevation.rs"]
 pub mod elevation;
 #[path = "floor_iface.rs"]
@@ -69,6 +75,8 @@ pub mod iface;
 pub mod inventory;
 #[path = "floor_status.rs"]
 pub mod status;
+pub use address::AddressConflict;
+pub use cabling::PanelUse;
 pub use elevation::{Elevation, Position, PositionConflict, PositionError, PositionErrorReason};
 pub use iface::{IfType, LinkKind};
 pub use inventory::{InventoryError, ModuleRow, ModuleState};
@@ -182,7 +190,13 @@ pub struct FloorModel {
     /// The sources rows cite, with their evidence (E11).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourceInfo>,
-    /// What the inventory's tables say that cannot stand (E7–E11).
+    /// Each patch panel's uses, by panel (E10).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub panels: BTreeMap<String, Vec<PanelUse>>,
+    /// Addresses two interfaces in one subnet hold (E12).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub address_conflicts: Vec<AddressConflict>,
+    /// What the inventory's tables say that cannot stand (E7–E12).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub inventory_errors: Vec<InventoryError>,
     pub some_hidden: bool,
@@ -532,6 +546,9 @@ struct MapPart {
     /// reader, rejected for anyone): never named, not even as a placement
     /// target.
     excluded: BTreeSet<String>,
+    /// Every admitted region node, drawn or not: a placement target that
+    /// is one places a node in it, never unanchored (E12).
+    region_ids: BTreeSet<String>,
 }
 
 fn map_part(
@@ -546,6 +563,7 @@ fn map_part(
         floor_of: BTreeMap::new(),
         edges: Vec::new(),
         excluded: BTreeSet::new(),
+        region_ids: BTreeSet::new(),
     };
     let mut region_nodes = Vec::new();
     for node in map.nodes {
@@ -561,6 +579,7 @@ fn map_part(
         if kind.decl.get("REGION").is_some() {
             part.edges.extend(node_edges(node));
             region_nodes.push((node, kind));
+            part.region_ids.insert(node.id.clone());
             continue;
         }
         let Some((_, floor)) = kinds.iter().find(|(k, _)| std::ptr::eq(*k, kind)) else {
@@ -682,6 +701,8 @@ pub fn floor_model(
         members: BTreeMap::new(),
         modules: BTreeMap::new(),
         sources: BTreeMap::new(),
+        panels: BTreeMap::new(),
+        address_conflicts: Vec::new(),
         inventory_errors: Vec::new(),
         some_hidden: false,
     };
@@ -720,8 +741,9 @@ pub fn floor_model(
         .tied
         .sort_by(|a, b| (&a.kb, &a.ty).cmp(&(&b.kb, &b.ty)));
     finish(&mut model, map, &part, resolver);
+    model.regions = part.regions.clone();
+    cluster::place(map, &part, &mut model);
     model.nodes = part.nodes;
-    model.regions = part.regions;
     elevation::derive(map, &part.floor_of, &mut model);
     status::derive(map, &mut model);
     model.inventory_errors.sort();
@@ -751,6 +773,10 @@ fn placement(map: &KbNodes<'_>, part: &MapPart, r: &Resolver<'_>, model: &mut Fl
                 a.push(e.edge.dst.clone());
                 a.sort();
             }
+        } else if part.region_ids.contains(&e.edge.dst)
+            && e.kb.as_deref().is_none_or(|k| k == map.kb)
+        {
+            // placed in a region: see `cluster`
         } else if resolve(r, map.kb, e) == Resolution::Unresolvable {
             model.some_hidden = true;
         } else {

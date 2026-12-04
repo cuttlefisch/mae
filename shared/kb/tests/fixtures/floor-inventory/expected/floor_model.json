@@ -121,6 +121,21 @@
       }
     },
     {
+      "id": "app:cl-app",
+      "kind": "app",
+      "label": "Cluster app",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "app:cl-app"
+      }
+    },
+    {
       "id": "app:db",
       "kind": "app",
       "label": "Database",
@@ -299,6 +314,66 @@
       }
     },
     {
+      "id": "dev:cab-1",
+      "kind": "device",
+      "label": "Cabled host 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:cab-1"
+      }
+    },
+    {
+      "id": "dev:cab-2",
+      "kind": "device",
+      "label": "Cabled host 2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:cab-2"
+      }
+    },
+    {
+      "id": "dev:cab-3",
+      "kind": "device",
+      "label": "Cabled host 3",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:cab-3"
+      }
+    },
+    {
+      "id": "dev:cab-4",
+      "kind": "device",
+      "label": "Cabled host 4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:cab-4"
+      }
+    },
+    {
       "id": "dev:host-1",
       "kind": "device",
       "label": "Host 1",
@@ -462,6 +537,36 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:nas-1"
+      }
+    },
+    {
+      "id": "dev:node-1",
+      "kind": "device",
+      "label": "Cluster node 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:node-1"
+      }
+    },
+    {
+      "id": "dev:node-2",
+      "kind": "device",
+      "label": "Cluster node 2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:node-2"
       }
     },
     {
@@ -661,6 +766,51 @@
       }
     },
     {
+      "id": "hv:n1",
+      "kind": "hypervisor",
+      "label": "Hypervisor N1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "hv:n1"
+      }
+    },
+    {
+      "id": "hv:n2",
+      "kind": "hypervisor",
+      "label": "Hypervisor N2",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "hv:n2"
+      }
+    },
+    {
+      "id": "hv:n3",
+      "kind": "hypervisor",
+      "label": "Hypervisor N3",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "hv:n3"
+      }
+    },
+    {
       "id": "hv:s1-1",
       "kind": "hypervisor",
       "label": "Hypervisor S1-1",
@@ -793,6 +943,21 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "person:ops-1"
+      }
+    },
+    {
+      "id": "pp:a",
+      "kind": "patch-panel",
+      "label": "Panel A",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "pp:a"
       }
     },
     {
@@ -1170,6 +1335,21 @@
       }
     },
     {
+      "id": "sw:cab",
+      "kind": "switch",
+      "label": "Cabling switch",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:cab"
+      }
+    },
+    {
       "id": "sw:desk-1",
       "kind": "switch",
       "label": "Desk switch",
@@ -1406,6 +1586,66 @@
       }
     },
     {
+      "id": "vm:c-1",
+      "kind": "vm",
+      "label": "VM c-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:c-1"
+      }
+    },
+    {
+      "id": "vm:c-2",
+      "kind": "vm",
+      "label": "VM c-2",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:c-2"
+      }
+    },
+    {
+      "id": "vm:c-3",
+      "kind": "vm",
+      "label": "VM c-3",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:c-3"
+      }
+    },
+    {
+      "id": "vm:c-4",
+      "kind": "vm",
+      "label": "VM c-4",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:c-4"
+      }
+    },
+    {
       "id": "vm:ci-1",
       "kind": "vm",
       "label": "VM ci-1",
@@ -1513,6 +1753,18 @@
       "rack:l3",
       "room:lab"
     ],
+    "dev:cab-1": [
+      "room:server"
+    ],
+    "dev:cab-2": [
+      "room:server"
+    ],
+    "dev:cab-3": [
+      "room:server"
+    ],
+    "dev:cab-4": [
+      "room:server"
+    ],
     "dev:host-1": [
       "room:server"
     ],
@@ -1536,6 +1788,12 @@
     ],
     "dev:nas-1": [
       "room:lab"
+    ],
+    "dev:node-1": [
+      "room:server"
+    ],
+    "dev:node-2": [
+      "room:server"
     ],
     "dev:odd-1": [
       "room:server"
@@ -1564,6 +1822,15 @@
     "fw:edge": [
       "rack:s1"
     ],
+    "hv:n1": [
+      "dev:node-1"
+    ],
+    "hv:n2": [
+      "dev:node-2"
+    ],
+    "hv:n3": [
+      "dev:node-2"
+    ],
     "hv:s1-1": [
       "dev:s1-1"
     ],
@@ -1578,6 +1845,9 @@
     ],
     "os:l2-1": [
       "dev:l2-1"
+    ],
+    "pp:a": [
+      "room:server"
     ],
     "rack:l1": [
       "room:lab"
@@ -1649,6 +1919,9 @@
     "sw:c7": [
       "room:server"
     ],
+    "sw:cab": [
+      "room:server"
+    ],
     "sw:desk-1": [
       "room:server"
     ],
@@ -1673,6 +1946,12 @@
     "ups:s1": [
       "rack:s1"
     ],
+    "vm:c-2": [
+      "hv:n1"
+    ],
+    "vm:c-3": [
+      "hv:n3"
+    ],
     "vm:ci-1": [
       "hv:s2-1"
     ],
@@ -1687,6 +1966,19 @@
     ]
   },
   "regions": [
+    {
+      "id": "cl:prod",
+      "kind": "cluster",
+      "label": "Production cluster",
+      "floor": "layer:hosts",
+      "members": [
+        "hv:n1",
+        "hv:n2",
+        "vm:c-1",
+        "vm:c-2",
+        "vm:c-3"
+      ]
+    },
     {
       "id": "svc:web",
       "kind": "service",
@@ -1785,6 +2077,26 @@
       "rel": "installed-in"
     },
     {
+      "from": "dev:cab-1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:cab-2",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:cab-3",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:cab-4",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:host-1",
       "to": "room:server",
       "rel": "installed-in"
@@ -1822,6 +2134,16 @@
     {
       "from": "dev:nas-1",
       "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:node-1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:node-2",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -1885,6 +2207,21 @@
       "rel": "powered-by"
     },
     {
+      "from": "hv:n1",
+      "to": "dev:node-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "hv:n2",
+      "to": "dev:node-2",
+      "rel": "runs-on"
+    },
+    {
+      "from": "hv:n3",
+      "to": "dev:node-2",
+      "rel": "runs-on"
+    },
+    {
       "from": "hv:s1-1",
       "to": "dev:s1-1",
       "rel": "runs-on"
@@ -1923,6 +2260,11 @@
       "from": "person:ops-1",
       "to": "team:ops",
       "rel": "member-of"
+    },
+    {
+      "from": "pp:a",
+      "to": "room:server",
+      "rel": "installed-in"
     },
     {
       "from": "rack:l1",
@@ -2050,6 +2392,11 @@
       "rel": "installed-in"
     },
     {
+      "from": "sw:cab",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "sw:desk-1",
       "to": "room:server",
       "rel": "installed-in"
@@ -2113,6 +2460,16 @@
       "from": "ups:s1",
       "to": "rack:s1",
       "rel": "installed-in"
+    },
+    {
+      "from": "vm:c-2",
+      "to": "hv:n1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:c-3",
+      "to": "hv:n3",
+      "rel": "hosted-on"
     },
     {
       "from": "vm:ci-1",
@@ -2226,6 +2583,64 @@
         "iftype": "ethernetCsmacd",
         "module": "ctrl-a",
         "combo": "a-fc9"
+      }
+    ],
+    "dev:cab-1": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:cab"
+        ],
+        "peer_port": "c1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "panel": "pp:a",
+        "patch_port": "1",
+        "cable": "K-1"
+      }
+    ],
+    "dev:cab-2": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:cab"
+        ],
+        "peer_port": "c2",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "cable": "K-9"
+      }
+    ],
+    "dev:cab-3": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:cab"
+        ],
+        "peer_port": "c3",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "cable": "K-9"
+      },
+      {
+        "port": "eth1",
+        "peer": [
+          "sw:cab"
+        ],
+        "peer_port": "c4",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      }
+    ],
+    "dev:cab-4": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:cab"
+        ],
+        "peer_port": "c5",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "dev:host-1": [
@@ -2359,6 +2774,27 @@
         },
         "type": "physical",
         "iftype": "ethernetCsmacd"
+      }
+    ],
+    "dev:node-1": [
+      {
+        "port": "eno1",
+        "attrs": {
+          "ip": "198.51.100.60",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      },
+      {
+        "port": "vmbr0",
+        "attrs": {
+          "ip": "198.51.100.60/24",
+          "parent": "eno1",
+          "subnet": [
+            "net:servers"
+          ]
+        }
       }
     ],
     "dev:odd-1": [
@@ -2885,6 +3321,64 @@
         "from": "model"
       }
     ],
+    "sw:cab": [
+      {
+        "port": "c1",
+        "peer": [
+          "dev:cab-1"
+        ],
+        "peer_port": "eth0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "panel": "pp:a",
+        "patch_port": "1",
+        "cable": "K-1"
+      },
+      {
+        "port": "c2",
+        "peer": [
+          "dev:cab-2"
+        ],
+        "peer_port": "eth0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "panel": "pp:a",
+        "patch_port": "2"
+      },
+      {
+        "port": "c3",
+        "peer": [
+          "dev:cab-3"
+        ],
+        "peer_port": "eth0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "panel": "pp:a",
+        "patch_port": "2"
+      },
+      {
+        "port": "c4",
+        "peer": [
+          "dev:cab-3"
+        ],
+        "peer_port": "eth1",
+        "attrs": {
+          "patch": "PP-9:4"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      },
+      {
+        "port": "c5",
+        "peer": [
+          "dev:cab-4"
+        ],
+        "peer_port": "eth0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "panel": "pp:a"
+      }
+    ],
     "sw:desk-1": [
       {
         "port": "p1",
@@ -3242,6 +3736,45 @@
         "iftype": "ieee8023adLag"
       }
     ],
+    "vm:c-1": [
+      {
+        "port": "net0",
+        "attrs": {
+          "ip": "198.51.100.50",
+          "subnet": [
+            "net:servers"
+          ]
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
+      }
+    ],
+    "vm:c-2": [
+      {
+        "port": "net0",
+        "attrs": {
+          "ip": "198.51.100.50/24",
+          "subnet": [
+            "net:servers"
+          ]
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
+      }
+    ],
+    "vm:c-3": [
+      {
+        "port": "net0",
+        "attrs": {
+          "ip": "198.51.100.50",
+          "subnet": [
+            "net:lab"
+          ]
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
+      }
+    ],
     "vm:ci-1": [
       {
         "port": "net0",
@@ -3382,6 +3915,51 @@
       },
       "stated_by": [
         "dev:array-2"
+      ],
+      "kind": "physical"
+    },
+    {
+      "a": {
+        "node": "dev:cab-1",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:cab",
+        "port": "c1"
+      },
+      "stated_by": [
+        "dev:cab-1",
+        "sw:cab"
+      ],
+      "kind": "physical"
+    },
+    {
+      "a": {
+        "node": "dev:cab-3",
+        "port": "eth1"
+      },
+      "b": {
+        "node": "sw:cab",
+        "port": "c4"
+      },
+      "stated_by": [
+        "dev:cab-3",
+        "sw:cab"
+      ],
+      "kind": "physical"
+    },
+    {
+      "a": {
+        "node": "dev:cab-4",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:cab",
+        "port": "c5"
+      },
+      "stated_by": [
+        "dev:cab-4",
+        "sw:cab"
       ],
       "kind": "physical"
     },
@@ -3750,6 +4328,43 @@
       ]
     },
     {
+      "node": "pp:a",
+      "port": "2",
+      "claims": [
+        {
+          "a": {
+            "node": "dev:cab-2",
+            "port": "eth0"
+          },
+          "b": {
+            "node": "sw:cab",
+            "port": "c2"
+          },
+          "stated_by": [
+            "dev:cab-2",
+            "sw:cab"
+          ],
+          "kind": "physical"
+        },
+        {
+          "a": {
+            "node": "dev:cab-3",
+            "port": "eth0"
+          },
+          "b": {
+            "node": "sw:cab",
+            "port": "c3"
+          },
+          "stated_by": [
+            "dev:cab-3",
+            "sw:cab"
+          ],
+          "kind": "physical"
+        }
+      ],
+      "reason": "patch-port-shared"
+    },
+    {
       "node": "stk:core",
       "port": "3/ge-4",
       "claims": [
@@ -3961,12 +4576,92 @@
       }
     }
   },
+  "panels": {
+    "pp:a": [
+      {
+        "a": {
+          "node": "dev:cab-4",
+          "port": "eth0"
+        },
+        "b": {
+          "node": "sw:cab",
+          "port": "c5"
+        }
+      },
+      {
+        "patch_port": "1",
+        "a": {
+          "node": "dev:cab-1",
+          "port": "eth0"
+        },
+        "b": {
+          "node": "sw:cab",
+          "port": "c1"
+        }
+      },
+      {
+        "patch_port": "2",
+        "a": {
+          "node": "dev:cab-2",
+          "port": "eth0"
+        },
+        "b": {
+          "node": "sw:cab",
+          "port": "c2"
+        }
+      },
+      {
+        "patch_port": "2",
+        "a": {
+          "node": "dev:cab-3",
+          "port": "eth0"
+        },
+        "b": {
+          "node": "sw:cab",
+          "port": "c3"
+        }
+      }
+    ]
+  },
+  "address_conflicts": [
+    {
+      "subnet": "net:servers",
+      "ip": "198.51.100.50",
+      "rows": [
+        {
+          "node": "vm:c-1",
+          "port": "net0"
+        },
+        {
+          "node": "vm:c-2",
+          "port": "net0"
+        }
+      ]
+    }
+  ],
   "inventory_errors": [
+    {
+      "node": "app:cl-app",
+      "reason": "region-on-other-floor",
+      "value": "cl:prod"
+    },
     {
       "node": "dev:array-2",
       "port": "a-fc2",
       "reason": "combo-dangling",
       "value": "a-fc9"
+    },
+    {
+      "node": "dev:cab-2",
+      "port": "eth0",
+      "reason": "cable-shared",
+      "value": "K-9"
+    },
+    {
+      "node": "dev:cab-3",
+      "port": "eth0",
+      "reason": "cable-shared",
+      "value": "K-9"
     },
     {
       "node": "dev:host-1",
@@ -4068,6 +4763,11 @@
       "node": "sw:c7",
       "reason": "model-names-no-member",
       "value": "hw:desk8"
+    },
+    {
+      "node": "vm:c-3",
+      "reason": "host-not-in-cluster",
+      "value": "hv:n3"
     }
   ],
   "some_hidden": false

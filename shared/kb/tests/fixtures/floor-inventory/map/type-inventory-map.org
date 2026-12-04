@@ -12,7 +12,7 @@
 An invented company's system map with its whole inventory (ADR-121 Amendment 1,
 ADR-122 Amendment 2). Containment is placement at every depth: site, building,
 area, room, rack, device. Every placement relation is `0..1`, so a node rests
-on at most one thing. Devices that have ports carry a `ports` record table.
+on at most one thing, except that a VM may name its cluster beside its host. Devices that have ports carry a `ports` record table.
 
 * Vocabulary layer
 :PROPERTIES:
@@ -102,6 +102,15 @@ on at most one thing. Devices that have ports carry a `ports` record table.
 :ELEVATION_HEIGHT: RACK_UNITS
 :END:
 
+* Kind patch-panel
+:PROPERTIES:
+:DECL: kind
+:NAME: patch-panel
+:FACET_LAYER: layer:physical
+:END:
+A panel a connection passes through: a row's `patch` links to it, with the
+position in `patch_port` (ADR-121 Amendment 3, E10).
+
 * Kind ups
 :PROPERTIES:
 :DECL: kind
@@ -126,31 +135,33 @@ on at most one thing. Devices that have ports carry a `ports` record table.
 | serial | no       | string |
 | parent | no       | string |
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind switch
 :PROPERTIES:
@@ -160,31 +171,33 @@ on at most one thing. Devices that have ports carry a `ports` record table.
 :PORTS: ports
 :END:
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind access-point
 :PROPERTIES:
@@ -194,31 +207,33 @@ on at most one thing. Devices that have ports carry a `ports` record table.
 :PORTS: ports
 :END:
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind stack
 :PROPERTIES:
@@ -232,31 +247,33 @@ Switches that act as one (ADR-121 Amendment 3, E8): one table for all its
 members, each physical row on the member `member` names.
 
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind hardware-model
 :PROPERTIES:
@@ -269,31 +286,33 @@ A make and model: the ports and slots every unit of it has (E9). Never on a
 floor; a unit names it through `has-model`.
 
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 #+NAME: modules
 | column | required | value  |
@@ -333,31 +352,33 @@ A document a fact comes from, and how sure it is (`:EVIDENCE:`, E11).
 :PORTS: ports
 :END:
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind firewall
 :PROPERTIES:
@@ -367,31 +388,33 @@ A document a fact comes from, and how sure it is (`:EVIDENCE:`, E11).
 :PORTS: ports
 :END:
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind hypervisor
 :PROPERTIES:
@@ -416,31 +439,33 @@ A document a fact comes from, and how sure it is (`:EVIDENCE:`, E11).
 :PORT_TYPE: virtual
 :END:
 #+NAME: ports
-| column    | required | value                                                         |
-|-----------+----------+---------------------------------------------------------------|
-| port      | yes      | string                                                        |
-| peer      | no       | ref(device switch access-point firewall router vm stack)      |
-| peer_port | no       | string                                                        |
-| mode      | no       | pattern(^(access\vert{}trunk)$)                               |
-| vlan      | no       | ref(vlan)                                                     |
-| vlans     | no       | ref(vlan)                                                     |
-| native    | no       | ref(vlan)                                                     |
-| speed     | no       | string                                                        |
-| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
-| lag       | no       | string                                                        |
-| parent    | no       | string                                                        |
-| patch     | no       | string                                                        |
-| jack      | no       | string                                                        |
-| mac       | no       | string                                                        |
-| ip        | no       | string                                                        |
-| ssid      | no       | string                                                        |
-| subnet    | no       | ref(subnet)                                                   |
-| type      | no       | string                                                        |
-| status    | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
-| source    | no       | ref(source)                                                   |
-| member    | no       | ref(switch)                                                   |
-| module    | no       | string                                                        |
-| combo     | no       | string                                                        |
+| column     | required | value                                                         |
+|------------+----------+---------------------------------------------------------------|
+| port       | yes      | string                                                        |
+| peer       | no       | ref(device switch access-point firewall router vm stack)      |
+| peer_port  | no       | string                                                        |
+| mode       | no       | pattern(^(access\vert{}trunk)$)                               |
+| vlan       | no       | ref(vlan)                                                     |
+| vlans      | no       | ref(vlan)                                                     |
+| native     | no       | ref(vlan)                                                     |
+| speed      | no       | string                                                        |
+| media      | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)                     |
+| lag        | no       | string                                                        |
+| parent     | no       | string                                                        |
+| patch      | no       | string                                                        |
+| jack       | no       | string                                                        |
+| mac        | no       | string                                                        |
+| ip         | no       | string                                                        |
+| ssid       | no       | string                                                        |
+| subnet     | no       | ref(subnet)                                                   |
+| type       | no       | string                                                        |
+| status     | no       | pattern(^(active\vert{}planned\vert{}disabled\vert{}in-use)$) |
+| source     | no       | ref(source)                                                   |
+| member     | no       | ref(switch)                                                   |
+| module     | no       | string                                                        |
+| combo      | no       | string                                                        |
+| patch_port | no       | string                                                        |
+| cable      | no       | string                                                        |
 
 * Kind app
 :PROPERTIES:
@@ -470,6 +495,15 @@ A document a fact comes from, and how sure it is (`:EVIDENCE:`, E11).
 :FACET_LAYER: layer:organisation
 :END:
 
+* Kind cluster
+:PROPERTIES:
+:DECL: kind
+:NAME: cluster
+:REGION: has-host
+:END:
+Hypervisors that share their VMs: a hull over its hosts, never a node. A VM
+may name it before anyone knows its host (E12).
+
 * Kind service
 :PROPERTIES:
 :DECL: kind
@@ -494,7 +528,7 @@ instances, never as a node and never placed (ADR-121 Amendment 1, E4).
 :PROPERTIES:
 :DECL: relation
 :NAME: installed-in
-:DOMAIN: rack ups device switch access-point router firewall
+:DOMAIN: rack ups device switch access-point router firewall patch-panel
 :RANGE: rack room
 :CARDINALITY: 0..1
 :PLACEMENT: true
@@ -507,7 +541,7 @@ instances, never as a node and never placed (ADR-121 Amendment 1, E4).
 :NAME: runs-on
 :INVERSE: runs
 :DOMAIN: hypervisor bare-metal-os app service-instance
-:RANGE: device vm bare-metal-os
+:RANGE: device vm bare-metal-os cluster
 :CARDINALITY: 0..1
 :PLACEMENT: true
 :CROSSES_FACET: layer
@@ -519,8 +553,8 @@ instances, never as a node and never placed (ADR-121 Amendment 1, E4).
 :NAME: hosted-on
 :INVERSE: hosts
 :DOMAIN: vm
-:RANGE: hypervisor
-:CARDINALITY: 0..1
+:RANGE: hypervisor cluster
+:CARDINALITY: 0..2
 :PLACEMENT: true
 :CROSSES_FACET: layer
 :END:
@@ -603,4 +637,12 @@ instances, never as a node and never placed (ADR-121 Amendment 1, E4).
 :DOMAIN: device switch stack router hardware-model
 :RANGE: source
 :CARDINALITY: 0..1
+:END:
+
+* Relation has-host
+:PROPERTIES:
+:DECL: relation
+:NAME: has-host
+:DOMAIN: cluster
+:RANGE: hypervisor
 :END:

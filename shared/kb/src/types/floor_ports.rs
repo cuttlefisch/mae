@@ -32,13 +32,17 @@
 //! adds the rows a node's hardware model gives (`from: "model"`, see
 //! [`super::inventory`]); gives each link its `kind` and the `sources` its
 //! stating rows cite; and lists a combo pair both of whose rows carry a
-//! peer as a conflict (`reason: "combo-both-used"`).
+//! peer as a conflict (`reason: "combo-both-used"`). E10 reads `patch`
+//! (when it links: the row's `panel`), `patch_port` and `cable`, and hands
+//! the links to [`super::cabling`]: a panel position two connections pass
+//! through is a conflict (`patch-port-shared`) at that position.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mae_kbtypes::{key_matches, ValueType};
 use serde::Serialize;
 
+use super::cabling;
 use super::iface::{link_kind, resolve_types, IfType, LinkKind, TypeInput};
 use super::inventory::{self, InventoryError};
 use super::status::RowStatus;
@@ -79,6 +83,16 @@ pub struct PortRow {
     /// `"model"` for a row only the node's hardware model gives (E9).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<&'static str>,
+    /// The patch panel node a `patch` cell links to (E10); a `patch`
+    /// written as text stays a text attribute.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    /// The row's position on its panel (E10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch_port: Option<String>,
+    /// The label on the row's cable (E10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cable: Option<String>,
 }
 
 impl PortRow {
@@ -96,6 +110,9 @@ impl PortRow {
             module: None,
             combo: None,
             from: None,
+            panel: None,
+            patch_port: None,
+            cable: None,
         }
     }
 
@@ -158,7 +175,7 @@ impl FloorModel {
 }
 
 /// Columns read into the row itself, never into `attrs`.
-const RESERVED: [&str; 9] = [
+const RESERVED: [&str; 11] = [
     "port",
     "peer",
     "peer_port",
@@ -168,6 +185,8 @@ const RESERVED: [&str; 9] = [
     "member",
     "module",
     "combo",
+    "patch_port",
+    "cable",
 ];
 
 /// What reading the map's cells needs, and what reading them found.
@@ -293,6 +312,13 @@ impl<'a> Cells<'a> {
             .and_then(|c| self.one(at, &c.links, true, "two-sources"));
         out.module = row.text("module").map(|s| s.trim().to_string());
         out.combo = row.text("combo").map(|s| s.trim().to_string());
+        out.patch_port = row.text("patch_port").map(|s| s.trim().to_string());
+        out.cable = row.text("cable").map(|s| s.trim().to_string());
+        // A `patch` that links names the panel; one written as text stays text.
+        let patch = row.get("patch").filter(|c| !c.links.is_empty());
+        if let Some(c) = patch {
+            out.panel = self.one(at, &c.links, false, "two-panels");
+        }
         if let Some(s) = row.text("status") {
             out.status = RowStatus::parse(s);
             if out.status.is_none() {
@@ -300,7 +326,9 @@ impl<'a> Cells<'a> {
             }
         }
         for (col, cell) in &row.cells {
-            if RESERVED.iter().any(|k| key_matches(k, col)) {
+            if RESERVED.iter().any(|k| key_matches(k, col))
+                || (patch.is_some() && key_matches("patch", col))
+            {
                 continue;
             }
             let key = keys.iter().find(|k| key_matches(k, col)).copied();
@@ -459,7 +487,7 @@ fn settle(tables: &mut BTreeMap<String, Table>, errors: &mut Vec<InventoryError>
     }
 }
 
-type Tables = BTreeMap<String, Vec<PortRow>>;
+pub(super) type Tables = BTreeMap<String, Vec<PortRow>>;
 
 /// None, one, or more than one: all the rules below need to know.
 enum Few<'a, T> {
@@ -631,8 +659,8 @@ fn finish_link(ix: &Index<'_>, a: PortEnd, b: PortEnd, by: BTreeSet<String>) -> 
     }
 }
 
-/// The links and conflicts of the settled tables.
-fn connect(t: &Tables, model: &mut FloorModel) {
+/// The links and conflicts of the settled tables, and the panels' uses.
+fn connect(t: &Tables, model: &mut FloorModel, errors: &mut Vec<InventoryError>) {
     let ix = Index::of(t);
     let (stated, disagree) = statements(t);
     let mut contested: BTreeMap<PortEnd, Option<&'static str>> =
@@ -643,13 +671,28 @@ fn connect(t: &Tables, model: &mut FloorModel) {
             .entry(e.clone())
             .or_insert(Some("combo-both-used"));
     }
+    let links: Vec<PortLink> = stated
+        .into_iter()
+        .map(|((a, b), by)| finish_link(&ix, a, b, by))
+        .collect();
+    let cab = cabling::cabling(t, &links, errors);
+    // A shared panel position contests every connection through it.
+    let mut through: BTreeMap<usize, Vec<&PortEnd>> = BTreeMap::new();
+    for (pos, ls) in &cab.shared {
+        contested
+            .entry(pos.clone())
+            .or_insert(Some("patch-port-shared"));
+        for i in ls {
+            through.entry(*i).or_default().push(pos);
+        }
+    }
     let mut conflicts: BTreeMap<PortEnd, BTreeSet<PortLink>> = BTreeMap::new();
-    for ((a, b), by) in stated {
-        let link = finish_link(&ix, a, b, by);
-        let at: Vec<&PortEnd> = [&link.a, &link.b]
+    for (i, link) in links.into_iter().enumerate() {
+        let mut at: Vec<&PortEnd> = [&link.a, &link.b]
             .into_iter()
             .filter(|e| contested.contains_key(*e))
             .collect();
+        at.extend(through.get(&i).into_iter().flatten().copied());
         if at.is_empty() {
             model.port_links.push(link);
             continue;
@@ -676,6 +719,7 @@ fn connect(t: &Tables, model: &mut FloorModel) {
             claims: claims.into_iter().collect(),
         })
         .collect();
+    model.panels = cab.panels;
 }
 
 /// The port fields (E1–E3, E7–E11), and `some_hidden` from a hidden cell
@@ -708,7 +752,8 @@ pub(super) fn derive(
         .filter(|(_, t)| !t.rows.is_empty())
         .map(|(n, t)| (n, t.rows))
         .collect();
-    connect(&t, model);
+    connect(&t, model, &mut cells.errors);
+    model.address_conflicts = super::address::duplicates(&t);
     model.some_hidden |= cells.hidden;
     model.inventory_errors.extend(cells.errors);
     model.ports = t;

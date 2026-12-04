@@ -467,6 +467,18 @@
             "from": {
               "const": "model",
               "description": "ADR-121 Amendment 3 (E9), optional: present on a row only the node's hardware model gives."
+            },
+            "panel": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E10), optional: the patch panel node the row's patch cell links to. A patch written as text stays in attrs."
+            },
+            "patch_port": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E10), optional: the row's position on its panel."
+            },
+            "cable": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E10), optional: the label on the row's cable; the rows naming one label are one connection's ends."
             }
           }
         }
@@ -504,8 +516,11 @@
             }
           },
           "reason": {
-            "const": "combo-both-used",
-            "description": "ADR-121 Amendment 3 (E9), optional: absent when two tables disagree; combo-both-used when both rows of a combo pair carry a peer, and then each half lists the claims on both."
+            "enum": [
+              "combo-both-used",
+              "patch-port-shared"
+            ],
+            "description": "ADR-121 Amendment 3, optional: absent when two tables disagree about the port. combo-both-used (E9): both rows of a combo pair carry a peer, and each half lists the claims on both. patch-port-shared (E10): node and port are a patch panel and its position, which two or more connections pass through."
           }
         }
       }
@@ -628,6 +643,59 @@
           "value": {
             "type": "string",
             "description": "The value as written, where one is at fault."
+          }
+        }
+      }
+    },
+    "panels": {
+      "type": "object",
+      "description": "ADR-121 Amendment 3 (E10), optional: each patch panel's uses, by panel node, in position order (a position not stated first).",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "a",
+            "b"
+          ],
+          "properties": {
+            "patch_port": {
+              "type": "string"
+            },
+            "a": {
+              "$ref": "#/$defs/portEnd"
+            },
+            "b": {
+              "$ref": "#/$defs/portEnd"
+            }
+          }
+        }
+      }
+    },
+    "address_conflicts": {
+      "type": "array",
+      "description": "ADR-121 Amendment 3 (E12), optional: one address that rows of two or more interfaces hold within one subnet; rows of one node joined by lag or parent are one interface.",
+      "items": {
+        "type": "object",
+        "required": [
+          "subnet",
+          "ip",
+          "rows"
+        ],
+        "properties": {
+          "subnet": {
+            "type": "string",
+            "description": "A node id."
+          },
+          "ip": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/$defs/portEnd"
+            }
           }
         }
       }
