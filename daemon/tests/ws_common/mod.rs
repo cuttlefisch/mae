@@ -44,6 +44,8 @@ pub struct Opts {
     pub idp: Option<IdpOpts>,
     /// `[collab.auth] require_signed_content_ops` (ADR-036 Amendment 1 F6).
     pub require_signed: bool,
+    /// Further `[oauth]` lines, as TOML (`attachments_enabled = true`, say).
+    pub oauth_extra: String,
 }
 
 /// `[oauth]` settings for an external issuer (ADR-098) and `ws_accept_bound_idp`.
@@ -93,6 +95,7 @@ impl Default for Opts {
             ticket_ttl_secs: None,
             idp: None,
             require_signed: false,
+            oauth_extra: String::new(),
         }
     }
 }
@@ -148,7 +151,7 @@ fn config_toml(dir: &Path, ports: crate::daemon_harness::Ports, opts: &Opts) -> 
          cert_path = \"{d}/oauth.crt\"\nkey_path = \"{d}/oauth.key\"\nkb_query_enabled = true\n\
          self_issued_tokens_enabled = true\nmax_connections = 0\n\
          ws_enabled = {ws}\nws_allowed_origins = [\"{ORIGIN_A}\", \"{ORIGIN_B}\"]\n\
-         ws_renew_lead_secs = {lead}\nws_max_open_docs = {docs}\n{frame}\n{tenant}",
+         ws_renew_lead_secs = {lead}\nws_max_open_docs = {docs}\n{frame}\n{extra}\n{tenant}",
         collab = ports.collab,
         oauth = ports.oauth,
         id = id.display(),
@@ -157,6 +160,7 @@ fn config_toml(dir: &Path, ports: crate::daemon_harness::Ports, opts: &Opts) -> 
         lead = opts.renew_lead_secs,
         docs = opts.max_open_docs,
         signed = opts.require_signed,
+        extra = opts.oauth_extra,
     )
 }
 
@@ -196,7 +200,7 @@ impl Daemon {
     /// every daemon suite; this harness was where they were first worked out
     /// (PR #886), after a probe that merely connected reached another test's
     /// daemon on a reused port.
-    async fn start(&mut self) {
+    pub async fn start(&mut self) {
         let dir = self.tmp.path().to_path_buf();
         let probe = crate::daemon_harness::OauthProbe {
             cert_der: self.cert_der.clone(),
@@ -224,6 +228,14 @@ impl Daemon {
         .await;
         self.addr = proc.ports.oauth_addr();
         self.proc = Some(proc);
+    }
+
+    /// Stop the daemon, keeping its config, identity and data, so an operator
+    /// command that needs it stopped can run; [`Self::start`] brings it back.
+    pub async fn stop(&mut self) {
+        if let Some(mut p) = self.proc.take() {
+            p.stop().await;
+        }
     }
 
     /// Kill and start the same daemon again: same config, identity and data
