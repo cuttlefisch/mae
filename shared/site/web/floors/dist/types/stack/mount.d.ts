@@ -15,6 +15,8 @@ export interface StackStrings {
     elements: string;
     /** Said of an item two claims in a rack contest (B9), before its Us. */
     conflict: string;
+    /** On a rack's label while its devices are too small to click (B9): what double-click does. */
+    showDevices: string;
 }
 /** A U span as a rack label reads it, top U first: "U5–4", or "U7" for one U. */
 export declare function formatU([lo, hi]: readonly [number, number]): string;
@@ -67,8 +69,19 @@ export interface StackHandle {
     resetView(): void;
     /** Any part of a camera, target included; the result is clamped. */
     setCamera(camera: Partial<StackCamera>): void;
-    /** Centre the view on a node or region (what double-click does). An unknown id does nothing. */
+    /**
+     * Centre the view on a node or region (what double-click does). On a rack
+     * whose devices are too small to click, also zoom in until they are not
+     * (B9). An unknown id does nothing.
+     */
     centreOn(id: string): void;
+    /**
+     * Whether a rack's devices are too small to click at the current camera:
+     * some item drawn in its elevation is thinner on screen than MIN_BLOCK_HIT.
+     * False for anything that is not a rack with drawn items. Cheap: the rack's
+     * items only. A host can offer `centreOn(rack)` while it holds.
+     */
+    thinIn(rackId: string): boolean;
     destroy(): void;
 }
 /** The theme's CSS custom properties, with their defaults (light). */

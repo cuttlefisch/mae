@@ -581,6 +581,12 @@ stays for every other region.
     its neighbour. A target thinner than 4 px on screen takes no pointer events, because both engines
     hit-test about a pixel off there (measured). It keeps keyboard focus, and zooming in makes it
     clickable. Its state is a fill, since a transformed ring would be stretched.
+  - **Zooming to a rack:** while any of a rack's items is too thin to click, its label says what
+    double-click does (title and `aria-description`, `StackStrings.showDevices`). Double-clicking
+    the label, or `centreOn(rack)`, centres on the rack and zooms in, capped at the maximum, until
+    the thinnest item is clickable, since screen size is linear in zoom. It never zooms out. A
+    single click still selects the rack. `thinIn(rack)` tells a host when to offer the same thing as
+    a visible control, which is easier to find than a tooltip.
   - **`groupTree`** carries the elevation on the rack's region or group: `units`, `rows` (top-down, `u` as
     `[low, high]` numbers, ghosts with their floors), `conflicts`, `conflicted`, `shelf`, `freeStanding`,
     `unstated` and the model's `errors`. It holds numbers and never formatted labels, so a host's phone
@@ -596,6 +602,9 @@ stays for every other region.
 | `parseModel` | types `position`, `elevation`, `position_conflicts`, `position_errors`; refuses unsorted or overlapping spans, a shelf on two spans, an unknown mount and a height outside 1–100 |
 | theme | `--floors-conflict` (`THEME_VARS.conflict`) |
 | `StackStrings.conflict` | new: said of an item in a conflict, before its Us |
+| `StackHandle.thinIn(rack)` | new: whether any of a rack's items is too thin to click at the current camera |
+| `centreOn(rack)` | now also zooms in until the rack's items are clickable |
+| `MIN_BLOCK_HIT`, `StackStrings.showDevices` | new |
 | `ties` | now also exported from the solid view's entry, so a host lists a selection's ties as the view lights them |
 
 **Tests.** Not high-risk under the owner's testing rule, so there are no hand-declared mutants.

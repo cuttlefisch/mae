@@ -10,3 +10,4 @@ export { LINK_PAINT_VARS, LINK_REST_OPACITY_VAR, REST_OPACITY_FALLBACK, linkPain
 export { ELLIPSIS, cutLabel, type CutLabel } from "./label-cut";
 export type { PortConflict, PortEnd, PortLink, PortRow, Position, PositionConflict, PositionError, USpan, } from "../model";
 export { belowColumn, elevationOf, type ElevationRow, type RackElevation } from "./elevation";
+export { MIN_BLOCK_HIT } from "./hit-box";
