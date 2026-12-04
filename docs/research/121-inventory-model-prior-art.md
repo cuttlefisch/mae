@@ -257,8 +257,8 @@ Each maps to its IANA ifType name in the model's output.
 **Inference when `type` is empty:**
 - a row named in another row's `lag` is `lag`;
 - a row in a VM's table is `virtual`;
-- a row with no `parent` is `physical`;
-- a row with a `parent` is **unspecified**.
+- a row with no `parent`, which no row names as its `parent`, is `physical`;
+- a row with a `parent`, or named as one, is **unspecified**.
 
 E1 lets `parent` mean three things:
 - a subinterface on its port;
@@ -266,7 +266,9 @@ E1 lets `parent` mean three things:
 - a member of a hardware switch (the fixture's firewall `port2` on `internal`).
 
 In the third case the child is a physical port. A rule such as "a row with a parent is a subinterface"
-would mistype both fixture rows, so only a stated `type` tells the three apart. Today's tables keep their
+would mistype both fixture rows. The parent side is ambiguous too: `port1`, named as the parent of
+`port1.10`, is physical, while `internal`, named by `port2` and `port3`, is not. Only a stated `type`
+tells these cases apart. Today's tables keep their
 meaning, and their parented rows read as unspecified until someone states a type.
 
 **The model gives each `port_link` a `kind`:**

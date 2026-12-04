@@ -1155,10 +1155,11 @@ What a row can say needs widening. Everything below is additive: today's tables 
 - **When `type` is empty, it is inferred:**
   - a row named in another row's `lag` is `lag`;
   - a row in a VM's table is `virtual`;
-  - a row with no `parent` is `physical`;
-  - a row with a `parent` is unspecified. E1's `parent` covers a subinterface, a bridge over a NIC and a
-    member of a hardware switch, and in the last case the child is physical. Only a stated `type` tells
-    them apart.
+  - a row with no `parent`, which no row names as its `parent`, is `physical`;
+  - a row with a `parent`, or named as one, is unspecified. E1's `parent` covers a subinterface, a bridge over a NIC and a
+    member of a hardware switch. In the last case the child is physical, and the row it names (the
+    fixture's `internal`) is not, while a port carrying subinterfaces (`port1`) is. Only a stated `type`
+    tells them apart.
 - **Each `port_link` gains a `kind`:**
   - `physical` when both ends are `physical`, `wireless` or `mgmt`;
   - `logical` when either end is `lag`, `vlan`, `svi`, `bridge`, `tunnel` or `virtual`, such as a
