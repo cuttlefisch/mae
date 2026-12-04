@@ -1132,3 +1132,112 @@ Everything here is additive. `floor_model/1` stays the contract's version.
 The inventory estate (`shared/kb/tests/fixtures/floor-inventory`) carries the seeds: the U04–05 overlap, an
 item on four Us, two items sharing a shelf span, a bare shelf, a free-standing item, an unstated item, an
 item with a position and two placement targets, and two 24U racks.
+
+## Amendment 3 (2026-12-04, PROPOSED, not decided): the inventory at full granularity
+
+**Status: proposed. Nothing here is built, and nothing will be until the owner has read it.** The owner
+wants every VM on its host, every port on its switch and every NIC on its host. Amendments 1 and 2 cite
+no prior art for the inventory form. The review, `docs/research/121-inventory-model-prior-art.md`, compares
+them with NetBox and Nautobot, RackTables, openDCIM, Ralph, RFC 8345 and 8343, LLDP-MIB, vSphere, CIM and
+a CMDB.
+
+**The verdict:** keep the authoring form. A connection is stated on a port row from either side, and the
+model derives one link and says who stated it. That is LLDP's and openDCIM's shape, and it fits notes.
+What a row can say needs widening. Everything below is additive: today's tables keep their meaning, and
+`floor_model/1` stays the version.
+
+**E7. Interface type, and physical versus logical links** (note §3.4).
+- A new `type` column takes one of `physical`, `lag`, `vlan`, `svi`, `bridge`, `tunnel`, `wireless`,
+  `virtual`, `console` or `mgmt`. Each maps to its IANA ifType name in the model.
+- **When `type` is empty, it is inferred:**
+  - a row named in another row's `lag` is `lag`;
+  - a row in a VM's table is `virtual`;
+  - a row with no `parent` is `physical`;
+  - a row with a `parent` is unspecified. E1's `parent` covers a subinterface, a bridge over a NIC and a
+    member of a hardware switch, and in the last case the child is physical. Only a stated `type` tells
+    them apart.
+- **Each `port_link` gains a `kind`:**
+  - `physical` when both ends are `physical`, `wireless` or `mgmt`;
+  - `logical` when either end is `lag`, `vlan`, `svi`, `bridge`, `tunnel` or `virtual`, such as a
+    tunnel's far end;
+  - `unspecified` otherwise.
+
+  The view never draws a logical link as a cable.
+- **Two new checks:** a peer on a `lag` row, and a peer on an `svi` row.
+
+**E8. Stacks: one logical switch, members as rack items** (note §3.3; open question 1).
+- The logical switch is one node, with one port table written as its operating system shows it.
+- Each member is a node `member-of` the stack. It is placed at its own U and carries no ports.
+- A new `member` column links a physical row to the member it is on.
+  - `lag` and `parent` stay within the one table, so a port-channel spanning members is written as
+    usual.
+  - A `member` cell must name a node `member-of` this stack, and only a physical row may have one.
+- A member that is `instance-of` a model adds the model's rows to the stack's table. Their names take the
+  member's `STACK_POSITION` where the template says `{member}`.
+- `stacked-with` keeps its current meaning: two separate devices cabled as peers. It is no longer how a
+  stack is written.
+
+**E9. Hardware models, modules, combo ports** (note §3.5; open question 2).
+- **A model node** (kind `model`) carries:
+  - a template port table in E1's form, plus `module` and faceplate `row`/`col`;
+  - a `modules` table of slots;
+  - a height in U.
+- **A device is `instance-of` a model.** The model derives the device's full table:
+  - rows the device states win, by port name;
+  - the model's remaining rows are added, marked `"from": "model"`;
+  - the note is never changed (D1).
+- **A device's `modules` table** has the columns `slot`, `type`, `state` (`fitted` | `empty` | `unknown`),
+  `serial` and `parent`.
+  - A port row's `module` names a slot, checked like `lag`.
+  - An `empty` slot adds no rows from the model.
+  - An `unknown` slot adds them, marked unknown.
+- **A storage controller is a module.**
+- **A combo port is two rows,** one per medium, each naming the other in `combo`. If both have a peer,
+  that is a `port_conflict` (`combo-both-used`).
+
+**E10. Patch panels as nodes; a cable label** (note §3.1, §3.2).
+- `patch` may be a link to a panel's node, with `patch_port` as text. Text in `patch` stays valid.
+- The model derives each panel's occupancy from the connections that name it.
+- **Conflicts:**
+  - two connections through one `(panel, patch_port)`;
+  - two rows naming one `cable` label for different connections.
+- Cable nodes, with colour and length, wait until an estate needs them.
+
+**E11. Status and provenance** (note §3.6; open question 3).
+- **Every in-map kind gets a `STATUS`** from a declared vocabulary: `active`, `planned`, `spare`,
+  `offline`, `decommissioned`, `template`. Ownership is a free attribute.
+- **Port rows get `status`:** `active`, `planned`, `disabled`, or `in-use` (connected to something not
+  recorded).
+- **A `source` column** links a row to a source node. The device's `:SOURCE:` is the default for its
+  rows.
+- **The model marks how sure each fact is:**
+  - `stated_by` gives one side or both;
+  - `from: model` marks a row known only from the model;
+  - `unsourced` marks a fact with no source.
+
+**E12. Clusters, addresses, port ties** (note §3.7–§3.9).
+- **A cluster is a region over its hosts** (`:REGION: has-host`).
+  - `hosted-on` accepts a hypervisor or a cluster.
+  - A host named for a VM in a cluster must belong to that cluster; otherwise it is a placement error.
+- **A derived check, `duplicate-address`,** flags one `ip` on two rows in the same subnet.
+- **A tie (D16) may target `node#port`,** resolved against the derived table. This waits until a tied
+  type needs it.
+
+**Not adopted, with reasons:**
+- **Cable objects as the authoring form:** they need one record per hop, and most links are known from
+  one end.
+- **Ports as nodes:** a switch would become dozens of notes, and ports never sit on a floor.
+- **Power outlets and VRFs:** `powered-by` and `subnet` cover what the map draws.
+- **Rack face and depth:** E6 already reports two items sharing a U as a conflict, which is the safe
+  default.
+
+**Fixtures.** The inventory estate gains these seeds, each with a near miss:
+- a three-member stack with a port-channel across members, and a spare;
+- a model with a datasheet port count and an unmanaged instance;
+- a host whose ports are onboard, on a card and on the BMC;
+- an array with two controllers;
+- a combo pair;
+- a panel with an occupied position, and a second claim on it;
+- a tunnel;
+- a VM in a cluster with no host;
+- one row of each status.
