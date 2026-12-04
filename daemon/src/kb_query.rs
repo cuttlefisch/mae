@@ -141,6 +141,9 @@ pub struct KbQueryLimits {
     /// Most nodes `kb/query.floor_model` reads (the map's and its tied KBs'
     /// together) before it refuses: a model is never partial.
     pub max_model_nodes: usize,
+    /// Most port rows (ADR-121 Amendment 1, E3) a `kb/query.floor_model`
+    /// answer gives before it refuses: never truncated either.
+    pub max_model_ports: usize,
 }
 
 impl Default for KbQueryLimits {
@@ -158,6 +161,7 @@ impl Default for KbQueryLimits {
             max_scan_nodes: 500,
             max_search_results: 20,
             max_model_nodes: crate::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
+            max_model_ports: crate::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
         }
     }
 }
@@ -427,8 +431,7 @@ async fn dispatch_scanning(
         "kb/query.health" => health(doc_store, kb_id, principal, n).await,
         // ADR-121 T11b: never partial, so its own cap, not the scan cap.
         "kb/query.floor_model" => {
-            let max = limits.max_model_nodes;
-            crate::kb_floor_model::floor_model(doc_store, kb_id, params, principal, max).await
+            crate::kb_floor_model::floor_model(doc_store, kb_id, params, principal, limits).await
         }
         other => Err(McpError::method_not_found(format!(
             "unknown kb/query method '{other}'"

@@ -99,7 +99,7 @@ fn validator() -> (boon::Schemas, boon::SchemaIndex) {
     (schemas, ix)
 }
 
-fn valid(v: &serde_json::Value) -> Result<(), String> {
+pub(super) fn valid(v: &serde_json::Value) -> Result<(), String> {
     let (schemas, ix) = validator();
     schemas.validate(v, ix).map_err(|e| format!("{e:#}"))
 }
@@ -264,7 +264,7 @@ const MINI: &str = "6f1c2a8e-4b1d-4c55-9a3e-0d8f7b1e2c11";
 const DOCS: &str = "b7e0d3f2-9c4a-4e1b-8f6d-2a5c9e8b1d22";
 const SECRET: &str = "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e33";
 
-fn decl(kind: &str, name: &str, extra: &str) -> String {
+pub(super) fn decl(kind: &str, name: &str, extra: &str) -> String {
     format!(
         "* {kind} {name}\n:PROPERTIES:\n:DECL: {}\n:NAME: {name}\n{extra}:END:\n",
         kind.to_lowercase()
@@ -308,7 +308,7 @@ fn tied_type(extra: &str) -> KbType {
 const TIED_OK: &str =
     ":TIES_TO: type:mini@1\n:COVERS: has-step, covers\n:COVERS_ORIGINS: property\n:MAP_GROUP: documents\n";
 
-fn n(id: &str, kind: &str, props: &[(&str, &str)], body: &str) -> Node {
+pub(super) fn n(id: &str, kind: &str, props: &[(&str, &str)], body: &str) -> Node {
     let mut node = Node::new(id, id, crate::NodeKind::Note, body).with_kind_written(kind);
     for (k, v) in props {
         node.properties.insert(k.to_string(), v.to_string());

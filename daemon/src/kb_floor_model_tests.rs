@@ -29,7 +29,12 @@ fn estate_dir() -> PathBuf {
 
 /// One estate KB's nodes, as the editor's ingest reads its files.
 fn nodes(dir: &str) -> Vec<Node> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(estate_dir().join(dir))
+    nodes_at(&estate_dir().join(dir))
+}
+
+/// The nodes of the `.org` files in `dir`, type notes whole.
+fn nodes_at(dir: &Path) -> Vec<Node> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "org"))
@@ -319,32 +324,13 @@ async fn above_the_node_cap_the_model_is_refused_never_partial() {
 #[ignore]
 async fn measure_floor_model_at_size() {
     let dir = PathBuf::from(std::env::var("FLOOR_ESTATE").unwrap());
-    let load = |sub: &str, from: &Path| -> Vec<Node> {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(from.join(sub))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "org"))
-            .collect();
-        files.sort();
-        files
-            .iter()
-            .flat_map(|f| {
-                let text = std::fs::read_to_string(f).unwrap();
-                if text.contains(":KIND: kb-type") {
-                    vec![whole_type_note(&text)]
-                } else {
-                    mae_kb::org_ingest::parse_file(&text).nodes
-                }
-            })
-            .collect()
-    };
     let store = Arc::new(DocStore::new(
         Arc::new(SqliteBackend::open_memory().unwrap()),
         500,
     ));
     store.set_signer(Arc::new(Identity::generate("daemon")));
     let (me, other) = (fp("me"), fp("other"));
-    let (map, runbooks) = (load("map", &dir), load("runbooks", &dir));
+    let (map, runbooks) = (nodes_at(&dir.join("map")), nodes_at(&dir.join("runbooks")));
     let total = map.len() + runbooks.len() + nodes("designs").len();
     put_kb(&store, MAP, &me, &[], &map).await;
     put_kb(&store, RUNBOOKS, &me, &[], &runbooks).await;
@@ -686,4 +672,153 @@ async fn a_published_view_reader_gets_no_anchor_resolution() {
     let missing = get_as(&w, &reader, MAP, "port:none").await.unwrap_err();
     assert_eq!(kind_of(&anchor), kind_of(&missing), "{anchor:?}");
     assert!(!format!("{anchor:?}").contains("srv:a1-2"), "{anchor:?}");
+}
+
+// ---- port tables (ADR-121 Amendment 1, E3) and `max_model_ports` ----
+
+const INVENTORY: &str = "1a7e0000-0000-4000-8000-000000000001";
+
+fn inventory_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/kb/tests/fixtures/floor-inventory")
+}
+
+async fn port_model(
+    w: &World,
+    max_model_ports: usize,
+) -> Result<Value, mae_mcp::protocol::McpError> {
+    kb_query::dispatch(
+        "kb/query.floor_model",
+        &json!({"kb_id": INVENTORY}),
+        &w.store,
+        Some(&w.me),
+        KbQueryLimits {
+            max_model_ports,
+            ..limits(20_000)
+        },
+    )
+    .await
+}
+
+/// The inventory estate through the store and the dispatcher: its port
+/// fields are mae-kb's golden (a table survives the node document), and one
+/// row above the cap the model is refused, saying why, never cut.
+#[tokio::test]
+async fn the_inventory_serves_its_ports_and_above_the_port_cap_is_refused() {
+    let w = world(None).await;
+    put_kb(
+        &w.store,
+        INVENTORY,
+        &w.me,
+        &[],
+        &nodes_at(&inventory_dir().join("map")),
+    )
+    .await;
+    let golden: Value = serde_json::from_str(
+        &std::fs::read_to_string(inventory_dir().join("expected/floor_model.json")).unwrap(),
+    )
+    .unwrap();
+    let rows: usize = golden["ports"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|v| v.as_array().unwrap().len())
+        .sum();
+    assert_eq!(
+        rows, 50,
+        "the estate's port rows, counted from the org files"
+    );
+    let got = port_model(&w, rows).await.expect("exactly at the cap");
+    for k in ["ports", "port_links", "port_conflicts"] {
+        assert_eq!(got[k], golden[k], "{k}");
+    }
+    let e = port_model(&w, rows - 1).await.unwrap_err();
+    assert!(
+        e.message.contains("max_model_ports")
+            && e.message.contains("never")
+            && e.message.contains(&rows.to_string()),
+        "{}",
+        e.message
+    );
+    // A map without port tables is never refused by the port cap.
+    assert!(model_as(&w, &w.me, MAP, 20_000).await.is_ok());
+    let no_ports = kb_query::dispatch(
+        "kb/query.floor_model",
+        &json!({"kb_id": MAP}),
+        &w.store,
+        Some(&w.me),
+        KbQueryLimits {
+            max_model_ports: 0,
+            ..limits(20_000)
+        },
+    )
+    .await;
+    assert!(no_ports.is_ok(), "zero rows is within a cap of zero");
+}
+
+/// A generated inventory map of `FLOOR_PORT_SWITCHES` switches with 48
+/// ports each, paired so every port is a confirmed link with a VLAN, a mode
+/// and a patch position: the measurement behind `DEFAULT_MAX_MODEL_PORTS`.
+/// Prints the rows, the time, the response's size and peak memory. Run one
+/// size per process, release build. Never gates.
+#[tokio::test]
+#[ignore]
+async fn measure_floor_model_ports_at_size() {
+    let switches: usize = std::env::var("FLOOR_PORT_SWITCHES")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut nodes: Vec<Node> = nodes_at(&inventory_dir().join("map"))
+        .into_iter()
+        .filter(|n| {
+            n.kind_str() == "kb-type" || n.id.starts_with("kb:") || n.id.starts_with("vlan:")
+        })
+        .collect();
+    let mut text = String::new();
+    for s in 0..switches {
+        let peer = s ^ 1;
+        text += &format!(
+            "* Switch G{s}\n:PROPERTIES:\n:ID: sw:g{s}\n:KIND: switch\n:END:\n#+NAME: ports\n\
+             | port | peer | peer_port | mode | vlan | patch |\n|---+---+---+---+---+---|\n"
+        );
+        for p in 0..48 {
+            text += &format!(
+                "| ge-{p} | [[id:sw:g{peer}][g{peer}]] | ge-{p} | access | [[id:vlan:10][10]] | PP-{s}:{p} |\n"
+            );
+        }
+    }
+    nodes.extend(mae_kb::org_ingest::parse_file(&text).nodes);
+    let w = world(None).await;
+    put_kb(&w.store, INVENTORY, &w.me, &[], &nodes).await;
+    let hwm = || {
+        std::fs::read_to_string("/proc/self/status")
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("VmHWM:"))
+            .unwrap()
+            .to_string()
+    };
+    let before = hwm();
+    let t = std::time::Instant::now();
+    let v = kb_query::dispatch(
+        "kb/query.floor_model",
+        &json!({"kb_id": INVENTORY}),
+        &w.store,
+        Some(&w.me),
+        KbQueryLimits {
+            max_model_nodes: usize::MAX,
+            max_model_ports: usize::MAX,
+            ..KbQueryLimits::default()
+        },
+    )
+    .await
+    .unwrap();
+    let elapsed = t.elapsed();
+    println!(
+        "MEASURE switches={switches} rows={} links={} time_ms={} response_bytes={} hwm_before=[{before}] hwm_after=[{}]",
+        switches * 48,
+        v["port_links"].as_array().map_or(0, Vec::len),
+        elapsed.as_millis(),
+        v.to_string().len(),
+        hwm()
+    );
 }
