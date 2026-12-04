@@ -736,6 +736,19 @@ fn write_policy(
             Ok(s) => super::strength::actor(who, &s),
             Err(e) => return Ok(Err(e)),
         },
+        // No sign-in to judge, but E8's precondition still holds: a KB is
+        // never bound to a second factor this daemon accepts none of (every
+        // approval would be refused). Switching it off stays open: for a KB
+        // left that way, it is the only way out.
+        PolicyActor::Operator { .. }
+            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() =>
+        {
+            return Ok(Err(McpError::second_factor_unconfigured(
+                "this policy requires a second factor, and this daemon accepts none \
+                 ([oauth] second_factor_amr is empty)"
+                    .into(),
+            )))
+        }
         PolicyActor::Operator { os_user } => super::operator_actor(os_user),
     };
     let mut changed = changes(&current, &next);

@@ -155,13 +155,43 @@ async fn bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner() {
 }
 
 /// An operator act has no IdP sign-in to hold a second factor; switching the
-/// requirement on (which binds the approvers) needs none from the operator.
+/// requirement on (which binds the approvers) needs none from the operator,
+/// but, as over the listener, only on a daemon that accepts one. Switching it
+/// off is always open: it is how a KB left bound to none recovers.
 #[tokio::test]
-async fn the_operator_needs_no_second_factor_to_switch_it_on() {
+async fn the_operator_needs_no_second_factor_but_the_daemon_must_accept_one() {
     let env = env().await;
     daemon_owned(&env).await;
-    let p = json!({"kb_id": OP_KB, "review_enabled": true, "approval_requires_mfa": true});
-    let out = operator_set_policy(&env.store, OP_KB, &p, "alice")
+    let on = json!({"kb_id": OP_KB, "review_enabled": true, "approval_requires_mfa": true});
+    let e = operator_set_policy(&env.store, OP_KB, &on, "alice")
+        .await
+        .unwrap_err();
+    assert_eq!(kind(&e), "second_factor_unconfigured");
+    assert!(policy_events(&env, OP_KB).await.is_empty());
+
+    // A KB already bound with nothing accepted (configuration changed since).
+    env.store
+        .review_write(|c| {
+            let mut p = crate::review::store::policy(c, OP_KB)?;
+            p.approval_requires_mfa = true;
+            crate::review::store::put_policy(c, OP_KB, &p)
+        })
+        .await
+        .unwrap();
+    let off = json!({"kb_id": OP_KB, "approval_requires_mfa": false});
+    let out = operator_set_policy(&env.store, OP_KB, &off, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["approval_requires_mfa"], json!(false));
+
+    env.store.set_step_up_rule(crate::sign_in::StepUpRule {
+        rule: crate::sign_in::SecondFactorRule {
+            amr: vec!["mfa".into()],
+            acr: Vec::new(),
+        },
+        max_age_secs: 300,
+    });
+    let out = operator_set_policy(&env.store, OP_KB, &on, "alice")
         .await
         .unwrap();
     assert_eq!(out["policy"]["approval_requires_mfa"], json!(true));
@@ -222,16 +252,22 @@ async fn a_running_daemon_takes_it_on_the_operator_socket() {
     assert_eq!(ev[0]["actor"]["kind"], json!("operator"));
     assert_eq!(ev[0]["actor"]["os_user"], json!("bob"));
 
-    let not_obj = json!({"kb_id": OP_KB, "policy": "on"});
+    let not_obj = json!({"kb_id": OP_KB, "os_user": "bob", "policy": "on"});
     let e = crate::operator_socket::request(&path, "review.set_policy", not_obj)
         .await
         .unwrap_err();
     assert!(e.contains("JSON object"), "{e}");
-    let theirs = json!({"kb_id": KB, "policy": {"review_enabled": true}});
+    let theirs = json!({"kb_id": KB, "os_user": "bob", "policy": {"review_enabled": true}});
     let e = crate::operator_socket::request(&path, "review.set_policy", theirs)
         .await
         .unwrap_err();
     assert!(e.contains("not this daemon"), "{e}");
+    let anonymous = json!({"kb_id": OP_KB, "policy": {"review_enabled": false}});
+    let e = crate::operator_socket::request(&path, "review.set_policy", anonymous)
+        .await
+        .unwrap_err();
+    assert!(e.contains("os_user is required"), "{e}");
+    assert_eq!(policy_events(&env, OP_KB).await.len(), 1, "nothing written");
     server.abort();
     let _ = server.await;
 }

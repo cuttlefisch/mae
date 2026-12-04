@@ -74,8 +74,9 @@ pub const METHODS: &[&str] = &[
 pub(crate) const OPERATOR_PRINCIPAL: &str = "operator:local";
 
 /// The actor of an operator act on the review log: the local operator and the
-/// OS account that ran the command, with no IdP sign-in (one shape for every
-/// operator act, so an audit reads them alike).
+/// OS account the command reports (`$USER`; a label, not proof: whoever can
+/// reach the operator socket is the daemon's own account), with no IdP sign-in
+/// (one shape for every operator act, so an audit reads them alike).
 pub(crate) fn operator_actor(os_user: &str) -> Value {
     serde_json::json!({ "principal": OPERATOR_PRINCIPAL, "kind": "operator", "os_user": os_user,
         "iss": null, "sub": null, "sign_in": null })

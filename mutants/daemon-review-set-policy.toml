@@ -49,3 +49,27 @@ ref = "the CLI's live path: a running daemon takes the change on its operator so
 file = "daemon/src/operator_socket.rs"
 find = '''            "review.set_policy" => {'''
 replace = '''            "review.set_policy-disabled" => {'''
+
+[[mutant]]
+id = "daemon-review-set-policy/bound-to-no-second-factor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_operator_needs_no_second_factor_but_the_daemon_must_accept_one)"
+ref = "E8's precondition: never bind a KB to a second factor the daemon accepts none of"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() =>'''
+replace = '''            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() && false =>'''
+
+[[mutant]]
+id = "daemon-review-set-policy/anonymous-operator"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_running_daemon_takes_it_on_the_operator_socket)"
+ref = "an operator act always names the OS account it reports"
+[[mutant.edit]]
+file = "daemon/src/operator_socket.rs"
+find = '''                    .filter(|u| !u.trim().is_empty())
+                    .ok_or("os_user is required")?;'''
+replace = '''                    .or(Some(String::new()))
+                    .ok_or("os_user is required")?;'''
