@@ -95,3 +95,14 @@ ref = "an unbound subject is a member of nothing, whatever its group claim"
 file = "daemon/src/review/mod.rs"
 find = '''    if who.kind != PrincipalKind::Person || who.credential == Credential::IdpUnbound {'''
 replace = '''    if who.kind != PrincipalKind::Person {'''
+
+[[mutant]]
+id = "daemon-approver-upload/route-keeps-the-editor-rule"
+runner = "daemon"
+targets = ["--test", "review_lifecycle_e2e"]
+filter = "test(a_cli_configured_kb_goes_through_the_whole_review_lifecycle)"
+ref = "the blob route applies the approver exception, end to end"
+[[mutant.edit]]
+file = "daemon/src/oauth_blobs.rs"
+find = '''    access::authorize_caller(store, kb, principal, op).await'''
+replace = '''    access::authorize(store, kb, &principal.principal, op).await'''

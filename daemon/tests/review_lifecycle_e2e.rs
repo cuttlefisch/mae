@@ -334,6 +334,15 @@ fn configure(d: &Daemon) {
 
 /// Request, approve, attach the signed PDF: the document is in force.
 async fn into_force_by_signed_pdf(c: &mut Calls, ana: Who<'_>, luis: Who<'_>) {
+    let pdf = b"%PDF-1.7\n% signed original, e2e\n%%EOF\n";
+    // ADR-115 Amendment 2: an approver who is a viewer uploads only while a
+    // revision is open. Nothing is open yet.
+    let (status, refused) = c.upload_pdf(luis, pdf).await;
+    assert_eq!(
+        (status, refused["kind"].clone()),
+        (403, json!("role_forbidden")),
+        "{refused}"
+    );
     let (_, revs) = c.request(ana, &[0], None).await;
     let rev = &revs[0];
     let approved = c
@@ -349,17 +358,9 @@ async fn into_force_by_signed_pdf(c: &mut Calls, ana: Who<'_>, luis: Who<'_>) {
         Value::Null,
         "the signed PDF puts it in force"
     );
-    let pdf = b"%PDF-1.7\n% signed original, e2e\n%%EOF\n";
-    // ADR-113 D6 says only an approver uploads the signed PDF, but ADR-115's
-    // blob route admits editors only, so an approver who is a viewer cannot:
-    // pinned here as it stands. The bytes go up through an editor, and the
-    // approver binds them to the revision by hash.
-    let (status, refused) = c.upload_pdf(luis, pdf).await;
-    assert_eq!(
-        (status, refused["kind"].clone()),
-        (403, json!("role_forbidden"))
-    );
-    let (status, up) = c.upload_pdf(ana, pdf).await;
+    // ADR-113 D6: the approver, a viewer, uploads the signed PDF while the
+    // revision is approved and waiting for it (ADR-115 Amendment 2).
+    let (status, up) = c.upload_pdf(luis, pdf).await;
     assert_eq!(status, 200, "{up}");
     let attach = json!({"kb_id": KB, "revision_id": rev, "blob_sha256": up["sha256"]});
     let attached = c.ok(luis, "kb/review.attach_signed_pdf", attach).await;
