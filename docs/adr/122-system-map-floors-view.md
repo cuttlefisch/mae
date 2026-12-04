@@ -460,8 +460,10 @@ tables, `port_links`) and makes containment placement.
 - **B4. Slabs sized by their contents (replaces A1's round slab).**
   - A slab is a rounded rectangle. Its width and depth are its packed regions' extent plus a margin,
     independently, so slabs differ.
-  - Packing is nested rectangles. Leaves form a grid inside their region, and sibling regions are packed in
-    shelves in a stable order (declared order, else id), never by size.
+  - Packing is nested rectangles (owner's decision): a region's leaves (the VMs on a host, the devices in a
+    rack, the desks in a room) sit in a regular grid, in aligned rows and columns at an even pitch, never
+    scattered in a circle. Sibling regions are packed in shelves. Both use one stable order: declared order,
+    else label, else id, never size. A new leaf is appended to its grid without moving the others.
   - Properties, tested as data:
     - every child lies inside its parent;
     - siblings never overlap;
@@ -486,6 +488,10 @@ tables, `port_links`) and makes containment placement.
   - **Double-click** on a node or region centres on it.
   - **Keyboard,** only while the canvas has focus: arrows orbit, Shift+arrows pan, +/− zoom, Home resets.
   - **A drag never selects.** The 4 px movement threshold stays.
+  - **One click selects.** With A selected, one click on B selects B, with one `onSelect(B)` and no
+    `onSelect(null)` before it. Every drawn node keeps its hit target whatever the selection; Amendment 1's
+    build hid untied nodes' targets, so the first click fell through to the canvas and cleared. A click on
+    empty space clears, and a click on the selected node clears it.
   - **Reset view** is a visible control.
   - With `prefers-reduced-motion`, there is no inertia and no tween.
 - **B7. Links are always drawn (replaces A5's link rule).**
@@ -527,7 +533,10 @@ host), so there are no hand-declared mutants. Logic lives in pure functions with
   a cycle;
 - the containment rule on the fictional estate: no drawn link joins a region and anything inside it, at any
   depth;
-- the packing, against B4's four properties, and the slab extents;
+- the packing, against B4's four properties, and the slab extents. A region's leaves share row and column
+  coordinates at an equal pitch, in the stable order, and a new leaf moves none of the others;
+- the selection: A selected, one click on B selects B with one `onSelect(B)`; empty space clears; the
+  selected node clears;
 - the camera reducer: each gesture, the clamps, zoom toward the pointer keeping the world point, the drag
   threshold, and the JSON round trip with hostile stored values (NaN, a huge zoom, a tilt past side-on);
 - the link paint: with no selection, every drawn link is translucent; with a selection, exactly its links
@@ -538,6 +547,6 @@ host), so there are no hand-declared mutants. Logic lives in pure functions with
 
 A few named browser tests:
 - left-drag orbits, right-drag pans, the wheel zooms;
-- a drag does not select, and a click does;
+- a drag does not select, and a click does; with one node selected, one click on another selects it;
 - the layer labels sit beside their slabs and focus a floor on click;
 - there is no floor list.
