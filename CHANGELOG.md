@@ -2,6 +2,50 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.249] - 2026-12-04
+
+
+
+
+### Features
+
+- *(kb)* Typed traversal core and the one resolver (ADR-121 T4) ([3c74f46](https://github.com/cuttlefisch/mae/commit/3c74f468fe79ac61941d6cedd567d4dec46738c4))
+- *(kb)* Floor_model/1 as a pure function, against the frozen schema (ADR-121 T11a) ([d9eab72](https://github.com/cuttlefisch/mae/commit/d9eab720b61a10255f8bb7e133d33fa5d3075159))
+- *(daemon)* Kb/query.floor_model serves a map's floor_model/1 (ADR-121 T11b) ([ed05598](https://github.com/cuttlefisch/mae/commit/ed05598c71b81946eb0f9e374309abc46e62869f))
+- *(kb)* The anchor index, an id inside a stored node resolves to it (anchor work 1/4) ([2b2513d](https://github.com/cuttlefisch/mae/commit/2b2513d0c0402c1e586efd463714d9a6565937ac))
+- *(kb)* An anchor id resolves to the node that holds it (anchor work 2/4) ([b937f04](https://github.com/cuttlefisch/mae/commit/b937f0498e14b2bc31967a91673f40e4efdc8054))
+- *(kb)* A hosted KB's anchors resolve through kb/query.get, and an ambiguous tie is reported (anchor work 3/4) ([8d7879d](https://github.com/cuttlefisch/mae/commit/8d7879d5c85c1f9413d4660783a52e676fc9f1a9))
+- *(kb)* Ingest keeps a type note whole, its headline ids anchors (anchor work 4/4) ([906c20d](https://github.com/cuttlefisch/mae/commit/906c20d0d28a74910950168e9653243f89a2e595))
+- *(daemon)* `kb review set-policy`, the operator's review policy for a daemon-owned KB ([5914938](https://github.com/cuttlefisch/mae/commit/59149384e8386f589c1ef5e39835a818af2176fb))
+
+### Bug Fixes
+
+- *(kb)* T4 review: fresh edge origins, access before identity, bounds ([5eec75e](https://github.com/cuttlefisch/mae/commit/5eec75efe769bb1a943e0ae2c7240b0180f8a3cb))
+- *(kb)* T4 second review: continuation freshness pinned, one body per node ([6cf18c5](https://github.com/cuttlefisch/mae/commit/6cf18c588525e9e28a54ada01551334a6c5abff1))
+- *(kb)* Floor_model review: never name an excluded node, ties end on covers ([71e57c4](https://github.com/cuttlefisch/mae/commit/71e57c49413238db9e05d9cb431fe773b8e434ff))
+- *(kbtypes)* Refuse a declaration drawer that is not its headline's (#1137) ([8665251](https://github.com/cuttlefisch/mae/commit/8665251d0d16bad7879385ab0f746065c70ba45d))
+- *(kb)* Anchor index review: heal what an older binary wrote, at every open ([c870f37](https://github.com/cuttlefisch/mae/commit/c870f37bd7a61a37088b5e13d790955ba6b30a69))
+- *(kb)* Anchor re-derivation never overwrites a concurrent write ([81bea02](https://github.com/cuttlefisch/mae/commit/81bea025c047dec85b4b4f4037bd4fdaa19c7a5e))
+- *(kb)* An anchor found anywhere names its KB by uuid, and says whether it is one ([247f063](https://github.com/cuttlefisch/mae/commit/247f06382ba4a1fee813fd24c9142938e3c1d814))
+- *(mutate)* A filter must name a test that exists ([3257f15](https://github.com/cuttlefisch/mae/commit/3257f15b9969f13720e7929130e54c9d3c1aa7c9))
+- *(daemon)* Node anchors are bounded, tolerate an unreadable node, and are charged to the floor model's budget ([4ae0ff6](https://github.com/cuttlefisch/mae/commit/4ae0ff6db878398aaa6deedd8bff36444ae3241c))
+- *(kb)* A type note's anchors are resolved by health, and a reimport keeps removed nodes restorable ([dd38ae3](https://github.com/cuttlefisch/mae/commit/dd38ae3cd452df18536a84abefa452eaf77785fa))
+- *(kb)* An anchor two nodes hold is reported as ADR-121 D10's ambiguous-target, not a new class ([e4e2d5a](https://github.com/cuttlefisch/mae/commit/e4e2d5a346b5051ee7442b05e54d4b3e3cc64bf2))
+- *(daemon)* The operator's set-policy keeps E8's precondition, and names who acted ([d5b4656](https://github.com/cuttlefisch/mae/commit/d5b46569021b675e6c450cce030619829cb9aa84))
+- *(daemon)* A stopped daemon's set-policy reads the configuration a running one does ([6b31a14](https://github.com/cuttlefisch/mae/commit/6b31a146d77d79397d20deda4d1e9e6c7f75b3af))
+
+### Documentation
+
+- *(daemon)* List `kb review set-policy` in the kb usage text ([6c75d26](https://github.com/cuttlefisch/mae/commit/6c75d26d5f46496a37ca350cd130491c0f27aff2))
+
+### Testing
+
+- *(kb)* The floors view's test estate, its oracle and its generator (ADR-122 F0) ([281ece1](https://github.com/cuttlefisch/mae/commit/281ece11d84173b87f2be05db4d38d4174d5c7bd))
+- *(mutants)* Kb-get-no-anchor-fallback builds against AnchorHit ([f3f6423](https://github.com/cuttlefisch/mae/commit/f3f64230ce62f403997a134c9ca472baa834edff))
+- *(daemon)* The estate measurement compares an anchor get with a direct get of the same note ([ee61fd9](https://github.com/cuttlefisch/mae/commit/ee61fd9b4dfe10ccb6b6b7f7d9ae8e6eeda7d3ae))
+- *(mutants)* Declare kb-type-whole; kb-check/qualified-is-dangling follows the dangling check's new line ([4f77fb9](https://github.com/cuttlefisch/mae/commit/4f77fb941463fa9b65923de0631987718a2be5bc))
+- Two nightly survivors judged by tests that force their case (#1142, #1144) ([80e8b5c](https://github.com/cuttlefisch/mae/commit/80e8b5ca692ddb97e2fb95509fc3d190280fe94f))
+
 ## [0.14.248] - 2026-11-30
 
 
@@ -33,6 +77,10 @@ All notable changes to this project will be documented in this file.
 
 - The floors dist/ step's comment: three.js is bundled, the focused graph is the host's ([c3edfb6](https://github.com/cuttlefisch/mae/commit/c3edfb6af987e99b6d9ace957551305349a295d4))
 - *(windows)* The quarantined file-lock test still runs, non-gating (#1128) ([06c9943](https://github.com/cuttlefisch/mae/commit/06c99439cedaaf1800b35bbf333519d03545e4bd))
+
+### Miscellaneous
+
+- Bump version to 0.14.248 ([17c9ce6](https://github.com/cuttlefisch/mae/commit/17c9ce6ac42bd346a4fcc92c0f28110bdbb918d7))
 
 ### Floors
 
