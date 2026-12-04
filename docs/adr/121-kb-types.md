@@ -979,7 +979,8 @@ by the kind's `:PORTS:` value (`:PORTS: ports`):
 - **A device with no wired ports** (a laptop on Wi-Fi or VPN, a phone) carries a one-row table:
   `wifi | <the access point> | | | | | |` with its `ssid`, `ip` and `subnet`. Addresses live in port
   tables only, never in node properties, so there is one place to look.
-- **Checks (D6), from the existing vocabulary:**
+- **Checks (D6), from the existing vocabulary** (declared here; not yet implemented: today's checker
+  runs a body-link `dangling` check only, and reads no record-table column):
   - `required` and `unique` on `port`;
   - `ref-form` and `dangling` on the link columns;
   - `dangling` on `lag` and `parent`, which must name a row of the same table;
@@ -991,7 +992,7 @@ by the kind's `:PORTS:` value (`:PORTS: ports`):
 
 **E2. A table's rows are read once, by `mae-kb`, over `mae-org`'s table parse.** D5.9's declaration
 side is built (`mae_kbtypes` reads a kind's record-table schema). Nothing read an instance table's rows
-before this amendment. The reader is built once, for `floor_model`, and D6's table checks use it.
+before this amendment. The reader is built once, for `floor_model`, and D6's table checks, not yet built, are to use it.
 
 **E3. `floor_model/1` gains three fields.**
 
@@ -1018,9 +1019,9 @@ before this amendment. The reader is built once, for `floor_model`, and D6's tab
     say so: one side is normal, both is confirmation.
   - An empty `peer`, or an empty `peer_port`, is unspecified, never a conflict.
   - A shared port's listed peers are each a link.
-  - A **conflict** is only when both ends name each other's port and disagree: A says `A:p → B:q`, and
-    B's row `q` names a peer that is not A, and does not list A among several. Both claims go in
-    `port_conflicts` and neither is drawn.
+  - A **conflict** is when A says `A:p → B:q`, and B's one row `q` names peers that do not include A,
+    or names A alone at a port other than `p`. Every claim touching `B:q` is listed under it in
+    `port_conflicts`, and none is drawn, not even a claim both of its ends confirm.
 - **Link-valued cells are edges.** A cell in a column the schema types as a link (`vlan`, `vlans`,
   `native`, `subnet`, `peer`) is given in `attrs` as node ids. So selecting a VLAN or a subnet lights
   the devices whose ports name it.

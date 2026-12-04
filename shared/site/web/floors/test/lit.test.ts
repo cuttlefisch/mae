@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import { parseModel, type FloorModel } from "../src/model";
 import { groupTree } from "../src/stack/group-tree";
 import { paintFor } from "../src/stack/lit";
+import { drawnLinks } from "../src/stack/group-tree";
+import { linkPaint } from "../src/stack/link-paint";
+import { inventory } from "./inventory";
 import type { Paint } from "../src/stack/contract";
 
 function model(extra: Record<string, unknown> = {}): FloorModel {
@@ -151,5 +154,49 @@ describe("paintFor: roles", () => {
   it("filters before anything else, even the selection's ties", () => {
     const p = paint(model(), "s1", null, { hideKinds: new Set(["machine"]) });
     expect(p.roles.get("h1")).toBe("filtered");
+  });
+});
+
+describe("on the inventory estate (B5)", () => {
+  const m = inventory();
+  const trees = groupTree(m);
+  /** The port links a selection colours, as "a:p-b:q", from the real fixture. */
+  const coloured = (sel: string) => {
+    const paints = linkPaint(drawnLinks(m, trees), m.port_links, m.ports, sel);
+    return m.port_links
+      .filter((_, i) => paints.ports[i] === "selected")
+      .map((l) => `${l.a.node}:${l.a.port}-${l.b.node}:${l.b.port ?? "?"}`)
+      .sort();
+  };
+
+  it("a VLAN colours the connections whose port rows name it, and no others", () => {
+    // read by hand from the fixture: sw:l1 ge-1 is the conflict (never drawn),
+    // and the ae1 bonds carry no link of their own
+    expect(coloured("vlan:30")).toEqual([
+      "dev:nas-1:eth0-sw:l1:ge-2",
+      "fw:edge:port1-sw:s1:ge-3",
+      "fw:edge:port3-sw:l1:ge-24",
+    ]);
+  });
+
+  it("a switch colours its own connections, across floors", () => {
+    expect(coloured("sw:s1")).toEqual([
+      "ap:lyra:eth0-sw:s1:ge-6",
+      "ap:orion:eth0-sw:s1:ge-5",
+      "dev:s1-1:eno1-sw:s1:ge-1",
+      "dev:s1-2:eno1-sw:s1:ge-2",
+      "fw:edge:port1-sw:s1:ge-3",
+      "sw:s1:ge-7-sw:s2:ge-7",
+      "sw:s1:ge-8-sw:s2:ge-8",
+    ]);
+  });
+
+  it("never draws a conflict's claims as a port link", () => {
+    const conflict = m.port_conflicts[0]!;
+    expect(conflict.node).toBe("dev:l2-1");
+    const p = paintFor(m, trees, null, null);
+    const pairs = new Set(p.links.map((l) => [l.from, l.to].sort().join("|")));
+    expect(pairs.has("dev:l2-1|sw:l1")).toBe(false);
+    expect(pairs.has("dev:l2-1|sw:s2")).toBe(false);
   });
 });

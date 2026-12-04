@@ -26,7 +26,7 @@
 //! `lag` and `parent` are given as written: they name a row of the same
 //! table, which is D6's `dangling` check to judge, not the model's.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mae_kbtypes::{key_matches, ValueType};
 use serde::Serialize;
@@ -217,25 +217,71 @@ fn tables(
 
 type Tables = BTreeMap<String, Vec<PortRow>>;
 
-/// `node`'s rows named `port`.
-fn rows_named<'a>(t: &'a Tables, node: &str, port: &str) -> Vec<&'a PortRow> {
-    t.get(node)
-        .into_iter()
-        .flatten()
-        .filter(|r| r.port == port)
-        .collect()
+/// None, one, or more than one: all the rules below need to know.
+enum Few<'a, T> {
+    One(&'a T),
+    Many,
 }
 
-/// The port `b`'s one row naming `a` back at `p` (or at no port) gives; none
-/// when no row, or more than one, could be it.
-fn completion(t: &Tables, a: &str, p: &str, b: &str) -> Option<String> {
-    let mut c =
-        t.get(b).into_iter().flatten().filter(|r| {
-            r.peer.iter().any(|x| x == a) && r.peer_port.as_deref().is_none_or(|q| q == p)
-        });
-    match (c.next(), c.next()) {
-        (Some(one), None) => Some(one.port.clone()),
-        _ => None,
+// By hand: a derive would require `T: Copy`, and only the reference is copied.
+impl<T> Clone for Few<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Few<'_, T> {}
+
+fn add<'a, K: std::hash::Hash + Eq, T>(m: &mut HashMap<K, Few<'a, T>>, k: K, v: &'a T) {
+    m.entry(k)
+        .and_modify(|f| *f = Few::Many)
+        .or_insert(Few::One(v));
+}
+
+/// Every table indexed once, so each statement is answered by lookups rather
+/// than a scan of the peer's table: one note's table of many rows naming one
+/// peer would otherwise cost the square of its size before `max_model_ports`
+/// could refuse the answer.
+struct Index<'a> {
+    /// `(node, port)`: the rows of that name.
+    named: HashMap<(&'a str, &'a str), Few<'a, PortRow>>,
+    /// `(b, a, b's peer_port)`: `b`'s rows naming `a` with that `peer_port`.
+    naming: HashMap<(&'a str, &'a str, Option<&'a str>), Few<'a, PortRow>>,
+}
+
+impl<'a> Index<'a> {
+    fn of(t: &'a Tables) -> Self {
+        let mut named = HashMap::new();
+        let mut naming = HashMap::new();
+        for (b, rows) in t {
+            for r in rows {
+                add(&mut named, (b.as_str(), r.port.as_str()), r);
+                for a in &r.peer {
+                    add(
+                        &mut naming,
+                        (b.as_str(), a.as_str(), r.peer_port.as_deref()),
+                        r,
+                    );
+                }
+            }
+        }
+        Index { named, naming }
+    }
+
+    /// The port `b`'s one row naming `a` back at `p` (or at no port) gives;
+    /// none when no row, or more than one, could be it.
+    fn completion(&self, a: &str, p: &str, b: &str) -> Option<String> {
+        let open = self.naming.get(&(b, a, None)).copied();
+        let at_p = self.naming.get(&(b, a, Some(p))).copied();
+        match (open, at_p) {
+            (Some(Few::One(r)), None) | (None, Some(Few::One(r))) => Some(r.port.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether `a:p → b:q` contests `b:q`: `b` has one row `q`, and it
+    /// contradicts the statement.
+    fn contested_by(&self, a: &str, p: &str, b: &str, q: &str) -> bool {
+        matches!(self.named.get(&(b, q)), Some(Few::One(bq)) if contradicts(bq, a, p))
     }
 }
 
@@ -266,30 +312,25 @@ type Stated = BTreeMap<(PortEnd, PortEnd), BTreeSet<String>>;
 /// Every stated connection (merged across the sides that state it) and the
 /// contested ports.
 fn statements(t: &Tables) -> (Stated, BTreeSet<PortEnd>) {
+    let ix = Index::of(t);
     let mut links = Stated::new();
     let mut contested = BTreeSet::new();
     for (a, rows) in t {
         for (row, b) in rows.iter().flat_map(|r| r.peer.iter().map(move |b| (r, b))) {
             let q = match &row.peer_port {
                 Some(q) => {
-                    if contested_by(t, a, &row.port, b, q) {
+                    if ix.contested_by(a, &row.port, b, q) {
                         contested.insert(end(b, Some(q.clone())));
                     }
                     Some(q.clone())
                 }
-                None => completion(t, a, &row.port, b),
+                None => ix.completion(a, &row.port, b),
             };
             let key = ends(end(a, Some(row.port.clone())), end(b, q));
             links.entry(key).or_default().insert(a.clone());
         }
     }
     (links, contested)
-}
-
-/// Whether `a:p → b:q` contests `b:q`: `b` has one row `q`, and it
-/// contradicts the statement.
-fn contested_by(t: &Tables, a: &str, p: &str, b: &str, q: &str) -> bool {
-    matches!(rows_named(t, b, q).as_slice(), [bq] if contradicts(bq, a, p))
 }
 
 fn end(node: &str, port: Option<String>) -> PortEnd {
