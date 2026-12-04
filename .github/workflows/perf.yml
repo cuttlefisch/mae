@@ -55,8 +55,9 @@ jobs:
           --run-ignored only
 
   floors-bench:
-    # The solid floors view's pure stages at 1,500 nodes (ADR-122 Amendment 1):
-    # the three layouts, the paint, the line batches and the label pass. It
+    # The solid floors view's pure stages at 1,500 nodes (ADR-122 Amendments 1
+    # and 2): the group tree, the packing, the paint, the line batches and the
+    # label pass. It
     # prints medians and asserts nothing; a regression is read from the log.
     name: perf / floors view at 1,500 nodes
     runs-on: ubuntu-latest

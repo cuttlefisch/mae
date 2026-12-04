@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The solid view joined (ADR-122 Amendment 1), with a fake renderer: WebGL is
-// not in happy-dom, and every word and hit target is DOM, which is what is
-// tested here. The renderer's own batching is tested in stack-batches.
+// The solid view joined (ADR-122 Amendments 1 and 2), with a fake renderer:
+// WebGL is not in happy-dom, and every word and hit target is DOM, which is
+// what is tested here. The renderer's own batching is tested in
+// stack-batches, the camera's arithmetic in stack-camera-step.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   FloorsWebGLUnavailable,
@@ -12,9 +13,14 @@ import {
   type Paint,
   type StackCamera,
 } from "../src/stack/contract";
-import { mount, type StackOptions } from "../src/stack/mount";
+import { clickSelects, mount, sceneFor, stringsFor, type StackOptions } from "../src/stack/mount";
 import type { FocusGraph } from "../src/stack/focus-graph";
+import { groupTree } from "../src/stack/group-tree";
+import { parseModel } from "../src/model";
 import { exampleDoc } from "./fixture";
+import { inventory } from "./inventory";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const W = 1200;
 const H = 800;
@@ -60,11 +66,23 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 let root: HTMLElement;
 let views: { destroy(): void }[] = [];
 
-function open(opts: StackOptions = {}) {
+/** The inventory estate as the producer wrote it (JSON, as a host passes it). */
+const inventoryDoc = (): unknown =>
+  JSON.parse(
+    readFileSync(
+      resolve(
+        process.cwd(),
+        "../../../kb/tests/fixtures/floor-inventory/expected/floor_model.json",
+      ),
+      "utf8",
+    ),
+  );
+
+function open(opts: StackOptions = {}, doc: unknown = exampleDoc()) {
   root = document.createElement("div");
   document.body.append(root);
   const r = fake();
-  const v = mount(root, exampleDoc(), { renderer: () => r, locale: "es", ...opts });
+  const v = mount(root, doc, { renderer: () => r, locale: "es", ...opts });
   views.push(v);
   return { v, r };
 }
@@ -82,85 +100,181 @@ afterEach(() => {
 
 const nodeButtons = () => [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-node")];
 const shown = () => nodeButtons().filter((b) => !b.hidden);
+const button = (id: string) => nodeButtons().find((b) => b.dataset.id === id)!;
+const canvasOf = () => root.querySelector("canvas")!;
+const viewOf = () => root.querySelector(".mae-floors3d")!;
+/** A label's box as the mount sizes it in happy-dom (no canvas text metrics: 6.8 px a character). */
+const boxOf = (e: HTMLElement) => ({
+  x: parseFloat(e.style.left),
+  y: parseFloat(e.style.top),
+  w: (e.textContent ?? "").length * 6.8 + 16,
+  h: 16,
+});
+const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe("the solid view's overlay", () => {
-  it("has one named button per node, carrying its floor", async () => {
-    const doc = exampleDoc() as { nodes: { id: string; floor: string; label: string }[] };
-    open();
-    await frame();
-    const ids = nodeButtons()
-      .map((b) => b.dataset.id)
-      .sort();
-    expect(ids).toEqual(doc.nodes.map((n) => n.id).sort());
-    for (const b of nodeButtons()) {
-      const n = doc.nodes.find((x) => x.id === b.dataset.id)!;
-      expect(b.dataset.floor).toBe(n.floor);
-      expect(b.getAttribute("aria-label")).toContain(n.label);
+  it("has a named target for every element: a leaf's button or its region's label", async () => {
+    for (const doc of [exampleDoc(), inventoryDoc()]) {
+      const m = parseModel(doc);
+      open({}, doc);
+      await frame();
+      const leaves = nodeButtons().map((b) => b.dataset.id!);
+      const regions = [
+        ...root.querySelectorAll<HTMLButtonElement>(
+          'button.mae-floors3d-region[data-role="region"]',
+        ),
+      ].map((b) => b.dataset.id!);
+      // a leaf button per leaf, no element twice
+      expect(new Set(leaves).size).toBe(leaves.length);
+      expect(leaves.filter((id) => regions.includes(id))).toEqual([]);
+      expect([...new Set([...leaves, ...regions])].sort()).toEqual(m.nodes.map((n) => n.id).sort());
+      for (const b of nodeButtons()) {
+        const n = m.nodes.find((x) => x.id === b.dataset.id)!;
+        expect(b.dataset.floor).toBe(n.floor);
+        expect(b.getAttribute("aria-label")).toContain(n.label);
+      }
+      views.forEach((x) => x.destroy());
+      views = [];
     }
   });
 
-  it("selects on click, marks the selection and its ties, and hides the untied", async () => {
+  it("keeps every drawn node's hit target whatever the selection (B6)", async () => {
+    const { v } = open();
+    await frame();
+    const before = shown().map((b) => b.dataset.id);
+    expect(before.length).toBe(nodeButtons().length);
+    v.select("m:svc-web");
+    await frame();
+    expect(shown().map((b) => b.dataset.id)).toEqual(before);
+  });
+
+  it("with A selected, one click on B selects B: one onSelect(B), no onSelect(null) first", async () => {
     const onSelect = vi.fn();
-    const { r } = open({ onSelect });
+    const { v, r } = open({ onSelect });
     await frame();
-    nodeButtons()
-      .find((b) => b.dataset.id === "m:svc-web")!
-      .click();
+    const [a, b] = nodeButtons().map((x) => x.dataset.id!);
+    v.select(a!);
     await frame();
-    expect(onSelect).toHaveBeenLastCalledWith("m:svc-web");
-    const last = r.paints.at(-1)!;
-    const tied = [...last.roles]
-      .filter(([, role]) => role === "tied")
-      .map(([id]) => id)
-      .sort();
-    expect(tied.length).toBeGreaterThan(0);
-    const on = shown();
-    expect(on.find((b) => b.dataset.id === "m:svc-web")?.dataset.selected).toBe("true");
-    expect(
-      on
-        .filter((b) => b.dataset.tied === "true")
-        .map((b) => b.dataset.id)
-        .sort(),
-    ).toEqual(tied);
-    expect(on.length).toBe(tied.length + 1); // nothing untied is a target while something is selected
-    // the selection's same-floor link (svc-web -> svc-dns) is drawn, and lit
-    expect(
-      last.links.some(
-        (l) => l.sameFloor && l.style === "lit" && [l.from, l.to].includes("m:svc-dns"),
-      ),
-    ).toBe(true);
+    onSelect.mockClear();
+    button(b!).click();
+    expect(onSelect.mock.calls).toEqual([[b]]);
+    expect(r.paints.at(-1)!.roles.get(b!)).toBe("selected");
+    await frame();
+    expect(button(b!).dataset.selected).toBe("true");
+    expect(button(a!).dataset.selected).toBe("false");
+    // clicking the selection clears it; clicking empty space clears too
+    onSelect.mockClear();
+    button(b!).click();
+    expect(onSelect.mock.calls).toEqual([[null]]);
+    button(a!).click();
+    canvasOf().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onSelect.mock.calls).toEqual([[null], [a], [null]]);
+  });
+
+  it("colours the selection's links, keeps the rest drawn, and never draws containment", async () => {
+    const { v, r } = open({}, inventoryDoc());
+    const atRest = r.paints.at(-1)!.links;
+    expect(atRest.length).toBeGreaterThan(0);
+    expect(atRest.every((l) => l.style === "rest")).toBe(true);
+    const id = "sw:s1";
+    v.select(id);
+    const p = r.paints.at(-1)!;
+    expect(p.links.length).toBe(atRest.length);
+    for (const l of p.links)
+      expect(l.style, `${l.from}-${l.to}`).toBe(
+        l.from === id || l.to === id ? "selected" : l.style === "selected" ? "selected" : "rest",
+      );
+    expect(p.links.some((l) => l.style === "selected")).toBe(true);
+    // containment: no drawn link joins a region and anything inside it, at any depth
+    const m = inventory();
+    const trees = groupTree(m);
+    const inside = new Map<string, Set<string>>();
+    const walk = (reg: (typeof trees)[number]["regions"][number], outer: string[]) => {
+      const here = reg.role === "region" ? [...outer, reg.id] : outer;
+      for (const x of [...reg.members, ...reg.children.map((c) => c.id)])
+        inside.set(x, new Set([...(inside.get(x) ?? []), ...here.filter((o) => o !== x)]));
+      reg.children.forEach((c) => walk(c, here));
+    };
+    trees.forEach((t) => [...t.regions, ...t.unplaced].forEach((x) => walk(x, [])));
+    for (const l of p.links) {
+      expect(inside.get(l.from)?.has(l.to) ?? false, `${l.from} in ${l.to}`).toBe(false);
+      expect(inside.get(l.to)?.has(l.from) ?? false, `${l.to} in ${l.from}`).toBe(false);
+    }
   });
 
   it("never shows two overlapping labels", async () => {
-    open();
-    await frame();
-    const boxes = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-label")]
-      .filter((l) => !l.hidden)
-      .map((l) => ({
-        x: parseFloat(l.style.left),
-        y: parseFloat(l.style.top),
-        w: (l.textContent ?? "").length * 6.8 + 8,
-        h: 16,
-      }));
-    expect(boxes.length).toBeGreaterThan(0);
-    for (let i = 0; i < boxes.length; i++)
-      for (let j = i + 1; j < boxes.length; j++) {
-        const [a, b] = [boxes[i]!, boxes[j]!];
-        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-        expect(overlap).toBe(false);
-      }
+    for (const doc of [exampleDoc(), inventoryDoc()]) {
+      open({}, doc);
+      await frame();
+      const boxes = [
+        ...root.querySelectorAll<HTMLElement>(".mae-floors3d-label, .mae-floors3d-region"),
+      ]
+        .filter((l) => !l.hidden)
+        .map(boxOf);
+      expect(boxes.length).toBeGreaterThan(0);
+      for (let i = 0; i < boxes.length; i++)
+        for (let j = i + 1; j < boxes.length; j++)
+          expect(overlap(boxes[i]!, boxes[j]!)).toBe(false);
+      views.forEach((x) => x.destroy());
+      views = [];
+    }
   });
 
-  it("keeps the selection across a layout switch, and tells the host", async () => {
-    const onLayout = vi.fn();
-    const { v, r } = open({ onLayout, controls: "host", layout: "chords" });
-    v.select("m:svc-web");
-    v.setLayout("bubbles");
-    await frame();
-    expect(onLayout).toHaveBeenCalledWith("bubbles");
-    expect(r.scenes.length).toBe(2);
-    expect(r.paints.at(-1)!.roles.get("m:svc-web")).toBe("selected");
-    expect(shown().find((b) => b.dataset.selected === "true")?.dataset.id).toBe("m:svc-web");
+  it("draws a layer label beside each slab, under either controls; a click focuses its floor", async () => {
+    for (const controls of ["own", "host"] as const) {
+      const onFocus = vi.fn();
+      const { r } = open({ controls, onFocus }, inventoryDoc());
+      await frame();
+      const scene = r.scenes[0]!;
+      const layers = [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-layer")];
+      expect(layers.map((b) => b.dataset.floor)).toEqual(scene.floors.map((f) => f.id));
+      let beside = 0;
+      let inside = 0;
+      let outside = 0;
+      for (const f of scene.floors) {
+        const b = layers.find((x) => x.dataset.floor === f.id)!;
+        expect(b.textContent).toBe(f.label);
+        // beside the slab: it ends left of the slab's leftmost corner, level with it;
+        // a slab whose corner is off screen has no label at an edge
+        const corner = r.project([-f.width / 2, f.y + 0.35, -f.depth / 2])!;
+        const onScreen = corner.y - 8 >= 0 && corner.y + 8 <= H;
+        expect(b.hidden).toBe(!onScreen);
+        if (!onScreen) continue;
+        beside++;
+        const box = boxOf(b);
+        // left of the corner when it fits, else just inside it
+        if (corner.x - 10 - box.w >= 0) {
+          expect(box.x + box.w).toBeLessThanOrEqual(corner.x);
+          outside++;
+        } else {
+          expect(box.x).toBeGreaterThanOrEqual(corner.x);
+          inside++;
+        }
+        expect(box.y + box.h / 2).toBeCloseTo(corner.y, 6);
+      }
+      expect(beside).toBeGreaterThanOrEqual(2);
+      expect(inside, "the inventory's wide slabs exercise the inside case").toBeGreaterThan(0);
+      expect(outside, "and its narrow ones the beside case").toBeGreaterThan(0);
+      const second = layers.find((x) => !x.hidden && x !== layers.find((y) => !y.hidden))!;
+      second.click();
+      expect(onFocus).toHaveBeenLastCalledWith(second.dataset.floor);
+      second.click();
+      expect(onFocus).toHaveBeenLastCalledWith(null);
+      views.forEach((x) => x.destroy());
+      views = [];
+    }
+  });
+
+  it("has no layout switch and no floor list; Reset view only with its own controls", () => {
+    open();
+    expect(root.querySelectorAll('[role="radiogroup"], [role="radio"]').length).toBe(0);
+    expect(root.querySelector(".mae-floors3d-reset")?.textContent).toBe("Restablecer vista");
+    views.forEach((x) => x.destroy());
+    views = [];
+    open({ controls: "host" });
+    expect(root.querySelectorAll('[role="radiogroup"], [role="radio"]').length).toBe(0);
+    expect(root.querySelector(".mae-floors3d-reset")).toBeNull();
   });
 
   it("deselects on Escape and walks the floors with PageUp", async () => {
@@ -168,34 +282,13 @@ describe("the solid view's overlay", () => {
     const onFocus = vi.fn();
     const { v } = open({ onSelect, onFocus });
     v.select("m:svc-web");
-    const view = root.querySelector(".mae-floors3d")!;
-    view.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    viewOf().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(onSelect).toHaveBeenLastCalledWith(null);
-    view.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+    viewOf().dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
     const lowest = (exampleDoc() as { floors: { id: string; order: number }[] }).floors.sort(
       (a, b) => a.order - b.order,
     )[0]!.id;
     expect(onFocus).toHaveBeenLastCalledWith(lowest);
-  });
-
-  it("draws its own switch and keeps the reader's layout, but not under host controls", async () => {
-    open();
-    const radios = [...root.querySelectorAll('[role="radio"]')];
-    expect(radios.length).toBe(3);
-    (radios.find((r) => r.getAttribute("aria-checked") !== "true") as HTMLElement).click();
-    views.forEach((x) => x.destroy());
-    views = [];
-    const again = open();
-    void again;
-    const checked = root.querySelector('[role="radio"][aria-checked="true"]');
-    expect(checked).not.toBeNull();
-    expect(checked!.textContent).toBe(
-      (radios.find((r) => r.getAttribute("aria-checked") === "true") ?? radios[0])!.textContent,
-    );
-    views.forEach((x) => x.destroy());
-    views = [];
-    open({ controls: "host" });
-    expect(root.querySelectorAll('[role="radio"]').length).toBe(0);
   });
 
   it("throws FloorsWebGLUnavailable and leaves the host untouched without WebGL", () => {
@@ -222,6 +315,16 @@ describe("the solid view's overlay", () => {
     expect(pins.length).toBe(0);
   });
 
+  it("hides the pin's switch while nothing is here", () => {
+    const { v } = open({ here: [] });
+    const toggle = () => root.querySelector<HTMLElement>("[data-floors-here-toggle]")!;
+    expect(toggle().hidden).toBe(true);
+    v.setHere(["m:svc-web"]);
+    expect(toggle().hidden).toBe(false);
+    v.setHere(null);
+    expect(toggle().hidden).toBe(true);
+  });
+
   it("draws a selected document's tie lines toward the host's anchor", async () => {
     const doc = exampleDoc() as { tie_links: { src: string; dst: string }[] };
     const docId = doc.tie_links[0]!.src;
@@ -234,29 +337,221 @@ describe("the solid view's overlay", () => {
   });
 });
 
-describe("the solid view's input and lifecycle", () => {
-  const pointer = (el: Element, type: string, x: number, y: number) =>
-    el.dispatchEvent(
-      new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }),
+describe("one click (pure)", () => {
+  it("selects another element, clears the selected one, and ignores a double-click's second", () => {
+    expect(clickSelects("b", "a", 1)).toBe("b");
+    expect(clickSelects("b", null, 1)).toBe("b");
+    expect(clickSelects("b", "b", 1)).toBeNull();
+    // Enter on a focused button reports detail 0: one activation
+    expect(clickSelects("b", "a", 0)).toBe("b");
+    for (const d of [2, 3]) {
+      expect(clickSelects("b", "b", d)).toBeUndefined();
+      expect(clickSelects("b", "a", d)).toBeUndefined();
+    }
+  });
+});
+
+describe("the scene", () => {
+  it("centres every slab and stands every leaf on its slab, inside its region", () => {
+    const m = inventory();
+    const sc = sceneFor(m);
+    expect(sc.floors.map((f) => f.id)).toEqual(
+      [...m.floors].sort((a, b) => a.order - b.order).map((f) => f.id),
+    );
+    const floor = new Map(sc.floors.map((f) => [f.id, f]));
+    for (const n of sc.nodes) {
+      const f = floor.get(n.floor)!;
+      expect(Math.abs(n.base[0])).toBeLessThan(f.width / 2);
+      expect(Math.abs(n.base[2])).toBeLessThan(f.depth / 2);
+      expect(n.base[1]).toBeCloseTo(f.y + 0.35, 9);
+    }
+    for (const r of sc.regions) {
+      const f = floor.get(r.floor)!;
+      expect(r.x).toBeGreaterThanOrEqual(-f.width / 2);
+      expect(r.x + r.w).toBeLessThanOrEqual(f.width / 2 + 1e-9);
+      expect(r.z).toBeGreaterThanOrEqual(-f.depth / 2);
+      expect(r.z + r.d).toBeLessThanOrEqual(f.depth / 2 + 1e-9);
+    }
+    // a region's members stand inside its rectangle
+    const trees = groupTree(m);
+    const node = new Map(sc.nodes.map((n) => [n.id, n]));
+    for (const t of trees)
+      for (const top of [...t.regions, ...t.unplaced]) {
+        const walk = (reg: typeof top) => {
+          const rect = sc.regions.find((x) => x.floor === t.floor && x.key === reg.key)!;
+          for (const id of reg.members) {
+            const b = node.get(id)!.base;
+            expect(b[0]).toBeGreaterThan(rect.x);
+            expect(b[0]).toBeLessThan(rect.x + rect.w);
+            expect(b[2]).toBeGreaterThan(rect.z);
+            expect(b[2]).toBeLessThan(rect.z + rect.d);
+          }
+          reg.children.forEach(walk);
+        };
+        walk(top);
+      }
+    // a link to a region ends at the region's centre
+    for (const [id, e] of sc.regionEnds) {
+      const rect = sc.regions.find((x) => x.role === "region" && x.id === id)!;
+      expect(e.base[0]).toBeCloseTo(rect.x + rect.w / 2, 9);
+      expect(e.base[2]).toBeCloseTo(rect.z + rect.d / 2, 9);
+    }
+  });
+});
+
+describe("the camera (B6)", () => {
+  const pointer = (type: string, x: number, y: number, init: PointerEventInit = {}) =>
+    canvasOf().dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1, ...init }),
     );
 
-  it("keeps the selection through an orbit drag, and clears it on a plain click", () => {
+  it("a left-drag orbits and does not select; a plain click clears", () => {
     const onSelect = vi.fn();
-    const { v, r } = open({ onSelect });
+    const onCamera = vi.fn();
+    const { v, r } = open({ onSelect, onCamera });
     v.select("m:svc-web");
-    const canvas = root.querySelector("canvas")!;
-    pointer(canvas, "pointerdown", 100, 100);
-    pointer(canvas, "pointermove", 160, 130);
-    pointer(canvas, "pointerup", 160, 130);
-    canvas.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const before = r.cameras.at(-1)!;
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 160, 130);
+    expect(onCamera).not.toHaveBeenCalled(); // a drag's moves do not settle
+    pointer("pointerup", 160, 130);
+    canvasOf().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onSelect).toHaveBeenLastCalledWith("m:svc-web");
-    expect(r.cameras.at(-1)!.yaw).not.toBe(r.cameras[0]!.yaw); // it did orbit
-    pointer(canvas, "pointerdown", 100, 100);
-    pointer(canvas, "pointerup", 101, 100);
-    canvas.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const after = r.cameras.at(-1)!;
+    expect(after.yaw).not.toBe(before.yaw);
+    expect(after.target).toEqual(before.target);
+    expect(onCamera).toHaveBeenCalledTimes(1);
+    pointer("pointerdown", 100, 100);
+    pointer("pointerup", 101, 100);
+    canvasOf().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
+  it("a right-drag pans and keeps the angles; the context menu is not shown", () => {
+    const { r } = open();
+    const before = r.cameras.at(-1)!;
+    pointer("pointerdown", 300, 300, { button: 2 });
+    pointer("pointermove", 360, 340, { button: 2 });
+    pointer("pointerup", 360, 340, { button: 2 });
+    const after = r.cameras.at(-1)!;
+    expect([after.yaw, after.tilt, after.zoom]).toEqual([before.yaw, before.tilt, before.zoom]);
+    expect(after.target).not.toEqual(before.target);
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    canvasOf().dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+  });
+
+  it("the wheel zooms, toward the pointer, and settles", () => {
+    const onCamera = vi.fn();
+    const { r } = open({ onCamera });
+    const before = r.cameras.at(-1)!;
+    const stage = root.querySelector(".mae-floors3d-stage")!;
+    const wheel = new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true });
+    // happy-dom's WheelEvent carries no pointer position; a browser's does
+    Object.defineProperty(wheel, "clientX", { value: 900 });
+    Object.defineProperty(wheel, "clientY", { value: 200 });
+    stage.dispatchEvent(wheel);
+    const centred = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    stage.dispatchEvent(centred);
+    // without a position it zooms about the centre: the target stays
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(before.zoom, 9);
+    expect(wheel.defaultPrevented).toBe(true);
+    const after = r.cameras.at(-2)!;
+    expect(after.zoom).toBeCloseTo(before.zoom * 1.25, 9);
+    expect(after.target).not.toEqual(before.target); // off-centre: the target follows the pointer
+    for (let i = 0; i < 3; i++)
+      expect(r.cameras.at(-1)!.target[i]).toBeCloseTo(after.target[i]!, 9);
+    expect(onCamera).toHaveBeenCalledTimes(2);
+  });
+
+  it("the camera's keys work while the canvas has focus, and only then", () => {
+    const { r } = open();
+    const canvas = canvasOf();
+    expect(canvas.tabIndex).toBe(0);
+    const key = (el: Element, k: string, shift = false) => {
+      const e = new KeyboardEvent("keydown", {
+        key: k,
+        shiftKey: shift,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(key(canvas, "+")).toBe(true);
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1.25);
+    expect(key(canvas, "ArrowLeft")).toBe(true);
+    expect(r.cameras.at(-1)!.yaw).toBeCloseTo(22);
+    const target = r.cameras.at(-1)!.target;
+    expect(key(canvas, "ArrowUp", true)).toBe(true);
+    expect(r.cameras.at(-1)!.target).not.toEqual(target);
+    expect(key(canvas, "Home")).toBe(true);
+    expect(r.cameras.at(-1)).toMatchObject({ yaw: 32, tilt: 66, zoom: 1 });
+    // the same keys on the view, not the canvas, move nothing
+    const n = r.cameras.length;
+    expect(key(viewOf(), "+")).toBe(false);
+    expect(key(viewOf(), "ArrowLeft")).toBe(false);
+    expect(r.cameras.length).toBe(n);
+    // a key the camera does not use is let through
+    expect(key(canvas, "x")).toBe(false);
+  });
+
+  it("names the canvas and describes its keys, in the locale or the host's words", () => {
+    open();
+    const c = canvasOf();
+    expect(c.getAttribute("aria-label")).toBe(stringsFor("es").canvas);
+    const hint = root.querySelector(`#${c.getAttribute("aria-describedby")}`)!;
+    expect(hint.textContent).toBe(stringsFor("es").hint);
+    views.forEach((x) => x.destroy());
+    views = [];
+    open({ locale: "en", strings: { canvas: "Plant", hint: " " } });
+    expect(canvasOf().getAttribute("aria-label")).toBe("Plant");
+    // a blank override keeps the locale's words
+    expect(root.querySelector(`#${canvasOf().getAttribute("aria-describedby")}`)!.textContent).toBe(
+      stringsFor("en").hint,
+    );
+  });
+
+  it("clamps a stored camera, a hostile one included, and round-trips onCamera's", () => {
+    const onCamera = vi.fn();
+    const { v, r } = open({
+      camera: { yaw: NaN, tilt: 500, zoom: 1e9, target: ["x", 1, 2] },
+      onCamera,
+    });
+    const c = r.cameras.at(-1)!;
+    expect(c.tilt).toBe(90);
+    expect(c.zoom).toBe(8);
+    expect(c.yaw).toBe(32);
+    expect(c.target.every(Number.isFinite)).toBe(true);
+    v.setCamera({ yaw: 70, tilt: 40, zoom: 2 });
+    const kept = JSON.parse(JSON.stringify(onCamera.mock.calls.at(-1)![0])) as unknown;
+    views.forEach((x) => x.destroy());
+    views = [];
+    const again = open({ camera: kept });
+    expect(again.r.cameras.at(-1)).toEqual(kept);
+  });
+
+  it("Reset view and 0 go Home; double-click centres without toggling the selection", async () => {
+    const onSelect = vi.fn();
+    const { r } = open({ onSelect });
+    await frame();
+    const id = nodeButtons()[2]!.dataset.id!;
+    const b = button(id);
+    b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    b.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 }));
+    expect(onSelect.mock.calls).toEqual([[id]]);
+    const centred = r.cameras.at(-1)!;
+    expect(centred.target).not.toEqual(r.cameras[0]!.target);
+    root.querySelector<HTMLButtonElement>(".mae-floors3d-reset")!.click();
+    expect(r.cameras.at(-1)).toEqual(r.cameras[0]);
+    b.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 }));
+    viewOf().dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
+    expect(r.cameras.at(-1)).toEqual(r.cameras[0]);
+  });
+});
+
+describe("the solid view's lifecycle", () => {
   it("is inert after destroy, and destroys its renderer once", async () => {
     const { v, r } = open();
     await frame();
@@ -277,29 +572,15 @@ describe("the solid view's input and lifecycle", () => {
     const onFocus = vi.fn();
     const { v, r } = open({ onFocus });
     const input = document.createElement("input");
-    root.querySelector(".mae-floors3d")!.append(input);
+    viewOf().append(input);
     v.setCamera({ zoom: 2 });
-    for (const key of ["0", "-", "+", "PageUp"]) {
+    for (const key of ["0", "-", "+", "PageUp", "Escape"]) {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       input.dispatchEvent(e);
       expect(e.defaultPrevented).toBe(false);
     }
     expect(r.cameras.at(-1)!.zoom).toBe(2);
     expect(onFocus).not.toHaveBeenCalled();
-  });
-
-  it("zooms with + - 0, and clamps the camera", () => {
-    const { v, r } = open();
-    const view = root.querySelector(".mae-floors3d")!;
-    view.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
-    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1.25);
-    view.dispatchEvent(new KeyboardEvent("keydown", { key: "-", bubbles: true }));
-    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1);
-    v.setCamera({ tilt: 500, zoom: 1e6 });
-    expect(r.cameras.at(-1)!.tilt).toBeLessThanOrEqual(80);
-    expect(r.cameras.at(-1)!.zoom).toBeLessThanOrEqual(8);
-    view.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true }));
-    expect(r.cameras.at(-1)).toEqual({ yaw: 32, tilt: 66, zoom: 1 });
   });
 
   it("without a host graph, focuses the floor in the stack only", async () => {
@@ -343,13 +624,17 @@ describe("the solid view's input and lifecycle", () => {
   it("marks highlighted elements without selecting them", async () => {
     const onSelect = vi.fn();
     const { v } = open({ onSelect });
-    v.highlight(["m:svc-db", "m:vm-db"]);
+    const ids = nodeButtons()
+      .slice(0, 2)
+      .map((b) => b.dataset.id!)
+      .sort();
+    v.highlight(ids);
     await frame();
     const marked = nodeButtons()
       .filter((b) => b.dataset.highlighted === "true")
       .map((b) => b.dataset.id)
       .sort();
-    expect(marked).toEqual(["m:svc-db", "m:vm-db"]);
+    expect(marked).toEqual(ids);
     expect(onSelect).not.toHaveBeenCalled();
     v.highlight(null);
     await frame();

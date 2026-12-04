@@ -26,7 +26,6 @@ export interface GraphHandle {
 }
 /** quartz-chord-graph's mount(), as the host passes it. */
 export type FocusGraph = (el: HTMLElement, o: FocusGraphOptions) => GraphHandle;
-import type { LayoutName } from "./contract";
 export interface FloorGraph {
     /** slug -> entry, in the shape the graph reads. */
     data: GraphData;
@@ -68,7 +67,6 @@ export declare function quartzVarsFrom(floorsTheme: Record<string, string>): Rec
 export interface FocusedFloorOptions {
     /** The host's graph mount (`focusGraph`). */
     graph: FocusGraph;
-    layout: LayoutName;
     /** The shared selection, on this floor or not. */
     selected: string | null;
     /** The graph's strings ("es-ES", "en-US"); by default the document's lang. */
@@ -84,16 +82,14 @@ export interface FocusedFloorOptions {
 export interface FocusedFloorHandle {
     /** The shared selection changed. */
     select(id: string | null): void;
-    /** The floors view switched layouts: the graph is re-mounted on the same current note. */
-    setLayout(layout: LayoutName): void;
     /** Removes the graph's markup and listeners, and the variables set on `el`. */
     destroy(): void;
 }
 /**
  * Mount the graph view of one floor into `el`.
  *
- * - Only the chosen layout is offered (`layouts` is not passed): the floors
- *   view owns the layout switch, so the graph shows none of its own.
+ * - Only the grouped layout is offered (`layouts` is not passed), so the
+ *   graph shows no layout switch of its own.
  * - The current note is the selection when it is on this floor; otherwise
  *   (nothing selected, or a node on another floor, a document or an aspect)
  *   there is none ("") and no pin is drawn: every link shows (A5 at rest),

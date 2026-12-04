@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The 1,500-node tripwire for the solid floors view (ADR-122 Amendment 1, A4):
-// times the pure passes a frame or a selection runs — the layouts, paintFor,
-// the renderer's batches and the label grid — on a seeded synthetic model,
-// and prints JSON. Non-gating: it never asserts a time; the performance job
+// The 1,500-node tripwire for the solid floors view (ADR-122 Amendment 1, A4;
+// Amendment 2): times the pure passes a load, a frame or a selection runs —
+// the group tree, the packing into a scene, paintFor, the renderer's batches
+// and the label grid — on a seeded synthetic model, and prints JSON. Non-gating: it never asserts a time; the performance job
 // compares runs.
 //
 // Run from shared/site/web/floors:  npx vite-node bench/stack-bench.ts [nodes]
@@ -10,17 +10,12 @@
 // type stripping needs.) No real map data: every name is invented.
 
 import { parseModel, type FloorModel } from "../src/model";
-import { buildBatches, slabTop, solidHeight } from "../src/stack/batches";
-import {
-  FLOOR_GAP,
-  shapeOf,
-  type FloorPlan,
-  type LayoutFn,
-  type LayoutName,
-  type Scene,
-} from "../src/stack/contract";
+import { buildBatches, solidHeight } from "../src/stack/batches";
+import { groupTree } from "../src/stack/group-tree";
 import { placeLabels, type LabelCandidate } from "../src/stack/labels-grid";
 import { paintFor } from "../src/stack/lit";
+import { sceneFor } from "../src/stack/mount";
+import { packFloors } from "../src/stack/pack";
 
 const NODES = Number(process.argv[2] ?? 1500);
 const FLOORS = 7;
@@ -49,7 +44,11 @@ function rng(seed: number): () => number {
   };
 }
 
-/** A seeded model: NODES nodes over FLOORS floors, each above the ground anchored to one below. */
+/**
+ * A seeded model: NODES nodes over FLOORS floors. Above the ground, a node
+ * rests on one below, or (one in three) sits inside an earlier node of its
+ * own floor, so the tree has groups and nested regions.
+ */
 function model(): FloorModel {
   const r = rng(1500);
   const floors = Array.from({ length: FLOORS }, (_, i) => ({
@@ -71,7 +70,11 @@ function model(): FloorModel {
       floor: `f:${f}`,
     });
     const below = f > 0 ? byFloor[f - 1] : undefined;
-    if (below && below.length > 0) anchors[id] = [below[Math.floor(r() * below.length)] as string];
+    const same = byFloor[f] as string[];
+    if (same.length > 0 && r() < 1 / 3)
+      anchors[id] = [same[Math.floor(r() * same.length)] as string];
+    else if (below && below.length > 0)
+      anchors[id] = [below[Math.floor(r() * below.length)] as string];
     (byFloor[f] as string[]).push(id);
   }
   const links: { from: string; to: string; rel: string }[] = [];
@@ -84,33 +87,6 @@ function model(): FloorModel {
     if (a.id !== b) links.push({ from: a.id, to: b, rel: "uses" });
   }
   return parseModel({ schema: "floor_model/1", kb: "bench", floors, nodes, anchors, links });
-}
-
-/** The scene a mount would build from a model and its plans. */
-function sceneOf(m: FloorModel, plans: Map<string, FloorPlan>): Scene {
-  const ys = new Map(
-    [...m.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i * FLOOR_GAP]),
-  );
-  const r = rng(7);
-  return {
-    floors: m.floors.map((f) => ({ id: f.id, label: f.label, y: ys.get(f.id) as number })),
-    nodes: m.nodes.map((n) => {
-      const p = plans.get(n.floor)?.positions.get(n.id) ?? {
-        x: (r() - 0.5) * 18,
-        z: (r() - 0.5) * 18,
-      };
-      return {
-        id: n.id,
-        floor: n.floor,
-        shape: shapeOf(n.kind),
-        base: [p.x, slabTop(ys.get(n.floor) as number), p.z] as [number, number, number],
-        scale: n.kind === "team" ? 1.3 : 1,
-      };
-    }),
-    plans: new Map(
-      [...plans].map(([k, v]) => [k, { decos: v.decos, bend: v.bend, nodeScale: v.nodeScale }]),
-    ),
-  };
 }
 
 /** Median and min of RUNS timed calls, after two warm-ups, in ms. */
@@ -128,7 +104,7 @@ function time(f: () => unknown): { median_ms: number; min_ms: number } {
   return { median_ms: round(t[Math.floor(RUNS / 2)] as number), min_ms: round(t[0] as number) };
 }
 
-async function main(): Promise<void> {
+function main(): void {
   const m = model();
   const out: Record<string, unknown> = {
     nodes: m.nodes.length,
@@ -137,27 +113,23 @@ async function main(): Promise<void> {
     runs: RUNS,
   };
 
-  let plans = new Map<string, FloorPlan>();
-  const layouts: { layoutFor?: (n: LayoutName) => LayoutFn } | null =
-    await import("../src/stack/layouts").catch(() => null);
-  if (layouts?.layoutFor) {
-    const lf = layouts.layoutFor;
-    for (const name of ["chords", "rings", "bubbles"] as const)
-      out[`layout_${name}`] = time(() => lf(name)(m));
-    plans = lf("chords")(m);
-  } else {
-    out.layouts = "skipped: src/stack/layouts.ts not found";
-  }
-
-  const scene = sceneOf(m, plans);
+  out.group_tree = time(() => groupTree(m));
+  const trees = groupTree(m);
+  out.pack = time(() => packFloors(trees));
+  out.scene = time(() => sceneFor(m, trees));
+  const scene = sceneFor(m, trees);
+  out.regions = scene.regions.length;
   const selected = (m.nodes[Math.floor(m.nodes.length / 2)] as { id: string }).id;
-  out.paint_rest = time(() => paintFor(m, null, null));
-  out.paint_selected = time(() => paintFor(m, selected, null));
-  const rest = paintFor(m, null, null);
-  const lit = paintFor(m, selected, null);
-  out.drawn_links = { rest: rest.links.length, lit: lit.links.length };
+  out.paint_rest = time(() => paintFor(m, trees, null, null));
+  out.paint_selected = time(() => paintFor(m, trees, selected, null));
+  const rest = paintFor(m, trees, null, null);
+  const sel = paintFor(m, trees, selected, null);
+  out.drawn_links = {
+    all: rest.links.length,
+    selected: sel.links.filter((l) => l.style === "selected").length,
+  };
   out.batches_rest = time(() => buildBatches(scene, rest));
-  out.batches_selected = time(() => buildBatches(scene, lit));
+  out.batches_selected = time(() => buildBatches(scene, sel));
 
   // one label per node, projected crudely to a 1600×900 canvas, top-down
   const W = 1600;
@@ -171,7 +143,7 @@ async function main(): Promise<void> {
       y: H / 2 + n.base[2] * 38 - n.base[1] * 4 - solidHeight(n.shape, 1) * 20,
       w,
       h: 16,
-      priority: lit.roles.get(n.id) === "tied" ? 10 : rr() * 5,
+      priority: sel.roles.get(n.id) === "tied" ? 10 : rr() * 5,
       ...(n.id === selected ? { force: true } : {}),
     };
   });
@@ -181,4 +153,4 @@ async function main(): Promise<void> {
   process.stdout.write(JSON.stringify(out, null, 2) + "\n");
 }
 
-void main();
+main();

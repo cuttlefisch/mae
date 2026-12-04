@@ -706,6 +706,7 @@ async fn spawn_oauth_listener(
         kb_query_max_scan_nodes: config.oauth.kb_query_max_scan_nodes,
         kb_query_max_search_results: config.oauth.kb_query_max_search_results,
         kb_query_max_model_nodes: config.oauth.kb_query_max_model_nodes,
+        kb_query_max_model_ports: config.oauth.kb_query_max_model_ports,
         second_factor: config.oauth.second_factor_rule(),
     };
     let bind = config.oauth.bind;

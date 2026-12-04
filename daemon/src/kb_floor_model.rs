@@ -22,7 +22,9 @@
 //!
 //! The model is never partial: above `max_model_nodes` nodes (the map's and
 //! its tied KBs' together) the call is refused, saying so. A view drawn from
-//! part of a map would be drawn wrong.
+//! part of a map would be drawn wrong. Port rows (ADR-121 Amendment 1, E3)
+//! sit inside notes already counted, but grow the answer: above
+//! `max_model_ports` rows the call is refused too, never truncated.
 
 use std::collections::BTreeSet;
 
@@ -36,7 +38,7 @@ use serde_json::{json, Value};
 
 use crate::collab_handler;
 use crate::doc_store::DocStore;
-use crate::kb_query::load_gated;
+use crate::kb_query::{load_gated, KbQueryLimits};
 
 /// The default `max_model_nodes`, from a measurement (2026-11-30, release
 /// build, `measure_floor_model_at_size` over mae-kb's generated estate):
@@ -54,6 +56,23 @@ use crate::kb_query::load_gated;
 /// 20,000-node estate with room (about 7 MB, 2.7 s and 200 MB, by the same
 /// slopes), well inside ADR-109's per-host ceiling.
 pub const DEFAULT_MAX_MODEL_NODES: usize = 25_000;
+
+/// The default `max_model_ports`, from a measurement (2026-12-04, release
+/// build, `measure_floor_model_ports_at_size`: switches of 48 rows, each row
+/// a confirmed link with a mode, a VLAN and a patch position):
+///
+/// | port rows | links  | time     | response | peak memory added |
+/// |-----------|--------|----------|----------|-------------------|
+/// | 960       | 480    | 55 ms    | 0.17 MB  | +8 MB             |
+/// | 9,600     | 4,800  | 386 ms   | 1.7 MB   | +40 MB            |
+/// | 48,000    | 24,000 | 1,907 ms | 8.6 MB   | +154 MB           |
+/// | 96,000    | 48,000 | 3,837 ms | 17.5 MB  | +280 MB           |
+///
+/// About 180 bytes and 40 µs a row, linear. The rows add to the nodes'
+/// answer, so the budget is shared: 20,000 rows (about 3.6 MB and 0.8 s)
+/// beside ADR-122's 20,000-node estate (5.9 MB) stays under `kb/query.get`'s
+/// 10 MiB body cap, the same bound `DEFAULT_MAX_MODEL_NODES` was set against.
+pub const DEFAULT_MAX_MODEL_PORTS: usize = 20_000;
 
 /// A KB's node ids and the anchors its nodes hold (`node_anchors`, the same
 /// claims `kb/query.get` resolves through), for the resolver; `Err` when its
@@ -354,7 +373,7 @@ pub(crate) async fn floor_model(
     kb_id: &str,
     params: &Value,
     principal: Option<&str>,
-    max_model_nodes: usize,
+    limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
     let (coll, enc) = load_gated(doc_store, kb_id, principal).await?;
     if enc == Encryption::E2e {
@@ -365,7 +384,7 @@ pub(crate) async fn floor_model(
     let named = params.get("type").and_then(Value::as_str);
     let mut budget = Budget {
         used: 0,
-        max: max_model_nodes,
+        max: limits.max_model_nodes,
     };
     let ids = Ids::of(doc_store, kb_id, &coll, &mut budget).await?;
     // The map's own anchors must be readable: its model is built on them.
@@ -406,7 +425,15 @@ pub(crate) async fn floor_model(
         identities.push(identity(doc_store, kb, loaded, &mut budget, &mut notes).await?);
     }
     distinct_identities(&world, &mut identities, &mut notes);
-    serve(&map, &ty, &tied, &world, identities, notes)
+    serve(
+        &map,
+        &ty,
+        &tied,
+        &world,
+        identities,
+        notes,
+        limits.max_model_ports,
+    )
 }
 
 fn serve(
@@ -416,6 +443,7 @@ fn serve(
     world: &[Readable],
     identities: Vec<Option<String>>,
     mut notes: Vec<Value>,
+    max_model_ports: usize,
 ) -> Result<Value, McpError> {
     let all = |_: &str| true; // `world` holds only what the caller may read
     let entries = world
@@ -443,6 +471,13 @@ fn serve(
     };
     let (model, more) = derive(&map_nodes, &tied_nodes, &resolver, Audience::Editor)
         .map_err(|e| refuse(e.to_string()))?;
+    let rows = model.port_rows();
+    if rows > max_model_ports {
+        return Err(refuse(format!(
+            "the map's port tables hold {rows} rows, more than {max_model_ports} \
+             (max_model_ports): a partial model is never served"
+        )));
+    }
     notes.extend(
         more.iter()
             .map(|n| json!({"subject": n.subject, "why": n.why})),

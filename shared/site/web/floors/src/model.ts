@@ -93,6 +93,40 @@ export interface TieLink {
   via?: string[];
 }
 
+/**
+ * One row of a node's port table (ADR-121 Amendment 1, E1/E3). A link-valued
+ * cell (`vlan`, `subnet`, …) is given in `attrs` as node ids; any other cell
+ * is text.
+ */
+export interface PortRow {
+  port: string;
+  peer?: string[];
+  peer_port?: string;
+  attrs?: Record<string, string | string[]>;
+}
+
+/** One end of a connection. The far end's port may be unspecified (E3). */
+export interface PortEnd {
+  node: string;
+  port: string;
+}
+
+/** One connection, whichever side or sides state it (E3). */
+export interface PortLink {
+  a: PortEnd;
+  b: { node: string; port?: string };
+  /** The sides whose tables say so: one is normal, both is confirmation. */
+  stated_by: string[];
+}
+
+/** Two tables that disagree about a port: never drawn, never picked (E3). */
+export interface PortConflict {
+  node: string;
+  port: string;
+  /** The claims as the model gives them; the view lists them and reads nothing in them. */
+  claims: unknown[];
+}
+
 export interface FloorModel {
   schema: typeof SCHEMA;
   kb: string;
@@ -107,6 +141,10 @@ export interface FloorModel {
   tied: TiedGroup[];
   tie_links: TieLink[];
   some_hidden: boolean;
+  /** Per node with a table: every row, in table order. Absent means none. */
+  ports: Record<string, PortRow[]>;
+  port_links: PortLink[];
+  port_conflicts: PortConflict[];
 }
 
 /** Why a document is not a floor model this view can draw. */
@@ -229,6 +267,76 @@ function anchorsOf(v: unknown): Record<string, string[]> {
   return out;
 }
 
+function portRowOf(v: unknown, w: string): PortRow {
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  const row: PortRow = { port: str(v, "port", w) };
+  if (v.peer !== undefined) row.peer = strings(v.peer, `${w}.peer`);
+  if (v.peer_port !== undefined) row.peer_port = str(v, "peer_port", w);
+  if (v.attrs !== undefined) {
+    if (!isObj(v.attrs)) throw new ModelError(`${w}: "attrs" must be an object`);
+    const attrs: Record<string, string | string[]> = {};
+    for (const [k, a] of Object.entries(v.attrs)) {
+      if (typeof a === "string") attrs[k] = a;
+      else attrs[k] = strings(a, `${w}.attrs.${k}`);
+    }
+    row.attrs = attrs;
+  }
+  return row;
+}
+
+function portsOf(v: unknown): Record<string, PortRow[]> {
+  if (v === undefined) return {};
+  if (!isObj(v)) throw new ModelError(`"ports" must be an object`);
+  const out: Record<string, PortRow[]> = {};
+  for (const [node, rows] of Object.entries(v)) {
+    if (!Array.isArray(rows)) throw new ModelError(`ports.${node}: must be an array`);
+    out[node] = rows.map((r, i) => portRowOf(r, `ports.${node}[${i}]`));
+  }
+  return out;
+}
+
+function portLinkOf(v: unknown, i: number): PortLink {
+  const w = `port_links[${i}]`;
+  if (!isObj(v) || !isObj(v.a) || !isObj(v.b))
+    throw new ModelError(`${w}: must be {a: {node, port}, b: {node, port?}, stated_by}`);
+  const b: PortLink["b"] = { node: str(v.b, "node", `${w}.b`) };
+  if (v.b.port !== undefined) b.port = str(v.b, "port", `${w}.b`);
+  const stated = strings(v.stated_by, `${w}.stated_by`);
+  if (stated.length === 0) throw new ModelError(`${w}: "stated_by" names no side`);
+  const a = { node: str(v.a, "node", `${w}.a`), port: str(v.a, "port", `${w}.a`) };
+  if (stated.some((s) => s !== a.node && s !== b.node))
+    throw new ModelError(`${w}: "stated_by" names a node that is neither end`);
+  return { a, b, stated_by: stated };
+}
+
+function portConflictOf(v: unknown, i: number): PortConflict {
+  const w = `port_conflicts[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  if (!Array.isArray(v.claims)) throw new ModelError(`${w}: "claims" must be an array`);
+  return { node: str(v, "node", w), port: str(v, "port", w), claims: v.claims };
+}
+
+/** The port fields' references: port tables, ends and peers are map nodes. */
+function checkPortReferences(m: FloorModel, has: (id: string, where: string) => void): void {
+  const nodes = new Set(m.nodes.map((n) => n.id));
+  const node = (id: string, where: string) => {
+    if (!nodes.has(id)) throw new ModelError(`${where}: no map node "${id}" in the model`);
+  };
+  for (const [k, rows] of Object.entries(m.ports)) {
+    node(k, `ports.${k}`);
+    rows.forEach((r, i) => {
+      const w = `ports.${k}[${i}]`;
+      r.peer?.forEach((p) => node(p, w));
+      for (const a of Object.values(r.attrs ?? {}))
+        if (Array.isArray(a)) a.forEach((x) => has(x, w));
+    });
+  }
+  m.port_links.forEach((l, i) => {
+    [l.a.node, l.b.node].forEach((x) => node(x, `port_links[${i}]`));
+  });
+  m.port_conflicts.forEach((c, i) => node(c.node, `port_conflicts[${i}]`));
+}
+
 /** Every reference must name an id the model holds (via may name nodes outside it). */
 function checkReferences(m: FloorModel): void {
   const floors = new Set(m.floors.map((f) => f.id));
@@ -260,6 +368,7 @@ function checkReferences(m: FloorModel): void {
     if (!tied.has(t.src)) throw new ModelError(`tie_links[${i}]: no tied node "${t.src}"`);
     has(t.dst, `tie_links[${i}]`);
   });
+  checkPortReferences(m, has);
 }
 
 /** Admit a parsed JSON document as a floor model, or say why not. */
@@ -337,6 +446,9 @@ export function parseModel(doc: unknown): FloorModel {
     }),
     tie_links: list(doc, "tie_links", "model").map(tieOf),
     some_hidden: doc.some_hidden === true,
+    ports: portsOf(doc.ports),
+    port_links: list(doc, "port_links", "model").map(portLinkOf),
+    port_conflicts: list(doc, "port_conflicts", "model").map(portConflictOf),
   };
   if (m.floors.length === 0) throw new ModelError("the model has no floors");
   checkReferences(m);

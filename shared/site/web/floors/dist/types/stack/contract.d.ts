@@ -1,70 +1,13 @@
-import type { FloorModel } from "../model";
-/** The three per-floor layouts (Amendment 1, A2). */
-export type LayoutName = "chords" | "rings" | "bubbles";
-export declare const LAYOUTS: readonly LayoutName[];
-/** A map's default when the reader has chosen none (A2). */
-export declare const DEFAULT_LAYOUT: LayoutName;
-/** A slab's radius, in world units. A plan keeps every node within 0.95 of it. */
-export declare const SLAB_RADIUS = 11;
+import type { StackCamera } from "./camera-step";
+export type { StackCamera } from "./camera-step";
 /** A slab's thickness. */
 export declare const SLAB_THICKNESS = 0.7;
 /** The distance between two floors' slab centres. */
 export declare const FLOOR_GAP = 5.6;
 /** A solid's footprint at scale 1, in world units (its widest diameter). */
 export declare const NODE_FOOTPRINT = 1;
-/** The least distance between two node centres on a floor, at scale 1. */
-export declare const NODE_SPACING = 1.15;
-export interface P2 {
-    x: number;
-    z: number;
-}
-/**
- * A group drawn on a slab: what the group's members rest on (their anchor
- * parent), or their kind when they rest on nothing. `key` is stable:
- * "a:<anchor id>" or "k:<kind>".
- */
-export type Deco = {
-    type: "circle";
-    key: string;
-    label: string;
-    size: number;
-    centre: P2;
-    r: number;
-} | {
-    type: "arc";
-    key: string;
-    label: string;
-    size: number;
-    r0: number;
-    r1: number;
-    a0: number;
-    a1: number;
-};
-/** One floor laid out: the pure output of a layout (A2). */
-export interface FloorPlan {
-    floor: string;
-    /** Every node on the floor, exactly once. */
-    positions: Map<string, P2>;
-    /** The groups, drawn under the nodes. */
-    decos: Deco[];
-    /**
-     * The solids' scale on this floor, in (0, 1]: 1 when every pair of node
-     * centres is at least NODE_SPACING apart at full size; smaller when the
-     * floor is too dense for that, so solids shrink rather than overlap.
-     */
-    nodeScale: number;
-    /**
-     * How far a same-floor link bows toward the slab's centre: 0 straight,
-     * 1 through the centre. The renderer draws the curve; the layout picks the bow.
-     */
-    bend: number;
-}
-/**
- * A layout: pure and deterministic (the same model gives the same numbers),
- * and stable (adding one node moves no other node on another floor at all,
- * and on its own floor by a bound its tests state).
- */
-export type LayoutFn = (model: FloorModel) => Map<string, FloorPlan>;
+/** A slab's corner radius, in world units: quiet rounded corners (B8). */
+export declare const SLAB_CORNER = 0.6;
 /** The shape vocabulary (A1): a broad kind, told by shape, never by colour. */
 export type ShapeName = "service" | "component" | "machine" | "rack" | "person" | "site";
 export declare const SHAPES: readonly ShapeName[];
@@ -80,19 +23,19 @@ export declare function shapeOf(kind: string): ShapeName;
  * - filtered: excluded by a filter, nearly transparent but drawn.
  */
 export type Role = "selected" | "tied" | "rest" | "faded" | "filtered";
-/** A link to draw. Only the selection's links when there is one; else the same-floor links, faint (A5). */
+/** A link to draw: every link is (B7); the selection's are coloured. */
 export interface DrawnLink {
     from: string;
     to: string;
     rel: string;
-    /** Both ends on one floor: a curve on the slab. Otherwise a stair between slabs. */
+    /** Both ends on one floor: an arc over the slab. Otherwise a stair between slabs. */
     sameFloor: boolean;
-    /** "lit": the selection's, in the accent. "rest": a same-floor link with no selection, faint. */
-    style: "lit" | "rest";
+    /** "selected": the selection's, opaque in the accent. "rest": translucent. */
+    style: "selected" | "rest";
 }
 /** A world-space point. */
 export type P3 = [number, number, number];
-/** A node as the renderer places it. */
+/** A node as the renderer places it: a solid standing on its slab. */
 export interface SceneNode {
     id: string;
     floor: string;
@@ -102,19 +45,40 @@ export interface SceneNode {
     /** 1 for most; larger for a team or a quantity. */
     scale: number;
 }
+/** A floor's slab: its height and its size, centred on the Y axis. */
+export interface SceneFloor {
+    id: string;
+    label: string;
+    y: number;
+    width: number;
+    depth: number;
+}
+/**
+ * A region drawn on a slab (B3): an outline with a label, never a solid. Its
+ * rectangle is in world x/z, centred like the slab. `id` is the node it
+ * stands for (a region's own node, a group's parent), or a kind for an
+ * unplaced bucket; selecting its label selects that node.
+ */
+export interface SceneRegion {
+    key: string;
+    floor: string;
+    role: "region" | "group" | "unplaced";
+    id: string;
+    label: string;
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+}
 /** Everything the renderer draws that does not change with the selection. */
 export interface Scene {
-    floors: {
-        id: string;
-        label: string;
-        y: number;
-    }[];
+    floors: SceneFloor[];
     nodes: SceneNode[];
-    /** Per floor, its decos and bend (the plan minus positions). */
-    plans: Map<string, {
-        decos: Deco[];
-        bend: number;
-        nodeScale: number;
+    regions: SceneRegion[];
+    /** Where a link to a region ends: the centre of its rectangle on its slab, by node id. */
+    regionEnds: Map<string, {
+        floor: string;
+        base: P3;
     }>;
 }
 /** What changes with the selection, the focus and the filters. */
@@ -124,13 +88,6 @@ export interface Paint {
     /** The focused floor, or null when every floor is focused. */
     focus: string | null;
 }
-/** An orthographic camera: yaw and tilt in degrees, and a zoom the reader sets (1 = fit). */
-export interface StackCamera {
-    yaw: number;
-    /** 0 = top-down, 90 = side-on. */
-    tilt: number;
-    zoom: number;
-}
 /** The theme's colours, read from CSS custom properties by the host side. */
 export interface StackTheme {
     background: string;
@@ -139,6 +96,12 @@ export interface StackTheme {
     neighbour: string;
     slab: string;
     rim: string;
+    /** Every link at rest (B7): translucent, decoration. */
+    linkRest: string;
+    /** The rest links' opacity, 0..1, as the CSS variable holds it. */
+    linkRestOpacity: string;
+    /** The selection's links: opaque, 3:1 against the slab. */
+    linkSelected: string;
 }
 /**
  * The renderer (A4): one interface, so route B (our own WebGL2) can replace

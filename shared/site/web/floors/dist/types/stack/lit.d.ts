@@ -1,18 +1,18 @@
 import type { FloorModel } from "../model";
 import { type Filters } from "../selection";
 import type { Paint } from "./contract";
+import { type FloorTree } from "./group-tree";
 /**
  * The paint for a selection, a focused floor and the filters.
  *
- * - With a selection, ONLY its links are drawn, all lit: one hop along every
- *   relation, the placement chain all the way down, one hop up (D5, as
- *   `ties`). A same-floor link is a curve on the slab like any other lit link.
- * - With none, only same-floor links are drawn, faint (`rest`), and only the
- *   focused floor's when one is focused. Links between floors are revealed by
- *   selection, never drawn at rest (D5).
- * - A link whose end is not on a floor (a document, an aspect) is not here:
- *   the overlay draws those toward the host's anchor (`anchorFor`).
- * - One link per unordered pair and kind of drawing, so a placement that is
- *   also a typed link is drawn once.
+ * - Every link is drawn (B7): the model's links except containment, which is
+ *   drawn as regions (B3, `drawnLinks`), and every port link. With no
+ *   selection all are `rest`; with one, exactly its links are `selected`
+ *   (`linkPaint`) and the rest keep their style.
+ * - Node roles follow the selection's ties (D5): the selection, what it ties
+ *   to, and the faded rest.
+ * - One drawn link per unordered pair and kind of drawing, so a placement
+ *   between floors that is also a typed link, or a bond's two member links,
+ *   draw once; it is `selected` if any of them is.
  */
-export declare function paintFor(model: FloorModel, selected: string | null, focus: string | null, filters?: Filters): Paint;
+export declare function paintFor(model: FloorModel, trees: readonly FloorTree[], selected: string | null, focus: string | null, filters?: Filters): Paint;

@@ -416,3 +416,137 @@ D6, D7a, D9, D10 and D12.
   CI checks that the committed `dist/` equals a rebuild.
 - Labels and hit targets stay DOM, so contrast, overlap and keyboard tests keep working on text.
 - The 1,500-node bench runs in the non-gating performance job.
+
+## Amendment 2 (2026-12-04): one grouped layout, sized slabs, containment as regions, labels in the scene, standard navigation
+
+The owner looked at Amendment 1's build on the real map. His findings:
+- the floor list beside the scene should be labels in the scene;
+- chords and rings are not useful, and grouping is;
+- the groups must follow real containment, from the physical estate up through hosts and VMs;
+- a room and its racks were drawn side by side with a line between them, which misreads what the map is for;
+- slabs should differ in size with their contents;
+- navigation should be the standard 3D mapping;
+- links should always be visible, as in the 2D graph views, with the selection's links in colour.
+
+This amendment overturns A1's round slab, A2's three layouts, A5's "only the selection's links", and D7's
+preset-only camera. Everything else stands. ADR-121 Amendment 1 adds the inventory this view draws (port
+tables, `port_links`) and makes containment placement.
+
+- **B1. Layer labels in the scene.**
+  - Each slab's name is drawn beside its slab: a DOM label at a constant screen size, anchored to the slab's
+    left rim as projected.
+  - It is a button; click or Enter focuses that floor.
+  - It never covers the slab's contents. It is placed first in the label pass, at the highest priority, and
+    moves along the rim before it would collide.
+  - There is no floor list beside the scene, in either `controls` mode.
+- **B2. One layout: grouped (replaces A2).** Chords and rings are removed from the code, the API, the UI and
+  the docs, together with the layout switch and its stored choice.
+- **B3. Containment is drawn as regions, never as links.**
+  - On each floor, a node's group is its placement parent from `anchors`.
+    - **Parent on the same floor:** the node is drawn inside its parent. A node that contains others is a
+      region: an outline with its label, selectable by that label. A node that contains nothing is a solid.
+      This holds at every depth: site › area › room › rack › device.
+    - **Parent on a lower floor:** the node sits in a group named after that parent, which repeats the
+      parent's containment path (room › rack). So a floor's groups mirror where things physically are. A
+      switch is grouped by its rack inside its room, a VM by its hypervisor, and a service by its VM inside
+      the VM's host.
+    - **No parent:** the node goes in an "unplaced" group by kind.
+    - **Two parents, or a cycle:** the node goes in "unplaced" and is named there.
+  - **A same-floor placement edge is never drawn as a link.** Neither is any other link whose two ends are a
+    region and something inside it, at any depth: the region already says it.
+  - **A placement edge between floors** (a switch to its rack) is drawn as a link between floors, like any
+    other. The group path on the upper floor names the same place.
+  - Nothing is inferred from content (ADR-121 D16).
+- **B4. Slabs sized by their contents (replaces A1's round slab).**
+  - A slab is a rounded rectangle. Its width and depth are its packed regions' extent plus a margin,
+    independently, so slabs differ.
+  - Packing is nested rectangles (owner's decision): a region's leaves (the VMs on a host, the devices in a
+    rack, the desks in a room) sit in a regular grid, in aligned rows and columns at an even pitch, never
+    scattered in a circle. Sibling regions are packed in shelves. Both use one stable order: declared order,
+    else label, else id, never size. A new leaf is appended to its grid without moving the others.
+  - Properties, tested as data:
+    - every child lies inside its parent;
+    - siblings never overlap;
+    - the result is deterministic;
+    - adding one node moves nothing on another floor. On its own floor it moves only the regions after its
+      own in shelf order, by at most that region's growth.
+- **B5. Inventory tied to where it is.**
+  - Selecting a node with ports colours its `port_links`, to each peer's solid, across floors. The inspector
+    lists its ports, with each peer and peer port as links. In host mode, the host's panel lists them from
+    `model.ports`.
+  - Selecting a VLAN or a subnet colours the devices whose ports name it.
+  - Ports are not drawn on the solids.
+- **B6. Standard 3D navigation (extends D7).** The camera gains a pan target. One pure reducer,
+  `step(camera, gesture, view) → camera`, does the work, with clamps on tilt (top-down to side-on) and zoom.
+  The mapping is three.js OrbitControls':
+  - **Mouse:**
+    - left-drag orbits;
+    - right-drag, Shift+left-drag and Ctrl+left-drag pan;
+    - the wheel zooms toward the pointer, so the world point under the cursor stays put;
+    - middle-drag zooms.
+  - **Touch:** one finger orbits; two fingers pinch to zoom and drag to pan.
+  - **Double-click** on a node or region centres on it.
+  - **Keyboard,** only while the canvas has focus: arrows orbit, Shift+arrows pan, +/− zoom, Home resets.
+  - **A drag never selects.** The 4 px movement threshold stays.
+  - **One click selects.** With A selected, one click on B selects B, with one `onSelect(B)` and no
+    `onSelect(null)` before it. Every drawn node keeps its hit target whatever the selection; Amendment 1's
+    build hid untied nodes' targets, so the first click fell through to the canvas and cleared. A click on
+    empty space clears, and a click on the selected node clears it.
+  - **Reset view** is a visible control.
+  - With `prefers-reduced-motion`, there is no inertia and no tween.
+- **B7. Links are always drawn (replaces A5's link rule).**
+  - Every link is drawn at rest, translucent, as in the 2D graph views: same-floor links, links between
+    floors, and `port_links`. Nothing hides them, and there is no switch to.
+  - A selected element's links are drawn opaque, in the theme's accent, as the 2D graph highlights a
+    neighbourhood. The other links stay translucent and are not faded further.
+  - Colours come from theme variables. A coloured link has at least 3:1 contrast against the slab in both
+    themes (non-text contrast, WCAG 1.4.11). A translucent link is decoration.
+  - Containment is never a link (B3).
+- **B8. A tighter design.**
+  - The label pass places labels by priority (layer labels, then the selection, regions, nodes) and shows
+    them only where they do not collide.
+  - A label is cut by its measured width at its placed size, never by a character count. The full name goes
+    in its accessible name and tooltip.
+  - Rims are quiet and spacing is even. The themes and their contrast tests are unchanged.
+
+**The module's API.**
+
+| Item | Change |
+|---|---|
+| `LayoutName`, `LAYOUTS`, `DEFAULT_LAYOUT` | removed |
+| `StackOptions.layout`, `onLayout`, `StackHandle.setLayout` | removed |
+| `StackCamera` | `{yaw, tilt, zoom, target: [x, y, z]}`; `target` defaults to the stack's centre |
+| `StackOptions.camera`, `onCamera` | the opening camera, and a callback when a gesture settles. A plain JSON object both ways; a stored camera is clamped on the way in, so a stale or edited one never breaks the view |
+| `StackHandle.setCamera` | also takes `target`, clamped the same way |
+| `StackHandle.centreOn(id)` | new: what double-click does |
+| `groupTree(model)` | new, pure, no WebGL: per floor, the nested regions (id, label, path, members) and the unplaced and ambiguous lists. A host's phone list and no-WebGL fallback render the same tree as text |
+| `parseModel` | types `ports`, `port_links`, `port_conflicts`; absent means none |
+| `onSelect(id)` | also fires for a region, with its node id |
+| `here: null`, `showHere(false)` | nothing pin-related is drawn |
+| keyboard | the canvas has an accessible name and a short keyboard hint, from `locale` (en, es) or a `strings` option |
+| `controls: "own"` | draws Reset view and the pin toggle; no layout switch and no floor list |
+| `controls: "host"` | the layer labels are still drawn: they are the view, not a control |
+
+**Tests.** None of this is high-risk under the owner's testing rule (no stored data, auth, crypto, sync or live
+host), so there are no hand-declared mutants. Logic lives in pure functions with unit and property tests:
+- the group tree: rack-or-room placement, instances under their service's region, unplaced, two parents,
+  a cycle;
+- the containment rule on the fictional estate: no drawn link joins a region and anything inside it, at any
+  depth;
+- the packing, against B4's four properties, and the slab extents. A region's leaves share row and column
+  coordinates at an equal pitch, in the stable order, and a new leaf moves none of the others;
+- the selection: A selected, one click on B selects B with one `onSelect(B)`; empty space clears; the
+  selected node clears;
+- the camera reducer: each gesture, the clamps, zoom toward the pointer keeping the world point, the drag
+  threshold, and the JSON round trip with hostile stored values (NaN, a huge zoom, a tilt past side-on);
+- the link paint: with no selection, every drawn link is translucent; with a selection, exactly its links
+  are coloured and the rest keep the translucent style; both colours come from theme variables, and the
+  coloured one meets 3:1 against the slab in both themes;
+- the label pass: priorities and cutting by measured width;
+- in Rust: the port derivation (ADR-121 Amendment 1, E3) and `max_model_ports`.
+
+A few named browser tests:
+- left-drag orbits, right-drag pans, the wheel zooms;
+- a drag does not select, and a click does; with one node selected, one click on another selects it;
+- the layer labels sit beside their slabs and focus a floor on click;
+- there is no floor list.

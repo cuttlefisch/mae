@@ -1,24 +1,45 @@
 import { type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { type LayoutName, type Renderer, type Scene, type StackCamera, type StackTheme } from "./contract";
+import { type Renderer, type Scene, type StackCamera, type StackTheme } from "./contract";
+import { type FloorTree } from "./group-tree";
 import { type FocusGraph } from "./focus-graph";
+/** The view's words, for a locale this module does not carry. */
+export interface StackStrings {
+    /** The canvas's accessible name. */
+    canvas: string;
+    /** The canvas's short keyboard hint (its accessible description). */
+    hint: string;
+    /** The Reset view control. */
+    reset: string;
+    /** The overlay's name: the group of element buttons. */
+    elements: string;
+}
+/** The words for a locale ("es…" Spanish, anything else English), with a host's overrides. */
+export declare function stringsFor(locale: string, over?: Partial<StackStrings>): StackStrings;
 export interface StackOptions {
-    /** "host": the page draws the layout switch, the pin toggle and the lists; the view draws only the stack. */
+    /** "host": the page draws the pin toggle and the lists; the view draws the stack and its layer labels. */
     controls?: "own" | "host";
-    /** The layout to open on. Default: the reader's stored choice (own controls), else DEFAULT_LAYOUT. */
-    layout?: LayoutName;
     /** CSS custom properties set on the view's root (see `THEME_VARS`). */
     theme?: Record<string, string>;
     /** "es…" for Spanish words, anything else English. Default: the document's lang. */
     locale?: string;
+    /** Words to use instead of the locale's. */
+    strings?: Partial<StackStrings>;
     /** The elements that carry «Estás aquí» (the page the view opened from). */
     here?: string[] | null;
     /** Whether the pin shows (default: the stored choice with own controls, else true). */
     showHere?: boolean;
     filters?: Filters;
+    /**
+     * The camera to open on: a plain JSON object, as `onCamera` gave it. It is
+     * clamped on the way in, so a stale, edited or hostile one never breaks the
+     * view. Default: Home.
+     */
+    camera?: unknown;
+    /** Called when a gesture settles (a drag ends, a wheel or key step, a reset), with a copy. */
+    onCamera?: (camera: StackCamera) => void;
     onSelect?: (id: string | null) => void;
     onFocus?: (floor: string | null) => void;
-    onLayout?: (layout: LayoutName) => void;
     /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
     anchorFor?: (id: string) => DOMRect | null;
     /**
@@ -33,7 +54,6 @@ export interface StackOptions {
 export interface StackHandle {
     select(id: string | null): void;
     focus(floor: string | null): void;
-    setLayout(layout: LayoutName): void;
     setTheme(theme?: Record<string, string>): void;
     /** Mark elements without selecting them (the host's rail hover); null clears. */
     highlight(ids: string[] | null): void;
@@ -41,12 +61,30 @@ export interface StackHandle {
     showHere(on: boolean): void;
     zoomBy(factor: number): void;
     resetView(): void;
+    /** Any part of a camera, target included; the result is clamped. */
     setCamera(camera: Partial<StackCamera>): void;
+    /** Centre the view on a node or region (what double-click does). An unknown id does nothing. */
+    centreOn(id: string): void;
     destroy(): void;
 }
 /** The theme's CSS custom properties, with their defaults (light). */
 export declare const THEME_VARS: Record<keyof StackTheme, [string, string]>;
-export declare const ISO: StackCamera;
-/** The scene for a model under one layout: floors stacked bottom-up in `:ORDER:`. */
-export declare function sceneFor(model: FloorModel, layout: LayoutName): Scene;
+/** The opening angles (Home): the ISO view. */
+export declare const ISO: {
+    readonly yaw: 32;
+    readonly tilt: 66;
+    readonly zoom: 1;
+};
+/**
+ * The scene for a model: its group tree packed per floor (B4), each slab
+ * centred on the Y axis, floors stacked bottom-up in `:ORDER:`. A region is
+ * an outline, not a solid; a link to it ends at the centre of its rectangle.
+ */
+export declare function sceneFor(model: FloorModel, trees?: readonly FloorTree[]): Scene;
+/**
+ * What a click on a node's hit target selects (B6): the node, or nothing when
+ * it is already the selection. A double-click's second click (`detail` 2 or
+ * more) changes nothing, so double-click centres without toggling.
+ */
+export declare function clickSelects(id: string, selected: string | null, detail: number): string | null | undefined;
 export declare function mount(root: HTMLElement, json: unknown, options?: StackOptions): StackHandle;

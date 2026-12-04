@@ -95,6 +95,9 @@ function synthetic(seed: number, n: number): FloorModel {
     tied: [],
     tie_links: [],
     some_hidden: false,
+    ports: {},
+    port_links: [],
+    port_conflicts: [],
   };
 }
 
@@ -289,7 +292,6 @@ describe("mountFocusedFloor", () => {
     const seen: string[] = [];
     const h = mountFocusedFloor(el, m, floor, {
       graph: fake.graph,
-      layout: "chords",
       selected: null,
       onSelect: (id) => seen.push(id),
     });
@@ -313,7 +315,6 @@ describe("mountFocusedFloor", () => {
     const fake = fakeGraph();
     const h = mountFocusedFloor(el, m, floor, {
       graph: fake.graph,
-      layout: "chords",
       selected: null,
       onSelect() {},
     });
@@ -343,7 +344,7 @@ describe("mountFocusedFloor", () => {
     expect(fake.live()).toHaveLength(0);
   });
 
-  it("offers no layout switch of its own, and re-mounts on setLayout keeping the current", () => {
+  it("opens the grouped layout and offers no layout switch of its own", () => {
     const m = example();
     const g = floorGraphData(m, floor);
     const el = document.createElement("div");
@@ -351,21 +352,12 @@ describe("mountFocusedFloor", () => {
     const target = [...g.slugOf.keys()][3]!;
     const h = mountFocusedFloor(el, m, floor, {
       graph: fake.graph,
-      layout: "bubbles",
       selected: target,
       onSelect() {},
     });
     expect(fake.live()[0]!.opts.options?.layout).toBe("balloon");
     expect(fake.live()[0]!.opts.options?.layouts).toBeUndefined();
-    for (const [ours, theirs] of [
-      ["rings", "sunburst"],
-      ["chords", "chord"],
-    ] as const) {
-      h.setLayout(ours);
-      expect(fake.live()).toHaveLength(1);
-      expect(fake.live()[0]!.opts.options?.layout).toBe(theirs);
-      expect(fake.live()[0]!.opts.current).toBe(g.slugOf.get(target));
-    }
+    expect(fake.live()[0]!.opts.current).toBe(g.slugOf.get(target));
     h.destroy();
   });
 
@@ -375,7 +367,6 @@ describe("mountFocusedFloor", () => {
     const fake = fakeGraph();
     const h = mountFocusedFloor(el, example(), floor, {
       graph: fake.graph,
-      layout: "chords",
       selected: null,
       theme: { "--floors-background": "#ffffff", "--floors-ink": "#1d2733" },
       onSelect() {},
@@ -387,7 +378,6 @@ describe("mountFocusedFloor", () => {
     expect(el.style.getPropertyValue("--light")).toBe("");
     expect(el.style.getPropertyValue("--keep")).toBe("1");
     h.select(null); // a destroyed handle stays inert
-    h.setLayout("rings");
     expect(fake.live()).toHaveLength(0);
   });
 });

@@ -4,9 +4,9 @@
 // batches.ts, which is pure and tested; this file only copies them into GPU
 // buffers. It draws pixels only; words and hit targets are the overlay's.
 //
-// Draw calls: per floor a slab, its line work (rims and circle decos) and, when
-// it has arcs, its bands (<= 3F); one instanced mesh per shape (<= 6); two link
-// batches (2). So at most 3F + 8, whatever the number of nodes or links.
+// Draw calls: per floor a slab and its line work (rims and region outlines,
+// 2F); one instanced mesh per shape (<= 6); two link batches (2). So at most
+// 2F + 8, whatever the number of nodes, regions or links.
 //
 // CSP: named imports only; no eval, no workers, no blob:/data: URLs, no style
 // writes (setSize is told not to touch the canvas's style).
@@ -18,7 +18,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
-  DoubleSide,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   HemisphereLight,
   InstancedMesh,
@@ -26,11 +26,11 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   OrthographicCamera,
   Quaternion,
   Scene as ThreeScene,
+  Shape,
   SphereGeometry,
   Vector3,
   WebGLRenderer,
@@ -41,7 +41,6 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import {
   SHAPE_DIMS,
   cameraPose,
-  floorBands,
   floorLines,
   lineBatches,
   orthoFrustum,
@@ -49,6 +48,7 @@ import {
   projectOrtho,
   roleColour,
   roleOf,
+  slabOutline,
   solidHeight,
   stackBounds,
   toHex,
@@ -60,7 +60,6 @@ import {
 import {
   FloorsWebGLUnavailable,
   SHAPES,
-  SLAB_RADIUS,
   SLAB_THICKNESS,
   type P3,
   type Paint,
@@ -71,6 +70,7 @@ import {
   type StackCamera,
   type StackTheme,
 } from "./contract";
+import { restOpacity } from "./link-paint";
 
 /** Used until the host calls setTheme: a neutral light palette. */
 const INITIAL_THEME: StackTheme = {
@@ -80,16 +80,32 @@ const INITIAL_THEME: StackTheme = {
   neighbour: "#1c7ed6",
   slab: "#e9ebef",
   rim: "#9aa3b0",
+  linkRest: "#56606e",
+  linkRestOpacity: "0.35",
+  linkSelected: "#d9480f",
 };
 
 /** Opacities of a focused floor and of a context floor (one out of focus). */
 const SLAB_OPACITY = { focused: 0.72, context: 0.3 };
 const LINE_OPACITY = { focused: 0.9, context: 0.3 };
-const BAND_OPACITY = { focused: 0.45, context: 0.16 };
-/** Link widths in CSS px, and the faint rest links' opacity. */
-const LIT_WIDTH = 3;
+/** Link widths in CSS px. */
+const SELECTED_WIDTH = 3;
 const REST_WIDTH = 1.3;
-const REST_OPACITY = 0.55;
+
+/**
+ * A slab: the rounded rectangle of `slabOutline`, extruded to SLAB_THICKNESS
+ * and centred on y = 0, lying in the x–z plane.
+ */
+function slabGeometryFor(width: number, depth: number): BufferGeometry {
+  const pts = slabOutline(width, depth);
+  const shape = new Shape();
+  pts.forEach(([x, z], i) => (i === 0 ? shape.moveTo(x, z) : shape.lineTo(x, z)));
+  const g = new ExtrudeGeometry(shape, { depth: SLAB_THICKNESS, bevelEnabled: false });
+  // the shape's (x, y) becomes (x, z); the extrusion runs along −y, so lift it by half
+  g.rotateX(Math.PI / 2);
+  g.translate(0, SLAB_THICKNESS / 2, 0);
+  return g;
+}
 
 const ROLES: readonly Role[] = ["selected", "tied", "rest", "faded", "filtered"];
 
@@ -111,7 +127,6 @@ interface FloorObjects {
   id: string;
   slab: Mesh;
   lines: LineSegments;
-  bands: Mesh | null;
 }
 
 /** The three.js renderer. Throws FloorsWebGLUnavailable when the browser gives no WebGL. */
@@ -131,8 +146,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   sun.position.set(0.4, 1, 0.6);
   root.add(hemi, sun);
 
-  // shared, made once: the slab, the six solids and the materials
-  const slabGeometry = new CylinderGeometry(SLAB_RADIUS, SLAB_RADIUS, SLAB_THICKNESS, 160, 1);
+  // shared, made once: the six solids and the materials (a slab's geometry is its floor's)
   const geometries = new Map(SHAPES.map((s) => [s, shapeGeometry(s)]));
   const solidMaterials = new Map(
     SHAPES.map((s) => [
@@ -155,20 +169,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     focused: lineMat(LINE_OPACITY.focused),
     context: lineMat(LINE_OPACITY.context),
   };
-  const bandMat = (opacity: number) =>
-    new MeshBasicMaterial({ transparent: true, opacity, side: DoubleSide, depthWrite: false });
-  const bandMats = {
-    focused: bandMat(BAND_OPACITY.focused),
-    context: bandMat(BAND_OPACITY.context),
-  };
 
   // The selection's links are drawn last and over everything: three.js renders
   // every opaque object before the transparent ones, whatever their
   // renderOrder, so an opaque lit line was painted over by the translucent
   // slabs above it and read faint (seen in the real-map check). In the
   // transparent pass, after the slabs, without depth testing, it always reads.
-  const litMaterial = new LineMaterial({
-    linewidth: LIT_WIDTH,
+  const selectedMaterial = new LineMaterial({
+    linewidth: SELECTED_WIDTH,
     worldUnits: false,
     transparent: true,
     opacity: 1,
@@ -179,11 +187,11 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     linewidth: REST_WIDTH,
     worldUnits: false,
     transparent: true,
-    opacity: REST_OPACITY,
+    opacity: restOpacity(""),
   });
-  const litLine = new LineSegments2(new LineSegmentsGeometry(), litMaterial);
+  const selectedLine = new LineSegments2(new LineSegmentsGeometry(), selectedMaterial);
   const restLine = new LineSegments2(new LineSegmentsGeometry(), restMaterial);
-  for (const l of [litLine, restLine]) {
+  for (const l of [selectedLine, restLine]) {
     l.renderOrder = 3;
     l.visible = false;
     l.frustumCulled = false;
@@ -192,13 +200,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
   let data: Scene | null = null;
   let placement: Placement | null = null;
-  let bounds: Bounds = { centre: [0, 0, 0], radius: SLAB_RADIUS };
+  let bounds: Bounds = { centre: [0, 0, 0], radius: 6 };
   let floors: FloorObjects[] = [];
   let meshes = new Map<ShapeName, InstancedMesh>();
   let current: Paint | null = null;
   let theme = INITIAL_THEME;
   let roleColours = new Map<Role, Color>();
-  let view: StackCamera = { yaw: 32, tilt: 66, zoom: 1 };
+  let view: StackCamera = { yaw: 32, tilt: 66, zoom: 1, target: [0, 0, 0] };
   let width = 1;
   let height = 1;
   let pose: Pose = cameraPose(view, bounds);
@@ -225,20 +233,18 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     for (const m of Object.values(slabMats)) m.color.set(toHex(theme.slab));
     const rim = toHex(theme.rim);
     for (const m of Object.values(lineMats)) m.color.set(rim);
-    for (const m of Object.values(bandMats)) m.color.set(rim);
     hemi.groundColor.set(rim);
-    litMaterial.color.set(roleColour("selected", theme));
-    restMaterial.color.set(roleColour("rest", theme));
+    // the links' colours are the theme's link variables, never a role's (B7)
+    selectedMaterial.color.set(toHex(theme.linkSelected));
+    restMaterial.color.set(toHex(theme.linkRest));
+    restMaterial.opacity = restOpacity(theme.linkRestOpacity);
   }
 
   function clearScene(): void {
     for (const f of floors) {
       root.remove(f.slab, f.lines);
+      f.slab.geometry.dispose();
       f.lines.geometry.dispose();
-      if (f.bands) {
-        root.remove(f.bands);
-        f.bands.geometry.dispose();
-      }
     }
     floors = [];
     for (const m of meshes.values()) {
@@ -275,15 +281,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       const k = focus === null || f.id === focus ? "focused" : "context";
       f.slab.material = slabMats[k];
       f.lines.material = lineMats[k];
-      if (f.bands) f.bands.material = bandMats[k];
     }
     if (data === null || placement === null || current === null) {
-      setLine(litLine, new Float32Array(0));
+      setLine(selectedLine, new Float32Array(0));
       setLine(restLine, new Float32Array(0));
       return;
     }
     const lines = lineBatches(data, current, placement);
-    setLine(litLine, lines.lit);
+    setLine(selectedLine, lines.selected);
     setLine(restLine, lines.rest);
   }
 
@@ -296,26 +301,15 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       data = scene;
       placement = placeInstances(scene);
       for (const f of scene.floors) {
-        const plan = scene.plans.get(f.id);
-        const decos = plan?.decos ?? [];
-        const slab = new Mesh(slabGeometry, slabMats.focused);
+        const slab = new Mesh(slabGeometryFor(f.width, f.depth), slabMats.focused);
         slab.position.y = f.y;
         slab.renderOrder = 1;
         const lg = new BufferGeometry();
-        lg.setAttribute("position", new Float32BufferAttribute(floorLines(f.y, decos), 3));
+        lg.setAttribute("position", new Float32BufferAttribute(floorLines(f, scene.regions), 3));
         const lines = new LineSegments(lg, lineMats.focused);
         lines.renderOrder = 2;
         root.add(slab, lines);
-        let bands: Mesh | null = null;
-        const tri = floorBands(f.y, decos);
-        if (tri.length > 0) {
-          const bg = new BufferGeometry();
-          bg.setAttribute("position", new Float32BufferAttribute(tri, 3));
-          bands = new Mesh(bg, bandMats.focused);
-          bands.renderOrder = 2;
-          root.add(bands);
-        }
-        floors.push({ id: f.id, slab, lines, bands });
+        floors.push({ id: f.id, slab, lines });
       }
       const m4 = new Matrix4();
       const q = new Quaternion();
@@ -337,7 +331,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         meshes.set(shape, mesh);
         root.add(mesh);
       }
-      // fitted once per scene, from the floor count: orbiting never refits (A3)
+      // fitted once per scene, from the slabs: orbiting never refits (A3)
       bounds = stackBounds(scene);
       applyCamera();
       applyPaint();
@@ -363,7 +357,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       width = Math.max(1, Math.round(w));
       height = Math.max(1, Math.round(h));
       gl.setSize(width, height, false);
-      litMaterial.resolution.set(width, height);
+      selectedMaterial.resolution.set(width, height);
       restMaterial.resolution.set(width, height);
       applyCamera();
     },
@@ -382,16 +376,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
     destroy(): void {
       clearScene();
-      for (const l of [litLine, restLine]) {
+      for (const l of [selectedLine, restLine]) {
         root.remove(l);
         l.geometry.dispose();
       }
-      slabGeometry.dispose();
       for (const g of geometries.values()) g.dispose();
       for (const m of solidMaterials.values()) m.dispose();
-      for (const group of [slabMats, lineMats, bandMats])
-        for (const m of Object.values(group)) m.dispose();
-      litMaterial.dispose();
+      for (const group of [slabMats, lineMats]) for (const m of Object.values(group)) m.dispose();
+      selectedMaterial.dispose();
       restMaterial.dispose();
       gl.dispose();
       try {

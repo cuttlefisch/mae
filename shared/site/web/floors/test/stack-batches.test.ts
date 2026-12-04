@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The renderer's draw list as data (ADR-122 Amendment 1, A1, A3, A5).
+// The renderer's draw list as data (ADR-122 Amendment 1, A1, A3, A5;
+// Amendment 2, B3, B4, B7).
 import { describe, expect, it } from "vitest";
 import {
+  ARC_RISE,
+  CORNER_SEGMENTS,
   CURVE_LIFT,
   CURVE_SEGMENTS,
   FADED_MIX,
@@ -9,7 +12,6 @@ import {
   SHAPE_DIMS,
   buildBatches,
   cameraPose,
-  floorBands,
   floorCurve,
   floorLines,
   footprint,
@@ -20,6 +22,7 @@ import {
   placeInstances,
   projectOrtho,
   roleColour,
+  slabOutline,
   slabTop,
   solidHeight,
   stackBounds,
@@ -29,14 +32,15 @@ import {
   FLOOR_GAP,
   NODE_FOOTPRINT,
   SHAPES,
-  SLAB_RADIUS,
-  type Deco,
+  SLAB_CORNER,
+  SLAB_THICKNESS,
   type DrawnLink,
   type P3,
   type Paint,
   type Role,
   type Scene,
   type SceneNode,
+  type SceneRegion,
   type StackTheme,
 } from "../src/stack/contract";
 
@@ -51,31 +55,28 @@ function rng(seed: number): () => number {
   };
 }
 
-/** A seeded scene: `floors` floors, `n` nodes of every shape, varied scales and plan scales. */
+/** A seeded scene: `floors` slabs of varied sizes, `n` nodes of every shape on them. */
 function scene(seed: number, floors = 4, n = 120): Scene {
   const r = rng(seed);
   const fl = Array.from({ length: floors }, (_, i) => ({
     id: `f${i}`,
     label: `F${i}`,
     y: i * FLOOR_GAP,
+    width: 8 + r() * 20,
+    depth: 6 + r() * 14,
   }));
-  const plans = new Map(
-    fl.map((f) => [f.id, { decos: [] as Deco[], bend: r(), nodeScale: 0.3 + 0.7 * r() }]),
-  );
   const nodes: SceneNode[] = [];
   for (let i = 0; i < n; i++) {
     const f = fl[Math.floor(r() * floors)] as (typeof fl)[number];
-    const a = r() * Math.PI * 2;
-    const d = r() * SLAB_RADIUS * 0.95;
     nodes.push({
       id: `n${i}`,
       floor: f.id,
       shape: SHAPES[i % SHAPES.length] as SceneNode["shape"],
-      base: [d * Math.cos(a), slabTop(f.y), d * Math.sin(a)],
+      base: [(r() - 0.5) * f.width * 0.9, slabTop(f.y), (r() - 0.5) * f.depth * 0.9],
       scale: r() < 0.2 ? 1.3 : 1,
     });
   }
-  return { floors: fl, nodes, plans };
+  return { floors: fl, nodes, regions: [], regionEnds: new Map() };
 }
 
 function paint(links: DrawnLink[], roles = new Map<string, Role>()): Paint {
@@ -104,7 +105,7 @@ describe("solids", () => {
     expect(SHAPE_DIMS.component.height).toBe(Math.min(...h));
   });
 
-  it("puts each node in exactly one shape list, its own, centred half its height up", () => {
+  it("puts each node in exactly one shape list, its own, at its own scale, half its height up", () => {
     for (const seed of [1, 2, 3]) {
       const sc = scene(seed);
       const pl = placeInstances(sc);
@@ -114,9 +115,8 @@ describe("solids", () => {
           seen.set(inst.id, (seen.get(inst.id) ?? 0) + 1);
           const n = sc.nodes.find((x) => x.id === inst.id) as SceneNode;
           expect(n.shape).toBe(shape);
-          const k = n.scale * (sc.plans.get(n.floor)?.nodeScale as number);
-          expect(inst.scale).toBeCloseTo(k, 9);
-          close(inst.position, [n.base[0], n.base[1] + solidHeight(shape, k) / 2, n.base[2]]);
+          expect(inst.scale).toBe(n.scale);
+          close(inst.position, [n.base[0], n.base[1] + solidHeight(shape, n.scale) / 2, n.base[2]]);
         }
       expect(seen.size).toBe(sc.nodes.length);
       expect([...seen.values()].every((c) => c === 1)).toBe(true);
@@ -125,20 +125,27 @@ describe("solids", () => {
     }
   });
 
-  it("a node whose floor has no plan keeps its own scale", () => {
+  it("a region is no solid: its end is its centre at height 0, and a solid of the same id wins", () => {
     const sc = scene(9, 2, 6);
-    sc.plans.delete("f0");
+    const n0 = sc.nodes[0] as SceneNode;
+    sc.regionEnds.set("room", { floor: "f1", base: [1, slabTop(FLOOR_GAP), -2] });
+    sc.regionEnds.set(n0.id, { floor: "f1", base: [9, 9, 9] });
     const pl = placeInstances(sc);
-    for (const n of sc.nodes.filter((x) => x.floor === "f0"))
-      expect(pl.shapes.get(n.shape)?.find((i) => i.id === n.id)?.scale).toBe(n.scale);
+    expect(pl.ends.get("room")).toEqual({
+      floor: "f1",
+      base: [1, slabTop(FLOOR_GAP), -2],
+      height: 0,
+    });
+    expect(pl.ends.get(n0.id)?.base).toEqual(n0.base);
+    expect(pl.index.has("room")).toBe(false);
   });
 });
 
 describe("links", () => {
-  it("draws nothing without links, and only Paint.links when there are some", () => {
+  it("draws every link in Paint.links into its style's batch, and nothing else", () => {
     const sc = scene(4);
     const empty = buildBatches(sc, paint([]));
-    expect(empty.lines.lit.length).toBe(0);
+    expect(empty.lines.selected.length).toBe(0);
     expect(empty.lines.rest.length).toBe(0);
 
     const r = rng(5);
@@ -152,19 +159,47 @@ describe("links", () => {
         to: b.id,
         rel: "x",
         sameFloor: a.floor === b.floor,
-        style: r() < 0.5 ? "lit" : "rest",
+        style: r() < 0.5 ? "selected" : "rest",
       });
     }
     // a link to an id the scene does not hold is skipped, never drawn to the origin
-    links.push({ from: "n0", to: "ghost", rel: "x", sameFloor: true, style: "lit" });
+    links.push({ from: "n0", to: "ghost", rel: "x", sameFloor: true, style: "selected" });
     const b = buildBatches(sc, paint(links));
     const per = CURVE_SEGMENTS * 6;
-    const lit = links.filter((l) => l.style === "lit" && l.to !== "ghost").length;
+    const sel = links.filter((l) => l.style === "selected" && l.to !== "ghost").length;
     const rest = links.filter((l) => l.style === "rest").length;
-    expect(b.lines.lit.length).toBe(lit * per);
+    expect(b.lines.selected.length).toBe(sel * per);
     expect(b.lines.rest.length).toBe(rest * per);
-    expect(lit).toBeGreaterThan(0);
+    expect(sel).toBeGreaterThan(0);
     expect(rest).toBeGreaterThan(0);
+  });
+
+  it("a selected region's outline joins the selected batch, on its slab, and only it", () => {
+    const sc = scene(21, 2, 4);
+    const region = (key: string, id: string, floor: string): SceneRegion => ({
+      key,
+      floor,
+      role: "region",
+      id,
+      label: id,
+      x: -2,
+      z: -1,
+      w: 4,
+      d: 3,
+    });
+    sc.regions.push(region("r:rack", "rack", "f0"), region("r:room", "room", "f1"));
+    const roles = new Map<string, Role>([["rack", "selected"]]);
+    const { selected, rest } = lineBatches(sc, paint([], roles), placeInstances(sc));
+    expect(rest.length).toBe(0);
+    // four sides, two points each
+    expect(selected.length / 3).toBe(8);
+    for (let i = 0; i < 8; i++) {
+      const p = at(selected, i);
+      expect(p[1]).toBeCloseTo(slabTop(0) + CURVE_LIFT, 5);
+      expect([-2, 2]).toContain(Math.round(p[0]));
+      expect([-1, 2]).toContain(Math.round(p[2]));
+    }
+    expect(lineBatches(sc, paint([]), placeInstances(sc)).selected.length).toBe(0);
   });
 
   it("a stair leaves the upper node's base and lands on the lower node's top, whichever way the link points", () => {
@@ -178,53 +213,39 @@ describe("links", () => {
       [lower.id, upper.id],
       [upper.id, lower.id],
     ] as const) {
-      const { lit } = lineBatches(
+      const { selected } = lineBatches(
         sc,
-        paint([{ from, to, rel: "x", sameFloor: false, style: "lit" }]),
+        paint([{ from, to, rel: "x", sameFloor: false, style: "selected" }]),
         pl,
       );
-      const n = lit.length / 3;
+      const n = selected.length / 3;
       expect(n).toBe(CURVE_SEGMENTS * 2);
-      close(at(lit, 0), upper.base);
-      close(at(lit, n - 1), [lower.base[0], lower.base[1] + lowerH, lower.base[2]]);
+      close(at(selected, 0), upper.base);
+      close(at(selected, n - 1), [lower.base[0], lower.base[1] + lowerH, lower.base[2]]);
       // it only ever goes down
       for (let i = 1; i < n; i++)
-        expect(at(lit, i)[1]).toBeLessThanOrEqual(at(lit, i - 1)[1] + 1e-5);
+        expect(at(selected, i)[1]).toBeLessThanOrEqual(at(selected, i - 1)[1] + 1e-5);
     }
   });
 
-  it("a same-floor curve stays at slab-top height and bows toward the centre by `bend`", () => {
-    const a: P3 = [6, 3.35, 2];
-    const b: P3 = [-1, 3.35, 7];
-    const mid: P3 = [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2];
-    const dist = (p: P3) => Math.hypot(p[0], p[2]);
-    let last = Infinity;
-    for (const bend of [0, 0.25, 0.5, 0.85, 1]) {
-      const pts = floorCurve(a, b, bend);
+  it("a same-floor link is an arc over the slab: ends lifted, never below, rising with its chord", () => {
+    const r = rng(17);
+    for (let k = 0; k < 20; k++) {
+      const y = slabTop(r() * 10);
+      const a: P3 = [(r() - 0.5) * 20, y, (r() - 0.5) * 20];
+      const b: P3 = [(r() - 0.5) * 20, y, (r() - 0.5) * 20];
+      const pts = floorCurve(a, b);
       expect(pts.length).toBe(CURVE_SEGMENTS + 1);
-      for (const p of pts) expect(p[1]).toBeCloseTo(a[1] + CURVE_LIFT, 9);
-      close(pts[0] as P3, [a[0], a[1] + CURVE_LIFT, a[2]]);
-      close(pts[CURVE_SEGMENTS] as P3, [b[0], b[1] + CURVE_LIFT, b[2]]);
-      // a quadratic's midpoint is (A + 2C + B) / 4, with C = M · (1 - bend): M · (1 - bend / 2)
+      close(pts[0] as P3, [a[0], y + CURVE_LIFT, a[2]]);
+      close(pts[CURVE_SEGMENTS] as P3, [b[0], y + CURVE_LIFT, b[2]]);
+      for (const p of pts) expect(p[1]).toBeGreaterThanOrEqual(y + CURVE_LIFT - 1e-9);
+      // a quadratic's midpoint is (A + 2C + B) / 4: ARC_RISE per unit of chord above the ends
+      const chord = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const m = pts[CURVE_SEGMENTS / 2] as P3;
-      expect(m[0]).toBeCloseTo(mid[0] * (1 - bend / 2), 6);
-      expect(m[2]).toBeCloseTo(mid[2] * (1 - bend / 2), 6);
-      expect(dist(m)).toBeLessThan(last);
-      last = dist(m);
+      expect(m[1]).toBeCloseTo(y + CURVE_LIFT + ARC_RISE * chord, 6);
+      expect(m[0]).toBeCloseTo((a[0] + b[0]) / 2, 6);
+      expect(m[2]).toBeCloseTo((a[2] + b[2]) / 2, 6);
     }
-    // the batch uses the floor's own bend
-    const sc = scene(7, 1, 2);
-    const plan = sc.plans.get("f0") as { bend: number };
-    const [n0, n1] = sc.nodes as [SceneNode, SceneNode];
-    const { rest } = lineBatches(
-      sc,
-      paint([{ from: n0.id, to: n1.id, rel: "x", sameFloor: true, style: "rest" }]),
-      placeInstances(sc),
-    );
-    close(
-      at(rest, CURVE_SEGMENTS),
-      floorCurve(n0.base, n1.base, plan.bend)[CURVE_SEGMENTS / 2] as P3,
-    );
   });
 
   it("the number of batches does not grow with the number of links", () => {
@@ -236,12 +257,12 @@ describe("links", () => {
         const a = sc.nodes[Math.floor(r() * 300)] as SceneNode;
         const b = sc.nodes[Math.floor(r() * 300)] as SceneNode;
         if (a.id !== b.id)
-          links.push({ from: a.id, to: b.id, rel: "x", sameFloor: false, style: "lit" });
+          links.push({ from: a.id, to: b.id, rel: "x", sameFloor: false, style: "selected" });
       }
       const bt = buildBatches(sc, paint(links));
       expect(bt.shapes.size).toBe(SHAPES.length);
-      expect(Object.keys(bt.lines).sort()).toEqual(["lit", "rest"]);
-      expect(bt.lines.lit).toBeInstanceOf(Float32Array);
+      expect(Object.keys(bt.lines).sort()).toEqual(["rest", "selected"]);
+      expect(bt.lines.selected).toBeInstanceOf(Float32Array);
     }
   });
 });
@@ -255,6 +276,9 @@ describe("roles", () => {
       neighbour: "#1c7ed6",
       slab: "#e9ebef",
       rim: "#9aa3b0",
+      linkRest: "#56606e",
+      linkRestOpacity: "0.35",
+      linkSelected: "#d9480f",
     },
     {
       background: "#16181c",
@@ -263,6 +287,9 @@ describe("roles", () => {
       neighbour: "#5aa9ff",
       slab: "#2a2e35",
       rim: "rgb(110, 118, 130)",
+      linkRest: "#c8ced8",
+      linkRestOpacity: "0.35",
+      linkSelected: "#ff8a4c",
     },
   ];
   const d = (a: string, b: string) => {
@@ -311,42 +338,64 @@ describe("roles", () => {
   });
 });
 
-describe("slabs and decos", () => {
-  it("rims sit at the slab's radius; circle decos and arc bands sit on the top", () => {
-    const decos: Deco[] = [
-      { type: "circle", key: "a:x", label: "x", size: 3, centre: { x: 2, z: -3 }, r: 1.5 },
-      { type: "arc", key: "k:y", label: "y", size: 4, r0: 6, r1: 8, a0: 0.3, a1: 2.1 },
-    ];
-    const y = 2 * FLOOR_GAP;
-    const lines = floorLines(y, decos);
-    const n = lines.length / 3;
-    let rims = 0;
-    let circle = 0;
-    for (let i = 0; i < n; i++) {
-      const p = at(lines, i);
-      if (Math.abs(Math.hypot(p[0], p[2]) - SLAB_RADIUS) < 1e-4) rims++;
-      else {
-        expect(Math.hypot(p[0] - 2, p[2] + 3)).toBeCloseTo(1.5, 4);
-        expect(p[1]).toBeGreaterThan(slabTop(y));
-        circle++;
+describe("slabs and regions", () => {
+  it("a slab's outline is its rectangle with rounded corners, centred on the origin", () => {
+    for (const [w, d] of [
+      [12, 8],
+      [30, 6],
+      [1, 0.8],
+    ] as [number, number][]) {
+      const pts = slabOutline(w, d);
+      expect(pts.length).toBe(4 * (CORNER_SEGMENTS + 1));
+      const xs = pts.map((p) => p[0]);
+      const zs = pts.map((p) => p[1]);
+      expect(Math.max(...xs)).toBeCloseTo(w / 2, 9);
+      expect(Math.min(...xs)).toBeCloseTo(-w / 2, 9);
+      expect(Math.max(...zs)).toBeCloseTo(d / 2, 9);
+      expect(Math.min(...zs)).toBeCloseTo(-d / 2, 9);
+      // no corner point of the rectangle itself: the corners are rounded
+      const r = Math.min(SLAB_CORNER, w / 2, d / 2);
+      for (const [x, z] of pts) {
+        expect(Math.abs(x)).toBeLessThanOrEqual(w / 2 + 1e-9);
+        expect(Math.abs(z)).toBeLessThanOrEqual(d / 2 + 1e-9);
+        const cx = Math.sign(x) * (w / 2 - r);
+        const cz = Math.sign(z) * (d / 2 - r);
+        if (Math.abs(x) > w / 2 - r + 1e-9 && Math.abs(z) > d / 2 - r + 1e-9)
+          expect(Math.hypot(x - cx, z - cz)).toBeCloseTo(r, 9);
       }
     }
-    expect(rims).toBeGreaterThan(0);
-    expect(circle).toBeGreaterThan(0);
-    const tri = floorBands(y, decos);
-    expect(tri.length % 9).toBe(0);
-    expect(tri.length).toBeGreaterThan(0);
-    for (let i = 0; i < tri.length / 3; i++) {
-      const p = at(tri, i);
-      const r = Math.hypot(p[0], p[2]);
-      expect(r).toBeGreaterThanOrEqual(6 - 1e-4);
-      expect(r).toBeLessThanOrEqual(8 + 1e-4);
-      const a = Math.atan2(p[2], p[0]);
-      expect(a).toBeGreaterThanOrEqual(0.3 - 1e-4);
-      expect(a).toBeLessThanOrEqual(2.1 + 1e-4);
-      expect(p[1]).toBeGreaterThan(slabTop(y));
+  });
+
+  it("a floor's lines are its rims at both faces and its own regions' outlines, on top", () => {
+    const floor = { id: "f1", label: "F1", y: 2 * FLOOR_GAP, width: 14, depth: 9 };
+    const reg = (key: string, fl: string): SceneRegion => ({
+      key,
+      floor: fl,
+      role: "region",
+      id: key,
+      label: key,
+      x: -3,
+      z: -2,
+      w: 5,
+      d: 4,
+    });
+    const lines = floorLines(floor, [reg("a", "f1"), reg("b", "f1"), reg("c", "f0")]);
+    const n = lines.length / 3;
+    const rimPts = 2 * slabOutline(14, 9).length;
+    // each rim is a closed polygon: one segment (two points) per vertex
+    expect(n).toBe(2 * rimPts + 2 * 8);
+    const top = floor.y + SLAB_THICKNESS / 2;
+    const bottom = floor.y - SLAB_THICKNESS / 2;
+    let above = 0;
+    for (let i = 0; i < n; i++) {
+      const p = at(lines, i);
+      if (p[1] > top + 1e-4) {
+        above++;
+        expect([-3, 2]).toContain(Math.round(p[0]));
+        expect([-2, 2]).toContain(Math.round(p[2]));
+      } else expect([top, bottom].some((y) => Math.abs(p[1] - y) < 1e-4)).toBe(true);
     }
-    expect(floorBands(y, [decos[0] as Deco]).length).toBe(0);
+    expect(above).toBe(2 * 8);
   });
 });
 
@@ -354,24 +403,44 @@ describe("the orthographic camera", () => {
   const W = 1200;
   const H = 800;
 
-  it("the bounding sphere holds every slab edge and the tallest solid on the top floor", () => {
+  it("the bounding sphere holds every slab corner and the tallest solid on the top floor", () => {
     for (const floors of [1, 3, 7]) {
       const sc = scene(11, floors, 0);
       const b = stackBounds(sc);
-      const top = sc.floors[floors - 1] as { y: number };
+      const top = sc.floors[floors - 1]!;
       const tallest = Math.max(...SHAPES.map((s) => solidHeight(s, 1)));
+      const inside = (p: P3) =>
+        expect(
+          Math.hypot(p[0] - b.centre[0], p[1] - b.centre[1], p[2] - b.centre[2]),
+        ).toBeLessThanOrEqual(b.radius);
       for (const f of sc.floors)
-        for (const p of [
-          [SLAB_RADIUS, f.y, 0],
-          [0, f.y, -SLAB_RADIUS],
-        ] as P3[])
-          expect(
-            Math.hypot(p[0] - b.centre[0], p[1] - b.centre[1], p[2] - b.centre[2]),
-          ).toBeLessThanOrEqual(b.radius);
-      const crown: P3 = [SLAB_RADIUS * 0.95, slabTop(top.y) + tallest, 0];
-      expect(Math.hypot(crown[0], crown[1] - b.centre[1], crown[2])).toBeLessThanOrEqual(b.radius);
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1])
+            for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2])
+              inside([(sx * f.width) / 2, y, (sz * f.depth) / 2]);
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1])
+          inside([(sx * top.width) / 2, slabTop(top.y) + tallest, (sz * top.depth) / 2]);
     }
     expect(stackBounds(scene(1, 7, 0)).radius).toBeGreaterThan(stackBounds(scene(1, 2, 0)).radius);
+    // a wider slab widens the sphere
+    const narrow = scene(2, 2, 0);
+    const wide = scene(2, 2, 0);
+    wide.floors[0]!.width *= 3;
+    expect(stackBounds(wide).radius).toBeGreaterThan(stackBounds(narrow).radius);
+    expect(stackBounds({ floors: [], nodes: [], regions: [], regionEnds: new Map() }).radius).toBe(
+      6,
+    );
+  });
+
+  it("the pose looks at the camera's target when it has one, else the centre", () => {
+    const b = stackBounds(scene(15, 3, 0));
+    const target: P3 = [2, -1, 3];
+    const p = cameraPose({ yaw: 40, tilt: 50, target }, b);
+    expect(p.target).toEqual(target);
+    const back = [0, 1, 2].map((i) => (p.position[i]! - target[i]!) / (3 * b.radius));
+    for (let i = 0; i < 3; i++) expect(back[i]).toBeCloseTo(-p.forward[i]!, 9);
+    expect(cameraPose({ yaw: 40, tilt: 50 }, b).target).toEqual(b.centre);
   });
 
   it("orbiting never changes the scale; only zoom does", () => {

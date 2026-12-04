@@ -119,6 +119,7 @@ async fn write_chain(dir: &Path) -> String {
         max_scan_nodes: 50,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
+        max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
     };
     let calls = [
         (

@@ -1187,6 +1187,7 @@ async fn a_review_enabled_kb_is_not_served() {
         max_scan_nodes: 50,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
+        max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
     };
     let set = |on: bool| serde_json::json!({"kb_id": "kb-site", "review_enabled": on});
     let m = "kb/review.set_policy";

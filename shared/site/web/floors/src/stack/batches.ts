@@ -6,19 +6,20 @@
 // here, without WebGL (principle #8).
 //
 // Draw calls are O(shapes + floors), never O(links): one instance list per
-// shape, one line batch per floor (rims and circle decos), one band mesh per
-// floor (arc decos), and exactly two link batches, "lit" and "rest".
+// shape, one line batch per floor (its rim and its region outlines), and
+// exactly two link batches, "selected" and "rest" (Amendment 2, B7).
 
 import {
   NODE_FOOTPRINT,
   SHAPES,
-  SLAB_RADIUS,
+  SLAB_CORNER,
   SLAB_THICKNESS,
-  type Deco,
   type P3,
   type Paint,
   type Role,
   type Scene,
+  type SceneFloor,
+  type SceneRegion,
   type ShapeName,
   type StackCamera,
   type StackTheme,
@@ -40,7 +41,7 @@ export type ShapeDims =
 
 /**
  * The six shapes (A1). Each one's widest horizontal diameter is within
- * NODE_FOOTPRINT, so solids at scale 1 and NODE_SPACING never touch; their
+ * NODE_FOOTPRINT, so solids up to scale 1.3 a LEAF_PITCH apart never touch; their
  * heights differ so the silhouette, not only the outline, tells the kind.
  */
 export const SHAPE_DIMS: Readonly<Record<ShapeName, ShapeDims>> = {
@@ -106,10 +107,10 @@ export interface End {
 }
 
 /**
- * The instance lists of a scene. A node's drawn scale is its own (a team, a
- * quantity) times its floor plan's `nodeScale`, so a dense floor shrinks its
- * solids rather than overlapping them. A node whose floor has no plan keeps
- * its own scale. A repeated id is drawn once (the first).
+ * The instance lists of a scene. The packing keeps leaves a pitch apart, so a
+ * node's drawn scale is its own (a team, a quantity). A repeated id is drawn
+ * once (the first). A region is no solid: its end is the centre of its
+ * rectangle, at height 0, so a link to a rack lands on the rack's outline.
  */
 export function placeInstances(scene: Scene): Placement {
   const shapes = new Map<ShapeName, Instance[]>();
@@ -118,13 +119,15 @@ export function placeInstances(scene: Scene): Placement {
   const ends = new Map<string, End>();
   for (const n of scene.nodes) {
     if (index.has(n.id)) continue;
-    const scale = n.scale * (scene.plans.get(n.floor)?.nodeScale ?? 1);
+    const scale = n.scale;
     const height = solidHeight(n.shape, scale);
     const list = shapes.get(n.shape) as Instance[];
     index.set(n.id, { shape: n.shape, i: list.length });
     list.push({ id: n.id, position: [n.base[0], n.base[1] + height / 2, n.base[2]], scale });
     ends.set(n.id, { floor: n.floor, base: n.base, height });
   }
+  for (const [id, e] of scene.regionEnds)
+    if (!ends.has(id)) ends.set(id, { floor: e.floor, base: e.base, height: 0 });
   return { shapes, index, ends };
 }
 
@@ -159,17 +162,21 @@ function cubic(a: P3, c1: P3, c2: P3, b: P3, t: number): P3 {
   ];
 }
 
+/** How high a same-floor arc rises, per world unit of its chord. */
+export const ARC_RISE = 0.18;
+
 /**
- * A same-floor link: a quadratic curve on the slab top, lifted CURVE_LIFT,
- * whose control point is the chord's midpoint pulled toward the slab centre
- * (the Y axis) by `bend`: 0 straight, 1 through the centre.
+ * A same-floor link: a quadratic arc rising over the slab, so it clears the
+ * solids it passes and never runs under a region's outline. It starts and
+ * ends on the slab top, lifted CURVE_LIFT, and peaks ARC_RISE per unit of
+ * its chord above it.
  */
-export function floorCurve(a: P3, b: P3, bend: number): P3[] {
+export function floorCurve(a: P3, b: P3): P3[] {
   const y = Math.max(a[1], b[1]) + CURVE_LIFT;
   const A: P3 = [a[0], y, a[2]];
   const B: P3 = [b[0], y, b[2]];
-  const k = 1 - Math.min(1, Math.max(0, bend));
-  const C: P3 = [((a[0] + b[0]) / 2) * k, y, ((a[2] + b[2]) / 2) * k];
+  const chord = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  const C: P3 = [(a[0] + b[0]) / 2, y + 2 * ARC_RISE * chord, (a[2] + b[2]) / 2];
   const out: P3[] = [];
   for (let i = 0; i <= CURVE_SEGMENTS; i++) out.push(quad(A, C, B, i / CURVE_SEGMENTS));
   return out;
@@ -192,7 +199,7 @@ export function stairCurve(upperBase: P3, lowerTop: P3): P3[] {
 
 /** The two link batches: segment endpoint pairs, xyz each (6 floats per segment). */
 export interface LineBatches {
-  lit: Float32Array;
+  selected: Float32Array;
   rest: Float32Array;
 }
 
@@ -212,37 +219,44 @@ function writeSegments(out: Float32Array, at: number, pts: readonly P3[]): numbe
   return o;
 }
 
+/** A link's sampled curve between two ends: an arc on one slab, else a stair. */
+function linkCurve(a: End, b: End): P3[] {
+  if (a.floor === b.floor) return floorCurve(a.base, b.base);
+  const [up, low] = a.base[1] >= b.base[1] ? [a, b] : [b, a];
+  return stairCurve(up.base, [low.base[0], low.base[1] + low.height, low.base[2]]);
+}
+
 /**
- * The link batches for a paint. Only `paint.links` are drawn (A5); a link
- * with an end the scene does not hold is skipped. The drawing follows the
- * scene: two ends on one floor are a curve on that slab; otherwise a stair,
- * from whichever end stands higher.
+ * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
+ * link with an end the scene does not hold is skipped. A selected region's
+ * outline joins the selected batch, so selecting a rack outlines it in the
+ * accent on its own floor and on every floor that groups by it.
  */
 export function lineBatches(scene: Scene, paint: Paint, placement: Placement): LineBatches {
   const drawn = paint.links.filter(
     (l) => l.from !== l.to && placement.ends.has(l.from) && placement.ends.has(l.to),
   );
+  const outlines = scene.regions.filter((r) => paint.roles.get(r.id) === "selected");
+  const floorY = new Map(scene.floors.map((f) => [f.id, f.y]));
+  const outline: number[] = [];
+  for (const r of outlines) {
+    const y = floorY.get(r.floor);
+    if (y !== undefined) pushRect(outline, r, slabTop(y) + CURVE_LIFT);
+  }
   // sized up front: a fixed number of floats per link
   const per = CURVE_SEGMENTS * 6;
-  const nLit = drawn.reduce((k, l) => k + (l.style === "lit" ? 1 : 0), 0);
-  const lit = new Float32Array(nLit * per);
-  const rest = new Float32Array((drawn.length - nLit) * per);
-  let oLit = 0;
+  const nSel = drawn.reduce((k, l) => k + (l.style === "selected" ? 1 : 0), 0);
+  const selected = new Float32Array(nSel * per + outline.length);
+  const rest = new Float32Array((drawn.length - nSel) * per);
+  let oSel = 0;
   let oRest = 0;
   for (const l of drawn) {
-    const a = placement.ends.get(l.from) as End;
-    const b = placement.ends.get(l.to) as End;
-    let pts: P3[];
-    if (a.floor === b.floor) {
-      pts = floorCurve(a.base, b.base, scene.plans.get(a.floor)?.bend ?? 0);
-    } else {
-      const [up, low] = a.base[1] >= b.base[1] ? [a, b] : [b, a];
-      pts = stairCurve(up.base, [low.base[0], low.base[1] + low.height, low.base[2]]);
-    }
-    if (l.style === "lit") oLit = writeSegments(lit, oLit, pts);
+    const pts = linkCurve(placement.ends.get(l.from) as End, placement.ends.get(l.to) as End);
+    if (l.style === "selected") oSel = writeSegments(selected, oSel, pts);
     else oRest = writeSegments(rest, oRest, pts);
   }
-  return { lit, rest };
+  selected.set(outline, oSel);
+  return { selected, rest };
 }
 
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */
@@ -270,17 +284,45 @@ export function buildBatches(scene: Scene, paint: Paint): Batches {
 
 // ---- slabs and decos --------------------------------------------------------
 
-/** Segments in a full circle (rims and circle decos). */
-export const CIRCLE_SEGMENTS = 96;
-/** Segments in an arc band, per full turn. */
-export const ARC_SEGMENTS_PER_TURN = 96;
+/** Segments per rounded corner of a slab's rim. */
+export const CORNER_SEGMENTS = 8;
 
-function pushCircle(out: number[], cx: number, cz: number, r: number, y: number): void {
-  for (let i = 0; i < CIRCLE_SEGMENTS; i++) {
-    const a0 = (i / CIRCLE_SEGMENTS) * Math.PI * 2;
-    const a1 = ((i + 1) / CIRCLE_SEGMENTS) * Math.PI * 2;
-    out.push(cx + r * Math.cos(a0), y, cz + r * Math.sin(a0));
-    out.push(cx + r * Math.cos(a1), y, cz + r * Math.sin(a1));
+/** A rectangle's outline at height y, as segment pairs: four sides. */
+function pushRect(out: number[], r: { x: number; z: number; w: number; d: number }, y: number) {
+  const [x0, z0, x1, z1] = [r.x, r.z, r.x + r.w, r.z + r.d];
+  out.push(x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1);
+  out.push(x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0);
+}
+
+/**
+ * A slab's outline: a rectangle of `width` × `depth` centred on the origin,
+ * with corners rounded by SLAB_CORNER (or less, for a small slab), as a
+ * closed polygon in the x–z plane. The renderer extrudes the same polygon.
+ */
+export function slabOutline(width: number, depth: number): [number, number][] {
+  const r = Math.max(0, Math.min(SLAB_CORNER, width / 2, depth / 2));
+  const hw = width / 2;
+  const hd = depth / 2;
+  const corners: [number, number, number][] = [
+    [hw - r, hd - r, 0],
+    [-hw + r, hd - r, Math.PI / 2],
+    [-hw + r, -hd + r, Math.PI],
+    [hw - r, -hd + r, (3 * Math.PI) / 2],
+  ];
+  const out: [number, number][] = [];
+  for (const [cx, cz, a0] of corners)
+    for (let i = 0; i <= CORNER_SEGMENTS; i++) {
+      const a = a0 + (i / CORNER_SEGMENTS) * (Math.PI / 2);
+      out.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]);
+    }
+  return out;
+}
+
+function pushPolygon(out: number[], pts: readonly [number, number][], y: number): void {
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i] as [number, number];
+    const [x1, z1] = pts[(i + 1) % pts.length] as [number, number];
+    out.push(x0, y, z0, x1, y, z1);
   }
 }
 
@@ -291,37 +333,15 @@ export function slabTop(y: number): number {
 
 /**
  * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces and every circle deco on the top (lifted a hair). One draw call.
+ * faces and every region's outline on the top (lifted a hair). One draw call.
  */
-export function floorLines(y: number, decos: readonly Deco[]): Float32Array {
+export function floorLines(floor: SceneFloor, regions: readonly SceneRegion[]): Float32Array {
   const out: number[] = [];
-  pushCircle(out, 0, 0, SLAB_RADIUS, y + SLAB_THICKNESS / 2);
-  pushCircle(out, 0, 0, SLAB_RADIUS, y - SLAB_THICKNESS / 2);
-  const top = slabTop(y) + CURVE_LIFT / 2;
-  for (const d of decos) if (d.type === "circle") pushCircle(out, d.centre.x, d.centre.z, d.r, top);
-  return new Float32Array(out);
-}
-
-/**
- * One floor's arc bands as triangles (xyz per vertex, three vertices each),
- * flat on the slab top: a band from r0 to r1 between angles a0 and a1
- * (radians, in the slab's x–z plane: x = r cos a, z = r sin a). One draw call.
- */
-export function floorBands(y: number, decos: readonly Deco[]): Float32Array {
-  const out: number[] = [];
-  const top = slabTop(y) + CURVE_LIFT / 4;
-  for (const d of decos) {
-    if (d.type !== "arc") continue;
-    const span = d.a1 - d.a0;
-    const n = Math.max(1, Math.ceil((Math.abs(span) / (Math.PI * 2)) * ARC_SEGMENTS_PER_TURN));
-    for (let i = 0; i < n; i++) {
-      const t0 = d.a0 + (span * i) / n;
-      const t1 = d.a0 + (span * (i + 1)) / n;
-      const p = (r: number, a: number) => [r * Math.cos(a), top, r * Math.sin(a)];
-      out.push(...p(d.r0, t0), ...p(d.r1, t0), ...p(d.r1, t1));
-      out.push(...p(d.r0, t0), ...p(d.r1, t1), ...p(d.r0, t1));
-    }
-  }
+  const rim = slabOutline(floor.width, floor.depth);
+  pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);
+  pushPolygon(out, rim, floor.y - SLAB_THICKNESS / 2);
+  const top = slabTop(floor.y) + CURVE_LIFT / 2;
+  for (const r of regions) if (r.floor === floor.id) pushRect(out, r, top);
   return new Float32Array(out);
 }
 
@@ -409,23 +429,28 @@ export interface Bounds {
 /** The tallest solid, so the top floor's solids stay inside the fitted sphere. */
 const TALLEST = Math.max(...SHAPES.map((s) => SHAPE_DIMS[s].height));
 
+/** The radius an empty scene is fitted to. */
+const EMPTY_RADIUS = 6;
+
 /**
- * The stack's bounding sphere, from the floors' heights and SLAB_RADIUS only,
- * so it depends on the floor count and never on the camera: a sphere of
- * radius hypot(SLAB_RADIUS, half the stack's height) around its middle, with
- * a small margin. An empty scene gets one slab's sphere.
+ * The stack's bounding sphere, from the floors' heights and slab sizes only,
+ * so it never depends on the camera: a sphere around the stack's middle whose
+ * radius covers the widest slab's half-diagonal and half the stack's height,
+ * with a small margin. An empty scene gets EMPTY_RADIUS.
  */
 export function stackBounds(scene: Scene): Bounds {
-  if (scene.floors.length === 0) return { centre: [0, 0, 0], radius: SLAB_RADIUS * 1.04 };
+  if (scene.floors.length === 0) return { centre: [0, 0, 0], radius: EMPTY_RADIUS };
   let lo = Infinity;
   let hi = -Infinity;
+  let half = 0;
   for (const f of scene.floors) {
     lo = Math.min(lo, f.y - SLAB_THICKNESS / 2);
     hi = Math.max(hi, f.y + SLAB_THICKNESS / 2 + TALLEST);
+    half = Math.max(half, Math.hypot(f.width / 2, f.depth / 2));
   }
   return {
     centre: [0, (lo + hi) / 2, 0],
-    radius: Math.hypot(SLAB_RADIUS, (hi - lo) / 2) * 1.04,
+    radius: Math.hypot(half, (hi - lo) / 2) * 1.04,
   };
 }
 
@@ -442,12 +467,17 @@ export interface Pose {
 const RAD = Math.PI / 180;
 
 /**
- * The camera's pose for a yaw and tilt (degrees) around the bounds' centre,
- * standing `3 · radius` away. Tilt 0 looks straight down, 90 side-on; up is
- * the direction of rising elevation, so it is defined at every tilt,
- * top-down included. Tilt is clamped to [0, 90].
+ * The camera's pose for a yaw and tilt (degrees) around its target (the
+ * bounds' centre when it has none), standing `3 · radius` away. Tilt 0 looks
+ * straight down, 90 side-on; up is the direction of rising elevation, so it
+ * is defined at every tilt, top-down included. Tilt is clamped to [0, 90].
+ * The reducer keeps the target within the sphere, so the stack stays between
+ * the near and far planes (camera-step.ts).
  */
-export function cameraPose(cam: StackCamera, b: Bounds): Pose {
+export function cameraPose(
+  cam: Pick<StackCamera, "yaw" | "tilt"> & { zoom?: number; target?: P3 },
+  b: Bounds,
+): Pose {
   const el = (90 - Math.min(90, Math.max(0, cam.tilt))) * RAD;
   const yaw = cam.yaw * RAD;
   const ce = Math.cos(el);
@@ -463,7 +493,7 @@ export function cameraPose(cam: StackCamera, b: Bounds): Pose {
     forward[0] * up[1] - forward[1] * up[0],
   ];
   const d = 3 * b.radius;
-  const c = b.centre;
+  const c = cam.target ?? b.centre;
   return {
     position: [c[0] + back[0] * d, c[1] + back[1] * d, c[2] + back[2] * d],
     target: c,

@@ -259,6 +259,7 @@ self_issued_token_ttl_secs = 3600               # default lifetime of `token min
 self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` refuses to exceed
 # kb_query_max_scan_nodes = 500                 # search/agenda/health scan cap — see below
 # kb_query_max_model_nodes = 25000              # kb/query.floor_model refuses above this — see below
+# kb_query_max_model_ports = 20000              # ... and above this many port rows — see below
 # site_enabled = true                          # the live KB site, GET /kb/<kb-id>/<id> (ADR-119)
 # site_cache_kbs = 8                           # KBs whose derived site is held; 0 = derive per request
 # attachments_enabled = true                   # a KB's attachments (ADR-115), below
@@ -311,6 +312,19 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 
   About 280 bytes a node, so the response meets `kb/query.get`'s 10 MiB cap near 36,000 nodes;
   raise the cap only with that in view.
+- **Port rows have their own cap.** A map's port tables (ADR-121 Amendment 1) sit inside notes
+  already counted, but each row grows the answer, so above `kb_query_max_model_ports` rows (all
+  nodes' together) the model is refused, never cut. The default, 20,000, comes from a measurement
+  of switches whose every port is a confirmed link:
+
+  | Port rows | Time | Response | Peak memory added |
+  |---|---|---|---|
+  | 960 | 55 ms | 0.17 MB | +8 MB |
+  | 9,600 | 386 ms | 1.7 MB | +40 MB |
+  | 48,000 | 1,907 ms | 8.6 MB | +154 MB |
+  | 96,000 | 3,837 ms | 17.5 MB | +280 MB |
+
+  About 180 bytes a row: 20,000 rows beside the 20,000-node estate's 5.9 MB stays under 10 MiB.
 - **`kb/query.my_kbs` lists the caller's own KBs.** It takes no `kb_id` and answers
   `{"kbs": [{"kb_id", "title", "role", "encryption", "review_enabled"}]}`, sorted by `kb_id`: every KB
   on this daemon the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`,

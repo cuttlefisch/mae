@@ -1,19 +1,16 @@
 // @vitest-environment happy-dom
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The layout switch, the pin's switch and their persistence (ADR-122
-// Amendment 1, A2 and A7), plus the pin's DOM (here-dom.ts).
+// The pin's switch and its persistence (ADR-122 Amendment 1, A7), plus the
+// pin's DOM (here-dom.ts). There is no layout switch (Amendment 2, B4).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_LAYOUT, LAYOUTS, type LayoutName } from "../src/stack/contract";
 import {
   createHereToggle,
-  createLayoutSwitch,
   HERE_KEY,
-  LAYOUT_KEY,
-  layoutLabel,
-  loadChoice,
-  saveChoice,
+  loadHere,
+  saveHere,
   type ChoiceStorage,
 } from "../src/stack/switches";
+import * as switches from "../src/stack/switches";
 import { createHere, HERE_MAX_TITLE_CHARS, hereTitle } from "../src/stack/here-dom";
 import { overlaps } from "../src/labels";
 
@@ -23,114 +20,15 @@ function host(): HTMLElement {
   return el;
 }
 
-const radios = (root: ParentNode): HTMLButtonElement[] => [
-  ...root.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-];
-const checked = (root: ParentNode): string[] =>
-  radios(root)
-    .filter((b) => b.getAttribute("aria-checked") === "true")
-    .map((b) => b.getAttribute("data-layout")!);
-const key = (el: Element, k: string): void => {
-  el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
-};
-
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
 
-describe("layout switch", () => {
-  it("is a radio group with exactly one checked radio and one tab stop", () => {
-    for (const initial of LAYOUTS) {
-      const p = host();
-      createLayoutSwitch(p, "es", initial, () => {});
-      const g = p.querySelector('[role="radiogroup"]')!;
-      expect(g.getAttribute("aria-label")).toBeTruthy();
-      expect(radios(g)).toHaveLength(3);
-      expect(checked(g)).toEqual([initial]);
-      expect(radios(g).filter((b) => b.tabIndex === 0)).toHaveLength(1);
-      expect(
-        radios(g)
-          .find((b) => b.tabIndex === 0)!
-          .getAttribute("data-layout"),
-      ).toBe(initial);
-    }
-  });
-
-  it("names the layouts in the reader's language", () => {
-    const es = host();
-    createLayoutSwitch(es, "es-ES", "chords", () => {});
-    expect(radios(es).map((b) => b.textContent)).toEqual(["Cuerdas", "Anillos", "Globos"]);
-    const en = host();
-    createLayoutSwitch(en, "en", "chords", () => {});
-    expect(radios(en).map((b) => b.textContent)).toEqual(["Chords", "Rings", "Bubbles"]);
-    expect(layoutLabel("bubbles", "ES")).toBe("Globos");
-  });
-
-  it("moves the choice and the focus with the arrow keys, wrapping, and reports each move", () => {
-    const p = host();
-    const seen: LayoutName[] = [];
-    createLayoutSwitch(p, "en", "chords", (v) => seen.push(v));
-    const g = p.querySelector('[role="radiogroup"]')!;
-    key(radios(g)[0]!, "ArrowRight");
-    expect(checked(g)).toEqual(["rings"]);
-    expect(document.activeElement).toBe(radios(g)[1]);
-    key(radios(g)[1]!, "ArrowDown");
-    key(radios(g)[2]!, "ArrowRight");
-    expect(checked(g)).toEqual(["chords"]);
-    key(radios(g)[0]!, "ArrowLeft");
-    expect(checked(g)).toEqual(["bubbles"]);
-    key(radios(g)[2]!, "ArrowUp");
-    key(radios(g)[1]!, "Home");
-    key(radios(g)[0]!, "End");
-    expect(seen).toEqual(["rings", "bubbles", "chords", "bubbles", "rings", "chords", "bubbles"]);
-    // One tab stop after every move.
-    expect(radios(g).filter((b) => b.tabIndex === 0)).toHaveLength(1);
-    // Other keys are left alone.
-    key(radios(g)[2]!, "a");
-    expect(seen).toHaveLength(7);
-  });
-
-  it("chooses on click, and reports only a change", () => {
-    const p = host();
-    const seen: LayoutName[] = [];
-    createLayoutSwitch(p, "en", "rings", (v) => seen.push(v));
-    radios(p)[1]!.click();
-    expect(seen).toEqual([]);
-    radios(p)[2]!.click();
-    expect(seen).toEqual(["bubbles"]);
-    expect(checked(p)).toEqual(["bubbles"]);
-  });
-
-  it("set() shows a value without reporting it, and ignores an unknown one", () => {
-    const p = host();
-    const seen: LayoutName[] = [];
-    const s = createLayoutSwitch(p, "en", "chords", (v) => seen.push(v));
-    s.set("bubbles");
-    expect(checked(p)).toEqual(["bubbles"]);
-    s.set("pie" as LayoutName);
-    expect(checked(p)).toEqual(["bubbles"]);
-    expect(seen).toEqual([]);
-    // Arrow keys move from what set() showed.
-    key(radios(p)[2]!, "ArrowRight");
-    expect(seen).toEqual(["chords"]);
-  });
-
-  it("an unknown initial value shows the default", () => {
-    const p = host();
-    createLayoutSwitch(p, "en", "pie" as LayoutName, () => {});
-    expect(checked(p)).toEqual([DEFAULT_LAYOUT]);
-  });
-
-  it("destroy() removes it and stops listening", () => {
-    const p = host();
-    const seen: LayoutName[] = [];
-    const s = createLayoutSwitch(p, "en", "chords", (v) => seen.push(v));
-    const b = radios(p)[0]!;
-    s.destroy();
-    expect(p.querySelector('[role="radiogroup"]')).toBeNull();
-    key(b, "ArrowRight");
-    expect(seen).toEqual([]);
+describe("no layout switch", () => {
+  it("exports nothing that draws or stores a layout", () => {
+    const names = Object.keys(switches);
+    expect(names.filter((n) => /layout/i.test(n))).toEqual([]);
   });
 });
 
@@ -184,57 +82,43 @@ const throwing: ChoiceStorage = {
 };
 
 describe("persistence", () => {
-  it("round-trips every layout and both pin states", () => {
+  it("round-trips both pin states under its one key", () => {
     const s = memory();
-    for (const l of LAYOUTS) {
-      expect(saveChoice(LAYOUT_KEY, l, s)).toBe(true);
-      expect(loadChoice(LAYOUT_KEY, DEFAULT_LAYOUT, s)).toBe(l);
-    }
     for (const on of [true, false]) {
-      expect(saveChoice(HERE_KEY, on, s)).toBe(true);
-      expect(loadChoice(HERE_KEY, !on, s)).toBe(on);
+      expect(saveHere(on, s)).toBe(true);
+      expect(loadHere(!on, s)).toBe(on);
     }
-    expect([...s.data.keys()].sort()).toEqual(["mae-floors-here", "mae-floors-layout"]);
+    expect([...s.data.keys()]).toEqual([HERE_KEY]);
   });
 
   it("falls back on a missing or invalid stored value", () => {
     const s = memory();
-    expect(loadChoice(LAYOUT_KEY, "rings", s)).toBe("rings");
-    expect(loadChoice(HERE_KEY, true, s)).toBe(true);
-    for (const bad of ["pie", "", "Chords", " chords", "null", "__proto__", "constructor"]) {
-      s.data.set(LAYOUT_KEY, bad);
-      expect(loadChoice(LAYOUT_KEY, "bubbles", s)).toBe("bubbles");
-      // A fallback that is not a layout gives the default.
-      expect(loadChoice(LAYOUT_KEY, "pie" as LayoutName, s)).toBe(DEFAULT_LAYOUT);
-    }
-    for (const bad of ["true", "yes", "2", ""]) {
+    expect(loadHere(true, s)).toBe(true);
+    for (const bad of ["true", "yes", "2", "", " 1", "__proto__"]) {
       s.data.set(HERE_KEY, bad);
-      expect(loadChoice(HERE_KEY, false, s)).toBe(false);
-      expect(loadChoice(HERE_KEY, true, s)).toBe(true);
+      expect(loadHere(false, s)).toBe(false);
+      expect(loadHere(true, s)).toBe(true);
     }
   });
 
   it("never writes an invalid value", () => {
     const s = memory();
-    expect(saveChoice(LAYOUT_KEY, "pie" as LayoutName, s)).toBe(false);
-    expect(saveChoice(HERE_KEY, "1" as unknown as boolean, s)).toBe(false);
+    expect(saveHere("1" as unknown as boolean, s)).toBe(false);
     expect(s.data.size).toBe(0);
   });
 
   it("survives storage that throws, or is absent, without throwing", () => {
-    expect(loadChoice(LAYOUT_KEY, "rings", throwing)).toBe("rings");
-    expect(loadChoice(HERE_KEY, true, throwing)).toBe(true);
-    expect(saveChoice(LAYOUT_KEY, "rings", throwing)).toBe(false);
-    expect(saveChoice(HERE_KEY, true, throwing)).toBe(false);
-    expect(loadChoice(LAYOUT_KEY, "rings", null)).toBe("rings");
-    expect(saveChoice(HERE_KEY, true, null)).toBe(false);
+    expect(loadHere(true, throwing)).toBe(true);
+    expect(saveHere(true, throwing)).toBe(false);
+    expect(loadHere(false, null)).toBe(false);
+    expect(saveHere(true, null)).toBe(false);
   });
 
   it("uses window.localStorage by default, and survives it throwing on access", () => {
     window.localStorage.clear();
-    expect(saveChoice(LAYOUT_KEY, "bubbles")).toBe(true);
-    expect(window.localStorage.getItem("mae-floors-layout")).toBe("bubbles");
-    expect(loadChoice(LAYOUT_KEY, DEFAULT_LAYOUT)).toBe("bubbles");
+    expect(saveHere(false)).toBe(true);
+    expect(window.localStorage.getItem(HERE_KEY)).toBe("0");
+    expect(loadHere(true)).toBe(false);
     window.localStorage.clear();
     // A sandboxed frame throws on merely reading `localStorage`.
     const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -245,14 +129,14 @@ describe("persistence", () => {
       },
     });
     try {
-      expect(loadChoice(LAYOUT_KEY, "rings")).toBe("rings");
-      expect(saveChoice(LAYOUT_KEY, "rings")).toBe(false);
+      expect(loadHere(true)).toBe(true);
+      expect(saveHere(true)).toBe(false);
     } finally {
       if (desc) Object.defineProperty(globalThis, "localStorage", desc);
     }
     vi.stubGlobal("localStorage", throwing);
-    expect(loadChoice(HERE_KEY, false)).toBe(false);
-    expect(saveChoice(HERE_KEY, true)).toBe(false);
+    expect(loadHere(false)).toBe(false);
+    expect(saveHere(true)).toBe(false);
   });
 });
 

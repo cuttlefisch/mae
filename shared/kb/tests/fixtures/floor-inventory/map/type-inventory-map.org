@@ -1,0 +1,436 @@
+:PROPERTIES:
+:ID: type:inventory-map
+:KIND: kb-type
+:TYPE_VERSION: 1
+:MAP: in
+:MAP_FACET: layer
+:END:
+#+title: Inventory map
+
+An invented company's system map with its whole inventory (ADR-121 Amendment 1,
+ADR-122 Amendment 2). Containment is placement at every depth: site, building,
+area, room, rack, device. Every placement relation is `0..1`, so a node rests
+on at most one thing. Devices that have ports carry a `ports` record table.
+
+* Vocabulary layer
+:PROPERTIES:
+:DECL: kind
+:NAME: layer
+:VOCABULARY: closed
+:FACET: ordered
+:END:
+
+** Physical
+:PROPERTIES:
+:ID: layer:physical
+:ORDER: 1
+:END:
+
+** Data link
+:PROPERTIES:
+:ID: layer:datalink
+:ORDER: 2
+:END:
+
+** Network
+:PROPERTIES:
+:ID: layer:network
+:ORDER: 3
+:END:
+
+** Hosts
+:PROPERTIES:
+:ID: layer:hosts
+:ORDER: 4
+:END:
+
+** Services and applications
+:PROPERTIES:
+:ID: layer:services
+:ORDER: 5
+:END:
+
+** Organisation
+:PROPERTIES:
+:ID: layer:organisation
+:ORDER: 6
+:END:
+
+* Kind site
+:PROPERTIES:
+:DECL: kind
+:NAME: site
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind building
+:PROPERTIES:
+:DECL: kind
+:NAME: building
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind area
+:PROPERTIES:
+:DECL: kind
+:NAME: area
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind room
+:PROPERTIES:
+:DECL: kind
+:NAME: room
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind desk
+:PROPERTIES:
+:DECL: kind
+:NAME: desk
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind rack
+:PROPERTIES:
+:DECL: kind
+:NAME: rack
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind ups
+:PROPERTIES:
+:DECL: kind
+:NAME: ups
+:FACET_LAYER: layer:physical
+:END:
+
+* Kind device
+:PROPERTIES:
+:DECL: kind
+:NAME: device
+:FACET_LAYER: layer:physical
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind switch
+:PROPERTIES:
+:DECL: kind
+:NAME: switch
+:FACET_LAYER: layer:datalink
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind access-point
+:PROPERTIES:
+:DECL: kind
+:NAME: access-point
+:FACET_LAYER: layer:datalink
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind vlan
+:PROPERTIES:
+:DECL: kind
+:NAME: vlan
+:FACET_LAYER: layer:datalink
+:END:
+
+* Kind subnet
+:PROPERTIES:
+:DECL: kind
+:NAME: subnet
+:FACET_LAYER: layer:network
+:END:
+
+* Kind router
+:PROPERTIES:
+:DECL: kind
+:NAME: router
+:FACET_LAYER: layer:network
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind firewall
+:PROPERTIES:
+:DECL: kind
+:NAME: firewall
+:FACET_LAYER: layer:network
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind hypervisor
+:PROPERTIES:
+:DECL: kind
+:NAME: hypervisor
+:FACET_LAYER: layer:hosts
+:END:
+
+* Kind bare-metal-os
+:PROPERTIES:
+:DECL: kind
+:NAME: bare-metal-os
+:FACET_LAYER: layer:hosts
+:END:
+
+* Kind vm
+:PROPERTIES:
+:DECL: kind
+:NAME: vm
+:FACET_LAYER: layer:hosts
+:PORTS: ports
+:END:
+#+NAME: ports
+| column    | required | value                                              |
+|-----------+----------+----------------------------------------------------|
+| port      | yes      | string                                             |
+| peer      | no       | ref(device switch access-point firewall router vm) |
+| peer_port | no       | string                                             |
+| mode      | no       | pattern(^(access\vert{}trunk)$)                    |
+| vlan      | no       | ref(vlan)                                          |
+| vlans     | no       | ref(vlan)                                          |
+| native    | no       | ref(vlan)                                          |
+| speed     | no       | string                                             |
+| media     | no       | pattern(^(copper\vert{}fibre\vert{}sfp)$)          |
+| lag       | no       | string                                             |
+| parent    | no       | string                                             |
+| patch     | no       | string                                             |
+| jack      | no       | string                                             |
+| mac       | no       | string                                             |
+| ip        | no       | string                                             |
+| ssid      | no       | string                                             |
+| subnet    | no       | ref(subnet)                                        |
+
+* Kind app
+:PROPERTIES:
+:DECL: kind
+:NAME: app
+:FACET_LAYER: layer:services
+:END:
+
+* Kind service-instance
+:PROPERTIES:
+:DECL: kind
+:NAME: service-instance
+:FACET_LAYER: layer:services
+:END:
+
+* Kind team
+:PROPERTIES:
+:DECL: kind
+:NAME: team
+:FACET_LAYER: layer:organisation
+:END:
+
+* Kind person
+:PROPERTIES:
+:DECL: kind
+:NAME: person
+:FACET_LAYER: layer:organisation
+:END:
+
+* Kind service
+:PROPERTIES:
+:DECL: kind
+:NAME: service
+:REGION: has-instance
+:END:
+A logical service that runs on several hosts: drawn as a hull over its
+instances, never as a node and never placed (ADR-121 Amendment 1, E4).
+
+* Relation located-in
+:PROPERTIES:
+:DECL: relation
+:NAME: located-in
+:DOMAIN: building area room desk
+:RANGE: site building area room
+:CARDINALITY: 0..1
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation installed-in
+:PROPERTIES:
+:DECL: relation
+:NAME: installed-in
+:DOMAIN: rack ups device switch access-point router firewall
+:RANGE: rack room
+:CARDINALITY: 0..1
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation runs-on
+:PROPERTIES:
+:DECL: relation
+:NAME: runs-on
+:INVERSE: runs
+:DOMAIN: hypervisor bare-metal-os app service-instance
+:RANGE: device vm bare-metal-os
+:CARDINALITY: 0..1
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation hosted-on
+:PROPERTIES:
+:DECL: relation
+:NAME: hosted-on
+:INVERSE: hosts
+:DOMAIN: vm
+:RANGE: hypervisor
+:CARDINALITY: 0..1
+:PLACEMENT: true
+:CROSSES_FACET: layer
+:END:
+
+* Relation powered-by
+:PROPERTIES:
+:DECL: relation
+:NAME: powered-by
+:INVERSE: powers
+:DOMAIN: rack device switch router firewall
+:RANGE: ups
+:END:
+
+* Relation stacked-with
+:PROPERTIES:
+:DECL: relation
+:NAME: stacked-with
+:DOMAIN: switch
+:RANGE: switch
+:END:
+
+* Relation has-instance
+:PROPERTIES:
+:DECL: relation
+:NAME: has-instance
+:INVERSE: instance-of
+:DOMAIN: service
+:RANGE: service-instance
+:END:
+
+* Relation uses
+:PROPERTIES:
+:DECL: relation
+:NAME: uses
+:DOMAIN: app service-instance
+:RANGE: app service-instance
+:END:
+
+* Relation member-of
+:PROPERTIES:
+:DECL: relation
+:NAME: member-of
+:DOMAIN: person
+:RANGE: team
+:END:
+
+* Relation operates
+:PROPERTIES:
+:DECL: relation
+:NAME: operates
+:INVERSE: operated-by
+:DOMAIN: team
+:RANGE: app service-instance
+:END:

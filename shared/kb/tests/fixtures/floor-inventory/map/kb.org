@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: kb:1a7e0000-0000-4000-8000-000000000001
+:KIND: kb-declaration
+:KB_ID: 1a7e0000-0000-4000-8000-000000000001
+:END:
+#+title: inventory map

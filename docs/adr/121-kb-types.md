@@ -932,3 +932,142 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
   accepted this, on condition that T1's gate still measures items 1 and 4.
 
 **M:** the web core's seam review is pending. It arrives as a second batch.
+
+## Amendment 1 (2026-12-04): inventory in a map, port tables and containment
+
+The owner asked for the system map's floors to carry the real inventory: every switch, server and router on
+its own floor, tied to where it physically is, and every port with what it connects to. Two checks preceded
+this text:
+- the floors view's host checked it against its wrapper;
+- the infrastructure session checked it against the real inventory's shapes: a firewall with a hardware
+  switch, VLAN subinterfaces and a Wi-Fi controller, a hypervisor's VM NICs, and laptops on Wi-Fi and VPN.
+
+Everything here is additive. `floor_model/1` stays the contract's version. Its schema admits fields it does
+not name, and the view ignores fields it does not know (D16).
+
+**E1. Port tables are record tables (D5.9) a kind marks `:PORTS:`.** A device note holds one table, named
+by the kind's `:PORTS:` value (`:PORTS: ports`):
+
+```org
+#+NAME: ports
+| port     | peer                    | peer_port | mode   | vlan                 | lag | parent |
+|----------+-------------------------+-----------+--------+----------------------+-----+--------|
+| ge-0/0/1 | [[id:srv-alpha][alpha]] | eno1      | access | [[id:vlan-100][100]] |     |        |
+| ge-0/0/2 |                         |           |        |                      |     |        |
+| ae0      |                         |           | trunk  |                      |     |        |
+| ge-0/0/9 | [[id:sw-b][sw-b]]       | ge-0/0/9  |        |                      | ae0 |        |
+| ae0.100  |                         |           |        | [[id:vlan-100][100]] |     | ae0    |
+```
+
+- **Columns.** Only `port` is required.
+  - `port`: text, required, unique within the note.
+  - `peer`: one or more links to nodes. A shared port (a bridge, an access point, an unmanaged switch)
+    lists several, and then leaves `peer_port` empty.
+  - `peer_port`: text, the port's name on the peer's side.
+  - `mode` (`access` | `trunk`), `vlan` (a link to a VLAN node), `vlans` (links), `native` (a link).
+  - `speed`, `media` (`copper` | `fibre` | `sfp`).
+  - `lag`: the bond this port is a member of, a `port` of the same table.
+  - `parent`: the port a logical interface sits on, a `port` of the same table. It covers a VLAN
+    subinterface on a port or bond, a member of a hardware or virtual switch, and a bridge over its NIC.
+  - `patch` and `jack`: text. The panel position and the wall jack are attributes; `peer` stays the
+    logical end device.
+  - `mac`, `ip`, `ssid`: text. `subnet`: a link to a subnet node. This is how an interface attaches to
+    the network floor.
+  - Any further column is a free text attribute.
+- **Partial tables are normal.** A note may list some of its ports, and a device may have no table yet.
+  Neither fails a check, and neither do one-sided or unspecified ends.
+- **A device with no wired ports** (a laptop on Wi-Fi or VPN, a phone) carries a one-row table:
+  `wifi | <the access point> | | | | | |` with its `ssid`, `ip` and `subnet`. Addresses live in port
+  tables only, never in node properties, so there is one place to look.
+- **Checks (D6), from the existing vocabulary** (declared here; not yet implemented: today's checker
+  runs a body-link `dangling` check only, and reads no record-table column):
+  - `required` and `unique` on `port`;
+  - `ref-form` and `dangling` on the link columns;
+  - `dangling` on `lag` and `parent`, which must name a row of the same table;
+  - `acyclic` on `parent`.
+  Agreement between the two ends of a connection is not a check in this version; the model reports it
+  (E3).
+- **The page renders the table as written.** Each peer cell is an ordinary body link, so the peer's
+  backlinks show it.
+
+**E2. A table's rows are read once, by `mae-kb`, over `mae-org`'s table parse.** D5.9's declaration
+side is built (`mae_kbtypes` reads a kind's record-table schema). Nothing read an instance table's rows
+before this amendment. The reader is built once, for `floor_model`, and D6's table checks, not yet built, are to use it.
+
+**E3. `floor_model/1` gains three fields.**
+
+```jsonc
+"ports": {                        // per node with a table: every row, in table order
+  "sw-a": [
+    {"port": "ge-0/0/1", "peer": ["srv-alpha"], "peer_port": "eno1",
+     "attrs": {"mode": "access", "vlan": ["vlan-100"]}},
+    {"port": "ge-0/0/2"},
+    {"port": "ae0.100", "attrs": {"parent": "ae0", "vlan": ["vlan-100"]}}
+  ]
+},
+"port_links": [                   // one per connection, whichever side or sides state it
+  {"a": {"node": "srv-alpha", "port": "eno1"}, "b": {"node": "sw-a", "port": "ge-0/0/1"},
+   "stated_by": ["srv-alpha", "sw-a"]}
+],
+"port_conflicts": [               // two tables that disagree: never drawn, never picked (D10)
+  {"node": "sw-a", "port": "ge-0/0/3", "claims": [ … ]}
+]
+```
+
+- **A connection is one fact, written from either side (D5.7).**
+  - Each stated `(port → peer, peer_port)` is a `port_link`. `stated_by` names the sides whose tables
+    say so: one side is normal, both is confirmation.
+  - An empty `peer`, or an empty `peer_port`, is unspecified, never a conflict.
+  - A shared port's listed peers are each a link.
+  - A **conflict** is when A says `A:p → B:q`, and B's one row `q` names peers that do not include A,
+    or names A alone at a port other than `p`. Every claim touching `B:q` is listed under it in
+    `port_conflicts`, and none is drawn, not even a claim both of its ends confirm.
+- **Link-valued cells are edges.** A cell in a column the schema types as a link (`vlan`, `vlans`,
+  `native`, `subnet`, `peer`) is given in `attrs` as node ids. So selecting a VLAN or a subnet lights
+  the devices whose ports name it.
+- **Hidden peers.** A peer the reader cannot read sets `some_hidden`, as any other link does, and is
+  never listed.
+- **Size.** Port rows sit inside notes the model already reads, so they do not count against
+  `max_model_nodes`. They grow the answer, so they get their own cap, `max_model_ports`, set from a
+  measurement as `max_model_nodes` was. Above it the model is refused with its reason, never truncated.
+
+**E4. Containment is placement, with cardinality one, and is never a link.**
+- A relation used for containment is `:PLACEMENT: true` and declares `:CARDINALITY: 0..1`: a node rests on at most one thing.
+  - A node with two placement targets fails the type's cardinality check.
+  - Placement must be acyclic (`acyclic`).
+  - The view draws a node with two targets, or in a cycle, unplaced and names it. It never picks one.
+- **Physical containment is placement at every depth:** site › building or area › room › rack › device.
+  A room is `located-in` its area, a rack is `installed-in` its room, a device is `installed-in` its rack.
+  A relation between a room and the racks in it that is not marked placement is a type error in a map
+  type, not a style choice. The floors view draws the room as a region with its racks inside it. It never
+  draws the room and the racks side by side with a line between them (ADR-122 Amendment 2, B3).
+- **A placement range may name several kinds.** `installed-in` accepts a rack or a room, so an access
+  point, a desk switch, a meeting-room screen or a NAS on a shelf sits directly in its room.
+- **Feeding and stacking are not placement.** `powered-by` (a UPS or PDU feeding devices) and
+  `stacked-with` (switches in one stack across racks) are ordinary relations. They are drawn as links, and
+  never move a node.
+- **A service on several hosts** is instances plus a logical service:
+  - each instance node `runs-on` one host or VM, so each is placed once;
+  - the logical service is a region (`:REGION: has-instance`, inverse `instance-of`) whose members are its
+    instances. The view draws it as a hull over them.
+
+  Nothing is ever placed in two places.
+
+**E5. The example map type** (`docs/verification/fixtures/floor-model/`, fictional) declares the layer set
+the owner asked for, in `:ORDER:`:
+- **Physical:** site, area, room, desk, rack, device, UPS. `located-in` and `installed-in` are placement.
+- **Data link:** switch and VLAN. A switch is `installed-in` its rack, carries `:PORTS:`, and may be
+  `stacked-with` another switch.
+- **Network:** subnet, router and firewall. A router or firewall is `installed-in` its rack and carries
+  `:PORTS:`.
+- **Hosts:** hypervisor, bare-metal OS and VM. A hypervisor `runs-on` its device, and a VM is `hosted-on`
+  its hypervisor. Servers carry `:PORTS:` (their NICs).
+- **Services and applications:** one floor. Each service `runs-on` a host or VM.
+- **Organisation:** people and teams, as before.
+
+Its estate has the shape of a real one, with every name invented:
+- a server room with two racks and a lab with four;
+- an office with numbered desks and two meeting rooms;
+- UPS units in racks;
+- a switch stack across two racks;
+- full port tables, a bond, VLAN subinterfaces, hypervisors with VMs, and a service with two instances.

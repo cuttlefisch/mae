@@ -1,0 +1,2186 @@
+{
+  "schema": "floor_model/1",
+  "kb": "1a7e0000-0000-4000-8000-000000000001",
+  "type": "type:inventory-map",
+  "facet": "layer",
+  "floors": [
+    {
+      "id": "layer:physical",
+      "label": "Physical",
+      "order": 1,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:physical"
+      }
+    },
+    {
+      "id": "layer:datalink",
+      "label": "Data link",
+      "order": 2,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:datalink"
+      }
+    },
+    {
+      "id": "layer:network",
+      "label": "Network",
+      "order": 3,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:network"
+      }
+    },
+    {
+      "id": "layer:hosts",
+      "label": "Hosts",
+      "order": 4,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:hosts"
+      }
+    },
+    {
+      "id": "layer:services",
+      "label": "Services and applications",
+      "order": 5,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:services"
+      }
+    },
+    {
+      "id": "layer:organisation",
+      "label": "Organisation",
+      "order": 6,
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "layer:organisation"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ap:lyra",
+      "kind": "access-point",
+      "label": "Access point Lyra",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ap:lyra"
+      }
+    },
+    {
+      "id": "ap:orion",
+      "kind": "access-point",
+      "label": "Access point Orion",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ap:orion"
+      }
+    },
+    {
+      "id": "app:build-agent",
+      "kind": "app",
+      "label": "Build agent",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "app:build-agent"
+      }
+    },
+    {
+      "id": "app:ci",
+      "kind": "app",
+      "label": "CI server",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "app:ci"
+      }
+    },
+    {
+      "id": "app:db",
+      "kind": "app",
+      "label": "Database",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "app:db"
+      }
+    },
+    {
+      "id": "area:ground",
+      "kind": "area",
+      "label": "Ground floor",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "area:ground"
+      }
+    },
+    {
+      "id": "area:office",
+      "kind": "area",
+      "label": "Office floor",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "area:office"
+      }
+    },
+    {
+      "id": "building:one",
+      "kind": "building",
+      "label": "Building One",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "building:one"
+      }
+    },
+    {
+      "id": "desk:1",
+      "kind": "desk",
+      "label": "Desk 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "desk:1"
+      }
+    },
+    {
+      "id": "desk:2",
+      "kind": "desk",
+      "label": "Desk 2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "desk:2"
+      }
+    },
+    {
+      "id": "desk:3",
+      "kind": "desk",
+      "label": "Desk 3",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "desk:3"
+      }
+    },
+    {
+      "id": "desk:4",
+      "kind": "desk",
+      "label": "Desk 4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "desk:4"
+      }
+    },
+    {
+      "id": "dev:bench-1",
+      "kind": "device",
+      "label": "Bench rig",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:bench-1"
+      }
+    },
+    {
+      "id": "dev:l2-1",
+      "kind": "device",
+      "label": "Build machine L2-1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:l2-1"
+      }
+    },
+    {
+      "id": "dev:laptop-1",
+      "kind": "device",
+      "label": "Laptop 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:laptop-1"
+      }
+    },
+    {
+      "id": "dev:nas-1",
+      "kind": "device",
+      "label": "Lab NAS",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:nas-1"
+      }
+    },
+    {
+      "id": "dev:s1-1",
+      "kind": "device",
+      "label": "Server S1-1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:s1-1"
+      }
+    },
+    {
+      "id": "dev:s1-2",
+      "kind": "device",
+      "label": "Server S1-2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:s1-2"
+      }
+    },
+    {
+      "id": "dev:s2-1",
+      "kind": "device",
+      "label": "Server S2-1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:s2-1"
+      }
+    },
+    {
+      "id": "dev:screen-orion",
+      "kind": "device",
+      "label": "Orion screen",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:screen-orion"
+      }
+    },
+    {
+      "id": "fw:edge",
+      "kind": "firewall",
+      "label": "Edge firewall",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "fw:edge"
+      }
+    },
+    {
+      "id": "hv:s1-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor S1-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "hv:s1-1"
+      }
+    },
+    {
+      "id": "hv:s2-1",
+      "kind": "hypervisor",
+      "label": "Hypervisor S2-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "hv:s2-1"
+      }
+    },
+    {
+      "id": "inst:web-a",
+      "kind": "service-instance",
+      "label": "Web A",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "inst:web-a"
+      }
+    },
+    {
+      "id": "inst:web-b",
+      "kind": "service-instance",
+      "label": "Web B",
+      "floor": "layer:services",
+      "facets": {
+        "layer": [
+          "layer:services"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "inst:web-b"
+      }
+    },
+    {
+      "id": "net:lab",
+      "kind": "subnet",
+      "label": "Lab 203.0.113.0/24",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "net:lab"
+      }
+    },
+    {
+      "id": "net:office",
+      "kind": "subnet",
+      "label": "Office 198.51.100.0/24",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "net:office"
+      }
+    },
+    {
+      "id": "net:servers",
+      "kind": "subnet",
+      "label": "Servers 192.0.2.0/25",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "net:servers"
+      }
+    },
+    {
+      "id": "os:l2-1",
+      "kind": "bare-metal-os",
+      "label": "Build OS L2-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "os:l2-1"
+      }
+    },
+    {
+      "id": "person:ops-1",
+      "kind": "person",
+      "label": "Operator One",
+      "floor": "layer:organisation",
+      "facets": {
+        "layer": [
+          "layer:organisation"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "person:ops-1"
+      }
+    },
+    {
+      "id": "rack:l1",
+      "kind": "rack",
+      "label": "Rack L1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:l1"
+      }
+    },
+    {
+      "id": "rack:l2",
+      "kind": "rack",
+      "label": "Rack L2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:l2"
+      }
+    },
+    {
+      "id": "rack:l3",
+      "kind": "rack",
+      "label": "Rack L3",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:l3"
+      }
+    },
+    {
+      "id": "rack:l4",
+      "kind": "rack",
+      "label": "Rack L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:l4"
+      }
+    },
+    {
+      "id": "rack:s1",
+      "kind": "rack",
+      "label": "Rack S1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:s1"
+      }
+    },
+    {
+      "id": "rack:s2",
+      "kind": "rack",
+      "label": "Rack S2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rack:s2"
+      }
+    },
+    {
+      "id": "room:lab",
+      "kind": "room",
+      "label": "Lab",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "room:lab"
+      }
+    },
+    {
+      "id": "room:lyra",
+      "kind": "room",
+      "label": "Meeting room Lyra",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "room:lyra"
+      }
+    },
+    {
+      "id": "room:open-plan",
+      "kind": "room",
+      "label": "Open-plan office",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "room:open-plan"
+      }
+    },
+    {
+      "id": "room:orion",
+      "kind": "room",
+      "label": "Meeting room Orion",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "room:orion"
+      }
+    },
+    {
+      "id": "room:server",
+      "kind": "room",
+      "label": "Server room",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "room:server"
+      }
+    },
+    {
+      "id": "rt:lab",
+      "kind": "router",
+      "label": "Lab router",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rt:lab"
+      }
+    },
+    {
+      "id": "site:north",
+      "kind": "site",
+      "label": "North campus",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "site:north"
+      }
+    },
+    {
+      "id": "sw:l1",
+      "kind": "switch",
+      "label": "Switch L1",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:l1"
+      }
+    },
+    {
+      "id": "sw:s1",
+      "kind": "switch",
+      "label": "Switch S1",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:s1"
+      }
+    },
+    {
+      "id": "sw:s2",
+      "kind": "switch",
+      "label": "Switch S2",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:s2"
+      }
+    },
+    {
+      "id": "team:ops",
+      "kind": "team",
+      "label": "Operations",
+      "floor": "layer:organisation",
+      "facets": {
+        "layer": [
+          "layer:organisation"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "team:ops"
+      }
+    },
+    {
+      "id": "ups:l1",
+      "kind": "ups",
+      "label": "UPS L1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ups:l1"
+      }
+    },
+    {
+      "id": "ups:s1",
+      "kind": "ups",
+      "label": "UPS S1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ups:s1"
+      }
+    },
+    {
+      "id": "vlan:10",
+      "kind": "vlan",
+      "label": "VLAN 10 Servers",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vlan:10"
+      }
+    },
+    {
+      "id": "vlan:20",
+      "kind": "vlan",
+      "label": "VLAN 20 Office",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vlan:20"
+      }
+    },
+    {
+      "id": "vlan:30",
+      "kind": "vlan",
+      "label": "VLAN 30 Lab",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vlan:30"
+      }
+    },
+    {
+      "id": "vm:ci-1",
+      "kind": "vm",
+      "label": "VM ci-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:ci-1"
+      }
+    },
+    {
+      "id": "vm:db-1",
+      "kind": "vm",
+      "label": "VM db-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:db-1"
+      }
+    },
+    {
+      "id": "vm:web-1",
+      "kind": "vm",
+      "label": "VM web-1",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:web-1"
+      }
+    },
+    {
+      "id": "vm:web-2",
+      "kind": "vm",
+      "label": "VM web-2",
+      "floor": "layer:hosts",
+      "facets": {
+        "layer": [
+          "layer:hosts"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "vm:web-2"
+      }
+    }
+  ],
+  "anchors": {
+    "ap:lyra": [
+      "room:lyra"
+    ],
+    "ap:orion": [
+      "room:orion"
+    ],
+    "app:build-agent": [
+      "os:l2-1"
+    ],
+    "app:ci": [
+      "vm:ci-1"
+    ],
+    "app:db": [
+      "vm:db-1"
+    ],
+    "area:ground": [
+      "building:one"
+    ],
+    "area:office": [
+      "building:one"
+    ],
+    "building:one": [
+      "site:north"
+    ],
+    "desk:1": [
+      "room:open-plan"
+    ],
+    "desk:2": [
+      "room:open-plan"
+    ],
+    "desk:3": [
+      "room:open-plan"
+    ],
+    "desk:4": [
+      "room:open-plan"
+    ],
+    "dev:bench-1": [
+      "rack:l3",
+      "room:lab"
+    ],
+    "dev:l2-1": [
+      "rack:l2"
+    ],
+    "dev:nas-1": [
+      "room:lab"
+    ],
+    "dev:s1-1": [
+      "rack:s1"
+    ],
+    "dev:s1-2": [
+      "rack:s1"
+    ],
+    "dev:s2-1": [
+      "rack:s2"
+    ],
+    "dev:screen-orion": [
+      "room:orion"
+    ],
+    "fw:edge": [
+      "rack:s1"
+    ],
+    "hv:s1-1": [
+      "dev:s1-1"
+    ],
+    "hv:s2-1": [
+      "dev:s2-1"
+    ],
+    "inst:web-a": [
+      "vm:web-1"
+    ],
+    "inst:web-b": [
+      "vm:web-2"
+    ],
+    "os:l2-1": [
+      "dev:l2-1"
+    ],
+    "rack:l1": [
+      "room:lab"
+    ],
+    "rack:l2": [
+      "room:lab"
+    ],
+    "rack:l3": [
+      "room:lab"
+    ],
+    "rack:l4": [
+      "room:lab"
+    ],
+    "rack:s1": [
+      "room:server"
+    ],
+    "rack:s2": [
+      "room:server"
+    ],
+    "room:lab": [
+      "area:ground"
+    ],
+    "room:lyra": [
+      "area:office"
+    ],
+    "room:open-plan": [
+      "area:office"
+    ],
+    "room:orion": [
+      "area:office"
+    ],
+    "room:server": [
+      "area:ground"
+    ],
+    "rt:lab": [
+      "rack:l2"
+    ],
+    "sw:l1": [
+      "rack:l1"
+    ],
+    "sw:s1": [
+      "rack:s1"
+    ],
+    "sw:s2": [
+      "rack:s2"
+    ],
+    "ups:l1": [
+      "rack:l1"
+    ],
+    "ups:s1": [
+      "rack:s1"
+    ],
+    "vm:ci-1": [
+      "hv:s2-1"
+    ],
+    "vm:db-1": [
+      "hv:s1-1"
+    ],
+    "vm:web-1": [
+      "hv:s1-1"
+    ],
+    "vm:web-2": [
+      "hv:s2-1"
+    ]
+  },
+  "regions": [
+    {
+      "id": "svc:web",
+      "kind": "service",
+      "label": "Web service",
+      "floor": "layer:services",
+      "members": [
+        "inst:web-a",
+        "inst:web-b"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "ap:lyra",
+      "to": "room:lyra",
+      "rel": "installed-in"
+    },
+    {
+      "from": "ap:orion",
+      "to": "room:orion",
+      "rel": "installed-in"
+    },
+    {
+      "from": "app:build-agent",
+      "to": "app:ci",
+      "rel": "uses"
+    },
+    {
+      "from": "app:build-agent",
+      "to": "os:l2-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "app:ci",
+      "to": "vm:ci-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "app:db",
+      "to": "vm:db-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "area:ground",
+      "to": "building:one",
+      "rel": "located-in"
+    },
+    {
+      "from": "area:office",
+      "to": "building:one",
+      "rel": "located-in"
+    },
+    {
+      "from": "building:one",
+      "to": "site:north",
+      "rel": "located-in"
+    },
+    {
+      "from": "desk:1",
+      "to": "room:open-plan",
+      "rel": "located-in"
+    },
+    {
+      "from": "desk:2",
+      "to": "room:open-plan",
+      "rel": "located-in"
+    },
+    {
+      "from": "desk:3",
+      "to": "room:open-plan",
+      "rel": "located-in"
+    },
+    {
+      "from": "desk:4",
+      "to": "room:open-plan",
+      "rel": "located-in"
+    },
+    {
+      "from": "dev:bench-1",
+      "to": "rack:l3",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:bench-1",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:l2-1",
+      "to": "rack:l2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:nas-1",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:s1-1",
+      "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:s1-1",
+      "to": "ups:s1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "dev:s1-2",
+      "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:s1-2",
+      "to": "ups:s1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "dev:s2-1",
+      "to": "rack:s2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:screen-orion",
+      "to": "room:orion",
+      "rel": "installed-in"
+    },
+    {
+      "from": "fw:edge",
+      "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "fw:edge",
+      "to": "ups:s1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "hv:s1-1",
+      "to": "dev:s1-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "hv:s2-1",
+      "to": "dev:s2-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "inst:web-a",
+      "to": "app:db",
+      "rel": "uses"
+    },
+    {
+      "from": "inst:web-a",
+      "to": "vm:web-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "inst:web-b",
+      "to": "app:db",
+      "rel": "uses"
+    },
+    {
+      "from": "inst:web-b",
+      "to": "vm:web-2",
+      "rel": "runs-on"
+    },
+    {
+      "from": "os:l2-1",
+      "to": "dev:l2-1",
+      "rel": "runs-on"
+    },
+    {
+      "from": "person:ops-1",
+      "to": "team:ops",
+      "rel": "member-of"
+    },
+    {
+      "from": "rack:l1",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "rack:l1",
+      "to": "ups:l1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "rack:l2",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "rack:l3",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "rack:l4",
+      "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "rack:s1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "rack:s2",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "room:lab",
+      "to": "area:ground",
+      "rel": "located-in"
+    },
+    {
+      "from": "room:lyra",
+      "to": "area:office",
+      "rel": "located-in"
+    },
+    {
+      "from": "room:open-plan",
+      "to": "area:office",
+      "rel": "located-in"
+    },
+    {
+      "from": "room:orion",
+      "to": "area:office",
+      "rel": "located-in"
+    },
+    {
+      "from": "room:server",
+      "to": "area:ground",
+      "rel": "located-in"
+    },
+    {
+      "from": "rt:lab",
+      "to": "rack:l2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:l1",
+      "to": "rack:l1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:l1",
+      "to": "ups:l1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "sw:s1",
+      "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:s1",
+      "to": "sw:s2",
+      "rel": "stacked-with"
+    },
+    {
+      "from": "sw:s1",
+      "to": "ups:s1",
+      "rel": "powered-by"
+    },
+    {
+      "from": "sw:s2",
+      "to": "rack:s2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "team:ops",
+      "to": "app:ci",
+      "rel": "operates"
+    },
+    {
+      "from": "team:ops",
+      "to": "app:db",
+      "rel": "operates"
+    },
+    {
+      "from": "ups:l1",
+      "to": "rack:l1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "ups:s1",
+      "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "vm:ci-1",
+      "to": "hv:s2-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:db-1",
+      "to": "hv:s1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:web-1",
+      "to": "hv:s1-1",
+      "rel": "hosted-on"
+    },
+    {
+      "from": "vm:web-2",
+      "to": "hv:s2-1",
+      "rel": "hosted-on"
+    }
+  ],
+  "crossing": [
+    {
+      "name": "hosted-on",
+      "inverse": "hosts"
+    },
+    {
+      "name": "installed-in"
+    },
+    {
+      "name": "located-in"
+    },
+    {
+      "name": "runs-on",
+      "inverse": "runs"
+    }
+  ],
+  "ports": {
+    "ap:lyra": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-6"
+      }
+    ],
+    "ap:orion": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-5"
+      },
+      {
+        "port": "wlan0",
+        "peer": [
+          "dev:laptop-1"
+        ],
+        "attrs": {
+          "parent": "eth0",
+          "ssid": "north-staff",
+          "vlan": [
+            "vlan:20"
+          ]
+        }
+      }
+    ],
+    "dev:l2-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-1",
+        "attrs": {
+          "ip": "203.0.113.21",
+          "subnet": [
+            "net:lab"
+          ]
+        }
+      }
+    ],
+    "dev:laptop-1": [
+      {
+        "port": "wifi",
+        "peer": [
+          "ap:orion"
+        ],
+        "attrs": {
+          "ip": "198.51.100.41",
+          "ssid": "north-staff",
+          "subnet": [
+            "net:office"
+          ]
+        }
+      }
+    ],
+    "dev:nas-1": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "ip": "203.0.113.30",
+          "subnet": [
+            "net:lab"
+          ]
+        }
+      }
+    ],
+    "dev:s1-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-1",
+        "attrs": {
+          "mac": "02:00:00:00:01:01",
+          "media": "sfp",
+          "speed": "10G"
+        }
+      },
+      {
+        "port": "eno2"
+      },
+      {
+        "port": "vmbr0",
+        "peer": [
+          "vm:web-1",
+          "vm:db-1"
+        ],
+        "attrs": {
+          "ip": "192.0.2.11",
+          "parent": "eno1",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "dev:s1-2": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "lag": "bond0"
+        }
+      },
+      {
+        "port": "eno2",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "lag": "bond0"
+        }
+      },
+      {
+        "port": "bond0",
+        "attrs": {
+          "ip": "192.0.2.12",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "dev:s2-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-1"
+      },
+      {
+        "port": "eno2"
+      },
+      {
+        "port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.21",
+          "parent": "eno1",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "fw:edge": [
+      {
+        "port": "wan1",
+        "attrs": {
+          "ip": "198.51.100.2"
+        }
+      },
+      {
+        "port": "port1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-3",
+        "attrs": {
+          "mode": "trunk"
+        }
+      },
+      {
+        "port": "port1.10",
+        "attrs": {
+          "ip": "192.0.2.1",
+          "parent": "port1",
+          "subnet": [
+            "net:servers"
+          ],
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "port1.20",
+        "attrs": {
+          "ip": "198.51.100.1",
+          "parent": "port1",
+          "subnet": [
+            "net:office"
+          ],
+          "vlan": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "internal"
+      },
+      {
+        "port": "port2",
+        "attrs": {
+          "parent": "internal"
+        }
+      },
+      {
+        "port": "port3",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-24",
+        "attrs": {
+          "parent": "internal"
+        }
+      },
+      {
+        "port": "internal.30",
+        "attrs": {
+          "ip": "203.0.113.1",
+          "parent": "internal",
+          "subnet": [
+            "net:lab"
+          ],
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "rt:lab": [
+      {
+        "port": "ge0"
+      },
+      {
+        "port": "ge1"
+      }
+    ],
+    "sw:l1": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:l2-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-3"
+      },
+      {
+        "port": "ge-4"
+      },
+      {
+        "port": "ge-24",
+        "peer": [
+          "fw:edge"
+        ],
+        "peer_port": "port3",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "sw:s1": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "trunk",
+          "native": [
+            "vlan:10"
+          ],
+          "vlans": [
+            "vlan:10",
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "peer": [
+          "dev:s1-2"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-3",
+        "peer": [
+          "fw:edge"
+        ],
+        "peer_port": "port1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-4"
+      },
+      {
+        "port": "ge-5",
+        "peer": [
+          "ap:orion"
+        ],
+        "peer_port": "eth0",
+        "attrs": {
+          "jack": "OR-01",
+          "mode": "trunk",
+          "patch": "PP-1:12",
+          "vlans": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-6",
+        "peer": [
+          "ap:lyra"
+        ],
+        "peer_port": "eth0",
+        "attrs": {
+          "jack": "LY-01",
+          "mode": "trunk",
+          "patch": "PP-1:13",
+          "vlans": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-7",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-7",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ge-8",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-8",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ae1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "sw:s2": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "peer": [
+          "dev:s1-2"
+        ],
+        "peer_port": "eno2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-3",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "eno2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-4",
+        "peer": [
+          "dev:l2-1"
+        ],
+        "peer_port": "eno1"
+      },
+      {
+        "port": "ge-7",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-7",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ge-8",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-8",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ae1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "vm:ci-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.62",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:db-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.52",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:web-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.51",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:web-2": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.61",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ]
+  },
+  "port_links": [
+    {
+      "a": {
+        "node": "ap:lyra",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-6"
+      },
+      "stated_by": [
+        "ap:lyra",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "ap:orion",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-5"
+      },
+      "stated_by": [
+        "ap:orion",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "ap:orion",
+        "port": "wlan0"
+      },
+      "b": {
+        "node": "dev:laptop-1",
+        "port": "wifi"
+      },
+      "stated_by": [
+        "ap:orion",
+        "dev:laptop-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:nas-1",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:l1",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:nas-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-1"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:db-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "vm:db-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:web-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "vm:web-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-2",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:s1-2",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-2",
+        "port": "eno2"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:s1-2",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-1"
+      },
+      "stated_by": [
+        "dev:s2-1",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "eno2"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-3"
+      },
+      "stated_by": [
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:ci-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "vm:ci-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:web-2",
+        "port": "net0"
+      },
+      "stated_by": [
+        "vm:web-2"
+      ]
+    },
+    {
+      "a": {
+        "node": "fw:edge",
+        "port": "port1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-3"
+      },
+      "stated_by": [
+        "fw:edge",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "fw:edge",
+        "port": "port3"
+      },
+      "b": {
+        "node": "sw:l1",
+        "port": "ge-24"
+      },
+      "stated_by": [
+        "fw:edge",
+        "sw:l1"
+      ]
+    },
+    {
+      "a": {
+        "node": "sw:s1",
+        "port": "ge-7"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-7"
+      },
+      "stated_by": [
+        "sw:s1",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "sw:s1",
+        "port": "ge-8"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-8"
+      },
+      "stated_by": [
+        "sw:s1",
+        "sw:s2"
+      ]
+    }
+  ],
+  "port_conflicts": [
+    {
+      "node": "dev:l2-1",
+      "port": "eno1",
+      "claims": [
+        {
+          "a": {
+            "node": "dev:l2-1",
+            "port": "eno1"
+          },
+          "b": {
+            "node": "sw:l1",
+            "port": "ge-1"
+          },
+          "stated_by": [
+            "dev:l2-1",
+            "sw:l1"
+          ]
+        },
+        {
+          "a": {
+            "node": "dev:l2-1",
+            "port": "eno1"
+          },
+          "b": {
+            "node": "sw:s2",
+            "port": "ge-4"
+          },
+          "stated_by": [
+            "sw:s2"
+          ]
+        }
+      ]
+    }
+  ],
+  "some_hidden": false
+}

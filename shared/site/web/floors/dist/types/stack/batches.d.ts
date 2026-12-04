@@ -1,4 +1,4 @@
-import { type Deco, type P3, type Paint, type Role, type Scene, type ShapeName, type StackCamera, type StackTheme } from "./contract";
+import { type P3, type Paint, type Role, type Scene, type SceneFloor, type SceneRegion, type ShapeName, type StackCamera, type StackTheme } from "./contract";
 /**
  * A shape's solid at scale 1, centred on its own origin (three.js's primitive
  * geometries are). `radius` is the circumradius of a round or prismatic solid;
@@ -27,7 +27,7 @@ export type ShapeDims = {
 };
 /**
  * The six shapes (A1). Each one's widest horizontal diameter is within
- * NODE_FOOTPRINT, so solids at scale 1 and NODE_SPACING never touch; their
+ * NODE_FOOTPRINT, so solids up to scale 1.3 a LEAF_PITCH apart never touch; their
  * heights differ so the silhouette, not only the outline, tells the kind.
  */
 export declare const SHAPE_DIMS: Readonly<Record<ShapeName, ShapeDims>>;
@@ -60,22 +60,25 @@ export interface End {
     height: number;
 }
 /**
- * The instance lists of a scene. A node's drawn scale is its own (a team, a
- * quantity) times its floor plan's `nodeScale`, so a dense floor shrinks its
- * solids rather than overlapping them. A node whose floor has no plan keeps
- * its own scale. A repeated id is drawn once (the first).
+ * The instance lists of a scene. The packing keeps leaves a pitch apart, so a
+ * node's drawn scale is its own (a team, a quantity). A repeated id is drawn
+ * once (the first). A region is no solid: its end is the centre of its
+ * rectangle, at height 0, so a link to a rack lands on the rack's outline.
  */
 export declare function placeInstances(scene: Scene): Placement;
 /** Segments per sampled curve. Constant, so a batch's size is 6 · N floats per link. */
 export declare const CURVE_SEGMENTS = 24;
 /** How far a same-floor curve floats above the slab top, so it never z-fights it. */
 export declare const CURVE_LIFT = 0.04;
+/** How high a same-floor arc rises, per world unit of its chord. */
+export declare const ARC_RISE = 0.18;
 /**
- * A same-floor link: a quadratic curve on the slab top, lifted CURVE_LIFT,
- * whose control point is the chord's midpoint pulled toward the slab centre
- * (the Y axis) by `bend`: 0 straight, 1 through the centre.
+ * A same-floor link: a quadratic arc rising over the slab, so it clears the
+ * solids it passes and never runs under a region's outline. It starts and
+ * ends on the slab top, lifted CURVE_LIFT, and peaks ARC_RISE per unit of
+ * its chord above it.
  */
-export declare function floorCurve(a: P3, b: P3, bend: number): P3[];
+export declare function floorCurve(a: P3, b: P3): P3[];
 /**
  * A link between floors: a cubic "stair" that leaves the upper node's base
  * going down and arrives at the lower node's top going down, so it reads as a
@@ -84,14 +87,14 @@ export declare function floorCurve(a: P3, b: P3, bend: number): P3[];
 export declare function stairCurve(upperBase: P3, lowerTop: P3): P3[];
 /** The two link batches: segment endpoint pairs, xyz each (6 floats per segment). */
 export interface LineBatches {
-    lit: Float32Array;
+    selected: Float32Array;
     rest: Float32Array;
 }
 /**
- * The link batches for a paint. Only `paint.links` are drawn (A5); a link
- * with an end the scene does not hold is skipped. The drawing follows the
- * scene: two ends on one floor are a curve on that slab; otherwise a stair,
- * from whichever end stands higher.
+ * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
+ * link with an end the scene does not hold is skipped. A selected region's
+ * outline joins the selected batch, so selecting a rack outlines it in the
+ * accent on its own floor and on every floor that groups by it.
  */
 export declare function lineBatches(scene: Scene, paint: Paint, placement: Placement): LineBatches;
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */
@@ -105,23 +108,21 @@ export interface Batches {
 export declare function roleOf(paint: Paint, id: string): Role;
 /** The whole draw list of a scene under a paint. */
 export declare function buildBatches(scene: Scene, paint: Paint): Batches;
-/** Segments in a full circle (rims and circle decos). */
-export declare const CIRCLE_SEGMENTS = 96;
-/** Segments in an arc band, per full turn. */
-export declare const ARC_SEGMENTS_PER_TURN = 96;
+/** Segments per rounded corner of a slab's rim. */
+export declare const CORNER_SEGMENTS = 8;
+/**
+ * A slab's outline: a rectangle of `width` × `depth` centred on the origin,
+ * with corners rounded by SLAB_CORNER (or less, for a small slab), as a
+ * closed polygon in the x–z plane. The renderer extrudes the same polygon.
+ */
+export declare function slabOutline(width: number, depth: number): [number, number][];
 /** The slab's top face height for a floor whose slab is centred at `y`. */
 export declare function slabTop(y: number): number;
 /**
  * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces and every circle deco on the top (lifted a hair). One draw call.
+ * faces and every region's outline on the top (lifted a hair). One draw call.
  */
-export declare function floorLines(y: number, decos: readonly Deco[]): Float32Array;
-/**
- * One floor's arc bands as triangles (xyz per vertex, three vertices each),
- * flat on the slab top: a band from r0 to r1 between angles a0 and a1
- * (radians, in the slab's x–z plane: x = r cos a, z = r sin a). One draw call.
- */
-export declare function floorBands(y: number, decos: readonly Deco[]): Float32Array;
+export declare function floorLines(floor: SceneFloor, regions: readonly SceneRegion[]): Float32Array;
 /** How far a faded solid's ink is mixed toward the background. */
 export declare const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */
@@ -140,10 +141,10 @@ export interface Bounds {
     radius: number;
 }
 /**
- * The stack's bounding sphere, from the floors' heights and SLAB_RADIUS only,
- * so it depends on the floor count and never on the camera: a sphere of
- * radius hypot(SLAB_RADIUS, half the stack's height) around its middle, with
- * a small margin. An empty scene gets one slab's sphere.
+ * The stack's bounding sphere, from the floors' heights and slab sizes only,
+ * so it never depends on the camera: a sphere around the stack's middle whose
+ * radius covers the widest slab's half-diagonal and half the stack's height,
+ * with a small margin. An empty scene gets EMPTY_RADIUS.
  */
 export declare function stackBounds(scene: Scene): Bounds;
 /** A camera pose: where it stands, where it looks and which way is up on screen. */
@@ -156,12 +157,17 @@ export interface Pose {
     forward: P3;
 }
 /**
- * The camera's pose for a yaw and tilt (degrees) around the bounds' centre,
- * standing `3 · radius` away. Tilt 0 looks straight down, 90 side-on; up is
- * the direction of rising elevation, so it is defined at every tilt,
- * top-down included. Tilt is clamped to [0, 90].
+ * The camera's pose for a yaw and tilt (degrees) around its target (the
+ * bounds' centre when it has none), standing `3 · radius` away. Tilt 0 looks
+ * straight down, 90 side-on; up is the direction of rising elevation, so it
+ * is defined at every tilt, top-down included. Tilt is clamped to [0, 90].
+ * The reducer keeps the target within the sphere, so the stack stays between
+ * the near and far planes (camera-step.ts).
  */
-export declare function cameraPose(cam: StackCamera, b: Bounds): Pose;
+export declare function cameraPose(cam: Pick<StackCamera, "yaw" | "tilt"> & {
+    zoom?: number;
+    target?: P3;
+}, b: Bounds): Pose;
 /** An orthographic frustum, in camera space. */
 export interface Frustum {
     left: number;

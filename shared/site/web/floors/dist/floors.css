@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The solid floors view (ADR-122 Amendment 1). Colours come from the theme's
-   custom properties; dark mode is the host's, by setting them. */
+   custom properties; a host may set any of them. Dark mode follows the site's
+   palette (data-mode="dark", else the system's preference).
+   Links (Amendment 2, B7): every link is drawn in --floors-link-rest at
+   --floors-link-rest-opacity (decoration); the selection's links are opaque in
+   --floors-link-selected, which keeps 3:1 against --floors-slab (WCAG 1.4.11,
+   test/stack-link-paint.test.ts). */
 .mae-floors3d {
   --floors-background: #f7f7f5;
   --floors-ink: #56606e;
@@ -10,6 +15,9 @@
   --floors-rim: #9aa3b0;
   --floors-text: #2b2f36;
   --floors-panel: #ffffff;
+  --floors-link-rest: var(--floors-ink);
+  --floors-link-rest-opacity: 0.35;
+  --floors-link-selected: var(--floors-accent);
   position: relative;
   display: flex;
   width: 100%;
@@ -18,6 +26,34 @@
   background: var(--floors-background);
   color: var(--floors-text);
   overflow: hidden;
+}
+:root[data-mode="dark"] .mae-floors3d {
+  --floors-background: #1e1e1e;
+  --floors-ink: #a8adb5;
+  --floors-accent: #ff8c42;
+  --floors-neighbour: #4890d8;
+  --floors-slab: #2f3238;
+  --floors-rim: #5c6370;
+  --floors-text: #e6e6e6;
+  --floors-panel: #2b2b2b;
+  --floors-link-rest: var(--floors-ink);
+  --floors-link-rest-opacity: 0.35;
+  --floors-link-selected: var(--floors-accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) .mae-floors3d {
+    --floors-background: #1e1e1e;
+    --floors-ink: #a8adb5;
+    --floors-accent: #ff8c42;
+    --floors-neighbour: #4890d8;
+    --floors-slab: #2f3238;
+    --floors-rim: #5c6370;
+    --floors-text: #e6e6e6;
+    --floors-panel: #2b2b2b;
+    --floors-link-rest: var(--floors-ink);
+    --floors-link-rest-opacity: 0.35;
+    --floors-link-selected: var(--floors-accent);
+  }
 }
 .mae-floors3d-stage {
   position: relative;
@@ -30,6 +66,14 @@
   height: 100%;
   cursor: grab;
   touch-action: none;
+}
+.mae-floors3d-canvas:focus-visible {
+  outline: 3px solid var(--floors-accent);
+  outline-offset: -3px;
+}
+/* The canvas's keyboard hint: its accessible description, not shown. */
+.mae-floors3d-hint[hidden] {
+  display: none;
 }
 .mae-floors3d-overlay,
 .mae-floors3d-ties {
@@ -53,8 +97,64 @@
   cursor: pointer;
 }
 .mae-floors3d-node[hidden],
-.mae-floors3d-label[hidden] {
+.mae-floors3d-label[hidden],
+.mae-floors3d-region[hidden],
+.mae-floors3d-layer[hidden] {
   display: none;
+}
+/* A region's label, in its outline's header (B3); a button unless it names a kind. */
+.mae-floors3d-region {
+  position: absolute;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  white-space: nowrap;
+  font:
+    600 12px/16px system-ui,
+    sans-serif;
+  color: var(--floors-ink);
+  text-shadow:
+    0 0 3px var(--floors-background),
+    0 0 2px var(--floors-background);
+  pointer-events: auto;
+}
+button.mae-floors3d-region {
+  cursor: pointer;
+}
+span.mae-floors3d-region {
+  pointer-events: none;
+  font-weight: 400;
+  font-style: italic;
+}
+.mae-floors3d-region[data-selected="true"] {
+  color: var(--floors-accent);
+}
+.mae-floors3d-region:focus-visible,
+.mae-floors3d-layer:focus-visible {
+  outline: 2px solid var(--floors-accent);
+  outline-offset: 1px;
+}
+/* A layer label, beside its slab (B2): it focuses its floor. */
+.mae-floors3d-layer {
+  position: absolute;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--floors-rim);
+  border-radius: 4px;
+  background: var(--floors-panel);
+  color: var(--floors-text);
+  white-space: nowrap;
+  font:
+    600 12px/14px system-ui,
+    sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mae-floors3d-layer[data-focused="true"] {
+  border-color: var(--floors-accent);
+  color: var(--floors-accent);
 }
 .mae-floors3d-node:focus-visible {
   outline: 3px solid var(--floors-accent);
@@ -173,17 +273,11 @@
   stroke: var(--floors-accent);
   stroke-width: 1.5;
 }
-/* The view's own controls (when the host does not draw them). */
-.mae-floors-layout-switch {
-  display: inline-flex;
+/* The view's own controls (when the host does not draw them): Reset view and the pin. */
+.mae-floors3d-reset,
+.mae-floors-here-toggle {
   border: 1px solid var(--floors-rim);
   border-radius: 6px;
-  overflow: hidden;
-  background: var(--floors-panel);
-}
-.mae-floors-layout-option,
-.mae-floors-here-toggle {
-  border: 0;
   padding: 4px 10px;
   background: var(--floors-panel);
   color: var(--floors-text);
@@ -192,16 +286,14 @@
     sans-serif;
   cursor: pointer;
 }
-.mae-floors-layout-option[aria-checked="true"],
+.mae-floors-here-toggle[hidden] {
+  display: none;
+}
 .mae-floors-here-toggle[aria-checked="true"] {
   background: var(--floors-text);
   color: var(--floors-panel);
 }
-.mae-floors-here-toggle {
-  border: 1px solid var(--floors-rim);
-  border-radius: 6px;
-}
-.mae-floors-layout-option:focus-visible,
+.mae-floors3d-reset:focus-visible,
 .mae-floors-here-toggle:focus-visible {
   outline: 2px solid var(--floors-accent);
   outline-offset: 2px;
