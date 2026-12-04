@@ -357,7 +357,7 @@ async fn gate(
     let Some(store) = listener.doc_store.as_ref() else {
         return Err(Denied::Hidden);
     };
-    access::authorize(store, kb, &principal.principal, op).await
+    access::authorize_caller(store, kb, principal, op).await
 }
 
 /// The one refusal for everyone the KB's gate does not admit (D2): the same
@@ -377,7 +377,8 @@ fn refusal(denied: Denied) -> Response<Full<Bytes>> {
             StatusCode::FORBIDDEN,
             "access_denied",
             McpError::role_forbidden(
-                "uploading needs the editor role".to_string(),
+                "uploading needs the editor role, or a place on the approver list while a revision is open"
+                    .to_string(),
                 Some("editor"),
             ),
         ),
