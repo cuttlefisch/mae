@@ -31,6 +31,10 @@ pub enum Op {
     StoreLocal(usize),
     /// Load an upvalue (captured variable from enclosing scope).
     LoadUpvalue(usize),
+    /// Push the closure the current frame is running. A named let binds its
+    /// loop name this way rather than through a cell holding the closure,
+    /// which would be a reference cycle that is never freed.
+    LoadSelf,
     /// Store into an upvalue.
     StoreUpvalue(usize),
     /// Call a function with N arguments. Stack: [fn, arg1, ..., argN]
@@ -576,6 +580,16 @@ impl Compiler {
     }
 
     fn compile_lambda(&mut self, items: &[Value]) -> Result<(), LispError> {
+        self.compile_lambda_named(items, None)
+    }
+
+    /// A lambda; with `self_name`, that name is bound inside it to the
+    /// closure itself (via `Op::LoadSelf`), as a named let's loop name is.
+    fn compile_lambda_named(
+        &mut self,
+        items: &[Value],
+        self_name: Option<&str>,
+    ) -> Result<(), LispError> {
         if items.len() < 3 {
             return Err(LispError::syntax("lambda requires formals and body", ""));
         }
@@ -598,6 +612,11 @@ impl Compiler {
         // Add parameters as locals
         for param in &params {
             self.current_scope_mut().add_local(param.clone());
+        }
+        if let Some(name) = self_name {
+            let idx = self.current_scope_mut().add_local(name.to_string());
+            self.emit(Op::LoadSelf);
+            self.emit(Op::StoreLocal(idx));
         }
 
         // Extract docstring: first string literal in body if body has >1 form
@@ -938,10 +957,31 @@ impl Compiler {
             inits.push(pair[1].clone());
         }
 
-        // Build: (letrec ((name (lambda (params...) body...))) (name inits...))
         let formals = Value::list(params.iter().map(|p| Value::symbol(p)));
         let mut lambda_items = vec![Value::symbol("lambda"), formals];
         lambda_items.extend_from_slice(&items[1..]);
+
+        // @ai-caution: [gc] The heap is refcounted with no cycle collector.
+        // Bound through letrec, the loop name is a cell holding the closure
+        // that captures that cell: a cycle, leaking the closure and all it
+        // captures on every entry. So the loop closure binds its own name
+        // from its frame instead (`Op::LoadSelf`), and inits are evaluated
+        // outside the loop name's scope, as R7RS §4.2.4 specifies. Only a
+        // body that assigns the name needs the shared cell of letrec.
+        if !items[1..].iter().any(|e| assigns(e, name)) {
+            self.compile_lambda_named(&lambda_items, Some(name))?;
+            for init in &inits {
+                self.compile_expr(init, false)?;
+            }
+            self.emit(if tail {
+                Op::TailCall(inits.len())
+            } else {
+                Op::Call(inits.len())
+            });
+            return Ok(());
+        }
+
+        // Build: (letrec ((name (lambda (params...) body...))) (name inits...))
         let lambda = Value::list(lambda_items);
 
         let binding = Value::list(vec![Value::symbol(name), lambda]);
@@ -3125,4 +3165,26 @@ impl Default for Compiler {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether `expr` contains `(set! name ...)` anywhere. Conservative: a
+/// quoted list that looks like one counts too, which only costs the
+/// named-let fast path.
+fn assigns(expr: &Value, name: &str) -> bool {
+    let Value::Pair(p) = expr else {
+        return false;
+    };
+    if let (Value::Symbol(head), Value::Pair(rest)) = (&p.0, &p.1) {
+        if head.name() == "set!" && matches!(&rest.0, Value::Symbol(s) if s.name() == name) {
+            return true;
+        }
+    }
+    let mut cur = expr.clone();
+    while let Value::Pair(p) = cur {
+        if assigns(&p.0, name) {
+            return true;
+        }
+        cur = p.1.clone();
+    }
+    false
 }

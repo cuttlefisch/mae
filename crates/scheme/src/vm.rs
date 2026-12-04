@@ -108,6 +108,10 @@ pub struct Frame {
     /// Module environment from the closure that created this frame.
     /// Used by `LoadGlobal` for library-scoped variable resolution.
     pub module_env: Option<Rc<RefCell<Env>>>,
+    /// The closure this frame runs (`None` for top-level code), for
+    /// `Op::LoadSelf`. Held only while the call runs, so a closure reaching
+    /// itself through it forms no reference cycle.
+    pub closure: Option<Rc<Closure>>,
 }
 
 /// An exception handler entry on the unified handler stack.
@@ -846,6 +850,7 @@ impl Vm {
             name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
+            closure: None,
         });
 
         match self.run()? {
@@ -913,6 +918,7 @@ impl Vm {
             name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
+            closure: None,
         });
 
         self.run()
@@ -1022,6 +1028,7 @@ impl Vm {
                     }
                 }
 
+                Op::LoadSelf => self.load_self()?,
                 Op::LoadUpvalue(idx) => {
                     let val = self
                         .frames
@@ -1187,6 +1194,7 @@ impl Vm {
                             upvalues: f.upvalues.clone(),
                             local_cells: f.local_cells.clone(),
                             module_env: f.module_env.clone(),
+                            closure: f.closure.clone(),
                         })
                         .collect();
 
@@ -1330,19 +1338,30 @@ impl Vm {
                     let result = self.eval(&code)?;
                     self.stack.push(result);
                 }
-                Op::Load => {
-                    // R7RS §6.12: load and evaluate a file.
-                    let filename_val = self.stack.pop().unwrap_or(Value::Void);
-                    let filename = filename_val
-                        .as_str()
-                        .map_err(|_| LispError::type_error("string", format!("{filename_val}")))?;
-                    let content = std::fs::read_to_string(filename)
-                        .map_err(|e| LispError::user(format!("load: {e}"), vec![]))?;
-                    let result = self.eval(&content)?;
-                    self.stack.push(result);
-                }
+                Op::Load => self.op_load()?,
             }
         }
+    }
+
+    /// `Op::LoadSelf`: push the closure the current frame is running.
+    fn load_self(&mut self) -> Result<(), LispError> {
+        let me = self.frames.last().and_then(|f| f.closure.clone());
+        let me = me.ok_or_else(|| LispError::internal("LoadSelf outside a closure"))?;
+        self.stack.push(Value::Closure(me));
+        Ok(())
+    }
+
+    /// `Op::Load` — R7RS §6.12: load and evaluate a file.
+    fn op_load(&mut self) -> Result<(), LispError> {
+        let filename_val = self.stack.pop().unwrap_or(Value::Void);
+        let filename = filename_val
+            .as_str()
+            .map_err(|_| LispError::type_error("string", format!("{filename_val}")))?;
+        let content = std::fs::read_to_string(filename)
+            .map_err(|e| LispError::user(format!("load: {e}"), vec![]))?;
+        let result = self.eval(&content)?;
+        self.stack.push(result);
+        Ok(())
     }
 
     /// Handle a Rust-level error by dispatching to exception handlers or propagating.
@@ -1439,6 +1458,7 @@ impl Vm {
                     frame.name = closure.name.clone();
                     frame.local_cells.clear(); // Reset for new invocation
                     frame.module_env = closure.module_env.clone();
+                    frame.closure = Some(Rc::clone(&closure));
 
                     // Fix bp: it should be the start of args on the stack
                     frame.bp = self.stack.len()
@@ -1482,6 +1502,7 @@ impl Vm {
                         name: closure.name.clone(),
                         local_cells: HashMap::new(),
                         module_env: closure.module_env.clone(),
+                        closure: Some(Rc::clone(&closure)),
                     });
                 }
             }
@@ -1587,6 +1608,7 @@ impl Vm {
                         local_cells: cf.local_cells.clone(),
                         name: cf.function_name.clone(),
                         module_env: cf.module_env.clone(),
+                        closure: cf.closure.clone(),
                     })
                     .collect();
 

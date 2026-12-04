@@ -14582,3 +14582,56 @@ fn list_ops_do_not_leak_captures() {
         assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
     }
 }
+
+#[test]
+fn named_let_and_do_do_not_leak_captures() {
+    for expr in [
+        "(let loop ((k 3)) (if (> k 0) (begin (string-length s) (loop (- k 1)))))",
+        "(do ((k 0 (+ k 1))) ((= k 3)) (string-length s))",
+        // An inner closure that captures the loop name is fine too.
+        "(let loop ((k 3)) (if (> k 0) ((lambda () (string-length s) (loop (- k 1))))))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
+
+#[test]
+fn named_let_semantics_survive_the_self_binding() {
+    // The loop name escapes and stays callable.
+    // n = 0 returns the loop itself; calling it with 5 runs the body again.
+    assert_eq!(
+        eval("((let loop ((n 0)) (if (= n 0) loop n)) 5)"),
+        Value::Int(5)
+    );
+    // An inner lambda that calls the loop.
+    assert_eq!(
+        eval("(let loop ((n 5) (acc '())) (if (= n 0) acc ((lambda () (loop (- n 1) (cons n acc))))))")
+            .to_string(),
+        "(1 2 3 4 5)"
+    );
+    // The loop name is the same procedure on every iteration.
+    assert_eq!(
+        eval("(let loop ((n 2) (prev #f)) (if (= n 0) #t (if (and prev (not (eq? prev loop))) #f (loop (- n 1) loop))))"),
+        Value::Bool(true)
+    );
+    // Inits are evaluated outside the loop name's scope (R7RS 4.2.4).
+    assert_eq!(
+        eval("(let ((loop 7)) (let loop ((x loop)) x))"),
+        Value::Int(7)
+    );
+    // A body that assigns the loop name falls back to letrec and still works.
+    assert_eq!(
+        eval("(let loop ((n 3)) (if (= n 0) (begin (set! loop 'gone) 'ok) (loop (- n 1))))")
+            .to_string(),
+        "ok"
+    );
+    // Long loops still run in constant stack.
+    assert_eq!(
+        eval("(let loop ((i 0)) (if (= i 200000) i (loop (+ i 1))))"),
+        Value::Int(200000)
+    );
+    assert_eq!(
+        eval("(do ((i 0 (+ i 1)) (s 0 (+ s i))) ((= i 5) s))"),
+        Value::Int(10)
+    );
+}

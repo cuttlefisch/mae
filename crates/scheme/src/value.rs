@@ -418,6 +418,8 @@ pub struct CallFrame {
     pub local_cells: HashMap<usize, Rc<RefCell<Value>>>,
     /// Module environment for library-scoped variable resolution.
     pub module_env: Option<Rc<RefCell<crate::env::Env>>>,
+    /// The closure this frame runs, for `Op::LoadSelf`.
+    pub closure: Option<Rc<Closure>>,
 }
 
 // ---------------------------------------------------------------------------
