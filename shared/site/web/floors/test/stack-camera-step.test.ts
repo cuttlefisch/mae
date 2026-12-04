@@ -181,6 +181,19 @@ describe("step: each gesture, against the renderer's projection", () => {
     }
   });
 
+  it("centring with a zoom zooms in to it, never out, and no further than the maximum", () => {
+    const r = rng(17);
+    for (let i = 0; i < 100; i++) {
+      const cam = camera(r);
+      const q = pointIn(r);
+      const want = 0.5 + r() * 9;
+      const next = step(cam, { kind: "centre", point: q, zoom: want }, VIEW);
+      expect(next.zoom).toBeCloseTo(Math.min(ZOOM_MAX, Math.max(cam.zoom, want)), 9);
+      // and it still centres
+      close(project(next, q), { x: 480, y: 300 });
+    }
+  });
+
   it("ignores a gesture holding NaN or Infinity", () => {
     const cam = homeCamera(BOUNDS);
     const bad: Gesture[] = [
@@ -189,6 +202,7 @@ describe("step: each gesture, against the renderer's projection", () => {
       { kind: "wheel", deltaY: -100, x: NaN, y: 0 },
       { kind: "pinch", scale: Infinity, x: 0, y: 0, dx: 0, dy: 0 },
       { kind: "centre", point: [NaN, 0, 0] },
+      { kind: "centre", point: [0, 0, 0], zoom: Infinity },
     ];
     for (const g of bad) expect(step(cam, g, VIEW)).toBe(cam);
   });
