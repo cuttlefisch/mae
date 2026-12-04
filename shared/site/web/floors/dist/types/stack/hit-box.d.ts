@@ -9,6 +9,13 @@ export interface Vec {
  * side of a click aimed at the middle.
  */
 export declare const MIN_BLOCK_HIT = 4;
+/**
+ * The zoom at which a target `thinnest` px thick at `zoom` is MIN_BLOCK_HIT
+ * thick, with a tenth to spare: screen size is linear in zoom (orthographic).
+ * Never less than `zoom`; Infinity when the target has no thickness at all
+ * (the camera clamps it to its maximum).
+ */
+export declare function zoomToClick(thinnest: number, zoom: number): number;
 /** A parallelogram target: the CSS matrix for a 1 px element at its centre, and its bounds. */
 export interface Parallelogram {
     /** `matrix(...)` for a 1×1 px element whose top-left corner is at the centre, origin 0 0. */

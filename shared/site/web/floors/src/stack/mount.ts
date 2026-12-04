@@ -16,6 +16,7 @@ import {
   isDrag,
   pixelsPerUnit,
   step,
+  ZOOM_MAX,
   type CameraView,
   type Gesture,
 } from "./camera-step";
@@ -36,7 +37,7 @@ import {
 import { groupTree, type FloorTree, type TreeRegion } from "./group-tree";
 import { cutLabel } from "./label-cut";
 import { placeLabels, type LabelCandidate } from "./labels-grid";
-import { MIN_BLOCK_HIT, parallelogram, type Parallelogram } from "./hit-box";
+import { MIN_BLOCK_HIT, parallelogram, zoomToClick, type Parallelogram } from "./hit-box";
 import { paintFor } from "./lit";
 import {
   LEAF_PITCH,
@@ -63,6 +64,8 @@ export interface StackStrings {
   elements: string;
   /** Said of an item two claims in a rack contest (B9), before its Us. */
   conflict: string;
+  /** On a rack's label while its devices are too small to click (B9): what double-click does. */
+  showDevices: string;
 }
 
 const STRINGS: Record<"en" | "es", StackStrings> = {
@@ -74,6 +77,7 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     reset: "Reset view",
     elements: "Map elements",
     conflict: "position conflict",
+    showDevices: "double-click to show its devices",
   },
   es: {
     canvas: "Plantas, en 3D",
@@ -84,6 +88,7 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     reset: "Restablecer vista",
     elements: "Elementos del mapa",
     conflict: "conflicto de posición",
+    showDevices: "doble clic para ver sus equipos",
   },
 };
 
@@ -151,8 +156,19 @@ export interface StackHandle {
   resetView(): void;
   /** Any part of a camera, target included; the result is clamped. */
   setCamera(camera: Partial<StackCamera>): void;
-  /** Centre the view on a node or region (what double-click does). An unknown id does nothing. */
+  /**
+   * Centre the view on a node or region (what double-click does). On a rack
+   * whose devices are too small to click, also zoom in until they are not
+   * (B9). An unknown id does nothing.
+   */
   centreOn(id: string): void;
+  /**
+   * Whether a rack's devices are too small to click at the current camera:
+   * some item drawn in its elevation is thinner on screen than MIN_BLOCK_HIT.
+   * False for anything that is not a rack with drawn items. Cheap: the rack's
+   * items only. A host can offer `centreOn(rack)` while it holds.
+   */
+  thinIn(rackId: string): boolean;
   destroy(): void;
 }
 
@@ -537,6 +553,31 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     e.style.setProperty("top", `${y}px`);
   };
 
+  /** Each rack's items drawn as blocks, on every floor (B9). */
+  const rackItems = new Map<string, string[]>();
+  const collectRacks = (r: TreeRegion) => {
+    if (r.elevation) {
+      const ids = rackItems.get(r.id) ?? [];
+      for (const row of r.elevation.rows)
+        if (row.kind === "item") ids.push(row.id);
+        else if (row.kind === "shelf") ids.push(...row.ids);
+      rackItems.set(r.id, ids);
+    }
+    r.children.forEach(collectRacks);
+  };
+  for (const t of trees) t.regions.forEach(collectRacks);
+
+  /** The thinnest of a rack's items on screen now, in px; Infinity for no rack or no items. */
+  function thinnest(rackId: string): number {
+    let min = Number.POSITIVE_INFINITY;
+    for (const id of rackItems.get(rackId) ?? []) {
+      const sn = sceneNode.get(id);
+      if (!sn?.blocks) continue;
+      min = Math.min(min, blockHit(sn)?.thickness ?? 0);
+    }
+    return min;
+  }
+
   /**
    * A rack item's hit target (B9): its top block's section at mid-height, on
    * screen, so it never covers a neighbour's (hit-box.ts).
@@ -550,6 +591,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const b = renderer.project([cx + b0.w / 2, y, cz]);
     if (!c || !a || !b) return null;
     return parallelogram({ x: a.x - c.x, y: a.y - c.y }, { x: b.x - c.x, y: b.y - c.y });
+  }
+
+  /** A rack's label says what double-click does while its devices are too small to click. */
+  function rackHint(e: HTMLButtonElement, rackId: string, label: string): void {
+    const thin = thinnest(rackId) < MIN_BLOCK_HIT;
+    e.dataset.thin = String(thin);
+    e.title = thin ? `${label} (${words.showDevices})` : label;
+    if (thin) e.setAttribute("aria-description", words.showDevices);
+    else e.removeAttribute("aria-description");
   }
 
   function layoutOverlay(): void {
@@ -597,6 +647,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const e = regionLabels.get(key)!;
       const role = paint.roles.get(r.id);
       e.dataset.selected = String(role === "selected");
+      if (rackItems.has(r.id) && e instanceof HTMLButtonElement) rackHint(e, r.id, r.label);
       const f = floorById.get(r.floor);
       const p =
         f && (focused === null || r.floor === focused || role === "selected")
@@ -1028,7 +1079,14 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     },
     centreOn(id) {
       const point = endOf(id);
-      if (point) gesture({ kind: "centre", point }, true);
+      if (!point) return;
+      const t = thinnest(id);
+      // finite: the camera drops a gesture holding Infinity, centring and all
+      const zoom = t < MIN_BLOCK_HIT ? Math.min(ZOOM_MAX, zoomToClick(t, camera.zoom)) : undefined;
+      gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
+    },
+    thinIn(rackId) {
+      return thinnest(rackId) < MIN_BLOCK_HIT;
     },
     destroy() {
       if (dead) return;

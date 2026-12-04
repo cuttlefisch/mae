@@ -308,13 +308,16 @@ for (const engine of ENGINES) {
         rackS1[0] < rackS1[1] && rackS1[1] < rackS1[2],
         `rack S1 is not top-down on screen: ${rackS1.join(", ")}`,
       );
-      // Zoomed in on rack S1, each item is clickable, and a click on one
-      // selects that one (fixed round targets on adjacent Us overlapped, so a
-      // click on dev:s1-1 selected dev:s1-2).
-      await p.evaluate(() => {
-        window.view.centreOn("rack:s1");
-        window.view.setCamera({ zoom: 8 });
-      });
+      // At Home rack S1's devices are too small to click. Centring on the
+      // rack (what double-click does) zooms in until each is clickable, and a
+      // click on one selects that one (fixed round targets on adjacent Us
+      // overlapped, so a click on dev:s1-1 selected dev:s1-2).
+      assert.equal(
+        await p.evaluate(() => window.view.thinIn("rack:s1")),
+        true,
+        "rack S1 is not thin at Home",
+      );
+      await p.evaluate(() => window.view.centreOn("rack:s1"));
       await frames(p);
       await frames(p);
       const thick = await p.evaluate(() =>
@@ -325,7 +328,12 @@ for (const engine of ENGINES) {
       assert.deepEqual(
         thick,
         ["false", "false", "false"],
-        "rack S1's items are not clickable zoomed in",
+        "rack S1's items are not clickable after centreOn",
+      );
+      assert.equal(
+        await p.evaluate(() => window.view.thinIn("rack:s1")),
+        false,
+        "rack S1 is still thin after centreOn",
       );
       assert.deepEqual(
         await covered(p),
