@@ -190,6 +190,43 @@ fn property<'a>(node: &'a Node, key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// Each elevation node's height and the key its contents state their position
+/// in, and every position key declared; a height not read is an error.
+fn heights<'a>(
+    map: &'a KbNodes<'_>,
+    by_id: &BTreeMap<&'a str, &'a Node>,
+    errors: &mut BTreeSet<PositionError>,
+) -> (BTreeMap<&'a str, (u32, &'a str)>, BTreeSet<&'a str>) {
+    let default = super::prop(map.ty, "ELEVATION_UNITS");
+    let mut racks = BTreeMap::new();
+    let mut position_keys = BTreeSet::new();
+    for (id, node) in by_id {
+        let Some(d) = kind_of(map.ty, node).and_then(decl) else {
+            continue;
+        };
+        position_keys.insert(d.position_key);
+        let own = d.height_key.and_then(|k| property(node, k));
+        let units = match (own, default) {
+            (Some(v), _) | (None, Some(v)) => {
+                parse_units(v).ok_or(PositionErrorReason::UnreadableHeight)
+            }
+            (None, None) => Err(PositionErrorReason::NoHeight),
+        };
+        match units {
+            Ok(units) => {
+                racks.insert(*id, (units, d.position_key));
+            }
+            Err(reason) => {
+                errors.insert(PositionError {
+                    node: id.to_string(),
+                    reason,
+                });
+            }
+        }
+    }
+    (racks, position_keys)
+}
+
 /// Derive the elevation fields into `model`, once its `anchors` and `nodes`
 /// are set. `floor_of` names the model's nodes.
 pub(super) fn derive(
@@ -204,42 +241,14 @@ pub(super) fn derive(
         .map(|n| (n.id.as_str(), n))
         .collect();
     let mut errors = BTreeSet::new();
-    let default = super::prop(map.ty, "ELEVATION_UNITS");
-    // Each elevation node's height and the key its contents use.
-    let mut racks: BTreeMap<&str, (u32, &str)> = BTreeMap::new();
-    let mut position_keys = BTreeSet::new();
-    for (id, node) in &by_id {
-        let Some(d) = kind_of(map.ty, node).and_then(decl) else {
-            continue;
-        };
-        position_keys.insert(d.position_key);
-        let own = d.height_key.and_then(|k| property(node, k));
-        let units = match (own, default) {
-            (Some(v), _) | (None, Some(v)) => {
-                parse_units(v).ok_or(PositionErrorReason::UnreadableHeight)
-            }
-            (None, None) => Err(PositionErrorReason::NoHeight),
-        };
-        match units {
-            Ok(units) => {
-                racks.insert(id, (units, d.position_key));
-            }
-            Err(reason) => {
-                errors.insert(PositionError {
-                    node: id.to_string(),
-                    reason,
-                });
-            }
-        }
-    }
+    let (racks, position_keys) = heights(map, &by_id, &mut errors);
     let mut elevations = BTreeMap::new();
     for (id, (units, _)) in &racks {
         elevations.insert(id.to_string(), Elevation { units: *units });
     }
     // Each item's position, and the Us each claimant takes per rack.
     let mut positions = BTreeMap::new();
-    let mut claims: BTreeMap<&str, BTreeMap<u32, BTreeSet<Claimant<'_>>>> = BTreeMap::new();
-    let mut shelves: BTreeMap<(&str, [u32; 2]), BTreeSet<&str>> = BTreeMap::new();
+    let mut claims = Claims::default();
     for (id, node) in &by_id {
         let anchors = model.anchors.get(*id).map(Vec::as_slice).unwrap_or(&[]);
         let rack = match anchors {
@@ -266,20 +275,7 @@ pub(super) fn derive(
         };
         match pos {
             Ok(pos) => {
-                let (who, u) = match &pos {
-                    Position::U { u } => (Claimant::Item(id), u.as_slice()),
-                    Position::Shelf { u } if !u.is_empty() => {
-                        shelves.entry((rack, u[0])).or_default().insert(id);
-                        (Claimant::Shelf(u[0]), u.as_slice())
-                    }
-                    _ => (Claimant::Item(id), &[][..]),
-                };
-                let rack_claims = claims.entry(rack).or_default();
-                for s in u {
-                    for n in s[0]..=s[1] {
-                        rack_claims.entry(n).or_default().insert(who);
-                    }
-                }
+                claims.add(rack, id, &pos);
                 positions.insert(id.to_string(), pos);
             }
             Err(reason) => {
@@ -290,7 +286,7 @@ pub(super) fn derive(
             }
         }
     }
-    model.position_conflicts = conflicts(&claims, &shelves);
+    model.position_conflicts = conflicts(&claims.per_rack, &claims.shelves);
     model.position_errors = errors.into_iter().collect();
     for n in &mut model.nodes {
         n.position = positions.remove(&n.id);
@@ -306,6 +302,32 @@ enum Claimant<'a> {
 }
 
 type Shelves<'a> = BTreeMap<(&'a str, [u32; 2]), BTreeSet<&'a str>>;
+
+/// The Us each claimant takes, per rack, and who stands on each shelf.
+#[derive(Default)]
+struct Claims<'a> {
+    per_rack: BTreeMap<&'a str, BTreeMap<u32, BTreeSet<Claimant<'a>>>>,
+    shelves: Shelves<'a>,
+}
+
+impl<'a> Claims<'a> {
+    fn add(&mut self, rack: &'a str, id: &'a str, pos: &Position) {
+        let (who, u) = match pos {
+            Position::U { u } => (Claimant::Item(id), u.as_slice()),
+            Position::Shelf { u } if !u.is_empty() => {
+                self.shelves.entry((rack, u[0])).or_default().insert(id);
+                (Claimant::Shelf(u[0]), u.as_slice())
+            }
+            _ => return,
+        };
+        let rack_claims = self.per_rack.entry(rack).or_default();
+        for s in u {
+            for n in s[0]..=s[1] {
+                rack_claims.entry(n).or_default().insert(who);
+            }
+        }
+    }
+}
 
 /// Maximal runs of consecutive Us with one set of two or more claimants,
 /// each naming every item those claimants stand for.

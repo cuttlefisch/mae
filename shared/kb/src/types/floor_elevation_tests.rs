@@ -247,7 +247,7 @@ fn estate() -> Vec<Node> {
 }
 
 #[test]
-fn positions_heights_conflicts_and_errors_on_a_small_estate() {
+fn positions_and_heights_on_a_small_estate() {
     let m = model_of(&rack_type(Some("42")), &estate(), Audience::Editor);
     let pos = |id: &str| {
         m.nodes
@@ -290,7 +290,11 @@ fn positions_heights_conflicts_and_errors_on_a_small_estate() {
     ] {
         assert_eq!(pos(none), None, "{none}");
     }
+}
 
+#[test]
+fn conflicts_and_errors_on_a_small_estate() {
+    let m = model_of(&rack_type(Some("42")), &estate(), Audience::Editor);
     let c = |rack: &str, a: u32, b: u32, who: &[&str]| PositionConflict {
         rack: rack.into(),
         u: [a, b],
