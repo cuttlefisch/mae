@@ -271,7 +271,7 @@ LSP + DAP for Scheme (first Scheme DAP ever). Introspection + observability.
 - **Multiple values**: `values` / `call-with-values` (list representation)
 - **Libraries**: `(define-library ...)` / `(import ...)` / `(export ...)` with
   `only`, `except`, `prefix`, `rename` modifiers
-- **Numeric tower**: i64 fixnums + f64 floats (no bignums/rationals/complex)
+- **Numeric tower**: exact integers of any size, exact rationals, f64 floats; SRFI 151 bitwise subset (no complex)
 - **Exception system**: R7RS §6.11, Chibi-Scheme unified handler stack pattern
 
 #### Extensions: `mae:` Namespace

@@ -434,8 +434,12 @@ pub enum Value {
     Void,
     /// Boolean #t or #f.
     Bool(bool),
-    /// Exact integer (fixnum).
+    /// Exact integer that fits in 64 bits (fixnum).
     Int(i64),
+    /// Exact integer that does NOT fit in 64 bits (numeric.rs: canonical form).
+    BigInt(Rc<num_bigint::BigInt>),
+    /// Exact non-integer ratio, reduced, denominator > 1 (numeric.rs).
+    Rational(Rc<num_rational::BigRational>),
     /// Inexact real (flonum).
     Float(f64),
     /// Unicode character.
@@ -578,7 +582,10 @@ impl Value {
     }
 
     pub fn is_number(&self) -> bool {
-        matches!(self, Value::Int(_) | Value::Float(_))
+        matches!(
+            self,
+            Value::Int(_) | Value::BigInt(_) | Value::Rational(_) | Value::Float(_)
+        )
     }
 
     pub fn is_string(&self) -> bool {
@@ -600,19 +607,22 @@ impl Value {
     // Accessors
     // -----------------------------------------------------------------------
 
+    /// A fixnum. An exact integer beyond 64 bits is out of range here, and
+    /// says so, rather than reading as a wrong type.
     pub fn as_int(&self) -> Result<i64, LispError> {
         match self {
             Value::Int(n) => Ok(*n),
+            Value::BigInt(n) => Err(LispError::user(
+                format!("integer {n} is out of range here (beyond 64 bits)"),
+                vec![],
+            )),
             _ => Err(LispError::type_error("integer", self.type_name())),
         }
     }
 
     pub fn as_float(&self) -> Result<f64, LispError> {
-        match self {
-            Value::Float(n) => Ok(*n),
-            Value::Int(n) => Ok(*n as f64),
-            _ => Err(LispError::type_error("number", self.type_name())),
-        }
+        self.to_f64()
+            .ok_or_else(|| LispError::type_error("number", self.type_name()))
     }
 
     pub fn as_str(&self) -> Result<&str, LispError> {
@@ -681,7 +691,8 @@ impl Value {
         match self {
             Value::Void => "void",
             Value::Bool(_) => "boolean",
-            Value::Int(_) => "integer",
+            Value::Int(_) | Value::BigInt(_) => "integer",
+            Value::Rational(_) => "rational",
             Value::Float(_) => "float",
             Value::Char(_) => "char",
             Value::String(_) => "string",
@@ -726,10 +737,14 @@ impl Value {
         }
     }
 
-    /// R7RS `eqv?` — like eq? but compares floats by value.
+    /// R7RS `eqv?` — like eq? but compares numbers by value. Numbers are
+    /// canonical (numeric.rs), so two exact numbers are eqv? only within
+    /// one variant, and an exact number is never eqv? to a float.
     pub fn is_eqv(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::Float(a), Value::Float(b)) => a == b,
+            (Value::BigInt(a), Value::BigInt(b)) => a == b,
+            (Value::Rational(a), Value::Rational(b)) => a == b,
             _ => self.is_eq(other),
         }
     }
@@ -751,9 +766,9 @@ impl Value {
         }
     }
 
-    /// Check if this is an exact number (integer).
+    /// Check if this is an exact number.
     pub fn is_exact(&self) -> bool {
-        matches!(self, Value::Int(_))
+        matches!(self, Value::Int(_) | Value::BigInt(_) | Value::Rational(_))
     }
 
     /// Returns true only for `#f`.
@@ -763,11 +778,7 @@ impl Value {
 
     /// Try to get a float value (returns Option for convenience in stdlib).
     pub fn to_f64(&self) -> Option<f64> {
-        match self {
-            Value::Float(f) => Some(*f),
-            Value::Int(n) => Some(*n as f64),
-            _ => None,
-        }
+        crate::numeric::num(self).map(crate::numeric::Num::to_f64)
     }
 }
 
@@ -786,6 +797,8 @@ impl PartialEq for Value {
             (Value::Void, Value::Void) => true,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Int(a), Value::Int(b)) => a == b,
+            (Value::BigInt(a), Value::BigInt(b)) => a == b,
+            (Value::Rational(a), Value::Rational(b)) => a == b,
             (Value::Float(a), Value::Float(b)) => a == b,
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::String(a), Value::String(b)) => a == b,
@@ -823,6 +836,8 @@ impl fmt::Display for Value {
             Value::Bool(true) => write!(f, "#t"),
             Value::Bool(false) => write!(f, "#f"),
             Value::Int(n) => write!(f, "{n}"),
+            Value::BigInt(n) => write!(f, "{n}"),
+            Value::Rational(r) => write!(f, "{}/{}", r.numer(), r.denom()),
             Value::Float(n) => {
                 if n.is_nan() {
                     write!(f, "+nan.0")

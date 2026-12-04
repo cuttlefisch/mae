@@ -187,7 +187,7 @@ fn match_single(
             match_pattern(&pat_items, &input_items, literals, ellipsis, bindings)
         }
         // Literal constants
-        Value::Int(a) => Ok(matches!(input, Value::Int(b) if a == b)),
+        Value::Int(_) | Value::BigInt(_) | Value::Rational(_) => Ok(pattern.is_eqv(input)),
         Value::Bool(a) => Ok(matches!(input, Value::Bool(b) if a == b)),
         Value::String(a) => Ok(matches!(input, Value::String(b) if a == b)),
         Value::Char(a) => Ok(matches!(input, Value::Char(b) if a == b)),

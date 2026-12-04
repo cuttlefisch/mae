@@ -1417,6 +1417,10 @@
           "kind": "mod"
         },
         {
+          "name": "numeric",
+          "kind": "mod"
+        },
+        {
           "name": "permission",
           "kind": "mod"
         },

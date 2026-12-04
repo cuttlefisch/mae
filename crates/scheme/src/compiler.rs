@@ -347,6 +347,8 @@ impl Compiler {
         match expr {
             // Self-evaluating: numbers, strings, booleans, chars, vectors, bytevectors
             Value::Int(_)
+            | Value::BigInt(_)
+            | Value::Rational(_)
             | Value::Float(_)
             | Value::Bool(_)
             | Value::Char(_)

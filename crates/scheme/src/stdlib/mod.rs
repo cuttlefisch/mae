@@ -24,6 +24,7 @@ mod io;
 pub mod json;
 pub mod libraries;
 pub mod mae_async;
+pub(crate) mod numbers;
 mod string;
 mod string_search;
 mod vector;
@@ -33,6 +34,7 @@ use crate::vm::Vm;
 /// Register all R7RS standard library primitives into the interaction environment.
 pub fn register_stdlib(vm: &mut Vm) {
     base::register(vm);
+    numbers::register(vm);
     base::register_inexact(vm);
     char::register(vm);
     string::register(vm);

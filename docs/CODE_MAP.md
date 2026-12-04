@@ -551,6 +551,7 @@ Source: `crates/scheme/src/lib.rs`
 | `lisp_error` | mod |
 | `lsp` | mod |
 | `macros` | mod |
+| `numeric` | mod |
 | `permission` | mod |
 | `reader` | mod |
 | `stdlib` | mod |

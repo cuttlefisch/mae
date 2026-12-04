@@ -1998,7 +1998,8 @@ fn s6_13_write_char_port() {
 // §6.2.6 exact/inexact aliases
 #[test]
 fn s6_2_exact_inexact_aliases() {
-    is_int("(exact 2.75)", 2);
+    // The float's exact value, not a truncation.
+    assert_eq!(eval("(exact 2.75)").to_string(), "11/4");
     is_int("(exact 42)", 42);
     assert_eq!(eval("(inexact 42)"), Value::Float(42.0));
     assert_eq!(eval("(inexact 2.75)"), Value::Float(2.75));
@@ -2362,7 +2363,7 @@ fn edge_numeric_no_args() {
 fn edge_numeric_unary_minus_div() {
     // (- x) => negation, (/ x) => reciprocal
     is_int("(- 5)", -5);
-    assert_eq!(eval("(/ 4)"), Value::Float(0.25));
+    assert_eq!(eval("(/ 4)").to_string(), "1/4");
 }
 
 #[test]
@@ -8661,13 +8662,11 @@ fn audit_record_type_accessor_matching_order() {
 
 #[test]
 fn audit_abs_min_int_no_panic() {
-    // abs of most negative fixnum should not panic
+    // abs of the most negative fixnum is one past i64::MAX: a bignum, exact,
+    // not i64::MAX (which the old saturating abs returned, a wrong answer).
     let result = eval(&format!("(abs {})", i64::MIN));
-    // Should return i64::MAX (saturated) rather than panicking
-    match result {
-        Value::Int(n) => assert!(n > 0, "abs of MIN should be positive, got {n}"),
-        _ => panic!("abs should return integer"),
-    }
+    assert_eq!(result.to_string(), "9223372036854775808");
+    assert!(result.is_exact());
 }
 
 // --- Issue #3: expt exact integer preservation ---
@@ -8688,13 +8687,11 @@ fn audit_expt_large_exact() {
 }
 
 #[test]
-fn audit_expt_overflow_to_float() {
-    // 2^63 overflows i64, should fall back to float
+fn audit_expt_overflow_to_bignum() {
+    // 2^63 does not fit in i64; it is an exact bignum
     let r = eval("(expt 2 63)");
-    assert!(
-        matches!(r, Value::Float(_)),
-        "2^63 should overflow to float, got {r}"
-    );
+    assert_eq!(r.to_string(), "9223372036854775808");
+    assert!(r.is_exact());
 }
 
 // --- Issue #4: unary / exactness ---
@@ -8863,15 +8860,13 @@ fn audit_parameterize_restores_on_exception() {
 // ============================================================
 
 #[test]
-fn audit_addition_overflow_promotes_to_float() {
-    // i64::MAX + 1 should promote to float, not panic
+fn audit_addition_overflow_promotes_to_bignum() {
+    // i64::MAX + 1 is an exact bignum: neither a panic nor a float
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(+ 9223372036854775807 1)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 9.2e18, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "9223372036854775808");
+    assert!(result.is_exact());
 }
 
 #[test]
@@ -8883,15 +8878,13 @@ fn audit_addition_no_overflow_stays_exact() {
 }
 
 #[test]
-fn audit_multiplication_overflow_promotes_to_float() {
-    // i64::MAX * 2 should promote to float, not panic
+fn audit_multiplication_overflow_promotes_to_bignum() {
+    // i64::MAX * 2 is an exact bignum: neither a panic nor a float
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(* 9223372036854775807 2)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 1.8e19, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "18446744073709551614");
+    assert!(result.is_exact());
 }
 
 #[test]
@@ -8902,15 +8895,12 @@ fn audit_multiplication_no_overflow_stays_exact() {
 }
 
 #[test]
-fn audit_square_overflow_promotes_to_float() {
-    // (square large-int) should promote, not panic
+fn audit_square_overflow_promotes_to_bignum() {
+    // (square large-int) is exact
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     let result = vm.eval("(square 9223372036854775807)").unwrap();
-    match result {
-        Value::Float(f) => assert!(f > 8.5e37, "expected large float, got {f}"),
-        other => panic!("expected Float, got {other:?}"),
-    }
+    assert_eq!(result.to_string(), "85070591730234615847396907784232501249");
 }
 
 #[test]
@@ -10717,8 +10707,8 @@ fn branch_arithmetic_edge_cases() {
     is_int("(*)", 1);
     // - with one arg (negation)
     is_int("(- 5)", -5);
-    // / with one arg (reciprocal)
-    assert_eq!(eval("(/ 2)"), Value::Float(0.5));
+    // / with one arg (reciprocal), exact
+    assert_eq!(eval("(/ 2)").to_string(), "1/2");
     // Mixed exact/inexact
     assert_eq!(eval("(+ 1 2.0)"), Value::Float(3.0));
     assert_eq!(eval("(* 2 3.0)"), Value::Float(6.0));
@@ -10729,8 +10719,8 @@ fn branch_division_exact() {
     // Exact division when divisible
     is_int("(/ 6 3)", 2);
     is_int("(/ 12 3 2)", 2);
-    // Inexact when not divisible
-    assert_eq!(eval("(/ 1 3)"), Value::Float(1.0 / 3.0));
+    // An exact ratio when not divisible
+    assert_eq!(eval("(/ 1 3)").to_string(), "1/3");
 }
 
 #[test]
@@ -11057,8 +11047,8 @@ fn branch_reader_radix_prefixes() {
 fn branch_reader_exactness_prefixes() {
     // #e makes inexact exact
     is_int("#e1.0", 1);
-    is_int("#e2.5", 2); // truncates
-                        // #i makes exact inexact
+    assert_eq!(eval("#e2.5").to_string(), "5/2"); // exact, not truncated
+                                                  // #i makes exact inexact
     assert_eq!(eval("#i42"), Value::Float(42.0));
 }
 
@@ -11487,23 +11477,17 @@ fn branch_read_bytevector_mut_range() {
 // --- base.rs: arithmetic overflow branches ---
 #[test]
 fn branch_add_overflow() {
-    // i64::MAX + 1 should overflow to float
+    // i64::MAX + 1 promotes to an exact bignum
     let max = i64::MAX;
     let result = eval(&format!("(+ {max} 1)"));
-    assert!(
-        matches!(result, Value::Float(_)),
-        "overflow should produce float"
-    );
+    assert!(result.is_exact(), "overflow must stay exact, got {result}");
 }
 
 #[test]
 fn branch_mul_overflow() {
-    // Large int multiplication should overflow to float
+    // Large int multiplication promotes to an exact bignum
     let result = eval("(* 9223372036854775807 2)");
-    assert!(
-        matches!(result, Value::Float(_)),
-        "overflow should produce float"
-    );
+    assert!(result.is_exact(), "overflow must stay exact, got {result}");
 }
 
 // --- base.rs: subtraction type error ---
@@ -11524,10 +11508,10 @@ fn branch_sub_type_error() {
 // --- base.rs: division single arg (reciprocal) ---
 #[test]
 fn branch_div_reciprocal() {
-    assert_eq!(eval("(/ 2)"), Value::Float(0.5)); // 1/2 = 0.5 (inexact)
+    assert_eq!(eval("(/ 2)").to_string(), "1/2"); // exact ratio
     assert_eq!(eval("(/ 1)"), Value::Int(1)); // 1/1 = 1 (exact)
-    assert_eq!(eval("(/ 4)"), Value::Float(0.25)); // 1/4 = 0.25
-                                                   // Division by zero with single arg
+    assert_eq!(eval("(/ 4.0)"), Value::Float(0.25)); // inexact in, inexact out
+                                                     // Division by zero with single arg
     let msg = eval_err("(/ 0)");
     assert!(msg.contains("zero"), "1/0 should error: {msg}");
 }
@@ -11577,11 +11561,11 @@ fn branch_modulo_negative() {
 // --- base.rs: expt overflow and negative exponent ---
 #[test]
 fn branch_expt_overflow() {
-    // Large exponent overflows to float
+    // Past i64: an exact bignum
     let result = eval("(expt 2 63)");
-    assert!(matches!(result, Value::Float(_)) || matches!(result, Value::Int(_)));
-    // Negative exponent
-    assert_eq!(eval("(expt 2 -1)"), Value::Float(0.5));
+    assert_eq!(result.to_string(), "9223372036854775808");
+    // Negative exponent: an exact ratio
+    assert_eq!(eval("(expt 2 -1)").to_string(), "1/2");
     // 0^0 = 1
     is_int("(expt 0 0)", 1);
 }
@@ -13577,7 +13561,7 @@ fn branch_reader_radix_positive_sign() {
 fn branch_reader_radix_no_digits() {
     let err = mae_scheme::reader::read_all("#b").unwrap_err();
     assert!(
-        err.message().contains("digits") || err.message().contains("radix"),
+        err.message().contains("invalid number"),
         "no digits after radix: {}",
         err.message()
     );
@@ -13596,7 +13580,7 @@ fn branch_reader_exactness_chained_radix() {
 fn branch_reader_exactness_bad_radix() {
     let err = mae_scheme::reader::read_all("#e#z42").unwrap_err();
     assert!(
-        err.message().contains("radix") || err.message().contains("expected"),
+        err.message().contains("invalid number"),
         "bad radix after exactness: {}",
         err.message()
     );
@@ -13604,7 +13588,8 @@ fn branch_reader_exactness_bad_radix() {
 
 #[test]
 fn branch_reader_exactness_float_to_exact() {
-    assert_eq!(eval("#e3.7"), Value::Int(3));
+    // Exactly 37/10, read from the digits; not truncated to 3.
+    assert_eq!(eval("#e3.7").to_string(), "37/10");
 }
 
 #[test]
@@ -13616,7 +13601,7 @@ fn branch_reader_exactness_int_to_inexact() {
 fn branch_reader_rational_zero_denominator() {
     let err = mae_scheme::reader::read_all("1/0").unwrap_err();
     assert!(
-        err.message().contains("zero") || err.message().contains("division"),
+        err.message().contains("invalid number"),
         "rational /0: {}",
         err.message()
     );
@@ -14478,7 +14463,8 @@ fn branch_base_expt_zero_base() {
 
 #[test]
 fn branch_base_expt_negative() {
-    assert_eq!(eval("(expt 2 -1)"), Value::Float(0.5));
+    assert_eq!(eval("(expt 2 -1)").to_string(), "1/2");
+    assert_eq!(eval("(expt 2.0 -1)"), Value::Float(0.5));
 }
 
 #[test]
