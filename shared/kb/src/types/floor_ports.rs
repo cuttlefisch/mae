@@ -99,10 +99,12 @@ impl Cells<'_> {
     /// one marks the model `some_hidden` and is never named.
     fn ids(&mut self, links: &[CellLink]) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
+        // beside `out`, so a cell of many links is linear, not quadratic
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
         for l in links {
             let here = l.kb.as_deref().is_none_or(|k| k == self.kb);
             if here && self.part.floor_of.contains_key(&l.target) {
-                if !out.contains(&l.target) {
+                if seen.insert(l.target.as_str()) {
                     out.push(l.target.clone());
                 }
             } else if self.r.resolve(self.kb, &l.target, l.kb.as_deref())

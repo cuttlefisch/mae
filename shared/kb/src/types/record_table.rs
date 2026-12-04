@@ -121,11 +121,16 @@ pub fn record_table(body: &str, name: &str) -> Result<Option<RecordTable>, Recor
         .header()
         .ok_or_else(|| RecordTableError::NoHeader { name: err_name() })?;
     let columns: Vec<String> = header.cells().into_iter().map(|c| c.value()).collect();
-    let links: Vec<_> = sem
+    // By start, so each cell finds its links by a binary search rather than a
+    // scan of the whole note: a table of many linked cells would otherwise
+    // cost cells × links before any cap could refuse it. Stable, so links
+    // that start together keep the parse's order.
+    let mut links: Vec<_> = sem
         .links
         .iter()
         .filter(|l| is_edge(l) && !l.target.is_empty())
         .collect();
+    links.sort_by_key(|l| l.span.start);
     let rows = table
         .body()
         .into_iter()
@@ -145,10 +150,13 @@ pub fn record_table(body: &str, name: &str) -> Result<Option<RecordTable>, Recor
 }
 
 /// The links whose text lies inside `span`, as the note's edges name them.
+/// `links` is sorted by start: the ones starting inside the span are one run.
 fn links_in(links: &[&mae_org::SemanticLink], span: mae_org::Span) -> Vec<CellLink> {
-    links
+    let from = links.partition_point(|l| l.span.start < span.start);
+    links[from..]
         .iter()
-        .filter(|l| l.span.start >= span.start && l.span.end <= span.end)
+        .take_while(|l| l.span.start < span.end)
+        .filter(|l| l.span.end <= span.end)
         .map(|l| CellLink {
             target: l.target.clone(),
             kb: l

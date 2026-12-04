@@ -120,3 +120,49 @@ fn a_table_in_a_block_is_not_a_table() {
     let body = "#+begin_example\n#+NAME: ports\n| port |\n|------|\n| a |\n#+end_example\n";
     assert_eq!(record_table(body, "ports").unwrap(), None);
 }
+
+/// Every cell gets exactly its own links, in order, whatever lies around it:
+/// links in the neighbouring cells, several in one cell, a link at a cell's
+/// very start or end, and links before, after and in another table. Seeded,
+/// so a failing case is reproducible from its seed.
+#[test]
+fn each_cell_gets_exactly_its_own_links_in_order() {
+    for seed in 1..=40u64 {
+        let mut s = seed;
+        let mut next = move |n: u64| {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (s >> 33) % n
+        };
+        let mut want: Vec<Vec<Vec<String>>> = Vec::new();
+        let mut body = String::from("Before [[id:pre:1][p]] and [[id:pre:2][q]].\n\n");
+        body.push_str("#+NAME: other\n| a |\n|---|\n| [[id:other:1][o]] |\n\n");
+        body.push_str("#+NAME: ports\n| port | peer | vlan |\n|------+------+------|\n");
+        for row in 0..(1 + next(12)) {
+            let mut cells = vec![vec![]];
+            let mut line = format!("| p{row} |");
+            for col in 0..2 {
+                let ids: Vec<String> = (0..next(4)).map(|i| format!("n:{row}-{col}-{i}")).collect();
+                // no padding, so a link may touch the cell's own bars
+                let text: Vec<String> = ids.iter().map(|id| format!("[[id:{id}][x]]")).collect();
+                let pad = if next(2) == 0 { "" } else { " " };
+                line.push_str(&format!("{pad}{}{pad}|", text.join(" ")));
+                cells.push(ids);
+            }
+            body.push_str(&line);
+            body.push('\n');
+            want.push(cells);
+        }
+        body.push_str("\nAfter [[id:post:1][z]].\n");
+        let t = record_table(&body, "ports").unwrap().expect("the table");
+        assert_eq!(t.rows.len(), want.len(), "seed {seed}");
+        for (r, w) in t.rows.iter().zip(&want) {
+            assert!(r.cells[0].1.links.is_empty(), "seed {seed}: the port cell");
+            for ((_, cell), ids) in r.cells.iter().zip(w).skip(1) {
+                let got: Vec<&str> = cell.links.iter().map(|l| l.target.as_str()).collect();
+                assert_eq!(&got, ids, "seed {seed}\n{body}");
+            }
+        }
+    }
+}
