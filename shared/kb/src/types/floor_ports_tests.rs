@@ -6,6 +6,7 @@ use super::super::tests::{decl, n, valid};
 use super::super::{floor_model, Audience, FloorModel, KbNodes, MapNote};
 use super::{PortAttr, PortConflict, PortEnd, PortLink};
 use crate::resolve::{NodeSet, Resolver, ResolverKb};
+use crate::types::floor_model::LinkKind;
 use crate::Node;
 use mae_kbtypes::KbType;
 
@@ -101,6 +102,14 @@ fn link(a: (&str, &str), b: (&str, Option<&str>), by: &[&str]) -> PortLink {
         a: e(a.0, Some(a.1)),
         b: e(b.0, b.1),
         stated_by: by.iter().map(|s| s.to_string()).collect(),
+        // Every row here is a plain port, so inferred physical: a link is
+        // physical when both its ends name a row, else unspecified.
+        kind: if b.1.is_some() {
+            LinkKind::Physical
+        } else {
+            LinkKind::Unspecified
+        },
+        sources: Vec::new(),
     }
 }
 
@@ -182,6 +191,7 @@ fn a_conflict_is_two_ends_that_disagree_and_neither_claim_is_drawn() {
                     link(("a", "p1"), ("b", Some("q1")), &["a"]),
                     link(("b", "q1"), ("c", Some("r1")), &["b"]),
                 ],
+                reason: None,
             },
             PortConflict {
                 node: "b".into(),
@@ -190,6 +200,7 @@ fn a_conflict_is_two_ends_that_disagree_and_neither_claim_is_drawn() {
                     link(("a", "p2"), ("b", Some("q2")), &["a"]),
                     link(("a", "p9"), ("b", Some("q2")), &["b"]),
                 ],
+                reason: None,
             },
         ]
     );
@@ -198,7 +209,11 @@ fn a_conflict_is_two_ends_that_disagree_and_neither_claim_is_drawn() {
         [
             link(("a", "p3"), ("d", Some("s")), &["a", "d"]),
             link(("a", "p4"), ("b", Some("q4")), &["a"]),
-            link(("a", "p5"), ("c", Some("zz")), &["a"]),
+            // `c` has no row `zz`, so that end's type is unknown.
+            PortLink {
+                kind: LinkKind::Unspecified,
+                ..link(("a", "p5"), ("c", Some("zz")), &["a"])
+            },
             link(("d", "s"), ("e", Some("t")), &["d", "e"]),
         ],
         "no claim of a conflict is drawn; every near miss is"
