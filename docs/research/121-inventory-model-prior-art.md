@@ -248,7 +248,7 @@ The real inventory has every one of these.
 | `bridge` | A software or hardware bridge, including a vSwitch and a port group |
 | `tunnel` | A tunnel interface |
 | `wireless` | A radio |
-| `virtual` | A VM NIC |
+| `virtual` | An interface with no connector: a VM NIC, or a device's internal port to its hosted apps |
 | `console` | A console port |
 | `mgmt` | A BMC or out-of-band port |
 
@@ -353,6 +353,9 @@ with the same certainty.
   `mark_connected`: a port known to be connected to something unrecorded.
 - **A `source` column** links a row to a source node: a live read on a date, a datasheet, a cabling note.
   A device's `:SOURCE:` property is the default for its rows. The inspector shows the source per row.
+- **A source declares its `:EVIDENCE:`:** `live`, `datasheet`, `record` or `provisional`. "Provisional"
+  (known to be in flux) is how sure a fact is, not a state of the thing, so it lives on the source,
+  never in `STATUS`.
 - **The model reports evidence per derived fact**, ending the "same certainty" problem:
   - `stated_by` already gives one side or both;
   - `from: model` marks a row known from the model only;

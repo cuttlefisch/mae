@@ -1150,6 +1150,8 @@ What a row can say needs widening. Everything below is additive: today's tables 
 **E7. Interface type, and physical versus logical links** (note §3.4).
 - A new `type` column takes one of `physical`, `lag`, `vlan`, `svi`, `bridge`, `tunnel`, `wireless`,
   `virtual`, `console` or `mgmt`. Each maps to its IANA ifType name in the model.
+  - `virtual` is any interface with no connector: a VM's NIC, and a device's internal port to its own
+    hosted apps or containers, which the device's OS lists beside its physical ports.
 - **When `type` is empty, it is inferred:**
   - a row named in another row's `lag` is `lag`;
   - a row in a VM's table is `virtual`;
@@ -1211,6 +1213,11 @@ What a row can say needs widening. Everything below is additive: today's tables 
   recorded).
 - **A `source` column** links a row to a source node. The device's `:SOURCE:` is the default for its
   rows.
+- **A source node declares its `:EVIDENCE:`:** `live` (read from the device), `datasheet`, `record` (a
+  note or a cabling sheet), or `provisional` (known to be in flux, such as a lab being rebuilt). Each
+  fact carries its source's evidence.
+  - Provisional is about how sure a fact is, not about the thing's life, so it is never a `STATUS`. A
+    rack being rebuilt is still `active`, and its rows say `provisional` through their source.
 - **The model marks how sure each fact is:**
   - `stated_by` gives one side or both;
   - `from: model` marks a row known only from the model;
