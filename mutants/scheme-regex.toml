@@ -9,8 +9,8 @@ filter = "test(the_cache_honours_a_changed_limit)"
 ref = "a pattern cached under one limit is not served under a lower one"
 [[mutant.edit]]
 file = "crates/scheme/src/runtime/regex_prims.rs"
-find = '''        let key = (pattern.to_string(), limit);'''
-replace = '''        let key = (pattern.to_string(), 0);'''
+find = '''            if *cached_limit == limit {'''
+replace = '''            if *cached_limit == limit || true {'''
 
 [[mutant]]
 id = "scheme-regex/cache-unbounded"
@@ -20,8 +20,32 @@ filter = "test(the_cache_stays_bounded)"
 ref = "the compiled-pattern cache keeps at most CACHE_CAPACITY entries"
 [[mutant.edit]]
 file = "crates/scheme/src/runtime/regex_prims.rs"
-find = '''        if self.order.len() == CACHE_CAPACITY {'''
+find = '''        if self.map.len() >= CACHE_CAPACITY && !self.map.contains_key(pattern) {'''
 replace = '''        if false {'''
+
+[[mutant]]
+id = "scheme-regex/cache-fifo"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_hot_pattern_survives_a_stream_of_others)"
+ref = "eviction is least recently used: a hit refreshes the entry"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''                *used = self.clock;
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "scheme-regex/cache-too-small"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(a_cycled_working_set_compiles_once)"
+ref = "the cache holds a measured working set (about 80 patterns) with headroom"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/regex_prims.rs"
+find = '''pub(crate) const CACHE_CAPACITY: usize = 256;'''
+replace = '''pub(crate) const CACHE_CAPACITY: usize = 64;'''
 
 [[mutant]]
 id = "scheme-regex/no-size-limit"
