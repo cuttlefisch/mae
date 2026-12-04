@@ -95,6 +95,9 @@ function synthetic(seed: number, n: number): FloorModel {
     tied: [],
     tie_links: [],
     some_hidden: false,
+    ports: {},
+    port_links: [],
+    port_conflicts: [],
   };
 }
 

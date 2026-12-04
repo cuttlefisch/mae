@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The solid floors view (ADR-122 Amendment 1). Colours come from the theme's
-   custom properties; dark mode is the host's, by setting them. */
+   custom properties; a host may set any of them. Dark mode follows the site's
+   palette (data-mode="dark", else the system's preference).
+   Links (Amendment 2, B7): every link is drawn in --floors-link-rest at
+   --floors-link-rest-opacity (decoration); the selection's links are opaque in
+   --floors-link-selected, which keeps 3:1 against --floors-slab (WCAG 1.4.11,
+   test/stack-link-paint.test.ts). */
 .mae-floors3d {
   --floors-background: #f7f7f5;
   --floors-ink: #56606e;
@@ -10,6 +15,9 @@
   --floors-rim: #9aa3b0;
   --floors-text: #2b2f36;
   --floors-panel: #ffffff;
+  --floors-link-rest: var(--floors-ink);
+  --floors-link-rest-opacity: 0.35;
+  --floors-link-selected: var(--floors-accent);
   position: relative;
   display: flex;
   width: 100%;
@@ -18,6 +26,34 @@
   background: var(--floors-background);
   color: var(--floors-text);
   overflow: hidden;
+}
+:root[data-mode="dark"] .mae-floors3d {
+  --floors-background: #1e1e1e;
+  --floors-ink: #a8adb5;
+  --floors-accent: #ff8c42;
+  --floors-neighbour: #4890d8;
+  --floors-slab: #2f3238;
+  --floors-rim: #5c6370;
+  --floors-text: #e6e6e6;
+  --floors-panel: #2b2b2b;
+  --floors-link-rest: var(--floors-ink);
+  --floors-link-rest-opacity: 0.35;
+  --floors-link-selected: var(--floors-accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) .mae-floors3d {
+    --floors-background: #1e1e1e;
+    --floors-ink: #a8adb5;
+    --floors-accent: #ff8c42;
+    --floors-neighbour: #4890d8;
+    --floors-slab: #2f3238;
+    --floors-rim: #5c6370;
+    --floors-text: #e6e6e6;
+    --floors-panel: #2b2b2b;
+    --floors-link-rest: var(--floors-ink);
+    --floors-link-rest-opacity: 0.35;
+    --floors-link-selected: var(--floors-accent);
+  }
 }
 .mae-floors3d-stage {
   position: relative;
