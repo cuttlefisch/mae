@@ -6,6 +6,9 @@
 // Collision is checked through a uniform screen grid, so a pass over n
 // candidates costs about n times the (small, bounded) number of boxes per
 // cell, not n². `placeLabelsBrute` is the O(n²) reference the tests hold it to.
+//
+// A label a click lands on (a region's button) also keeps off every hit
+// target: drawn over one, it took the click meant for that element.
 
 /** A label that wants a place: its box in CSS px (x, y = top-left corner). */
 export interface LabelCandidate {
@@ -18,6 +21,8 @@ export interface LabelCandidate {
   priority: number;
   /** Placed even over others (the selection, the pin). Still not placed off-screen. */
   force?: boolean;
+  /** Takes clicks, so it is not placed over a hit target (unless forced). */
+  clickable?: boolean;
 }
 
 /** A placed label's box. */
@@ -75,55 +80,78 @@ function box(c: LabelCandidate): PlacedLabel {
   return { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h };
 }
 
+/** A uniform grid of boxes: what overlaps a box, testing each stored box once. */
+function grid(width: number, height: number) {
+  const cols = Math.max(1, Math.ceil(width / LABEL_CELL));
+  const rows = Math.max(1, Math.ceil(height / LABEL_CELL));
+  const cells: number[][] = Array.from({ length: cols * rows }, () => []);
+  const boxes: PlacedLabel[] = [];
+  // a per-query stamp, so a box spanning several cells is tested once
+  const stamp: number[] = [];
+  let tick = 0;
+  // clamped at both ends: a target may lie partly off-screen
+  const span = (lo: number, len: number, n: number): [number, number] => [
+    Math.max(0, Math.min(n - 1, Math.floor(lo / LABEL_CELL))),
+    Math.max(0, Math.min(n - 1, Math.floor((lo + len) / LABEL_CELL))),
+  ];
+  const each = (b: PlacedLabel, f: (cell: number[]) => boolean | void) => {
+    const [c0, c1] = span(b.x, b.w, cols);
+    const [r0, r1] = span(b.y, b.h, rows);
+    for (let r = r0; r <= r1; r++)
+      for (let q = c0; q <= c1; q++) if (f(cells[r * cols + q] as number[]) === true) return;
+  };
+  return {
+    add(b: PlacedLabel) {
+      const k = boxes.length;
+      boxes.push(b);
+      each(b, (cell) => void cell.push(k));
+    },
+    hits(b: PlacedLabel): boolean {
+      tick++;
+      let hit = false;
+      each(b, (cell) => {
+        for (const k of cell) {
+          if (stamp[k] === tick) continue;
+          stamp[k] = tick;
+          if (overlaps(b, boxes[k] as PlacedLabel)) return (hit = true);
+        }
+        return false;
+      });
+      return hit;
+    },
+  };
+}
+
+/** Whether a target's sides are finite numbers, so it can stand in a grid. */
+const finite = (t: PlacedLabel) =>
+  [t.x, t.y, t.w, t.h].every(Number.isFinite) && t.w >= 0 && t.h >= 0;
+
 /**
  * Place labels greedily, in `order`: a candidate wholly inside the viewport
- * is placed when it is forced or overlaps no label placed before it. Returns
- * the placed labels in placement order. Forced labels may overlap each other.
+ * is placed when it is forced, or overlaps no label placed before it and,
+ * when it is clickable, no box in `targets`. Returns the placed labels in
+ * placement order. Forced labels may overlap each other and any target.
  */
 export function placeLabels(
   candidates: readonly LabelCandidate[],
   width: number,
   height: number,
+  targets: readonly PlacedLabel[] = [],
 ): PlacedLabel[] {
-  const cols = Math.max(1, Math.ceil(width / LABEL_CELL));
-  const rows = Math.max(1, Math.ceil(height / LABEL_CELL));
-  const cells: number[][] = Array.from({ length: cols * rows }, () => []);
+  const labels = grid(width, height);
+  const hitTargets = grid(width, height);
+  for (const t of targets) if (finite(t)) hitTargets.add(t);
   const placed: PlacedLabel[] = [];
-  // a per-candidate stamp, so a box spanning several cells is tested once
-  const stamp: number[] = [];
-  let tick = 0;
-  const span = (lo: number, len: number, n: number): [number, number] => [
-    Math.min(n - 1, Math.floor(lo / LABEL_CELL)),
-    Math.min(n - 1, Math.floor((lo + len) / LABEL_CELL)),
-  ];
-
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
     if (!inside(c, width, height)) continue;
     const b = box(c);
-    const [c0, c1] = span(c.x, c.w, cols);
-    const [r0, r1] = span(c.y, c.h, rows);
     if (c.force !== true) {
-      tick++;
-      let hit = false;
-      for (let r = r0; r <= r1 && !hit; r++) {
-        for (let q = c0; q <= c1 && !hit; q++) {
-          for (const k of cells[r * cols + q] as number[]) {
-            if (stamp[k] === tick) continue;
-            stamp[k] = tick;
-            if (overlaps(b, placed[k] as PlacedLabel)) {
-              hit = true;
-              break;
-            }
-          }
-        }
-      }
-      if (hit) continue;
+      if (labels.hits(b)) continue;
+      if (c.clickable === true && hitTargets.hits(b)) continue;
     }
-    const k = placed.length;
     placed.push(b);
-    for (let r = r0; r <= r1; r++)
-      for (let q = c0; q <= c1; q++) (cells[r * cols + q] as number[]).push(k);
+    labels.add(b);
   }
   return placed;
 }
@@ -133,13 +161,18 @@ export function placeLabelsBrute(
   candidates: readonly LabelCandidate[],
   width: number,
   height: number,
+  targets: readonly PlacedLabel[] = [],
 ): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
+  const ts = targets.filter(finite);
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
     if (!inside(c, width, height)) continue;
     const b = box(c);
-    if (c.force === true || !placed.some((p) => overlaps(b, p))) placed.push(b);
+    const free =
+      !placed.some((p) => overlaps(b, p)) &&
+      !(c.clickable === true && ts.some((t) => overlaps(b, t)));
+    if (c.force === true || free) placed.push(b);
   }
   return placed;
 }
