@@ -647,11 +647,15 @@ fn register_list_ops(vm: &mut Vm) {
     // Higher-order list ops and R7RS features implemented as Scheme code.
     // This follows the Chibi-Scheme pattern (init-7.scm).
     let bootstrap = r#"
+        ;; List operations build in reverse and `reverse` once, so they run
+        ;; in constant stack: a recursive (cons (f x) (map f rest)) overflows
+        ;; the VM's frame limit on a list of a few thousand elements.
         ;; R7RS §6.10 map — single-list only; multi-list via internal helpers
         (define (map1 f lst)
-          (if (null? lst)
-              '()
-              (cons (f (car lst)) (map1 f (cdr lst)))))
+          (let loop ((l lst) (acc '()))
+            (if (null? l)
+                (reverse acc)
+                (loop (cdr l) (cons (f (car l)) acc)))))
 
         ;; Check if any list in the list-of-lists is null
         (define (any-null? lsts)
@@ -663,10 +667,10 @@ fn register_list_ops(vm: &mut Vm) {
           (if (null? (cdr lsts))
               (map1 f (car lsts))
               ;; Multi-list: stop at shortest list
-              (if (any-null? lsts)
-                  '()
-                  (cons (apply f (map1 car lsts))
-                        (apply map f (map1 cdr lsts))))))
+              (let loop ((ls lsts) (acc '()))
+                (if (any-null? ls)
+                    (reverse acc)
+                    (loop (map1 cdr ls) (cons (apply f (map1 car ls)) acc))))))
 
         ;; R7RS §6.10 for-each — single and multi-list
         (define (for-each1 f lst)
@@ -677,16 +681,18 @@ fn register_list_ops(vm: &mut Vm) {
         (define (for-each f . lsts)
           (if (null? (cdr lsts))
               (for-each1 f (car lsts))
-              (if (any-null? lsts)
-                  (void)
-                  (begin
-                    (apply f (map1 car lsts))
-                    (apply for-each f (map1 cdr lsts))))))
+              (let loop ((ls lsts))
+                (if (any-null? ls)
+                    (void)
+                    (begin
+                      (apply f (map1 car ls))
+                      (loop (map1 cdr ls)))))))
 
         (define (filter pred lst)
-          (cond ((null? lst) '())
-                ((pred (car lst)) (cons (car lst) (filter pred (cdr lst))))
-                (else (filter pred (cdr lst)))))
+          (let loop ((l lst) (acc '()))
+            (cond ((null? l) (reverse acc))
+                  ((pred (car l)) (loop (cdr l) (cons (car l) acc)))
+                  (else (loop (cdr l) acc)))))
 
         (define (fold-left f init lst)
           (if (null? lst)
@@ -694,9 +700,7 @@ fn register_list_ops(vm: &mut Vm) {
               (fold-left f (f init (car lst)) (cdr lst))))
 
         (define (fold-right f init lst)
-          (if (null? lst)
-              init
-              (f (car lst) (fold-right f init (cdr lst)))))
+          (fold-left (lambda (acc x) (f x acc)) init (reverse lst)))
 
         (define (call-with-values producer consumer)
           (let ((vals (producer)))

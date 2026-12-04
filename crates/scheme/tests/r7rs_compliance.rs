@@ -14500,3 +14500,49 @@ fn branch_base_char_predicates() {
     is_true("(char-lower-case? #\\a)");
     is_false("(char-lower-case? #\\A)");
 }
+
+// --- List operations run in constant stack ---
+// Each was a non-tail recursion that overflowed the VM's frame limit at a
+// few thousand elements ("stack overflow: 10000 frames").
+
+const BIG_LIST: &str = "(define big (let loop ((i 0) (acc '())) \
+                        (if (= i 30000) acc (loop (+ i 1) (cons i acc)))))";
+
+fn eval_with_big(expr: &str) -> Value {
+    eval(&format!("(begin {BIG_LIST} {expr})"))
+}
+
+#[test]
+fn list_ops_are_iterative_on_long_lists() {
+    // big is (29999 ... 0); each oracle pins order as well as length.
+    assert_eq!(
+        eval_with_big("(car (map (lambda (x) (* 2 x)) big))"),
+        Value::Int(59998)
+    );
+    assert_eq!(eval_with_big("(length (map + big big))"), Value::Int(30000));
+    assert_eq!(eval_with_big("(car (map + big big))"), Value::Int(59998));
+    assert_eq!(eval_with_big("(car (filter even? big))"), Value::Int(29998));
+    assert_eq!(
+        eval_with_big("(length (filter even? big))"),
+        Value::Int(15000)
+    );
+    assert_eq!(
+        eval_with_big("(car (fold-right cons '() big))"),
+        Value::Int(29999)
+    );
+    assert_eq!(eval_with_big("(fold-right - 0 '(1 2 3))"), Value::Int(2));
+    assert_eq!(
+        eval_with_big("(let ((n 0)) (for-each (lambda (a b) (set! n (+ n 1))) big big) n)"),
+        Value::Int(30000)
+    );
+    assert_eq!(
+        eval_with_big("(vector-length (vector-map - (list->vector big)))"),
+        Value::Int(30000)
+    );
+}
+
+#[test]
+fn multi_list_map_stops_at_the_shortest() {
+    assert_eq!(eval("(map + '(1 2 3) '(10 20))").to_string(), "(11 22)");
+    assert_eq!(eval("(map + '() '(1))").to_string(), "()");
+}
