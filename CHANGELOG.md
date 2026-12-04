@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.250] - 2026-12-04
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* A listed approver uploads a KB's blobs while a revision is open ([08188c9](https://github.com/cuttlefisch/mae/commit/08188c9f8c30f31ae7ca924e2309c9c882cb2bef))
+- *(daemon)* The approver upload decision refuses an unbound subject itself ([8c8498e](https://github.com/cuttlefisch/mae/commit/8c8498ea563b2e9d25634fa3d572370159d9e51f))
+
+### Testing
+
+- *(daemon)* The publication-review lifecycle end to end, on a CLI-configured KB ([1445707](https://github.com/cuttlefisch/mae/commit/144570750b4cc543e7f48bfc46cca2d118f4bdfe))
+- *(daemon)* `kb import` in the lifecycle e2e, on a synthetic set ([29dd8aa](https://github.com/cuttlefisch/mae/commit/29dd8aa93ba76a1a1289a0a0c763421274c42bf9))
+- *(daemon)* The lifecycle e2e as one function per phase ([7d36110](https://github.com/cuttlefisch/mae/commit/7d36110f2612dfe63f5c1cac22924ca6b11eb990))
+- *(daemon)* The approver uploads the signed PDF through the real route ([40812cb](https://github.com/cuttlefisch/mae/commit/40812cb0276e789d2024b7af89a3051e736f7c4a))
+
 ## [0.14.249] - 2026-12-04
 
 
@@ -45,6 +62,10 @@ All notable changes to this project will be documented in this file.
 - *(daemon)* The estate measurement compares an anchor get with a direct get of the same note ([ee61fd9](https://github.com/cuttlefisch/mae/commit/ee61fd9b4dfe10ccb6b6b7f7d9ae8e6eeda7d3ae))
 - *(mutants)* Declare kb-type-whole; kb-check/qualified-is-dangling follows the dangling check's new line ([4f77fb9](https://github.com/cuttlefisch/mae/commit/4f77fb941463fa9b65923de0631987718a2be5bc))
 - Two nightly survivors judged by tests that force their case (#1142, #1144) ([80e8b5c](https://github.com/cuttlefisch/mae/commit/80e8b5ca692ddb97e2fb95509fc3d190280fe94f))
+
+### Miscellaneous
+
+- Bump version to 0.14.249 ([f4171ee](https://github.com/cuttlefisch/mae/commit/f4171ee72dd550db07c6f53097457a0c801c5d40))
 
 ## [0.14.248] - 2026-11-30
 
