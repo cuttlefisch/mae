@@ -1,3 +1,4 @@
+import type { USpan } from "../model";
 import type { FloorTree } from "./group-tree";
 /** The distance between two leaf centres in a grid: a footprint plus room for its label. */
 export declare const LEAF_PITCH: number;
@@ -13,6 +14,19 @@ export declare const REGION_HEADER = 0.6;
 export declare const REGION_GAP = 0.5;
 /** Between the slab's rim and its contents. */
 export declare const SLAB_MARGIN = 1;
+/** A rack elevation's width: two leaf pitches, room for a label at rest. */
+export declare const ELEVATION_WIDTH: number;
+/** One U's depth in a rack elevation. A 42U rack is 6.3 deep, about three and a half leaf pitches. */
+export declare const U_PITCH = 0.15;
+/** Trimmed from each end of a block, so two items in adjacent Us read as two. */
+export declare const BLOCK_INSET = 0.012;
+/**
+ * Above a rack's column: half a leaf pitch, so an item in the top U stands as
+ * far below the rack's label as a grid's first leaf stands below its region's,
+ * and the label's button never covers that item's hit target (seen in the
+ * browser test: a click on a switch in the top U selected its rack).
+ */
+export declare const ELEVATION_TOP: number;
 /** An axis-aligned rectangle on the slab: min corner and size. */
 export interface Rect {
     x: number;
@@ -35,6 +49,21 @@ export interface FloorPack {
     }>;
     /** Every leaf's grid cell (its centre is the leaf's), for hit-testing and tests. */
     cells: Map<string, Rect>;
+    /** An elevation item's blocks, one per row it holds, top first (B9). */
+    blocks: Map<string, Rect[]>;
+    /** Each elevation's column, by its region's tree key. */
+    columns: Map<string, Rect>;
+    /** The Us an elevation draws that no item on this floor holds: ghosts and conflicts. */
+    rackRows: RackRow[];
+}
+/** A run of Us drawn as a mark, not a solid. */
+export interface RackRow {
+    /** The elevation's region key. */
+    region: string;
+    kind: "ghost" | "conflict";
+    u: USpan;
+    ids: string[];
+    rect: Rect;
 }
 /** Pack one floor: its regions and groups, then its unplaced buckets, in shelves. */
 export declare function packFloor(tree: FloorTree): FloorPack;

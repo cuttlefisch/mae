@@ -40,6 +40,34 @@ export interface MapNode {
   people?: string[];
   proposed?: boolean;
   page?: Page;
+  /** Where it sits in the rack it rests on (ADR-121 Amendment 2, E6). */
+  position?: Position;
+  /** Its height, when its kind lays its contents out by U. */
+  elevation?: { units: number };
+}
+
+/** A U span, `[low, high]`, U1 at the bottom. */
+export type USpan = [number, number];
+
+/**
+ * Where an item sits in its rack (E6): on Us (sorted, disjoint spans), on a
+ * shelf (on no U, or on the shelf occupying one span), or free-standing.
+ */
+export type Position =
+  { mount: "u"; u: USpan[] } | { mount: "shelf"; u?: [USpan] } | { mount: "free-standing" };
+
+/** A run of Us two or more claimants of one rack take: none is drawn at a U. */
+export interface PositionConflict {
+  in: string;
+  u: USpan;
+  claims: string[];
+}
+
+/** A position or height that is not drawn, and why. */
+export interface PositionError {
+  node: string;
+  /** "unreadable", "out-of-range", "repeats-u", "not-in-elevation", "unreadable-height", "no-height", or a later reason. */
+  reason: string;
 }
 
 export interface Region {
@@ -145,6 +173,9 @@ export interface FloorModel {
   ports: Record<string, PortRow[]>;
   port_links: PortLink[];
   port_conflicts: PortConflict[];
+  /** Absent means none (E6). */
+  position_conflicts: PositionConflict[];
+  position_errors: PositionError[];
 }
 
 /** Why a document is not a floor model this view can draw. */
@@ -245,7 +276,74 @@ function nodeOf(v: unknown, i: number): MapNode {
   if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
   if (v.proposed !== undefined) n.proposed = v.proposed === true;
   Object.assign(n, opt("page", page(v.page, w)));
+  if (v.position !== undefined) n.position = positionOf(v.position, `${w}.position`);
+  if (v.elevation !== undefined) {
+    const e = v.elevation;
+    if (
+      !isObj(e) ||
+      !Number.isInteger(e.units) ||
+      (e.units as number) < 1 ||
+      (e.units as number) > MAX_UNITS
+    )
+      throw new ModelError(`${w}.elevation: "units" must be an integer from 1 to ${MAX_UNITS}`);
+    n.elevation = { units: e.units as number };
+  }
   return n;
+}
+
+/** The tallest rack the model draws (mae-kb's MAX_UNITS). */
+export const MAX_UNITS = 100;
+
+function spanOf(v: unknown, w: string): USpan {
+  if (
+    !Array.isArray(v) ||
+    v.length !== 2 ||
+    !v.every((x) => Number.isInteger(x) && x >= 1 && x <= MAX_UNITS) ||
+    v[0] > v[1]
+  )
+    throw new ModelError(`${w}: a span is [low, high], whole Us from 1 to ${MAX_UNITS}`);
+  return [v[0] as number, v[1] as number];
+}
+
+function spansOf(v: unknown, w: string): USpan[] {
+  if (!Array.isArray(v) || v.length === 0) throw new ModelError(`${w}: "u" must list spans`);
+  const out = v.map((x, i) => spanOf(x, `${w}[${i}]`));
+  for (let i = 1; i < out.length; i++)
+    if (out[i]![0] <= out[i - 1]![1])
+      throw new ModelError(`${w}: spans must be sorted and disjoint`);
+  return out;
+}
+
+function positionOf(v: unknown, w: string): Position {
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  switch (v.mount) {
+    case "u":
+      return { mount: "u", u: spansOf(v.u, `${w}.u`) };
+    case "shelf": {
+      if (v.u === undefined) return { mount: "shelf" };
+      const u = spansOf(v.u, `${w}.u`);
+      if (u.length !== 1) throw new ModelError(`${w}: a shelf takes one span`);
+      return { mount: "shelf", u: [u[0]!] };
+    }
+    case "free-standing":
+      return { mount: "free-standing" };
+    default:
+      throw new ModelError(`${w}: unknown "mount"`);
+  }
+}
+
+function positionConflictOf(v: unknown, i: number): PositionConflict {
+  const w = `position_conflicts[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  const claims = strings(v.claims, `${w}.claims`);
+  if (claims.length < 2) throw new ModelError(`${w}: a conflict has two or more claims`);
+  return { in: str(v, "in", w), u: spanOf(v.u, `${w}.u`), claims };
+}
+
+function positionErrorOf(v: unknown, i: number): PositionError {
+  const w = `position_errors[${i}]`;
+  if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
+  return { node: str(v, "node", w), reason: str(v, "reason", w) };
 }
 
 function tieOf(v: unknown, i: number): TieLink {
@@ -335,6 +433,10 @@ function checkPortReferences(m: FloorModel, has: (id: string, where: string) => 
     [l.a.node, l.b.node].forEach((x) => node(x, `port_links[${i}]`));
   });
   m.port_conflicts.forEach((c, i) => node(c.node, `port_conflicts[${i}]`));
+  m.position_conflicts.forEach((c, i) =>
+    [c.in, ...c.claims].forEach((x) => node(x, `position_conflicts[${i}]`)),
+  );
+  m.position_errors.forEach((e, i) => node(e.node, `position_errors[${i}]`));
 }
 
 /** Every reference must name an id the model holds (via may name nodes outside it). */
@@ -449,6 +551,8 @@ export function parseModel(doc: unknown): FloorModel {
     ports: portsOf(doc.ports),
     port_links: list(doc, "port_links", "model").map(portLinkOf),
     port_conflicts: list(doc, "port_conflicts", "model").map(portConflictOf),
+    position_conflicts: list(doc, "position_conflicts", "model").map(positionConflictOf),
+    position_errors: list(doc, "position_errors", "model").map(positionErrorOf),
   };
   if (m.floors.length === 0) throw new ModelError("the model has no floors");
   checkReferences(m);

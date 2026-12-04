@@ -1071,3 +1071,64 @@ Its estate has the shape of a real one, with every name invented:
 - UPS units in racks;
 - a switch stack across two racks;
 - full port tables, a bond, VLAN subinterfaces, hypervisors with VMs, and a service with two instances.
+
+## Amendment 2 (2026-12-04): rack positions by U
+
+The owner asked for racks to carry where each item sits, row by row, and for the map to show it. The form
+was checked against the floors view's host (its phone list) and against the real inventory's shapes before
+it was built: a disk array and a battery pack both stated on U04–05, an item on four separate Us, five small
+switches on one shelf, a spare unit, and items standing loose in a room.
+
+Everything here is additive. `floor_model/1` stays the contract's version.
+
+**E6. A container kind may declare an elevation; its contents state their position by U.**
+- **The declaration, on the container kind (D16: nothing inferred):**
+  ```org
+  * Kind rack
+  :PROPERTIES:
+  :ELEVATION: RACK_U
+  :ELEVATION_HEIGHT: RACK_UNITS
+  :END:
+  ```
+  - `:ELEVATION:` names the drawer property each item states its position in.
+  - `:ELEVATION_HEIGHT:` names the container's own height property.
+  - The type's `:ELEVATION_UNITS:` is the height of a container that states none. It is a declared default:
+    without it, such a container is reported `no-height` and is not drawn as an elevation.
+  - A kind without `:ELEVATION:` keeps the grid (rooms, hosts).
+- **The position**, read only for an item whose one placement target is a node of an elevation kind:
+  - `U16-15`: one span (U15 and U16). `U28, 25, 22, 14`: several spans. The `U` is optional on each item;
+    a hyphen or an en dash, in either order; case and spaces do not matter. U1 is the bottom U.
+  - `shelf`: in the container, on no U. `shelf U17-15`: on the shelf occupying that one span.
+  - `free-standing`: beside the container, on no U.
+  - No position is normal: the item is unstated, never an error.
+  - A position carries no state. A spare that should show on the map is its own node at its own U.
+  - An item standing in a room is placed in the room and has no position. A position on it is
+    `not-in-elevation`.
+- **The height** is a whole number from 1 to 100. Every standard rack height (up to 58U) fits, and the bound
+  keeps a typo from stretching a slab without limit.
+- **`floor_model/1` gains:**
+  ```jsonc
+  "nodes": [
+    {"id": "dev:a", …, "position": {"mount": "u", "u": [[15, 16]]}},   // spans [low, high], sorted
+    {"id": "dev:b", …, "position": {"mount": "shelf", "u": [[15, 17]]}},
+    {"id": "dev:c", …, "position": {"mount": "shelf"}},
+    {"id": "dev:d", …, "position": {"mount": "free-standing"}},
+    {"id": "rack:a", …, "elevation": {"units": 42}}
+  ],
+  "position_conflicts": [{"in": "rack:a", "u": [4, 5], "claims": ["dev:x", "dev:y"]}],
+  "position_errors": [{"node": "dev:z", "reason": "out-of-range"}]
+  ```
+  - **A conflict** is two or more claimants of one U in one container, whatever floor each is on (a switch
+    on Data link and a server on Physical, both at U12, conflict). A claimant is an item on Us, or a shelf:
+    every item stating the same shelf span is that one shelf, so they share it. An item on plain Us inside
+    a shelf's span, or another shelf overlapping it, conflicts. There is one entry per maximal run of Us
+    with the same claimants, naming every item involved. Every item keeps its stated position, and none is
+    picked (D10): the view draws none of them at a U.
+  - **Errors:** `unreadable`, `out-of-range`, `repeats-u` (one item naming a U twice), `not-in-elevation`,
+    `unreadable-height` and `no-height`. The item is drawn as unstated, and the error names it.
+  - Both are computed over the model's own nodes, so a conflict never names an item the reader cannot see.
+  - The fields are absent when empty, so a model without containers is unchanged.
+
+The inventory estate (`shared/kb/tests/fixtures/floor-inventory`) carries the seeds: the U04–05 overlap, an
+item on four Us, two items sharing a shelf span, a bare shelf, a free-standing item, an unstated item, an
+item with a position and two placement targets, and two 24U racks.

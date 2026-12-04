@@ -550,3 +550,54 @@ A few named browser tests:
 - a drag does not select, and a click does; with one node selected, one click on another selects it;
 - the layer labels sit beside their slabs and focus a floor on click;
 - there is no floor list.
+
+## Amendment 3 (2026-12-04): racks drawn as elevations
+
+The owner asked for the lab inventory's racks to show their contents row by row. ADR-121 Amendment 2 (E6)
+adds the positions to the model; this amendment draws them. Everything else in Amendment 2 stands. The grid
+stays for every other region.
+
+- **B9. A rack the model gives a height is an elevation.**
+  - **One column**, at the top of the rack's region or group, two leaf pitches wide, one `U_PITCH` deep per
+    U, with the top U at the back. Its depth comes from the rack's height alone, so filling a free U moves
+    nothing.
+  - **Every U is in exactly one row, top-down:**
+    - *item*: a block as deep as its span, one block per span, all selecting the same id;
+    - *shelf*: the items on one shelf span, side by side in its row;
+    - *ghost*: held by an item on another floor, drawn as a faint plate. So a gap always means a free U, on
+      the rack's own floor and in an upper floor's group named after the rack;
+    - *conflict*: held by an item in one of the rack's conflicts (or by two holders the model failed to
+      list), drawn as a plate in `--floors-conflict`. That colour is never the accent, which means the
+      selection, and keeps 3:1 against the slab in both themes;
+    - *free*: nothing drawn.
+  - **Under the column,** as a leaf grid in the tree's order: the items in a conflict (drawn at no U, their
+    hit targets naming the contested Us), then the bare shelf, the free-standing, and the unstated (with
+    the unreadable). An item whose span is past the top holds no U and is listed unstated, never half drawn.
+  - **Clearance:** the column starts half a leaf pitch under the rack's label, so an item in the top U stands
+    as far below the label as a grid's first leaf. The label's button then never covers that item's target.
+  - **`groupTree`** carries the elevation on the rack's region or group: `units`, `rows` (top-down, `u` as
+    `[low, high]` numbers, ghosts with their floors), `conflicts`, `conflicted`, `shelf`, `freeStanding`,
+    `unstated` and the model's `errors`. It holds numbers and never formatted labels, so a host's phone
+    list renders the same rows and localises them.
+
+**The module's API.**
+
+| Item | Change |
+|---|---|
+| `TreeRegion.elevation` | new, optional: the rack's rows and lists (`RackElevation`) |
+| `elevationOf`, `belowColumn` | new, pure |
+| `formatU` | new: a span as the view labels it, top U first (`U5–4`) |
+| `parseModel` | types `position`, `elevation`, `position_conflicts`, `position_errors`; refuses unsorted or overlapping spans, a shelf on two spans, an unknown mount and a height outside 1–100 |
+| theme | `--floors-conflict` (`THEME_VARS.conflict`) |
+| `StackStrings.conflict` | new: said of an item in a conflict, before its Us |
+
+**Tests.** Not high-risk under the owner's testing rule, so there are no hand-declared mutants.
+- Pure: the rows on a hand-written rack, with every kind of row and list; an upper floor's ghosts; two
+  holders the model names in no conflict; a span past the top. On the inventory estate: rack L4's overlap
+  and four-U set, rack S1's ghosts, the shared shelf, a 24U rack. A seeded property over random racks holds
+  every U once, top-down, each member once, and a gap only where nothing is.
+- Packing: the column's depth, each block's depth and order, the shelf side by side, marks for ghosts and
+  conflicts, the top-U clearance, and that filling a free U moves nothing.
+- In Rust: the grammar with hostile input, conflicts across floors, shared shelves, every error reason,
+  and that a hidden item is never named.
+- Browser, in both engines: rack S1's items read top-down at Home, and the conflict is named.

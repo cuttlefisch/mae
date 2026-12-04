@@ -112,9 +112,9 @@ describe("groupTree on the inventory estate", () => {
     expect(phys.regions.map((r) => r.key)).toEqual(["r:site:north"]);
     const lab = all(phys).find((r) => r.id === "room:lab")!;
     // a rack holding nothing on this floor is a solid, not a region (rack:l3's
-    // only device is ambiguous, rack:l4 is empty)
-    expect(lab.children.map((c) => c.id)).toEqual(["rack:l1", "rack:l2"]);
-    expect(lab.members).toEqual(["dev:nas-1", "rack:l3", "rack:l4"]);
+    // only device is ambiguous)
+    expect(lab.children.map((c) => c.id)).toEqual(["rack:l1", "rack:l2", "rack:l4"]);
+    expect(lab.members).toEqual(["dev:nas-1", "rack:l3"]);
     expect(all(phys).find((r) => r.id === "rack:l1")!.members).toEqual(["ups:l1"]);
     expect(holder(trees, "rack:l1")?.id).toBe("room:lab");
   });

@@ -20,6 +20,7 @@ import {
   type Gesture,
 } from "./camera-step";
 import {
+  BLOCK_HEIGHT,
   FLOOR_GAP,
   shapeOf,
   type P3,
@@ -28,6 +29,7 @@ import {
   type Scene,
   type SceneNode,
   type SceneRegion,
+  type SlabRect,
   type StackCamera,
   type StackTheme,
 } from "./contract";
@@ -35,7 +37,14 @@ import { groupTree, type FloorTree, type TreeRegion } from "./group-tree";
 import { cutLabel } from "./label-cut";
 import { placeLabels, type LabelCandidate } from "./labels-grid";
 import { paintFor } from "./lit";
-import { LEAF_PITCH, packFloors, REGION_HEADER, REGION_PADDING, SLAB_MARGIN } from "./pack";
+import {
+  LEAF_PITCH,
+  packFloors,
+  REGION_HEADER,
+  REGION_PADDING,
+  SLAB_MARGIN,
+  type Rect,
+} from "./pack";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -51,6 +60,8 @@ export interface StackStrings {
   reset: string;
   /** The overlay's name: the group of element buttons. */
   elements: string;
+  /** Said of an item two claims in a rack contest (B9), before its Us. */
+  conflict: string;
 }
 
 const STRINGS: Record<"en" | "es", StackStrings> = {
@@ -61,6 +72,7 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
       "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor.",
     reset: "Reset view",
     elements: "Map elements",
+    conflict: "position conflict",
   },
   es: {
     canvas: "Plantas, en 3D",
@@ -70,8 +82,14 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
       "restablece, Re Pág y Av Pág cambian de planta.",
     reset: "Restablecer vista",
     elements: "Elementos del mapa",
+    conflict: "conflicto de posición",
   },
 };
+
+/** A U span as a rack label reads it, top U first: "U5–4", or "U7" for one U. */
+export function formatU([lo, hi]: readonly [number, number]): string {
+  return lo === hi ? `U${lo}` : `U${hi}\u2013${lo}`;
+}
 
 /** The words for a locale ("es…" Spanish, anything else English), with a host's overrides. */
 export function stringsFor(locale: string, over: Partial<StackStrings> = {}): StackStrings {
@@ -148,6 +166,7 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   linkRest: ["--floors-link-rest", "#56606e"],
   linkRestOpacity: ["--floors-link-rest-opacity", "0.35"],
   linkSelected: ["--floors-link-selected", "#d9480f"],
+  conflict: ["--floors-conflict", "#c2255c"],
 };
 
 /** The opening angles (Home): the ISO view. */
@@ -209,7 +228,14 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
   const floors = [...model.floors].sort((a, b) => a.order - b.order);
   const y = new Map(floors.map((f, i) => [f.id, (i - (floors.length - 1) / 2) * FLOOR_GAP]));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const scene: Scene = { floors: [], nodes: [], regions: [], regionEnds: new Map() };
+  const scene: Scene = {
+    floors: [],
+    nodes: [],
+    regions: [],
+    regionEnds: new Map(),
+    rackColumns: [],
+    rackRows: [],
+  };
   for (const f of floors) {
     const fy = y.get(f.id)!;
     const pack = packs.get(f.id);
@@ -242,17 +268,29 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
           base: [region.x + region.w / 2, top, region.z + region.d / 2],
         });
     }
+    const onSlab = (r: Rect): SlabRect => ({
+      floor: f.id,
+      x: r.x + ox,
+      z: r.z + oz,
+      w: r.w,
+      d: r.d,
+    });
     for (const [id, p] of pack.leaves) {
       const n = byId.get(id);
       if (!n) continue;
+      const blocks = pack.blocks.get(id);
       scene.nodes.push({
         id,
         floor: f.id,
         shape: shapeOf(n.kind),
         base: [p.x + ox, top, p.z + oz],
         scale: n.kind === "team" ? 1.3 : n.quantity ? 1.15 : 1,
+        ...(blocks ? { blocks: blocks.map(onSlab) } : {}),
       });
     }
+    for (const r of pack.columns.values()) scene.rackColumns.push(onSlab(r));
+    for (const r of pack.rackRows)
+      scene.rackRows.push({ ...onSlab(r.rect), kind: r.kind, u: r.u, ids: r.ids });
   }
   return scene;
 }
@@ -386,14 +424,21 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // canvas and clear). A label per node, cut to its measured width.
   const buttons = new Map<string, HTMLButtonElement>();
   const labels = new Map<string, HTMLElement>();
+  // an item in a rack conflict says so, with the contested Us (B9)
+  const contested = new Map<string, string[]>();
+  for (const c of model.position_conflicts)
+    for (const id of c.claims) contested.set(id, [...(contested.get(id) ?? []), formatU(c.u)]);
   for (const sn of scene.nodes) {
     const n = byId.get(sn.id)!;
     const b = h("button", "mae-floors3d-node");
     b.type = "button";
     b.dataset.id = n.id;
     b.dataset.floor = sn.floor;
-    b.setAttribute("aria-label", nameOf(n));
-    b.title = nameOf(n);
+    const clash = contested.get(n.id);
+    const name = clash ? `${nameOf(n)} (${words.conflict}: ${clash.join(", ")})` : nameOf(n);
+    if (clash) b.dataset.conflict = "true";
+    b.setAttribute("aria-label", name);
+    b.title = name;
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const next = clickSelects(n.id, selected, e.detail);
@@ -546,7 +591,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       b.dataset.selected = String(role === "selected");
       b.dataset.tied = String(role === "tied");
       b.dataset.highlighted = String(highlighted.has(sn.id));
-      const height = renderer.solidHeight(sn.shape, sn.scale);
+      const height = sn.blocks ? BLOCK_HEIGHT : renderer.solidHeight(sn.shape, sn.scale);
       const base = visible(sn.id, sn.floor) ? renderer.project(sn.base) : null;
       const tip = base && renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]]);
       if (!base || !tip) {

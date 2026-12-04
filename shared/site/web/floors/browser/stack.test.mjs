@@ -6,6 +6,7 @@
 //   - a drag does not select, a click does, and with one node selected one
 //     click on another selects it (one onSelect, no clear first);
 //   - the layer labels sit beside their slabs and focus a floor on click;
+//   - a rack is drawn as an elevation, its items top-down (B9);
 //   - there is no floor list and no layout switch.
 // It saves a screenshot per engine to out/ for a person to look at.
 
@@ -253,6 +254,25 @@ for (const engine of ENGINES) {
           `${shown[i].floor}'s label is below the floor under it`,
         );
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-home.png`) });
+
+      // ---- a rack is an elevation: rack S1's items read top-down on screen ----------
+      // U20-19, U18-17 and U2-1: the top U is at the back, so higher on screen at Home
+      const rackS1 = [];
+      for (const id of ["dev:s1-1", "dev:s1-2", "ups:s1"]) {
+        const c = await centreOf(p, `.mae-floors3d-node[data-id="${id}"]`);
+        assert.ok(c, `${id} has no visible hit target`);
+        rackS1.push(c.y);
+      }
+      assert.ok(
+        rackS1[0] < rackS1[1] && rackS1[1] < rackS1[2],
+        `rack S1 is not top-down on screen: ${rackS1.join(", ")}`,
+      );
+      const conflicted = await p.evaluate(() =>
+        [...document.querySelectorAll('.mae-floors3d-node[data-conflict="true"]')]
+          .map((b) => b.dataset.id)
+          .sort(),
+      );
+      assert.deepEqual(conflicted, ["dev:array-l4", "ups:l4"], "the conflict is not named");
       await reset();
       const layer = shown[1];
       const lc = await centreOf(p, `.mae-floors3d-layer[data-floor="${layer.floor}"]`);

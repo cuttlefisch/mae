@@ -1,4 +1,4 @@
-import { type P3, type Paint, type Role, type Scene, type SceneFloor, type SceneRegion, type ShapeName, type StackCamera, type StackTheme } from "./contract";
+import { type P3, type Paint, type Role, type Scene, type SceneFloor, type SlabRect, type ShapeName, type StackCamera, type StackTheme } from "./contract";
 /**
  * A shape's solid at scale 1, centred on its own origin (three.js's primitive
  * geometries are). `radius` is the circumradius of a round or prismatic solid;
@@ -42,9 +42,24 @@ export interface Instance {
     position: P3;
     scale: number;
 }
+/** A box of its own size: a rack elevation's block or mark (B9). */
+export interface BoxInstance {
+    id: string;
+    /** The box's centre. */
+    position: P3;
+    /** Width, height, depth. */
+    size: P3;
+}
 /** Where every node's solid stands, per shape, and where each id lives in those lists. */
 export interface Placement {
     shapes: Map<ShapeName, Instance[]>;
+    /** Rack elevation items' blocks: one per block, several for an item on several Us. */
+    blocks: BoxInstance[];
+    /** Ghost and conflict marks, by kind. */
+    marks: {
+        ghost: BoxInstance[];
+        conflict: BoxInstance[];
+    };
     /** id → its shape and index in that shape's list. */
     index: Map<string, {
         shape: ShapeName;
@@ -122,7 +137,7 @@ export declare function slabTop(y: number): number;
  * One floor's line work, as segment pairs: the rim at the top and bottom
  * faces and every region's outline on the top (lifted a hair). One draw call.
  */
-export declare function floorLines(floor: SceneFloor, regions: readonly SceneRegion[]): Float32Array;
+export declare function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Float32Array;
 /** How far a faded solid's ink is mixed toward the background. */
 export declare const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */

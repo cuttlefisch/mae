@@ -21,6 +21,7 @@
 // then id. It is the one comparator; change it here and every order follows.
 
 import type { FloorModel, Link, MapNode } from "../model";
+import { elevationOf, type RackElevation } from "./elevation";
 
 /** What a region in the tree is. */
 export type RegionRole = "region" | "group" | "unplaced";
@@ -48,6 +49,12 @@ export interface TreeRegion {
   members: string[];
   /** The regions directly inside, in `byLabel` order. */
   children: TreeRegion[];
+  /**
+   * When its node is a rack the model gives a height (B9): its members by U,
+   * top-down, and the lists under the column. `members` still lists every
+   * leaf, in `byLabel` order.
+   */
+  elevation?: RackElevation;
 }
 
 /** A node the view will not place, and why. */
@@ -249,7 +256,21 @@ function floorTree(
   const ambiguous = [...p.ambiguous.values()]
     .filter((a) => p.nodes.get(a.id)!.floor === floor)
     .sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { floor, regions: placedTop(roots, groups, p, kids), unplaced, ambiguous };
+  const regions = placedTop(roots, groups, p, kids);
+  const elevate = (r: TreeRegion) => {
+    const n = p.nodes.get(r.id);
+    if (r.role !== "unplaced" && n?.elevation)
+      r.elevation = elevationOf(
+        model,
+        { ...n, elevation: n.elevation },
+        floor,
+        r.members,
+        p.parent,
+      );
+    r.children.forEach(elevate);
+  };
+  regions.forEach(elevate);
+  return { floor, regions, unplaced, ambiguous };
 }
 
 /** Per floor, in floor order: the nested regions, the unplaced and the ambiguous (B3). */

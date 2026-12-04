@@ -1,4 +1,5 @@
 import type { FloorModel, Link } from "../model";
+import { type RackElevation } from "./elevation";
 /** What a region in the tree is. */
 export type RegionRole = "region" | "group" | "unplaced";
 /** One step of a containment path. */
@@ -23,6 +24,12 @@ export interface TreeRegion {
     members: string[];
     /** The regions directly inside, in `byLabel` order. */
     children: TreeRegion[];
+    /**
+     * When its node is a rack the model gives a height (B9): its members by U,
+     * top-down, and the lists under the column. `members` still lists every
+     * leaf, in `byLabel` order.
+     */
+    elevation?: RackElevation;
 }
 /** A node the view will not place, and why. */
 export interface Ambiguous {

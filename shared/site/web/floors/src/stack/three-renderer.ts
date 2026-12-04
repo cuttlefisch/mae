@@ -5,8 +5,9 @@
 // buffers. It draws pixels only; words and hit targets are the overlay's.
 //
 // Draw calls: per floor a slab and its line work (rims and region outlines,
-// 2F); one instanced mesh per shape (<= 6); two link batches (2). So at most
-// 2F + 8, whatever the number of nodes, regions or links.
+// 2F); one instanced mesh per shape (<= 6); one for rack elevation blocks and
+// two for their ghost and conflict marks (B9, <= 3); two link batches (2). So
+// at most 2F + 11, whatever the number of nodes, regions, racks or links.
 //
 // CSP: named imports only; no eval, no workers, no blob:/data: URLs, no style
 // writes (setSize is told not to touch the canvas's style).
@@ -26,6 +27,7 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   OrthographicCamera,
   Quaternion,
@@ -52,6 +54,7 @@ import {
   solidHeight,
   stackBounds,
   toHex,
+  type BoxInstance,
   type Bounds,
   type Frustum,
   type Placement,
@@ -83,6 +86,7 @@ const INITIAL_THEME: StackTheme = {
   linkRest: "#56606e",
   linkRestOpacity: "0.35",
   linkSelected: "#d9480f",
+  conflict: "#c2255c",
 };
 
 /** Opacities of a focused floor and of a context floor (one out of focus). */
@@ -158,6 +162,17 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       }),
     ]),
   );
+  // rack elevations (B9): one unit box, scaled per instance to a block or a mark
+  const unitBox = new BoxGeometry(1, 1, 1);
+  const blockMaterial = new MeshStandardMaterial({
+    roughness: 0.55,
+    metalness: 0.05,
+    flatShading: true,
+  });
+  const markMaterials = {
+    ghost: new MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }),
+    conflict: new MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false }),
+  };
   const slabMat = (opacity: number) =>
     new MeshStandardMaterial({ transparent: true, opacity, roughness: 0.9, depthWrite: false });
   const slabMats = {
@@ -203,6 +218,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   let bounds: Bounds = { centre: [0, 0, 0], radius: 6 };
   let floors: FloorObjects[] = [];
   let meshes = new Map<ShapeName, InstancedMesh>();
+  let blockMesh: InstancedMesh | null = null;
+  let markMeshes: InstancedMesh[] = [];
   let current: Paint | null = null;
   let theme = INITIAL_THEME;
   let roleColours = new Map<Role, Color>();
@@ -234,6 +251,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     const rim = toHex(theme.rim);
     for (const m of Object.values(lineMats)) m.color.set(rim);
     hemi.groundColor.set(rim);
+    markMaterials.ghost.color.set(rim);
+    markMaterials.conflict.color.set(toHex(theme.conflict));
     // the links' colours are the theme's link variables, never a role's (B7)
     selectedMaterial.color.set(toHex(theme.linkSelected));
     restMaterial.color.set(toHex(theme.linkRest));
@@ -252,6 +271,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       m.dispose(); // the instance buffers; the shared geometry stays
     }
     meshes = new Map();
+    for (const m of [blockMesh, ...markMeshes]) {
+      if (m === null) continue;
+      root.remove(m);
+      m.dispose();
+    }
+    blockMesh = null;
+    markMeshes = [];
   }
 
   function applyRoles(): void {
@@ -265,6 +291,34 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    if (blockMesh !== null) {
+      const mesh = blockMesh;
+      placement.blocks.forEach((b, i) => {
+        const role = current === null ? "rest" : roleOf(current, b.id);
+        mesh.setColorAt(i, roleColours.get(role) as Color);
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** An instanced mesh of unit boxes, each scaled to its own size. */
+  function boxes(
+    list: readonly BoxInstance[],
+    material: MeshStandardMaterial | MeshBasicMaterial,
+  ): InstancedMesh {
+    const mesh = new InstancedMesh(unitBox, material, list.length);
+    const m4 = new Matrix4();
+    const q = new Quaternion();
+    const p = new Vector3();
+    const s = new Vector3();
+    list.forEach((b, i) => {
+      m4.compose(p.set(...b.position), q, s.set(...b.size));
+      mesh.setMatrixAt(i, m4);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    root.add(mesh);
+    return mesh;
   }
 
   function setLine(line: LineSegments2, positions: Float32Array): void {
@@ -305,7 +359,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         slab.position.y = f.y;
         slab.renderOrder = 1;
         const lg = new BufferGeometry();
-        lg.setAttribute("position", new Float32BufferAttribute(floorLines(f, scene.regions), 3));
+        lg.setAttribute(
+          "position",
+          new Float32BufferAttribute(floorLines(f, [...scene.regions, ...scene.rackColumns]), 3),
+        );
         const lines = new LineSegments(lg, lineMats.focused);
         lines.renderOrder = 2;
         root.add(slab, lines);
@@ -330,6 +387,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         mesh.computeBoundingSphere();
         meshes.set(shape, mesh);
         root.add(mesh);
+      }
+      if (placement.blocks.length > 0) blockMesh = boxes(placement.blocks, blockMaterial);
+      for (const kind of ["ghost", "conflict"] as const) {
+        const list = placement.marks[kind];
+        if (list.length === 0) continue;
+        const mesh = boxes(list, markMaterials[kind]);
+        mesh.renderOrder = 2;
+        markMeshes.push(mesh);
       }
       // fitted once per scene, from the slabs: orbiting never refits (A3)
       bounds = stackBounds(scene);
@@ -381,6 +446,9 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         l.geometry.dispose();
       }
       for (const g of geometries.values()) g.dispose();
+      unitBox.dispose();
+      blockMaterial.dispose();
+      for (const m of Object.values(markMaterials)) m.dispose();
       for (const m of solidMaterials.values()) m.dispose();
       for (const group of [slabMats, lineMats]) for (const m of Object.values(group)) m.dispose();
       selectedMaterial.dispose();

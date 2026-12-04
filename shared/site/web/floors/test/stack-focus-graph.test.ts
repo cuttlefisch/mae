@@ -98,6 +98,8 @@ function synthetic(seed: number, n: number): FloorModel {
     ports: {},
     port_links: [],
     port_conflicts: [],
+    position_conflicts: [],
+    position_errors: [],
   };
 }
 
