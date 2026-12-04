@@ -9,6 +9,8 @@ export interface LabelCandidate {
     priority: number;
     /** Placed even over others (the selection, the pin). Still not placed off-screen. */
     force?: boolean;
+    /** Takes clicks, so it is not placed over a hit target (unless forced). */
+    clickable?: boolean;
 }
 /** A placed label's box. */
 export interface PlacedLabel {
@@ -24,9 +26,10 @@ export declare const LABEL_CELL = 64;
 export declare function overlaps(a: PlacedLabel, b: PlacedLabel): boolean;
 /**
  * Place labels greedily, in `order`: a candidate wholly inside the viewport
- * is placed when it is forced or overlaps no label placed before it. Returns
- * the placed labels in placement order. Forced labels may overlap each other.
+ * is placed when it is forced, or overlaps no label placed before it and,
+ * when it is clickable, no box in `targets`. Returns the placed labels in
+ * placement order. Forced labels may overlap each other and any target.
  */
-export declare function placeLabels(candidates: readonly LabelCandidate[], width: number, height: number): PlacedLabel[];
+export declare function placeLabels(candidates: readonly LabelCandidate[], width: number, height: number, targets?: readonly PlacedLabel[]): PlacedLabel[];
 /** The same pass, checking every placed box: O(n²). The reference `placeLabels` must equal. */
-export declare function placeLabelsBrute(candidates: readonly LabelCandidate[], width: number, height: number): PlacedLabel[];
+export declare function placeLabelsBrute(candidates: readonly LabelCandidate[], width: number, height: number, targets?: readonly PlacedLabel[]): PlacedLabel[];
