@@ -1568,6 +1568,34 @@ mod tests {
         );
     }
 
+    /// The shipped template must evaluate. `d8834f5d` added the `:keymap`
+    /// and `:checkers` group labels without defining them, so every fresh
+    /// `init.scm` failed at its first line. `--check-config` missed it only
+    /// because the failed program's frames were left on the VM and a later
+    /// module load resumed them, failing again with a status that
+    /// overwrote the first.
+    #[test]
+    fn default_template_evaluates_and_declares_its_enabled_modules() {
+        let mut scheme = mae_scheme::SchemeRuntime::new().expect("runtime");
+        if let Err(e) = scheme.eval(default_init_template()) {
+            panic!("default init.scm template fails to evaluate: {}", e.message);
+        }
+        let declared = scheme.declared_modules();
+        for enabled in ["keymap-doom", "surround", "org", "dashboard", "dailies"] {
+            assert!(
+                declared.contains_key(enabled),
+                "{enabled} not declared; got {:?}",
+                declared.keys().collect::<Vec<_>>()
+            );
+        }
+        for commented_out in ["keymap-nonmodal", "spell", "git-status"] {
+            assert!(
+                !declared.contains_key(commented_out),
+                "{commented_out} declared"
+            );
+        }
+    }
+
     #[test]
     fn default_config_is_empty() {
         let cfg = Config::default();

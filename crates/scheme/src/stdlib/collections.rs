@@ -216,7 +216,7 @@ fn rank(v: &Value) -> Option<u8> {
     Some(match v {
         Value::Null => 0,
         Value::Bool(_) => 1,
-        Value::Int(_) | Value::Float(_) => 2,
+        v if v.is_number() => 2,
         Value::Char(_) => 3,
         Value::String(_) => 4,
         Value::Symbol(_) => 5,
@@ -247,9 +247,9 @@ pub fn default_compare(a: &Value, b: &Value) -> Result<Ordering, LispError> {
     Ok(match (a, b) {
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
-        (Value::Int(_) | Value::Float(_), _) => {
-            let (x, y) = (num(a)?, num(b)?);
-            x.partial_cmp(&y)
+        (x, y) if x.is_number() => {
+            let (x, y) = (crate::numeric::require(x)?, crate::numeric::require(y)?);
+            crate::numeric::compare(x, y)
                 .ok_or_else(|| LispError::user("default-compare: NaN has no order", vec![]))?
         }
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
@@ -259,14 +259,6 @@ pub fn default_compare(a: &Value, b: &Value) -> Result<Ordering, LispError> {
         (Value::Vector(x), Value::Vector(y)) => compare_seq(&x.borrow(), &y.borrow())?,
         _ => Ordering::Equal, // Null against Null
     })
-}
-
-fn num(v: &Value) -> Result<f64, LispError> {
-    match v {
-        Value::Int(i) => Ok(*i as f64),
-        Value::Float(f) => Ok(*f),
-        other => Err(LispError::type_error("a number", other.type_name())),
-    }
 }
 
 fn list_items(v: &Value) -> Result<Vec<Value>, LispError> {
