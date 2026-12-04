@@ -36,6 +36,7 @@ const USAGE: &str = "usage: mae-daemon kb seed --dry-run --git <repo> --rev <tag
      \x20      mae-daemon kb history head|verify --kb-id <id> [--out <file>] [--against <head-file>]\n\
      \x20      mae-daemon kb review export --kb-id <id> --out <file>\n\
      \x20      mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]\n\
+     \x20      mae-daemon kb review set-policy --kb-id <id> (--json <object> | --file <path>)\n\
      \x20   [--include <glob>]... [--exclude <path>]... [--require-canonical]\n\
      \x20   [--max-body-bytes <n>] [--code-property <KEY>]\n\
      \x20   [--allow-received-times] [--json]\n\

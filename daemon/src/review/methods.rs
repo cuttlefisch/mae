@@ -635,7 +635,63 @@ pub(super) async fn set_policy(
     who: &ValidatedPrincipal,
     params: &Value,
 ) -> Result<Value, McpError> {
-    let g = gate(store, kb_id, Some(&who.principal), false).await?;
+    let actor = PolicyActor::Person(who.clone());
+    change_policy(store, kb_id, &who.principal, actor, params).await
+}
+
+/// Who changes a review policy.
+enum PolicyActor {
+    /// The KB's owner, signed in through the OAuth listener: E8 applies.
+    Person(ValidatedPrincipal),
+    /// The local operator through `mae-daemon kb review set-policy`, on a KB
+    /// this daemon owns: an act at the host, with no IdP sign-in to hold a
+    /// second factor, so E8 does not apply; recorded as the operator.
+    Operator { os_user: String },
+}
+
+/// `mae-daemon kb review set-policy`: `set_policy` by the local operator on a
+/// KB this daemon owns. The daemon's identity IS such a KB's owner, so the
+/// gate runs as it and answers exactly as for the owner over the listener
+/// (access, role, the E2E refusal, the stored policy), and the parameters go
+/// through the same validation. A KB a person owns is refused: its owner sets
+/// its policy from their session. Requests already open keep the policy
+/// frozen into them, as with the listener's method.
+pub(super) async fn operator_set_policy(
+    store: &DocStore,
+    kb_id: &str,
+    params: &Value,
+    os_user: &str,
+) -> Result<Value, McpError> {
+    let daemon = signer(store)?.fingerprint();
+    let coll = crate::collab_handler::load_collection(store, kb_id)
+        .await
+        .map_err(McpError::from)?;
+    if coll.owner() != daemon {
+        return Err(McpError::role_forbidden(
+            format!(
+                "KB '{kb_id}' is owned by {}, not this daemon ({daemon}); its owner sets its \
+                 review policy from their session",
+                coll.owner()
+            ),
+            None,
+        ));
+    }
+    let actor = PolicyActor::Operator {
+        os_user: os_user.to_string(),
+    };
+    change_policy(store, kb_id, &daemon, actor, params).await
+}
+
+/// Both paths' change: the gate as `principal`, who must be the owner, the
+/// listener's validation, then the write recorded as `actor`.
+async fn change_policy(
+    store: &DocStore,
+    kb_id: &str,
+    principal: &str,
+    actor: PolicyActor,
+    params: &Value,
+) -> Result<Value, McpError> {
+    let g = gate(store, kb_id, Some(principal), false).await?;
     if g.role != SyncRole::Owner {
         return Err(McpError::role_forbidden(
             "only the KB owner may change the review policy".into(),
@@ -648,10 +704,10 @@ pub(super) async fn set_policy(
     let (proposed, _) = proposed_policy(&g.policy, params, op.max_age_secs)?;
     named_members_are_persons(store, &proposed)?;
     let signer = signer(store)?;
-    let (kb, params, who) = (kb_id.to_string(), params.clone(), who.clone());
+    let (kb, params) = (kb_id.to_string(), params.clone());
     let at = store.now_ms() as i64;
     let written = store
-        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &who, &op), at))
+        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &actor, &op), at))
         .await;
     // Visible now: who is a reader (ADR-113 Amendment 5) may have changed, so
     // every cached access decision for the KB is decided again.
@@ -664,12 +720,7 @@ pub(super) async fn set_policy(
 fn write_policy(
     c: &sqlite::Connection,
     signer: &mae_mcp::identity::Identity,
-    (kb, params, who, op): (
-        &str,
-        &Value,
-        &ValidatedPrincipal,
-        &crate::sign_in::StepUpRule,
-    ),
+    (kb, params, actor, op): (&str, &Value, &PolicyActor, &crate::sign_in::StepUpRule),
     at: i64,
 ) -> TxnResult<Value> {
     let current = store::policy(c, kb)?;
@@ -680,9 +731,25 @@ fn write_policy(
     // E8 on the owner's administration, judged on the stored row: switching
     // the requirement off needs it, and so does switching it on (the owner
     // shows they can meet it before it binds them).
-    let satisfied = match policy_strength(who, op, (&current, &next), at) {
-        Ok(s) => s,
-        Err(e) => return Ok(Err(e)),
+    let recorded = match actor {
+        PolicyActor::Person(who) => match policy_strength(who, op, (&current, &next), at) {
+            Ok(s) => super::strength::actor(who, &s),
+            Err(e) => return Ok(Err(e)),
+        },
+        // No sign-in to judge, but E8's precondition still holds: a KB is
+        // never bound to a second factor this daemon accepts none of (every
+        // approval would be refused). Switching it off stays open: for a KB
+        // left that way, it is the only way out.
+        PolicyActor::Operator { .. }
+            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() =>
+        {
+            return Ok(Err(McpError::second_factor_unconfigured(
+                "this policy requires a second factor, and this daemon accepts none \
+                 ([oauth] second_factor_amr is empty)"
+                    .into(),
+            )))
+        }
+        PolicyActor::Operator { os_user } => super::operator_actor(os_user),
     };
     let mut changed = changes(&current, &next);
     if changed.is_empty() {
@@ -699,7 +766,7 @@ fn write_policy(
             kb_id: kb,
             kind: "policy_changed",
             at: time(at),
-            actor: super::strength::actor(who, &satisfied),
+            actor: recorded,
             payload: Value::Object(changed),
         },
     )?;

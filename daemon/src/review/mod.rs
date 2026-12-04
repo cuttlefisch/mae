@@ -69,6 +69,31 @@ pub const METHODS: &[&str] = &[
     "kb/review.events",
 ];
 
+/// The principal an operator act (`kb import`, `kb review set-policy`) is
+/// recorded under: the local operator, never a member.
+pub(crate) const OPERATOR_PRINCIPAL: &str = "operator:local";
+
+/// The actor of an operator act on the review log: the local operator and the
+/// OS account the command reports (`$USER`; a label, not proof: whoever can
+/// reach the operator socket is the daemon's own account), with no IdP sign-in
+/// (one shape for every operator act, so an audit reads them alike).
+pub(crate) fn operator_actor(os_user: &str) -> Value {
+    serde_json::json!({ "principal": OPERATOR_PRINCIPAL, "kind": "operator", "os_user": os_user,
+        "iss": null, "sub": null, "sign_in": null })
+}
+
+/// `mae-daemon kb review set-policy` (an operator act, principle #16): the
+/// review policy of a KB this daemon owns, under the same validation as
+/// `kb/review.set_policy`, recorded on the review log as the operator.
+pub async fn operator_set_policy(
+    store: &DocStore,
+    kb_id: &str,
+    params: &Value,
+    os_user: &str,
+) -> Result<Value, McpError> {
+    methods::operator_set_policy(store, kb_id, params, os_user).await
+}
+
 /// Whether `method` is one this module serves on the OAuth listener.
 pub fn is_review_method(method: &str) -> bool {
     method.starts_with("kb/review.")

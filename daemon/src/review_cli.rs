@@ -1,5 +1,6 @@
-//! `mae-daemon kb review export|verify` (ADR-113 E10): the operator's side of
-//! the review event chain.
+//! `mae-daemon kb review export|verify|set-policy` (ADR-113 E10): the
+//! operator's side of the review event chain, and of the review policy of a KB
+//! this daemon owns.
 //!
 //! `export` writes a KB's chain as JSON Lines (header, events, a head signed
 //! now), from the stopped daemon's store. `verify` checks such a file with no
@@ -7,6 +8,12 @@
 //! (`--key`), never the one the file claims, and with `--against`, that it
 //! extends a head kept from an earlier export: the only check that shows the
 //! chain's last events removed by whoever holds the daemon's key.
+//!
+//! `set-policy` sets a daemon-owned KB's review policy (a seeded KB has no
+//! person as its owner, so without it nobody could ever enable review on one).
+//! It takes the object `kb/review.set_policy` takes, validated the same way,
+//! through the running daemon's operator socket or, with it stopped, on the
+//! store; the change is recorded on the review log as the operator.
 //!
 //! @ai-caution: [security] Operator-only and offline, like `kb history`:
 //! never an MCP tool or an agent-reachable RPC (principle #16). `kb/review.events`
@@ -21,6 +28,9 @@ use crate::config::DaemonConfig;
 
 const USAGE: &str = "usage: mae-daemon kb review export --kb-id <id> --out <file>\n\
      \x20      mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]\n\
+     \x20      mae-daemon kb review set-policy --kb-id <id> (--json <object> | --file <path>)\n\
+     set-policy: the object kb/review.set_policy takes (review_enabled, in_force_on_approval,\n\
+     reviewers, approvers, …), for a KB this daemon owns; running or stopped daemon.\n\
      export needs the daemon stopped; verify needs neither the daemon nor its configuration.\n\
      A head file is one exported `head` line, kept where the daemon's key and database do not reach.";
 
@@ -31,6 +41,8 @@ struct Args {
     input: Option<PathBuf>,
     key: Option<String>,
     against: Option<PathBuf>,
+    json: Option<String>,
+    file: Option<PathBuf>,
 }
 
 /// Parse `--flag value` / `--flag=value` for `action`. Unknown flags and
@@ -55,6 +67,9 @@ fn parse(action: &str, rest: &[String]) -> Result<Args, String> {
             ("verify", "--in") => a.input = Some(value()?.into()),
             ("verify", "--key") => a.key = Some(value()?),
             ("verify", "--against") => a.against = Some(value()?.into()),
+            ("set-policy", "--kb-id") => a.kb_id = Some(value()?),
+            ("set-policy", "--json") => a.json = Some(value()?),
+            ("set-policy", "--file") => a.file = Some(value()?.into()),
             (_, other) => return Err(format!("unknown argument '{other}'")),
         }
     }
@@ -63,7 +78,11 @@ fn parse(action: &str, rest: &[String]) -> Result<Args, String> {
         "export" if a.out.is_none() => Some("--out"),
         "verify" if a.input.is_none() => Some("--in"),
         "verify" if a.key.is_none() => Some("--key"),
-        "export" | "verify" => None,
+        "set-policy" if a.kb_id.is_none() => Some("--kb-id"),
+        "set-policy" if a.json.is_some() == a.file.is_some() => {
+            return Err("set-policy takes exactly one of --json or --file".into())
+        }
+        "export" | "verify" | "set-policy" => None,
         _ => return Err(format!("unknown action '{action}'")),
     };
     match missing {
@@ -94,7 +113,8 @@ pub(crate) async fn run(config: Option<&DaemonConfig>, rest: &[String]) -> i32 {
     let result = match (action, config) {
         ("verify", _) => verify(&args),
         ("export", Some(config)) => export(config, &args).await,
-        _ => Err("export needs the daemon's configuration".into()),
+        ("set-policy", Some(config)) => set_policy(config, &args).await,
+        _ => Err(format!("{action} needs the daemon's configuration")),
     };
     match result {
         Ok(out) => {
@@ -106,6 +126,74 @@ pub(crate) async fn run(config: Option<&DaemonConfig>, rest: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// The policy object `--json` or `--file` holds, for KB `kb_id`: a JSON object,
+/// whose own `kb_id`, if it names one, must be the same KB.
+fn policy_object(
+    a: &Args,
+    kb_id: &str,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let text = match (&a.json, &a.file) {
+        (Some(j), _) => j.clone(),
+        (None, Some(f)) => {
+            std::fs::read_to_string(f).map_err(|e| format!("cannot read {}: {e}", f.display()))?
+        }
+        (None, None) => return Err("set-policy takes --json or --file".into()),
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("the policy is not JSON: {e}"))?;
+    let serde_json::Value::Object(mut obj) = value else {
+        return Err("the policy must be a JSON object".into());
+    };
+    match obj.remove("kb_id") {
+        Some(serde_json::Value::String(k)) if k != kb_id => {
+            Err(format!("the policy names KB '{k}', not --kb-id '{kb_id}'"))
+        }
+        Some(serde_json::Value::String(_)) | None => Ok(obj),
+        Some(_) => Err("the policy's kb_id must be a string".into()),
+    }
+}
+
+/// `set-policy`: through the running daemon's operator socket, else on the
+/// stopped store as the daemon's identity (the owner of a KB it owns).
+async fn set_policy(config: &DaemonConfig, a: &Args) -> Result<String, String> {
+    let kb_id = a.kb_id.as_deref().unwrap_or_default();
+    let policy = policy_object(a, kb_id)?;
+    let os_user = crate::seed_apply_cli::operator();
+    let path = mae_daemon::operator_socket::path(&config.effective_data_dir());
+    let live = serde_json::json!({"kb_id": kb_id, "policy": policy, "os_user": os_user});
+    if let Some(result) =
+        mae_daemon::operator_socket::request(&path, "review.set_policy", live).await?
+    {
+        return Ok(serde_json::to_string_pretty(&result).expect("plain data"));
+    }
+    let store = crate::seed_apply_cli::open_exclusive(config)?;
+    let ds = &store.doc_store;
+    ds.set_signer(Arc::new(crate::token_cli::load_identity(config)?));
+    // What the validation reads besides the KB, loaded as the serving daemon
+    // loads it, so the stopped store judges a policy exactly as the running
+    // one would: the second factors `[oauth]` accepts (E8's precondition) and
+    // the binding table (who is a person, ADR-117 D8). Unreadable bindings
+    // refuse here rather than judge every named member not a person.
+    ds.set_step_up_rule(config.oauth.step_up_rule());
+    let bindings = config
+        .resolve_collab_data_dir()
+        .join(mae_daemon::identity_binding::BINDINGS_FILE);
+    let table = mae_daemon::identity_binding::BindingStore::open(&bindings)
+        .map_err(|e| format!("open {}: {e}", bindings.display()))?;
+    ds.set_bindings(Arc::new(table));
+    let mut params = policy;
+    params.insert("kb_id".into(), serde_json::json!(kb_id));
+    let result = mae_daemon::review::operator_set_policy(
+        &store.doc_store,
+        kb_id,
+        &serde_json::Value::Object(params),
+        &os_user,
+    )
+    .await
+    .map_err(|e| e.message)?;
+    Ok(serde_json::to_string_pretty(&result).expect("plain data"))
 }
 
 async fn export(config: &DaemonConfig, a: &Args) -> Result<String, String> {
@@ -185,5 +273,46 @@ mod tests {
         assert!(parse("verify", &v(&["--in", "f", "--key", "k", "--kb-id", "k"])).is_err());
         assert!(parse("export", &v(&["--kb-id", "k", "--out", "f", "--key", "k"])).is_err());
         assert!(parse("delete", &v(&[])).is_err());
+    }
+
+    #[test]
+    fn set_policy_takes_a_kb_and_exactly_one_policy_source() {
+        assert!(parse("set-policy", &v(&["--kb-id", "k", "--json", "{}"])).is_ok());
+        assert!(parse("set-policy", &v(&["--kb-id=k", "--file=p.json"])).is_ok());
+        assert!(parse("set-policy", &v(&["--json", "{}"])).is_err());
+        assert!(parse("set-policy", &v(&["--kb-id", "k"])).is_err());
+        let both = v(&["--kb-id", "k", "--json", "{}", "--file", "p"]);
+        assert!(parse("set-policy", &both).is_err());
+        // another action's flags are not set-policy's
+        assert!(parse(
+            "set-policy",
+            &v(&["--kb-id", "k", "--json", "{}", "--out", "f"])
+        )
+        .is_err());
+        assert!(parse(
+            "export",
+            &v(&["--kb-id", "k", "--out", "f", "--json", "{}"])
+        )
+        .is_err());
+    }
+
+    fn policy(json: &str, kb: &str) -> Result<serde_json::Value, String> {
+        let a = Args {
+            json: Some(json.into()),
+            ..Args::default()
+        };
+        policy_object(&a, kb).map(serde_json::Value::Object)
+    }
+
+    #[test]
+    fn the_policy_is_an_object_for_the_named_kb_only() {
+        let ok = policy(r#"{"review_enabled": true, "kb_id": "k"}"#, "k").unwrap();
+        assert_eq!(ok, serde_json::json!({"review_enabled": true}));
+        assert!(policy(r#"{"review_enabled": true}"#, "k").is_ok());
+        let other = policy(r#"{"kb_id": "other", "review_enabled": true}"#, "k").unwrap_err();
+        assert!(other.contains("'other'"), "{other}");
+        assert!(policy(r#"{"kb_id": 7}"#, "k").is_err());
+        assert!(policy("[true]", "k").is_err());
+        assert!(policy("review_enabled=true", "k").is_err());
     }
 }

@@ -1,0 +1,97 @@
+# ADR-113: `mae-daemon kb review set-policy` (review::operator_set_policy),
+# the operator's review policy for a KB this daemon owns. One mutant per
+# guard, each named for the test that must catch it. Format: tools/mutate/README.md.
+#
+# The gate, the owner check after it, the validation and the write are the
+# listener's own (`change_policy`), so daemon-review-pr4 and published-view
+# already mutate them; the persons check is mutated here against the operator.
+
+[[mutant]]
+id = "daemon-review-set-policy/any-owner-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_a_person_owns_is_refused_and_left_as_it_was)"
+ref = "only a KB this daemon owns; a person's KB is set from their own session"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if coll.owner() != daemon {'''
+replace = '''    if coll.owner().is_empty() {'''
+
+[[mutant]]
+id = "daemon-review-set-policy/recorded-as-a-person"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_operator_sets_a_daemon_owned_kbs_policy_and_is_recorded_as_the_operator)"
+ref = "the review log records the act as the operator, never as a person"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''"kind": "operator", "os_user": os_user,'''
+replace = '''"kind": "person", "os_user": os_user,'''
+
+[[mutant]]
+id = "daemon-review-set-policy/persons-check-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner)"
+ref = "the listener's validation: a named performer must be bound as a person"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    named_members_are_persons(store, &proposed)?;'''
+replace = '''    let _ = &proposed;'''
+
+[[mutant]]
+id = "daemon-review-set-policy/socket-not-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_running_daemon_takes_it_on_the_operator_socket)"
+ref = "the CLI's live path: a running daemon takes the change on its operator socket"
+[[mutant.edit]]
+file = "daemon/src/operator_socket.rs"
+find = '''            "review.set_policy" => {'''
+replace = '''            "review.set_policy-disabled" => {'''
+
+[[mutant]]
+id = "daemon-review-set-policy/bound-to-no-second-factor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_operator_needs_no_second_factor_but_the_daemon_must_accept_one)"
+ref = "E8's precondition: never bind a KB to a second factor the daemon accepts none of"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() =>'''
+replace = '''            if next.approval_requires_mfa && super::strength::accepted(op).is_empty() && false =>'''
+
+[[mutant]]
+id = "daemon-review-set-policy/anonymous-operator"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_running_daemon_takes_it_on_the_operator_socket)"
+ref = "an operator act always names the OS account it reports"
+[[mutant.edit]]
+file = "daemon/src/operator_socket.rs"
+find = '''                    .filter(|u| !u.trim().is_empty())
+                    .ok_or("os_user is required")?;'''
+replace = '''                    .or(Some(String::new()))
+                    .ok_or("os_user is required")?;'''
+
+[[mutant]]
+id = "daemon-review-set-policy/offline-no-second-factors"
+runner = "daemon"
+targets = ["--test", "review_chain_cli_e2e"]
+filter = "test(set_policy_on_a_stopped_daemon_judges_as_the_running_one)"
+ref = "a stopped daemon judges a policy with the [oauth] second factors the running one reads"
+[[mutant.edit]]
+file = "daemon/src/review_cli.rs"
+find = '''    ds.set_step_up_rule(config.oauth.step_up_rule());'''
+replace = '''    let _ = config.oauth.step_up_rule();'''
+
+[[mutant]]
+id = "daemon-review-set-policy/offline-no-bindings"
+runner = "daemon"
+targets = ["--test", "review_chain_cli_e2e"]
+filter = "test(set_policy_on_a_stopped_daemon_judges_as_the_running_one)"
+ref = "a stopped daemon judges who is a person from the binding table the running one reads"
+[[mutant.edit]]
+file = "daemon/src/review_cli.rs"
+find = '''    ds.set_bindings(Arc::new(table));'''
+replace = '''    drop(table);'''

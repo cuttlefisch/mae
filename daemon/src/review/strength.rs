@@ -43,6 +43,16 @@ pub(crate) fn window(op: &StepUpRule, policy: &Policy) -> u64 {
         .map_or(op.max_age_secs, |w| w.min(op.max_age_secs))
 }
 
+/// The `amr` values the operator accepts as a second factor; empty, none.
+pub(crate) fn accepted(op: &StepUpRule) -> Vec<String> {
+    op.rule
+        .amr
+        .iter()
+        .filter(|v| !v.is_empty())
+        .cloned()
+        .collect()
+}
+
 /// E8's four checks, in order, for `who` acting at `now_secs` under the
 /// operator's `op` with a window of `window` seconds.
 pub(crate) fn check(
@@ -61,13 +71,7 @@ pub(crate) fn check(
             ))
         }
     };
-    let accepted: Vec<String> = op
-        .rule
-        .amr
-        .iter()
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .collect();
+    let accepted = accepted(op);
     if accepted.is_empty() {
         return Err(McpError::second_factor_unconfigured(
             "this KB requires a second factor, and this daemon accepts none \

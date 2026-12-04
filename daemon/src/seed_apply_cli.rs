@@ -326,7 +326,7 @@ fn print_export(report: &seed::ExportReport) -> i32 {
 }
 
 /// Who ran the seed: the OS user, recorded with each seed write (ADR-113 A3).
-fn operator() -> String {
+pub(crate) fn operator() -> String {
     std::env::var("USER")
         .ok()
         .filter(|u| !u.trim().is_empty())
