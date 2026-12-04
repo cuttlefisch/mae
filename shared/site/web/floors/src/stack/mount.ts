@@ -1,49 +1,113 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The solid floors view (ADR-122 Amendment 1): the layouts, the selection as
-// data and the renderer, joined. Every word and every hit target is DOM, on an
-// overlay over the canvas; the renderer draws pixels only.
+// The solid floors view (ADR-122 Amendments 1 and 2): the group tree, the
+// packing, the selection as data and the renderer, joined. Every word and
+// every hit target is DOM, on an overlay over the canvas; the renderer draws
+// pixels only. The decisions live in pure modules (group-tree, pack, lit,
+// link-paint, camera-step, label-cut, labels-grid); this file wires events
+// to them and copies their results into the DOM.
 
 import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
+import { slabTop, stackBounds, type Bounds } from "./batches";
 import {
-  DEFAULT_LAYOUT,
+  clampCamera,
+  dragMode,
+  HOME_ANGLES,
+  isDrag,
+  pixelsPerUnit,
+  step,
+  type CameraView,
+  type Gesture,
+} from "./camera-step";
+import {
   FLOOR_GAP,
-  LAYOUTS,
-  SLAB_THICKNESS,
   shapeOf,
-  type LayoutName,
   type P3,
   type Paint,
   type Renderer,
   type Scene,
+  type SceneNode,
+  type SceneRegion,
   type StackCamera,
   type StackTheme,
 } from "./contract";
-import { layoutFor } from "./layouts";
+import { groupTree, type FloorTree, type TreeRegion } from "./group-tree";
+import { cutLabel } from "./label-cut";
+import { placeLabels, type LabelCandidate } from "./labels-grid";
 import { paintFor } from "./lit";
-import { placeLabels } from "./labels-grid";
+import { LEAF_PITCH, packFloors, REGION_HEADER, REGION_PADDING, SLAB_MARGIN } from "./pack";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
-import { createHereToggle, createLayoutSwitch, loadChoice, saveChoice } from "./switches";
+import { createHereToggle, loadHere, saveHere } from "./switches";
 import { mountFocusedFloor, quartzVarsFrom, type FocusGraph } from "./focus-graph";
 
+/** The view's words, for a locale this module does not carry. */
+export interface StackStrings {
+  /** The canvas's accessible name. */
+  canvas: string;
+  /** The canvas's short keyboard hint (its accessible description). */
+  hint: string;
+  /** The Reset view control. */
+  reset: string;
+  /** The overlay's name: the group of element buttons. */
+  elements: string;
+}
+
+const STRINGS: Record<"en" | "es", StackStrings> = {
+  en: {
+    canvas: "Floors, in 3D",
+    hint:
+      "Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. With focus here: " +
+      "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor.",
+    reset: "Reset view",
+    elements: "Map elements",
+  },
+  es: {
+    canvas: "Plantas, en 3D",
+    hint:
+      "Arrastra para girar, botón derecho o Mayús+arrastrar para desplazar, rueda para acercar. " +
+      "Con el foco aquí: las flechas giran, Mayús+flechas desplazan, + y − acercan, Inicio " +
+      "restablece, Re Pág y Av Pág cambian de planta.",
+    reset: "Restablecer vista",
+    elements: "Elementos del mapa",
+  },
+};
+
+/** The words for a locale ("es…" Spanish, anything else English), with a host's overrides. */
+export function stringsFor(locale: string, over: Partial<StackStrings> = {}): StackStrings {
+  const base = locale.trim().toLowerCase().startsWith("es") ? STRINGS.es : STRINGS.en;
+  const out = { ...base };
+  for (const k of Object.keys(base) as (keyof StackStrings)[]) {
+    const v = over[k];
+    if (typeof v === "string" && v.trim() !== "") out[k] = v;
+  }
+  return out;
+}
+
 export interface StackOptions {
-  /** "host": the page draws the layout switch, the pin toggle and the lists; the view draws only the stack. */
+  /** "host": the page draws the pin toggle and the lists; the view draws the stack and its layer labels. */
   controls?: "own" | "host";
-  /** The layout to open on. Default: the reader's stored choice (own controls), else DEFAULT_LAYOUT. */
-  layout?: LayoutName;
   /** CSS custom properties set on the view's root (see `THEME_VARS`). */
   theme?: Record<string, string>;
   /** "es…" for Spanish words, anything else English. Default: the document's lang. */
   locale?: string;
+  /** Words to use instead of the locale's. */
+  strings?: Partial<StackStrings>;
   /** The elements that carry «Estás aquí» (the page the view opened from). */
   here?: string[] | null;
   /** Whether the pin shows (default: the stored choice with own controls, else true). */
   showHere?: boolean;
   filters?: Filters;
+  /**
+   * The camera to open on: a plain JSON object, as `onCamera` gave it. It is
+   * clamped on the way in, so a stale, edited or hostile one never breaks the
+   * view. Default: Home.
+   */
+  camera?: unknown;
+  /** Called when a gesture settles (a drag ends, a wheel or key step, a reset), with a copy. */
+  onCamera?: (camera: StackCamera) => void;
   onSelect?: (id: string | null) => void;
   onFocus?: (floor: string | null) => void;
-  onLayout?: (layout: LayoutName) => void;
   /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
   anchorFor?: (id: string) => DOMRect | null;
   /**
@@ -59,7 +123,6 @@ export interface StackOptions {
 export interface StackHandle {
   select(id: string | null): void;
   focus(floor: string | null): void;
-  setLayout(layout: LayoutName): void;
   setTheme(theme?: Record<string, string>): void;
   /** Mark elements without selecting them (the host's rail hover); null clears. */
   highlight(ids: string[] | null): void;
@@ -67,7 +130,10 @@ export interface StackHandle {
   showHere(on: boolean): void;
   zoomBy(factor: number): void;
   resetView(): void;
+  /** Any part of a camera, target included; the result is clamped. */
   setCamera(camera: Partial<StackCamera>): void;
+  /** Centre the view on a node or region (what double-click does). An unknown id does nothing. */
+  centreOn(id: string): void;
   destroy(): void;
 }
 
@@ -79,25 +145,32 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   neighbour: ["--floors-neighbour", "#1c7ed6"],
   slab: ["--floors-slab", "#e9ebef"],
   rim: ["--floors-rim", "#9aa3b0"],
+  linkRest: ["--floors-link-rest", "#56606e"],
+  linkRestOpacity: ["--floors-link-rest-opacity", "0.35"],
+  linkSelected: ["--floors-link-selected", "#d9480f"],
 };
 
-export const ISO: StackCamera = { yaw: 32, tilt: 66, zoom: 1 };
-const TILT_MIN = 0;
-const TILT_MAX = 80;
-const ZOOM_MIN = 0.5;
-const ZOOM_MAX = 8;
-/** One step of + / −, as the graph views use. */
-const ZOOM_STEP = 1.25;
-/** A label's box, estimated from its text (measured boxes would cost a layout per frame). */
-const CHAR_W = 6.8;
+/** The opening angles (Home): the ISO view. */
+export const ISO = HOME_ANGLES;
+/** A label's line height and its font, as floors3d.css sets them. */
 const LABEL_H = 16;
+const LABEL_FONT = "12px system-ui, sans-serif";
+/** A label's horizontal padding, in CSS px. */
+const LABEL_PAD = 8;
+/**
+ * The narrowest a label is cut to, in CSS px, however far the view is zoomed
+ * out: about a dozen characters, so a cut name still reads. Labels that then
+ * collide are dropped by the label pass (B8), never squeezed to a stub.
+ */
+const LABEL_MIN_W = 96;
 /** A node's hit target on screen, in CSS px. */
 const HIT = 22;
-/** How far a press may move, in CSS px, and still be a click rather than an orbit. */
-const DRAG_SLOP = 4;
-
-const KEYS = { layout: "mae-floors-layout", here: "mae-floors-here" } as const;
-const isLayout = (v: unknown): v is LayoutName => LAYOUTS.includes(v as LayoutName);
+/** Between a slab's leftmost corner and its layer label, in CSS px. */
+const LAYER_GAP = 10;
+/** Label priorities (B8): layer labels, then the selection, regions, tied nodes, the rest. */
+const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1 } as const;
+/** A wheel line, for a wheel that reports lines rather than pixels. */
+const WHEEL_LINE_PX = 16;
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -110,53 +183,145 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-/** The scene for a model under one layout: floors stacked bottom-up in `:ORDER:`. */
-export function sceneFor(model: FloorModel, layout: LayoutName): Scene {
-  const plans = layoutFor(layout)(model);
+/** A node's displayed name: its label, with its quantity when it has one. */
+const nameOf = (n: { label: string; quantity?: number }) =>
+  n.quantity ? `${n.label} ×${n.quantity}` : n.label;
+
+/** Every region of a floor tree, depth first, in the tree's order. */
+function regionsOf(t: FloorTree): TreeRegion[] {
+  const out: TreeRegion[] = [];
+  const walk = (r: TreeRegion) => {
+    out.push(r);
+    r.children.forEach(walk);
+  };
+  [...t.regions, ...t.unplaced].forEach(walk);
+  return out;
+}
+
+/**
+ * The scene for a model: its group tree packed per floor (B4), each slab
+ * centred on the Y axis, floors stacked bottom-up in `:ORDER:`. A region is
+ * an outline, not a solid; a link to it ends at the centre of its rectangle.
+ */
+export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupTree(model)): Scene {
+  const packs = packFloors(trees);
+  const treeOf = new Map(trees.map((t) => [t.floor, t]));
   const floors = [...model.floors].sort((a, b) => a.order - b.order);
   const y = new Map(floors.map((f, i) => [f.id, (i - (floors.length - 1) / 2) * FLOOR_GAP]));
-  const nodes: Scene["nodes"] = [];
-  for (const n of model.nodes) {
-    const p = plans.get(n.floor)?.positions.get(n.id);
-    const fy = y.get(n.floor);
-    if (!p || fy === undefined) continue;
-    nodes.push({
-      id: n.id,
-      floor: n.floor,
-      shape: shapeOf(n.kind),
-      base: [p.x, fy + SLAB_THICKNESS / 2, p.z],
-      scale: n.kind === "team" ? 1.3 : n.quantity ? 1.15 : 1,
-    });
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const scene: Scene = { floors: [], nodes: [], regions: [], regionEnds: new Map() };
+  for (const f of floors) {
+    const fy = y.get(f.id)!;
+    const pack = packs.get(f.id);
+    const width = pack?.width ?? 2 * SLAB_MARGIN;
+    const depth = pack?.depth ?? 2 * SLAB_MARGIN;
+    scene.floors.push({ id: f.id, label: f.label, y: fy, width, depth });
+    const tree = treeOf.get(f.id);
+    if (!pack || !tree) continue;
+    const ox = -width / 2;
+    const oz = -depth / 2;
+    const top = slabTop(fy);
+    for (const r of regionsOf(tree)) {
+      const rect = pack.regions.get(r.key);
+      if (!rect) continue;
+      const region: SceneRegion = {
+        key: r.key,
+        floor: f.id,
+        role: r.role,
+        id: r.id,
+        label: r.label,
+        x: rect.x + ox,
+        z: rect.z + oz,
+        w: rect.w,
+        d: rect.d,
+      };
+      scene.regions.push(region);
+      if (r.role === "region" && !scene.regionEnds.has(r.id))
+        scene.regionEnds.set(r.id, {
+          floor: f.id,
+          base: [region.x + region.w / 2, top, region.z + region.d / 2],
+        });
+    }
+    for (const [id, p] of pack.leaves) {
+      const n = byId.get(id);
+      if (!n) continue;
+      scene.nodes.push({
+        id,
+        floor: f.id,
+        shape: shapeOf(n.kind),
+        base: [p.x + ox, top, p.z + oz],
+        scale: n.kind === "team" ? 1.3 : n.quantity ? 1.15 : 1,
+      });
+    }
   }
-  return {
-    floors: floors.map((f) => ({ id: f.id, label: f.label, y: y.get(f.id)! })),
-    nodes,
-    plans: new Map(
-      [...plans].map(([id, p]) => [id, { decos: p.decos, bend: p.bend, nodeScale: p.nodeScale }]),
-    ),
+  return scene;
+}
+
+/**
+ * What a click on a node's hit target selects (B6): the node, or nothing when
+ * it is already the selection. A double-click's second click (`detail` 2 or
+ * more) changes nothing, so double-click centres without toggling.
+ */
+export function clickSelects(
+  id: string,
+  selected: string | null,
+  detail: number,
+): string | null | undefined {
+  if (detail > 1) return undefined;
+  return id === selected ? null : id;
+}
+
+/** A text measurer: the canvas's when the browser has one, else an estimate. Cached by text. */
+function measurer(): (s: string) => number {
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = document.createElement("canvas").getContext("2d");
+  } catch {
+    ctx = null;
+  }
+  if (ctx) ctx.font = LABEL_FONT;
+  const cache = new Map<string, number>();
+  return (s) => {
+    let w = cache.get(s);
+    if (w === undefined) {
+      const m = ctx?.measureText(s).width;
+      w = typeof m === "number" && Number.isFinite(m) && m > 0 ? m : s.length * 6.8;
+      cache.set(s, w);
+    }
+    return w;
   };
 }
+
+let viewCount = 0;
 
 export function mount(root: HTMLElement, json: unknown, options: StackOptions = {}): StackHandle {
   const model = parseModel(json);
   const own = options.controls !== "host";
   const locale = options.locale ?? document.documentElement.lang ?? "en";
-  const es = locale.toLowerCase().startsWith("es");
+  const words = stringsFor(locale, options.strings);
+  const uid = `mae-floors3d-${++viewCount}`;
 
   const view = h("div", "mae-floors3d");
   const stage = h("div", "mae-floors3d-stage");
   const canvas = h("canvas", "mae-floors3d-canvas");
-  canvas.setAttribute("aria-hidden", "true");
+  // The canvas takes focus for the camera's keys (B6), so it is named and described.
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "application");
+  canvas.setAttribute("aria-label", words.canvas);
+  const hint = h("span", "mae-floors3d-hint", words.hint);
+  hint.id = `${uid}-hint`;
+  hint.hidden = true;
+  canvas.setAttribute("aria-describedby", hint.id);
   // The renderer first: without WebGL it throws before anything is attached.
   const renderer = (options.renderer ?? createThreeRenderer)(canvas);
 
   const overlay = h("div", "mae-floors3d-overlay");
   overlay.setAttribute("role", "group");
-  overlay.setAttribute("aria-label", es ? "Elementos del mapa" : "Map elements");
+  overlay.setAttribute("aria-label", words.elements);
   const ties = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   ties.setAttribute("class", "mae-floors3d-ties");
   ties.setAttribute("aria-hidden", "true");
-  stage.append(canvas, ties, overlay);
+  stage.append(canvas, hint, ties, overlay);
   const controls = h("div", "mae-floors3d-controls");
   const focusPanel = h("div", "mae-floors3d-focus");
   focusPanel.hidden = true;
@@ -165,23 +330,28 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   root.append(view);
 
   // ---- state ------------------------------------------------------------------
-  let layout: LayoutName =
-    options.layout ?? (own ? loadChoice(KEYS.layout, DEFAULT_LAYOUT) : DEFAULT_LAYOUT);
+  const trees = groupTree(model);
+  const scene = sceneFor(model, trees);
+  const bounds: Bounds = stackBounds(scene);
   let selected: string | null = null;
   let focused: string | null = null;
-  let camera: StackCamera = { ...ISO };
+  let camera: StackCamera = clampCamera(options.camera, bounds);
   let highlighted = new Set<string>();
   let here: string[] = options.here ?? [];
-  let hereOn = options.showHere ?? (own ? loadChoice(KEYS.here, true) : true);
-  let scene = sceneFor(model, layout);
-  let paint: Paint = paintFor(model, null, null, options.filters);
+  let hereOn = options.showHere ?? (own ? loadHere(true) : true);
+  let paint: Paint = paintFor(model, trees, null, null, options.filters);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const sceneNode = new Map<string, Scene["nodes"][number]>();
-  const indexScene = () => {
-    sceneNode.clear();
-    for (const n of scene.nodes) sceneNode.set(n.id, n);
-  };
-  indexScene();
+  const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
+  const floorById = new Map(scene.floors.map((f) => [f.id, f]));
+  const measure = measurer();
+  const cameraView = (): CameraView => ({
+    width: stage.clientWidth,
+    height: stage.clientHeight,
+    bounds,
+  });
+  /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
+  const endOf = (id: string): P3 | undefined =>
+    sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
 
   // ---- theme --------------------------------------------------------------------
   const readTheme = (): StackTheme => {
@@ -210,106 +380,229 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       focusPanel.style.setProperty(k, v);
   };
 
-  // ---- the overlay: one button per visible node, labels where they fit -----------
+  // ---- the overlay ----------------------------------------------------------------
+  // One hit target per drawn node, whatever the selection (B6: hiding untied
+  // nodes' targets made the first click on another node fall through to the
+  // canvas and clear). A label per node, cut to its measured width.
   const buttons = new Map<string, HTMLButtonElement>();
   const labels = new Map<string, HTMLElement>();
-  for (const n of model.nodes) {
+  for (const sn of scene.nodes) {
+    const n = byId.get(sn.id)!;
     const b = h("button", "mae-floors3d-node");
     b.type = "button";
     b.dataset.id = n.id;
-    b.dataset.floor = n.floor;
-    b.setAttribute("aria-label", n.quantity ? `${n.label} ×${n.quantity}` : n.label);
+    b.dataset.floor = sn.floor;
+    b.setAttribute("aria-label", nameOf(n));
+    b.title = nameOf(n);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      handle.select(n.id);
+      const next = clickSelects(n.id, selected, e.detail);
+      if (next !== undefined) handle.select(next);
+    });
+    b.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      handle.centreOn(n.id);
     });
     buttons.set(n.id, b);
-    const l = h("span", "mae-floors3d-label", n.quantity ? `${n.label} ×${n.quantity}` : n.label);
+    const l = h("span", "mae-floors3d-label", nameOf(n));
     l.setAttribute("aria-hidden", "true");
     labels.set(n.id, l);
     overlay.append(b, l);
   }
+  // A region's label is its hit target: it selects the region's node (a
+  // group's parent). An unplaced bucket names a kind, so it is text only.
+  const regionLabels = new Map<string, HTMLElement>();
+  for (const r of scene.regions) {
+    const selectable = r.role !== "unplaced";
+    const e = selectable
+      ? h("button", "mae-floors3d-region", r.label)
+      : h("span", "mae-floors3d-region", r.label);
+    e.dataset.key = `${r.floor}\u0000${r.key}`;
+    e.dataset.id = r.id;
+    e.dataset.role = r.role;
+    e.dataset.floor = r.floor;
+    e.title = r.label;
+    if (e instanceof HTMLButtonElement) {
+      e.type = "button";
+      e.setAttribute("aria-label", r.label);
+      e.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const next = clickSelects(r.id, selected, ev.detail);
+        if (next !== undefined) handle.select(next);
+      });
+      e.addEventListener("dblclick", (ev) => {
+        ev.stopPropagation();
+        handle.centreOn(r.id);
+      });
+    } else e.setAttribute("aria-hidden", "true");
+    regionLabels.set(e.dataset.key, e);
+    overlay.append(e);
+  }
+  // A layer label per floor, beside its slab (B2): it focuses that floor.
+  const layerLabels = new Map<string, HTMLButtonElement>();
+  for (const f of scene.floors) {
+    const b = h("button", "mae-floors3d-layer", f.label);
+    b.type = "button";
+    b.dataset.floor = f.id;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handle.focus(focused === f.id ? null : f.id);
+    });
+    layerLabels.set(f.id, b);
+    overlay.append(b);
+  }
   const pin = createHere(overlay, locale);
 
-  const visible = (id: string) => {
+  const visible = (id: string, floor: string) => {
     const role = paint.roles.get(id);
-    if (role === undefined || role === "filtered") return false;
+    if (role === "filtered") return false;
     if (role === "selected" || role === "tied") return true;
-    return focused === null ? selected === null : byId.get(id)?.floor === focused;
+    return focused === null || floor === focused;
+  };
+
+  const place = (e: HTMLElement, x: number, y: number) => {
+    e.style.setProperty("left", `${x}px`);
+    e.style.setProperty("top", `${y}px`);
   };
 
   function layoutOverlay(): void {
     const w = stage.clientWidth;
     const hgt = stage.clientHeight;
-    const candidates = [];
-    const top = new Map<string, { x: number; y: number }>();
-    for (const n of model.nodes) {
-      const b = buttons.get(n.id)!;
-      const sn = sceneNode.get(n.id);
-      const role = paint.roles.get(n.id) ?? "rest";
-      b.dataset.selected = String(role === "selected");
-      b.dataset.tied = String(role === "tied");
-      b.dataset.highlighted = String(highlighted.has(n.id));
-      const show = sn !== undefined && visible(n.id);
-      b.hidden = !show;
-      if (!show || !sn) {
-        labels.get(n.id)!.hidden = true;
-        continue;
-      }
-      const plan = scene.plans.get(sn.floor);
-      const height = renderer.solidHeight(sn.shape, sn.scale * (plan?.nodeScale ?? 1));
-      const base = renderer.project(sn.base);
-      const tip = renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]] as P3);
-      if (!base || !tip) {
+    const scale = pixelsPerUnit(camera.zoom, cameraView());
+    const candidates: LabelCandidate[] = [];
+    const where = new Map<string, { e: HTMLElement; x: number; y: number }>();
+    const targets = new Map<string, { x: number; y: number }>();
+
+    // layer labels: beside the slab's leftmost projected top corner
+    for (const f of scene.floors) {
+      const b = layerLabels.get(f.id)!;
+      b.dataset.focused = String(focused === f.id);
+      const top = slabTop(f.y);
+      const corners = [
+        [-f.width / 2, -f.depth / 2],
+        [f.width / 2, -f.depth / 2],
+        [f.width / 2, f.depth / 2],
+        [-f.width / 2, f.depth / 2],
+      ]
+        .map(([x, z]) => renderer.project([x!, top, z!]))
+        .filter((p): p is { x: number; y: number } => p !== null);
+      if (corners.length === 0) {
         b.hidden = true;
-        labels.get(n.id)!.hidden = true;
         continue;
       }
-      const cx = (base.x + tip.x) / 2;
-      const cy = (base.y + tip.y) / 2;
-      b.style.setProperty("left", `${cx - HIT / 2}px`);
-      b.style.setProperty("top", `${cy - HIT / 2}px`);
-      top.set(n.id, tip);
-      const text = labels.get(n.id)!.textContent ?? "";
-      const lw = text.length * CHAR_W + 8;
+      const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
+      const lw = measure(f.label) + 2 * LABEL_PAD;
+      // Left of the corner when there is room, else just inside it, on the
+      // slab's rim. A slab whose corner is off screen has its label off screen
+      // too, so the label pass drops it rather than pinning it to an edge.
+      const outside = left.x - LAYER_GAP - lw;
+      const x = outside >= 0 ? outside : left.x + LAYER_GAP;
+      const y = left.y - LABEL_H / 2;
+      const id = `layer\u0000${f.id}`;
+      candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
+      where.set(id, { e: b, x, y });
+    }
+
+    // region labels: inside the region's header, cut to its width
+    for (const r of scene.regions) {
+      const key = `${r.floor}\u0000${r.key}`;
+      const e = regionLabels.get(key)!;
+      const role = paint.roles.get(r.id);
+      e.dataset.selected = String(role === "selected");
+      const f = floorById.get(r.floor);
+      const p =
+        f && (focused === null || r.floor === focused || role === "selected")
+          ? renderer.project([r.x + REGION_PADDING, slabTop(f.y), r.z + REGION_HEADER / 2])
+          : null;
+      if (!p) {
+        e.hidden = true;
+        continue;
+      }
+      const room = Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
+      const cut = cutLabel(r.label, room - 2 * LABEL_PAD, measure);
+      e.textContent = cut.shown;
+      const lw = measure(cut.shown) + 2 * LABEL_PAD;
+      const x = p.x;
+      const y = p.y - LABEL_H / 2;
+      const id = `region\u0000${key}`;
       candidates.push({
-        id: n.id,
-        x: tip.x - lw / 2,
-        y: tip.y - LABEL_H - 4,
+        id,
+        x,
+        y,
         w: lw,
         h: LABEL_H,
-        priority: role === "selected" ? 3 : role === "tied" ? 2 : 1,
+        priority: role === "selected" ? PRIORITY.selected : PRIORITY.region,
         force: role === "selected",
       });
+      where.set(id, { e, x, y });
     }
-    const placed = placeLabels(candidates, w, hgt);
-    const placedIds = new Set(placed.map((p) => p.id));
-    const boxes = placed.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
-    for (const c of candidates) {
-      const l = labels.get(c.id)!;
-      l.hidden = !placedIds.has(c.id);
-      if (!l.hidden) {
-        l.style.setProperty("left", `${c.x}px`);
-        l.style.setProperty("top", `${c.y}px`);
+
+    // node hit targets and labels
+    const nodeRoom = Math.max(LABEL_MIN_W, LEAF_PITCH * scale);
+    for (const sn of scene.nodes) {
+      const b = buttons.get(sn.id)!;
+      const l = labels.get(sn.id)!;
+      const role = paint.roles.get(sn.id) ?? "rest";
+      b.dataset.selected = String(role === "selected");
+      b.dataset.tied = String(role === "tied");
+      b.dataset.highlighted = String(highlighted.has(sn.id));
+      const height = renderer.solidHeight(sn.shape, sn.scale);
+      const base = visible(sn.id, sn.floor) ? renderer.project(sn.base) : null;
+      const tip = base && renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]]);
+      if (!base || !tip) {
+        b.hidden = true;
+        l.hidden = true;
+        continue;
       }
+      b.hidden = false;
+      const cx = (base.x + tip.x) / 2;
+      const cy = (base.y + tip.y) / 2;
+      place(b, cx - HIT / 2, cy - HIT / 2);
+      targets.set(sn.id, { x: cx, y: cy });
+      const full = nameOf(byId.get(sn.id)!);
+      const cut = cutLabel(full, nodeRoom - 2 * LABEL_PAD, measure);
+      l.textContent = cut.shown;
+      const lw = measure(cut.shown) + 2 * LABEL_PAD;
+      const x = tip.x - lw / 2;
+      const y = tip.y - LABEL_H - 4;
+      candidates.push({
+        id: sn.id,
+        x,
+        y,
+        w: lw,
+        h: LABEL_H,
+        priority:
+          role === "selected" ? PRIORITY.selected : role === "tied" ? PRIORITY.tied : PRIORITY.rest,
+        force: role === "selected",
+      });
+      where.set(sn.id, { e: l, x, y });
     }
+
+    const placed = placeLabels(candidates, w, hgt);
+    const shown = new Set(placed.map((p) => p.id));
+    for (const c of candidates) {
+      const at = where.get(c.id)!;
+      at.e.hidden = !shown.has(c.id);
+      if (!at.e.hidden) place(at.e, at.x, at.y);
+    }
+
     // «Estás aquí»: a pin per here element, clear of the labels and hit targets.
     if (hereOn && here.length) {
-      const targets = here
+      const pins = here
         .map((id) => {
-          const sn = sceneNode.get(id);
-          const p = sn && renderer.project(sn.base);
+          const end = endOf(id);
+          const p = end && renderer.project(end);
           return p ? { x: p.x, y: p.y, r: HIT / 2 + 4, title: byId.get(id)?.label ?? id } : null;
         })
         .filter((t): t is NonNullable<typeof t> => t !== null);
       const obstacles = [
-        ...boxes,
+        ...placed.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
         // every hit target but the pinned elements' own (their ring covers them)
-        ...[...top]
+        ...[...targets]
           .filter(([id]) => !here.includes(id))
           .map(([, p]) => ({ x: p.x - HIT / 2, y: p.y - HIT / 2, w: HIT, h: HIT })),
       ];
-      pin.update(targets, obstacles, { w, h: hgt });
+      pin.update(pins, obstacles, { w, h: hgt });
     } else pin.hide();
     drawDocumentTies(w, hgt);
   }
@@ -324,8 +617,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const o = stage.getBoundingClientRect();
     for (const [id, role] of paint.roles) {
       if (role !== "tied") continue;
-      const sn = sceneNode.get(id);
-      const p = sn && renderer.project(sn.base);
+      const end = endOf(id);
+      const p = end && renderer.project(end);
       if (!p) continue;
       const x1 = Math.min(Math.max(p.x, r.left - o.left), r.right - o.left);
       const y1 = Math.min(Math.max(p.y, r.top - o.top), r.bottom - o.top);
@@ -353,7 +646,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (!dead && frame === 0) frame = requestAnimationFrame(draw);
   };
   const repaint = () => {
-    paint = paintFor(model, selected, focused, options.filters);
+    paint = paintFor(model, trees, selected, focused, options.filters);
     renderer.paint(paint);
     view.dataset.selected = selected ?? "";
     schedule();
@@ -361,6 +654,22 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const resize = () => {
     renderer.resize(stage.clientWidth, stage.clientHeight);
     schedule();
+  };
+
+  // ---- the camera ------------------------------------------------------------------
+  /** Apply a camera; `settled` tells the host (a drag's moves do not, its end does). */
+  const useCamera = (next: StackCamera, settled: boolean) => {
+    if (dead) return;
+    camera = next;
+    renderer.setCamera(camera);
+    if (settled) options.onCamera?.({ ...camera, target: [...camera.target] });
+    schedule();
+  };
+  const gesture = (g: Gesture, settled: boolean): boolean => {
+    const next = step(camera, g, cameraView());
+    if (next === camera) return false;
+    useCamera(next, settled);
+    return true;
   };
 
   // ---- the focused floor: the graph view -------------------------------------------
@@ -382,37 +691,99 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     focusPanel.append(g);
     graph = mountFocusedFloor(g, model, focused, {
       graph: options.focusGraph,
-      layout,
       selected,
       locale,
       onSelect: (id) => handle.select(id),
     });
   };
 
-  // ---- input: orbit by drag, zoom by wheel and keys, floors by PageUp/PageDown ------
-  // A press that moves further than DRAG_SLOP is an orbit, and the click the
-  // browser fires on release must not then clear the selection.
-  let drag: { x: number; y: number; cam: StackCamera } | null = null;
+  // ---- input (B6) --------------------------------------------------------------------
+  // A press that moves further than DRAG_SLOP is a drag, and the click the
+  // browser fires on release must not then clear the selection. Two pointers
+  // pinch: their distance zooms about their midpoint, its movement pans.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let drag: {
+    mode: "orbit" | "pan" | "zoom";
+    x0: number;
+    y0: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null = null;
   let dragged = false;
+  const local = (x: number, y: number) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: x - r.left, y: y - r.top };
+  };
+  const pinchOf = () => {
+    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   canvas.addEventListener("pointerdown", (e) => {
-    drag = { x: e.clientX, y: e.clientY, cam: { ...camera } };
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     dragged = false;
     canvas.setPointerCapture?.(e.pointerId);
+    if (pointers.size === 1) {
+      const mode =
+        e.pointerType === "touch"
+          ? "orbit"
+          : dragMode(e.button, {
+              shift: e.shiftKey,
+              ctrl: e.ctrlKey,
+            });
+      drag = mode
+        ? { mode, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false }
+        : null;
+    } else {
+      // a second finger: the one-finger orbit stops, the pinch starts
+      drag = null;
+      dragged = true;
+    }
   });
   canvas.addEventListener("pointermove", (e) => {
+    const was = pointers.get(e.pointerId);
+    if (!was) return;
+    if (pointers.size === 2) {
+      const before = pinchOf();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const after = pinchOf();
+      const at = local(after.x, after.y);
+      gesture(
+        {
+          kind: "pinch",
+          scale: before.d > 0 ? after.d / before.d : 1,
+          x: at.x,
+          y: at.y,
+          dx: after.x - before.x,
+          dy: after.y - before.y,
+        },
+        false,
+      );
+      return;
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!drag) return;
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > DRAG_SLOP) dragged = true;
-    if (!dragged) return;
-    handle.setCamera({
-      yaw: drag.cam.yaw + (e.clientX - drag.x) * 0.4,
-      tilt: drag.cam.tilt + (e.clientY - drag.y) * 0.3,
-    });
+    if (!drag.moved && isDrag(e.clientX - drag.x0, e.clientY - drag.y0)) drag.moved = true;
+    if (!drag.moved) return;
+    dragged = true;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (drag.mode === "orbit") gesture({ kind: "orbit", dx, dy }, false);
+    else if (drag.mode === "pan") gesture({ kind: "pan", dx, dy }, false);
+    else gesture({ kind: "drag-zoom", dy }, false);
   });
-  const endDrag = () => {
-    drag = null;
+  const endPointer = (e: PointerEvent) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size === 0) {
+      if (dragged) useCamera(camera, true);
+      drag = null;
+    }
   };
-  canvas.addEventListener("pointerup", endDrag);
-  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("click", () => {
     if (dragged) {
       dragged = false;
@@ -424,12 +795,29 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     "wheel",
     (e) => {
       e.preventDefault();
-      handle.zoomBy(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+      const px =
+        e.deltaMode === 1
+          ? e.deltaY * WHEEL_LINE_PX
+          : e.deltaMode === 2
+            ? e.deltaY * stage.clientHeight
+            : e.deltaY;
+      // without a pointer position (a synthetic event), zoom about the centre
+      const at =
+        Number.isFinite(e.clientX) && Number.isFinite(e.clientY)
+          ? local(e.clientX, e.clientY)
+          : { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+      gesture({ kind: "wheel", deltaY: px, x: at.x, y: at.y }, true);
     },
     { passive: false },
   );
-  const floorsInOrder = () => [...model.floors].sort((a, b) => a.order - b.order).map((f) => f.id);
+  // The camera's keys only while the canvas has focus (B6).
+  canvas.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (gesture({ kind: "key", key: e.key, shift: e.shiftKey }, true)) e.preventDefault();
+  });
+  const floorsInOrder = () => scene.floors.map((f) => f.id);
   view.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
     // Keys typed into a field inside the view (the graph's search) are text.
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -439,13 +827,6 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         if (selected !== null) handle.select(null);
         else if (focused !== null) handle.focus(null);
         else return;
-        break;
-      case "+":
-      case "=":
-        handle.zoomBy(ZOOM_STEP);
-        break;
-      case "-":
-        handle.zoomBy(1 / ZOOM_STEP);
         break;
       case "0":
         handle.resetView();
@@ -464,12 +845,23 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   });
 
   // ---- own controls ----------------------------------------------------------------
-  const layoutSwitch = own
-    ? createLayoutSwitch(controls, locale, layout, (v) => handle.setLayout(v))
-    : null;
+  let reset: HTMLButtonElement | null = null;
+  if (own) {
+    reset = h("button", "mae-floors3d-reset", words.reset);
+    reset.type = "button";
+    reset.addEventListener("click", () => handle.resetView());
+    controls.append(reset);
+  }
   const hereToggle = own
     ? createHereToggle(controls, locale, hereOn, (on) => handle.showHere(on))
     : null;
+  const hereSwitch = () =>
+    controls.querySelector<HTMLElement>("[data-floors-here-toggle]") ?? undefined;
+  const showToggle = () => {
+    const s = hereSwitch();
+    if (s) s.hidden = here.length === 0;
+  };
+  showToggle();
 
   // ---- the handle ------------------------------------------------------------------
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
@@ -499,19 +891,6 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       resize();
       options.onFocus?.(focused);
     },
-    setLayout(next) {
-      if (!isLayout(next) || next === layout) return;
-      layout = next;
-      scene = sceneFor(model, layout);
-      indexScene();
-      renderer.setScene(scene);
-      renderer.paint(paint);
-      graph?.setLayout(layout);
-      layoutSwitch?.set(layout);
-      if (own) saveChoice(KEYS.layout, layout);
-      options.onLayout?.(layout);
-      schedule();
-    },
     setTheme(vars) {
       applyTheme(vars);
       schedule();
@@ -522,28 +901,28 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     },
     setHere(ids) {
       here = ids ?? [];
+      showToggle();
       schedule();
     },
     showHere(on) {
       hereOn = on;
       hereToggle?.set(on);
-      if (own) saveChoice(KEYS.here, on);
+      if (own) saveHere(on);
       schedule();
     },
     zoomBy(factor) {
-      handle.setCamera({ zoom: camera.zoom * factor });
+      if (!(factor > 0) || !Number.isFinite(factor)) return;
+      useCamera(clampCamera({ ...camera, zoom: camera.zoom * factor }, bounds), true);
     },
     resetView() {
-      handle.setCamera({ ...ISO });
+      gesture({ kind: "reset" }, true);
     },
     setCamera(c) {
-      camera = {
-        yaw: c.yaw ?? camera.yaw,
-        tilt: Math.min(TILT_MAX, Math.max(TILT_MIN, c.tilt ?? camera.tilt)),
-        zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, c.zoom ?? camera.zoom)),
-      };
-      renderer.setCamera(camera);
-      schedule();
+      useCamera(clampCamera({ ...camera, ...c }, bounds), true);
+    },
+    centreOn(id) {
+      const point = endOf(id);
+      if (point) gesture({ kind: "centre", point }, true);
     },
     destroy() {
       if (dead) return;
@@ -552,7 +931,6 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       ro?.disconnect();
       graph?.destroy();
       pin.destroy();
-      layoutSwitch?.destroy();
       hereToggle?.destroy();
       renderer.destroy();
       view.remove();

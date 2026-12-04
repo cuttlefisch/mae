@@ -1,32 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a selection lights, as data (ADR-122 Amendment 1, A5): each node's role
-// and the links to draw. Pure: the renderer and the overlay only apply it.
+// What a selection lights, as data (ADR-122 Amendment 1, A5, and Amendment 2,
+// B7): each node's role and the links to draw. Pure: the renderer and the
+// overlay only apply it.
 
 import type { FloorModel } from "../model";
 import { ties, type Filters } from "../selection";
 import type { DrawnLink, Paint, Role } from "./contract";
+import { drawnLinks, type FloorTree } from "./group-tree";
+import { linkPaint } from "./link-paint";
 
-/**
- * The paint for a selection, a focused floor and the filters.
- *
- * - With a selection, ONLY its links are drawn, all lit: one hop along every
- *   relation, the placement chain all the way down, one hop up (D5, as
- *   `ties`). A same-floor link is a curve on the slab like any other lit link.
- * - With none, only same-floor links are drawn, faint (`rest`), and only the
- *   focused floor's when one is focused. Links between floors are revealed by
- *   selection, never drawn at rest (D5).
- * - A link whose end is not on a floor (a document, an aspect) is not here:
- *   the overlay draws those toward the host's anchor (`anchorFor`).
- * - One link per unordered pair and kind of drawing, so a placement that is
- *   also a typed link is drawn once.
- */
-export function paintFor(
+/** Each node's role: the selection, what it ties to, the rest, the faded and the filtered. */
+function rolesFor(
   model: FloorModel,
   selected: string | null,
   focus: string | null,
-  filters: Filters = {},
-): Paint {
-  const floorOf = new Map(model.nodes.map((n) => [n.id, n.floor]));
+  filters: Filters,
+): Map<string, Role> {
   const t = ties(model, selected);
   const roles = new Map<string, Role>();
   for (const n of model.nodes) {
@@ -49,27 +38,53 @@ export function paintFor(
     }
     roles.set(n.id, role);
   }
+  return roles;
+}
 
-  const links: DrawnLink[] = [];
-  const seen = new Set<string>();
-  const add = (from: string, to: string, rel: string, style: DrawnLink["style"]) => {
-    const fa = floorOf.get(from);
-    const fb = floorOf.get(to);
-    if (fa === undefined || fb === undefined || from === to) return;
-    const key =
-      (from < to ? `${from}\0${to}` : `${to}\0${from}`) + (fa === fb ? "\0same" : "\0stair");
-    if (seen.has(key)) return;
-    seen.add(key);
-    links.push({ from, to, rel, sameFloor: fa === fb, style });
-  };
-  if (selected !== null) {
-    for (const s of t.stairs) add(s.from, s.to, s.rel, "lit");
-  } else {
-    for (const l of model.links) {
-      const f = floorOf.get(l.from);
-      if (f !== undefined && f === floorOf.get(l.to) && (focus === null || f === focus))
-        add(l.from, l.to, l.rel, "rest");
+/**
+ * The paint for a selection, a focused floor and the filters.
+ *
+ * - Every link is drawn (B7): the model's links except containment, which is
+ *   drawn as regions (B3, `drawnLinks`), and every port link. With no
+ *   selection all are `rest`; with one, exactly its links are `selected`
+ *   (`linkPaint`) and the rest keep their style.
+ * - Node roles follow the selection's ties (D5): the selection, what it ties
+ *   to, and the faded rest.
+ * - One drawn link per unordered pair and kind of drawing, so a placement
+ *   between floors that is also a typed link, or a bond's two member links,
+ *   draw once; it is `selected` if any of them is.
+ */
+export function paintFor(
+  model: FloorModel,
+  trees: readonly FloorTree[],
+  selected: string | null,
+  focus: string | null,
+  filters: Filters = {},
+): Paint {
+  const floorOf = new Map(model.nodes.map((n) => [n.id, n.floor]));
+  const drawn = drawnLinks(model, trees);
+  const paints = linkPaint(drawn, model.port_links, model.ports, selected);
+  const all = [
+    ...drawn.map((l, i) => ({ from: l.from, to: l.to, rel: l.rel, style: paints.links[i]! })),
+    ...model.port_links.map((l, i) => ({
+      from: l.a.node,
+      to: l.b.node,
+      rel: "port",
+      style: paints.ports[i]!,
+    })),
+  ];
+  const byKey = new Map<string, DrawnLink>();
+  for (const l of all) {
+    const fa = floorOf.get(l.from);
+    const fb = floorOf.get(l.to);
+    if (fa === undefined || fb === undefined || l.from === l.to) continue;
+    const key = l.from < l.to ? `${l.from}\0${l.to}` : `${l.to}\0${l.from}`;
+    const had = byKey.get(key);
+    if (had) {
+      if (l.style === "selected") had.style = "selected";
+      continue;
     }
+    byKey.set(key, { ...l, sameFloor: fa === fb });
   }
-  return { roles, links, focus };
+  return { roles: rolesFor(model, selected, focus, filters), links: [...byKey.values()], focus };
 }

@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The solid floors view's public entry (ADR-122 Amendment 1): what dist/floors.js exports.
-export { mount, sceneFor, ISO, THEME_VARS, type StackHandle, type StackOptions } from "./mount";
 export {
-  DEFAULT_LAYOUT,
+  mount,
+  sceneFor,
+  clickSelects,
+  stringsFor,
+  ISO,
+  THEME_VARS,
+  type StackHandle,
+  type StackOptions,
+  type StackStrings,
+} from "./mount";
+export {
   FloorsWebGLUnavailable,
-  LAYOUTS,
   SHAPES,
   shapeOf,
-  type LayoutName,
   type ShapeName,
   type StackCamera,
   type StackTheme,
@@ -21,9 +28,7 @@ export type {
   GraphHandle,
 } from "./focus-graph";
 // Amendment 2's pure parts: the group tree, the packing, the camera reducer,
-// the link paint and the label cut. `StackCamera` here is still Amendment 1's
-// (no target) until the mount moves to the reducer; the reducer's camera is
-// exported as `TargetedStackCamera` meanwhile.
+// the link paint and the label cut.
 export {
   byLabel,
   drawnLinks,
@@ -63,12 +68,13 @@ export {
   step,
   type CameraView,
   type Gesture,
-  type StackCamera as TargetedStackCamera,
 } from "./camera-step";
 export {
   LINK_PAINT_VARS,
   LINK_REST_OPACITY_VAR,
+  REST_OPACITY_FALLBACK,
   linkPaint,
+  restOpacity,
   type LinkPaint,
   type LinkPaints,
 } from "./link-paint";

@@ -1,10 +1,10 @@
 {
   "name": "mae-site-floors-browser-tests",
   "private": true,
-  "description": "The floors view's one named browser flow (ADR-122): the real fixture in real Chromium and Firefox, checking what happy-dom cannot see — that the CSS 3D stack separates the floors and that every stair ends on the nodes it joins.",
+  "description": "The floors views' named browser tests (ADR-122): real fixtures in real Chromium and Firefox, checking what happy-dom cannot see — the CSS 3D stack's stairs and labels (flow), and the WebGL stack's navigation, one-click selection and layer labels (stack).",
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "test": "node --test flow.test.mjs"
+    "test": "node --test flow.test.mjs stack.test.mjs"
   },
   "dependencies": {
     "puppeteer-core": "^25.4.0"

@@ -25,6 +25,19 @@ export const LINK_PAINT_VARS: Readonly<Record<LinkPaint, string>> = {
 /** The rest paint's opacity variable: a translucent link is decoration (WCAG 1.4.11). */
 export const LINK_REST_OPACITY_VAR = "--floors-link-rest-opacity";
 
+/** The rest links' opacity when the theme's variable is not a number in 0..1. */
+export const REST_OPACITY_FALLBACK = 0.35;
+
+/**
+ * The rest links' opacity from the theme's variable: a number in 0..1, else
+ * REST_OPACITY_FALLBACK, so a hostile or broken theme value never makes the
+ * rest links opaque (they would then read as selected) or invisible.
+ */
+export function restOpacity(css: string): number {
+  const v = Number.parseFloat(css);
+  return Number.isFinite(v) && v > 0 && v < 1 ? v : REST_OPACITY_FALLBACK;
+}
+
 /** A paint per drawn link and per port link, index for index. */
 export interface LinkPaints {
   links: LinkPaint[];

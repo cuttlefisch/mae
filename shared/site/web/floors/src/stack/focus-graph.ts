@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The focused floor is the graph view (ADR-122 Amendment 1, A6): one floor's
 // nodes and same-floor links handed to quartz-chord-graph's host-neutral
-// mount(), in the layout the floors view has chosen, with the shared selection
+// mount(), in its grouped layout, with the shared selection
 // as the graph's current note.
 //
 // The data is derived purely (floorGraphData), so the grouping, the slugs and
@@ -42,14 +42,11 @@ export interface GraphHandle {
 }
 /** quartz-chord-graph's mount(), as the host passes it. */
 export type FocusGraph = (el: HTMLElement, o: FocusGraphOptions) => GraphHandle;
-import type { LayoutName } from "./contract";
-
-/** The graph's view for each of the floors view's layouts (A2). */
-const GRAPH_LAYOUT = {
-  chords: "chord",
-  rings: "sunburst",
-  bubbles: "balloon",
-} as const satisfies Record<LayoutName, "chord" | "sunburst" | "balloon">;
+/**
+ * The graph's view of a focused floor: its grouped layout, the one the floors
+ * view draws (Amendment 2, B2: chords and rings are gone).
+ */
+const GRAPH_LAYOUT = "balloon";
 
 /** A slug segment is at most this long, so one long label cannot make an unwieldy URL. */
 const SEGMENT_MAX = 48;
@@ -207,7 +204,6 @@ export function quartzVarsFrom(floorsTheme: Record<string, string>): Record<stri
 export interface FocusedFloorOptions {
   /** The host's graph mount (`focusGraph`). */
   graph: FocusGraph;
-  layout: LayoutName;
   /** The shared selection, on this floor or not. */
   selected: string | null;
   /** The graph's strings ("es-ES", "en-US"); by default the document's lang. */
@@ -224,8 +220,6 @@ export interface FocusedFloorOptions {
 export interface FocusedFloorHandle {
   /** The shared selection changed. */
   select(id: string | null): void;
-  /** The floors view switched layouts: the graph is re-mounted on the same current note. */
-  setLayout(layout: LayoutName): void;
   /** Removes the graph's markup and listeners, and the variables set on `el`. */
   destroy(): void;
 }
@@ -233,8 +227,8 @@ export interface FocusedFloorHandle {
 /**
  * Mount the graph view of one floor into `el`.
  *
- * - Only the chosen layout is offered (`layouts` is not passed): the floors
- *   view owns the layout switch, so the graph shows none of its own.
+ * - Only the grouped layout is offered (`layouts` is not passed), so the
+ *   graph shows no layout switch of its own.
  * - The current note is the selection when it is on this floor; otherwise
  *   (nothing selected, or a node on another floor, a document or an aspect)
  *   there is none ("") and no pin is drawn: every link shows (A5 at rest),
@@ -252,7 +246,6 @@ export function mountFocusedFloor(
   const vars = opts.theme ? quartzVarsFrom(opts.theme) : {};
   for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
 
-  let layout = opts.layout;
   let pinned = false;
   let current = "";
   let handle: GraphHandle | null = null;
@@ -273,7 +266,7 @@ export function mountFocusedFloor(
       // markVisited off: no page is visited here, and the graph would key its
       // localStorage marks by these slugs, which repeat across maps and floors.
       options: {
-        layout: GRAPH_LAYOUT[layout],
+        layout: GRAPH_LAYOUT,
         hereMarker: pinned ? "pin" : "none",
         markVisited: false,
       },
@@ -301,12 +294,6 @@ export function mountFocusedFloor(
         current = next.slug;
         handle.update(current);
       }
-    },
-    setLayout(next) {
-      if (!handle || next === layout) return;
-      close();
-      layout = next;
-      open();
     },
     destroy() {
       close();
