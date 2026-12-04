@@ -1133,9 +1133,10 @@ The inventory estate (`shared/kb/tests/fixtures/floor-inventory`) carries the se
 item on four Us, two items sharing a shelf span, a bare shelf, a free-standing item, an unstated item, an
 item with a position and two placement targets, and two 24U racks.
 
-## Amendment 3 (2026-12-04, PROPOSED, not decided): the inventory at full granularity
+## Amendment 3 (2026-12-04, decided by the owner): the inventory at full granularity
 
-**Status: proposed. Nothing here is built, and nothing will be until the owner has read it.** The owner
+**Status: decided (design), 2026-12-04.** The owner read the review and took its recommendation on every
+open question (note §7). Nothing here is built yet. The owner
 wants every VM on its host, every port on its switch and every NIC on its host. Amendments 1 and 2 cite
 no prior art for the inventory form. The review, `docs/research/121-inventory-model-prior-art.md`, compares
 them with NetBox and Nautobot, RackTables, openDCIM, Ralph, RFC 8345 and 8343, LLDP-MIB, vSphere, CIM and
@@ -1165,7 +1166,7 @@ What a row can say needs widening. Everything below is additive: today's tables 
   The view never draws a logical link as a cable.
 - **Two new checks:** a peer on a `lag` row, and a peer on an `svi` row.
 
-**E8. Stacks: one logical switch, members as rack items** (note §3.3; open question 1).
+**E8. Stacks: one logical switch, members as rack items** (note §3.3; decided: one logical switch).
 - The logical switch is one node, with one port table written as its operating system shows it.
 - Each member is a node `member-of` the stack. It is placed at its own U and carries no ports.
 - A new `member` column links a physical row to the member it is on.
@@ -1177,7 +1178,7 @@ What a row can say needs widening. Everything below is additive: today's tables 
 - `stacked-with` keeps its current meaning: two separate devices cabled as peers. It is no longer how a
   stack is written.
 
-**E9. Hardware models, modules, combo ports** (note §3.5; open question 2).
+**E9. Hardware models, modules, combo ports** (note §3.5; decided: models now).
 - **A model node** (kind `model`) carries:
   - a template port table in E1's form, plus `module` and faceplate `row`/`col`;
   - a `modules` table of slots;
@@ -1203,7 +1204,7 @@ What a row can say needs widening. Everything below is additive: today's tables 
   - two rows naming one `cable` label for different connections.
 - Cable nodes, with colour and length, wait until an estate needs them.
 
-**E11. Status and provenance** (note §3.6; open question 3).
+**E11. Status and provenance** (note §3.6; decided: a source per row).
 - **Every in-map kind gets a `STATUS`** from a declared vocabulary: `active`, `planned`, `spare`,
   `offline`, `decommissioned`, `template`. Ownership is a free attribute.
 - **Port rows get `status`:** `active`, `planned`, `disabled`, or `in-use` (connected to something not

@@ -9,7 +9,8 @@ Marks: **[S]** a sourced fact (link in §6), **[C]** read from MAE's ADRs or fix
 The owner wants the map at full granularity: every VM on its host, every port on its switch, every NIC on
 its host. ADR-122 rests its drawing on research (§"Prior art each part rests on"). ADR-121's inventory form
 (Amendments 1 and 2) cites none, and nothing yet says how to draw it at that granularity. This note fills
-both gaps. It proposes amendments; nothing is built until the owner has read them.
+both gaps. Its proposals became ADR-121 Amendment 3 and ADR-122 Amendment 4. The owner took its
+recommendation on every open question (§7).
 
 Every example uses the fictional inventory estate (`shared/kb/tests/fixtures/floor-inventory`) or
 invented names.
@@ -573,14 +574,20 @@ These shapes turn up in almost any small estate. Each one is checked against the
 
 ---
 
-## 7. Open questions for the owner
+## 7. The owner's decisions (2026-12-04, as recommended)
 
-1. **Stacks (§3.3):** one logical switch node with one table and a `member` column, with members as rack
-   items. Or, as NetBox does it, each member keeps its own table and the stack only groups them? The first
-   follows how the stack is configured and lets a port-channel span members. The second follows where each
-   port physically is.
-2. **Hardware models (§3.5):** should devices inherit their full port list from a model now, or is
-   writing every port into the device's note acceptable for the first inventory?
-3. **Provenance (§3.6):** is a `source` per row enough, or must each cell carry its own?
-4. **The region collapse (§4.2):** collapse by on-screen size, or by count? Size is the semantic-zoom
-   rule and matches #1163. Count is easier to predict.
+1. **Stacks (§3.3):** one logical switch node, with one table and a `member` column, and the members as
+   rack items. It follows how the stack is configured and lets a port-channel span members. Each port's
+   physical place stays derivable through `member`. The alternative, a table per member as in NetBox, was
+   not taken.
+2. **Hardware models (§3.5):** now, together with the inventory work.
+   - An unmanaged switch is known only by its datasheet.
+   - A faceplate needs the empty ports.
+   - Writing every port of every switch by hand is the burden models remove.
+
+   A device's own rows stay valid without a model.
+3. **Provenance (§3.6):** a `source` per row, defaulting to the device's `:SOURCE:`. When one row has
+   facts from two sources that disagree, they are two claims, and the model's conflict rules already cover
+   that. Sources per cell were not taken.
+4. **The region collapse (§4.2):** by on-screen size, the semantic-zoom rule that #1163's rack zoom
+   already uses. The threshold is set from B13's usability check, not guessed.

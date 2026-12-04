@@ -617,10 +617,10 @@ test holds `LABEL_FONTS` to floors3d.css. A region's label is a button, so the l
 it off every node's hit target unless it is the selection. Before this, a region label could take
 the click meant for the element under it.
 
-## Amendment 4 (2026-12-04, PROPOSED, not decided): drawing the inventory at full granularity
+## Amendment 4 (2026-12-04, decided by the owner): drawing the inventory at full granularity
 
-**Status: proposed. Nothing here is built, and nothing will be until the owner has read it.** This
-amendment draws ADR-121 Amendment 3 (proposed). The evidence is
+**Status: decided (design), 2026-12-04.** Nothing here is built yet. This amendment draws ADR-121
+Amendment 3. The evidence is
 `docs/research/121-inventory-model-prior-art.md` §4. In short:
 - overview first, then details on demand (Shneiderman);
 - semantic zoom (Pad, Pad++);
@@ -662,5 +662,4 @@ layer (Feyer et al.), so B13 is a test this design owes.
   - A stated task (find a VM's uplink port; find what is on a panel position) is run on it, with a stated
     success rate.
   - It runs in the form of ADR-121 D13, and is not a timing budget in a gating suite.
-  - B11's collapse threshold (by on-screen size, or by count: the note's open question 4) is fixed from
-    its result.
+  - B11's collapse is by on-screen size (decided). Its threshold is fixed from this check's result.
