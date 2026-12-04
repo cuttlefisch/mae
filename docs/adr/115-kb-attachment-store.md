@@ -60,7 +60,8 @@ A read is authorized by the KB's own row, never by knowing the hash.
 ### D2. Access is the KB's access
 
 - **Read** (`GET`) needs the same `kb_access` read decision as `kb/query.get`.
-- **Upload** (`POST`) needs `Edit`.
+- **Upload** (`POST`) needs `Edit`. *(Amendment 2: or a place on the approver list while one of
+  the KB's revisions is open.)*
 
 A non-member gets the same refusal whether or not the blob exists, in this KB or any other: no
 oracle. Because storage is per KB (D1), nothing about another KB's blobs is ever consulted.
@@ -588,6 +589,29 @@ holds the blob; `missing` when the node binds no such NAME or the store lacks th
   seed row.
 - **The dry run processes every image** (to name its hash in `plan_hash`), so a repository of many
   large photos makes a slow dry run; the apply processes them again.
+
+## Amendment 2 (2026-12-04): a listed approver uploads during review
+
+ADR-113 D6 says only an approver may upload a signed PDF. D2 admitted editors only, so a KB whose
+approvers are viewers could not file its signed originals. The lifecycle test pinned the conflict:
+the approver had to hand the PDF to an editor, who uploaded it, and the approver then bound it by
+hash. The owner decided on 2026-12-04 to close it narrowly.
+
+An upload by a member who is not an editor is admitted when all of these hold:
+
+- the caller is a person, never an agent (ADR-113 D3, C3);
+- the KB's review is on;
+- the caller is on the KB's approver list, by name or by a group of their sign-in;
+- one of the KB's revisions is open: in review, or approved and not yet in force.
+
+Everything else in D2 is unchanged. Only a member who already reads the KB reaches this check, so
+the refusal for everyone else is still the single one, with no oracle. An end-to-end encrypted KB
+still refuses all uploads (D8). The exception stores bytes only. Binding them to a revision is still
+`attach_signed_pdf`'s or `attach_rendered_pdf`'s own check. The stored bytes count against the
+uploader's own storage quota, as any upload does.
+
+Not covered: an approver filing a signed PDF after its revision is already in force, when nothing
+else in the KB is open. An editor still uploads that one.
 
 ## Rejected
 

@@ -1,0 +1,88 @@
+# ADR-115 Amendment 2 (ADR-113 D6): a listed approver uploads to a KB's blobs
+# without the editor role while one of its revisions is open
+# (`blob_store::access::authorize_caller`, `review::approver_may_upload`).
+# An access check, so one mutant per guard, each named for the test that must
+# catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-approver-upload/no-exception"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_listed_approver_uploads_only_while_a_revision_is_open)"
+ref = "a listed approver uploads while a revision is open"
+[[mutant.edit]]
+file = "daemon/src/blob_store/access.rs"
+find = '''            if op == BlobOp::Upload
+                && crate::review'''
+replace = '''            if false
+                && crate::review'''
+
+[[mutant]]
+id = "daemon-approver-upload/any-refusal-admitted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_listed_person_who_reads_the_kb_gets_the_exception)"
+ref = "only a member who reads the KB reaches the exception; a stranger stays hidden"
+[[mutant.edit]]
+file = "daemon/src/blob_store/access.rs"
+find = '''        Err(Denied::RoleForbidden)
+            if op == BlobOp::Upload'''
+replace = '''        Err(_)
+            if op == BlobOp::Upload'''
+
+[[mutant]]
+id = "daemon-approver-upload/agent-admitted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_listed_person_who_reads_the_kb_gets_the_exception)"
+ref = "an agent never gets the exception (ADR-113 D3, C3)"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''    if who.kind != crate::oauth_self_issue::PrincipalKind::Person {
+        return false;'''
+replace = '''    if who.kind == crate::oauth_self_issue::PrincipalKind::Person && false {
+        return false;'''
+
+[[mutant]]
+id = "daemon-approver-upload/list-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_listed_person_who_reads_the_kb_gets_the_exception)"
+ref = "only a person on the approver list gets the exception"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''Ok((policy, open)) => open && acts::listed(&policy.approvers, who),'''
+replace = '''Ok((policy, open)) => open && !policy.approvers.is_empty(),'''
+
+[[mutant]]
+id = "daemon-approver-upload/review-switch-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_with_review_off_keeps_the_editor_rule)"
+ref = "a KB whose review is off keeps the editor rule"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''                policy.review_enabled && store::has_revision_in('''
+replace = '''                true && store::has_revision_in('''
+
+[[mutant]]
+id = "daemon-approver-upload/any-revision-opens"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_listed_approver_uploads_only_while_a_revision_is_open)"
+ref = "a revision in force closes the window"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''store::has_revision_in(c, &kb, methods::OPEN_STATES)?'''
+replace = '''store::has_revisions(c, &kb)?'''
+
+[[mutant]]
+id = "daemon-approver-upload/approved-not-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_listed_approver_uploads_only_while_a_revision_is_open)"
+ref = "an approved revision waiting for its signed PDF keeps the window open"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''store::has_revision_in(c, &kb, methods::OPEN_STATES)?'''
+replace = '''store::has_revision_in(c, &kb, &["in_review"])?'''

@@ -94,6 +94,40 @@ pub async fn operator_set_policy(
     methods::operator_set_policy(store, kb_id, params, os_user).await
 }
 
+/// ADR-113 D6 ("only an approver may upload the signed PDF") against
+/// ADR-115 D2's upload rule, which admits editors only: whether `who` may
+/// upload to `kb_id`'s blobs as an approver, without the editor role. Owner
+/// decision 2026-12-04, kept narrow: a person on the KB's approver list,
+/// review on, and a revision of the KB open (in review, or approved and not
+/// yet in force, which is when a signed PDF is waited for). The caller must
+/// already have passed the KB's read gate ([`crate::blob_store::access`]).
+/// Anything unreadable answers `false`, so the editor rule stands.
+///
+/// @ai-caution: [security] This widens an upload gate. It stores bytes only:
+/// binding them to a revision is still `attach_*`'s own check. Never widen it
+/// to agents (D3, C3) or to a KB whose review is off.
+pub async fn approver_may_upload(store: &DocStore, kb_id: &str, who: &ValidatedPrincipal) -> bool {
+    if who.kind != crate::oauth_self_issue::PrincipalKind::Person {
+        return false;
+    }
+    let kb = kb_id.to_string();
+    let read = store
+        .review_read(move |c| {
+            let policy = store::policy(c, &kb)?;
+            let open =
+                policy.review_enabled && store::has_revision_in(c, &kb, methods::OPEN_STATES)?;
+            Ok((policy, open))
+        })
+        .await;
+    match read {
+        Ok((policy, open)) => open && acts::listed(&policy.approvers, who),
+        Err(e) => {
+            tracing::warn!(kb_id, error = %e, "approver upload: review state unreadable");
+            false
+        }
+    }
+}
+
 /// Whether `method` is one this module serves on the OAuth listener.
 pub fn is_review_method(method: &str) -> bool {
     method.starts_with("kb/review.")

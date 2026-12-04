@@ -1,5 +1,7 @@
 //! ADR-115 D2: access to a KB's blobs is access to the KB. A read needs the
-//! same `kb_access` read decision as `kb/query.get`; an upload needs `Edit`.
+//! same `kb_access` read decision as `kb/query.get`; an upload needs `Edit`,
+//! or, for a listed approver while a revision is open, ADR-113 D6's exception
+//! ([`authorize_caller`]).
 //!
 //! **No oracle.** Every way of not being admitted to the KB at all (not a
 //! member, an unbound subject, no such KB, a malformed KB ID, a KB not shared
@@ -13,6 +15,7 @@ use mae_sync::kb::{Encryption, Transport};
 
 use crate::collab_handler::{self, AccessDecision, KbOp};
 use crate::doc_store::DocStore;
+use crate::oauth_self_issue::ValidatedPrincipal;
 
 /// What the caller asks to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,28 @@ pub enum Denied {
     /// D8: attachments are for plaintext KBs only, until client-side
     /// encryption is designed.
     E2eUnsupported,
+}
+
+/// [`authorize`] for a caller the listener has authenticated, with the one
+/// exception to the editor rule for uploads: a listed approver while a
+/// revision is open ([`crate::review::approver_may_upload`], ADR-113 D6).
+/// Only a `RoleForbidden` turns into an admission, so a caller who cannot
+/// read the KB, or an end-to-end encrypted KB, is refused exactly as before.
+pub async fn authorize_caller(
+    doc_store: &DocStore,
+    kb_id: &str,
+    who: &ValidatedPrincipal,
+    op: BlobOp,
+) -> Result<(), Denied> {
+    match authorize(doc_store, kb_id, &who.principal, op).await {
+        Err(Denied::RoleForbidden)
+            if op == BlobOp::Upload
+                && crate::review::approver_may_upload(doc_store, kb_id, who).await =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// Decide whether `principal` may `op` the blobs of `kb_id`.
