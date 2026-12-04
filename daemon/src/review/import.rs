@@ -34,7 +34,7 @@ use crate::doc_store::DocStore;
 use crate::storage::StorageError;
 
 /// The principal an import is recorded under: the local operator.
-const OPERATOR: &str = "operator:local";
+const OPERATOR: &str = crate::review::OPERATOR_PRINCIPAL;
 
 pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_imports (
      revision_id TEXT PRIMARY KEY,
@@ -605,8 +605,7 @@ fn write(
     let request_id = super::methods::new_id("rq");
     let (rows, entries) = rows(c, kb, plan, &request_id, now)?;
     let hash = plan.checked.import_hash.as_str();
-    let actor = json!({ "principal": OPERATOR, "kind": "operator", "os_user": os_user,
-        "iss": null, "sub": null, "sign_in": null });
+    let actor = crate::review::operator_actor(os_user);
     let payload = json!({ "import_hash": hash, "manifest_sha256": plan.checked.manifest_sha256,
         "request_id": request_id, "revisions": entries });
     let at = crate::review::time(now);

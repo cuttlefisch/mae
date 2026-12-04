@@ -6,8 +6,8 @@
 //! data directory: the directory `0700`, the socket `0600`, so only the
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
-//! commands and nothing else. The KB socket the editor talks to does not serve
-//! them, and no MCP tool or Scheme primitive calls them (CLAUDE.md principle
+//! commands and the review-policy command (`mae-daemon kb review set-policy`)
+//! and nothing else. The KB socket the editor talks to does not serve them, and no MCP tool or Scheme primitive calls them (CLAUDE.md principle
 //! #16: a control that bounds who may read a KB is not on the agent's
 //! surface).
 //!
@@ -214,6 +214,21 @@ mod unix {
                     .map(|(fp, role)| json!({"member": fp, "role": role}))
                     .collect();
                 Ok(json!({"owner": owner, "members": members}))
+            }
+            // ADR-113: the review policy of a KB this daemon owns (who reviews
+            // and approves is a control, so it lives here, not on any
+            // listener an agent can reach). `policy` is the object
+            // `kb/review.set_policy` takes, validated the same way.
+            "review.set_policy" => {
+                let os_user = text("os_user").unwrap_or_default();
+                let mut params = p["policy"].clone();
+                let Some(obj) = params.as_object_mut() else {
+                    return Err("policy must be a JSON object".into());
+                };
+                obj.insert("kb_id".into(), json!(kb_id));
+                crate::review::operator_set_policy(store, &kb_id, &params, &os_user)
+                    .await
+                    .map_err(|e| e.message)
             }
             other => Err(format!("unknown operator method '{other}'")),
         }

@@ -1,0 +1,237 @@
+//! `mae-daemon kb review set-policy` (`review::operator_set_policy`): the
+//! review policy of a KB this daemon owns, set by the local operator. A seeded
+//! KB has no person as its owner, so without it nobody could ever enable
+//! review on one. Each test pins one rule against the listener's
+//! `kb/review.set_policy`, which it must match except for who acts.
+
+use serde_json::{json, Value};
+
+use super::*;
+use crate::review::operator_set_policy;
+
+const OP_KB: &str = "kb-operated";
+
+/// A KB the daemon itself owns, as a seed makes one.
+async fn daemon_owned(env: &Env) {
+    add_kb(
+        &env.store,
+        OP_KB,
+        &env.daemon.fingerprint(),
+        &env.editor,
+        &env.viewer,
+    )
+    .await;
+}
+
+/// The chain's events of `kind`, each the signed record its line carries
+/// (base64 JSON in `canonical`).
+async fn policy_events(env: &Env, kb: &str) -> Vec<Value> {
+    use base64::Engine as _;
+    let all = crate::review::export_lines(&env.store, kb).await.unwrap();
+    all.iter()
+        .filter_map(|l| l["canonical"].as_str())
+        .map(|c| {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(c).unwrap();
+            serde_json::from_slice::<Value>(&bytes).unwrap()
+        })
+        .filter(|e| e["kind"] == json!("policy_changed"))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_operator_sets_a_daemon_owned_kbs_policy_and_is_recorded_as_the_operator() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let p = json!({"kb_id": OP_KB, "review_enabled": true, "in_force_on_approval": true,
+        "reviewers": [{"group": "reviewers"}], "approvers": [{"group": "approvers"}]});
+    let out = operator_set_policy(&env.store, OP_KB, &p, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["review_enabled"], json!(true));
+    assert_eq!(out["policy"]["in_force_on_approval"], json!(true));
+    assert_eq!(out["policy"]["approvers"], json!([{"group": "approvers"}]));
+
+    let ev = policy_events(&env, OP_KB).await;
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    let actor = &ev[0]["actor"];
+    assert_eq!(actor["principal"], json!("operator:local"));
+    assert_eq!(actor["kind"], json!("operator"));
+    assert_eq!(actor["os_user"], json!("alice"));
+    assert_eq!(actor["sign_in"], Value::Null);
+
+    // It takes effect: the KB's editor can now request a review.
+    let state = env
+        .store
+        .encode_state(&mae_sync::kb_node_doc_name(OP_KB, "n1"))
+        .await
+        .unwrap();
+    let version = KbNodeDoc::from_bytes(&state).unwrap().version();
+    let req = json!({"kb_id": OP_KB, "nodes": [{"node_id": "n1", "version": version}],
+        "reason": "first issue"});
+    call(&env, &env.editor, "kb/review.request", req)
+        .await
+        .unwrap();
+
+    // The same policy again changes nothing and records nothing.
+    operator_set_policy(&env.store, OP_KB, &p, "alice")
+        .await
+        .unwrap();
+    assert_eq!(policy_events(&env, OP_KB).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_kb_a_person_owns_is_refused_and_left_as_it_was() {
+    let env = env().await;
+    let p = json!({"kb_id": KB, "review_enabled": true});
+    let e = operator_set_policy(&env.store, KB, &p, "alice")
+        .await
+        .unwrap_err();
+    assert_eq!(kind(&e), "role_forbidden");
+    assert!(e.message.contains("not this daemon"), "{}", e.message);
+    assert!(policy_events(&env, KB).await.is_empty());
+    // and a KB that does not exist is not reported as one
+    let gone = json!({"kb_id": "kb-nowhere", "review_enabled": true});
+    assert!(
+        operator_set_policy(&env.store, "kb-nowhere", &gone, "alice")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn an_e2e_kb_is_refused_as_the_listener_refuses_it() {
+    let env = env().await;
+    let mut coll = KbCollectionDoc::new_owned("kb-sealed", &env.daemon.fingerprint(), "daemon");
+    coll.set_transport_policy(TransportPolicy::Hub);
+    let _ = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    env.store
+        .share_doc(
+            "kbc:kb-sealed",
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    let p = json!({"kb_id": "kb-sealed", "review_enabled": true});
+    let e = operator_set_policy(&env.store, "kb-sealed", &p, "alice")
+        .await
+        .unwrap_err();
+    assert_eq!(kind(&e), "e2e_unsupported");
+}
+
+/// The operator's input is judged by the listener's own validation: each bad
+/// policy gets the same refusal from both, and nothing is written.
+#[tokio::test]
+async fn bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let bad = [
+        json!({"approval_record": "carved in stone"}),
+        json!({"reviewers": "everyone"}),
+        json!({"approvers": [{"member": "not-a-fingerprint"}]}),
+        json!({"review_enabled": "yes"}),
+        json!({"required_acts": ["dance"]}),
+        // well formed, but nobody bound as a person
+        json!({"approvers": [{"member": fp("unbound")}]}),
+    ];
+    for b in bad {
+        let mut on_kb = b.clone();
+        on_kb["kb_id"] = json!(KB);
+        let owner = call(&env, &env.owner, "kb/review.set_policy", on_kb)
+            .await
+            .unwrap_err();
+        let mut on_op = b.clone();
+        on_op["kb_id"] = json!(OP_KB);
+        let op = operator_set_policy(&env.store, OP_KB, &on_op, "alice")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (kind(&op), op.message.clone()),
+            (kind(&owner), owner.message),
+            "{b}"
+        );
+    }
+    assert!(policy_events(&env, OP_KB).await.is_empty());
+}
+
+/// An operator act has no IdP sign-in to hold a second factor; switching the
+/// requirement on (which binds the approvers) needs none from the operator.
+#[tokio::test]
+async fn the_operator_needs_no_second_factor_to_switch_it_on() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let p = json!({"kb_id": OP_KB, "review_enabled": true, "approval_requires_mfa": true});
+    let out = operator_set_policy(&env.store, OP_KB, &p, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["approval_requires_mfa"], json!(true));
+}
+
+/// An open request does not block a change, as it does not over the listener:
+/// the request keeps the policy frozen into it.
+#[tokio::test]
+async fn an_open_request_does_not_block_a_change() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let on = json!({"kb_id": OP_KB, "review_enabled": true, "approvers": [{"group": "a"}]});
+    operator_set_policy(&env.store, OP_KB, &on, "alice")
+        .await
+        .unwrap();
+    let state = env
+        .store
+        .encode_state(&mae_sync::kb_node_doc_name(OP_KB, "n2"))
+        .await
+        .unwrap();
+    let version = KbNodeDoc::from_bytes(&state).unwrap().version();
+    let req = json!({"kb_id": OP_KB, "nodes": [{"node_id": "n2", "version": version}],
+        "reason": "issue"});
+    call(&env, &env.editor, "kb/review.request", req)
+        .await
+        .unwrap();
+    let change = json!({"kb_id": OP_KB, "approvers": [{"group": "b"}]});
+    let out = operator_set_policy(&env.store, OP_KB, &change, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["approvers"], json!([{"group": "b"}]));
+}
+
+/// A running daemon takes the change on its operator socket (the CLI's live
+/// path), records it the same way, and refuses the socket's own malformed input.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_running_daemon_takes_it_on_the_operator_socket() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = crate::operator_socket::path(dir.path());
+    let listener = crate::operator_socket::bind(&path).await.unwrap();
+    let server = tokio::spawn(crate::operator_socket::serve(
+        listener,
+        std::sync::Arc::clone(&env.store),
+        Default::default(),
+    ));
+    let req = json!({"kb_id": OP_KB, "os_user": "bob",
+        "policy": {"review_enabled": true, "approvers": [{"group": "approvers"}]}});
+    let out = crate::operator_socket::request(&path, "review.set_policy", req)
+        .await
+        .unwrap()
+        .expect("a daemon answers");
+    assert_eq!(out["policy"]["review_enabled"], json!(true));
+    let ev = policy_events(&env, OP_KB).await;
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0]["actor"]["kind"], json!("operator"));
+    assert_eq!(ev[0]["actor"]["os_user"], json!("bob"));
+
+    let not_obj = json!({"kb_id": OP_KB, "policy": "on"});
+    let e = crate::operator_socket::request(&path, "review.set_policy", not_obj)
+        .await
+        .unwrap_err();
+    assert!(e.contains("JSON object"), "{e}");
+    let theirs = json!({"kb_id": KB, "policy": {"review_enabled": true}});
+    let e = crate::operator_socket::request(&path, "review.set_policy", theirs)
+        .await
+        .unwrap_err();
+    assert!(e.contains("not this daemon"), "{e}");
+    server.abort();
+    let _ = server.await;
+}
