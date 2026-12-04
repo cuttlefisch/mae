@@ -575,6 +575,12 @@ stays for every other region.
     the unreadable). An item whose span is past the top holds no U and is listed unstated, never half drawn.
   - **Clearance:** the column starts half a leaf pitch under the rack's label, so an item in the top U stands
     as far below the label as a grid's first leaf. The label's button then never covers that item's target.
+  - **Hit targets:** a rack item's target is its top block on screen, a 1 px button stretched by a CSS
+    matrix onto the parallelogram its mid-height section projects to. The camera is orthographic, so
+    two items' targets never overlap. Fixed round targets did overlap: a click on one item selected
+    its neighbour. A target thinner than 4 px on screen takes no pointer events, because both engines
+    hit-test about a pixel off there (measured). It keeps keyboard focus, and zooming in makes it
+    clickable. Its state is a fill, since a transformed ring would be stretched.
   - **`groupTree`** carries the elevation on the rack's region or group: `units`, `rows` (top-down, `u` as
     `[low, high]` numbers, ghosts with their floors), `conflicts`, `conflicted`, `shelf`, `freeStanding`,
     `unstated` and the model's `errors`. It holds numbers and never formatted labels, so a host's phone
@@ -590,6 +596,7 @@ stays for every other region.
 | `parseModel` | types `position`, `elevation`, `position_conflicts`, `position_errors`; refuses unsorted or overlapping spans, a shelf on two spans, an unknown mount and a height outside 1–100 |
 | theme | `--floors-conflict` (`THEME_VARS.conflict`) |
 | `StackStrings.conflict` | new: said of an item in a conflict, before its Us |
+| `ties` | now also exported from the solid view's entry, so a host lists a selection's ties as the view lights them |
 
 **Tests.** Not high-risk under the owner's testing rule, so there are no hand-declared mutants.
 - Pure: the rows on a hand-written rack, with every kind of row and list; an upper floor's ghosts; two
@@ -600,4 +607,12 @@ stays for every other region.
   conflicts, the top-U clearance, and that filling a free U moves nothing.
 - In Rust: the grammar with hostile input, conflicts across floors, shared shelves, every error reason,
   and that a hidden item is never named.
-- Browser, in both engines: rack S1's items read top-down at Home, and the conflict is named.
+- Browser, in both engines: rack S1's items read top-down at Home, and the conflict is named. At 1200
+  px and 1900 px, and zoomed in on rack S1, a click at any clickable node's target lands on that
+  node. Each of the two fixes below, reverted, fails this check.
+
+**Labels and targets (B8, corrected with B9).** Each label is measured in the font it is drawn in.
+Region and layer labels are bold, and measuring them at the regular weight cut them too little. A
+test holds `LABEL_FONTS` to floors3d.css. A region's label is a button, so the label pass also keeps
+it off every node's hit target unless it is the selection. Before this, a region label could take
+the click meant for the element under it.

@@ -7,6 +7,8 @@
 //     click on another selects it (one onSelect, no clear first);
 //   - the layer labels sit beside their slabs and focus a floor on click;
 //   - a rack is drawn as an elevation, its items top-down (B9);
+//   - a click at any visible node's target lands on it: no region label and no
+//     neighbouring rack item covers it;
 //   - there is no floor list and no layout switch.
 // It saves a screenshot per engine to out/ for a person to look at.
 
@@ -105,6 +107,24 @@ const emptyPoint = (p) =>
     return null;
   });
 
+/** Every visible node whose target's centre is not what a click there hits, and what is. */
+const covered = (p) =>
+  p.evaluate(() =>
+    [...document.querySelectorAll(".mae-floors3d-node")]
+      // a rack item too thin to click takes no pointer events (hit-box.ts)
+      .filter((b) => !b.hidden && b.dataset.thin !== "true")
+      .flatMap((b) => {
+        const r = b.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        // off the stage, so nothing can be clicked there
+        const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+        if (x < s.left || x > s.right || y < s.top || y > s.bottom) return [];
+        const top = document.elementFromPoint(x, y);
+        if (top === b || b.contains(top)) return [];
+        return [`${b.dataset.id} under ${top?.className} ${top?.dataset?.id ?? ""}`];
+      }),
+  );
+
 const url = await page();
 
 for (const engine of ENGINES) {
@@ -143,7 +163,8 @@ for (const engine of ENGINES) {
       // ---- one click selects ---------------------------------------------------
       const targets = await p.evaluate(() =>
         [...document.querySelectorAll(".mae-floors3d-node")]
-          .filter((b) => !b.hidden)
+          // a rack item too thin to click at this zoom takes no clicks (hit-box.ts)
+          .filter((b) => !b.hidden && b.dataset.thin !== "true")
           .map((b) => b.dataset.id),
       );
       assert.ok(targets.length >= 2, `only ${targets.length} visible hit targets`);
@@ -255,6 +276,26 @@ for (const engine of ENGINES) {
         );
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-home.png`) });
 
+      // ---- a click at any visible node's target lands on that node ---------------------
+      // Neither a region's label nor a neighbouring rack item's target covers it,
+      // at this size and at a wide one (the host's 1920 px).
+      assert.deepEqual(await covered(p), [], "a node's hit target is covered at 1200 px");
+      await p.setViewport({ width: 1920, height: 1080 });
+      await p.evaluate(() => {
+        Object.assign(document.getElementById("root").style, { width: "1900px", height: "1000px" });
+        window.view.resetView();
+      });
+      await frames(p);
+      await frames(p);
+      assert.deepEqual(await covered(p), [], "a node's hit target is covered at 1900 px");
+      await p.setViewport({ width: 1280, height: 900 });
+      await p.evaluate(() => {
+        Object.assign(document.getElementById("root").style, { width: "", height: "" });
+        window.view.resetView();
+      });
+      await frames(p);
+      await frames(p);
+
       // ---- a rack is an elevation: rack S1's items read top-down on screen ----------
       // U20-19, U18-17 and U2-1: the top U is at the back, so higher on screen at Home
       const rackS1 = [];
@@ -267,6 +308,40 @@ for (const engine of ENGINES) {
         rackS1[0] < rackS1[1] && rackS1[1] < rackS1[2],
         `rack S1 is not top-down on screen: ${rackS1.join(", ")}`,
       );
+      // Zoomed in on rack S1, each item is clickable, and a click on one
+      // selects that one (fixed round targets on adjacent Us overlapped, so a
+      // click on dev:s1-1 selected dev:s1-2).
+      await p.evaluate(() => {
+        window.view.centreOn("rack:s1");
+        window.view.setCamera({ zoom: 8 });
+      });
+      await frames(p);
+      await frames(p);
+      const thick = await p.evaluate(() =>
+        ["dev:s1-1", "dev:s1-2", "ups:s1"].map(
+          (id) => document.querySelector(`.mae-floors3d-node[data-id="${id}"]`).dataset.thin,
+        ),
+      );
+      assert.deepEqual(
+        thick,
+        ["false", "false", "false"],
+        "rack S1's items are not clickable zoomed in",
+      );
+      assert.deepEqual(
+        await covered(p),
+        [],
+        "a node's hit target is covered, zoomed in on rack S1",
+      );
+      await reset();
+      await clickNode("dev:s1-1");
+      assert.deepEqual((await log()).select, ["dev:s1-1"], "a click on dev:s1-1 selected another");
+      await p.evaluate(() => {
+        window.view.select(null);
+        window.view.resetView();
+      });
+      await frames(p);
+      await frames(p);
+
       const conflicted = await p.evaluate(() =>
         [...document.querySelectorAll('.mae-floors3d-node[data-conflict="true"]')]
           .map((b) => b.dataset.id)

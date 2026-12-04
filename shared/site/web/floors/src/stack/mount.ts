@@ -36,6 +36,7 @@ import {
 import { groupTree, type FloorTree, type TreeRegion } from "./group-tree";
 import { cutLabel } from "./label-cut";
 import { placeLabels, type LabelCandidate } from "./labels-grid";
+import { MIN_BLOCK_HIT, parallelogram, type Parallelogram } from "./hit-box";
 import { paintFor } from "./lit";
 import {
   LEAF_PITCH,
@@ -171,9 +172,24 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
 
 /** The opening angles (Home): the ISO view. */
 export const ISO = HOME_ANGLES;
-/** A label's line height and its font, as floors3d.css sets them. */
+/** A label's line height, as floors3d.css sets it. */
 const LABEL_H = 16;
-const LABEL_FONT = "12px system-ui, sans-serif";
+/**
+ * Each label's font, as floors3d.css draws it, so a label is measured as wide
+ * as it is drawn. Region and layer labels are bold: measured at the regular
+ * weight, they were cut too little and drawn over a neighbour's hit target.
+ * A test holds these to the stylesheet.
+ */
+export const LABEL_FONTS = {
+  /** `.mae-floors3d-label` */
+  node: "400 12px system-ui, sans-serif",
+  /** `button.mae-floors3d-region` */
+  region: "600 12px system-ui, sans-serif",
+  /** `span.mae-floors3d-region`: an unplaced bucket's kind */
+  kind: "italic 400 12px system-ui, sans-serif",
+  /** `.mae-floors3d-layer` */
+  layer: "600 12px system-ui, sans-serif",
+} as const;
 /** A label's horizontal padding, in CSS px. */
 const LABEL_PAD = 8;
 /**
@@ -309,21 +325,25 @@ export function clickSelects(
   return id === selected ? null : id;
 }
 
-/** A text measurer: the canvas's when the browser has one, else an estimate. Cached by text. */
-function measurer(): (s: string) => number {
+/**
+ * A text measurer in one font: the canvas's when the browser has one, else an
+ * estimate (a bold character a little wider). Cached by text.
+ */
+function measurer(font: string): (s: string) => number {
+  const perChar = font.startsWith("600") ? 7.4 : 6.8;
   let ctx: CanvasRenderingContext2D | null = null;
   try {
     ctx = document.createElement("canvas").getContext("2d");
   } catch {
     ctx = null;
   }
-  if (ctx) ctx.font = LABEL_FONT;
+  if (ctx) ctx.font = font;
   const cache = new Map<string, number>();
   return (s) => {
     let w = cache.get(s);
     if (w === undefined) {
       const m = ctx?.measureText(s).width;
-      w = typeof m === "number" && Number.isFinite(m) && m > 0 ? m : s.length * 6.8;
+      w = typeof m === "number" && Number.isFinite(m) && m > 0 ? m : s.length * perChar;
       cache.set(s, w);
     }
     return w;
@@ -381,7 +401,12 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
   const floorById = new Map(scene.floors.map((f) => [f.id, f]));
-  const measure = measurer();
+  const measure = {
+    node: measurer(LABEL_FONTS.node),
+    region: measurer(LABEL_FONTS.region),
+    kind: measurer(LABEL_FONTS.kind),
+    layer: measurer(LABEL_FONTS.layer),
+  };
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
@@ -437,6 +462,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const clash = contested.get(n.id);
     const name = clash ? `${nameOf(n)} (${words.conflict}: ${clash.join(", ")})` : nameOf(n);
     if (clash) b.dataset.conflict = "true";
+    // a rack item's target is its block on screen, set per frame (blockHit)
+    if (sn.blocks) b.dataset.block = "true";
     b.setAttribute("aria-label", name);
     b.title = name;
     b.addEventListener("click", (e) => {
@@ -510,13 +537,29 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     e.style.setProperty("top", `${y}px`);
   };
 
+  /**
+   * A rack item's hit target (B9): its top block's section at mid-height, on
+   * screen, so it never covers a neighbour's (hit-box.ts).
+   */
+  function blockHit(sn: SceneNode): Parallelogram | null {
+    const [cx, , cz] = sn.base;
+    const y = sn.base[1] + BLOCK_HEIGHT / 2;
+    const b0 = sn.blocks![0]!;
+    const c = renderer.project([cx, y, cz]);
+    const a = renderer.project([cx, y, cz + b0.d / 2]);
+    const b = renderer.project([cx + b0.w / 2, y, cz]);
+    if (!c || !a || !b) return null;
+    return parallelogram({ x: a.x - c.x, y: a.y - c.y }, { x: b.x - c.x, y: b.y - c.y });
+  }
+
   function layoutOverlay(): void {
     const w = stage.clientWidth;
     const hgt = stage.clientHeight;
     const scale = pixelsPerUnit(camera.zoom, cameraView());
     const candidates: LabelCandidate[] = [];
     const where = new Map<string, { e: HTMLElement; x: number; y: number }>();
-    const targets = new Map<string, { x: number; y: number }>();
+    /** Each visible node's hit target: its centre and half sizes. */
+    const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
     // layer labels: beside the slab's leftmost projected top corner
     for (const f of scene.floors) {
@@ -536,7 +579,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         continue;
       }
       const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
-      const lw = measure(f.label) + 2 * LABEL_PAD;
+      const lw = measure.layer(f.label) + 2 * LABEL_PAD;
       // Left of the corner when there is room, else just inside it, on the
       // slab's rim. A slab whose corner is off screen has its label off screen
       // too, so the label pass drops it rather than pinning it to an edge.
@@ -564,9 +607,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         continue;
       }
       const room = Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
-      const cut = cutLabel(r.label, room - 2 * LABEL_PAD, measure);
+      const m = r.role === "unplaced" ? measure.kind : measure.region;
+      const cut = cutLabel(r.label, room - 2 * LABEL_PAD, m);
       e.textContent = cut.shown;
-      const lw = measure(cut.shown) + 2 * LABEL_PAD;
+      const lw = m(cut.shown) + 2 * LABEL_PAD;
       const x = p.x;
       const y = p.y - LABEL_H / 2;
       const id = `region\u0000${key}`;
@@ -578,6 +622,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         h: LABEL_H,
         priority: role === "selected" ? PRIORITY.selected : PRIORITY.region,
         force: role === "selected",
+        // a region's label is a button: never over a node's hit target
+        clickable: r.role !== "unplaced",
       });
       where.set(id, { e, x, y });
     }
@@ -602,12 +648,22 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       b.hidden = false;
       const cx = (base.x + tip.x) / 2;
       const cy = (base.y + tip.y) / 2;
-      place(b, cx - HIT / 2, cy - HIT / 2);
-      targets.set(sn.id, { x: cx, y: cy });
+      if (sn.blocks) {
+        // too thin to click apart from its neighbours: keyboard only (hit-box.ts)
+        const block = blockHit(sn);
+        const thin = !block || block.thickness < MIN_BLOCK_HIT;
+        b.dataset.thin = String(thin);
+        if (block) b.style.setProperty("transform", block.transform);
+        place(b, cx, cy);
+        if (block && !thin) targets.set(sn.id, { x: cx, y: cy, hx: block.hx, hy: block.hy });
+      } else {
+        place(b, cx - HIT / 2, cy - HIT / 2);
+        targets.set(sn.id, { x: cx, y: cy, hx: HIT / 2, hy: HIT / 2 });
+      }
       const full = nameOf(byId.get(sn.id)!);
-      const cut = cutLabel(full, nodeRoom - 2 * LABEL_PAD, measure);
+      const cut = cutLabel(full, nodeRoom - 2 * LABEL_PAD, measure.node);
       l.textContent = cut.shown;
-      const lw = measure(cut.shown) + 2 * LABEL_PAD;
+      const lw = measure.node(cut.shown) + 2 * LABEL_PAD;
       const x = tip.x - lw / 2;
       const y = tip.y - LABEL_H - 4;
       candidates.push({
@@ -623,7 +679,14 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       where.set(sn.id, { e: l, x, y });
     }
 
-    const placed = placeLabels(candidates, w, hgt);
+    const hitBoxes = [...targets].map(([id, t]) => ({
+      id,
+      x: t.x - t.hx,
+      y: t.y - t.hy,
+      w: 2 * t.hx,
+      h: 2 * t.hy,
+    }));
+    const placed = placeLabels(candidates, w, hgt, hitBoxes);
     const shown = new Set(placed.map((p) => p.id));
     for (const c of candidates) {
       const at = where.get(c.id)!;
@@ -643,9 +706,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const obstacles = [
         ...placed.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
         // every hit target but the pinned elements' own (their ring covers them)
-        ...[...targets]
-          .filter(([id]) => !here.includes(id))
-          .map(([, p]) => ({ x: p.x - HIT / 2, y: p.y - HIT / 2, w: HIT, h: HIT })),
+        ...hitBoxes.filter((t) => !here.includes(t.id)),
       ];
       pin.update(pins, obstacles, { w, h: hgt });
     } else pin.hide();

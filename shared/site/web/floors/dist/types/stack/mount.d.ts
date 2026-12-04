@@ -80,6 +80,22 @@ export declare const ISO: {
     readonly zoom: 1;
 };
 /**
+ * Each label's font, as floors3d.css draws it, so a label is measured as wide
+ * as it is drawn. Region and layer labels are bold: measured at the regular
+ * weight, they were cut too little and drawn over a neighbour's hit target.
+ * A test holds these to the stylesheet.
+ */
+export declare const LABEL_FONTS: {
+    /** `.mae-floors3d-label` */
+    readonly node: "400 12px system-ui, sans-serif";
+    /** `button.mae-floors3d-region` */
+    readonly region: "600 12px system-ui, sans-serif";
+    /** `span.mae-floors3d-region`: an unplaced bucket's kind */
+    readonly kind: "italic 400 12px system-ui, sans-serif";
+    /** `.mae-floors3d-layer` */
+    readonly layer: "600 12px system-ui, sans-serif";
+};
+/**
  * The scene for a model: its group tree packed per floor (B4), each slab
  * centred on the Y axis, floors stacked bottom-up in `:ORDER:`. A region is
  * an outline, not a solid; a link to it ends at the centre of its rectangle.

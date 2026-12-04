@@ -119,6 +119,45 @@ describe("placeLabels", () => {
     expect(placeLabels([...crowd, f1], W, H).some((p) => p.id === "f1")).toBe(true);
   });
 
+  it("keeps a clickable label off every hit target, and only a clickable one", () => {
+    const target: PlacedLabel = { id: "t", x: 100, y: 100, w: 22, h: 22 };
+    const over = { id: "over", x: 90, y: 110, w: 80, h: 16, priority: 5 };
+    expect(placeLabels([{ ...over, clickable: true }], W, H, [target])).toEqual([]);
+    // a label that takes no clicks may lie over a target
+    expect(placeLabels([over], W, H, [target]).map((p) => p.id)).toEqual(["over"]);
+    // forced (the selection) is placed over a target too
+    const forced = { ...over, clickable: true, force: true };
+    expect(placeLabels([forced], W, H, [target]).map((p) => p.id)).toEqual(["over"]);
+    // touching is not covering
+    const beside = { ...over, clickable: true, x: 122 };
+    expect(placeLabels([beside], W, H, [target]).map((p) => p.id)).toEqual(["over"]);
+    // a target partly off-screen still counts; one that is not a number is ignored
+    const edge: PlacedLabel = { id: "e", x: -10, y: -10, w: 30, h: 30 };
+    const corner = { id: "c", x: 0, y: 0, w: 40, h: 16, priority: 1, clickable: true };
+    expect(placeLabels([corner], W, H, [edge])).toEqual([]);
+    const nan: PlacedLabel = { id: "n", x: Number.NaN, y: 0, w: 30, h: 30 };
+    expect(placeLabels([corner], W, H, [nan]).map((p) => p.id)).toEqual(["c"]);
+  });
+
+  it("with targets and clickable labels, still equals the brute-force reference", () => {
+    for (let seed = 300; seed < 330; seed++) {
+      const r = rng(seed);
+      const cands = candidates(seed, 250).map((c) => (r() < 0.5 ? { ...c, clickable: true } : c));
+      const targets: PlacedLabel[] = Array.from({ length: 150 }, (_, i) => ({
+        id: `t${i}`,
+        x: -40 + r() * (W + 80),
+        y: -40 + r() * (H + 80),
+        w: r() * 30,
+        h: r() * 30,
+      }));
+      const placed = placeLabels(cands, W, H, targets);
+      expect(placed).toEqual(placeLabelsBrute(cands, W, H, targets));
+      const clickable = new Set(cands.filter((c) => c.clickable && !c.force).map((c) => c.id));
+      for (const p of placed)
+        if (clickable.has(p.id)) expect(targets.some((t) => overlaps(p, t))).toBe(false);
+    }
+  });
+
   it("never places a box that is off-screen, partly off-screen or not a number, forced or not", () => {
     const bad: LabelCandidate[] = [
       { id: "left", x: -1, y: 10, w: 40, h: 10, priority: 9, force: true },

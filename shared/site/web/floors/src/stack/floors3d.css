@@ -101,6 +101,17 @@
   pointer-events: auto;
   cursor: pointer;
 }
+/* A rack item's target: a 1 px square stretched onto its block by a transform (B9). */
+.mae-floors3d-node[data-block="true"] {
+  width: 1px;
+  height: 1px;
+  border-radius: 0;
+  transform-origin: 0 0;
+}
+/* Too thin on screen to click apart from its neighbours: keyboard only (hit-box.ts). */
+.mae-floors3d-node[data-block="true"][data-thin="true"] {
+  pointer-events: none;
+}
 .mae-floors3d-node[hidden],
 .mae-floors3d-label[hidden],
 .mae-floors3d-region[hidden],
@@ -174,6 +185,27 @@ span.mae-floors3d-region {
 }
 .mae-floors3d-node[data-selected="true"] {
   box-shadow: 0 0 0 3px var(--floors-accent);
+}
+/*
+ * A rack item's target is stretched by its transform, and so would be a ring
+ * or an outline: it marks its state by filling the block instead, which the
+ * transform keeps exactly on the block.
+ */
+.mae-floors3d-node[data-block="true"][data-highlighted="true"],
+.mae-floors3d-node[data-block="true"][data-tied="true"] {
+  box-shadow: none;
+  background: var(--floors-neighbour);
+  opacity: 0.45;
+}
+.mae-floors3d-node[data-block="true"][data-selected="true"] {
+  box-shadow: none;
+  background: var(--floors-accent);
+  opacity: 0.45;
+}
+.mae-floors3d-node[data-block="true"]:focus-visible {
+  outline: none;
+  background: var(--floors-accent);
+  opacity: 0.7;
 }
 .mae-floors3d-label {
   position: absolute;

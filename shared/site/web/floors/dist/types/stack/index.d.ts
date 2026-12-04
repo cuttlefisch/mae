@@ -1,6 +1,7 @@
 export { mount, sceneFor, clickSelects, stringsFor, formatU, ISO, THEME_VARS, type StackHandle, type StackOptions, type StackStrings, } from "./mount";
 export { FloorsWebGLUnavailable, SHAPES, shapeOf, type ShapeName, type StackCamera, type StackTheme, } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+export { ties, type Stair, type Ties } from "../selection";
 export type { FocusGraph, FocusGraphOptions, GraphData, GraphEntry, GraphHandle, } from "./focus-graph";
 export { byLabel, drawnLinks, groupTree, type Ambiguous, type FloorTree, type PathStep, type RegionRole, type TreeRegion, } from "./group-tree";
 export { LEAF_COLUMNS, LEAF_PITCH, REGIONS_PER_SHELF, REGION_GAP, REGION_HEADER, REGION_PADDING, SLAB_MARGIN, packFloor, packFloors, type FloorPack, type Rect, } from "./pack";

@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.253] - 2026-12-04
+
+
+
+
+### Bug Fixes
+
+- *(floors)* Labels measured in their own font, and no target covered ([f6333d5](https://github.com/cuttlefisch/mae/commit/f6333d5d106677a12a0e2b98d2c851cfea518415))
+
 ## [0.14.252] - 2026-12-04
 
 
@@ -16,6 +25,10 @@ All notable changes to this project will be documented in this file.
 ### Refactor
 
 - *(kb)* Elevation derivation in functions under the length ceiling ([fb3110f](https://github.com/cuttlefisch/mae/commit/fb3110fcfcf30709e7e34378c8c50ffcd5d1f6aa))
+
+### Miscellaneous
+
+- Bump version to 0.14.252 ([957a354](https://github.com/cuttlefisch/mae/commit/957a354985e3ba82210c83ef16436454d8945998))
 
 ## [0.14.251] - 2026-12-04
 

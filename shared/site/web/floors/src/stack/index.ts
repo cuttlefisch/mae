@@ -21,6 +21,9 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+// What a selection reveals: the one reading the view itself uses, so a host
+// listing a selection's ties agrees with what is lit.
+export { ties, type Stair, type Ties } from "../selection";
 export type {
   FocusGraph,
   FocusGraphOptions,
