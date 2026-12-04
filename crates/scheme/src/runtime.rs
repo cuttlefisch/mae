@@ -836,7 +836,7 @@ impl SchemeRuntime {
     fn sync_gc_stats(&self) {
         // parking_lot::Mutex::lock() returns the guard directly (no poisoning).
         let mut st = self.shared.lock();
-        st.gc_stats_snapshot = self.vm.gc_stats.clone();
+        st.gc_stats_snapshot = self.vm.gc_stats_now();
     }
 
     /// The permission tier currently in force for evaluated Scheme (ADR-084 D3).
@@ -986,12 +986,12 @@ impl SchemeRuntime {
 
     /// Get current GC statistics.
     pub fn gc_stats(&self) -> crate::vm::GcStats {
-        self.vm.gc_stats.clone()
+        self.vm.gc_stats_now()
     }
 
     /// Update the Editor's cached scheme stats for MCP introspection.
     pub fn update_editor_scheme_stats(&self, editor: &mut mae_core::Editor) {
-        let stats = &self.vm.gc_stats;
+        let stats = &self.vm.gc_stats_now();
         editor.scheme_stats.eval_count = stats.eval_count;
         editor.scheme_stats.collections_count = stats.collections_count;
         editor.scheme_stats.globals_count = stats.globals_count;

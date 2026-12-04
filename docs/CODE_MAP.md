@@ -543,6 +543,7 @@ Source: `crates/scheme/src/lib.rs`
 |------|------|
 | `runtime` | mod |
 | `compiler` | mod |
+| `cycles` | mod |
 | `env` | mod |
 | `ffi` | mod |
 | `hash_table` | mod |
@@ -551,6 +552,7 @@ Source: `crates/scheme/src/lib.rs`
 | `lisp_error` | mod |
 | `lsp` | mod |
 | `macros` | mod |
+| `numeric` | mod |
 | `permission` | mod |
 | `reader` | mod |
 | `stdlib` | mod |

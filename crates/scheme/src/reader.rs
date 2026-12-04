@@ -218,31 +218,10 @@ impl<'a> Reader<'a> {
                 self.skip_block_comment()?;
                 self.read_datum()
             }
-            // Radix prefixes: #b (binary), #o (octal), #d (decimal), #x (hex)
-            'b' | 'B' => {
-                self.advance();
-                self.read_radix_number(2)
-            }
-            'o' | 'O' => {
-                self.advance();
-                self.read_radix_number(8)
-            }
-            'd' | 'D' => {
-                self.advance();
-                self.read_radix_number(10)
-            }
-            'x' | 'X' => {
-                self.advance();
-                self.read_radix_number(16)
-            }
-            // Exactness prefixes: #e (exact), #i (inexact)
-            'e' | 'E' => {
-                self.advance();
-                self.read_exactness_prefix(true)
-            }
-            'i' | 'I' => {
-                self.advance();
-                self.read_exactness_prefix(false)
+            // Radix (#b #o #d #x) and exactness (#e #i) prefixes, in either
+            // order: the whole token, '#' included, is one number.
+            'b' | 'B' | 'o' | 'O' | 'd' | 'D' | 'x' | 'X' | 'e' | 'E' | 'i' | 'I' => {
+                self.read_number_from(self.pos - 1)
             }
             c if c.is_ascii_digit() => self.read_datum_label(),
             _ => Err(self.error(format!("unexpected character after '#': '{c}'"))),
@@ -488,185 +467,31 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Read a number with explicit radix prefix (#b, #o, #d, #x).
-    fn read_radix_number(&mut self, radix: u32) -> Result<Value, LispError> {
-        let start = self.pos;
-
-        // Optional sign
-        let negative = if self.peek_char() == Some('-') {
-            self.advance();
-            true
-        } else if self.peek_char() == Some('+') {
-            self.advance();
-            false
-        } else {
-            false
-        };
-
-        // Collect digits valid for this radix
-        let digit_start = self.pos;
-        while !self.at_end() && !self.is_delimiter_here() {
-            let c = self.peek_char().unwrap();
-            let valid = match radix {
-                2 => matches!(c, '0' | '1'),
-                8 => matches!(c, '0'..='7'),
-                10 => c.is_ascii_digit(),
-                16 => c.is_ascii_hexdigit(),
-                _ => false,
-            };
-            if valid {
-                self.advance();
-            } else {
-                break;
-            }
-        }
-
-        let digits = &self.input[digit_start..self.pos];
-        if digits.is_empty() {
-            return Err(self.error(format!(
-                "expected digits after radix prefix in '{}'",
-                &self.input[start.saturating_sub(2)..self.pos]
-            )));
-        }
-
-        let n = i64::from_str_radix(digits, radix)
-            .map_err(|_| self.error(format!("invalid number with radix {radix}: {digits}")))?;
-
-        Ok(Value::Int(if negative { -n } else { n }))
-    }
-
-    /// Read after an exactness prefix (#e or #i).
-    /// May be followed by a radix prefix or a number.
-    fn read_exactness_prefix(&mut self, exact: bool) -> Result<Value, LispError> {
-        // Check for chained radix prefix: #e#x, #i#b, etc.
-        if self.peek_char() == Some('#') {
-            self.advance(); // consume '#'
-            let radix_char = self
-                .peek_char()
-                .ok_or_else(|| self.error("expected radix prefix after exactness prefix"))?;
-            let radix = match radix_char {
-                'b' | 'B' => {
-                    self.advance();
-                    2
-                }
-                'o' | 'O' => {
-                    self.advance();
-                    8
-                }
-                'd' | 'D' => {
-                    self.advance();
-                    10
-                }
-                'x' | 'X' => {
-                    self.advance();
-                    16
-                }
-                _ => {
-                    return Err(self.error(format!(
-                        "expected radix prefix after #e/#i, got '{radix_char}'"
-                    )))
-                }
-            };
-            let val = self.read_radix_number(radix)?;
-            return self.apply_exactness(val, exact);
-        }
-
-        // Just a number following
-        let val = self.read_number()?;
-        self.apply_exactness(val, exact)
-    }
-
-    /// Apply exactness conversion to a value.
-    fn apply_exactness(&self, val: Value, exact: bool) -> Result<Value, LispError> {
-        if exact {
-            // #e — convert to exact
-            match val {
-                Value::Float(f) => Ok(Value::Int(f as i64)),
-                Value::Int(_) => Ok(val),
-                _ => Err(self.error("exactness prefix on non-number")),
-            }
-        } else {
-            // #i — convert to inexact
-            match val {
-                Value::Int(n) => Ok(Value::Float(n as f64)),
-                Value::Float(_) => Ok(val),
-                _ => Err(self.error("inexactness prefix on non-number")),
-            }
-        }
-    }
-
     fn read_number(&mut self) -> Result<Value, LispError> {
-        let start = self.pos;
+        self.read_number_from(self.pos)
+    }
 
-        // Optional sign
-        if self.peek_char() == Some('+') || self.peek_char() == Some('-') {
+    /// Read the token starting at `start` (up to a delimiter) as a number,
+    /// through the one parser `string->number` also uses. A token that is
+    /// not a number is an error, not a shorter number and a second datum.
+    fn read_number_from(&mut self, start: usize) -> Result<Value, LispError> {
+        // Prefixes first: '#' is otherwise a delimiter, so "#x#e10" would
+        // stop at its second '#'.
+        if self.pos > start {
+            self.advance(); // the prefix letter after the '#' already consumed
+            while self.peek_char() == Some('#') {
+                self.advance();
+                if !self.at_end() {
+                    self.advance();
+                }
+            }
+        }
+        while !self.at_end() && !self.is_delimiter_here() {
             self.advance();
         }
-
-        // Check for prefix: #b, #o, #d, #x, #e, #i
-        // (These are handled before read_atom is called, but support inline)
-
-        let mut has_dot = false;
-        let mut has_e = false;
-        let mut has_slash = false;
-
-        while !self.at_end() && !self.is_delimiter_here() {
-            let c = self.peek_char().unwrap();
-            match c {
-                '0'..='9' => self.advance(),
-                '.' => {
-                    has_dot = true;
-                    self.advance();
-                }
-                'e' | 'E' => {
-                    has_e = true;
-                    self.advance();
-                    // Optional sign after exponent
-                    if self.peek_char() == Some('+') || self.peek_char() == Some('-') {
-                        self.advance();
-                    }
-                }
-                '/' => {
-                    has_slash = true;
-                    self.advance();
-                }
-                _ => break,
-            }
-        }
-
         let token = &self.input[start..self.pos];
-
-        if has_dot || has_e {
-            // Float
-            token
-                .parse::<f64>()
-                .map(Value::Float)
-                .map_err(|_| self.error(format!("invalid number: {token}")))
-        } else if has_slash {
-            // Rational — for now parse as float
-            let parts: Vec<&str> = token.split('/').collect();
-            if parts.len() == 2 {
-                let num: f64 = parts[0]
-                    .parse()
-                    .map_err(|_| self.error(format!("invalid rational: {token}")))?;
-                let den: f64 = parts[1]
-                    .parse()
-                    .map_err(|_| self.error(format!("invalid rational: {token}")))?;
-                if den == 0.0 {
-                    Err(LispError::division_by_zero())
-                } else {
-                    Ok(Value::Float(num / den))
-                }
-            } else {
-                Err(self.error(format!("invalid rational: {token}")))
-            }
-        } else {
-            // Integer
-            token
-                .parse::<i64>()
-                .map(Value::Int)
-                .map_err(|_| self.error(format!("invalid integer: {token}")))
-        }
+        crate::numeric::parse(token, 10)
+            .ok_or_else(|| self.error(format!("invalid number: {token}")))
     }
 
     fn read_special_number(&mut self) -> Result<Value, LispError> {
@@ -1334,9 +1159,34 @@ mod tests {
 
     #[test]
     fn test_rational() {
-        let v = read("1/3");
-        assert!(v.as_float().unwrap() > 0.33);
-        assert!(v.as_float().unwrap() < 0.34);
+        assert_eq!(read("1/3").to_string(), "1/3");
+        assert_eq!(read("6/4").to_string(), "3/2");
+        assert_eq!(read("-4/2"), Value::Int(-2));
+        assert!(read_err("1/0").contains("invalid number"));
+    }
+
+    #[test]
+    fn test_big_integer_literal_is_exact() {
+        let v = read("18446744073709551616");
+        assert!(v.is_exact());
+        assert_eq!(v.to_string(), "18446744073709551616");
+    }
+
+    #[test]
+    fn test_prefixes() {
+        assert_eq!(read("#xff"), Value::Int(255));
+        assert_eq!(read("#b-101"), Value::Int(-5));
+        assert_eq!(read("#e1.5").to_string(), "3/2");
+        assert_eq!(read("#x#e10"), Value::Int(16));
+        assert_eq!(read("#i3"), Value::Float(3.0));
+        assert_eq!(read("#e#x10"), Value::Int(16));
+        assert!(read_err("#e+inf.0").contains("invalid number"));
+    }
+
+    #[test]
+    fn test_number_token_is_whole() {
+        // Previously "1abc" read as 1 followed by the symbol abc.
+        assert!(read_err("1abc").contains("invalid number"));
     }
 
     #[test]

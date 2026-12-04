@@ -27,6 +27,9 @@ pub enum HashKey {
     Null,
     Bool(bool),
     Int(i64),
+    /// Canonical, so equal integers have equal keys (see `crate::numeric`).
+    BigInt(Rc<num_bigint::BigInt>),
+    Rational(Rc<num_rational::BigRational>),
     Char(char),
     Str(Rc<str>),
     Symbol(Rc<str>),
@@ -51,6 +54,8 @@ impl HashKey {
             Value::Null => HashKey::Null,
             Value::Bool(b) => HashKey::Bool(*b),
             Value::Int(i) => HashKey::Int(*i),
+            Value::BigInt(b) => HashKey::BigInt(Rc::clone(b)),
+            Value::Rational(r) => HashKey::Rational(Rc::clone(r)),
             Value::Char(c) => HashKey::Char(*c),
             Value::String(s) => HashKey::Str(Rc::clone(s)),
             Value::Symbol(s) => HashKey::Symbol(Rc::from(s.name())),
