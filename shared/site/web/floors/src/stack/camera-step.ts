@@ -58,8 +58,12 @@ export type Gesture =
   /** Two fingers: the scale since the last event, their midpoint, and its movement. */
   | { kind: "pinch"; scale: number; x: number; y: number; dx: number; dy: number }
   | { kind: "key"; key: string; shift: boolean }
-  /** Double-click on a node or region: centre on its world point. */
-  | { kind: "centre"; point: P3 }
+  /**
+   * Double-click on a node or region: centre on its world point. With `zoom`,
+   * also zoom in to at least that (a rack whose items are too thin to click,
+   * B9); never out.
+   */
+  | { kind: "centre"; point: P3; zoom?: number }
   | { kind: "reset" };
 
 /** Top-down to side-on (B6). */
@@ -227,8 +231,10 @@ export function step(cam: StackCamera, g: Gesture, view: CameraView): StackCamer
       return pan(zoomAt(cam, g.scale > 0 ? g.scale : 1, g.x, g.y, view), g.dx, g.dy, view);
     case "key":
       return key(cam, g.key, g.shift, view);
-    case "centre":
-      return settle({ ...cam, target: g.point }, view.bounds);
+    case "centre": {
+      const zoom = g.zoom !== undefined && g.zoom > cam.zoom ? g.zoom : cam.zoom;
+      return settle({ ...cam, zoom, target: g.point }, view.bounds);
+    }
     case "reset":
       return homeCamera(view.bounds);
   }

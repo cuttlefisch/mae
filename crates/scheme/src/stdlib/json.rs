@@ -36,6 +36,22 @@ fn value_to_json(v: &Value) -> Result<serde_json::Value, LispError> {
     Ok(match v {
         Value::Bool(b) => serde_json::Value::Bool(*b),
         Value::Int(i) => serde_json::Value::Number((*i).into()),
+        // JSON numbers are read as doubles by most consumers; an integer
+        // past u64 is refused rather than silently rounded.
+        Value::BigInt(b) => match u64::try_from(b.as_ref()) {
+            Ok(u) => serde_json::Value::Number(u.into()),
+            Err(_) => {
+                return Err(LispError::user(
+                    "json-encode: integer beyond 64 bits (encode it as a string)",
+                    vec![],
+                ))
+            }
+        },
+        // A ratio has no JSON form; it encodes as its nearest double, as it
+        // did when `/` returned floats.
+        Value::Rational(_) => serde_json::Number::from_f64(v.to_f64().unwrap_or(f64::NAN))
+            .map(serde_json::Value::Number)
+            .ok_or_else(|| LispError::user("json-encode: non-finite ratio", vec![]))?,
         Value::Float(f) => serde_json::Number::from_f64(*f)
             .map(serde_json::Value::Number)
             .ok_or_else(|| LispError::user("json-encode: non-finite float", vec![]))?,
@@ -93,10 +109,11 @@ pub(crate) fn json_to_value(j: &serde_json::Value) -> Value {
     match j {
         serde_json::Value::Null => Value::symbol("null"),
         serde_json::Value::Bool(b) => Value::Bool(*b),
-        serde_json::Value::Number(n) => n
-            .as_i64()
-            .map(Value::Int)
-            .unwrap_or_else(|| Value::Float(n.as_f64().unwrap_or(0.0))),
+        serde_json::Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+            (Some(i), _) => Value::Int(i),
+            (None, Some(u)) => crate::numeric::from_bigint(u.into()),
+            _ => Value::Float(n.as_f64().unwrap_or(0.0)),
+        },
         serde_json::Value::String(s) => Value::string(s.clone()),
         serde_json::Value::Array(items) => Value::vector(items.iter().map(json_to_value).collect()),
         serde_json::Value::Object(map) => Value::list(

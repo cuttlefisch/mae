@@ -108,6 +108,10 @@ pub struct Frame {
     /// Module environment from the closure that created this frame.
     /// Used by `LoadGlobal` for library-scoped variable resolution.
     pub module_env: Option<Rc<RefCell<Env>>>,
+    /// The closure this frame runs (`None` for top-level code), for
+    /// `Op::LoadSelf`. Held only while the call runs, so a closure reaching
+    /// itself through it forms no reference cycle.
+    pub closure: Option<Rc<Closure>>,
 }
 
 /// An exception handler entry on the unified handler stack.
@@ -167,8 +171,11 @@ pub struct Vm {
     /// Captured by call/cc and used to compute which thunks to run
     /// when a continuation crosses dynamic-wind boundaries.
     pub winders: Vec<Winder>,
-    /// GC statistics for observability.
+    /// GC statistics for observability. Read them through `gc_stats_now`,
+    /// which adds the cycle collector's counters.
     pub gc_stats: GcStats,
+    /// The cycle collector, shared with `(gc-collect!)`.
+    pub cycles: Rc<RefCell<crate::cycles::CycleCollector>>,
     /// Active breakpoints: file → set of line numbers.
     pub breakpoints: HashMap<String, HashSet<u32>>,
     /// Current step mode for the debugger.
@@ -210,14 +217,44 @@ pub struct Vm {
 pub struct GcStats {
     /// Number of eval calls processed.
     pub eval_count: u64,
-    /// Number of gc-collect! calls.
+    /// Cycle collections that ran to completion, automatic and explicit.
     pub collections_count: u64,
+    /// Cells and vectors the cycle collector cleared, in total.
+    pub cells_cleared: u64,
     /// Number of globals at last measurement.
     pub globals_count: usize,
     /// Stack high-water mark.
     pub stack_hwm: usize,
     /// Frame high-water mark.
     pub frame_hwm: usize,
+}
+
+impl GcStats {
+    /// The statistics as `(name . count)` pairs, in `(gc-stats)` order.
+    pub fn entries(&self) -> Vec<(&'static str, i64)> {
+        vec![
+            ("eval-count", self.eval_count as i64),
+            ("collections", self.collections_count as i64),
+            ("cells-cleared", self.cells_cleared as i64),
+            ("globals-count", self.globals_count as i64),
+            ("stack-hwm", self.stack_hwm as i64),
+            ("frame-hwm", self.frame_hwm as i64),
+        ]
+    }
+
+    /// The statistics as a Scheme association list.
+    pub fn to_alist(&self) -> Value {
+        alist(self.entries())
+    }
+}
+
+fn alist(entries: Vec<(&'static str, i64)>) -> Value {
+    Value::list(
+        entries
+            .into_iter()
+            .map(|(k, v)| Value::cons(Value::symbol(k), Value::Int(v)))
+            .collect::<Vec<_>>(),
+    )
 }
 
 impl Vm {
@@ -234,6 +271,7 @@ impl Vm {
             load_paths: Vec::new(),
             winders: Vec::new(),
             gc_stats: GcStats::default(),
+            cycles: Rc::default(),
             breakpoints: HashMap::new(),
             step_mode: StepMode::Run,
             last_break_line: None,
@@ -304,34 +342,31 @@ impl Vm {
         self.last_break_line = None;
     }
 
+    /// The GC statistics, with the cycle collector's counters.
+    pub fn gc_stats_now(&self) -> GcStats {
+        let mut stats = self.gc_stats.clone();
+        if let Ok(cycles) = self.cycles.try_borrow() {
+            stats.collections_count = cycles.collections;
+            stats.cells_cleared = cycles.cleared;
+        }
+        stats
+    }
+
+    /// Run an automatic cycle collection when enough captured cells have
+    /// accumulated (see `crate::cycles`).
+    fn collect_cycles_if_due(&mut self) {
+        if let Ok(mut cycles) = self.cycles.try_borrow_mut() {
+            if cycles.due() {
+                cycles.collect(crate::cycles::Reach::Closures);
+            }
+        }
+    }
+
     /// Return GC statistics as a Scheme association list.
     pub fn gc_stats_alist(&self) -> Value {
-        Value::list(vec![
-            Value::cons(
-                Value::symbol("eval-count"),
-                Value::Int(self.gc_stats.eval_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("collections"),
-                Value::Int(self.gc_stats.collections_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("globals-count"),
-                Value::Int(self.gc_stats.globals_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("stack-hwm"),
-                Value::Int(self.gc_stats.stack_hwm as i64),
-            ),
-            Value::cons(
-                Value::symbol("frame-hwm"),
-                Value::Int(self.gc_stats.frame_hwm as i64),
-            ),
-            Value::cons(
-                Value::symbol("code-pool-size"),
-                Value::Int(self.code_pool.len() as i64),
-            ),
-        ])
+        let mut entries = self.gc_stats_now().entries();
+        entries.push(("code-pool-size", self.code_pool.len() as i64));
+        alist(entries)
     }
 
     /// Register a Rust function as a global.
@@ -426,9 +461,28 @@ impl Vm {
 
     /// Evaluate a string of Scheme code with a source file name for diagnostics.
     pub fn eval_with_file(&mut self, code: &str, file: &str) -> Result<Value, LispError> {
+        let Some(code_id) = self.compile_source(code, file)? else {
+            return Ok(Value::Void);
+        };
+        let result = self.execute(code_id);
+
+        // Update GC stats
+        self.gc_stats.eval_count += 1;
+        if self.stack.len() > self.gc_stats.stack_hwm {
+            self.gc_stats.stack_hwm = self.stack.len();
+        }
+        self.gc_stats.globals_count = self.globals.len();
+
+        result
+    }
+
+    /// Read and compile `code` into this VM's code pool, returning the
+    /// top-level code object to run, or `None` when nothing is left to run
+    /// (empty input, or only imports, libraries and loads, which run here).
+    fn compile_source(&mut self, code: &str, file: &str) -> Result<Option<usize>, LispError> {
         let located_datums = reader::read_all_located(code, file)?;
         if located_datums.is_empty() {
-            return Ok(Value::Void);
+            return Ok(None);
         }
 
         // Pre-process top-level forms: handle import, define-library, and load
@@ -447,7 +501,7 @@ impl Vm {
         }
 
         if to_compile.is_empty() {
-            return Ok(Value::Void);
+            return Ok(None);
         }
 
         let mut compiler = Compiler::new();
@@ -478,17 +532,34 @@ impl Vm {
             }
             self.code_pool.push(code_obj);
         }
+        Ok(Some(base + code_id))
+    }
 
-        let result = self.execute(base + code_id);
-
-        // Update GC stats
-        self.gc_stats.eval_count += 1;
-        if self.stack.len() > self.gc_stats.stack_hwm {
-            self.gc_stats.stack_hwm = self.stack.len();
+    /// `eval` and `load` from running code: compile `code` and run it as a
+    /// new frame of the loop already running. Its `Return` pushes the result,
+    /// as a call's does.
+    ///
+    /// @ai-caution: [vm-reentry] Never call `self.eval` from inside `run`.
+    /// `run` returns only when every frame is gone, so a nested `run` would
+    /// execute the rest of the caller's program as well, and each `eval` in a
+    /// loop added a Rust stack level until the process aborted (about 600
+    /// iterations on a 2 MiB thread).
+    fn push_source_frame(&mut self, code: &str, file: &str) -> Result<(), LispError> {
+        match self.compile_source(code, file)? {
+            Some(code_id) => self.frames.push(Frame {
+                code_id,
+                ip: 0,
+                bp: self.stack.len(),
+                upvalues: Vec::new(),
+                name: self.code_pool[code_id].name.clone(),
+                local_cells: HashMap::new(),
+                module_env: None,
+                closure: None,
+            }),
+            None => self.stack.push(Value::Void),
         }
-        self.gc_stats.globals_count = self.globals.len();
-
-        result
+        self.gc_stats.eval_count += 1;
+        Ok(())
     }
 
     /// Evaluate Scheme code, returning yield requests to the caller
@@ -837,6 +908,26 @@ impl Vm {
 
     /// Execute a code object by index.
     fn execute(&mut self, code_id: usize) -> Result<Value, LispError> {
+        if self.frames.is_empty() {
+            return self.execute_here(code_id);
+        }
+        // Entered from running code (a top-level `load` or `import` inside
+        // text being evaluated): `run` returns only when every frame is gone,
+        // so run this code in a context of its own, as `call_thunk_with_args`
+        // does, rather than let it run the caller's frames too.
+        let saved_stack = std::mem::take(&mut self.stack);
+        let saved_frames = std::mem::take(&mut self.frames);
+        let saved_handlers = std::mem::take(&mut self.handlers);
+        let saved_winders = self.winders.clone();
+        let result = self.execute_here(code_id);
+        self.stack = saved_stack;
+        self.frames = saved_frames;
+        self.handlers = saved_handlers;
+        self.winders = saved_winders;
+        result
+    }
+
+    fn execute_here(&mut self, code_id: usize) -> Result<Value, LispError> {
         // Push initial frame
         self.frames.push(Frame {
             code_id,
@@ -846,6 +937,7 @@ impl Vm {
             name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
+            closure: None,
         });
 
         match self.run()? {
@@ -913,6 +1005,7 @@ impl Vm {
             name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
+            closure: None,
         });
 
         self.run()
@@ -1022,6 +1115,7 @@ impl Vm {
                     }
                 }
 
+                Op::LoadSelf => self.load_self()?,
                 Op::LoadUpvalue(idx) => {
                     let val = self
                         .frames
@@ -1138,6 +1232,7 @@ impl Vm {
                                     };
                                     let new_cell = Rc::new(RefCell::new(val));
                                     frame.local_cells.insert(*idx, new_cell.clone());
+                                    self.cycles.borrow_mut().register(&new_cell);
                                     new_cell
                                 }
                             }
@@ -1164,6 +1259,7 @@ impl Vm {
                         module_env: self.library_env.clone(),
                     };
                     self.stack.push(Value::Closure(Rc::new(closure)));
+                    self.collect_cycles_if_due();
                 }
 
                 Op::CaptureCc => {
@@ -1187,6 +1283,7 @@ impl Vm {
                             upvalues: f.upvalues.clone(),
                             local_cells: f.local_cells.clone(),
                             module_env: f.module_env.clone(),
+                            closure: f.closure.clone(),
                         })
                         .collect();
 
@@ -1320,28 +1417,48 @@ impl Vm {
                     self.winders.pop();
                 }
 
-                Op::Eval => {
-                    // R7RS §6.12: evaluate a datum at runtime.
-                    // Stack has the expression (as a Value/datum).
-                    let datum = self.stack.pop().unwrap_or(Value::Void);
-                    // Convert datum to string, then parse and eval it.
-                    // This handles quoted data: (eval '(+ 1 2) ...)
-                    let code = format!("{datum}");
-                    let result = self.eval(&code)?;
-                    self.stack.push(result);
-                }
-                Op::Load => {
-                    // R7RS §6.12: load and evaluate a file.
-                    let filename_val = self.stack.pop().unwrap_or(Value::Void);
-                    let filename = filename_val
-                        .as_str()
-                        .map_err(|_| LispError::type_error("string", format!("{filename_val}")))?;
-                    let content = std::fs::read_to_string(filename)
-                        .map_err(|e| LispError::user(format!("load: {e}"), vec![]))?;
-                    let result = self.eval(&content)?;
-                    self.stack.push(result);
-                }
+                Op::Eval => self.op_eval()?,
+                Op::Load => self.op_load()?,
             }
+        }
+    }
+
+    /// `Op::LoadSelf`: push the closure the current frame is running.
+    fn load_self(&mut self) -> Result<(), LispError> {
+        let me = self.frames.last().and_then(|f| f.closure.clone());
+        let me = me.ok_or_else(|| LispError::internal("LoadSelf outside a closure"))?;
+        self.stack.push(Value::Closure(me));
+        Ok(())
+    }
+
+    /// `Op::Load` — R7RS §6.12: load and evaluate a file.
+    fn op_load(&mut self) -> Result<(), LispError> {
+        let filename_val = self.stack.pop().unwrap_or(Value::Void);
+        let filename = filename_val
+            .as_str()
+            .map_err(|_| LispError::type_error("string", format!("{filename_val}")))?;
+        let content = std::fs::read_to_string(filename)
+            .map_err(|e| LispError::user(format!("load: {e}"), vec![]))?;
+        let file = filename.to_string();
+        self.run_source(&content, &file)
+    }
+
+    /// `Op::Eval` — R7RS §6.12: evaluate a datum. The environment argument
+    /// is accepted and ignored: all eval happens in the interaction
+    /// environment.
+    fn op_eval(&mut self) -> Result<(), LispError> {
+        let datum = self.stack.pop().unwrap_or(Value::Void);
+        // Print, then re-read: this handles quoted data such as (eval '(+ 1 2)).
+        let code = format!("{datum}");
+        self.run_source(&code, "<eval>")
+    }
+
+    /// Start `code` as a frame of the running loop; a read or compile error
+    /// goes to the exception handlers, so a guard can catch it.
+    fn run_source(&mut self, code: &str, file: &str) -> Result<(), LispError> {
+        match self.push_source_frame(code, file) {
+            Err(e) if !self.handlers.is_empty() => self.handle_exception(e),
+            other => other,
         }
     }
 
@@ -1439,6 +1556,7 @@ impl Vm {
                     frame.name = closure.name.clone();
                     frame.local_cells.clear(); // Reset for new invocation
                     frame.module_env = closure.module_env.clone();
+                    frame.closure = Some(Rc::clone(&closure));
 
                     // Fix bp: it should be the start of args on the stack
                     frame.bp = self.stack.len()
@@ -1482,6 +1600,7 @@ impl Vm {
                         name: closure.name.clone(),
                         local_cells: HashMap::new(),
                         module_env: closure.module_env.clone(),
+                        closure: Some(Rc::clone(&closure)),
                     });
                 }
             }
@@ -1587,6 +1706,7 @@ impl Vm {
                         local_cells: cf.local_cells.clone(),
                         name: cf.function_name.clone(),
                         module_env: cf.module_env.clone(),
+                        closure: cf.closure.clone(),
                     })
                     .collect();
 
@@ -1956,167 +2076,8 @@ mod tests {
 
     /// Register minimal builtins for testing.
     fn register_builtins(vm: &mut Vm) {
-        vm.register_fn("+", "Add numbers", Arity::Variadic(0), tier::PURE, |args| {
-            let mut sum = 0i64;
-            let mut is_float = false;
-            let mut fsum = 0.0f64;
-            for arg in args {
-                match arg {
-                    Value::Int(n) => {
-                        if is_float {
-                            fsum += *n as f64;
-                        } else {
-                            sum += n;
-                        }
-                    }
-                    Value::Float(n) => {
-                        if !is_float {
-                            fsum = sum as f64;
-                            is_float = true;
-                        }
-                        fsum += n;
-                    }
-                    _ => return Err(LispError::type_error("number", arg.type_name())),
-                }
-            }
-            if is_float {
-                Ok(Value::Float(fsum))
-            } else {
-                Ok(Value::Int(sum))
-            }
-        });
-
-        vm.register_fn(
-            "-",
-            "Subtract numbers",
-            Arity::Variadic(1),
-            tier::PURE,
-            |args| {
-                if args.len() == 1 {
-                    return match &args[0] {
-                        Value::Int(n) => Ok(Value::Int(-n)),
-                        Value::Float(n) => Ok(Value::Float(-n)),
-                        _ => Err(LispError::type_error("number", args[0].type_name())),
-                    };
-                }
-                let first = args[0].as_float()?;
-                let mut result = first;
-                for arg in &args[1..] {
-                    result -= arg.as_float()?;
-                }
-                if args.iter().all(|a| matches!(a, Value::Int(_))) {
-                    Ok(Value::Int(result as i64))
-                } else {
-                    Ok(Value::Float(result))
-                }
-            },
-        );
-
-        vm.register_fn(
-            "*",
-            "Multiply numbers",
-            Arity::Variadic(0),
-            tier::PURE,
-            |args| {
-                let mut product = 1i64;
-                let mut is_float = false;
-                let mut fproduct = 1.0f64;
-                for arg in args {
-                    match arg {
-                        Value::Int(n) => {
-                            if is_float {
-                                fproduct *= *n as f64;
-                            } else {
-                                product *= n;
-                            }
-                        }
-                        Value::Float(n) => {
-                            if !is_float {
-                                fproduct = product as f64;
-                                is_float = true;
-                            }
-                            fproduct *= n;
-                        }
-                        _ => return Err(LispError::type_error("number", arg.type_name())),
-                    }
-                }
-                if is_float {
-                    Ok(Value::Float(fproduct))
-                } else {
-                    Ok(Value::Int(product))
-                }
-            },
-        );
-
-        vm.register_fn(
-            "=",
-            "Numeric equality",
-            Arity::Variadic(2),
-            tier::PURE,
-            |args| {
-                let first = args[0].as_float()?;
-                for arg in &args[1..] {
-                    if arg.as_float()? != first {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            },
-        );
-
-        vm.register_fn("<", "Less than", Arity::Variadic(2), tier::PURE, |args| {
-            for w in args.windows(2) {
-                if w[0].as_float()? >= w[1].as_float()? {
-                    return Ok(Value::Bool(false));
-                }
-            }
-            Ok(Value::Bool(true))
-        });
-
-        vm.register_fn(
-            ">",
-            "Greater than",
-            Arity::Variadic(2),
-            tier::PURE,
-            |args| {
-                for w in args.windows(2) {
-                    if w[0].as_float()? <= w[1].as_float()? {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            },
-        );
-
-        vm.register_fn(
-            "<=",
-            "Less or equal",
-            Arity::Variadic(2),
-            tier::PURE,
-            |args| {
-                for w in args.windows(2) {
-                    if w[0].as_float()? > w[1].as_float()? {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            },
-        );
-
-        vm.register_fn(
-            ">=",
-            "Greater or equal",
-            Arity::Variadic(2),
-            tier::PURE,
-            |args| {
-                for w in args.windows(2) {
-                    if w[0].as_float()? < w[1].as_float()? {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            },
-        );
+        // The shipped numeric primitives, not a test-only copy.
+        crate::stdlib::numbers::register(vm);
 
         vm.register_fn("not", "Boolean not", Arity::Fixed(1), tier::PURE, |args| {
             Ok(Value::Bool(!args[0].is_true()))
@@ -2186,14 +2147,6 @@ mod tests {
             Arity::Fixed(2),
             tier::PURE,
             |args| Ok(Value::Bool(args[0] == args[1])),
-        );
-
-        vm.register_fn(
-            "number?",
-            "Is number?",
-            Arity::Fixed(1),
-            tier::PURE,
-            |args| Ok(Value::Bool(args[0].is_number())),
         );
 
         vm.register_fn(

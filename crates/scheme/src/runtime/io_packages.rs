@@ -327,6 +327,8 @@ pub(super) fn register_io_package_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedStat
 (define :app ":app")
 (define :config ":config")
 (define :input ":input")
+(define :keymap ":keymap")
+(define :checkers ":checkers")
 
 (define (mae! . args)
   (for-each

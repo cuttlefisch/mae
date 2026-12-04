@@ -581,6 +581,12 @@ stays for every other region.
     its neighbour. A target thinner than 4 px on screen takes no pointer events, because both engines
     hit-test about a pixel off there (measured). It keeps keyboard focus, and zooming in makes it
     clickable. Its state is a fill, since a transformed ring would be stretched.
+  - **Zooming to a rack:** while any of a rack's items is too thin to click, its label says what
+    double-click does (title and `aria-description`, `StackStrings.showDevices`). Double-clicking
+    the label, or `centreOn(rack)`, centres on the rack and zooms in, capped at the maximum, until
+    the thinnest item is clickable, since screen size is linear in zoom. It never zooms out. A
+    single click still selects the rack. `thinIn(rack)` tells a host when to offer the same thing as
+    a visible control, which is easier to find than a tooltip.
   - **`groupTree`** carries the elevation on the rack's region or group: `units`, `rows` (top-down, `u` as
     `[low, high]` numbers, ghosts with their floors), `conflicts`, `conflicted`, `shelf`, `freeStanding`,
     `unstated` and the model's `errors`. It holds numbers and never formatted labels, so a host's phone
@@ -596,6 +602,9 @@ stays for every other region.
 | `parseModel` | types `position`, `elevation`, `position_conflicts`, `position_errors`; refuses unsorted or overlapping spans, a shelf on two spans, an unknown mount and a height outside 1–100 |
 | theme | `--floors-conflict` (`THEME_VARS.conflict`) |
 | `StackStrings.conflict` | new: said of an item in a conflict, before its Us |
+| `StackHandle.thinIn(rack)` | new: whether any of a rack's items is too thin to click at the current camera |
+| `centreOn(rack)` | now also zooms in until the rack's items are clickable |
+| `MIN_BLOCK_HIT`, `StackStrings.showDevices` | new |
 | `ties` | now also exported from the solid view's entry, so a host lists a selection's ties as the view lights them |
 
 **Tests.** Not high-risk under the owner's testing rule, so there are no hand-declared mutants.
@@ -616,3 +625,50 @@ Region and layer labels are bold, and measuring them at the regular weight cut t
 test holds `LABEL_FONTS` to floors3d.css. A region's label is a button, so the label pass also keeps
 it off every node's hit target unless it is the selection. Before this, a region label could take
 the click meant for the element under it.
+
+## Amendment 4 (2026-12-04, decided by the owner): drawing the inventory at full granularity
+
+**Status: decided (design), 2026-12-04.** Nothing here is built yet. This amendment draws ADR-121
+Amendment 3. The evidence is
+`docs/research/121-inventory-model-prior-art.md` §4. In short:
+- overview first, then details on demand (Shneiderman);
+- semantic zoom (Pad, Pad++);
+- hierarchical aggregation (Elmqvist and Fekete);
+- matrices beat node-link on dense graphs except for path finding (Ghoniem et al.);
+- network tools steer users from a global map to per-device and per-group maps (LibreNMS).
+
+No study tests stacked 2.5D views at hundreds of items per plane. The largest stimulus found had 30 per
+layer (Feyer et al.), so B13 is a test this design owes.
+
+- **B10. Ports never sit on a floor.**
+  - A floor draws one node per device, logical switch, VLAN, subnet, host, VM and service (D3).
+  - The links between two devices are drawn as one link, with a count when several ports join them: a LAG
+    of two is one link marked ×2. They are revealed on selection (D5).
+  - A logical link (ADR-121 E7) is drawn dashed, and never as a cable.
+  - A stack (E8) is one node on its data-link floor, anchored over its members' centroid. D4's anchor
+    extends from placement to `member-of`. On the physical floor it is a region over its members.
+- **B11. A region too small on screen collapses to a count.**
+  - Rooms, racks, clusters and a host's VMs follow the rule #1163 applies to a rack: when the region's
+    members would be drawn too small to read or click, the region draws one node with a count.
+  - Opening it, or zooming until it fits, shows the members. This is semantic zoom per region, never a
+    filter: a collapsed region's members still light up when selected elsewhere.
+- **B12. A device zoom draws a faceplate.**
+  - Double-clicking a device, or `centreOn` on it, opens its faceplate: a grid per member or module, laid
+    out from the model's `row` and `col` (E9), and otherwise from the port names' numbering.
+  - **Each port is a cell coloured by its state:**
+    - confirmed by both sides;
+    - stated by one side;
+    - from the model only;
+    - in conflict;
+    - disabled;
+    - empty.
+  - Selecting a cell lights its peer and the one path through it: VM NIC, then bridge, then uplink, then
+    switch port, then panel position. A path is drawn only when asked for, never as a standing web.
+  - The inspector shows the port table as written, with the model's rows marked, and each row's source and
+    status. The table view (D1) lists every port of a selection, as the accessible form.
+- **B13. A usability check at full granularity, before the thresholds are fixed.**
+  - The estate generator builds a map with hundreds of nodes per floor.
+  - A stated task (find a VM's uplink port; find what is on a panel position) is run on it, with a stated
+    success rate.
+  - It runs in the form of ADR-121 D13, and is not a timing budget in a gating suite.
+  - B11's collapse is by on-screen size (decided). Its threshold is fixed from this check's result.

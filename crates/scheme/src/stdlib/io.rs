@@ -1503,31 +1503,6 @@ pub fn register(vm: &mut Vm) {
         },
     );
 
-    // R7RS exact/inexact aliases (§6.2.6)
-    vm.register_fn(
-        "exact",
-        "Convert to exact",
-        Arity::Fixed(1),
-        tier::PURE,
-        |args| match &args[0] {
-            Value::Float(f) => Ok(Value::Int(*f as i64)),
-            Value::Int(_) => Ok(args[0].clone()),
-            _ => Err(LispError::type_error("number", format!("{}", args[0]))),
-        },
-    );
-
-    vm.register_fn(
-        "inexact",
-        "Convert to inexact",
-        Arity::Fixed(1),
-        tier::PURE,
-        |args| match &args[0] {
-            Value::Int(n) => Ok(Value::Float(*n as f64)),
-            Value::Float(_) => Ok(args[0].clone()),
-            _ => Err(LispError::type_error("number", format!("{}", args[0]))),
-        },
-    );
-
     // R7RS §6.13.2 File I/O
     vm.register_fn(
         "open-input-file",

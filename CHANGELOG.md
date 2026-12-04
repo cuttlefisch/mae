@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.255] - 2026-12-04
+
+
+
+
+### Features
+
+- *(floors)* Centring on a rack zooms in until its devices are clickable ([ae09716](https://github.com/cuttlefisch/mae/commit/ae097163a1b97fc3492d771dd01cdfaa545c3369))
+
+## [0.14.254] - 2026-12-04
+
+
+
+
+### Features
+
+- *(scheme)* Exact numeric tower — bignums, rationals, SRFI 151 bitwise ([f631312](https://github.com/cuttlefisch/mae/commit/f63131202de8ed1876641daf22013fe5d4dc0bb6))
+- *(scheme)* A cycle collector for the refcounted heap ([c052c5f](https://github.com/cuttlefisch/mae/commit/c052c5f5d3ef198101fa6770b748bce69401fe2e))
+
+### Bug Fixes
+
+- *(scheme)* Map, filter, for-each and fold-right run in constant stack ([ff5dc9a](https://github.com/cuttlefisch/mae/commit/ff5dc9accc4c70de14cb4a1cb041dede01a355cc))
+- *(scheme)* List operations no longer leak what their closures capture ([accc96e](https://github.com/cuttlefisch/mae/commit/accc96e8123afe03e0afdad99c1d5088a318e96d))
+- *(scheme)* A named let (and do) no longer leaks what its loop captures ([284c2f3](https://github.com/cuttlefisch/mae/commit/284c2f35f8bec97a856e35d648aa3f1b404f904c))
+- *(scheme)* Eval and load run on the loop already running ([f9d89cd](https://github.com/cuttlefisch/mae/commit/f9d89cddd94a1fa2275db2779beff23ac3bef80b))
+- *(config)* The init.scm template evaluates again ([7ed1e9f](https://github.com/cuttlefisch/mae/commit/7ed1e9ffae443293e594fff5764a35e9df919180))
+- *(scheme)* Internal define and letrec bind their own name, no cycle ([ab9ef88](https://github.com/cuttlefisch/mae/commit/ab9ef885c86afc49833925077b642fd8f0f805b2))
+
+### Miscellaneous
+
+- Bump version to 0.14.254 ([c2a79d5](https://github.com/cuttlefisch/mae/commit/c2a79d5afd96143001c4377c0f58374828c44c62))
+
 ## [0.14.253] - 2026-12-04
 
 
@@ -10,6 +42,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(floors)* Labels measured in their own font, and no target covered ([f6333d5](https://github.com/cuttlefisch/mae/commit/f6333d5d106677a12a0e2b98d2c851cfea518415))
+
+### Miscellaneous
+
+- Bump version to 0.14.253 ([f4b624f](https://github.com/cuttlefisch/mae/commit/f4b624f310b6fd9889fee8dfc589b7f793927e2b))
 
 ## [0.14.252] - 2026-12-04
 

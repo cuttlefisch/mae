@@ -744,7 +744,7 @@ pub struct EditRecord {
 pub struct SchemeStats {
     /// Number of eval calls processed by the VM.
     pub eval_count: u64,
-    /// Number of gc-collect! calls.
+    /// Cycle collections that ran to completion, automatic and explicit.
     pub collections_count: u64,
     /// Number of registered global bindings.
     pub globals_count: usize,
