@@ -73,3 +73,25 @@ find = '''                    .filter(|u| !u.trim().is_empty())
                     .ok_or("os_user is required")?;'''
 replace = '''                    .or(Some(String::new()))
                     .ok_or("os_user is required")?;'''
+
+[[mutant]]
+id = "daemon-review-set-policy/offline-no-second-factors"
+runner = "daemon"
+targets = ["--test", "review_chain_cli_e2e"]
+filter = "test(set_policy_on_a_stopped_daemon_judges_as_the_running_one)"
+ref = "a stopped daemon judges a policy with the [oauth] second factors the running one reads"
+[[mutant.edit]]
+file = "daemon/src/review_cli.rs"
+find = '''    ds.set_step_up_rule(config.oauth.step_up_rule());'''
+replace = '''    let _ = config.oauth.step_up_rule();'''
+
+[[mutant]]
+id = "daemon-review-set-policy/offline-no-bindings"
+runner = "daemon"
+targets = ["--test", "review_chain_cli_e2e"]
+filter = "test(set_policy_on_a_stopped_daemon_judges_as_the_running_one)"
+ref = "a stopped daemon judges who is a person from the binding table the running one reads"
+[[mutant.edit]]
+file = "daemon/src/review_cli.rs"
+find = '''    ds.set_bindings(Arc::new(table));'''
+replace = '''    drop(table);'''

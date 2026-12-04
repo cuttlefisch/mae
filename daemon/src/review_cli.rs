@@ -169,9 +169,20 @@ async fn set_policy(config: &DaemonConfig, a: &Args) -> Result<String, String> {
         return Ok(serde_json::to_string_pretty(&result).expect("plain data"));
     }
     let store = crate::seed_apply_cli::open_exclusive(config)?;
-    store
-        .doc_store
-        .set_signer(Arc::new(crate::token_cli::load_identity(config)?));
+    let ds = &store.doc_store;
+    ds.set_signer(Arc::new(crate::token_cli::load_identity(config)?));
+    // What the validation reads besides the KB, loaded as the serving daemon
+    // loads it, so the stopped store judges a policy exactly as the running
+    // one would: the second factors `[oauth]` accepts (E8's precondition) and
+    // the binding table (who is a person, ADR-117 D8). Unreadable bindings
+    // refuse here rather than judge every named member not a person.
+    ds.set_step_up_rule(config.oauth.step_up_rule());
+    let bindings = config
+        .resolve_collab_data_dir()
+        .join(mae_daemon::identity_binding::BINDINGS_FILE);
+    let table = mae_daemon::identity_binding::BindingStore::open(&bindings)
+        .map_err(|e| format!("open {}: {e}", bindings.display()))?;
+    ds.set_bindings(Arc::new(table));
     let mut params = policy;
     params.insert("kb_id".into(), serde_json::json!(kb_id));
     let result = mae_daemon::review::operator_set_policy(
