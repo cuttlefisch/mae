@@ -112,10 +112,12 @@ These are derived from analysis of 35 years of Emacs git history. They are non-n
 
 1. **Concurrency from day one — and honestly about where that is today.** Emacs spent 23,901 commits across 3 branches trying to retrofit a concurrent GC and still hasn't merged it. The core uses Rust's ownership model, and the design intent is that the Scheme runtime never needs a global interpreter lock.
 
-   **What is actually built (verified 2026-08, amended per principle #17):** the Scheme heap is **`Rc<T>` refcounted with no tracing collector at all** (`crates/scheme/src/value.rs` — "Stage 1"). There is a `Trace` trait as groundwork, but nothing walks it. Consequences a reader must not be misled about:
-   - `(gc-collect!)` is a **no-op**, and `(gc-stats)`'s `collections` is **always 0** — `collections_count` is declared, copied and reported, but never incremented anywhere.
+   **What is actually built (verified 2026-08, amended 2026-12 per principle #17):** the Scheme heap is **`Rc<T>` refcounted with no tracing collector** (`crates/scheme/src/value.rs` — "Stage 1"). There is a `Trace` trait as groundwork, but nothing walks it. Consequences a reader must not be misled about:
    - `Rc` is `!Send`, so the runtime is **single-threaded by construction**. "No GIL, ever" is therefore true but *vacuous* at Stage 1: there is no shared multi-threaded interpreter for a lock to guard.
-   - Refcounting **leaks reference cycles** (a closure capturing its own environment). Nothing reclaims them, and `code_pool` is append-only and never cleared.
+   - **Reference cycles are handled in two layers, and only partly.** The compiler avoids the common one: a named `let`, `do`, a self-recursive internal `define` and `letrec` bind their own name with `Op::LoadSelf` instead of through a cell, so no cycle forms. What remains — mutual recursion, a closure stored in data that a variable it captures holds — is broken by a **trial-deletion cycle collector** (`crates/scheme/src/cycles.rs`) whose candidates are the cells closures capture. It runs automatically as captured cells accumulate, and `(gc-collect!)` runs a full one; `(gc-stats)`'s `collections` and `cells-cleared` count real work. It is conservative: a cycle that no captured cell reaches (a vector containing itself), or that passes through a hash table, a continuation or a library environment, is still leaked.
+   - `code_pool` is append-only and never cleared, so every `eval` keeps its compiled code.
+
+   Until 2026-12 this entry said `(gc-collect!)` was a no-op and its counter always 0, which was true then: the counter was declared and reported but nothing incremented it.
 
    This entry claimed a "purpose-designed concurrent GC" until 2026-08. It was aspiration written in the present tense, in the file that primes every AI session — the exact drift principle #17 exists to catch. State the Stage-2 plan as a plan; do not restore a present-tense claim until a collector exists and its counter moves.
 

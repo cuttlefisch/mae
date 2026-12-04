@@ -1682,7 +1682,7 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
         (
             "gc-collect!",
             "(gc-collect!)",
-            "Trigger garbage collection (currently increments a counter in the Rc-based Stage 1 GC).",
+            "Break garbage reference cycles now: a full run of the cycle collector, which also runs automatically. Returns how many cells and vectors it cleared, or #f when it could not finish.",
             "(gc-collect!)",
             "introspection",
         ),

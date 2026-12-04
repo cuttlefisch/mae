@@ -24,32 +24,7 @@ pub(super) fn register_keybinding_fns(vm: &mut Vm, shared: &Arc<Mutex<SharedStat
         "Return GC statistics as an association list.",
         Arity::Fixed(0),
         tier::READ,
-        move |_args| {
-            let st = s.lock();
-            let stats = &st.gc_stats_snapshot;
-            Ok(Value::list(vec![
-                Value::cons(
-                    Value::symbol("eval-count"),
-                    Value::Int(stats.eval_count as i64),
-                ),
-                Value::cons(
-                    Value::symbol("collections"),
-                    Value::Int(stats.collections_count as i64),
-                ),
-                Value::cons(
-                    Value::symbol("globals-count"),
-                    Value::Int(stats.globals_count as i64),
-                ),
-                Value::cons(
-                    Value::symbol("stack-hwm"),
-                    Value::Int(stats.stack_hwm as i64),
-                ),
-                Value::cons(
-                    Value::symbol("frame-hwm"),
-                    Value::Int(stats.frame_hwm as i64),
-                ),
-            ]))
-        },
+        move |_args| Ok(s.lock().gc_stats_snapshot.to_alist()),
     );
 
     // --- Keybinding registration ---
