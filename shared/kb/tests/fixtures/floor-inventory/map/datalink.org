@@ -5,6 +5,7 @@
 :INSTALLED_IN: [[id:rack:s1][s1]]
 :STACKED_WITH: [[id:sw:s2][s2]]
 :POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U42
 :END:
 #+NAME: ports
 | port | peer                   | peer_port | mode   | vlan               | vlans                                                    | native             | lag | patch   | jack  |
@@ -24,6 +25,7 @@
 :ID: sw:s2
 :KIND: switch
 :INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: U42
 :END:
 #+NAME: ports
 | port | peer                  | peer_port | mode   | vlan               | vlans                                                    | lag |
@@ -42,6 +44,7 @@
 :KIND: switch
 :INSTALLED_IN: [[id:rack:l1][l1]]
 :POWERED_BY: [[id:ups:l1][l1]]
+:RACK_U: U24
 :END:
 #+NAME: ports
 | port  | peer                  | peer_port | mode   | vlan               |

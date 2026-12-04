@@ -22,6 +22,7 @@
 :KIND: firewall
 :INSTALLED_IN: [[id:rack:s1][s1]]
 :POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U41
 :END:
 #+NAME: ports
 | port        | peer             | peer_port | mode  | vlan               | parent   | ip           | subnet                      |
@@ -40,6 +41,7 @@
 :ID: rt:lab
 :KIND: router
 :INSTALLED_IN: [[id:rack:l2][l2]]
+:RACK_U: U24
 :END:
 #+NAME: ports
 | port |

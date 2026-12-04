@@ -41,20 +41,28 @@ interface Fake extends Renderer {
   destroys: number;
 }
 
-/** An orthographic projection anyone can check by hand: x → right, y → up, z → down the page a little. */
-function fake(): Fake {
+/**
+ * An orthographic projection anyone can check by hand: x → right, y → up, z →
+ * down the page a little, at 30 px a unit. With `fit`, the scale is set so the
+ * widest slab's left rim lands 5 px inside the stage, whatever the fixture's sizes.
+ */
+function fake(fit = false): Fake {
+  let px = 30;
   const f: Fake = {
     scenes: [],
     paints: [],
     cameras: [],
     renders: 0,
     destroys: 0,
-    setScene: (s) => void f.scenes.push(s),
+    setScene: (s) => {
+      f.scenes.push(s);
+      if (fit) px = (W / 2 - 5) / Math.max(...s.floors.map((x) => x.width / 2));
+    },
     paint: (p) => void f.paints.push(p),
     setCamera: (c) => void f.cameras.push(c),
     setTheme: () => {},
     resize: () => {},
-    project: (p: P3) => ({ x: W / 2 + p[0] * 30, y: H / 2 - p[1] * 30 + p[2] * 8 }),
+    project: (p: P3) => ({ x: W / 2 + p[0] * px, y: H / 2 - p[1] * px + p[2] * 8 }),
     solidHeight: (_s, scale) => 0.6 * scale,
     render: () => void f.renders++,
     destroy: () => void f.destroys++,
@@ -78,10 +86,10 @@ const inventoryDoc = (): unknown =>
     ),
   );
 
-function open(opts: StackOptions = {}, doc: unknown = exampleDoc()) {
+function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false) {
   root = document.createElement("div");
   document.body.append(root);
-  const r = fake();
+  const r = fake(fit);
   const v = mount(root, doc, { renderer: () => r, locale: "es", ...opts });
   views.push(v);
   return { v, r };
@@ -224,7 +232,7 @@ describe("the solid view's overlay", () => {
   it("draws a layer label beside each slab, under either controls; a click focuses its floor", async () => {
     for (const controls of ["own", "host"] as const) {
       const onFocus = vi.fn();
-      const { r } = open({ controls, onFocus }, inventoryDoc());
+      const { r } = open({ controls, onFocus }, inventoryDoc(), true);
       await frame();
       const scene = r.scenes[0]!;
       const layers = [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-layer")];
@@ -235,10 +243,20 @@ describe("the solid view's overlay", () => {
       for (const f of scene.floors) {
         const b = layers.find((x) => x.dataset.floor === f.id)!;
         expect(b.textContent).toBe(f.label);
-        // beside the slab: it ends left of the slab's leftmost corner, level with it;
-        // a slab whose corner is off screen has no label at an edge
-        const corner = r.project([-f.width / 2, f.y + 0.35, -f.depth / 2])!;
-        const onScreen = corner.y - 8 >= 0 && corner.y + 8 <= H;
+        // beside the slab: it ends left of the slab's leftmost projected corner,
+        // level with it; a slab whose corner is off screen has no label at an edge
+        const corner = (
+          [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+          ] as const
+        )
+          .map(([sx, sz]) => r.project([(sx * f.width) / 2, f.y + 0.35, (sz * f.depth) / 2])!)
+          .reduce((a, c) => (c.x < a.x ? c : a));
+        // the label sits at least 10 px (LAYER_GAP) right of an off-screen corner
+        const onScreen = corner.y - 8 >= 0 && corner.y + 8 <= H && corner.x + 10 >= 0;
         expect(b.hidden).toBe(!onScreen);
         if (!onScreen) continue;
         beside++;
@@ -651,5 +669,28 @@ describe("the solid view's lifecycle", () => {
       (e) => e.closest("[hidden]") === null,
     );
     expect(pins.length).toBe(0);
+  });
+});
+
+describe("rack elevations in the view (B9)", () => {
+  it("draws rack items as blocks and names a conflicted item's contested Us", async () => {
+    const { r } = open({}, inventoryDoc());
+    await frame();
+    const scene = r.scenes[0]!;
+    const panels = scene.nodes.find((n) => n.id === "dev:panels-l4")!;
+    expect(panels.blocks).toHaveLength(4);
+    // the top block first, and the solid's base at its centre
+    const [top] = panels.blocks!;
+    expect(panels.base[0]).toBeCloseTo(top!.x + top!.w / 2, 9);
+    expect(panels.base[2]).toBeCloseTo(top!.z + top!.d / 2, 9);
+    expect(scene.rackRows.some((x) => x.kind === "conflict" && x.u.join() === "4,5")).toBe(true);
+    expect(scene.rackColumns.length).toBeGreaterThanOrEqual(6);
+    for (const id of ["dev:array-l4", "ups:l4"]) {
+      const b = button(id);
+      expect(b.dataset.conflict).toBe("true");
+      expect(b.getAttribute("aria-label")).toMatch(/\(conflicto de posición: U5\u20134\)$/);
+      expect(scene.nodes.find((n) => n.id === id)!.blocks).toBeUndefined();
+    }
+    expect(button("dev:panels-l4").dataset.conflict).toBeUndefined();
   });
 });

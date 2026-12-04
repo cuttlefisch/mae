@@ -108,6 +108,7 @@
 :KIND: rack
 :INSTALLED_IN: [[id:room:lab][lab]]
 :POWERED_BY: [[id:ups:l1][l1]]
+:RACK_UNITS: 24
 :END:
 
 * Rack L2
@@ -115,6 +116,7 @@
 :ID: rack:l2
 :KIND: rack
 :INSTALLED_IN: [[id:room:lab][lab]]
+:RACK_UNITS: 24
 :END:
 
 * Rack L3
@@ -136,6 +138,7 @@
 :ID: ups:s1
 :KIND: ups
 :INSTALLED_IN: [[id:rack:s1][s1]]
+:RACK_U: U2-1
 :END:
 
 * UPS L1
@@ -143,6 +146,7 @@
 :ID: ups:l1
 :KIND: ups
 :INSTALLED_IN: [[id:rack:l1][l1]]
+:RACK_U: U01-02
 :END:
 
 * Server S1-1
@@ -151,6 +155,7 @@
 :KIND: device
 :INSTALLED_IN: [[id:rack:s1][s1]]
 :POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U20-19
 :END:
 #+NAME: ports
 | port  | peer                                        | peer_port | speed | media | parent | mac               | ip         | subnet                      |
@@ -165,6 +170,7 @@
 :KIND: device
 :INSTALLED_IN: [[id:rack:s1][s1]]
 :POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U18-17
 :END:
 #+NAME: ports
 | port  | peer             | peer_port | lag   | ip         | subnet                      |
@@ -178,6 +184,7 @@
 :ID: dev:s2-1
 :KIND: device
 :INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: U20-19
 :END:
 #+NAME: ports
 | port  | peer             | peer_port | parent | ip         | subnet                      |
@@ -191,6 +198,7 @@
 :ID: dev:l2-1
 :KIND: device
 :INSTALLED_IN: [[id:rack:l2][l2]]
+:RACK_U: U12–11
 :END:
 #+NAME: ports
 | port | peer             | peer_port | ip           | subnet              |
@@ -221,6 +229,7 @@ Sits on a shelf in the lab, in no rack.
 :ID: dev:bench-1
 :KIND: device
 :INSTALLED_IN: [[id:rack:l3][l3]] [[id:room:lab][lab]]
+:RACK_U: U10
 :END:
 Seed: two placement targets. Drawn unplaced and named; never picked.
 
@@ -234,3 +243,72 @@ A laptop on Wi-Fi: no wired ports, one wireless row with its address.
 | port | peer                   | ip            | ssid        | subnet                    |
 |------+------------------------+---------------+-------------+---------------------------|
 | wifi | [[id:ap:orion][orion]] | 198.51.100.41 | north-staff | [[id:net:office][office]] |
+
+* Modem S2
+:PROPERTIES:
+:ID: dev:modem-s2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf
+:END:
+Seed: on the rack's shelf, on no U.
+
+* Disk array L4
+:PROPERTIES:
+:ID: dev:array-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U04-05
+:END:
+Seed: claims U4 and U5, as the battery pack below does. Both are listed in a
+conflict and neither is drawn at a U.
+
+* Battery pack L4
+:PROPERTIES:
+:ID: ups:l4
+:KIND: ups
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U05–04
+:END:
+
+* Patch panels L4
+:PROPERTIES:
+:ID: dev:panels-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U28, 25, 22, 14
+:END:
+Seed: one item on four separate Us.
+
+* Tower L4
+:PROPERTIES:
+:ID: dev:tower-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: free-standing
+:END:
+
+* KVM L4
+:PROPERTIES:
+:ID: dev:kvm-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:END:
+Seed: in the rack, its position not stated yet. Not an error.
+
+* Media converter 1
+:PROPERTIES:
+:ID: dev:media-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U10-9
+:END:
+Seed: two items on one shelf at U10-9, sharing it with no conflict.
+
+* Media converter 2
+:PROPERTIES:
+:ID: dev:media-2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U9-10
+:END:

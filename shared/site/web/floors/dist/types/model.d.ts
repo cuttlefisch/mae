@@ -29,6 +29,39 @@ export interface MapNode {
     people?: string[];
     proposed?: boolean;
     page?: Page;
+    /** Where it sits in the rack it rests on (ADR-121 Amendment 2, E6). */
+    position?: Position;
+    /** Its height, when its kind lays its contents out by U. */
+    elevation?: {
+        units: number;
+    };
+}
+/** A U span, `[low, high]`, U1 at the bottom. */
+export type USpan = [number, number];
+/**
+ * Where an item sits in its rack (E6): on Us (sorted, disjoint spans), on a
+ * shelf (on no U, or on the shelf occupying one span), or free-standing.
+ */
+export type Position = {
+    mount: "u";
+    u: USpan[];
+} | {
+    mount: "shelf";
+    u?: [USpan];
+} | {
+    mount: "free-standing";
+};
+/** A run of Us two or more claimants of one rack take: none is drawn at a U. */
+export interface PositionConflict {
+    in: string;
+    u: USpan;
+    claims: string[];
+}
+/** A position or height that is not drawn, and why. */
+export interface PositionError {
+    node: string;
+    /** "unreadable", "out-of-range", "repeats-u", "not-in-elevation", "unreadable-height", "no-height", or a later reason. */
+    reason: string;
 }
 export interface Region {
     id: string;
@@ -128,10 +161,15 @@ export interface FloorModel {
     ports: Record<string, PortRow[]>;
     port_links: PortLink[];
     port_conflicts: PortConflict[];
+    /** Absent means none (E6). */
+    position_conflicts: PositionConflict[];
+    position_errors: PositionError[];
 }
 /** Why a document is not a floor model this view can draw. */
 export declare class ModelError extends Error {
     constructor(message: string);
 }
+/** The tallest rack the model draws (mae-kb's MAX_UNITS). */
+export declare const MAX_UNITS = 100;
 /** Admit a parsed JSON document as a floor model, or say why not. */
 export declare function parseModel(doc: unknown): FloorModel;

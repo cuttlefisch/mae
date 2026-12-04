@@ -8,6 +8,10 @@ export declare const FLOOR_GAP = 5.6;
 export declare const NODE_FOOTPRINT = 1;
 /** A slab's corner radius, in world units: quiet rounded corners (B8). */
 export declare const SLAB_CORNER = 0.6;
+/** A rack elevation's item block: a low box as deep as its Us (B9). */
+export declare const BLOCK_HEIGHT = 0.3;
+/** A ghost or conflict mark in a rack elevation: a thin plate. */
+export declare const MARK_HEIGHT = 0.05;
 /** The shape vocabulary (A1): a broad kind, told by shape, never by colour. */
 export type ShapeName = "service" | "component" | "machine" | "rack" | "person" | "site";
 export declare const SHAPES: readonly ShapeName[];
@@ -44,6 +48,25 @@ export interface SceneNode {
     base: P3;
     /** 1 for most; larger for a team or a quantity. */
     scale: number;
+    /**
+     * In a rack elevation (B9): drawn as these blocks, BLOCK_HEIGHT high,
+     * instead of its shape. `base` is the first (top) block's centre.
+     */
+    blocks?: SlabRect[];
+}
+/** A rectangle on a slab's top face, in world x/z, centred like the slab. */
+export interface SlabRect {
+    floor: string;
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+}
+/** A run of Us in a rack elevation that no item on this floor holds (B9). */
+export interface SceneRackRow extends SlabRect {
+    kind: "ghost" | "conflict";
+    u: [number, number];
+    ids: string[];
 }
 /** A floor's slab: its height and its size, centred on the Y axis. */
 export interface SceneFloor {
@@ -80,6 +103,10 @@ export interface Scene {
         floor: string;
         base: P3;
     }>;
+    /** Each rack elevation's column, outlined (B9). */
+    rackColumns: SlabRect[];
+    /** Ghost and conflict marks in rack elevations (B9). */
+    rackRows: SceneRackRow[];
 }
 /** What changes with the selection, the focus and the filters. */
 export interface Paint {
@@ -102,6 +129,8 @@ export interface StackTheme {
     linkRestOpacity: string;
     /** The selection's links: opaque, 3:1 against the slab. */
     linkSelected: string;
+    /** A rack elevation's conflict mark (B9). */
+    conflict: string;
 }
 /**
  * The renderer (A4): one interface, so route B (our own WebGL2) can replace

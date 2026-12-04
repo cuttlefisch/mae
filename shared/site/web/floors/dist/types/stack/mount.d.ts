@@ -13,7 +13,11 @@ export interface StackStrings {
     reset: string;
     /** The overlay's name: the group of element buttons. */
     elements: string;
+    /** Said of an item two claims in a rack contest (B9), before its Us. */
+    conflict: string;
 }
+/** A U span as a rack label reads it, top U first: "U5–4", or "U7" for one U. */
+export declare function formatU([lo, hi]: readonly [number, number]): string;
 /** The words for a locale ("es…" Spanish, anything else English), with a host's overrides. */
 export declare function stringsFor(locale: string, over?: Partial<StackStrings>): StackStrings;
 export interface StackOptions {

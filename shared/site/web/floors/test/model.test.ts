@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ModelError, parseModel } from "../src/model";
 import { example, exampleDoc } from "./fixture";
+import { inventory } from "./inventory";
 
 describe("parseModel", () => {
   it("admits the contract's example with every field", () => {
@@ -186,5 +187,109 @@ describe("parseModel: ports, port_links, port_conflicts", () => {
     const aspect = (d.aspects as { id: string }[])[0]!.id;
     (d.ports as Record<string, unknown>)[aspect] = [{ port: "p" }];
     expect(() => parseModel(d)).toThrow(/no map node/);
+  });
+});
+
+describe("parseModel: rack positions (ADR-121 Amendment 2, E6)", () => {
+  const rack = (node: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    schema: "floor_model/1",
+    kb: "t",
+    floors: [{ id: "f", label: "F", order: 1 }],
+    nodes: [
+      { id: "rack", kind: "rack", label: "Rack", floor: "f", elevation: { units: 12 } },
+      { id: "a", kind: "device", label: "A", floor: "f", ...node },
+      { id: "b", kind: "device", label: "B", floor: "f" },
+    ],
+    anchors: { a: ["rack"], b: ["rack"] },
+    ...extra,
+  });
+
+  it("reads the inventory's positions, heights, conflicts and errors", () => {
+    const m = inventory();
+    const n = (id: string) => m.nodes.find((x) => x.id === id)!;
+    expect(n("rack:l2").elevation).toEqual({ units: 24 });
+    expect(n("dev:panels-l4").position).toEqual({
+      mount: "u",
+      u: [
+        [14, 14],
+        [22, 22],
+        [25, 25],
+        [28, 28],
+      ],
+    });
+    expect(n("dev:media-1").position).toEqual({ mount: "shelf", u: [[9, 10]] });
+    expect(n("dev:modem-s2").position).toEqual({ mount: "shelf" });
+    expect(n("dev:tower-l4").position).toEqual({ mount: "free-standing" });
+    expect("position" in n("dev:kvm-l4")).toBe(false);
+    expect(m.position_conflicts).toEqual([
+      { in: "rack:l4", u: [4, 5], claims: ["dev:array-l4", "ups:l4"] },
+    ]);
+    expect(m.position_errors).toEqual([{ node: "dev:bench-1", reason: "not-in-elevation" }]);
+  });
+
+  it("reads absent fields as none", () => {
+    const m = parseModel(rack({}));
+    expect(m.position_conflicts).toEqual([]);
+    expect(m.position_errors).toEqual([]);
+    expect("position" in m.nodes[1]!).toBe(false);
+  });
+
+  it("refuses a position, a height or a conflict it cannot draw honestly", () => {
+    const bad: [string, unknown][] = [
+      [
+        "unsorted spans",
+        rack({
+          position: {
+            mount: "u",
+            u: [
+              [5, 5],
+              [2, 3],
+            ],
+          },
+        }),
+      ],
+      [
+        "overlapping spans",
+        rack({
+          position: {
+            mount: "u",
+            u: [
+              [2, 4],
+              [4, 5],
+            ],
+          },
+        }),
+      ],
+      ["U0", rack({ position: { mount: "u", u: [[0, 1]] } })],
+      ["a reversed span", rack({ position: { mount: "u", u: [[3, 2]] } })],
+      ["past the cap", rack({ position: { mount: "u", u: [[1, 101]] } })],
+      ["a fractional U", rack({ position: { mount: "u", u: [[1.5, 2]] } })],
+      ["no spans", rack({ position: { mount: "u", u: [] } })],
+      [
+        "a shelf on two spans",
+        rack({
+          position: {
+            mount: "shelf",
+            u: [
+              [1, 1],
+              [3, 3],
+            ],
+          },
+        }),
+      ],
+      ["an unknown mount", rack({ position: { mount: "wall" } })],
+      ["a rack of 0", rack({ elevation: { units: 0 } })],
+      ["a rack of 101", rack({ elevation: { units: 101 } })],
+      [
+        "a lone claim",
+        rack({}, { position_conflicts: [{ in: "rack", u: [1, 1], claims: ["a"] }] }),
+      ],
+      [
+        "a claim on no node",
+        rack({}, { position_conflicts: [{ in: "rack", u: [1, 1], claims: ["a", "ghost"] }] }),
+      ],
+      ["an error on no node", rack({}, { position_errors: [{ node: "ghost", reason: "x" }] })],
+    ];
+    for (const [why, doc] of bad) expect(() => parseModel(doc), why).toThrow(ModelError);
   });
 });

@@ -10,6 +10,8 @@
 // exactly two link batches, "selected" and "rest" (Amendment 2, B7).
 
 import {
+  BLOCK_HEIGHT,
+  MARK_HEIGHT,
   NODE_FOOTPRINT,
   SHAPES,
   SLAB_CORNER,
@@ -19,7 +21,7 @@ import {
   type Role,
   type Scene,
   type SceneFloor,
-  type SceneRegion,
+  type SlabRect,
   type ShapeName,
   type StackCamera,
   type StackTheme,
@@ -90,9 +92,22 @@ export interface Instance {
   scale: number;
 }
 
+/** A box of its own size: a rack elevation's block or mark (B9). */
+export interface BoxInstance {
+  id: string;
+  /** The box's centre. */
+  position: P3;
+  /** Width, height, depth. */
+  size: P3;
+}
+
 /** Where every node's solid stands, per shape, and where each id lives in those lists. */
 export interface Placement {
   shapes: Map<ShapeName, Instance[]>;
+  /** Rack elevation items' blocks: one per block, several for an item on several Us. */
+  blocks: BoxInstance[];
+  /** Ghost and conflict marks, by kind. */
+  marks: { ghost: BoxInstance[]; conflict: BoxInstance[] };
   /** id → its shape and index in that shape's list. */
   index: Map<string, { shape: ShapeName; i: number }>;
   /** id → its floor, base and the height of its drawn solid (for curves, stairs and labels). */
@@ -117,8 +132,19 @@ export function placeInstances(scene: Scene): Placement {
   for (const s of SHAPES) shapes.set(s, []);
   const index = new Map<string, { shape: ShapeName; i: number }>();
   const ends = new Map<string, End>();
+  const blocks: BoxInstance[] = [];
+  const box = (id: string, r: SlabRect, y: number, h: number): BoxInstance => ({
+    id,
+    position: [r.x + r.w / 2, y + h / 2, r.z + r.d / 2],
+    size: [r.w, h, r.d],
+  });
   for (const n of scene.nodes) {
-    if (index.has(n.id)) continue;
+    if (index.has(n.id) || ends.has(n.id)) continue;
+    if (n.blocks && n.blocks.length > 0) {
+      for (const r of n.blocks) blocks.push(box(n.id, r, n.base[1], BLOCK_HEIGHT));
+      ends.set(n.id, { floor: n.floor, base: n.base, height: BLOCK_HEIGHT });
+      continue;
+    }
     const scale = n.scale;
     const height = solidHeight(n.shape, scale);
     const list = shapes.get(n.shape) as Instance[];
@@ -128,7 +154,11 @@ export function placeInstances(scene: Scene): Placement {
   }
   for (const [id, e] of scene.regionEnds)
     if (!ends.has(id)) ends.set(id, { floor: e.floor, base: e.base, height: 0 });
-  return { shapes, index, ends };
+  const tops = new Map(scene.floors.map((f) => [f.id, slabTop(f.y)]));
+  const marks: Placement["marks"] = { ghost: [], conflict: [] };
+  for (const r of scene.rackRows)
+    marks[r.kind].push(box(r.ids.join(" "), r, tops.get(r.floor) ?? 0, MARK_HEIGHT));
+  return { shapes, index, ends, blocks, marks };
 }
 
 // ---- links (A5) -------------------------------------------------------------
@@ -335,7 +365,7 @@ export function slabTop(y: number): number {
  * One floor's line work, as segment pairs: the rim at the top and bottom
  * faces and every region's outline on the top (lifted a hair). One draw call.
  */
-export function floorLines(floor: SceneFloor, regions: readonly SceneRegion[]): Float32Array {
+export function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Float32Array {
   const out: number[] = [];
   const rim = slabOutline(floor.width, floor.depth);
   pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);

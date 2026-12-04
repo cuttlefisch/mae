@@ -1,4 +1,4 @@
-export { mount, sceneFor, clickSelects, stringsFor, ISO, THEME_VARS, type StackHandle, type StackOptions, type StackStrings, } from "./mount";
+export { mount, sceneFor, clickSelects, stringsFor, formatU, ISO, THEME_VARS, type StackHandle, type StackOptions, type StackStrings, } from "./mount";
 export { FloorsWebGLUnavailable, SHAPES, shapeOf, type ShapeName, type StackCamera, type StackTheme, } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
 export type { FocusGraph, FocusGraphOptions, GraphData, GraphEntry, GraphHandle, } from "./focus-graph";
@@ -7,4 +7,5 @@ export { LEAF_COLUMNS, LEAF_PITCH, REGIONS_PER_SHELF, REGION_GAP, REGION_HEADER,
 export { DRAG_SLOP, HOME_ANGLES, TILT_MAX, TILT_MIN, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, clampCamera, dragMode, homeCamera, isDrag, pixelsPerUnit, step, type CameraView, type Gesture, } from "./camera-step";
 export { LINK_PAINT_VARS, LINK_REST_OPACITY_VAR, REST_OPACITY_FALLBACK, linkPaint, restOpacity, type LinkPaint, type LinkPaints, } from "./link-paint";
 export { ELLIPSIS, cutLabel, type CutLabel } from "./label-cut";
-export type { PortConflict, PortEnd, PortLink, PortRow } from "../model";
+export type { PortConflict, PortEnd, PortLink, PortRow, Position, PositionConflict, PositionError, USpan, } from "../model";
+export { belowColumn, elevationOf, type ElevationRow, type RackElevation } from "./elevation";

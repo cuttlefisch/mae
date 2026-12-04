@@ -5,6 +5,7 @@ export {
   sceneFor,
   clickSelects,
   stringsFor,
+  formatU,
   ISO,
   THEME_VARS,
   type StackHandle,
@@ -79,4 +80,14 @@ export {
   type LinkPaints,
 } from "./link-paint";
 export { ELLIPSIS, cutLabel, type CutLabel } from "./label-cut";
-export type { PortConflict, PortEnd, PortLink, PortRow } from "../model";
+export type {
+  PortConflict,
+  PortEnd,
+  PortLink,
+  PortRow,
+  Position,
+  PositionConflict,
+  PositionError,
+  USpan,
+} from "../model";
+export { belowColumn, elevationOf, type ElevationRow, type RackElevation } from "./elevation";

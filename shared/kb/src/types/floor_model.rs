@@ -55,6 +55,9 @@ use crate::Node;
 #[path = "floor_ports.rs"]
 pub mod ports;
 pub use ports::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
+#[path = "floor_elevation.rs"]
+pub mod elevation;
+pub use elevation::{Elevation, Position, PositionConflict, PositionError, PositionErrorReason};
 
 /// The contract's version key.
 pub const FLOOR_MODEL_SCHEMA: &str = "floor_model/1";
@@ -148,6 +151,13 @@ pub struct FloorModel {
     /// Ports two tables disagree about: never drawn, never picked (D10).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub port_conflicts: Vec<PortConflict>,
+    /// Runs of Us two or more items of one rack claim: none of them is drawn
+    /// at a U (Amendment 2, E6).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub position_conflicts: Vec<PositionConflict>,
+    /// Positions and heights that are not drawn, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub position_errors: Vec<PositionError>,
     pub some_hidden: bool,
 }
 
@@ -177,6 +187,12 @@ pub struct MapNode {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub proposed: bool,
     pub page: Page,
+    /// Where it sits in the rack it rests on (Amendment 2, E6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
+    /// Its height, when its kind lays its contents out by U.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevation: Option<Elevation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -551,6 +567,8 @@ fn map_node(
         quantity: quantity(kind, node),
         proposed,
         page: page(kb, &node.id),
+        position: None,
+        elevation: None,
     }
 }
 
@@ -620,6 +638,8 @@ pub fn floor_model(
         ports: BTreeMap::new(),
         port_links: Vec::new(),
         port_conflicts: Vec::new(),
+        position_conflicts: Vec::new(),
+        position_errors: Vec::new(),
         some_hidden: false,
     };
     placement(map, &part, resolver, &mut model);
@@ -645,6 +665,7 @@ pub fn floor_model(
     finish(&mut model, map, &part, resolver);
     model.nodes = part.nodes;
     model.regions = part.regions;
+    elevation::derive(map, &part.floor_of, &mut model);
     Ok((model, notes))
 }
 

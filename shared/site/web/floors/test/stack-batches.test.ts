@@ -28,6 +28,7 @@ import {
   stackBounds,
   stairCurve,
 } from "../src/stack/batches";
+import { BLOCK_HEIGHT, MARK_HEIGHT } from "../src/stack/contract";
 import {
   FLOOR_GAP,
   NODE_FOOTPRINT,
@@ -76,7 +77,7 @@ function scene(seed: number, floors = 4, n = 120): Scene {
       scale: r() < 0.2 ? 1.3 : 1,
     });
   }
-  return { floors: fl, nodes, regions: [], regionEnds: new Map() };
+  return { floors: fl, nodes, regions: [], regionEnds: new Map(), rackColumns: [], rackRows: [] };
 }
 
 function paint(links: DrawnLink[], roles = new Map<string, Role>()): Paint {
@@ -138,6 +139,38 @@ describe("solids", () => {
     });
     expect(pl.ends.get(n0.id)?.base).toEqual(n0.base);
     expect(pl.index.has("room")).toBe(false);
+  });
+});
+
+describe("rack elevations (B9)", () => {
+  it("draws a block node as its blocks, never as its shape, and ghosts and conflicts as marks", () => {
+    const sc = scene(4, 2, 3);
+    const top = slabTop(sc.floors[0]!.y);
+    const f = sc.floors[0]!.id;
+    sc.nodes.push({
+      id: "dev:set",
+      floor: f,
+      shape: "machine",
+      base: [1, top, 2],
+      scale: 1,
+      blocks: [
+        { floor: f, x: 0, z: 1.5, w: 2, d: 1 },
+        { floor: f, x: 0, z: 4, w: 2, d: 0.5 },
+      ],
+    });
+    sc.rackRows.push(
+      { floor: f, x: 0, z: 0, w: 2, d: 0.2, kind: "ghost", u: [12, 12], ids: ["sw:1"] },
+      { floor: f, x: 0, z: 3, w: 2, d: 0.4, kind: "conflict", u: [4, 5], ids: ["a", "b"] },
+    );
+    const pl = placeInstances(sc);
+    for (const list of pl.shapes.values()) expect(list.some((i) => i.id === "dev:set")).toBe(false);
+    expect(pl.blocks.filter((b) => b.id === "dev:set")).toEqual([
+      { id: "dev:set", position: [1, top + BLOCK_HEIGHT / 2, 2], size: [2, BLOCK_HEIGHT, 1] },
+      { id: "dev:set", position: [1, top + BLOCK_HEIGHT / 2, 4.25], size: [2, BLOCK_HEIGHT, 0.5] },
+    ]);
+    expect(pl.ends.get("dev:set")).toEqual({ floor: f, base: [1, top, 2], height: BLOCK_HEIGHT });
+    expect(pl.marks.ghost.map((m) => m.size)).toEqual([[2, MARK_HEIGHT, 0.2]]);
+    expect(pl.marks.conflict.map((m) => m.position)).toEqual([[1, top + MARK_HEIGHT / 2, 3.2]]);
   });
 });
 
@@ -279,6 +312,7 @@ describe("roles", () => {
       linkRest: "#56606e",
       linkRestOpacity: "0.35",
       linkSelected: "#d9480f",
+      conflict: "#c2255c",
     },
     {
       background: "#16181c",
@@ -290,6 +324,7 @@ describe("roles", () => {
       linkRest: "#c8ced8",
       linkRestOpacity: "0.35",
       linkSelected: "#ff8a4c",
+      conflict: "#f06595",
     },
   ];
   const d = (a: string, b: string) => {
@@ -428,9 +463,16 @@ describe("the orthographic camera", () => {
     const wide = scene(2, 2, 0);
     wide.floors[0]!.width *= 3;
     expect(stackBounds(wide).radius).toBeGreaterThan(stackBounds(narrow).radius);
-    expect(stackBounds({ floors: [], nodes: [], regions: [], regionEnds: new Map() }).radius).toBe(
-      6,
-    );
+    expect(
+      stackBounds({
+        floors: [],
+        nodes: [],
+        regions: [],
+        regionEnds: new Map(),
+        rackColumns: [],
+        rackRows: [],
+      }).radius,
+    ).toBe(6);
   });
 
   it("the pose looks at the camera's target when it has one, else the centre", () => {

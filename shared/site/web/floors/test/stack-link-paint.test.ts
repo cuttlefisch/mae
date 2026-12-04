@@ -187,6 +187,14 @@ describe("the link colours in floors3d.css", () => {
     }
   });
 
+  it("gives a rack's conflict mark at least 3:1 against the slab, never the accent (B9)", () => {
+    for (const [name, t] of Object.entries(themes)) {
+      const c = colour(t, "--floors-conflict");
+      expect(contrast(c, colour(t, "--floors-slab")), name).toBeGreaterThanOrEqual(3);
+      expect(c.toLowerCase(), name).not.toBe(colour(t, "--floors-accent").toLowerCase());
+    }
+  });
+
   it("gives the two dark rules the same values", () => {
     expect([...themes["dark by preference"]]).toEqual([...themes.dark]);
   });

@@ -421,3 +421,83 @@ fn every_port_id_is_a_model_node() {
     );
     assert!(!m.some_hidden);
 }
+
+/// Rack elevations (ADR-121 Amendment 2, E6), read by hand from the
+/// fixture: each rack's height, every stated position, the one overlap and
+/// the one item on two parents. The near misses: an unstated item, an item
+/// in a room, and Us that touch without overlapping (U41 under U42).
+#[test]
+fn racks_are_elevations_with_their_positions_and_their_one_conflict() {
+    use mae_kb::types::floor_model::{Position, PositionErrorReason};
+    let m = model(Audience::Editor);
+    let node = |id: &str| m.nodes.iter().find(|n| n.id == id).unwrap();
+    let heights: Vec<(&str, u32)> = m
+        .nodes
+        .iter()
+        .filter_map(|n| n.elevation.map(|e| (n.id.as_str(), e.units)))
+        .collect();
+    assert_eq!(
+        heights,
+        [
+            ("rack:l1", 24),
+            ("rack:l2", 24),
+            ("rack:l3", 42),
+            ("rack:l4", 42),
+            ("rack:s1", 42),
+            ("rack:s2", 42),
+        ]
+    );
+    let u = |spans: &[[u32; 2]]| Some(Position::U { u: spans.to_vec() });
+    for (id, want) in [
+        ("sw:s1", u(&[[42, 42]])),
+        ("fw:edge", u(&[[41, 41]])),
+        ("dev:s1-1", u(&[[19, 20]])),
+        ("dev:s1-2", u(&[[17, 18]])),
+        ("ups:s1", u(&[[1, 2]])),
+        ("sw:s2", u(&[[42, 42]])),
+        ("dev:s2-1", u(&[[19, 20]])),
+        ("dev:modem-s2", Some(Position::Shelf { u: vec![] })),
+        ("dev:media-1", Some(Position::Shelf { u: vec![[9, 10]] })),
+        ("dev:media-2", Some(Position::Shelf { u: vec![[9, 10]] })),
+        ("sw:l1", u(&[[24, 24]])),
+        ("ups:l1", u(&[[1, 2]])),
+        ("rt:lab", u(&[[24, 24]])),
+        ("dev:l2-1", u(&[[11, 12]])),
+        ("dev:array-l4", u(&[[4, 5]])),
+        ("ups:l4", u(&[[4, 5]])),
+        (
+            "dev:panels-l4",
+            u(&[[14, 14], [22, 22], [25, 25], [28, 28]]),
+        ),
+        ("dev:tower-l4", Some(Position::FreeStanding)),
+        ("dev:kvm-l4", None),
+        ("dev:bench-1", None),
+        ("dev:nas-1", None),
+    ] {
+        assert_eq!(node(id).position, want, "{id}");
+    }
+    let conflicts: Vec<(&str, [u32; 2], Vec<&str>)> = m
+        .position_conflicts
+        .iter()
+        .map(|c| {
+            (
+                c.rack.as_str(),
+                c.u,
+                c.claims.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        conflicts,
+        [("rack:l4", [4, 5], vec!["dev:array-l4", "ups:l4"])]
+    );
+    let errors: Vec<(&str, PositionErrorReason)> = m
+        .position_errors
+        .iter()
+        .map(|e| (e.node.as_str(), e.reason))
+        .collect();
+    assert_eq!(
+        errors,
+        [("dev:bench-1", PositionErrorReason::NotInElevation)]
+    );
+}

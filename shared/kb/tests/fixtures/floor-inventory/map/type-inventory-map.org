@@ -4,6 +4,7 @@
 :TYPE_VERSION: 1
 :MAP: in
 :MAP_FACET: layer
+:ELEVATION_UNITS: 42
 :END:
 #+title: Inventory map
 
@@ -96,6 +97,8 @@ on at most one thing. Devices that have ports carry a `ports` record table.
 :DECL: kind
 :NAME: rack
 :FACET_LAYER: layer:physical
+:ELEVATION: RACK_U
+:ELEVATION_HEIGHT: RACK_UNITS
 :END:
 
 * Kind ups
