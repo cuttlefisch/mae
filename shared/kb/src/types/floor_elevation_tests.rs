@@ -17,6 +17,10 @@ fn u(spans: &[[u32; 2]]) -> Position {
     Position::U { u: spans.to_vec() }
 }
 
+fn shelf(spans: &[[u32; 2]]) -> Position {
+    Position::Shelf { u: spans.to_vec() }
+}
+
 #[test]
 fn the_written_forms_read_as_sorted_spans_or_a_mount() {
     let ok: &[(&str, Position)] = &[
@@ -30,8 +34,11 @@ fn the_written_forms_read_as_sorted_spans_or_a_mount() {
         ),
         (" U7 ", u(&[[7, 7]])),
         ("U1-2, U4", u(&[[1, 2], [4, 4]])),
-        ("shelf", Position::Shelf),
-        (" Shelf ", Position::Shelf),
+        ("shelf", shelf(&[])),
+        (" Shelf ", shelf(&[])),
+        ("shelf U17-15", shelf(&[[15, 17]])),
+        ("SHELF  u15\u{2013}17", shelf(&[[15, 17]])),
+        ("shelf 4", shelf(&[[4, 4]])),
         ("FREE-STANDING", Position::FreeStanding),
     ];
     for (text, want) in ok {
@@ -52,6 +59,12 @@ fn the_written_forms_read_as_sorted_spans_or_a_mount() {
         ("U99999999999", R::Unreadable),
         ("free standing", R::Unreadable),
         ("shelf, U4", R::Unreadable),
+        ("shelves", R::Unreadable),
+        ("shelfU4", R::Unreadable),
+        ("shelf U4, U8", R::Unreadable), // a shelf is one span
+        ("shelf U", R::Unreadable),
+        ("shelf U0", R::OutOfRange),
+        ("U4 shelf", R::Unreadable),
         ("U0", R::OutOfRange),
         ("U0-2", R::OutOfRange),
         ("U7, 7-8", R::RepeatsU),
@@ -205,6 +218,16 @@ fn estate() -> Vec<Node> {
         item("dev:z", "device", "rack:b", Some("U3")),
         // near misses: touching, not overlapping
         item("dev:above", "device", "rack:b", Some("U5-6")),
+        // two items on one shelf share it; another shelf overlapping it does not
+        item("dev:on-shelf-1", "device", "rack:b", Some("shelf U10-9")),
+        item(
+            "dev:on-shelf-2",
+            "device",
+            "rack:b",
+            Some("Shelf U9\u{2013}10"),
+        ),
+        item("dev:low-shelf", "device", "rack:b", Some("shelf U8-7")),
+        item("dev:other-shelf", "device", "rack:b", Some("shelf U11-10")),
         // a set on separate Us, and the mounts with no U
         item("dev:set", "device", "rack:a", Some("U28, 25, 22, 14")),
         item("dev:shelf", "device", "rack:a", Some("shelf")),
@@ -252,7 +275,7 @@ fn positions_heights_conflicts_and_errors_on_a_small_estate() {
         pos("dev:set"),
         Some(u(&[[14, 14], [22, 22], [25, 25], [28, 28]]))
     );
-    assert_eq!(pos("dev:shelf"), Some(Position::Shelf));
+    assert_eq!(pos("dev:shelf"), Some(shelf(&[])));
     assert_eq!(pos("dev:loose"), Some(Position::FreeStanding));
     for none in [
         "dev:unstated",
@@ -280,6 +303,12 @@ fn positions_heights_conflicts_and_errors_on_a_small_estate() {
             c("rack:a", 12, 12, &["dev:server", "sw:core"]),
             c("rack:b", 2, 2, &["dev:x", "dev:y"]),
             c("rack:b", 3, 3, &["dev:x", "dev:y", "dev:z"]),
+            c(
+                "rack:b",
+                10,
+                10,
+                &["dev:on-shelf-1", "dev:on-shelf-2", "dev:other-shelf"]
+            ),
         ]
     );
 
@@ -322,6 +351,10 @@ fn the_wire_form_is_the_one_the_view_reads() {
     assert_eq!(
         node("dev:shelf")["position"],
         serde_json::json!({"mount": "shelf"})
+    );
+    assert_eq!(
+        node("dev:on-shelf-1")["position"],
+        serde_json::json!({"mount": "shelf", "u": [[9, 10]]})
     );
     assert_eq!(
         node("dev:loose")["position"],
@@ -413,4 +446,54 @@ fn a_map_without_elevations_has_none_of_the_fields() {
     for node in v["nodes"].as_array().unwrap() {
         assert!(node.get("position").is_none() && node.get("elevation").is_none());
     }
+}
+
+#[test]
+fn items_on_one_shelf_share_its_us_and_anything_else_there_conflicts() {
+    let ty = rack_type(Some("42"));
+    let base = [
+        n("rack:a", "rack", &[], ""),
+        item("dev:1", "device", "rack:a", Some("shelf U17-15")),
+        item("dev:2", "device", "rack:a", Some("shelf U15-17")),
+        item("dev:3", "device", "rack:a", Some("shelf u17\u{2013}u15")),
+        // a bare shelf takes no U, whatever else is there
+        item("dev:bare", "device", "rack:a", Some("shelf")),
+        // just above and just below: no conflict
+        item("dev:over", "device", "rack:a", Some("U18")),
+        item("dev:under", "device", "rack:a", Some("shelf U14")),
+    ];
+    let m = model_of(&ty, &base, Audience::Editor);
+    assert!(
+        m.position_conflicts.is_empty(),
+        "{:?}",
+        m.position_conflicts
+    );
+    assert!(m.position_errors.is_empty(), "{:?}", m.position_errors);
+    // an item on plain Us inside the shelf conflicts with every item on it
+    let mut with = base.to_vec();
+    with.push(item("dev:in", "device", "rack:a", Some("U16")));
+    let m = model_of(&ty, &with, Audience::Editor);
+    assert_eq!(
+        m.position_conflicts,
+        [PositionConflict {
+            rack: "rack:a".into(),
+            u: [16, 16],
+            claims: ["dev:1", "dev:2", "dev:3", "dev:in"]
+                .map(String::from)
+                .to_vec(),
+        }]
+    );
+    // a shelf out of the rack is out of range, as any position is
+    let small = [
+        n("rack:s", "rack", &[("RACK_UNITS", "12")], ""),
+        item("dev:high", "device", "rack:s", Some("shelf U13-12")),
+    ];
+    let m = model_of(&ty, &small, Audience::Editor);
+    assert_eq!(
+        m.position_errors,
+        [PositionError {
+            node: "dev:high".into(),
+            reason: R::OutOfRange
+        }]
+    );
 }

@@ -10,13 +10,15 @@
 //!   property, else the type's `:ELEVATION_UNITS:` default. A kind without
 //!   `:ELEVATION:` keeps the grid.
 //! - **position**: read only for a node whose ONE anchor is a node of an
-//!   elevation kind. It is U spans (`U16-15`, `U28, 25, 22, 14`), `shelf` or
-//!   `free-standing`. No position is normal: the item is unstated, never an
-//!   error.
-//! - **position_conflicts**: two or more items of one rack claiming a U,
-//!   whatever floor each is on. One entry per maximal run of Us with the
-//!   same claimants. Every claimant keeps its stated position and none is
-//!   picked: the view draws none of them at a U (D10).
+//!   elevation kind. It is U spans (`U16-15`, `U28, 25, 22, 14`), `shelf`,
+//!   `shelf` on one span (`shelf U17-15`), or `free-standing`. No position
+//!   is normal: the item is unstated, never an error.
+//! - **position_conflicts**: two or more claimants of one U in one rack,
+//!   whatever floor each is on. A claimant is an item on Us, or a shelf: every
+//!   item stating the same shelf span is that one shelf, so they share it.
+//!   One entry per maximal run of Us with the same claimants, naming every
+//!   item involved. Every item keeps its stated position and none is picked:
+//!   the view draws none of them at a U (D10).
 //! - **position_errors**: a position or height that cannot be read, a U
 //!   outside the rack, an item repeating a U, or a position stated with no
 //!   elevation to be in. The item is drawn as unstated, and the error names
@@ -44,8 +46,11 @@ pub const MAX_UNITS: u32 = 100;
 pub enum Position {
     /// On Us: `[low, high]` spans, sorted, never overlapping.
     U { u: Vec<[u32; 2]> },
-    /// In the rack, on no U.
-    Shelf,
+    /// On a shelf: on no U (`u` empty), or on the shelf occupying one span.
+    Shelf {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        u: Vec<[u32; 2]>,
+    },
     /// Beside or under the rack, on no U.
     FreeStanding,
 }
@@ -90,16 +95,33 @@ pub struct PositionError {
 }
 
 /// Parse a written position. The grammar, case- and space-insensitive:
-/// `shelf` | `free-standing` | ITEM (`,` ITEM)*, where ITEM is `[U]N` or
-/// `[U]N-[U]M` (a hyphen or an en dash, either order). Spans come back
-/// sorted. `0` is out of range; anything else unreadable is `Unreadable`.
+/// `free-standing` | `shelf` [ITEM] | ITEM (`,` ITEM)*, where ITEM is `[U]N`
+/// or `[U]N-[U]M` (a hyphen or an en dash, either order). A shelf takes one
+/// span at most. Spans come back sorted. `0` is out of range; anything else
+/// unreadable is `Unreadable`.
 pub fn parse_position(text: &str) -> Result<Position, PositionErrorReason> {
     let t = text.trim().to_lowercase();
-    match t.as_str() {
-        "shelf" => return Ok(Position::Shelf),
-        "free-standing" => return Ok(Position::FreeStanding),
-        _ => {}
+    if t == "free-standing" {
+        return Ok(Position::FreeStanding);
     }
+    if let Some(rest) = t.strip_prefix("shelf") {
+        if rest.is_empty() {
+            return Ok(Position::Shelf { u: Vec::new() });
+        }
+        if !rest.starts_with(char::is_whitespace) {
+            return Err(PositionErrorReason::Unreadable);
+        }
+        let u = spans(rest)?;
+        if u.len() != 1 {
+            return Err(PositionErrorReason::Unreadable);
+        }
+        return Ok(Position::Shelf { u });
+    }
+    Ok(Position::U { u: spans(&t)? })
+}
+
+/// One or more ITEMs, comma-separated: sorted, disjoint spans.
+fn spans(t: &str) -> Result<Vec<[u32; 2]>, PositionErrorReason> {
     let mut spans = Vec::new();
     for item in t.split(',') {
         let parts: Vec<&str> = item.split(['-', '\u{2013}']).collect();
@@ -121,7 +143,7 @@ pub fn parse_position(text: &str) -> Result<Position, PositionErrorReason> {
     if spans.windows(2).any(|w| w[1][0] <= w[0][1]) {
         return Err(PositionErrorReason::RepeatsU);
     }
-    Ok(Position::U { u: spans })
+    Ok(spans)
 }
 
 /// One U number: an optional `U`, then one to three digits.
@@ -214,9 +236,10 @@ pub(super) fn derive(
     for (id, (units, _)) in &racks {
         elevations.insert(id.to_string(), Elevation { units: *units });
     }
-    // Each item's position, and the Us it claims per rack.
+    // Each item's position, and the Us each claimant takes per rack.
     let mut positions = BTreeMap::new();
-    let mut claims: BTreeMap<&str, BTreeMap<u32, BTreeSet<&str>>> = BTreeMap::new();
+    let mut claims: BTreeMap<&str, BTreeMap<u32, BTreeSet<Claimant<'_>>>> = BTreeMap::new();
+    let mut shelves: BTreeMap<(&str, [u32; 2]), BTreeSet<&str>> = BTreeMap::new();
     for (id, node) in &by_id {
         let anchors = model.anchors.get(*id).map(Vec::as_slice).unwrap_or(&[]);
         let rack = match anchors {
@@ -236,19 +259,25 @@ pub(super) fn derive(
             continue;
         };
         let pos = match parse_position(text) {
-            Ok(Position::U { u }) if u.iter().any(|s| s[1] > *units) => {
+            Ok(Position::U { u } | Position::Shelf { u }) if u.iter().any(|s| s[1] > *units) => {
                 Err(PositionErrorReason::OutOfRange)
             }
             other => other,
         };
         match pos {
             Ok(pos) => {
-                if let Position::U { u } = &pos {
-                    let rack_claims = claims.entry(rack).or_default();
-                    for s in u {
-                        for n in s[0]..=s[1] {
-                            rack_claims.entry(n).or_default().insert(id);
-                        }
+                let (who, u) = match &pos {
+                    Position::U { u } => (Claimant::Item(id), u.as_slice()),
+                    Position::Shelf { u } if !u.is_empty() => {
+                        shelves.entry((rack, u[0])).or_default().insert(id);
+                        (Claimant::Shelf(u[0]), u.as_slice())
+                    }
+                    _ => (Claimant::Item(id), &[][..]),
+                };
+                let rack_claims = claims.entry(rack).or_default();
+                for s in u {
+                    for n in s[0]..=s[1] {
+                        rack_claims.entry(n).or_default().insert(who);
                     }
                 }
                 positions.insert(id.to_string(), pos);
@@ -261,7 +290,7 @@ pub(super) fn derive(
             }
         }
     }
-    model.position_conflicts = conflicts(&claims);
+    model.position_conflicts = conflicts(&claims, &shelves);
     model.position_errors = errors.into_iter().collect();
     for n in &mut model.nodes {
         n.position = positions.remove(&n.id);
@@ -269,12 +298,32 @@ pub(super) fn derive(
     }
 }
 
-/// Maximal runs of consecutive Us with one set of two or more claimants.
-fn conflicts(claims: &BTreeMap<&str, BTreeMap<u32, BTreeSet<&str>>>) -> Vec<PositionConflict> {
+/// What takes a U: one item, or one shelf (every item stating its span).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Claimant<'a> {
+    Item(&'a str),
+    Shelf([u32; 2]),
+}
+
+type Shelves<'a> = BTreeMap<(&'a str, [u32; 2]), BTreeSet<&'a str>>;
+
+/// Maximal runs of consecutive Us with one set of two or more claimants,
+/// each naming every item those claimants stand for.
+fn conflicts(
+    claims: &BTreeMap<&str, BTreeMap<u32, BTreeSet<Claimant<'_>>>>,
+    shelves: &Shelves<'_>,
+) -> Vec<PositionConflict> {
     let mut out = Vec::new();
     for (rack, us) in claims {
         let mut run: Option<PositionConflict> = None;
         for (u, who) in us.iter().filter(|(_, w)| w.len() > 1) {
+            let who: BTreeSet<&str> = who
+                .iter()
+                .flat_map(|c| match c {
+                    Claimant::Item(id) => vec![*id],
+                    Claimant::Shelf(s) => shelves[&(*rack, *s)].iter().copied().collect(),
+                })
+                .collect();
             let who: Vec<String> = who.iter().map(|s| s.to_string()).collect();
             match &mut run {
                 Some(r) if r.u[1] + 1 == *u && r.claims == who => r.u[1] = *u,

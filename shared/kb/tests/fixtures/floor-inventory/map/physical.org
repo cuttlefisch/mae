@@ -295,3 +295,20 @@ Seed: one item on four separate Us.
 :INSTALLED_IN: [[id:rack:l4][l4]]
 :END:
 Seed: in the rack, its position not stated yet. Not an error.
+
+* Media converter 1
+:PROPERTIES:
+:ID: dev:media-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U10-9
+:END:
+Seed: two items on one shelf at U10-9, sharing it with no conflict.
+
+* Media converter 2
+:PROPERTIES:
+:ID: dev:media-2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U9-10
+:END:

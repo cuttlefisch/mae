@@ -35,5 +35,6 @@ all `0..1`). Devices with ports carry a `ports` record table.
 | Two items on one U (E6) | `dev:array-l4` and `ups:l4` both on U04–05: listed in a conflict, neither drawn at a U | `sw:s1` on U42 over `fw:edge` on U41: touching, on different floors, no conflict |
 | One item on several Us | `dev:panels-l4` on U28, 25, 22 and 14 | `dev:s1-1` on one span, U20–19 |
 | In a rack, on no U | `dev:modem-s2` on the shelf; `dev:tower-l4` free-standing | `dev:nas-1` on a shelf in the lab, in no rack: no position at all |
+| Items sharing a shelf on Us | `dev:media-1` and `dev:media-2` both on the shelf at U10–9 | `dev:array-l4` and `ups:l4` on U04–05 as plain Us: a conflict |
 | Position unstated | `dev:kvm-l4`, in `rack:l4` with no `RACK_U`: not an error | `dev:bench-1` states U10 but rests on two things: `not-in-elevation` |
 | Rack heights | `rack:l1` and `rack:l2` state 24 | the other racks state none and take the type's 42 |

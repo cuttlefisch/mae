@@ -334,6 +334,54 @@
       }
     },
     {
+      "id": "dev:media-1",
+      "kind": "device",
+      "label": "Media converter 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:media-1"
+      },
+      "position": {
+        "mount": "shelf",
+        "u": [
+          [
+            9,
+            10
+          ]
+        ]
+      }
+    },
+    {
+      "id": "dev:media-2",
+      "kind": "device",
+      "label": "Media converter 2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:media-2"
+      },
+      "position": {
+        "mount": "shelf",
+        "u": [
+          [
+            9,
+            10
+          ]
+        ]
+      }
+    },
+    {
       "id": "dev:modem-s2",
       "kind": "device",
       "label": "Modem S2",
@@ -1203,6 +1251,12 @@
     "dev:l2-1": [
       "rack:l2"
     ],
+    "dev:media-1": [
+      "rack:s2"
+    ],
+    "dev:media-2": [
+      "rack:s2"
+    ],
     "dev:modem-s2": [
       "rack:s2"
     ],
@@ -1413,6 +1467,16 @@
     {
       "from": "dev:l2-1",
       "to": "rack:l2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:media-1",
+      "to": "rack:s2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:media-2",
+      "to": "rack:s2",
       "rel": "installed-in"
     },
     {
