@@ -53,10 +53,15 @@ export type Gesture = {
     key: string;
     shift: boolean;
 }
-/** Double-click on a node or region: centre on its world point. */
+/**
+ * Double-click on a node or region: centre on its world point. With `zoom`,
+ * also zoom in to at least that (a rack whose items are too thin to click,
+ * B9); never out.
+ */
  | {
     kind: "centre";
     point: P3;
+    zoom?: number;
 } | {
     kind: "reset";
 };

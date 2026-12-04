@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A rack item's hit target is its block on screen (ADR-122 Amendment 3, B9).
 import { describe, expect, it } from "vitest";
-import { MIN_BLOCK_HIT, parallelogram, type Vec } from "../src/stack/hit-box";
+import { MIN_BLOCK_HIT, parallelogram, zoomToClick, type Vec } from "../src/stack/hit-box";
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -76,6 +76,21 @@ describe("parallelogram", () => {
       );
     }
     expect(parallelogram({ x: 2, y: 1 }, { x: 4, y: 2 })!.thickness).toBe(0);
+  });
+
+  it("zooms a thin target to clickable, with room to spare, and never out", () => {
+    const r = rng(11);
+    for (let i = 0; i < 200; i++) {
+      const thin = 0.1 + r() * 8;
+      const zoom = 0.5 + r() * 4;
+      const z = zoomToClick(thin, zoom);
+      expect(z).toBeGreaterThanOrEqual(zoom);
+      // screen size is linear in zoom: at z the target is at least the minimum
+      expect((thin * z) / zoom).toBeGreaterThanOrEqual(MIN_BLOCK_HIT - 1e-9);
+      if (thin >= MIN_BLOCK_HIT * 1.1) expect(z).toBe(zoom);
+    }
+    expect(zoomToClick(0, 1)).toBe(Number.POSITIVE_INFINITY);
+    expect(zoomToClick(Number.NaN, 1)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("refuses a vector that is not a number", () => {

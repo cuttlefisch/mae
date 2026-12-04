@@ -46,7 +46,8 @@ interface Fake extends Renderer {
  * down the page a little, at 30 px a unit. With `fit`, the scale is set so the
  * widest slab's left rim lands 5 px inside the stage, whatever the fixture's sizes.
  */
-function fake(fit = false): Fake {
+/** `zooms`: the projection scales with the last camera's zoom, as an orthographic camera's does. */
+function fake(fit = false, zooms = false): Fake {
   let px = 30;
   const f: Fake = {
     scenes: [],
@@ -62,7 +63,10 @@ function fake(fit = false): Fake {
     setCamera: (c) => void f.cameras.push(c),
     setTheme: () => {},
     resize: () => {},
-    project: (p: P3) => ({ x: W / 2 + p[0] * px, y: H / 2 - p[1] * px + p[2] * 8 }),
+    project: (p: P3) => {
+      const z = zooms ? (f.cameras.at(-1)?.zoom ?? 1) : 1;
+      return { x: W / 2 + p[0] * px * z, y: H / 2 + (-p[1] * px + p[2] * 8) * z };
+    },
     solidHeight: (_s, scale) => 0.6 * scale,
     render: () => void f.renders++,
     destroy: () => void f.destroys++,
@@ -86,10 +90,10 @@ const inventoryDoc = (): unknown =>
     ),
   );
 
-function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false) {
+function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false, zooms = false) {
   root = document.createElement("div");
   document.body.append(root);
-  const r = fake(fit);
+  const r = fake(fit, zooms);
   const v = mount(root, doc, { renderer: () => r, locale: "es", ...opts });
   views.push(v);
   return { v, r };
@@ -692,5 +696,63 @@ describe("rack elevations in the view (B9)", () => {
       expect(scene.nodes.find((n) => n.id === id)!.blocks).toBeUndefined();
     }
     expect(button("dev:panels-l4").dataset.conflict).toBeUndefined();
+  });
+});
+
+describe("a rack whose devices are too small to click (B9)", () => {
+  const rackLabel = (id: string) =>
+    root.querySelector<HTMLButtonElement>(
+      `button.mae-floors3d-region[data-id="${id}"][data-role="region"]`,
+    )!;
+  const s1 = ["dev:s1-1", "dev:s1-2", "ups:s1"];
+
+  it("says so, and centring on it zooms in until they are clickable", async () => {
+    const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    // 2U blocks are about 2 px deep in this projection at zoom 1
+    expect(v.thinIn("rack:s1")).toBe(true);
+    expect(s1.map((id) => button(id).dataset.thin)).toEqual(["true", "true", "true"]);
+    expect(rackLabel("rack:s1").getAttribute("aria-description")).toBe(
+      "doble clic para ver sus equipos",
+    );
+    expect(rackLabel("rack:s1").title).toContain("doble clic para ver sus equipos");
+    // not a rack, or no such id: never thin
+    expect(v.thinIn("dev:s1-1")).toBe(false);
+    expect(v.thinIn("room:lab")).toBe(false);
+    expect(v.thinIn("nope")).toBe(false);
+
+    const before = r.cameras.at(-1)!.zoom;
+    v.centreOn("rack:s1");
+    await frame();
+    const after = r.cameras.at(-1)!.zoom;
+    expect(after).toBeGreaterThan(before);
+    expect(v.thinIn("rack:s1")).toBe(false);
+    expect(s1.map((id) => button(id).dataset.thin)).toEqual(["false", "false", "false"]);
+    expect(rackLabel("rack:s1").hasAttribute("aria-description")).toBe(false);
+    expect(rackLabel("rack:s1").title).toBe(rackLabel("rack:s1").textContent);
+
+    // centring on it again, or on a node, zooms no further
+    v.centreOn("rack:s1");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBe(after);
+    v.centreOn("dev:s1-1");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBe(after);
+  });
+
+  it("double-clicking its label does what centreOn does; one click still selects it", async () => {
+    const picked: (string | null)[] = [];
+    const { v, r } = open({ onSelect: (id) => picked.push(id) }, inventoryDoc(), true, true);
+    await frame();
+    expect(v.thinIn("rack:s2")).toBe(true);
+    const label = rackLabel("rack:s2");
+    label.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await frame();
+    expect(picked).toEqual(["rack:s2"]);
+    expect(r.cameras.at(-1)!.zoom).toBe(1);
+    label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(1);
+    expect(v.thinIn("rack:s2")).toBe(false);
   });
 });
