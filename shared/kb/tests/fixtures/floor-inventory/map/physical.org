@@ -1,0 +1,236 @@
+* North campus
+:PROPERTIES:
+:ID: site:north
+:KIND: site
+:END:
+
+* Building One
+:PROPERTIES:
+:ID: building:one
+:KIND: building
+:LOCATED_IN: [[id:site:north][north]]
+:END:
+
+* Ground floor
+:PROPERTIES:
+:ID: area:ground
+:KIND: area
+:LOCATED_IN: [[id:building:one][one]]
+:END:
+
+* Office floor
+:PROPERTIES:
+:ID: area:office
+:KIND: area
+:LOCATED_IN: [[id:building:one][one]]
+:END:
+
+* Server room
+:PROPERTIES:
+:ID: room:server
+:KIND: room
+:LOCATED_IN: [[id:area:ground][ground]]
+:END:
+
+* Lab
+:PROPERTIES:
+:ID: room:lab
+:KIND: room
+:LOCATED_IN: [[id:area:ground][ground]]
+:END:
+
+* Open-plan office
+:PROPERTIES:
+:ID: room:open-plan
+:KIND: room
+:LOCATED_IN: [[id:area:office][office]]
+:END:
+
+* Meeting room Orion
+:PROPERTIES:
+:ID: room:orion
+:KIND: room
+:LOCATED_IN: [[id:area:office][office]]
+:END:
+
+* Meeting room Lyra
+:PROPERTIES:
+:ID: room:lyra
+:KIND: room
+:LOCATED_IN: [[id:area:office][office]]
+:END:
+
+* Desk 1
+:PROPERTIES:
+:ID: desk:1
+:KIND: desk
+:LOCATED_IN: [[id:room:open-plan][open-plan]]
+:END:
+
+* Desk 2
+:PROPERTIES:
+:ID: desk:2
+:KIND: desk
+:LOCATED_IN: [[id:room:open-plan][open-plan]]
+:END:
+
+* Desk 3
+:PROPERTIES:
+:ID: desk:3
+:KIND: desk
+:LOCATED_IN: [[id:room:open-plan][open-plan]]
+:END:
+
+* Desk 4
+:PROPERTIES:
+:ID: desk:4
+:KIND: desk
+:LOCATED_IN: [[id:room:open-plan][open-plan]]
+:END:
+
+* Rack S1
+:PROPERTIES:
+:ID: rack:s1
+:KIND: rack
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+
+* Rack S2
+:PROPERTIES:
+:ID: rack:s2
+:KIND: rack
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+
+* Rack L1
+:PROPERTIES:
+:ID: rack:l1
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:POWERED_BY: [[id:ups:l1][l1]]
+:END:
+
+* Rack L2
+:PROPERTIES:
+:ID: rack:l2
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+
+* Rack L3
+:PROPERTIES:
+:ID: rack:l3
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+
+* Rack L4
+:PROPERTIES:
+:ID: rack:l4
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+
+* UPS S1
+:PROPERTIES:
+:ID: ups:s1
+:KIND: ups
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:END:
+
+* UPS L1
+:PROPERTIES:
+:ID: ups:l1
+:KIND: ups
+:INSTALLED_IN: [[id:rack:l1][l1]]
+:END:
+
+* Server S1-1
+:PROPERTIES:
+:ID: dev:s1-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:END:
+#+NAME: ports
+| port  | peer                                        | peer_port | speed | media | parent | mac               | ip         | subnet                      |
+|-------+---------------------------------------------+-----------+-------+-------+--------+-------------------+------------+-----------------------------|
+| eno1  | [[id:sw:s1][s1]]                            | ge-1      | 10G   | sfp   |        | 02:00:00:00:01:01 |            |                             |
+| eno2  |                                             |           |       |       |        |                   |            |                             |
+| vmbr0 | [[id:vm:web-1][web-1]] [[id:vm:db-1][db-1]] |           |       |       | eno1   |                   | 192.0.2.11 | [[id:net:servers][servers]] |
+
+* Server S1-2
+:PROPERTIES:
+:ID: dev:s1-2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:END:
+#+NAME: ports
+| port  | peer             | peer_port | lag   | ip         | subnet                      |
+|-------+------------------+-----------+-------+------------+-----------------------------|
+| eno1  | [[id:sw:s1][s1]] | ge-2      | bond0 |            |                             |
+| eno2  | [[id:sw:s2][s2]] | ge-2      | bond0 |            |                             |
+| bond0 |                  |           |       | 192.0.2.12 | [[id:net:servers][servers]] |
+
+* Server S2-1
+:PROPERTIES:
+:ID: dev:s2-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:END:
+#+NAME: ports
+| port  | peer             | peer_port | parent | ip         | subnet                      |
+|-------+------------------+-----------+--------+------------+-----------------------------|
+| eno1  | [[id:sw:s2][s2]] | ge-1      |        |            |                             |
+| eno2  |                  |           |        |            |                             |
+| vmbr0 |                  |           | eno1   | 192.0.2.21 | [[id:net:servers][servers]] |
+
+* Build machine L2-1
+:PROPERTIES:
+:ID: dev:l2-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:l2][l2]]
+:END:
+#+NAME: ports
+| port | peer             | peer_port | ip           | subnet              |
+|------+------------------+-----------+--------------+---------------------|
+| eno1 | [[id:sw:l1][l1]] | ge-1      | 203.0.113.21 | [[id:net:lab][lab]] |
+
+* Lab NAS
+:PROPERTIES:
+:ID: dev:nas-1
+:KIND: device
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+Sits on a shelf in the lab, in no rack.
+#+NAME: ports
+| port | peer             | peer_port | ip           | subnet              |
+|------+------------------+-----------+--------------+---------------------|
+| eth0 | [[id:sw:l1][l1]] | ge-2      | 203.0.113.30 | [[id:net:lab][lab]] |
+
+* Orion screen
+:PROPERTIES:
+:ID: dev:screen-orion
+:KIND: device
+:INSTALLED_IN: [[id:room:orion][orion]]
+:END:
+
+* Bench rig
+:PROPERTIES:
+:ID: dev:bench-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:l3][l3]] [[id:room:lab][lab]]
+:END:
+Seed: two placement targets. Drawn unplaced and named; never picked.
+
+* Laptop 1
+:PROPERTIES:
+:ID: dev:laptop-1
+:KIND: device
+:END:
+A laptop on Wi-Fi: no wired ports, one wireless row with its address.
+#+NAME: ports
+| port | peer                   | ip            | ssid        | subnet                    |
+|------+------------------------+---------------+-------------+---------------------------|
+| wifi | [[id:ap:orion][orion]] | 198.51.100.41 | north-staff | [[id:net:office][office]] |
