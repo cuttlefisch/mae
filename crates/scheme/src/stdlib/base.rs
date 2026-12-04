@@ -650,12 +650,16 @@ fn register_list_ops(vm: &mut Vm) {
         ;; List operations build in reverse and `reverse` once, so they run
         ;; in constant stack: a recursive (cons (f x) (map f rest)) overflows
         ;; the VM's frame limit on a list of a few thousand elements.
+        ;; The loops are global %helpers, not named lets: a named let's
+        ;; closure holds a cell holding itself, an Rc cycle that leaked the
+        ;; closure and everything it captured (here: f) on every call.
         ;; R7RS §6.10 map — single-list only; multi-list via internal helpers
-        (define (map1 f lst)
-          (let loop ((l lst) (acc '()))
-            (if (null? l)
-                (reverse acc)
-                (loop (cdr l) (cons (f (car l)) acc)))))
+        (define (%map1 f l acc)
+          (if (null? l)
+              (reverse acc)
+              (%map1 f (cdr l) (cons (f (car l)) acc))))
+
+        (define (map1 f lst) (%map1 f lst '()))
 
         ;; Check if any list in the list-of-lists is null
         (define (any-null? lsts)
@@ -667,10 +671,12 @@ fn register_list_ops(vm: &mut Vm) {
           (if (null? (cdr lsts))
               (map1 f (car lsts))
               ;; Multi-list: stop at shortest list
-              (let loop ((ls lsts) (acc '()))
-                (if (any-null? ls)
-                    (reverse acc)
-                    (loop (map1 cdr ls) (cons (apply f (map1 car ls)) acc))))))
+              (%map-n f lsts '())))
+
+        (define (%map-n f ls acc)
+          (if (any-null? ls)
+              (reverse acc)
+              (%map-n f (map1 cdr ls) (cons (apply f (map1 car ls)) acc))))
 
         ;; R7RS §6.10 for-each — single and multi-list
         (define (for-each1 f lst)
@@ -681,18 +687,21 @@ fn register_list_ops(vm: &mut Vm) {
         (define (for-each f . lsts)
           (if (null? (cdr lsts))
               (for-each1 f (car lsts))
-              (let loop ((ls lsts))
-                (if (any-null? ls)
-                    (void)
-                    (begin
-                      (apply f (map1 car ls))
-                      (loop (map1 cdr ls)))))))
+              (%for-each-n f lsts)))
 
-        (define (filter pred lst)
-          (let loop ((l lst) (acc '()))
-            (cond ((null? l) (reverse acc))
-                  ((pred (car l)) (loop (cdr l) (cons (car l) acc)))
-                  (else (loop (cdr l) acc)))))
+        (define (%for-each-n f ls)
+          (if (any-null? ls)
+              (void)
+              (begin
+                (apply f (map1 car ls))
+                (%for-each-n f (map1 cdr ls)))))
+
+        (define (%filter pred l acc)
+          (cond ((null? l) (reverse acc))
+                ((pred (car l)) (%filter pred (cdr l) (cons (car l) acc)))
+                (else (%filter pred (cdr l) acc))))
+
+        (define (filter pred lst) (%filter pred lst '()))
 
         (define (fold-left f init lst)
           (if (null? lst)
@@ -829,22 +838,23 @@ fn register_list_ops(vm: &mut Vm) {
                           val))))))
 
         ;; R7RS §6.4: member with optional comparator
-        (define (member obj lst . rest)
-          (let ((compare (if (null? rest) equal? (car rest))))
-            (let loop ((l lst))
-              (cond
-                ((null? l) #f)
+        ;; Global helpers, not named lets: see %map1.
+        (define (%member obj l compare)
+          (cond ((null? l) #f)
                 ((compare obj (car l)) l)
-                (else (loop (cdr l)))))))
+                (else (%member obj (cdr l) compare))))
+
+        (define (member obj lst . rest)
+          (%member obj lst (if (null? rest) equal? (car rest))))
 
         ;; R7RS §6.4: assoc with optional comparator
-        (define (assoc obj alist . rest)
-          (let ((compare (if (null? rest) equal? (car rest))))
-            (let loop ((l alist))
-              (cond
-                ((null? l) #f)
+        (define (%assoc obj l compare)
+          (cond ((null? l) #f)
                 ((compare obj (caar l)) (car l))
-                (else (loop (cdr l)))))))
+                (else (%assoc obj (cdr l) compare))))
+
+        (define (assoc obj alist . rest)
+          (%assoc obj alist (if (null? rest) equal? (car rest))))
 
         ;; R7RS §5.5 define-record-type
         ;; Implemented as a Rust-side function (registered below) because:

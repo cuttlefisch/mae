@@ -14546,3 +14546,39 @@ fn multi_list_map_stops_at_the_shortest() {
     assert_eq!(eval("(map + '(1 2 3) '(10 20))").to_string(), "(11 22)");
     assert_eq!(eval("(map + '() '(1))").to_string(), "()");
 }
+
+// --- Calls do not leak what their closures capture ---
+// The heap is reference-counted with no cycle collector, so a closure that
+// reaches itself through a captured cell is never freed. That kept every
+// value a named-let loop captured alive forever: about 10 KB per call when
+// the capture was a 10 KB string.
+
+/// After `expr` runs and `keep` is dropped from the globals, the string
+/// `keep` named must have exactly one owner left: this test's handle.
+fn owners_after(expr: &str) -> usize {
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!("((lambda (s) {expr}) keep)")).unwrap();
+    vm.eval("(set! keep #f)").unwrap();
+    std::rc::Rc::strong_count(&handle)
+}
+
+#[test]
+fn list_ops_do_not_leak_captures() {
+    for expr in [
+        "(map (lambda (x) (string-length s)) '(1 2 3))",
+        "(map (lambda (x y) (string-length s)) '(1 2) '(3 4))",
+        "(for-each (lambda (x y) (string-length s)) '(1 2) '(3 4))",
+        "(filter (lambda (x) (string? s)) '(1 2 3))",
+        "(fold-right (lambda (x acc) (string-length s)) 0 '(1 2 3))",
+        "(member s (list 1 s))",
+        "(assoc s (list (cons s 1)))",
+    ] {
+        assert_eq!(owners_after(expr), 1, "leaked a capture: {expr}");
+    }
+}
