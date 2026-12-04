@@ -543,6 +543,7 @@ Source: `crates/scheme/src/lib.rs`
 |------|------|
 | `runtime` | mod |
 | `compiler` | mod |
+| `cycles` | mod |
 | `env` | mod |
 | `ffi` | mod |
 | `hash_table` | mod |

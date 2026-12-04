@@ -14701,6 +14701,140 @@ fn letrec_semantics_survive_the_define_expansion() {
     );
 }
 
+// --- the cycle collector, through Scheme ---
+
+fn gc_vm() -> Vm {
+    let mut vm = Vm::new();
+    stdlib::register_stdlib(&mut vm);
+    mae_scheme::introspect::register_introspection(&mut vm);
+    vm
+}
+
+/// Like `owners_after`, then a `(gc-collect!)` if `collect`.
+fn owners_after_gc(expr: &str, collect: bool) -> usize {
+    let mut vm = gc_vm();
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!("((lambda (s) {expr}) keep)")).unwrap();
+    vm.eval("(set! keep #f)").unwrap();
+    if collect {
+        vm.eval("(gc-collect!)").unwrap();
+    }
+    std::rc::Rc::strong_count(&handle)
+}
+
+const MUTUAL: [&str; 3] = [
+    "(define (ev? n) (string-length s) (if (= n 0) #t (od? (- n 1)))) \
+     (define (od? n) (if (= n 0) #f (ev? (- n 1)))) (ev? 10)",
+    "(letrec ((ev? (lambda (n) (string-length s) (if (= n 0) #t (od? (- n 1))))) \
+              (od? (lambda (n) (if (= n 0) #f (ev? (- n 1)))))) (ev? 10))",
+    // A closure stored in a list that a variable it captures holds.
+    "(define handlers '()) \
+     (set! handlers (list (lambda () (string-length s) handlers))) \
+     ((car handlers))",
+];
+
+#[test]
+fn gc_collect_frees_mutual_recursion_and_stored_closures() {
+    for expr in MUTUAL {
+        // The cycle is real: refcounting alone keeps the capture.
+        assert_eq!(
+            owners_after_gc(expr, false),
+            2,
+            "no cycle to collect: {expr}"
+        );
+        assert_eq!(owners_after_gc(expr, true), 1, "cycle survived: {expr}");
+    }
+}
+
+#[test]
+fn collections_run_automatically() {
+    // Each call leaves a cycle; without a collector all 30,000 would hold
+    // the string.
+    let mut vm = gc_vm();
+    vm.eval("(define keep (make-string 64 #\\a))").unwrap();
+    let handle = match vm.eval("keep").unwrap() {
+        Value::String(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    vm.eval(&format!(
+        "(define (once s) {}) \
+         (let loop ((i 0)) (when (< i 30000) (once keep) (loop (+ i 1))))",
+        MUTUAL[0]
+    ))
+    .unwrap();
+    let owners = std::rc::Rc::strong_count(&handle);
+    assert!(owners < 10_000, "{owners} owners after 30,000 calls");
+    let stats = vm.gc_stats_now();
+    assert!(stats.collections_count >= 1, "{stats:?}");
+    assert!(stats.cells_cleared >= 20_000, "{stats:?}");
+}
+
+#[test]
+fn gc_collect_leaves_live_state_alone() {
+    let vm_eval = |code: &str| {
+        let mut vm = gc_vm();
+        vm.eval(code).unwrap().to_string()
+    };
+    // Counters whose cells are live in closures held by a list.
+    assert_eq!(
+        vm_eval(
+            "(define (make-counter) (let ((n 0)) (lambda () (set! n (+ n 1)) n))) \
+             (define cs (list (make-counter) (make-counter))) \
+             ((car cs)) (gc-collect!) ((car cs)) (gc-collect!) \
+             (list ((car cs)) ((cadr cs)))"
+        ),
+        "(3 1)"
+    );
+    // Collecting deep inside mutual recursion, whose cells only frames and
+    // the running closures hold.
+    assert_eq!(
+        vm_eval(
+            "(define (f k) \
+               (define (ev? n) (if (= n 0) (begin (gc-collect!) #t) (od? (- n 1)))) \
+               (define (od? n) (if (= n 0) (begin (gc-collect!) #f) (ev? (- n 1)))) \
+               (list (ev? k) (od? k) (ev? (+ k 1)))) \
+             (f 7)"
+        ),
+        "(#f #t #t)"
+    );
+    // A generator whose state a continuation holds.
+    assert_eq!(
+        vm_eval(
+            "(define (gen lst) \
+               (define return #f) \
+               (define resume #f) \
+               (lambda () \
+                 (call/cc (lambda (r) \
+                   (set! return r) \
+                   (if resume \
+                       (resume #f) \
+                       (begin \
+                         (for-each (lambda (x) \
+                                     (call/cc (lambda (k) (set! resume k) (return x)))) \
+                                   lst) \
+                         (set! resume (lambda (v) (return 'done))) \
+                         (return 'done))))))) \
+             (define g (gen '(1 2 3))) \
+             (define a (g)) (gc-collect!) (define b (g)) (gc-collect!) \
+             (list a b (g) (g))"
+        ),
+        "(1 2 3 done)"
+    );
+    // Collecting reports what it cleared, and counts.
+    let mut vm = gc_vm();
+    vm.eval(&format!("((lambda (s) {}) \"x\")", MUTUAL[0]))
+        .unwrap();
+    let before = vm.gc_stats_now().collections_count;
+    let cleared = vm.eval("(gc-collect!)").unwrap();
+    assert!(matches!(cleared, Value::Int(n) if n >= 2), "{cleared:?}");
+    assert_eq!(vm.eval("(gc-collect!)").unwrap(), Value::Int(0));
+    assert_eq!(vm.gc_stats_now().collections_count, before + 2);
+}
+
 #[test]
 fn named_let_semantics_survive_the_self_binding() {
     // The loop name escapes and stays callable.

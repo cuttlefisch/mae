@@ -23,6 +23,7 @@
 pub mod runtime;
 
 pub mod compiler;
+pub mod cycles;
 pub mod env;
 pub mod ffi;
 pub mod hash_table;

@@ -171,8 +171,11 @@ pub struct Vm {
     /// Captured by call/cc and used to compute which thunks to run
     /// when a continuation crosses dynamic-wind boundaries.
     pub winders: Vec<Winder>,
-    /// GC statistics for observability.
+    /// GC statistics for observability. Read them through `gc_stats_now`,
+    /// which adds the cycle collector's counters.
     pub gc_stats: GcStats,
+    /// The cycle collector, shared with `(gc-collect!)`.
+    pub cycles: Rc<RefCell<crate::cycles::CycleCollector>>,
     /// Active breakpoints: file → set of line numbers.
     pub breakpoints: HashMap<String, HashSet<u32>>,
     /// Current step mode for the debugger.
@@ -214,14 +217,44 @@ pub struct Vm {
 pub struct GcStats {
     /// Number of eval calls processed.
     pub eval_count: u64,
-    /// Number of gc-collect! calls.
+    /// Cycle collections that ran to completion, automatic and explicit.
     pub collections_count: u64,
+    /// Cells and vectors the cycle collector cleared, in total.
+    pub cells_cleared: u64,
     /// Number of globals at last measurement.
     pub globals_count: usize,
     /// Stack high-water mark.
     pub stack_hwm: usize,
     /// Frame high-water mark.
     pub frame_hwm: usize,
+}
+
+impl GcStats {
+    /// The statistics as `(name . count)` pairs, in `(gc-stats)` order.
+    pub fn entries(&self) -> Vec<(&'static str, i64)> {
+        vec![
+            ("eval-count", self.eval_count as i64),
+            ("collections", self.collections_count as i64),
+            ("cells-cleared", self.cells_cleared as i64),
+            ("globals-count", self.globals_count as i64),
+            ("stack-hwm", self.stack_hwm as i64),
+            ("frame-hwm", self.frame_hwm as i64),
+        ]
+    }
+
+    /// The statistics as a Scheme association list.
+    pub fn to_alist(&self) -> Value {
+        alist(self.entries())
+    }
+}
+
+fn alist(entries: Vec<(&'static str, i64)>) -> Value {
+    Value::list(
+        entries
+            .into_iter()
+            .map(|(k, v)| Value::cons(Value::symbol(k), Value::Int(v)))
+            .collect::<Vec<_>>(),
+    )
 }
 
 impl Vm {
@@ -238,6 +271,7 @@ impl Vm {
             load_paths: Vec::new(),
             winders: Vec::new(),
             gc_stats: GcStats::default(),
+            cycles: Rc::default(),
             breakpoints: HashMap::new(),
             step_mode: StepMode::Run,
             last_break_line: None,
@@ -308,34 +342,31 @@ impl Vm {
         self.last_break_line = None;
     }
 
+    /// The GC statistics, with the cycle collector's counters.
+    pub fn gc_stats_now(&self) -> GcStats {
+        let mut stats = self.gc_stats.clone();
+        if let Ok(cycles) = self.cycles.try_borrow() {
+            stats.collections_count = cycles.collections;
+            stats.cells_cleared = cycles.cleared;
+        }
+        stats
+    }
+
+    /// Run an automatic cycle collection when enough captured cells have
+    /// accumulated (see `crate::cycles`).
+    fn collect_cycles_if_due(&mut self) {
+        if let Ok(mut cycles) = self.cycles.try_borrow_mut() {
+            if cycles.due() {
+                cycles.collect(crate::cycles::Reach::Closures);
+            }
+        }
+    }
+
     /// Return GC statistics as a Scheme association list.
     pub fn gc_stats_alist(&self) -> Value {
-        Value::list(vec![
-            Value::cons(
-                Value::symbol("eval-count"),
-                Value::Int(self.gc_stats.eval_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("collections"),
-                Value::Int(self.gc_stats.collections_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("globals-count"),
-                Value::Int(self.gc_stats.globals_count as i64),
-            ),
-            Value::cons(
-                Value::symbol("stack-hwm"),
-                Value::Int(self.gc_stats.stack_hwm as i64),
-            ),
-            Value::cons(
-                Value::symbol("frame-hwm"),
-                Value::Int(self.gc_stats.frame_hwm as i64),
-            ),
-            Value::cons(
-                Value::symbol("code-pool-size"),
-                Value::Int(self.code_pool.len() as i64),
-            ),
-        ])
+        let mut entries = self.gc_stats_now().entries();
+        entries.push(("code-pool-size", self.code_pool.len() as i64));
+        alist(entries)
     }
 
     /// Register a Rust function as a global.
@@ -1201,6 +1232,7 @@ impl Vm {
                                     };
                                     let new_cell = Rc::new(RefCell::new(val));
                                     frame.local_cells.insert(*idx, new_cell.clone());
+                                    self.cycles.borrow_mut().register(&new_cell);
                                     new_cell
                                 }
                             }
@@ -1227,6 +1259,7 @@ impl Vm {
                         module_env: self.library_env.clone(),
                     };
                     self.stack.push(Value::Closure(Rc::new(closure)));
+                    self.collect_cycles_if_due();
                 }
 
                 Op::CaptureCc => {

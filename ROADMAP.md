@@ -299,7 +299,7 @@ All MAE-specific functionality lives in `(mae ...)` libraries:
 | `mae:` namespace, not flat global | Prevent collisions as API grows. Clear provenance | Emacs `emacs-`, Guile modules, Racket collections |
 | Async/yield via VM opcodes | `sleep`, `wait-for-file`, `wait-until` yield to host event loop | Guile fibers, Racket threads, Chez `engine` |
 | Rust FFI raises Scheme errors | `register_fn` returns `Result<Value, LispError>` | Guile's `scm_throw`, Racket's `raise` |
-| Rc-based GC (stage 1) | Simple, correct. Tracing GC planned for stage 2 | Architecture Principle #1 |
+| Rc-based GC (stage 1) + trial-deletion cycle collector | Refcounting frees acyclic garbage at once; self-recursion binds its name without a cell; a collector over captured cells breaks the remaining cycles. Tracing GC planned for stage 2 | Architecture Principle #1, CPython `gc` |
 | Bytecode VM, not tree-walking | Performance for hot paths (rendering hooks, input processing) | Guile 3.0, Chez, Racket BC |
 | Immutable strings (Rc<str>) | Thread-safe, SRFI-140 compatible | Racket, Chibi-Scheme |
 | Immutable pairs (Rc) | No RefCell overhead, simpler GC | Racket (default) |
