@@ -116,7 +116,8 @@ pub struct OAuthConfig {
     /// the not-found is identical for every caller (A5). Default none.
     pub site_title: std::collections::BTreeMap<String, String>,
     /// ADR-115: whether a KB's attachments are served here: `POST
-    /// /kb/<kb-id>/blobs` (an editor uploads) and `GET`/`HEAD
+    /// /kb/<kb-id>/blobs` (an editor uploads, or a listed approver while a
+    /// revision is open, ADR-113 D6) and `GET`/`HEAD
     /// /kb/<kb-id>/blobs/<sha256>` (a reader fetches), each gated by the KB's
     /// own access. Default false (principle #12). Needs a `DocStore`, like
     /// `kb_query_enabled`. The store lives under the collab data directory's

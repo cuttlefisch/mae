@@ -673,6 +673,27 @@ pub(crate) fn has_revisions(conn: &sqlite::Connection, kb_id: &str) -> Result<bo
     Ok(stmt.next()? == sqlite::State::Row)
 }
 
+/// Whether `kb_id` holds a revision in one of `states`.
+pub(crate) fn has_revision_in(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+    states: &[&str],
+) -> Result<bool, StorageError> {
+    if states.is_empty() {
+        return Ok(false);
+    }
+    let marks: Vec<String> = (0..states.len()).map(|i| format!("?{}", i + 2)).collect();
+    let mut stmt = conn.prepare(format!(
+        "SELECT 1 FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({}) LIMIT 1",
+        marks.join(", ")
+    ))?;
+    stmt.bind((1, kb_id))?;
+    for (i, st) in states.iter().enumerate() {
+        stmt.bind((i + 2, *st))?;
+    }
+    Ok(stmt.next()? == sqlite::State::Row)
+}
+
 /// Which of `node_ids` hold a revision of `kb_id`, in any state (E7).
 pub(crate) fn nodes_with_revisions(
     conn: &sqlite::Connection,
