@@ -241,6 +241,30 @@
       }
     },
     {
+      "id": "dev:array-l4",
+      "kind": "device",
+      "label": "Disk array L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:array-l4"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            4,
+            5
+          ]
+        ]
+      }
+    },
+    {
       "id": "dev:bench-1",
       "kind": "device",
       "label": "Bench rig",
@@ -256,6 +280,21 @@
       }
     },
     {
+      "id": "dev:kvm-l4",
+      "kind": "device",
+      "label": "KVM L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:kvm-l4"
+      }
+    },
+    {
       "id": "dev:l2-1",
       "kind": "device",
       "label": "Build machine L2-1",
@@ -268,6 +307,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:l2-1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            11,
+            12
+          ]
+        ]
       }
     },
     {
@@ -286,6 +334,24 @@
       }
     },
     {
+      "id": "dev:modem-s2",
+      "kind": "device",
+      "label": "Modem S2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:modem-s2"
+      },
+      "position": {
+        "mount": "shelf"
+      }
+    },
+    {
       "id": "dev:nas-1",
       "kind": "device",
       "label": "Lab NAS",
@@ -301,6 +367,42 @@
       }
     },
     {
+      "id": "dev:panels-l4",
+      "kind": "device",
+      "label": "Patch panels L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:panels-l4"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            14,
+            14
+          ],
+          [
+            22,
+            22
+          ],
+          [
+            25,
+            25
+          ],
+          [
+            28,
+            28
+          ]
+        ]
+      }
+    },
+    {
       "id": "dev:s1-1",
       "kind": "device",
       "label": "Server S1-1",
@@ -313,6 +415,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:s1-1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            19,
+            20
+          ]
+        ]
       }
     },
     {
@@ -328,6 +439,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:s1-2"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            17,
+            18
+          ]
+        ]
       }
     },
     {
@@ -343,6 +463,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:s2-1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            19,
+            20
+          ]
+        ]
       }
     },
     {
@@ -361,6 +490,24 @@
       }
     },
     {
+      "id": "dev:tower-l4",
+      "kind": "device",
+      "label": "Tower L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:tower-l4"
+      },
+      "position": {
+        "mount": "free-standing"
+      }
+    },
+    {
       "id": "fw:edge",
       "kind": "firewall",
       "label": "Edge firewall",
@@ -373,6 +520,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "fw:edge"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            41,
+            41
+          ]
+        ]
       }
     },
     {
@@ -523,6 +679,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:l1"
+      },
+      "elevation": {
+        "units": 24
       }
     },
     {
@@ -538,6 +697,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:l2"
+      },
+      "elevation": {
+        "units": 24
       }
     },
     {
@@ -553,6 +715,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:l3"
+      },
+      "elevation": {
+        "units": 42
       }
     },
     {
@@ -568,6 +733,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:l4"
+      },
+      "elevation": {
+        "units": 42
       }
     },
     {
@@ -583,6 +751,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:s1"
+      },
+      "elevation": {
+        "units": 42
       }
     },
     {
@@ -598,6 +769,9 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rack:s2"
+      },
+      "elevation": {
+        "units": 42
       }
     },
     {
@@ -688,6 +862,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "rt:lab"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            24,
+            24
+          ]
+        ]
       }
     },
     {
@@ -718,6 +901,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "sw:l1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            24,
+            24
+          ]
+        ]
       }
     },
     {
@@ -733,6 +925,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "sw:s1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            42,
+            42
+          ]
+        ]
       }
     },
     {
@@ -748,6 +949,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "sw:s2"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            42,
+            42
+          ]
+        ]
       }
     },
     {
@@ -778,6 +988,39 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "ups:l1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            1,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "id": "ups:l4",
+      "kind": "ups",
+      "label": "Battery pack L4",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ups:l4"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            4,
+            5
+          ]
+        ]
       }
     },
     {
@@ -793,6 +1036,15 @@
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "ups:s1"
+      },
+      "position": {
+        "mount": "u",
+        "u": [
+          [
+            1,
+            2
+          ]
+        ]
       }
     },
     {
@@ -938,15 +1190,27 @@
     "desk:4": [
       "room:open-plan"
     ],
+    "dev:array-l4": [
+      "rack:l4"
+    ],
     "dev:bench-1": [
       "rack:l3",
       "room:lab"
     ],
+    "dev:kvm-l4": [
+      "rack:l4"
+    ],
     "dev:l2-1": [
       "rack:l2"
     ],
+    "dev:modem-s2": [
+      "rack:s2"
+    ],
     "dev:nas-1": [
       "room:lab"
+    ],
+    "dev:panels-l4": [
+      "rack:l4"
     ],
     "dev:s1-1": [
       "rack:s1"
@@ -959,6 +1223,9 @@
     ],
     "dev:screen-orion": [
       "room:orion"
+    ],
+    "dev:tower-l4": [
+      "rack:l4"
     ],
     "fw:edge": [
       "rack:s1"
@@ -1025,6 +1292,9 @@
     ],
     "ups:l1": [
       "rack:l1"
+    ],
+    "ups:l4": [
+      "rack:l4"
     ],
     "ups:s1": [
       "rack:s1"
@@ -1121,6 +1391,11 @@
       "rel": "located-in"
     },
     {
+      "from": "dev:array-l4",
+      "to": "rack:l4",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:bench-1",
       "to": "rack:l3",
       "rel": "installed-in"
@@ -1131,13 +1406,28 @@
       "rel": "installed-in"
     },
     {
+      "from": "dev:kvm-l4",
+      "to": "rack:l4",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:l2-1",
       "to": "rack:l2",
       "rel": "installed-in"
     },
     {
+      "from": "dev:modem-s2",
+      "to": "rack:s2",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:nas-1",
       "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:panels-l4",
+      "to": "rack:l4",
       "rel": "installed-in"
     },
     {
@@ -1168,6 +1458,11 @@
     {
       "from": "dev:screen-orion",
       "to": "room:orion",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:tower-l4",
+      "to": "rack:l4",
       "rel": "installed-in"
     },
     {
@@ -1328,6 +1623,11 @@
     {
       "from": "ups:l1",
       "to": "rack:l1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "ups:l4",
+      "to": "rack:l4",
       "rel": "installed-in"
     },
     {
@@ -2180,6 +2480,25 @@
           ]
         }
       ]
+    }
+  ],
+  "position_conflicts": [
+    {
+      "in": "rack:l4",
+      "u": [
+        4,
+        5
+      ],
+      "claims": [
+        "dev:array-l4",
+        "ups:l4"
+      ]
+    }
+  ],
+  "position_errors": [
+    {
+      "node": "dev:bench-1",
+      "reason": "not-in-elevation"
     }
   ],
   "some_hidden": false

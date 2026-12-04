@@ -32,3 +32,8 @@ all `0..1`). Devices with ports carry a `ports` record table.
 | A shared port | `dev:s1-1` `vmbr0` lists two VMs; each VM's `net0` names it | `ap:orion` `wlan0` and the laptop's `wifi`, neither naming the other's port |
 | A bond | `dev:s1-2` `eno1` and `eno2` in `bond0`, which has no peer | `sw:s1`/`sw:s2` `ge-7`/`ge-8` in `ae1` |
 | Logical interfaces | `fw:edge` `port1.10` on `port1`; `port2`, `port3` and `internal.30` on `internal` | `wan1`, a physical port with no parent |
+| Two items on one U (E6) | `dev:array-l4` and `ups:l4` both on U04–05: listed in a conflict, neither drawn at a U | `sw:s1` on U42 over `fw:edge` on U41: touching, on different floors, no conflict |
+| One item on several Us | `dev:panels-l4` on U28, 25, 22 and 14 | `dev:s1-1` on one span, U20–19 |
+| In a rack, on no U | `dev:modem-s2` on the shelf; `dev:tower-l4` free-standing | `dev:nas-1` on a shelf in the lab, in no rack: no position at all |
+| Position unstated | `dev:kvm-l4`, in `rack:l4` with no `RACK_U`: not an error | `dev:bench-1` states U10 but rests on two things: `not-in-elevation` |
+| Rack heights | `rack:l1` and `rack:l2` state 24 | the other racks state none and take the type's 42 |
