@@ -346,9 +346,17 @@ datasheet, a cabling note, a provisional lab layout. The map must say which is w
 with the same certainty.
 
 **Proposal:**
-- **Every in-map kind gains a `STATUS` property** from a declared vocabulary: `active`, `planned`,
-  `spare`, `offline`, `decommissioned`, `template`. A VM template, a retired host still on record and a
-  racked spare are all statuses. Ownership (owned, leased, borrowed) is a free attribute, not a status.
+- **Every in-map kind gains one `STATUS` property.** `floor_model/1` already carries a node `status`, a
+  lifecycle enum (`planned`, `transitional`, `active`, `retiring`, `retired`), and a `state`, which says
+  where each source of truth places the node. The view's parse refuses any other `status`. So the model
+  splits one authored value across them:
+  - lifecycle values go to `status`, with `decommissioned` read as `retired`;
+  - `spare` and `template` go to a new `use` field;
+  - `offline` (on record but not running, like a dead host) goes to `state` as declared but not
+    observed.
+
+  A VM template, a host on record but dead, and a racked spare are all written as a `STATUS`. Ownership
+  (owned, leased, borrowed) is a free attribute, not a status.
 - **Port rows gain `status`:** `active`, `planned`, `disabled`, and `in-use` for NetBox's
   `mark_connected`: a port known to be connected to something unrecorded.
 - **A `source` column** links a row to a source node: a live read on a date, a datasheet, a cabling note.

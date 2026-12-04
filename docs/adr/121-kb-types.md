@@ -1207,8 +1207,15 @@ What a row can say needs widening. Everything below is additive: today's tables 
 - Cable nodes, with colour and length, wait until an estate needs them.
 
 **E11. Status and provenance** (note §3.6; decided: a source per row).
-- **Every in-map kind gets a `STATUS`** from a declared vocabulary: `active`, `planned`, `spare`,
-  `offline`, `decommissioned`, `template`. Ownership is a free attribute.
+- **Every in-map kind takes one `:STATUS:`** and the model splits it into the fields `floor_model/1`
+  already has, so a reader that predates this amendment keeps working:
+  - `planned`, `transitional`, `active`, `retiring` and `retired` (with `decommissioned` read as
+    `retired`) go to the node's existing lifecycle `status`, whose enum is unchanged;
+  - `spare` and `template` go to a new node field, `use`, which an older reader ignores;
+  - `offline` (on record but not running, like a dead host) goes to the existing `state` as
+    `{"declared": true, "observed": false}`.
+
+  Any other value is an error, named on the node, and nothing is set. Ownership is a free attribute.
 - **Port rows get `status`:** `active`, `planned`, `disabled`, or `in-use` (connected to something not
   recorded).
 - **A `source` column** links a row to a source node. The device's `:SOURCE:` is the default for its
