@@ -32,12 +32,14 @@ use ws_common::*;
 const KB: &str = "7f3e2a10-4c5b-4d6e-8f70-112233445566";
 const GROUP: &str = "mae-pilot";
 const APPROVERS: &str = "quality-approvers";
-const DOCS: [(&str, &str); 5] = [
+const DOCS: [(&str, &str); 6] = [
     ("0a000000-0000-4000-8000-0000000000d1", "Purchasing"),
     ("0a000000-0000-4000-8000-0000000000d2", "Receiving"),
     ("0a000000-0000-4000-8000-0000000000d3", "Returns"),
     ("0a000000-0000-4000-8000-0000000000d4", "Supplier audit"),
     ("0a000000-0000-4000-8000-0000000000d5", "Supplier rating"),
+    // Only imported: its approved history predates MAE.
+    ("0a000000-0000-4000-8000-0000000000d6", "Calibration"),
 ];
 
 /// `mae-daemon <args>` against `d`'s config and data, as its operator:
@@ -261,6 +263,7 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
         json!("signed_pdf"),
         "{set}"
     );
+    import_history(&d);
     d.start().await;
 
     let ana = idp_token(&pem, "ana", &[GROUP]);
@@ -482,7 +485,18 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
         .await;
     assert_eq!(kind(&again), "invalid_transition", "{again}");
 
-    // 5. The chain names principals: on a KB the daemon owns, no person reads
+    // 5. The imported document's history: its last revision is in force.
+    let s = c
+        .ok(
+            ana,
+            "kb/review.status",
+            json!({"kb_id": KB, "node_id": node(5)}),
+        )
+        .await;
+    assert_eq!(s["in_force"]["rev"], json!(1), "{s}");
+    assert_eq!(s["in_force"]["approval_record"], json!("signed_pdf"), "{s}");
+
+    // 6. The chain names principals: on a KB the daemon owns, no person reads
     // it over the network; the operator exports it, and it verifies.
     for who in [ana, luis] {
         let r = c.rpc(who, "kb/review.events", json!({"kb_id": KB})).await;
@@ -541,6 +555,7 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     let mut expected = vec!["authorship_attested"; DOCS.len()];
     expected.extend([
         "policy_changed",
+        "import",
         "request",
         "approve",
         "attach",
@@ -560,4 +575,85 @@ fn write_transcript(log: &[Value]) {
     if let Ok(path) = std::env::var("MAE_REVIEW_TRANSCRIPT") {
         std::fs::write(path, serde_json::to_string_pretty(log).unwrap()).unwrap();
     }
+}
+
+/// `kb import`, as an operator runs it on a stopped daemon: a set whose PDF
+/// does not match its manifest line is refused whole, then the dry run's
+/// `import_hash` is what the real run must name. Synthetic documents only.
+fn import_history(d: &Daemon) {
+    use sha2::Digest as _;
+    let (id, _) = DOCS[5];
+    let dir = d.root().join("import");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("signed")).unwrap();
+    let source = format!(
+        ":PROPERTIES:\n:ID: {id}\n:END:\n#+title: Calibration\n\n* Purpose\nProcedure 5 body.\n"
+    );
+    let files: [(&str, Vec<u8>); 3] = [
+        ("src/cal.org", source.into_bytes()),
+        (
+            "signed/cal_rev00.pdf",
+            b"%PDF-1.4\n% rev 0, signed on paper\n%%EOF\n".to_vec(),
+        ),
+        (
+            "signed/cal_rev01.pdf",
+            b"%PDF-1.4\n% rev 1, signed on paper\n%%EOF\n".to_vec(),
+        ),
+    ];
+    let mut sums = String::new();
+    for (path, bytes) in &files {
+        std::fs::write(dir.join(path), bytes).unwrap();
+        sums += &format!("{}  {path}\n", hex::encode(sha2::Sha256::digest(bytes)));
+    }
+    let rev = |n: u32, state: &str, from: &str, to: Option<&str>| {
+        json!({"rev": n, "state": state, "source": "src/cal.org",
+            "signed_pdf": format!("signed/cal_rev{n:02}.pdf"), "rendered_pdf": null,
+            "approved_by_name": "Synthetic Approver", "approved_on": &from[..10],
+            "effective_at": from, "ended_at": to})
+    };
+    let manifest = json!({"format": "mae-import/1", "kb_id": KB, "pages": [{"node_id": id,
+        "revisions": [
+            rev(0, "superseded", "2019-01-01T00:00:00.000Z", Some("2021-01-01T00:00:00.000Z")),
+            rev(1, "in_force", "2021-01-01T00:00:00.000Z", None)]}]});
+    std::fs::write(dir.join("import.json"), manifest.to_string()).unwrap();
+    let dir_s = dir.display().to_string();
+    let run = ["kb", "import", "--kb-id", KB, "--dir", &dir_s, "--json"];
+
+    // A PDF that is not the one its manifest line names: refused, nothing written.
+    std::fs::write(dir.join("SHA256SUMS"), &sums).unwrap();
+    let pdf = dir.join("signed/cal_rev01.pdf");
+    std::fs::write(&pdf, b"%PDF-1.4\n% a different file\n%%EOF\n").unwrap();
+    let (ok, out, _) = cli(d, &[&run[..], &["--dry-run"]].concat());
+    let refused: Value = serde_json::from_str(&out).unwrap();
+    assert!(!ok, "{out}");
+    assert_eq!(
+        (
+            refused["error"]["kind"].clone(),
+            refused["error"]["path"].clone()
+        ),
+        (json!("manifest_mismatch"), json!("signed/cal_rev01.pdf")),
+        "{out}"
+    );
+    std::fs::write(&pdf, &files[2].1).unwrap();
+
+    let dry: Value =
+        serde_json::from_str(&cli_ok(d, &[&run[..], &["--dry-run"]].concat())).unwrap();
+    assert_eq!(
+        (
+            dry["pages"].clone(),
+            dry["revisions"].clone(),
+            dry["pdfs"].clone()
+        ),
+        (json!(1), json!(2), json!(2)),
+        "{dry}"
+    );
+    let hash = dry["import_hash"].as_str().unwrap().to_string();
+    let applied: Value =
+        serde_json::from_str(&cli_ok(d, &[&run[..], &["--import-hash", &hash]].concat())).unwrap();
+    assert_eq!(applied["ok"], json!(true), "{applied}");
+    // The same set again is refused rather than imported twice.
+    let (ok, again, _) = cli(d, &[&run[..], &["--import-hash", &hash]].concat());
+    let again: Value = serde_json::from_str(&again).unwrap();
+    assert!(!ok, "{again}");
+    assert_eq!(again["error"]["kind"], json!("import_overlap"), "{again}");
 }
