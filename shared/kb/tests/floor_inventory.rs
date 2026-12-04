@@ -159,3 +159,265 @@ fn containment_is_placement_at_every_depth() {
         .expect("a region");
     assert_eq!(web.members, ["inst:web-a", "inst:web-b"]);
 }
+
+// ---- port tables (ADR-121 Amendment 1, E1–E3): every seeded case in the
+// README, each with its near miss, written from the org files ----
+
+use mae_kb::types::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
+
+fn end(node: &str, port: Option<&str>) -> PortEnd {
+    PortEnd {
+        node: node.into(),
+        port: port.map(str::to_string),
+    }
+}
+
+fn link(a: (&str, &str), b: (&str, &str), by: &[&str]) -> PortLink {
+    PortLink {
+        a: end(a.0, Some(a.1)),
+        b: end(b.0, Some(b.1)),
+        stated_by: by.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+/// The links with an end at `node`'s `port`.
+fn links_at<'a>(m: &'a FloorModel, node: &str, port: &str) -> Vec<&'a PortLink> {
+    let at = end(node, Some(port));
+    m.port_links
+        .iter()
+        .filter(|l| l.a == at || l.b == at)
+        .collect()
+}
+
+fn row<'a>(m: &'a FloorModel, node: &str, port: &str) -> &'a PortRow {
+    m.ports[node]
+        .iter()
+        .find(|r| r.port == port)
+        .unwrap_or_else(|| panic!("{node} {port}"))
+}
+
+fn text(r: &PortRow, col: &str) -> Option<String> {
+    match r.attrs.get(col) {
+        Some(PortAttr::Text(t)) => Some(t.clone()),
+        _ => None,
+    }
+}
+
+/// `sw:s2` `ge-4` names `dev:l2-1` `eno1`, whose row names `sw:l1` `ge-1`:
+/// the two tables disagree about `dev:l2-1` `eno1`, so every claim touching
+/// it is listed and none is drawn. The near miss, `sw:l1` `ge-1` and
+/// `dev:l2-1` `eno1` naming each other, raises no conflict of its own (and,
+/// touching the contested port, is one of its claims, not a picked winner);
+/// `fw:edge` `port3` and `sw:l1` `ge-24`, the same shape elsewhere, is drawn.
+#[test]
+fn a_port_conflict_is_listed_and_never_drawn() {
+    let m = model(Audience::Editor);
+    assert_eq!(
+        m.port_conflicts,
+        [PortConflict {
+            node: "dev:l2-1".into(),
+            port: "eno1".into(),
+            claims: vec![
+                link(
+                    ("dev:l2-1", "eno1"),
+                    ("sw:l1", "ge-1"),
+                    &["dev:l2-1", "sw:l1"]
+                ),
+                link(("dev:l2-1", "eno1"), ("sw:s2", "ge-4"), &["sw:s2"]),
+            ],
+        }],
+        "the only conflict in the estate"
+    );
+    assert!(links_at(&m, "dev:l2-1", "eno1").is_empty());
+    assert!(links_at(&m, "sw:s2", "ge-4").is_empty());
+    assert!(links_at(&m, "sw:l1", "ge-1").is_empty());
+    assert_eq!(
+        links_at(&m, "fw:edge", "port3"),
+        [&link(
+            ("fw:edge", "port3"),
+            ("sw:l1", "ge-24"),
+            &["fw:edge", "sw:l1"]
+        )]
+    );
+}
+
+/// `sw:s2` `ge-3` names `dev:s2-1` `eno2`, whose row has no peer: one side
+/// states it, and an empty peer is no conflict. Near miss: `sw:s2` `ge-1`
+/// and `dev:s2-1` `eno1`, stated by both.
+#[test]
+fn a_one_sided_connection_is_drawn_with_its_one_side() {
+    let m = model(Audience::Editor);
+    assert_eq!(
+        links_at(&m, "dev:s2-1", "eno2"),
+        [&link(("dev:s2-1", "eno2"), ("sw:s2", "ge-3"), &["sw:s2"])]
+    );
+    assert!(row(&m, "dev:s2-1", "eno2").peer.is_empty());
+    assert_eq!(
+        links_at(&m, "dev:s2-1", "eno1"),
+        [&link(
+            ("dev:s2-1", "eno1"),
+            ("sw:s2", "ge-1"),
+            &["dev:s2-1", "sw:s2"]
+        )]
+    );
+    // A one-sided row whose far table lists nothing: `dev:nas-1` `eth0`.
+    assert_eq!(
+        links_at(&m, "dev:nas-1", "eth0"),
+        [&link(
+            ("dev:nas-1", "eth0"),
+            ("sw:l1", "ge-2"),
+            &["dev:nas-1"]
+        )]
+    );
+}
+
+/// `dev:s1-1` `vmbr0` lists two VMs and no `peer_port`; each VM's `net0`
+/// names it back: two links, each confirmed. Near miss: `ap:orion` `wlan0`
+/// and the laptop's `wifi` name each other with no port: one link, both
+/// ports completed from the one row naming the other back.
+#[test]
+fn a_shared_port_is_a_link_per_peer() {
+    let m = model(Audience::Editor);
+    let vmbr0 = row(&m, "dev:s1-1", "vmbr0");
+    assert_eq!(vmbr0.peer, ["vm:web-1", "vm:db-1"], "as written");
+    assert_eq!(vmbr0.peer_port, None);
+    assert_eq!(
+        links_at(&m, "dev:s1-1", "vmbr0"),
+        [
+            &link(
+                ("dev:s1-1", "vmbr0"),
+                ("vm:db-1", "net0"),
+                &["dev:s1-1", "vm:db-1"]
+            ),
+            &link(
+                ("dev:s1-1", "vmbr0"),
+                ("vm:web-1", "net0"),
+                &["dev:s1-1", "vm:web-1"]
+            ),
+        ]
+    );
+    assert_eq!(
+        links_at(&m, "ap:orion", "wlan0"),
+        [&link(
+            ("ap:orion", "wlan0"),
+            ("dev:laptop-1", "wifi"),
+            &["ap:orion", "dev:laptop-1"]
+        )]
+    );
+}
+
+/// `dev:s1-2` `eno1` and `eno2` are in `bond0`, which has no peer and is in
+/// no link. Near miss: `sw:s1`/`sw:s2` `ge-7`/`ge-8` in `ae1`, each member a
+/// confirmed link, and `ae1` itself in none.
+#[test]
+fn a_bond_is_its_members_lag_and_carries_no_link_itself() {
+    let m = model(Audience::Editor);
+    for p in ["eno1", "eno2"] {
+        assert_eq!(
+            text(row(&m, "dev:s1-2", p), "lag").as_deref(),
+            Some("bond0")
+        );
+    }
+    let bond = row(&m, "dev:s1-2", "bond0");
+    assert!(bond.peer.is_empty() && !bond.attrs.contains_key("lag"));
+    assert_eq!(text(bond, "ip").as_deref(), Some("192.0.2.12"));
+    assert!(links_at(&m, "dev:s1-2", "bond0").is_empty());
+    for p in ["ge-7", "ge-8"] {
+        assert_eq!(text(row(&m, "sw:s1", p), "lag").as_deref(), Some("ae1"));
+        assert_eq!(
+            links_at(&m, "sw:s1", p),
+            [&link(("sw:s1", p), ("sw:s2", p), &["sw:s1", "sw:s2"])]
+        );
+    }
+    assert!(links_at(&m, "sw:s1", "ae1").is_empty() && links_at(&m, "sw:s2", "ae1").is_empty());
+}
+
+/// `fw:edge` `port1.10` sits on `port1`; `port2`, `port3` and `internal.30`
+/// on `internal`. Near miss: `wan1`, a physical port with no parent, and
+/// `internal` itself. Every row comes out, in table order.
+#[test]
+fn logical_interfaces_name_their_parent_row() {
+    let m = model(Audience::Editor);
+    let ports: Vec<&str> = m.ports["fw:edge"].iter().map(|r| r.port.as_str()).collect();
+    assert_eq!(
+        ports,
+        [
+            "wan1",
+            "port1",
+            "port1.10",
+            "port1.20",
+            "internal",
+            "port2",
+            "port3",
+            "internal.30"
+        ]
+    );
+    let parent = |p: &str| text(row(&m, "fw:edge", p), "parent");
+    assert_eq!(parent("port1.10").as_deref(), Some("port1"));
+    for p in ["port2", "port3", "internal.30"] {
+        assert_eq!(parent(p).as_deref(), Some("internal"), "{p}");
+    }
+    assert_eq!(parent("wan1"), None);
+    assert_eq!(parent("internal"), None);
+    let sub = row(&m, "fw:edge", "internal.30");
+    assert_eq!(sub.attrs["vlan"], PortAttr::Ids(vec!["vlan:30".into()]));
+    assert_eq!(sub.attrs["subnet"], PortAttr::Ids(vec!["net:lab".into()]));
+}
+
+/// Link-typed cells are node ids, so a VLAN or a subnet lights the ports
+/// naming it; a text column stays text.
+#[test]
+fn link_typed_cells_are_node_ids() {
+    let m = model(Audience::Editor);
+    let ge1 = row(&m, "sw:s1", "ge-1");
+    assert_eq!(
+        ge1.attrs["vlans"],
+        PortAttr::Ids(vec!["vlan:10".into(), "vlan:20".into()])
+    );
+    assert_eq!(ge1.attrs["native"], PortAttr::Ids(vec!["vlan:10".into()]));
+    assert_eq!(text(ge1, "mode").as_deref(), Some("trunk"));
+    let ge5 = row(&m, "sw:s1", "ge-5");
+    assert_eq!(text(ge5, "patch").as_deref(), Some("PP-1:12"));
+    assert_eq!(text(ge5, "jack").as_deref(), Some("OR-01"));
+    let wifi = row(&m, "dev:laptop-1", "wifi");
+    assert_eq!(
+        wifi.attrs["subnet"],
+        PortAttr::Ids(vec!["net:office".into()])
+    );
+    assert_eq!(text(wifi, "ssid").as_deref(), Some("north-staff"));
+}
+
+/// Every id the port fields name is a model node (the view refuses a
+/// dangling id), and the devices without a table are absent.
+#[test]
+fn every_port_id_is_a_model_node() {
+    let m = model(Audience::Editor);
+    let nodes: std::collections::BTreeSet<&str> = m.nodes.iter().map(|n| n.id.as_str()).collect();
+    let mut named: Vec<&str> = Vec::new();
+    for (node, rows) in &m.ports {
+        named.push(node);
+        for r in rows {
+            named.extend(r.peer.iter().map(String::as_str));
+            for a in r.attrs.values() {
+                if let PortAttr::Ids(ids) = a {
+                    named.extend(ids.iter().map(String::as_str));
+                }
+            }
+        }
+    }
+    let claims = m.port_conflicts.iter().flat_map(|c| &c.claims);
+    for l in m.port_links.iter().chain(claims) {
+        named.extend([l.a.node.as_str(), l.b.node.as_str()]);
+        named.extend(l.stated_by.iter().map(String::as_str));
+    }
+    for id in named {
+        assert!(nodes.contains(id), "{id} is not a model node");
+    }
+    assert!(!m.ports.contains_key("dev:screen-orion"), "no table");
+    assert_eq!(
+        m.ports["rt:lab"].len(),
+        2,
+        "a table with no peers still lists its rows"
+    );
+    assert!(!m.some_hidden);
+}

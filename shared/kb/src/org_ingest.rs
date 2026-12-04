@@ -81,7 +81,7 @@ pub fn org_options() -> &'static OrgOptions {
 }
 
 /// `text` parsed and projected under [`org_options`].
-fn derive(text: &str) -> (Document, Semantics) {
+pub(crate) fn derive(text: &str) -> (Document, Semantics) {
     let o = org_options();
     let doc = parse(text, &o.parse);
     let sem = semantics_with(&doc, &o.semantics);

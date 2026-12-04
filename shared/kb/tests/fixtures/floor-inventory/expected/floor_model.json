@@ -1372,5 +1372,815 @@
       "inverse": "runs"
     }
   ],
+  "ports": {
+    "ap:lyra": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-6"
+      }
+    ],
+    "ap:orion": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-5"
+      },
+      {
+        "port": "wlan0",
+        "peer": [
+          "dev:laptop-1"
+        ],
+        "attrs": {
+          "parent": "eth0",
+          "ssid": "north-staff",
+          "vlan": [
+            "vlan:20"
+          ]
+        }
+      }
+    ],
+    "dev:l2-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-1",
+        "attrs": {
+          "ip": "203.0.113.21",
+          "subnet": [
+            "net:lab"
+          ]
+        }
+      }
+    ],
+    "dev:laptop-1": [
+      {
+        "port": "wifi",
+        "peer": [
+          "ap:orion"
+        ],
+        "attrs": {
+          "ip": "198.51.100.41",
+          "ssid": "north-staff",
+          "subnet": [
+            "net:office"
+          ]
+        }
+      }
+    ],
+    "dev:nas-1": [
+      {
+        "port": "eth0",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "ip": "203.0.113.30",
+          "subnet": [
+            "net:lab"
+          ]
+        }
+      }
+    ],
+    "dev:s1-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-1",
+        "attrs": {
+          "mac": "02:00:00:00:01:01",
+          "media": "sfp",
+          "speed": "10G"
+        }
+      },
+      {
+        "port": "eno2"
+      },
+      {
+        "port": "vmbr0",
+        "peer": [
+          "vm:web-1",
+          "vm:db-1"
+        ],
+        "attrs": {
+          "ip": "192.0.2.11",
+          "parent": "eno1",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "dev:s1-2": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "lag": "bond0"
+        }
+      },
+      {
+        "port": "eno2",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-2",
+        "attrs": {
+          "lag": "bond0"
+        }
+      },
+      {
+        "port": "bond0",
+        "attrs": {
+          "ip": "192.0.2.12",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "dev:s2-1": [
+      {
+        "port": "eno1",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-1"
+      },
+      {
+        "port": "eno2"
+      },
+      {
+        "port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.21",
+          "parent": "eno1",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "fw:edge": [
+      {
+        "port": "wan1",
+        "attrs": {
+          "ip": "198.51.100.2"
+        }
+      },
+      {
+        "port": "port1",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-3",
+        "attrs": {
+          "mode": "trunk"
+        }
+      },
+      {
+        "port": "port1.10",
+        "attrs": {
+          "ip": "192.0.2.1",
+          "parent": "port1",
+          "subnet": [
+            "net:servers"
+          ],
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "port1.20",
+        "attrs": {
+          "ip": "198.51.100.1",
+          "parent": "port1",
+          "subnet": [
+            "net:office"
+          ],
+          "vlan": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "internal"
+      },
+      {
+        "port": "port2",
+        "attrs": {
+          "parent": "internal"
+        }
+      },
+      {
+        "port": "port3",
+        "peer": [
+          "sw:l1"
+        ],
+        "peer_port": "ge-24",
+        "attrs": {
+          "parent": "internal"
+        }
+      },
+      {
+        "port": "internal.30",
+        "attrs": {
+          "ip": "203.0.113.1",
+          "parent": "internal",
+          "subnet": [
+            "net:lab"
+          ],
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "rt:lab": [
+      {
+        "port": "ge0"
+      },
+      {
+        "port": "ge1"
+      }
+    ],
+    "sw:l1": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:l2-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-3"
+      },
+      {
+        "port": "ge-4"
+      },
+      {
+        "port": "ge-24",
+        "peer": [
+          "fw:edge"
+        ],
+        "peer_port": "port3",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "sw:s1": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "trunk",
+          "native": [
+            "vlan:10"
+          ],
+          "vlans": [
+            "vlan:10",
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "peer": [
+          "dev:s1-2"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-3",
+        "peer": [
+          "fw:edge"
+        ],
+        "peer_port": "port1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      },
+      {
+        "port": "ge-4"
+      },
+      {
+        "port": "ge-5",
+        "peer": [
+          "ap:orion"
+        ],
+        "peer_port": "eth0",
+        "attrs": {
+          "jack": "OR-01",
+          "mode": "trunk",
+          "patch": "PP-1:12",
+          "vlans": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-6",
+        "peer": [
+          "ap:lyra"
+        ],
+        "peer_port": "eth0",
+        "attrs": {
+          "jack": "LY-01",
+          "mode": "trunk",
+          "patch": "PP-1:13",
+          "vlans": [
+            "vlan:20"
+          ]
+        }
+      },
+      {
+        "port": "ge-7",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-7",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ge-8",
+        "peer": [
+          "sw:s2"
+        ],
+        "peer_port": "ge-8",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ae1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "sw:s2": [
+      {
+        "port": "ge-1",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "eno1",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-2",
+        "peer": [
+          "dev:s1-2"
+        ],
+        "peer_port": "eno2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-3",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "eno2",
+        "attrs": {
+          "mode": "access",
+          "vlan": [
+            "vlan:10"
+          ]
+        }
+      },
+      {
+        "port": "ge-4",
+        "peer": [
+          "dev:l2-1"
+        ],
+        "peer_port": "eno1"
+      },
+      {
+        "port": "ge-7",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-7",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ge-8",
+        "peer": [
+          "sw:s1"
+        ],
+        "peer_port": "ge-8",
+        "attrs": {
+          "lag": "ae1"
+        }
+      },
+      {
+        "port": "ae1",
+        "attrs": {
+          "mode": "trunk",
+          "vlans": [
+            "vlan:10",
+            "vlan:20",
+            "vlan:30"
+          ]
+        }
+      }
+    ],
+    "vm:ci-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.62",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:db-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.52",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:web-1": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s1-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.51",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ],
+    "vm:web-2": [
+      {
+        "port": "net0",
+        "peer": [
+          "dev:s2-1"
+        ],
+        "peer_port": "vmbr0",
+        "attrs": {
+          "ip": "192.0.2.61",
+          "subnet": [
+            "net:servers"
+          ]
+        }
+      }
+    ]
+  },
+  "port_links": [
+    {
+      "a": {
+        "node": "ap:lyra",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-6"
+      },
+      "stated_by": [
+        "ap:lyra",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "ap:orion",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-5"
+      },
+      "stated_by": [
+        "ap:orion",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "ap:orion",
+        "port": "wlan0"
+      },
+      "b": {
+        "node": "dev:laptop-1",
+        "port": "wifi"
+      },
+      "stated_by": [
+        "ap:orion",
+        "dev:laptop-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:nas-1",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "sw:l1",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:nas-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-1"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:db-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "vm:db-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:web-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "dev:s1-1",
+        "vm:web-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-2",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:s1-2",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s1-2",
+        "port": "eno2"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-2"
+      },
+      "stated_by": [
+        "dev:s1-2",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "eno1"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-1"
+      },
+      "stated_by": [
+        "dev:s2-1",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "eno2"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-3"
+      },
+      "stated_by": [
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:ci-1",
+        "port": "net0"
+      },
+      "stated_by": [
+        "vm:ci-1"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:s2-1",
+        "port": "vmbr0"
+      },
+      "b": {
+        "node": "vm:web-2",
+        "port": "net0"
+      },
+      "stated_by": [
+        "vm:web-2"
+      ]
+    },
+    {
+      "a": {
+        "node": "fw:edge",
+        "port": "port1"
+      },
+      "b": {
+        "node": "sw:s1",
+        "port": "ge-3"
+      },
+      "stated_by": [
+        "fw:edge",
+        "sw:s1"
+      ]
+    },
+    {
+      "a": {
+        "node": "fw:edge",
+        "port": "port3"
+      },
+      "b": {
+        "node": "sw:l1",
+        "port": "ge-24"
+      },
+      "stated_by": [
+        "fw:edge",
+        "sw:l1"
+      ]
+    },
+    {
+      "a": {
+        "node": "sw:s1",
+        "port": "ge-7"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-7"
+      },
+      "stated_by": [
+        "sw:s1",
+        "sw:s2"
+      ]
+    },
+    {
+      "a": {
+        "node": "sw:s1",
+        "port": "ge-8"
+      },
+      "b": {
+        "node": "sw:s2",
+        "port": "ge-8"
+      },
+      "stated_by": [
+        "sw:s1",
+        "sw:s2"
+      ]
+    }
+  ],
+  "port_conflicts": [
+    {
+      "node": "dev:l2-1",
+      "port": "eno1",
+      "claims": [
+        {
+          "a": {
+            "node": "dev:l2-1",
+            "port": "eno1"
+          },
+          "b": {
+            "node": "sw:l1",
+            "port": "ge-1"
+          },
+          "stated_by": [
+            "dev:l2-1",
+            "sw:l1"
+          ]
+        },
+        {
+          "a": {
+            "node": "dev:l2-1",
+            "port": "eno1"
+          },
+          "b": {
+            "node": "sw:s2",
+            "port": "ge-4"
+          },
+          "stated_by": [
+            "sw:s2"
+          ]
+        }
+      ]
+    }
+  ],
   "some_hidden": false
 }

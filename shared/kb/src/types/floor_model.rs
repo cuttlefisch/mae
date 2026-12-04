@@ -34,6 +34,8 @@
 //!   listed here (D10's no-pick rule); never silently dropped.
 //! - **some_hidden**: any edge from a node in the model resolves
 //!   `unresolvable` (D10). No count, no floor.
+//! - **ports / port_links / port_conflicts**: the port tables a kind marks
+//!   `:PORTS:` (Amendment 1, E3); see [`ports`].
 //!
 //! Fields the frozen schema has and no declaration yet derives (`status`,
 //! `state`, `columns`, `aspects`, a floor's `placement`, `people`) are absent:
@@ -49,6 +51,10 @@ use serde::Serialize;
 use crate::resolve::{Resolution, Resolver};
 use crate::traverse::{walk, EdgeIndex, Limits, PathSpec, TypedEdge};
 use crate::Node;
+
+#[path = "floor_ports.rs"]
+pub mod ports;
+pub use ports::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
 
 /// The contract's version key.
 pub const FLOOR_MODEL_SCHEMA: &str = "floor_model/1";
@@ -133,6 +139,15 @@ pub struct FloorModel {
     /// a model without one reads as `floor_model/1` always has.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ambiguous: Vec<AmbiguousTarget>,
+    /// Each model node's port rows, in table order (Amendment 1, E3).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub ports: BTreeMap<String, Vec<PortRow>>,
+    /// One per connection the port tables state, whichever side states it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub port_links: Vec<PortLink>,
+    /// Ports two tables disagree about: never drawn, never picked (D10).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub port_conflicts: Vec<PortConflict>,
     pub some_hidden: bool,
 }
 
@@ -602,10 +617,14 @@ pub fn floor_model(
         overlays: overlays(map.ty),
         unanchored: Vec::new(),
         ambiguous: Vec::new(),
+        ports: BTreeMap::new(),
+        port_links: Vec::new(),
+        port_conflicts: Vec::new(),
         some_hidden: false,
     };
     placement(map, &part, resolver, &mut model);
     model.links = links(map.ty, &part);
+    ports::derive(map, &part, resolver, &mut model, &mut notes);
     for t in tied {
         match tied_group(map, t, &part, &facet, resolver, audience) {
             Ok((group, ties, hidden, ambiguous)) => {

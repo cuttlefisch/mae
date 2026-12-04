@@ -370,6 +370,87 @@
       "type": "boolean",
       "description": "True when a link resolves to something the reader cannot read. No count, no floor."
     },
+    "ports": {
+      "description": "ADR-121 Amendment 1 (E3), optional and additive: each model node's port table (the record table its kind marks :PORTS:), every row in table order, used or not. Absent when no node has one.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "port"
+          ],
+          "properties": {
+            "port": {
+              "type": "string",
+              "description": "The row's port name, unique within the table."
+            },
+            "peer": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The model nodes the row names as its peers, as written; several for a shared port. Absent when unspecified."
+            },
+            "peer_port": {
+              "type": "string",
+              "description": "The port's name on the peer's side, as written. Absent when unspecified."
+            },
+            "attrs": {
+              "type": "object",
+              "description": "Every further non-empty cell, by column: node ids for a column the schema types as a link (vlan, vlans, native, subnet), else text. lag and parent name a row of the same table.",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "port_links": {
+      "description": "ADR-121 Amendment 1 (E3), optional and additive: one per connection the port tables state, whichever side or sides state it, never one in a conflict. A link with both ports has its ends in order; a one-sided one has the stated end as a.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/portLink"
+      }
+    },
+    "port_conflicts": {
+      "description": "ADR-121 Amendment 1 (E3), optional and additive: a port two tables disagree about (one names it, and its own row names another peer, or the first at another port). Every claim touching it is listed; none is drawn and none is picked (D10).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node",
+          "port",
+          "claims"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "claims": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/$defs/portLink"
+            }
+          }
+        }
+      }
+    },
     "unanchored": {
       "description": "Parts whose placement target has no node in the model (a host outside the map): drawn on their floor and listed as unanchored, with the host named.",
       "type": "array",
@@ -392,6 +473,59 @@
     }
   },
   "$defs": {
+    "portEnd": {
+      "type": "object",
+      "description": "One end of a port connection: a model node and, when known, its port.",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "A node id."
+        },
+        "port": {
+          "type": "string",
+          "description": "A row of that node's port table; absent when no side says which port it is."
+        }
+      }
+    },
+    "portLink": {
+      "type": "object",
+      "description": "One connection between two ports, however many sides state it.",
+      "required": [
+        "a",
+        "b",
+        "stated_by"
+      ],
+      "properties": {
+        "a": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/portEnd"
+            },
+            {
+              "required": [
+                "port"
+              ]
+            }
+          ],
+          "description": "A stated end, always with its port."
+        },
+        "b": {
+          "$ref": "#/$defs/portEnd",
+          "description": "The other end; without a port when the statement leaves it unspecified and no single row of the peer completes it."
+        },
+        "stated_by": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "The nodes whose tables state it: one is normal, both is confirmation."
+        }
+      }
+    },
     "page": {
       "type": "object",
       "description": "Where the component's page is, for the inspector's link.",

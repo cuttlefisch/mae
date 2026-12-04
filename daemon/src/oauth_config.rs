@@ -196,6 +196,10 @@ pub struct OAuthConfig {
     /// drawn wrong). The default comes from a measurement
     /// (`docs/DAEMON_ADMIN.md`).
     pub kb_query_max_model_nodes: usize,
+    /// Most port rows (ADR-121 Amendment 1) `kb/query.floor_model` gives
+    /// before it refuses, never truncating. The default comes from a
+    /// measurement (`docs/DAEMON_ADMIN.md`).
+    pub kb_query_max_model_ports: usize,
     /// Hard cap on concurrent connections this listener will accept
     /// (ADR-054's `#342` failure class — found missing here via an
     /// independent security review: every OTHER listener in this daemon
@@ -354,6 +358,7 @@ impl OAuthConfig {
             max_scan_nodes: self.kb_query_max_scan_nodes,
             max_search_results: self.kb_query_max_search_results,
             max_model_nodes: self.kb_query_max_model_nodes,
+            max_model_ports: self.kb_query_max_model_ports,
         }
     }
 }
@@ -398,6 +403,7 @@ impl Default for OAuthConfig {
             kb_query_max_scan_nodes: 500,
             kb_query_max_search_results: 20,
             kb_query_max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
+            kb_query_max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
             max_connections: 256,
             webview_enabled: false,
             self_issued_tokens_enabled: false,
