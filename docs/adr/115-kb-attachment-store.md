@@ -610,6 +610,10 @@ still refuses all uploads (D8). The exception stores bytes only. Binding them to
 `attach_signed_pdf`'s or `attach_rendered_pdf`'s own check. The stored bytes count against the
 uploader's own storage quota, as any upload does.
 
+The window is the KB's, not the caller's: any open revision opens it for every listed approver, and a
+revision approved but never put in force keeps it open. Until a revision is bound, an approver's upload
+is an unreferenced blob that the sweep collects (D5).
+
 Not covered: an approver filing a signed PDF after its revision is already in force, when nothing
 else in the KB is open. An editor still uploads that one.
 

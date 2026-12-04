@@ -107,7 +107,10 @@ pub async fn operator_set_policy(
 /// binding them to a revision is still `attach_*`'s own check. Never widen it
 /// to agents (D3, C3) or to a KB whose review is off.
 pub async fn approver_may_upload(store: &DocStore, kb_id: &str, who: &ValidatedPrincipal) -> bool {
-    if who.kind != crate::oauth_self_issue::PrincipalKind::Person {
+    use crate::oauth_self_issue::{Credential, PrincipalKind};
+    // Never on a group claim alone: an unbound subject is a member of nothing
+    // (ADR-098 C1), whatever path calls this.
+    if who.kind != PrincipalKind::Person || who.credential == Credential::IdpUnbound {
         return false;
     }
     let kb = kb_id.to_string();

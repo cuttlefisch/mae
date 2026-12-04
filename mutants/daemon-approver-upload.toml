@@ -38,10 +38,8 @@ filter = "test(only_a_listed_person_who_reads_the_kb_gets_the_exception)"
 ref = "an agent never gets the exception (ADR-113 D3, C3)"
 [[mutant.edit]]
 file = "daemon/src/review/mod.rs"
-find = '''    if who.kind != crate::oauth_self_issue::PrincipalKind::Person {
-        return false;'''
-replace = '''    if who.kind == crate::oauth_self_issue::PrincipalKind::Person && false {
-        return false;'''
+find = '''    if who.kind != PrincipalKind::Person || who.credential == Credential::IdpUnbound {'''
+replace = '''    if false && who.credential == Credential::IdpUnbound {'''
 
 [[mutant]]
 id = "daemon-approver-upload/list-ignored"
@@ -86,3 +84,14 @@ ref = "an approved revision waiting for its signed PDF keeps the window open"
 file = "daemon/src/review/mod.rs"
 find = '''store::has_revision_in(c, &kb, methods::OPEN_STATES)?'''
 replace = '''store::has_revision_in(c, &kb, &["in_review"])?'''
+
+[[mutant]]
+id = "daemon-approver-upload/unbound-subject-admitted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unbound_subject_is_never_an_approver_whatever_its_groups)"
+ref = "an unbound subject is a member of nothing, whatever its group claim"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''    if who.kind != PrincipalKind::Person || who.credential == Credential::IdpUnbound {'''
+replace = '''    if who.kind != PrincipalKind::Person {'''

@@ -8,7 +8,7 @@ use serde_json::json;
 use super::act_tests::{approver, as_, policy, requested, signed_in, NOW};
 use super::*;
 use crate::blob_store::access::{authorize_caller, BlobOp, Denied};
-use crate::oauth_self_issue::{PrincipalKind, ValidatedPrincipal};
+use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
 
 async fn upload(env: &Env, who: &ValidatedPrincipal) -> Result<(), Denied> {
     authorize_caller(&env.store, KB, who, BlobOp::Upload).await
@@ -100,4 +100,20 @@ async fn a_kb_with_review_off_keeps_the_editor_rule() {
     .await
     .unwrap();
     assert_eq!(upload(&env, &a).await, Err(Denied::RoleForbidden));
+}
+
+/// The decision itself never admits a subject the binding table does not
+/// know, whatever groups its token claims. The read gate refuses one first
+/// today; this holds if a new path calls the decision directly. Kills the
+/// credential check.
+#[tokio::test]
+async fn an_unbound_subject_is_never_an_approver_whatever_its_groups() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    requested(&env, &["n1"]).await;
+    let bound = approver(&env);
+    assert!(crate::review::approver_may_upload(&env.store, KB, &bound).await);
+    let mut unbound = bound.clone();
+    unbound.credential = Credential::IdpUnbound;
+    assert!(!crate::review::approver_may_upload(&env.store, KB, &unbound).await);
 }
