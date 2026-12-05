@@ -8,7 +8,8 @@
 //!
 //! Exit status: 0 every verdict passes (or the certificate is accepted);
 //! 1 a verdict fails (or the certificate is refused); 2 a verdict is unknown
-//! or refused; 3 an input could not be read.
+//! or refused, or a requirement is not machine-checkable; 3 an input could
+//! not be read.
 
 use std::process::ExitCode;
 
@@ -77,7 +78,7 @@ fn cmd_run(snap: &str, cat: &str, level: Option<&str>, out: Option<&str>) -> Res
     );
     Ok(if n.fail > 0 {
         1
-    } else if n.unknown > 0 || n.refused > 0 {
+    } else if n.unknown > 0 || n.refused > 0 || n.not_checkable > 0 {
         2
     } else {
         0

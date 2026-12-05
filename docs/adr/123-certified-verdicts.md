@@ -204,7 +204,8 @@ The same core (`mae_verify::api`, JSON text in and out) serves:
 - **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-check`, `verify-check-reason` and
   `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
 - **A `mae-verify` command** for pipelines: `run` and `check`. Exit 0 when every verdict passes, 1 on
-  any fail, 2 on any unknown or refusal, 3 on an input error.
+  any fail, 2 on any unknown, refusal or requirement that is not machine-checkable (so a gate never
+  reads "nothing failed" as "everything holds"), 3 on an input error.
 - **The MCP tool `verify_run`**, read-only and pure.
 
 None of them evaluates a formula any other way. Projecting a KB's nodes into a snapshot, by a mapping
