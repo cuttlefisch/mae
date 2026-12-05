@@ -167,6 +167,7 @@ pub(super) fn dispatch(editor: &mut Editor, call: &ToolCall) -> Option<Result<St
             Ok("File tree toggled".into())
         }
         "image_info" => execute_image_info(&call.arguments),
+        "verify_run" => crate::tool_impls::execute_verify_run(&call.arguments),
         "image_list" => execute_image_list(editor),
         "set_ai_target" => execute_set_ai_target(editor, &call.arguments),
         "list_modules" => execute_list_modules(editor),

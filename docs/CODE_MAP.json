@@ -42,7 +42,8 @@
         "mae-export",
         "mae-kb",
         "mae-shell",
-        "mae-sync"
+        "mae-sync",
+        "mae-verify"
       ],
       "public_items": [
         {
@@ -1373,7 +1374,8 @@
         "mae-core",
         "mae-kb",
         "mae-org",
-        "mae-sync"
+        "mae-sync",
+        "mae-verify"
       ],
       "public_items": [
         {
@@ -1646,6 +1648,44 @@
         {
           "name": "HIGHLIGHT_NAMES",
           "kind": "const"
+        }
+      ]
+    },
+    "mae-verify": {
+      "path": "shared/verify/src/lib.rs",
+      "dependencies": [],
+      "public_items": [
+        {
+          "name": "api",
+          "kind": "mod"
+        },
+        {
+          "name": "cert",
+          "kind": "mod"
+        },
+        {
+          "name": "define",
+          "kind": "mod"
+        },
+        {
+          "name": "formula",
+          "kind": "mod"
+        },
+        {
+          "name": "kernel",
+          "kind": "mod"
+        },
+        {
+          "name": "model",
+          "kind": "mod"
+        },
+        {
+          "name": "prove",
+          "kind": "mod"
+        },
+        {
+          "name": "report",
+          "kind": "mod"
         }
       ]
     }

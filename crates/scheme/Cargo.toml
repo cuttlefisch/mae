@@ -10,6 +10,8 @@ mae-core = { path = "../core" }
 mae-kb = { path = "../../shared/kb", features = ["storage-sqlite", "storage-sled", "crdt"] }
 mae-org = { path = "../../shared/org" }
 mae-sync = { path = "../../shared/sync" }
+# Certified verdicts (ADR-123): the (mae verify) library.
+mae-verify = { path = "../../shared/verify" }
 # For (kb-export-subgraph-html ...) (ADR-077 --
 # following the kb-graph-view-* precedent: the real logic stays in
 # mae-ai/mae-export, this crate only wires a Scheme-callable primitive onto

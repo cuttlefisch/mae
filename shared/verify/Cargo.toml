@@ -1,0 +1,24 @@
+[package]
+name = "mae-verify"
+description = "Certified verdicts over typed system models (ADR-123): a prover, a small kernel that checks its certificates, and the model they share"
+# Its own version line, like mae-kbtypes: a pure crate whose JSON formats are
+# read by a second kernel in Lean (lean/), so a change to what they mean is a
+# new format tag, never a side effect of MAE's release bump.
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mae-verify"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+# Symbols are compared as NFC strings; pinned exactly like mae-names, since
+# what it computes decides which symbols are equal.
+unicode-normalization = "=0.1.26"
+
+[dev-dependencies]
+proptest = "1"
