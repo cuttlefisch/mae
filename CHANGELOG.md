@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.262] - 2026-12-05
+
+
+
+
+### Features
+
+- *(verify)* Mae-verify kernel, prover and tests (ADR-123 V1) ([0bc8c3f](https://github.com/cuttlefisch/mae/commit/0bc8c3f46257042dff1f1fd959b237fd0fbe1936))
+- *(verify)* Catalogues, definitions and the editor's surfaces (ADR-123 V4, V5) ([b5985a5](https://github.com/cuttlefisch/mae/commit/b5985a57d371b15271cfeefb4ab96b5611514434))
+
+### Bug Fixes
+
+- *(verify)* A requirement that is not machine-checkable never exits 0 ([3f8d934](https://github.com/cuttlefisch/mae/commit/3f8d934f2f1f2030c4c74151d1606a8511ba7635))
+
+### Refactor
+
+- *(verify)* Split long functions under the length and nesting ceilings ([ade5d1c](https://github.com/cuttlefisch/mae/commit/ade5d1c71c7ac44688bebb9f029177169994f15c))
+
+### Testing
+
+- *(verify)* Forge certificates against the kernel's rule boundaries ([e33f3a5](https://github.com/cuttlefisch/mae/commit/e33f3a5060c774ab3629dcc2983044a97877721b))
+
+### Verify
+
+- Mark the CLI crate root experimental ([56592db](https://github.com/cuttlefisch/mae/commit/56592db09b4aa51bbb88430f2b193ac1d51dc3a7))
+
 ## [0.14.261] - 2026-12-05
 
 
@@ -11,6 +37,10 @@ All notable changes to this project will be documented in this file.
 
 - *(scheme)* Free compiled code once nothing can run it ([11d778f](https://github.com/cuttlefisch/mae/commit/11d778f6f8674c9b4d22949d5485533a9b299b19))
 - *(scheme)* A full collection walks hash tables and continuations ([c887110](https://github.com/cuttlefisch/mae/commit/c8871101c009ce8edf63d6991eefe3f67a034c9b))
+
+### Miscellaneous
+
+- Bump version to 0.14.261 ([c5e22a4](https://github.com/cuttlefisch/mae/commit/c5e22a456e3d9ae6a48c8aa2d9361af8b7786240))
 
 ## [0.14.260] - 2026-12-05
 
