@@ -7,6 +7,13 @@
 // to them and copies their results into the DOM.
 
 import { parseModel, type FloorModel } from "../model";
+import { faceplate as faceplateOf } from "../faceplate";
+import {
+  renderFaceplate,
+  type FaceplateHandle,
+  type FaceplatePick,
+  type FaceplateStrings,
+} from "../faceplate-dom";
 import type { Filters } from "../selection";
 import {
   cameraPose,
@@ -22,7 +29,9 @@ import {
   collapsedEnd,
   collapsedLinks,
   collapsedScene,
+  foldSeen,
   isFolded,
+  type Appearance,
   litCollapsed,
   sameCollapse,
   type Collapse,
@@ -89,6 +98,10 @@ export interface StackStrings {
   showDevices: string;
   /** On a region collapsed to a count (B11): what double-click does. */
   showMembers: string;
+  /** On a device with a port table (B12): what double-click does. */
+  showFaceplate: string;
+  /** The faceplate panel's close button (B12). */
+  closeFaceplate: string;
 }
 
 const STRINGS: Record<"en" | "es", StackStrings> = {
@@ -96,24 +109,30 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     canvas: "Floors, in 3D",
     hint:
       "Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. With focus here: " +
-      "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor.",
+      "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor. " +
+      "On an element, Shift+Enter does what double-click does.",
     reset: "Reset view",
     elements: "Map elements",
     conflict: "position conflict",
-    showDevices: "double-click to show its devices",
-    showMembers: "double-click to show what it holds",
+    showDevices: "double-click or Shift+Enter to show its devices",
+    showMembers: "double-click or Shift+Enter to show what it holds",
+    showFaceplate: "double-click or Shift+Enter to open its faceplate",
+    closeFaceplate: "Close the faceplate",
   },
   es: {
     canvas: "Plantas, en 3D",
     hint:
       "Arrastra para girar, botón derecho o Mayús+arrastrar para desplazar, rueda para acercar. " +
       "Con el foco aquí: las flechas giran, Mayús+flechas desplazan, + y − acercan, Inicio " +
-      "restablece, Re Pág y Av Pág cambian de planta.",
+      "restablece, Re Pág y Av Pág cambian de planta. Sobre un elemento, Mayús+Intro hace lo " +
+      "que el doble clic.",
     reset: "Restablecer vista",
     elements: "Elementos del mapa",
     conflict: "conflicto de posición",
-    showDevices: "doble clic para ver sus equipos",
-    showMembers: "doble clic para ver lo que contiene",
+    showDevices: "doble clic o Mayús+Intro para ver sus equipos",
+    showMembers: "doble clic o Mayús+Intro para ver lo que contiene",
+    showFaceplate: "doble clic o Mayús+Intro para abrir su panel frontal",
+    closeFaceplate: "Cerrar el panel frontal",
   },
 };
 
@@ -165,6 +184,17 @@ export interface StackOptions {
    * focused floor is shown in the stack only.
    */
   focusGraph?: FocusGraph;
+  /**
+   * Where a device's faceplate (B12) shows when it is double-clicked or
+   * `centreOn` or `faceplate` is called on it: "own" (the default), in the
+   * view's panel beside the stage; "host", nowhere, the host drawing it on
+   * `onFaceplate` (renderFaceplate draws the same).
+   */
+  faceplate?: "own" | "host";
+  /** A device's faceplate opened (its id) or closed (null), in either mode. */
+  onFaceplate?: (id: string | null) => void;
+  /** Words for the view's own faceplate panel, instead of the locale's. */
+  faceplateStrings?: Partial<FaceplateStrings>;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
   renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -185,9 +215,16 @@ export interface StackHandle {
    * Centre the view on a node or region (what double-click does). On a rack
    * whose devices are too small to click, also zoom in until they are not
    * (B9); on a region collapsed to a count, or an element hidden in one,
-   * until it opens (B11). An unknown id does nothing.
+   * until it opens (B11). On a device with a port table, also open its
+   * faceplate (B12). An unknown id does nothing.
    */
   centreOn(id: string): void;
+  /**
+   * Open a device's faceplate (B12), or close it with null: in the view's
+   * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
+   * table closes it.
+   */
+  faceplate(id: string | null): void;
   /**
    * Whether a rack's devices are too small to click at the current camera:
    * some item drawn in its elevation is thinner on screen than MIN_BLOCK_HIT.
@@ -196,11 +233,16 @@ export interface StackHandle {
    */
   thinIn(rackId: string): boolean;
   /**
-   * Whether an element is drawn as, or hidden in, a region collapsed to a
-   * count at the current camera (B11): its members are too small to click.
-   * `centreOn` zooms in until it is not. False for an unknown id.
+   * Whether a region collapsed to a count at the current camera (B11) folds
+   * what the reader can see of an element. An id can be drawn more than
+   * once (a rack's node, and its group on another floor); `floor` asks about
+   * that floor only. False when any appearance is shown: a node, an open
+   * region, or a group's chip (it names the id). Else "self" when a region
+   * of its own is drawn as a chip, else "inside" when every appearance is
+   * hidden in one. False for an unknown id or floor. Both strings are
+   * truthy. `centreOn` zooms in until the element shows.
    */
-  collapsed(id: string): boolean;
+  collapsed(id: string, floor?: string): "self" | "inside" | false;
   destroy(): void;
 }
 
@@ -438,6 +480,18 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const overlay = h("div", "mae-floors3d-overlay");
   overlay.setAttribute("role", "group");
   overlay.setAttribute("aria-label", words.elements);
+  // Shift+Enter on an element does what double-click does (WCAG 2.1.1): open a
+  // collapsed region, show a rack's devices, open a faceplate. A bucket's chip
+  // opens on a keyboard press of its own (detail 0), so it takes a click.
+  overlay.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target as HTMLElement | null;
+    if (!(t instanceof HTMLButtonElement) || !overlay.contains(t)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (t.dataset.role === "unplaced") t.click();
+    else t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
   const ties = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   ties.setAttribute("class", "mae-floors3d-ties");
   ties.setAttribute("aria-hidden", "true");
@@ -445,7 +499,22 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const controls = h("div", "mae-floors3d-controls");
   const focusPanel = h("div", "mae-floors3d-focus");
   focusPanel.hidden = true;
-  view.append(stage, focusPanel);
+  // A device's faceplate (B12), between the stage and the focused floor's graph.
+  const platePanel = h("div", "mae-floors3d-faceplate");
+  platePanel.hidden = true;
+  platePanel.setAttribute("role", "region");
+  const plateHead = h("div", "mae-floors3d-faceplate-head");
+  const plateTitle = h("h2", "mae-floors3d-faceplate-title");
+  plateTitle.id = `${uid}-faceplate`;
+  platePanel.setAttribute("aria-labelledby", plateTitle.id);
+  const plateClose = h("button", "mae-floors3d-faceplate-close", "\u00d7");
+  plateClose.type = "button";
+  plateClose.setAttribute("aria-label", words.closeFaceplate);
+  plateClose.title = words.closeFaceplate;
+  plateHead.append(plateTitle, plateClose);
+  const plateBody = h("div", "mae-floors3d-faceplate-body");
+  platePanel.append(plateHead, plateBody);
+  view.append(stage, platePanel, focusPanel);
   if (own) view.append(controls);
   root.append(view);
 
@@ -457,11 +526,30 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   let focused: string | null = null;
   let camera: StackCamera = clampCamera(options.camera, bounds);
   let highlighted = new Set<string>();
+  /** The nodes on the path of the port picked in the view's faceplate panel. */
+  let onPath = new Set<string>();
   let here: string[] = options.here ?? [];
   let hereOn = options.showHere ?? (own ? loadHere(true) : true);
   let paint: Paint = paintFor(model, trees, null, null, options.filters);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
+  /** The nodes with a faceplate (B12): a port table with a cell or a logical row. */
+  const plated = new Set(
+    model.nodes
+      .filter((n) => {
+        const f = faceplateOf(model, n.id);
+        return f.grids.length > 0 || f.logical.length > 0;
+      })
+      .map((n) => n.id),
+  );
+  /** Where each id is drawn: its node, and the regions named after it (`collapsed`). */
+  const appearances = new Map<string, Appearance[]>();
+  for (const n of scene.nodes) appearances.set(n.id, [{ floor: n.floor }]);
+  for (const x of scene.regions)
+    appearances.set(x.id, [
+      ...(appearances.get(x.id) ?? []),
+      { floor: x.floor, key: x.key, role: x.role },
+    ]);
   const floorById = new Map(scene.floors.map((f) => [f.id, f]));
   const measure = {
     node: measurer(LABEL_FONTS.node),
@@ -585,7 +673,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     // a rack item's target is its block on screen, set per frame (blockHit)
     if (sn.blocks) b.dataset.block = "true";
     b.setAttribute("aria-label", name);
-    b.title = name;
+    b.title = plated.has(n.id) ? `${name} (${words.showFaceplate})` : name;
+    if (plated.has(n.id)) b.setAttribute("aria-description", words.showFaceplate);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const next = clickSelects(n.id, selected, e.detail);
@@ -757,7 +846,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     e.dataset.thin = String(thin);
     e.title = thin ? `${label} (${words.showDevices})` : label;
     if (thin) e.setAttribute("aria-description", words.showDevices);
-    else e.removeAttribute("aria-description");
+    else if (plated.has(rackId) && e.classList.contains("mae-floors3d-node")) {
+      e.title = `${label} (${words.showFaceplate})`;
+      e.setAttribute("aria-description", words.showFaceplate);
+    } else e.removeAttribute("aria-description");
   }
 
   function layoutOverlay(): void {
@@ -890,7 +982,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const role = paint.roles.get(sn.id) ?? "rest";
       b.dataset.selected = String(role === "selected");
       b.dataset.tied = String(role === "tied");
-      b.dataset.highlighted = String(highlighted.has(sn.id));
+      b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       const height = sn.blocks ? BLOCK_HEIGHT : renderer.solidHeight(sn.shape, sn.scale);
       const base = visible(sn.id, sn.floor) ? renderer.project(sn.base) : null;
       const tip = base && renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]]);
@@ -1092,6 +1184,51 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     });
   };
 
+  // ---- a device's faceplate (B12) -------------------------------------------------
+  const plateMode = options.faceplate === "host" ? "host" : "own";
+  let plateOf: string | null = null;
+  let plate: FaceplateHandle | null = null;
+  const hasFaceplate = (id: string) => plated.has(id);
+  /** The path's nodes, lit in the view: its ports' devices and its panels. */
+  const lightPath = (pick: FaceplatePick | null) => {
+    onPath = new Set(
+      (pick?.path ?? []).map((s) => ("node" in s ? s.node : s.panel)).filter((n) => byId.has(n)),
+    );
+    schedule();
+  };
+  const closePlate = () => {
+    // focus left in a panel about to empty and hide goes back to the canvas
+    const inside = platePanel.contains(document.activeElement);
+    plate?.destroy();
+    plate = null;
+    platePanel.hidden = true;
+    view.classList.remove("is-faceplate");
+    if (inside) canvas.focus();
+  };
+  const openPlate = (id: string | null) => {
+    const next = id !== null && byId.has(id) && hasFaceplate(id) ? id : null;
+    if (next === plateOf) return;
+    plateOf = next;
+    onPath = new Set();
+    if (plateMode === "own") {
+      closePlate();
+      if (next !== null) {
+        plateTitle.textContent = nameOf(byId.get(next)!);
+        plate = renderFaceplate(plateBody, model, next, {
+          locale,
+          ...(options.faceplateStrings ? { strings: options.faceplateStrings } : {}),
+          onPick: lightPath,
+        });
+        platePanel.hidden = false;
+        view.classList.add("is-faceplate");
+      }
+      resize();
+    }
+    schedule();
+    options.onFaceplate?.(plateOf);
+  };
+  plateClose.addEventListener("click", () => openPlate(null));
+
   // ---- input (B6) --------------------------------------------------------------------
   // A press that moves further than DRAG_SLOP is a drag, and the click the
   // browser fires on release must not then clear the selection. Two pointers
@@ -1219,7 +1356,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const order = floorsInOrder();
     switch (e.key) {
       case "Escape":
-        if (selected !== null) handle.select(null);
+        // the innermost first: the faceplate, the selection, the focused floor
+        if (plateOf !== null) openPlate(null);
+        else if (selected !== null) handle.select(null);
         else if (focused !== null) handle.focus(null);
         else return;
         break;
@@ -1324,12 +1463,19 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const open = zoomUntilOpen((c) => isFolded(c, id), thin ?? camera.zoom);
       const zoom = open ?? thin;
       gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
+      if (byId.has(id) && hasFaceplate(id)) openPlate(id);
+    },
+    faceplate(id) {
+      openPlate(id);
     },
     thinIn(rackId) {
       return thinnest(rackId) < MIN_BLOCK_HIT;
     },
-    collapsed(id) {
-      return isFolded(collapseAt(camera.zoom), id);
+    collapsed(id, floor) {
+      const seen = (appearances.get(id) ?? []).filter(
+        (a) => floor === undefined || a.floor === floor,
+      );
+      return foldSeen(collapseAt(camera.zoom), id, seen);
     },
     destroy() {
       if (dead) return;
@@ -1337,6 +1483,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       if (frame) cancelAnimationFrame(frame);
       ro?.disconnect();
       graph?.destroy();
+      plate?.destroy();
       pin.destroy();
       hereToggle?.destroy();
       renderer.destroy();
