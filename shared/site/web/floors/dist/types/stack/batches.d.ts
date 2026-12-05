@@ -167,6 +167,16 @@ export interface Bounds {
     hull?: P3[];
 }
 /**
+ * A floor's eight corners: its slab's underside, and the top of the tallest
+ * solid that can stand on it. What Home frames, and what a floor's label
+ * keeps clear of.
+ */
+export declare function slabCorners(f: {
+    y: number;
+    width: number;
+    depth: number;
+}): P3[];
+/**
  * The stack's bounding sphere, from the floors' heights and slab sizes only,
  * so it never depends on the camera: a sphere around the stack's middle whose
  * radius covers the widest slab's half-diagonal and half the stack's height,

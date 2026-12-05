@@ -8,8 +8,9 @@
 
 import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { placeInstances, slabTop, stackBounds, type Bounds } from "./batches";
+import { placeInstances, slabCorners, slabTop, stackBounds, type Bounds } from "./batches";
 import { countLabels } from "./counts";
+import { convexHull, placeLayerLabel } from "./layer-place";
 import {
   clampCamera,
   dragMode,
@@ -637,7 +638,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
-    // layer labels: beside the slab's leftmost projected top corner
+    // layer labels: on the row of the slab's leftmost projected top corner,
+    // clear of every floor's outline (layer-place.ts)
+    const outlines = scene.floors.map((f) =>
+      convexHull(
+        slabCorners(f)
+          .map((p) => renderer.project(p))
+          .filter((p): p is { x: number; y: number } => p !== null),
+      ),
+    );
     for (const f of scene.floors) {
       const b = layerLabels.get(f.id)!;
       b.dataset.focused = String(focused === f.id);
@@ -656,15 +665,13 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       }
       const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
       const lw = measure.layer(f.label) + 2 * LABEL_PAD;
-      // Left of the corner when there is room, else just inside it, on the
-      // slab's rim. A slab whose corner is off screen has its label off screen
-      // too, so the label pass drops it rather than pinning it to an edge.
-      const outside = left.x - LAYER_GAP - lw;
-      const x = outside >= 0 ? outside : left.x + LAYER_GAP;
-      // which side of its slab's rim it stands: a host may style on it, and
-      // Home leaves room for "outside" (a)
-      b.dataset.side = outside >= 0 ? "outside" : "inside";
-      const y = left.y - LABEL_H / 2;
+      // Clear of every slab when there is room, else just inside its own
+      // slab's rim. A slab whose corner is off screen has its label off
+      // screen too, so the label pass drops it rather than pinning it to an
+      // edge. Which side it took is on the label: a host may style on it, and
+      // Home leaves room for "outside" (a).
+      const { x, y, side } = placeLayerLabel(left, lw, LABEL_H, outlines, LAYER_GAP);
+      b.dataset.side = side;
       const id = `layer\u0000${f.id}`;
       candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
       where.set(id, { e: b, x, y });

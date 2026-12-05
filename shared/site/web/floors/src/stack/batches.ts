@@ -481,6 +481,24 @@ export interface Bounds {
 /** The tallest solid, so the top floor's solids stay inside the fitted sphere. */
 const TALLEST = Math.max(...SHAPES.map((s) => SHAPE_DIMS[s].height));
 
+/**
+ * A floor's eight corners: its slab's underside, and the top of the tallest
+ * solid that can stand on it. What Home frames, and what a floor's label
+ * keeps clear of.
+ */
+export function slabCorners(f: { y: number; width: number; depth: number }): P3[] {
+  const out: P3[] = [];
+  for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST])
+    for (const [x, z] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const)
+      out.push([(x * f.width) / 2, y, (z * f.depth) / 2]);
+  return out;
+}
+
 /** The radius an empty scene is fitted to. */
 const EMPTY_RADIUS = 6;
 
@@ -497,18 +515,10 @@ export function stackBounds(scene: Scene): Bounds {
   let half = 0;
   const hull: P3[] = [];
   for (const f of scene.floors) {
-    const [under, over] = [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST];
-    lo = Math.min(lo, under);
-    hi = Math.max(hi, over);
+    lo = Math.min(lo, f.y - SLAB_THICKNESS / 2);
+    hi = Math.max(hi, f.y + SLAB_THICKNESS / 2 + TALLEST);
     half = Math.max(half, Math.hypot(f.width / 2, f.depth / 2));
-    for (const y of [under, over])
-      for (const [x, z] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ])
-        hull.push([(x! * f.width) / 2, y, (z! * f.depth) / 2]);
+    hull.push(...slabCorners(f));
   }
   return {
     centre: [0, (lo + hi) / 2, 0],

@@ -418,6 +418,9 @@ for (const engine of ENGINES) {
       const down = await acrossFloors(p);
       assert.deepEqual(down.lower, [], "a lower floor's target is in front at tilt 20");
       assert.ok(down.nearer > 0, "no target is behind a nearer floor's at tilt 20");
+      // and a floor's label covers no node there (b): it stands clear of every
+      // slab, not only its own
+      assert.deepEqual(await covered(p), [], "a node's hit target is covered at tilt 20");
       await p.evaluate(() => window.view.resetView());
       await frames(p);
       await frames(p);
