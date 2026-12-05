@@ -126,6 +126,35 @@ const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe("the solid view's overlay", () => {
+  // A selector re-finds a region's label by its floor and its region, plain
+  // strings: an accessibility tool could not re-find one keyed by a NUL,
+  // which CSS reads as U+FFFD.
+  it("re-finds every region label by its floor and region, with no control character", async () => {
+    const quote = (v: string) => `"${v.replace(/["\\]/g, "\\$&")}"`;
+    for (const doc of [exampleDoc(), inventoryDoc()]) {
+      open({}, doc);
+      await frame();
+      const labels = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")];
+      expect(labels.length).toBeGreaterThan(3);
+      for (const e of [...root.querySelectorAll<HTMLElement>("*")])
+        for (const a of e.getAttributeNames().filter((n) => n.startsWith("data-")))
+          // eslint-disable-next-line no-control-regex
+          expect(/[\u0000-\u001f\u007f]/.test(e.getAttribute(a)!), `${a} on ${e.className}`).toBe(
+            false,
+          );
+      for (const e of labels) {
+        const { floor, region } = e.dataset;
+        expect(floor && region, e.textContent ?? "").toBeTruthy();
+        const found = root.querySelectorAll(
+          `.mae-floors3d-region[data-floor=${quote(floor!)}][data-region=${quote(region!)}]`,
+        );
+        expect([...found]).toEqual([e]);
+      }
+      views.forEach((x) => x.destroy());
+      views = [];
+    }
+  });
+
   it("has a named target for every element: a leaf's button or its region's label", async () => {
     for (const doc of [exampleDoc(), inventoryDoc()]) {
       const m = parseModel(doc);

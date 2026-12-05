@@ -505,7 +505,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const e = selectable
       ? h("button", "mae-floors3d-region", r.label)
       : h("span", "mae-floors3d-region", r.label);
-    e.dataset.key = `${r.floor}\u0000${r.key}`;
+    // Two plain attributes, never one joined by a separator: a selector
+    // re-finds the label by them (an accessibility tool, a test). The NUL
+    // joins them only in the map key below.
+    e.dataset.region = r.key;
     e.dataset.id = r.id;
     e.dataset.role = r.role;
     e.dataset.floor = r.floor;
@@ -523,7 +526,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         handle.centreOn(r.id);
       });
     } else e.setAttribute("aria-hidden", "true");
-    regionLabels.set(e.dataset.key, e);
+    regionLabels.set(`${r.floor}\u0000${r.key}`, e);
     overlay.append(e);
   }
   // A layer label per floor, beside its slab (B2): it focuses that floor.
