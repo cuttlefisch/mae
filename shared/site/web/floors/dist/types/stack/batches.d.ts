@@ -160,6 +160,11 @@ export declare function roleColour(role: Role, theme: StackTheme): string;
 export interface Bounds {
     centre: P3;
     radius: number;
+    /**
+     * The corners of every slab, at its underside and at the top of its tallest
+     * solid: what Home frames (camera-step.ts). Absent, Home is the sphere fit.
+     */
+    hull?: P3[];
 }
 /**
  * The stack's bounding sphere, from the floors' heights and slab sizes only,

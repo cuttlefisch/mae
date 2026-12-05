@@ -384,6 +384,24 @@ for (const engine of ENGINES) {
           shown[i].y < shown[i - 1].y,
           `${shown[i].floor}'s label is below the floor under it`,
         );
+      // Home frames the stack (a): no empty band above it (the sphere fit put
+      // the top floor's label at 31% of the stage's height), and every floor's
+      // label stands left of its slab, not over it
+      const stageBox = await p.evaluate(() => {
+        const r = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+        return { top: r.top, height: r.height };
+      });
+      assert.ok(
+        (shown.at(-1).y - stageBox.top) / stageBox.height < 0.2,
+        `the top floor's label is at ${shown.at(-1).y - stageBox.top} px of ${stageBox.height}`,
+      );
+      const sides = await p.evaluate(() =>
+        [...document.querySelectorAll(".mae-floors3d-layer")]
+          .filter((e) => !e.hidden)
+          .map((e) => [e.dataset.floor, e.dataset.side]),
+      );
+      for (const [floor, side] of sides)
+        assert.equal(side, "outside", `${floor}'s label is over its slab at Home`);
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-home.png`) });
 
       // ---- a click at any visible node's target lands on that node ---------------------

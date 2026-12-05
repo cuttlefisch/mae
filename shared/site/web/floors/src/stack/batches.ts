@@ -471,6 +471,11 @@ export function roleColour(role: Role, theme: StackTheme): string {
 export interface Bounds {
   centre: P3;
   radius: number;
+  /**
+   * The corners of every slab, at its underside and at the top of its tallest
+   * solid: what Home frames (camera-step.ts). Absent, Home is the sphere fit.
+   */
+  hull?: P3[];
 }
 
 /** The tallest solid, so the top floor's solids stay inside the fitted sphere. */
@@ -490,14 +495,25 @@ export function stackBounds(scene: Scene): Bounds {
   let lo = Infinity;
   let hi = -Infinity;
   let half = 0;
+  const hull: P3[] = [];
   for (const f of scene.floors) {
-    lo = Math.min(lo, f.y - SLAB_THICKNESS / 2);
-    hi = Math.max(hi, f.y + SLAB_THICKNESS / 2 + TALLEST);
+    const [under, over] = [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST];
+    lo = Math.min(lo, under);
+    hi = Math.max(hi, over);
     half = Math.max(half, Math.hypot(f.width / 2, f.depth / 2));
+    for (const y of [under, over])
+      for (const [x, z] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ])
+        hull.push([(x! * f.width) / 2, y, (z! * f.depth) / 2]);
   }
   return {
     centre: [0, (lo + hi) / 2, 0],
     radius: Math.hypot(half, (hi - lo) / 2) * 1.04,
+    hull,
   };
 }
 

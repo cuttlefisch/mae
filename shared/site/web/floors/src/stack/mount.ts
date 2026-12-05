@@ -14,6 +14,7 @@ import {
   clampCamera,
   dragMode,
   HOME_ANGLES,
+  homeCamera,
   isDrag,
   pixelsPerUnit,
   step,
@@ -425,11 +426,21 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     kind: measurer(LABEL_FONTS.kind),
     layer: measurer(LABEL_FONTS.layer),
   };
+  // Home keeps the floor labels' room clear at the left: each stands left of
+  // its slab's leftmost corner, and the lowest slab's is the hull's (a).
+  const layerRoom =
+    Math.max(0, ...scene.floors.map((f) => measure.layer(f.label))) + 2 * LABEL_PAD + LAYER_GAP;
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
     bounds,
+    inset: { left: layerRoom, right: 0, top: 0, bottom: 0 },
   });
+  // Home, framed, once the stage has a size; until the reader moves the
+  // camera, a resize (a host's panel opening) frames it again.
+  let atHome = options.camera === undefined;
+  if (stage.clientWidth > 0 && stage.clientHeight > 0)
+    camera = clampCamera(options.camera, bounds, cameraView());
   /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
   const endOf = (id: string): P3 | undefined =>
     sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
@@ -650,6 +661,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       // too, so the label pass drops it rather than pinning it to an edge.
       const outside = left.x - LAYER_GAP - lw;
       const x = outside >= 0 ? outside : left.x + LAYER_GAP;
+      // which side of its slab's rim it stands: a host may style on it, and
+      // Home leaves room for "outside" (a)
+      b.dataset.side = outside >= 0 ? "outside" : "inside";
       const y = left.y - LABEL_H / 2;
       const id = `layer\u0000${f.id}`;
       candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
@@ -843,6 +857,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   };
   const resize = () => {
     renderer.resize(stage.clientWidth, stage.clientHeight);
+    if (atHome && stage.clientWidth > 0 && stage.clientHeight > 0) {
+      camera = homeCamera(bounds, cameraView());
+      renderer.setCamera(camera);
+    }
     schedule();
   };
 
@@ -850,6 +868,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   /** Apply a camera; `settled` tells the host (a drag's moves do not, its end does). */
   const useCamera = (next: StackCamera, settled: boolean) => {
     if (dead) return;
+    atHome = false;
     camera = next;
     renderer.setCamera(camera);
     if (settled) options.onCamera?.({ ...camera, target: [...camera.target] });
@@ -859,6 +878,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const next = step(camera, g, cameraView());
     if (next === camera) return false;
     useCamera(next, settled);
+    atHome = g.kind === "reset" || (g.kind === "key" && g.key === "Home");
     return true;
   };
 
