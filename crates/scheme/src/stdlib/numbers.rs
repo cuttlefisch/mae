@@ -48,29 +48,57 @@ fn nums(args: &[Value]) -> Result<Vec<Num<'_>>, LispError> {
 }
 
 /// Fold a variadic operation left to right from `init`.
-fn fold(args: &[Value], init: Value, op: fn(Num, Num) -> Value) -> Result<Value, LispError> {
+///
+/// Fixnums are combined natively (`fix`, a checked i64 operation) until one
+/// overflows or a non-fixnum argument appears, and only then does the tower
+/// take over, from the value reached so far. A loop's `(+ i 1)` never leaves
+/// the native part: through the tower it cost several times the instructions
+/// and made a text-scanning checker about 25% slower than before the tower.
+fn fold(
+    args: &[Value],
+    init: Value,
+    fix: fn(i64, i64) -> Option<i64>,
+    op: fn(Num, Num) -> Value,
+) -> Result<Value, LispError> {
+    let mut rest = args;
     let mut acc = init;
-    for a in args {
+    if let Value::Int(mut n) = acc {
+        while let [Value::Int(m), tail @ ..] = rest {
+            match fix(n, *m) {
+                Some(r) => n = r,
+                None => break,
+            }
+            rest = tail;
+        }
+        acc = Value::Int(n);
+    }
+    for a in rest {
         let b = numeric::require(a)?;
         acc = op(numeric::require(&acc)?, b);
     }
     Ok(acc)
 }
 
+pub(crate) fn add(args: &[Value]) -> Result<Value, LispError> {
+    fold(args, Value::Int(0), i64::checked_add, numeric::add)
+}
+
+pub(crate) fn mul(args: &[Value]) -> Result<Value, LispError> {
+    fold(args, Value::Int(1), i64::checked_mul, numeric::mul)
+}
+
+pub(crate) fn sub(args: &[Value]) -> Result<Value, LispError> {
+    let first = numeric::require(&args[0])?;
+    if args.len() == 1 {
+        return Ok(numeric::neg(first));
+    }
+    fold(&args[1..], args[0].clone(), i64::checked_sub, numeric::sub)
+}
+
 fn register_operations(vm: &mut Vm) {
-    pure(vm, "+", "Add numbers", Arity::Variadic(0), |args| {
-        fold(args, Value::Int(0), numeric::add)
-    });
-    pure(vm, "*", "Multiply numbers", Arity::Variadic(0), |args| {
-        fold(args, Value::Int(1), numeric::mul)
-    });
-    pure(vm, "-", "Subtract numbers", Arity::Variadic(1), |args| {
-        let first = numeric::require(&args[0])?;
-        if args.len() == 1 {
-            return Ok(numeric::neg(first));
-        }
-        fold(&args[1..], args[0].clone(), numeric::sub)
-    });
+    pure(vm, "+", "Add numbers", Arity::Variadic(0), add);
+    pure(vm, "*", "Multiply numbers", Arity::Variadic(0), mul);
+    pure(vm, "-", "Subtract numbers", Arity::Variadic(1), sub);
     pure(vm, "/", "Divide numbers", Arity::Variadic(1), |args| {
         if args.len() == 1 {
             return numeric::div(Num::Fix(1), numeric::require(&args[0])?);
@@ -144,13 +172,26 @@ fn register_comparisons(vm: &mut Vm) {
     }
 }
 
-/// Each adjacent pair satisfies `ok`; any NaN makes the chain false.
-fn chain(args: &[Value], ok: fn(Ordering) -> bool) -> Result<Value, LispError> {
-    let ns = nums(args)?;
-    Ok(Value::Bool(
-        ns.windows(2)
-            .all(|w| numeric::compare(w[0], w[1]).is_some_and(ok)),
-    ))
+/// Each adjacent pair satisfies `ok`; any NaN makes the chain false. Every
+/// argument must be a number, even past a pair that already fails. Nothing
+/// is allocated (this answers every `(< i n)` of a loop), and two fixnums,
+/// the usual case, are compared directly.
+pub(crate) fn chain(args: &[Value], ok: fn(Ordering) -> bool) -> Result<Value, LispError> {
+    if let [Value::Int(a), Value::Int(b)] = args {
+        return Ok(Value::Bool(ok(a.cmp(b))));
+    }
+    for a in args {
+        numeric::require(a)?;
+    }
+    let mut holds = true;
+    for w in args.windows(2) {
+        let (a, b) = (numeric::require(&w[0])?, numeric::require(&w[1])?);
+        if !numeric::compare(a, b).is_some_and(ok) {
+            holds = false;
+            break;
+        }
+    }
+    Ok(Value::Bool(holds))
 }
 
 fn register_integer_division(vm: &mut Vm) {
@@ -482,3 +523,7 @@ fn register_bitwise(vm: &mut Vm) {
         },
     );
 }
+
+#[cfg(test)]
+#[path = "numbers_tests.rs"]
+mod tests;
