@@ -8,6 +8,12 @@
 //! `${name}`. Results are strings, never byte offsets, which would not be
 //! Scheme string indices.
 //!
+//! `\w` is Unicode's word class (UTS #18: letters, combining marks, decimal
+//! digits, connector punctuation). Python's `re` reads it differently: no
+//! marks, but every numeric character. So a decomposed "ñ" is one word here
+//! and two there, and "m²" is "m" here and "m²" there. Text normalized first
+//! (`string-normalize-nfc`, or `-nfkc` for "²" and "½") matches alike in both.
+//!
 //! A compiled program larger than the option `scheme_regex_size_limit` is an
 //! error, so a pattern cannot exhaust memory either. Compiled patterns are
 //! kept in a small bounded cache, since a Scheme loop compiles the same one
