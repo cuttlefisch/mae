@@ -14,7 +14,7 @@
 //! many times.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -34,31 +34,50 @@ use super::SharedState;
 pub(crate) const DEFAULT_REGEX_SIZE_LIMIT: usize = 1_048_576;
 
 /// How many compiled patterns are kept. Fixed (not an option): it changes
-/// speed only, never a result, and 64 covers every pattern a script loops over.
-const CACHE_CAPACITY: usize = 64;
+/// speed only, never a result. A checker over a knowledge base was measured
+/// cycling through about 80 live patterns per pass (fixed ones plus some
+/// built per item), which thrashed the 64 this used to be; 256 leaves room
+/// for several such working sets. A pattern of a few hundred characters
+/// compiles to tens of KB, so a full cache is a few MB; the per-pattern size
+/// limit bounds the worst case.
+pub(crate) const CACHE_CAPACITY: usize = 256;
 
-/// Compiled patterns by (pattern, size limit), oldest evicted first.
+/// Compiled patterns, least recently used evicted first.
 #[derive(Default)]
 pub(crate) struct RegexCache {
-    map: HashMap<(String, usize), Rc<Regex>>,
-    order: VecDeque<(String, usize)>,
+    /// Pattern → (the size limit it was compiled under, the compiled
+    /// pattern, when it was last used).
+    map: HashMap<String, (usize, Rc<Regex>, u64)>,
+    clock: u64,
+    /// Patterns compiled, over the cache's life.
+    pub(crate) compiles: u64,
 }
 
 impl RegexCache {
-    /// The compiled pattern, compiling it under `limit` if it is not cached.
+    /// The compiled pattern, compiling it under `limit` if it is not cached
+    /// under that limit.
     pub(crate) fn get(&mut self, pattern: &str, limit: usize) -> Result<Rc<Regex>, String> {
-        let key = (pattern.to_string(), limit);
-        if let Some(re) = self.map.get(&key) {
-            return Ok(Rc::clone(re));
-        }
-        let re = Rc::new(compile(pattern, limit)?);
-        if self.order.len() == CACHE_CAPACITY {
-            if let Some(old) = self.order.pop_front() {
-                self.map.remove(&old);
+        self.clock += 1;
+        if let Some((cached_limit, re, used)) = self.map.get_mut(pattern) {
+            if *cached_limit == limit {
+                *used = self.clock;
+                return Ok(Rc::clone(re));
             }
         }
-        self.order.push_back(key.clone());
-        self.map.insert(key, Rc::clone(&re));
+        let re = Rc::new(compile(pattern, limit)?);
+        self.compiles += 1;
+        if self.map.len() >= CACHE_CAPACITY && !self.map.contains_key(pattern) {
+            let oldest = self
+                .map
+                .iter()
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(k, _)| k.clone());
+            if let Some(oldest) = oldest {
+                self.map.remove(&oldest);
+            }
+        }
+        self.map
+            .insert(pattern.to_string(), (limit, Rc::clone(&re), self.clock));
         Ok(re)
     }
 

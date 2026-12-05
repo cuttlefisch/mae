@@ -70,6 +70,38 @@ fn the_cache_stays_bounded() {
     assert_eq!(c.len(), CACHE_CAPACITY);
 }
 
+/// A working set the size measured in a real checker (about 80 live
+/// patterns), with headroom, cycled pass after pass: each compiles once.
+/// With the old 64-entry FIFO, every lookup of an 80-pattern cycle missed.
+#[test]
+fn a_cycled_working_set_compiles_once() {
+    let mut c = RegexCache::default();
+    let patterns: Vec<String> = (0..200).map(|i| format!("(?:a|b)+p{i}\\b")).collect();
+    for _ in 0..3 {
+        for p in &patterns {
+            c.get(p, DEFAULT_REGEX_SIZE_LIMIT).unwrap();
+        }
+    }
+    assert_eq!(c.compiles, 200);
+}
+
+/// Eviction is least recently used: a pattern used between every other
+/// lookup survives any number of others passing through.
+#[test]
+fn a_hot_pattern_survives_a_stream_of_others() {
+    let mut c = RegexCache::default();
+    for i in 0..(CACHE_CAPACITY * 4) {
+        c.get("hot", DEFAULT_REGEX_SIZE_LIMIT).unwrap();
+        c.get(&format!("cold{i}"), DEFAULT_REGEX_SIZE_LIMIT)
+            .unwrap();
+    }
+    let before = c.compiles;
+    c.get("hot", DEFAULT_REGEX_SIZE_LIMIT).unwrap();
+    assert_eq!(c.compiles, before, "the hot pattern was evicted");
+    assert_eq!(c.compiles, 1 + (CACHE_CAPACITY * 4) as u64);
+    assert_eq!(c.len(), CACHE_CAPACITY);
+}
+
 #[test]
 fn the_runtime_fallback_is_the_registered_option_default() {
     let reg = mae_core::options::OptionRegistry::new();
