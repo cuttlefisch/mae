@@ -30,6 +30,7 @@ import {
   collapsedLinks,
   collapsedScene,
   foldSeen,
+  hiddenRegion,
   isFolded,
   type Appearance,
   litCollapsed,
@@ -243,6 +244,21 @@ export interface StackHandle {
    * truthy. `centreOn` zooms in until the element shows.
    */
   collapsed(id: string, floor?: string): "self" | "inside" | false;
+  /**
+   * Whether one region, by its floor and its key (an element's `data-floor`
+   * and `data-region`), is drawn as a chip ("self"), hidden inside another
+   * collapsed region ("inside"), or open (false). Unlike `collapsed`, a
+   * group's or a bucket's chip is "self": this asks about the region, not
+   * the id it is named after. False for an unknown pair.
+   */
+  regionFolded(floor: string, region: string): "self" | "inside" | false;
+  /**
+   * Do what double-click on a region's label or chip does: centre it where it
+   * stands, and if it is collapsed or hidden in a collapsed region, zoom in by
+   * steps until it opens. A group opens where it stands, not at its parent.
+   * False, doing nothing, for an unknown floor and key.
+   */
+  openRegion(floor: string, region: string): boolean;
   destroy(): void;
 }
 
@@ -1476,6 +1492,17 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         (a) => floor === undefined || a.floor === floor,
       );
       return foldSeen(collapseAt(camera.zoom), id, seen);
+    },
+    regionFolded(floor, region) {
+      const c = collapseAt(camera.zoom);
+      if (c.hidden.has(hiddenRegion(floor, region))) return "inside";
+      return c.regions.has(collapsedEnd(floor, region)) ? "self" : false;
+    },
+    openRegion(floor, region) {
+      const r = regionRect.get(`${floor}\u0000${region}`);
+      if (!r) return false;
+      openRegion(r);
+      return true;
     },
     destroy() {
       if (dead) return;

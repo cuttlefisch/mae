@@ -833,6 +833,13 @@ These apply Amendment 2 (B2, B6).
   (`vm:db-1` does). A VM NIC with no peer gives a path of the NIC alone (`vm:c-1`, whose host is unknown).
   Guessing the bridge from `hosted_on` plus a shared subnet could pick the wrong one on a host with two
   bridges in a subnet. The producer should report the gap instead: #1173.
+- **A host opens one region by its floor and key** (an element's `data-floor` and `data-region`), without
+  knowing the view's DOM.
+  - `openRegion(floor, region)` does what double-click on that region's label or chip does. A group opens
+    where it stands, which `centreOn(id)` cannot do, since it centres the id's own node.
+  - `regionFolded(floor, region)` says whether that region is a chip (`"self"`, a group's or a bucket's
+    included), hidden inside a collapsed region (`"inside"`), or open (false).
+  - The host's rail needed both for a rack whose only visible copy was its group's chip.
 - **Shift+Enter does what double-click does** on any element in the view: a node, a region's label, or a
   chip (WCAG 2.1.1). Before this, double-click had no keyboard form, so a keyboard reader could not open a
   collapsed region (B11), show a rack's devices (B9) or open a faceplate. Only an unplaced bucket's chip

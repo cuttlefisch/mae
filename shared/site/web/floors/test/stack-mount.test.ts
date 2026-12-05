@@ -1136,6 +1136,59 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(viewOf().getAttribute("data-selected")).toBe("");
   });
 
+  it("regionFolded asks about one region; openRegion does what its double-click does", async () => {
+    const { v, r, home } = await zoomedOut();
+    const chips = collapsedLabels();
+    for (const role of ["region", "group", "unplaced"])
+      expect(
+        chips.some((e) => e.dataset.role === role),
+        role,
+      ).toBe(true);
+    for (const e of chips) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe("self");
+    // a region inside a collapsed one, and one drawn open
+    const drawn = new Set(r.scenes.at(-1)!.regions.map((x) => `${x.floor} ${x.key}`));
+    const labels = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")];
+    const inner = labels.find((e) => !drawn.has(`${e.dataset.floor} ${e.dataset.region}`))!;
+    expect(v.regionFolded(inner.dataset.floor!, inner.dataset.region!)).toBe("inside");
+    const unfolded = labels.find(
+      (e) => drawn.has(`${e.dataset.floor} ${e.dataset.region}`) && e.dataset.collapsed !== "true",
+    );
+    expect(unfolded).toBeDefined();
+    expect(v.regionFolded(unfolded!.dataset.floor!, unfolded!.dataset.region!)).toBe(false);
+    // unknown: false, and openRegion does nothing
+    const cams = r.cameras.length;
+    expect(v.regionFolded("nope", "r:x")).toBe(false);
+    expect(v.openRegion("nope", "r:x")).toBe(false);
+    expect(v.openRegion(chips[0]!.dataset.floor!, "r:no-such")).toBe(false);
+    expect(r.cameras.length).toBe(cams);
+    // a group's chip opens where it stands, landing where double-clicking it lands
+    const group = chips.find((e) => e.dataset.role === "group")!;
+    const [floor, region] = [group.dataset.floor!, group.dataset.region!];
+    expect(v.openRegion(floor, region)).toBe(true);
+    await frame();
+    expect(v.regionFolded(floor, region)).toBe(false);
+    const byHandle = r.cameras.at(-1)!;
+    // (open() points `root` at the new view)
+    const other = open({}, inventoryDoc(), true, true);
+    await frame();
+    other.v.setCamera({ zoom: home / 3 });
+    await frame();
+    root
+      .querySelector(`.mae-floors3d-region[data-floor="${floor}"][data-region="${region}"]`)!
+      .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await frame();
+    expect(other.r.cameras.at(-1)).toEqual(byHandle);
+    // a region hidden inside another opens too
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    expect(v.openRegion(inner.dataset.floor!, inner.dataset.region!)).toBe(true);
+    await frame();
+    expect(v.regionFolded(inner.dataset.floor!, inner.dataset.region!)).toBe(false);
+    v.setCamera({ zoom: home });
+    await frame();
+    for (const e of labels) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe(false);
+  });
+
   it("says what double-click does in English too", () => {
     expect(stringsFor("en").showMembers).toBe("double-click or Shift+Enter to show what it holds");
   });
