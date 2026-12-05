@@ -36,14 +36,17 @@ export declare function hiddenRegion(floor: string, key: string): string;
 export declare const SNAP_PX = 1;
 /** How far apart, on one screen axis, two targets' centres must be for a click at either's centre to land on it. */
 export declare function clearance(hit: number): number;
-/** Whether two targets `v` px apart can be told apart by a click at either's centre. */
-export declare function apart(v: ScreenVec, hit: number): boolean;
+/**
+ * Whether two targets `v` px apart can be told apart by a click at either's
+ * centre: `clear` px apart on one axis (default `clearance(hit)`; B13 tries others).
+ */
+export declare function apart(v: ScreenVec, hit: number, clear?: number): boolean;
 /**
  * Whether the neighbours in a grid of `n` leaves are apart on screen: none
  * for one leaf, those across for one row, and across, down and both
  * diagonals for more.
  */
-export declare function leavesClickable(screen: (v: P3) => ScreenVec, hit: number, n: number): boolean;
+export declare function leavesClickable(screen: (v: P3) => ScreenVec, hit: number, n: number, clear?: number): boolean;
 /** Whether a w by d rectangle's screen box holds a whole target. */
 export declare function holdsTarget(size: {
     w: number;
@@ -59,7 +62,7 @@ export declare function holdsTarget(size: {
 export declare function collapseFloors(trees: readonly FloorTree[], size: (floor: string, key: string) => {
     w: number;
     d: number;
-} | undefined, screen: (v: P3) => ScreenVec, hit: number, centre: (id: string) => P3 | undefined): Collapse;
+} | undefined, screen: (v: P3) => ScreenVec, hit: number, centre: (id: string) => P3 | undefined, clear?: number): Collapse;
 /**
  * Whether an element is drawn as a collapsed region or hidden in one. Only a
  * region's own node is the region: a group is named after a parent drawn

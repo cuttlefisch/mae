@@ -25,6 +25,7 @@ import {
 } from "./batches";
 import {
   NOTHING_COLLAPSED,
+  SNAP_PX,
   collapseFloors,
   collapsedEnd,
   collapsedLinks,
@@ -197,6 +198,13 @@ export interface StackOptions {
   onFaceplate?: (id: string | null) => void;
   /** Words for the view's own faceplate panel, instead of the locale's. */
   faceplateStrings?: Partial<FaceplateStrings>;
+  /**
+   * Experimental (B13): how far apart, as a multiple of a target's size, two
+   * targets' centres must be on screen before a region stays open; plus a
+   * pixel a browser may snap. Default 0.5, today's rule. Larger collapses
+   * sooner. A usability check runs several values; B13 fixes the default.
+   */
+  collapseClearance?: number;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
   renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -253,6 +261,12 @@ export interface StackHandle {
    * the id it is named after. False for an unknown pair.
    */
   regionFolded(floor: string, region: string): "self" | "inside" | false;
+  /**
+   * Experimental (B13): change `collapseClearance` without remounting; null
+   * restores the default. A value that is not a positive finite number is
+   * ignored.
+   */
+  setCollapseClearance(k: number | null): void;
   /**
    * Do what double-click on a region's label or chip does: centre it where it
    * stands, and if it is collapsed or hidden in a collapsed region, zoom in by
@@ -626,6 +640,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const h = n.blocks ? BLOCK_HEIGHT : renderer.solidHeight(n.shape, n.scale);
     return [n.base[0], n.base[1] + h / 2, n.base[2]];
   };
+  /** The collapse rule's clearance in px (B11; `collapseClearance`, B13). */
+  const DEFAULT_CLEARANCE = 0.5;
+  const clearanceOf = (k: unknown) =>
+    (typeof k === "number" && Number.isFinite(k) && k > 0 ? k : DEFAULT_CLEARANCE) * HIT + SNAP_PX;
+  let clear = clearanceOf(options.collapseClearance);
   /** What a camera at `zoom`, at the current angles, collapses; nothing before the stage has a size. */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
@@ -638,6 +657,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       (p) => ({ x: k * dot(p, right), y: -k * dot(p, up) }),
       HIT,
       targetCentre,
+      clear,
     );
   };
   /** The zoom from `from` up at which `folded` no longer holds; undefined if it does not now. */
@@ -1521,6 +1541,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const c = collapseAt(camera.zoom);
       if (c.hidden.has(hiddenRegion(floor, region))) return "inside";
       return c.regions.has(collapsedEnd(floor, region)) ? "self" : false;
+    },
+    setCollapseClearance(k) {
+      if (k !== null && !(typeof k === "number" && Number.isFinite(k) && k > 0)) return;
+      clear = clearanceOf(k);
+      schedule();
     },
     openRegion(floor, region) {
       const r = regionRect.get(`${floor}\u0000${region}`);
