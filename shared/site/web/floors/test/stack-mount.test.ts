@@ -116,6 +116,11 @@ const nodeButtons = () => [...root.querySelectorAll<HTMLButtonElement>(".mae-flo
 const shown = () => nodeButtons().filter((b) => !b.hidden);
 const button = (id: string) => nodeButtons().find((b) => b.dataset.id === id)!;
 const canvasOf = () => root.querySelector("canvas")!;
+/** The keyboard's double-click (WCAG 2.1.1). */
+const shiftEnter = (e: Element, more: KeyboardEventInit = {}) =>
+  e.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, ...more }),
+  );
 const viewOf = () => root.querySelector(".mae-floors3d")!;
 /** A label's box as the mount sizes it in happy-dom (no canvas text metrics: 6.8 px a character). */
 const boxOf = (e: HTMLElement) => ({
@@ -834,9 +839,9 @@ describe("a rack whose devices are too small to click (B9)", () => {
     expect(v.thinIn("rack:s1")).toBe(true);
     expect(s1.map((id) => button(id).dataset.thin)).toEqual(["true", "true", "true"]);
     expect(rackLabel("rack:s1").getAttribute("aria-description")).toBe(
-      "doble clic para ver sus equipos",
+      "doble clic o Mayús+Intro para ver sus equipos",
     );
-    expect(rackLabel("rack:s1").title).toContain("doble clic para ver sus equipos");
+    expect(rackLabel("rack:s1").title).toContain("doble clic o Mayús+Intro para ver sus equipos");
     // not a rack, or no such id: never thin
     expect(v.thinIn("dev:s1-1")).toBe(false);
     expect(v.thinIn("room:lab")).toBe(false);
@@ -938,7 +943,9 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(folded.filter((e) => !e.hidden).length).toBeGreaterThan(folded.length / 2);
     for (const e of folded) {
       expect(e.textContent).toMatch(/ · \d+$/);
-      expect(e.getAttribute("aria-description")).toBe("doble clic para ver lo que contiene");
+      expect(e.getAttribute("aria-description")).toBe(
+        "doble clic o Mayús+Intro para ver lo que contiene",
+      );
       expect(e.title).toContain(e.getAttribute("aria-label")!);
       // a region's own node is collapsed; a group's parent and a kind are not elements in it
       if (e.dataset.role === "region")
@@ -1103,8 +1110,34 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(v.collapsed(id, "no-such-floor")).toBe(false);
   });
 
+  it("Shift+Enter on a chip opens it as double-click does, and selects nothing", async () => {
+    const opened = await zoomedOut();
+    const { v } = opened;
+    const chipOf = (role: string) => collapsedLabels().find((e) => e.dataset.role === role)!;
+    // a region's own chip, a group's, and an unplaced bucket's
+    for (const role of ["region", "group", "unplaced"]) {
+      v.setCamera({ zoom: opened.home / 3 });
+      await frame();
+      const chip = chipOf(role);
+      expect(chip, role).toBeDefined();
+      const [id, floor, region] = [chip.dataset.id!, chip.dataset.floor!, chip.dataset.region!];
+      // with another modifier it is not the keyboard's double-click
+      shiftEnter(chip, { ctrlKey: true });
+      await frame();
+      expect(chip.dataset.collapsed, role).toBe("true");
+      shiftEnter(chip);
+      await frame();
+      const now = root.querySelector<HTMLElement>(
+        `.mae-floors3d-region[data-floor="${floor}"][data-region="${region}"]`,
+      )!;
+      expect(now.dataset.collapsed, role).toBe("false");
+      if (role === "region") expect(v.collapsed(id, floor)).toBe(false);
+    }
+    expect(viewOf().getAttribute("data-selected")).toBe("");
+  });
+
   it("says what double-click does in English too", () => {
-    expect(stringsFor("en").showMembers).toBe("double-click to show what it holds");
+    expect(stringsFor("en").showMembers).toBe("double-click or Shift+Enter to show what it holds");
   });
 });
 
@@ -1204,6 +1237,29 @@ describe("a device's faceplate (B12)", () => {
     v.centreOn("dev:host-1");
     escape();
     expect(said).toEqual(["sw:s1", "dev:host-1", null]);
+  });
+
+  it("Shift+Enter on a device opens it, and the device says so", async () => {
+    const said: (string | null)[] = [];
+    open({ onFaceplate: (id) => said.push(id) }, inventoryDoc());
+    await frame();
+    const b = button("sw:s1");
+    expect(b.getAttribute("aria-description")).toBe(
+      "doble clic o Mayús+Intro para abrir su panel frontal",
+    );
+    expect(b.title).toContain("Mayús+Intro");
+    // a node with no port table says nothing of a faceplate
+    const m = parseModel(inventoryDoc());
+    const none = nodeButtons().find(
+      (x) => (m.ports[x.dataset.id!]?.length ?? 0) === 0 && !x.dataset.thin,
+    )!;
+    expect(none.getAttribute("aria-description")).toBeNull();
+    shiftEnter(b, { altKey: true });
+    expect(said).toEqual([]);
+    shiftEnter(b);
+    expect(said).toEqual(["sw:s1"]);
+    expect(panel().hidden).toBe(false);
+    expect(viewOf().getAttribute("data-selected")).toBe("");
   });
 
   it("opens only for a device with a port table, and takes the host's words", async () => {

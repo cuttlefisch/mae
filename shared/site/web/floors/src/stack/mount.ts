@@ -98,6 +98,8 @@ export interface StackStrings {
   showDevices: string;
   /** On a region collapsed to a count (B11): what double-click does. */
   showMembers: string;
+  /** On a device with a port table (B12): what double-click does. */
+  showFaceplate: string;
   /** The faceplate panel's close button (B12). */
   closeFaceplate: string;
 }
@@ -107,12 +109,14 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     canvas: "Floors, in 3D",
     hint:
       "Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. With focus here: " +
-      "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor.",
+      "arrows orbit, Shift+arrows pan, + and − zoom, Home resets, Page Up and Page Down change floor. " +
+      "On an element, Shift+Enter does what double-click does.",
     reset: "Reset view",
     elements: "Map elements",
     conflict: "position conflict",
-    showDevices: "double-click to show its devices",
-    showMembers: "double-click to show what it holds",
+    showDevices: "double-click or Shift+Enter to show its devices",
+    showMembers: "double-click or Shift+Enter to show what it holds",
+    showFaceplate: "double-click or Shift+Enter to open its faceplate",
     closeFaceplate: "Close the faceplate",
   },
   es: {
@@ -120,12 +124,14 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     hint:
       "Arrastra para girar, botón derecho o Mayús+arrastrar para desplazar, rueda para acercar. " +
       "Con el foco aquí: las flechas giran, Mayús+flechas desplazan, + y − acercan, Inicio " +
-      "restablece, Re Pág y Av Pág cambian de planta.",
+      "restablece, Re Pág y Av Pág cambian de planta. Sobre un elemento, Mayús+Intro hace lo " +
+      "que el doble clic.",
     reset: "Restablecer vista",
     elements: "Elementos del mapa",
     conflict: "conflicto de posición",
-    showDevices: "doble clic para ver sus equipos",
-    showMembers: "doble clic para ver lo que contiene",
+    showDevices: "doble clic o Mayús+Intro para ver sus equipos",
+    showMembers: "doble clic o Mayús+Intro para ver lo que contiene",
+    showFaceplate: "doble clic o Mayús+Intro para abrir su panel frontal",
     closeFaceplate: "Cerrar el panel frontal",
   },
 };
@@ -474,6 +480,18 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const overlay = h("div", "mae-floors3d-overlay");
   overlay.setAttribute("role", "group");
   overlay.setAttribute("aria-label", words.elements);
+  // Shift+Enter on an element does what double-click does (WCAG 2.1.1): open a
+  // collapsed region, show a rack's devices, open a faceplate. A bucket's chip
+  // opens on a keyboard press of its own (detail 0), so it takes a click.
+  overlay.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target as HTMLElement | null;
+    if (!(t instanceof HTMLButtonElement) || !overlay.contains(t)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (t.dataset.role === "unplaced") t.click();
+    else t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
   const ties = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   ties.setAttribute("class", "mae-floors3d-ties");
   ties.setAttribute("aria-hidden", "true");
@@ -515,6 +533,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   let paint: Paint = paintFor(model, trees, null, null, options.filters);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
+  /** The nodes with a faceplate (B12): a port table with a cell or a logical row. */
+  const plated = new Set(
+    model.nodes
+      .filter((n) => {
+        const f = faceplateOf(model, n.id);
+        return f.grids.length > 0 || f.logical.length > 0;
+      })
+      .map((n) => n.id),
+  );
   /** Where each id is drawn: its node, and the regions named after it (`collapsed`). */
   const appearances = new Map<string, Appearance[]>();
   for (const n of scene.nodes) appearances.set(n.id, [{ floor: n.floor }]);
@@ -646,7 +673,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     // a rack item's target is its block on screen, set per frame (blockHit)
     if (sn.blocks) b.dataset.block = "true";
     b.setAttribute("aria-label", name);
-    b.title = name;
+    b.title = plated.has(n.id) ? `${name} (${words.showFaceplate})` : name;
+    if (plated.has(n.id)) b.setAttribute("aria-description", words.showFaceplate);
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       const next = clickSelects(n.id, selected, e.detail);
@@ -818,7 +846,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     e.dataset.thin = String(thin);
     e.title = thin ? `${label} (${words.showDevices})` : label;
     if (thin) e.setAttribute("aria-description", words.showDevices);
-    else e.removeAttribute("aria-description");
+    else if (plated.has(rackId) && e.classList.contains("mae-floors3d-node")) {
+      e.title = `${label} (${words.showFaceplate})`;
+      e.setAttribute("aria-description", words.showFaceplate);
+    } else e.removeAttribute("aria-description");
   }
 
   function layoutOverlay(): void {
@@ -1157,10 +1188,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const plateMode = options.faceplate === "host" ? "host" : "own";
   let plateOf: string | null = null;
   let plate: FaceplateHandle | null = null;
-  const hasFaceplate = (id: string) => {
-    const f = faceplateOf(model, id);
-    return f.grids.length > 0 || f.logical.length > 0;
-  };
+  const hasFaceplate = (id: string) => plated.has(id);
   /** The path's nodes, lit in the view: its ports' devices and its panels. */
   const lightPath = (pick: FaceplatePick | null) => {
     onPath = new Set(

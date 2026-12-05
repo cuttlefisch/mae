@@ -12,7 +12,8 @@
 //   - there is no floor list and no layout switch;
 //   - a device's faceplate (B12) opens on double-click, a click at any cell
 //     lands on it, keyboard focus is drawn, a host's button rule resizes no
-//     cell, and a picked port lights its path's nodes.
+//     cell, a picked port lights its path's nodes, and Shift+Enter on a
+//     focused device opens it as double-click does.
 // It saves a screenshot per engine to out/ for a person to look at.
 
 import { test } from "node:test";
@@ -648,6 +649,18 @@ for (const engine of ENGINES) {
       await frames(p);
       assert.equal(await panelBox(), null, "Escape left the faceplate open");
       assert.deepEqual((await log()).faceplate, [device, "sw:cab", null]);
+      // Shift+Enter on a focused device does what double-click does, and selects nothing
+      const selectedBefore = (await log()).select.length;
+      await p.focus(`.mae-floors3d-node[data-id="${device}"]`);
+      await p.keyboard.down("Shift");
+      await p.keyboard.press("Enter");
+      await p.keyboard.up("Shift");
+      await frames(p);
+      assert.deepEqual((await log()).faceplate.at(-1), device, "Shift+Enter opened no faceplate");
+      assert.equal((await log()).select.length, selectedBefore, "Shift+Enter also selected");
+      await p.keyboard.press("Escape");
+      await frames(p);
+      assert.equal(await panelBox(), null, "Escape left the faceplate open");
 
       const conflicted = await p.evaluate(() =>
         [...document.querySelectorAll('.mae-floors3d-node[data-conflict="true"]')]

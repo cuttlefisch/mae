@@ -833,6 +833,13 @@ These apply Amendment 2 (B2, B6).
   (`vm:db-1` does). A VM NIC with no peer gives a path of the NIC alone (`vm:c-1`, whose host is unknown).
   Guessing the bridge from `hosted_on` plus a shared subnet could pick the wrong one on a host with two
   bridges in a subnet. The producer should report the gap instead: #1173.
+- **Shift+Enter does what double-click does** on any element in the view: a node, a region's label, or a
+  chip (WCAG 2.1.1). Before this, double-click had no keyboard form, so a keyboard reader could not open a
+  collapsed region (B11), show a rack's devices (B9) or open a faceplate. Only an unplaced bucket's chip
+  opened from the keyboard, and it still opens on a plain press. With Alt, Ctrl or Meta held as well, the view
+  leaves the key alone. The key is handled before the button's own activation, so it never selects as well. The
+  canvas hint says so. `showDevices` and `showMembers` now name both gestures, and a device with a
+  faceplate carries the new `showFaceplate` as its description.
 - **`collapsed(id, floor?)`** (B11) now answers for what the reader can see. An id can be drawn more than
   once: a rack's node inside a room, and its group (B3) on another floor.
   - It is false when any appearance is shown: a node, an open region, or a group's chip, which names the id.

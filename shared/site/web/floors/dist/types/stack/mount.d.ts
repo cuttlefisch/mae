@@ -20,6 +20,8 @@ export interface StackStrings {
     showDevices: string;
     /** On a region collapsed to a count (B11): what double-click does. */
     showMembers: string;
+    /** On a device with a port table (B12): what double-click does. */
+    showFaceplate: string;
     /** The faceplate panel's close button (B12). */
     closeFaceplate: string;
 }
