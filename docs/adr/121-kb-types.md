@@ -1273,13 +1273,21 @@ above isn't read as describing the build.
   - A member is named by `member`, which is a link. The stack is anchored over its members, and the
     model lists them as `members`.
   - A member's model fills the stack's table and never the member's own.
+  - A stack states its members' slots in its own `:MODULES:` table, as it states their ports in its
+    ports table; a slot stated `empty` there keeps that member's model rows for it out.
+  - A node two stacks claim is in neither and gets no rows, not even at its own position.
 - **E9:**
   - A model is any off-floor node whose kind has `:PORTS:` or `:MODULES:`, not a kind named `model`.
   - A unit names its model through a relation declared `:TEMPLATE: true`. `instance-of` was not used,
     because it already means service instance to service.
   - A model's rows cite the model's `:SOURCE:` (its datasheet). A row the unit states cites the unit's.
   - A stated row takes from the model's row of the same name every cell it leaves blank (type, module,
-    combo, text cells, and on a stack its member). Peers and link cells never come from a model.
+    combo, text cells, and on a stack its member). Peers and link cells never come from a model. Such a
+    row lists the columns it took as `filled`, and cites the model's source as `model_source` beside
+    its own, so the datasheet a cell came from stays cited.
+  - A unit outside a stack whose model names ports with `{member}` is filled at its own
+    `:STACK_POSITION:`, on no member: a standalone unit of a stackable model. With none it gets no rows
+    (`model-needs-stack`); a position is never assumed.
   - A row on an `unknown` slot is not marked on the row. Its `module` names the slot, and the slot's
     `state` says unknown.
   - Each half of a combo pair used twice lists both uses. A conflict therefore keeps the contract's two
@@ -1291,6 +1299,8 @@ above isn't read as describing the build.
     Another type's `status` may be a vocabulary of its own (the kb-types estate's is), and is left to
     its own rules.
   - The model lists every cited source in `sources`, with its `evidence`.
+  - A node's own `:SOURCE:` is listed on the node as `source`, whether or not it has ports, and is
+    cited like a row's.
   - "Unsourced" is the absence of `source` on a row and of `sources` on a link. No field marks it.
 - **Errors:**
   - Whatever cannot stand is named in `inventory_errors` (node, row, reason, value), and nothing is

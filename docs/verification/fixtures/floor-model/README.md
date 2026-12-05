@@ -11,11 +11,11 @@ The system map's floors model: what ADR-122's floors view reads. It is ADR-121 D
 - **`floor_model.schema.json`:** the contract, as JSON Schema 2020-12. A reader ignores fields it doesn't know. It refuses any `schema` value other than `floor_model/1`.
   - A floor may declare `"placement": "none"` (default `"anchored"`) when its nodes rest on nothing below, as on an organisation floor of teams and roles. Its nodes are then never listed as unanchored gaps. This optional field was added after the contract froze; a reader that predates it ignores it, and lists those nodes as gaps.
   - ADR-121 Amendment 3 (E7–E12) adds optional fields only, and changes no existing one:
-    - on a port row: `type` and `iftype`, `status`, `source`, `member`, `module`, `combo` and `from`;
+    - on a port row: `type` and `iftype`, `status`, `source`, `member`, `module`, `combo` and `from`, and on a stated row that took cells from its model, `filled` (the columns) and `model_source`;
     - on a port link: `kind` and `sources`;
     - on a port row, from E10: `panel`, `patch_port` and `cable`;
     - on a port conflict: `reason`. Each half of a combo pair used twice lists both uses, so a conflict still has at least two claims. A `patch-port-shared` conflict's node and port are a patch panel and its position;
-    - on a node: `use`. A node's `status` keeps its five values, and `state` takes `offline`;
+    - on a node: `use` and `source`. A node's `status` keeps its five values, and `state` takes `offline`;
     - at the top level: `members`, `modules`, `sources`, `panels`, `address_conflicts` and `inventory_errors`;
     - a region's `members` may include a node placed in it, such as a VM placed in its cluster (E12).
 
