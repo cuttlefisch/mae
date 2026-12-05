@@ -217,7 +217,7 @@ fn value(v: &Json, ty: Ty, what: &str) -> Result<Option<Val>, LoadError> {
 impl Snapshot {
     /// Load and validate a snapshot from its JSON text.
     pub fn from_json(text: &str) -> Result<Snapshot, LoadError> {
-        let v: Json = serde_json::from_str(text).map_err(|e| LoadError(e.to_string()))?;
+        let v = strict_json(text).map_err(LoadError)?;
         Snapshot::from_value(&v)
     }
 
@@ -400,4 +400,80 @@ fn load_schema(v: &Json) -> Result<BTreeMap<String, KindDecl>, LoadError> {
         }
     }
     Ok(kinds)
+}
+
+/// Parse JSON, refusing an object that repeats a key. `serde_json` keeps
+/// the last of two equal keys silently, and another reader may keep the
+/// first: then two kernels would read two different snapshots.
+pub fn strict_json(text: &str) -> Result<Json, String> {
+    use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+
+    struct Strict(Json);
+    struct V;
+
+    impl<'de> serde::Deserialize<'de> for Strict {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_any(V).map(Strict)
+        }
+    }
+
+    impl<'de> Visitor<'de> for V {
+        type Value = Json;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("JSON")
+        }
+        fn visit_bool<E>(self, b: bool) -> Result<Json, E> {
+            Ok(Json::Bool(b))
+        }
+        fn visit_i64<E>(self, n: i64) -> Result<Json, E> {
+            Ok(Json::from(n))
+        }
+        fn visit_u64<E>(self, n: u64) -> Result<Json, E> {
+            Ok(Json::from(n))
+        }
+        fn visit_f64<E>(self, n: f64) -> Result<Json, E> {
+            Ok(Json::from(n))
+        }
+        fn visit_str<E>(self, s: &str) -> Result<Json, E> {
+            Ok(Json::String(s.to_string()))
+        }
+        fn visit_unit<E>(self) -> Result<Json, E> {
+            Ok(Json::Null)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Json, A::Error> {
+            let mut out = Vec::new();
+            while let Some(Strict(v)) = seq.next_element()? {
+                out.push(v);
+            }
+            Ok(Json::Array(out))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Json, A::Error> {
+            let mut out = serde_json::Map::new();
+            while let Some(k) = map.next_key::<String>()? {
+                let Strict(v) = map.next_value()?;
+                if out.contains_key(&k) {
+                    return Err(de::Error::custom(format!("the key {k:?} appears twice")));
+                }
+                out.insert(k, v);
+            }
+            Ok(Json::Object(out))
+        }
+    }
+
+    let mut de = serde_json::Deserializer::from_str(text);
+    let Strict(v) = serde::Deserialize::deserialize(&mut de).map_err(|e| e.to_string())?;
+    de.end().map_err(|e| e.to_string())?;
+    Ok(v)
+}
+
+/// Read a value from JSON that it reproduces exactly: a field the type does
+/// not have, which serde would ignore (it cannot refuse one beside a unit
+/// variant's tag), makes the round trip differ and is refused.
+pub fn exact<T: serde::Serialize + serde::de::DeserializeOwned>(v: Json) -> Result<T, String> {
+    let t: T = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+    let back = serde_json::to_value(&t).map_err(|e| e.to_string())?;
+    if back != v {
+        return Err("the JSON has fields its type does not".to_string());
+    }
+    Ok(t)
 }

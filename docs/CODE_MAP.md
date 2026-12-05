@@ -29,6 +29,7 @@ graph TD
     mae_ai --> mae_kb
     mae_ai --> mae_shell
     mae_ai --> mae_sync
+    mae_ai --> mae_verify
     mae_babel[mae-babel]
     mae_canvas[mae-canvas]
     mae_core --> mae_babel
@@ -77,6 +78,7 @@ graph TD
     mae_scheme --> mae_kb
     mae_scheme --> mae_org
     mae_scheme --> mae_sync
+    mae_scheme --> mae_verify
     mae_scheme_extra --> mae_scheme
     mae_shell --> mae_mcp
     mae_site --> mae_org
@@ -653,7 +655,9 @@ Source: `shared/verify/src/lib.rs`
 
 | Item | Kind |
 |------|------|
+| `api` | mod |
 | `cert` | mod |
+| `define` | mod |
 | `formula` | mod |
 | `kernel` | mod |
 | `model` | mod |

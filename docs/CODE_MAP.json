@@ -42,7 +42,8 @@
         "mae-export",
         "mae-kb",
         "mae-shell",
-        "mae-sync"
+        "mae-sync",
+        "mae-verify"
       ],
       "public_items": [
         {
@@ -1373,7 +1374,8 @@
         "mae-core",
         "mae-kb",
         "mae-org",
-        "mae-sync"
+        "mae-sync",
+        "mae-verify"
       ],
       "public_items": [
         {
@@ -1654,7 +1656,15 @@
       "dependencies": [],
       "public_items": [
         {
+          "name": "api",
+          "kind": "mod"
+        },
+        {
           "name": "cert",
+          "kind": "mod"
+        },
+        {
+          "name": "define",
           "kind": "mod"
         },
         {

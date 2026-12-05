@@ -13,7 +13,9 @@
 //! sound; the two are held together by shared fixtures and differential
 //! tests. Pure: no I/O outside the command-line front end (`main.rs`).
 
+pub mod api;
 pub mod cert;
+pub mod define;
 pub mod formula;
 pub mod kernel;
 pub mod model;
@@ -26,6 +28,8 @@ pub use kernel::{check, Policy};
 pub use model::Snapshot;
 pub use prove::{prove, Outcome};
 
+#[cfg(test)]
+mod catalogue_tests;
 #[cfg(test)]
 mod forge;
 #[cfg(test)]

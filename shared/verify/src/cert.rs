@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// A sub-certificate about one object, named by id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Item {
     pub id: String,
     pub p: Cert,
@@ -16,6 +17,7 @@ pub struct Item {
 
 /// An object a `no-path` stops at: which `unless` selector holds of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Blocked {
     pub id: String,
     pub sel: usize,
@@ -23,7 +25,7 @@ pub struct Blocked {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "c", rename_all = "kebab-case")]
+#[serde(tag = "c", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Cert {
     /// An atom or a constant: the kernel evaluates it.
     Atom,

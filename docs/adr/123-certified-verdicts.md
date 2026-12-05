@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below); V1 is built with this ADR.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5 except the KB projection.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -58,13 +58,19 @@ A **snapshot** (`maeverify/1`, JSON) is what the rules are evaluated over:
 - `objects`: `{id, kind, attrs}`, plus `from`/`to` for an edge. Loading refuses a duplicate id, an
   undeclared kind or attribute, a value of the wrong type, and an edge whose end is missing or of the
   wrong kind.
+- **Every JSON input is read strictly**, because two kernels must read one file the same way: an
+  object that repeats a key is refused (a common JSON reader keeps the last, another may keep the
+  first), a formula or certificate with a field its type does not have is refused, and a symbol
+  constant must be in Unicode NFC (the S-expression reader normalises; JSON must arrive normalised).
 - **Unknown is first-class.** An attribute that is absent is *unknown*. An attribute set to `null`
   is *known absent*. Neither is false, zero or empty.
 - **Kinds are open unless closed.** `closed` lists the kinds whose set of objects the snapshot claims
   is complete. Each claim names its **basis** (the ids of objects, typically reconciliation evidence,
   that justify it) and an `as_of` time. The kernel accepts a claim only when its basis is non-empty
   and resolves, and `as_of` is no later than the instant and no older than the request's maximum
-  closure age. Every verdict lists the closure claims it relied on.
+  closure age. Every verdict lists the closure claims it relied on. The kernel does not judge what
+  the basis is: any object resolves it. Whether the basis is adequate evidence is for a requirement
+  over the evidence kinds to say, or for the reader of the report, which names every claim used.
 
 **Semantics: truth in every completion.** A *completion* of a snapshot fills each unknown attribute
 with any value of its type or `null`, and adds any finite number of objects of each open kind (with
@@ -194,10 +200,15 @@ requirement), so it can travel to tools that read that format.
 
 ### D9. Surfaces
 
-The same core serves Scheme (`verify-check`, `verify-kernel`, and snapshot construction from Scheme
-data, so a KB's nodes can be projected into a snapshot by a mapping declared as data), a `mae-verify`
-command for pipelines (exit 0 when every verdict passes, 1 on any fail, 2 on any unknown, 3 on an
-input error), and an MCP tool. None of them evaluates a formula any other way.
+The same core (`mae_verify::api`, JSON text in and out) serves:
+- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-check`, `verify-check-reason` and
+  `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
+- **A `mae-verify` command** for pipelines: `run` and `check`. Exit 0 when every verdict passes, 1 on
+  any fail, 2 on any unknown or refusal, 3 on an input error.
+- **The MCP tool `verify_run`**, read-only and pure.
+
+None of them evaluates a formula any other way. Projecting a KB's nodes into a snapshot, by a mapping
+declared as data, is not built yet.
 
 ## Prior art
 
@@ -245,8 +256,8 @@ input error), and an MCP tool. None of them evaluates a formula any other way.
 | V1 | `shared/verify`: model and loading, formula parser and type checker, kernel, prover, brute-force oracle and mutation tests |
 | V2 | Lean: model, completions, checker, soundness and consistency proofs, the axiom gate, the executable checker; golden fixtures shared with V1 |
 | V3 | Differential testing in CI, path-filtered to `shared/verify/` |
-| V4 | Catalogue, the definitions library (`fresh`, `trusted`, `independent`), level monotonicity, the report and its OSCAL export |
-| V5 | Scheme primitives, the `mae-verify` command, the MCP tool, projection of a KB into a snapshot |
+| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built. The OSCAL export is not built yet |
+| V5 | Scheme library, the `mae-verify` command, the MCP tool: built. Projection of a KB into a snapshot: not built yet |
 | V6 | A worked catalogue for one real measure, run end to end by a team that uses it (outside this repo) |
 
 ## Adversarial tests (principle #14)

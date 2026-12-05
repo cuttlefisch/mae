@@ -2,7 +2,7 @@
 //! certificate (ADR-123 D9).
 //!
 //! ```text
-//! mae-verify run SNAPSHOT.json CATALOGUE.json [REPORT.json]
+//! mae-verify run SNAPSHOT.json CATALOGUE.json [--level LEVEL] [REPORT.json]
 //! mae-verify check SNAPSHOT.json FORMULA.json true|false CERT.json MAX_CLOSURE_AGE
 //! ```
 //!
@@ -24,17 +24,27 @@ fn snapshot(path: &str) -> Result<Snapshot, String> {
 }
 
 fn json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
-    serde_json::from_str(&read(path)?).map_err(|e| format!("{path}: {e}"))
+    let v = mae_verify::model::strict_json(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
+    serde_json::from_value(v).map_err(|e| format!("{path}: {e}"))
+}
+
+/// A formula or certificate: also refused if it carries a field its type
+/// does not have.
+fn exact<T: serde::Serialize + serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
+    let v = mae_verify::model::strict_json(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
+    mae_verify::model::exact(v).map_err(|e| format!("{path}: {e}"))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match argv.as_slice() {
-        ["run", snap, cat] => cmd_run(snap, cat, None),
-        ["run", snap, cat, out] => cmd_run(snap, cat, Some(out)),
+        ["run", snap, cat] => cmd_run(snap, cat, None, None),
+        ["run", snap, cat, out] => cmd_run(snap, cat, None, Some(out)),
+        ["run", snap, cat, "--level", l] => cmd_run(snap, cat, Some(l), None),
+        ["run", snap, cat, "--level", l, out] => cmd_run(snap, cat, Some(l), Some(out)),
         ["check", snap, formula, claim, cert, age] => cmd_check(snap, formula, claim, cert, age),
-        _ => Err("usage: mae-verify run SNAPSHOT CATALOGUE [REPORT]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE".to_string()),
+        _ => Err("usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE".to_string()),
     };
     match result {
         Ok(code) => ExitCode::from(code),
@@ -45,10 +55,10 @@ fn main() -> ExitCode {
     }
 }
 
-fn cmd_run(snap: &str, cat: &str, out: Option<&str>) -> Result<u8, String> {
+fn cmd_run(snap: &str, cat: &str, level: Option<&str>, out: Option<&str>) -> Result<u8, String> {
     let s = snapshot(snap)?;
     let c: Catalogue = json(cat)?;
-    let report = run(&s, &c)?;
+    let report = run(&s, &c, level)?;
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     match out {
         Some(path) => std::fs::write(path, text + "\n").map_err(|e| format!("{path}: {e}"))?,
@@ -56,12 +66,14 @@ fn cmd_run(snap: &str, cat: &str, out: Option<&str>) -> Result<u8, String> {
     }
     let n = &report.counts;
     eprintln!(
-        "{} pass, {} fail, {} unknown, {} refused, of {}",
+        "{} pass, {} fail, {} unknown, {} refused, {} not machine-checkable, of {} ({} not applicable at this level)",
         n.pass,
         n.fail,
         n.unknown,
         n.refused,
-        report.results.len()
+        n.not_checkable,
+        report.results.len(),
+        n.not_applicable
     );
     Ok(if n.fail > 0 {
         1
@@ -74,8 +86,8 @@ fn cmd_run(snap: &str, cat: &str, out: Option<&str>) -> Result<u8, String> {
 
 fn cmd_check(snap: &str, formula: &str, claim: &str, cert: &str, age: &str) -> Result<u8, String> {
     let s = snapshot(snap)?;
-    let f: Formula = json(formula)?;
-    let c: Cert = json(cert)?;
+    let f: Formula = exact(formula)?;
+    let c: Cert = exact(cert)?;
     let claim = match claim {
         "true" => true,
         "false" => false,

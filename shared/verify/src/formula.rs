@@ -17,7 +17,7 @@ use crate::model::{nfc, KindDecl, Ty};
 /// An object a formula talks about: a bound variable, or an end of an edge
 /// a variable is bound to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "o", rename_all = "kebab-case")]
+#[serde(tag = "o", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ObjRef {
     Var { v: String },
     From { v: String },
@@ -26,7 +26,7 @@ pub enum ObjRef {
 
 /// A term: a constant, an attribute, the instant, or integer arithmetic.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "kebab-case")]
+#[serde(tag = "t", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Term {
     Int { v: i64 },
     Bool { v: bool },
@@ -39,6 +39,7 @@ pub enum Term {
 
 /// `(VAR KIND body)`: the objects of a kind satisfying a formula.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Sel {
     pub var: String,
     pub kind: String,
@@ -47,7 +48,7 @@ pub struct Sel {
 
 /// A formula.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "f", rename_all = "kebab-case")]
+#[serde(tag = "f", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Formula {
     Const {
         v: bool,
@@ -267,6 +268,12 @@ fn read_one(c: &[char], pos: &mut usize) -> Result<Sx, FormulaError> {
 /// Parse a formula from its S-expression text.
 pub fn parse(text: &str) -> Result<Formula, FormulaError> {
     formula(&read_sx(text)?)
+}
+
+/// Parse a formula from an S-expression already read (after definitions
+/// are expanded, `crate::define`).
+pub fn parse_sx(sx: &Sx) -> Result<Formula, FormulaError> {
+    formula(sx)
 }
 
 fn sym(sx: &Sx, what: &str) -> Result<String, FormulaError> {
@@ -632,6 +639,10 @@ impl Checker<'_> {
         match t {
             Term::Int { .. } | Term::Instant => Ok(Ty::Int),
             Term::Bool { .. } => Ok(Ty::Bool),
+            // The S-expression reader normalises; a formula read from JSON
+            // must already be NFC, or it would compare unequal to the same
+            // symbol in a snapshot.
+            Term::Sym { v } if nfc(v) != *v => ferr(format!("the symbol {v:?} is not in NFC")),
             Term::Sym { .. } => Ok(Ty::Sym),
             Term::Attr { of, key } => self.attr_ty(of, key),
             Term::Add { a, b } | Term::Sub { a, b } => {
@@ -692,12 +703,15 @@ impl Checker<'_> {
                 self.bound(var, kind, |c| c.formula(body))?
             }
             Formula::AtLeast {
+                n,
                 var,
                 kind,
                 body,
                 key,
-                ..
             } => {
+                if *n == 0 {
+                    return ferr("at-least's count is a positive integer");
+                }
                 if !self.kind(kind)?.attrs.contains_key(key) {
                     return ferr(format!("the kind {kind:?} declares no attribute {key:?}"));
                 }
