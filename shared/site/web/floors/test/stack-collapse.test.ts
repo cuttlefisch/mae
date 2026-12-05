@@ -11,6 +11,7 @@ import {
   collapsedEnd,
   collapsedLinks,
   collapsedScene,
+  foldSeen,
   hiddenRegion,
   isFolded,
   leavesClickable,
@@ -377,6 +378,58 @@ describe("which elements a collapse folds", () => {
     expect(isFolded(c, "host")).toBe(false);
     expect(isFolded(c, "vlan")).toBe(false);
     expect(isFolded(c, "nope")).toBe(false);
+  });
+
+  it("for what the reader sees: any appearance shown wins, then a chip of its own, then hidden", () => {
+    const end = (floor: string, key: string) => collapsedEnd(floor, key);
+    const x = (floor: string, key: string, id: string, role: Collapsed["role"]) => ({
+      floor,
+      key,
+      id,
+      role,
+      end: end(floor, key),
+      count: 2,
+    });
+    // phys: room "cpd" is a chip holding rack "r1"'s node and room "lab"'s region;
+    // dl: rack r1's group is open; app: host h's group is a chip
+    const c: Collapse = {
+      regions: new Map([
+        [end("phys", "r:cpd"), x("phys", "r:cpd", "cpd", "region")],
+        [end("app", "g:h"), x("app", "g:h", "h", "group")],
+        [end("dl", "u:vlan"), x("dl", "u:vlan", "vlan", "unplaced")],
+      ]),
+      hidden: new Map([
+        ["r1", end("phys", "r:cpd")],
+        [hiddenRegion("phys", "r:lab"), end("phys", "r:cpd")],
+        [hiddenRegion("app", "g:cpd"), end("app", "g:h")],
+        ["vlan", end("phys", "r:cpd")],
+      ]),
+    };
+    const node = (floor: string) => ({ floor });
+    const region = (floor: string, key: string, role: Collapsed["role"]) => ({ floor, key, role });
+    // the rack: its node hidden, its group open on another floor
+    const r1 = [node("phys"), region("dl", "g:r1", "group")];
+    expect(foldSeen(c, "r1", r1)).toBe(false);
+    expect(foldSeen(c, "r1", r1.slice(0, 1))).toBe("inside");
+    expect(foldSeen(c, "r1", r1.slice(1))).toBe(false);
+    // the room drawn as a chip; with its group shown elsewhere, it is shown
+    expect(foldSeen(c, "cpd", [region("phys", "r:cpd", "region")])).toBe("self");
+    expect(
+      foldSeen(c, "cpd", [region("phys", "r:cpd", "region"), region("dl", "g:cpd", "group")]),
+    ).toBe(false);
+    // a chip and a hidden appearance: the chip is what the reader sees
+    expect(foldSeen(c, "cpd", [region("phys", "r:cpd", "region"), node("phys")])).toBe(false);
+    // a chip and an appearance hidden elsewhere: the chip is what shows
+    expect(
+      foldSeen(c, "cpd", [region("app", "g:cpd", "group"), region("phys", "r:cpd", "region")]),
+    ).toBe("self");
+    // a region hidden inside another, and a group's chip, which names the id: shown
+    expect(foldSeen(c, "lab", [region("phys", "r:lab", "region")])).toBe("inside");
+    expect(foldSeen(c, "h", [region("app", "g:h", "group")])).toBe(false);
+    // a bucket names a kind; nothing drawn is nothing folded
+    expect(foldSeen(c, "vlan", [region("dl", "u:vlan", "unplaced")])).toBe(false);
+    expect(foldSeen(c, "vlan", [node("phys"), region("dl", "u:vlan", "unplaced")])).toBe("inside");
+    expect(foldSeen(c, "nope", [])).toBe(false);
   });
 });
 

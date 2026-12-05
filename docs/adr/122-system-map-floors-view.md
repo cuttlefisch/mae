@@ -777,3 +777,79 @@ These apply Amendment 2 (B2, B6).
   - The hint is a new string, `showMembers`.
 - **Not covered.** A chip the label pass drops, because it collides, is not drawn. Its region's outline still
   is, and zooming in opens it. How often that happens at full granularity is for B13.
+
+### Amendment 4, continued: as built (B12)
+
+- **Where it shows.** Double-clicking a device, `centreOn(id)` on it, or the handle's `faceplate(id)` opens
+  its faceplate. This works for any node with a port table; anything else closes it.
+  - **`faceplate: "own"`** (the default): the view draws it in a panel beside the stage, before the focused
+    floor's graph. The panel has a title and a close button. Escape closes it before it clears the
+    selection, and focus left in the panel goes back to the canvas.
+  - **`faceplate: "host"`**: the view draws nothing. The host draws the faceplate with the exported
+    `renderFaceplate(el, model, id, {locale, strings, onPick})`, which builds the same cells as the panel.
+  - **`onFaceplate(id | null)`** fires in both modes.
+  - The pure readings `faceplate(model, id)` and `portPath(model, node, port)` are exported for a host that
+    draws its own.
+- **Grids.** One grid per stack member (E8), in member order, then per module (E9), in the modules table's
+  order with unknown modules after, then the chassis.
+  - A row with a cable type, or with no type and no parent, is a cell.
+  - A logical row (a LAG, a bridge, a subinterface, a VM's NIC) goes in a strip below the grids, never on
+    a grid.
+- **Layout.** The model's `row` and `col` are used when every cell of a grid has both.
+  - Otherwise, each family of two or more numbered ports is a band of rows of 12, with the number as its
+    place and gaps kept. A family is the name without its last number (`ge-`, `sfp-`), and a family
+    numbered from 0 starts at the first place. Bands keep `ge-24` and `sfp-1` apart.
+  - A lone or unnumbered port, or one whose place is taken, follows in table order.
+  - Twelve is a default, not a measurement; B13 may revise it.
+- **State.** A cell takes the first state that holds:
+  1. in conflict;
+  2. disabled;
+  3. confirmed (two distinct sides in `stated_by`);
+  4. stated (a link, a peer, or in use);
+  5. from the model only;
+  6. empty.
+
+  Each state has a distinct mark as well as a colour (WCAG 1.4.1); empty has none. A cell's accessible
+  name is "port, state", and the panel carries a key. A test checks every combination of the six facts.
+- **Keyboard.** Each grid, and the strip, is one tab stop.
+  - The arrow keys move within it: Down and Up go to the nearest cell on the next or previous row.
+  - Home and End go to its ends.
+  - Enter or Space picks a cell, and a picked cell becomes its group's tab stop.
+  - Focus is drawn with an outline.
+  - Cells take the same box reset as the view's controls, so a host's `button` rule cannot resize them.
+    The browser suite checks this with a hostile rule.
+- **The path through a port** follows only what is stated: a row's parent, a LAG's members, and the
+  model's connections. A connection through a panel puts the panel position between its two ends.
+  - From the port, each next step is the one way up (to a parent, or from a LAG member to its LAG), else
+    the only way on. A VM's NIC therefore reaches the uplink through a bridge that other VMs share, and a
+    fork anywhere else ends the path.
+  - At the start, a port with more than two ways out takes its ways up, then a lone connection or a lone
+    way down.
+  - A LAG's loop is walked once.
+  - Picking a cell lists the path and marks this device's other ports on it. In the own panel it also lights
+    the path's nodes in the view. That lighting is kept apart from the host's `highlight()`, so clearing one
+    leaves the other. Picking the cell again, or closing the panel, clears it.
+- **Nothing is inferred.** A VM's NIC joins its bridge only when one of the two rows states the connection
+  (`vm:db-1` does). A VM NIC with no peer gives a path of the NIC alone (`vm:c-1`, whose host is unknown).
+  Guessing the bridge from `hosted_on` plus a shared subnet could pick the wrong one on a host with two
+  bridges in a subnet. The producer should report the gap instead: #1173.
+- **Shift+Enter does what double-click does** on any element in the view: a node, a region's label, or a
+  chip (WCAG 2.1.1). Before this, double-click had no keyboard form, so a keyboard reader could not open a
+  collapsed region (B11), show a rack's devices (B9) or open a faceplate. Only an unplaced bucket's chip
+  opened from the keyboard, and it still opens on a plain press. With Alt, Ctrl or Meta held as well, the view
+  leaves the key alone. The key is handled before the button's own activation, so it never selects as well. The
+  canvas hint says so. `showDevices` and `showMembers` now name both gestures, and a device with a
+  faceplate carries the new `showFaceplate` as its description.
+- **`collapsed(id, floor?)`** (B11) now answers for what the reader can see. An id can be drawn more than
+  once: a rack's node inside a room, and its group (B3) on another floor.
+  - It is false when any appearance is shown: a node, an open region, or a group's chip, which names the id.
+  - Otherwise it is `"self"` when a region of the id's own is drawn as a chip, and `"inside"` when every
+    appearance is hidden in a collapsed region.
+  - `floor` asks about one floor only.
+  - Both strings are truthy.
+  - The single-answer version said a rack was hidden while its group was in plain view, and a host's rail
+    offered to zoom in to a rack the reader had just clicked.
+- **Not covered.**
+  - B12's inspector, which shows the port table as written with each row's source and status, belongs to
+    the host.
+  - The table view's port listing (D1), the accessible form, is not built here.

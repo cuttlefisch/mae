@@ -98,7 +98,9 @@
 .mae-floors3d-region,
 .mae-floors3d-layer,
 .mae-floors3d-reset,
-.mae-floors-here-toggle {
+.mae-floors-here-toggle,
+.mae-floors3d-faceplate-close,
+.mae-faceplate-cell {
   box-sizing: border-box;
   min-width: 0;
   min-height: 0;
@@ -317,6 +319,70 @@ button.mae-floors3d-region[data-lit="selected"] {
 .is-focusing .mae-floors3d-controls {
   right: calc(58% + 12px);
 }
+.is-faceplate .mae-floors3d-controls {
+  right: calc(var(--floors-faceplate-width) + 12px);
+}
+.is-focusing.is-faceplate .mae-floors3d-controls {
+  right: calc(58% + var(--floors-faceplate-width) + 12px);
+}
+/* A device's faceplate (B12), beside the stage. */
+.mae-floors3d {
+  --floors-faceplate-width: min(360px, 40%);
+}
+.mae-floors3d-faceplate {
+  flex: 0 0 var(--floors-faceplate-width);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--floors-rim);
+  background: var(--floors-panel);
+  color: var(--floors-text);
+}
+.mae-floors3d-faceplate[hidden] {
+  display: none;
+}
+.mae-floors3d-faceplate-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 12px 4px 18px;
+}
+.mae-floors3d-faceplate-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    600 18px system-ui,
+    sans-serif;
+}
+.mae-floors3d-faceplate-close {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--floors-rim);
+  border-radius: 4px;
+  background: var(--floors-panel);
+  color: var(--floors-text);
+  font:
+    18px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.mae-floors3d-faceplate-close:focus-visible {
+  outline: 3px solid var(--floors-accent);
+  outline-offset: 1px;
+}
+.mae-floors3d-faceplate-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 18px 18px;
+}
 .mae-floors3d-focus {
   flex: 0 0 58%;
   display: flex;
@@ -415,4 +481,177 @@ button.mae-floors3d-region[data-lit="selected"] {
 .mae-floors-here-toggle:focus-visible {
   outline: 2px solid var(--floors-accent);
   outline-offset: 2px;
+}
+
+/*
+ * A device's faceplate (B12): the view's own panel, or a host's rail through
+ * renderFaceplate. Its variables fall back to the view's when inside it. A
+ * state is a mark and a border as well as a colour (WCAG 1.4.1): a ring for
+ * confirmed, a half disc for one side, a dashed border for the model only, a
+ * cross for a conflict, a hatch and a slashed circle for disabled.
+ */
+.mae-faceplate {
+  --faceplate-cell: 30px;
+  --faceplate-confirmed: #2b8a3e;
+  --faceplate-stated: var(--floors-neighbour, #1c7ed6);
+  --faceplate-model: #6c737d;
+  --faceplate-conflict: var(--floors-conflict, #c2255c);
+  --faceplate-disabled: #6c737d;
+  --faceplate-rim: var(--floors-rim, #9aa3b0);
+  --faceplate-text: var(--floors-text, #2b2f36);
+  --faceplate-panel: var(--floors-panel, #ffffff);
+  --faceplate-accent: var(--floors-accent, #d9480f);
+  color: var(--faceplate-text);
+  font:
+    400 12px/16px system-ui,
+    sans-serif;
+}
+:root[data-mode="dark"] .mae-faceplate {
+  --faceplate-confirmed: #51cf66;
+  --faceplate-stated: var(--floors-neighbour, #4890d8);
+  --faceplate-model: #a8adb5;
+  --faceplate-conflict: var(--floors-conflict, #f06595);
+  --faceplate-disabled: #a8adb5;
+  --faceplate-rim: var(--floors-rim, #5c6370);
+  --faceplate-text: var(--floors-text, #e6e6e6);
+  --faceplate-panel: var(--floors-panel, #2b2b2b);
+  --faceplate-accent: var(--floors-accent, #ff8c42);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) .mae-faceplate {
+    --faceplate-confirmed: #51cf66;
+    --faceplate-stated: var(--floors-neighbour, #4890d8);
+    --faceplate-model: #a8adb5;
+    --faceplate-conflict: var(--floors-conflict, #f06595);
+    --faceplate-disabled: #a8adb5;
+    --faceplate-rim: var(--floors-rim, #5c6370);
+    --faceplate-text: var(--floors-text, #e6e6e6);
+    --faceplate-panel: var(--floors-panel, #2b2b2b);
+    --faceplate-accent: var(--floors-accent, #ff8c42);
+  }
+}
+.mae-faceplate-section {
+  margin: 0 0 12px;
+}
+.mae-faceplate-title {
+  margin: 0 0 4px;
+  font:
+    600 12px/16px system-ui,
+    sans-serif;
+}
+.mae-faceplate-grid {
+  display: grid;
+  gap: 3px;
+  grid-auto-rows: var(--faceplate-cell);
+}
+.mae-faceplate-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.mae-faceplate-strip .mae-faceplate-cell {
+  width: auto;
+  min-width: var(--faceplate-cell);
+  padding: 0 6px;
+}
+/* Every property of the box is set, so a host's own button rule cannot resize a cell. */
+.mae-faceplate-cell,
+.mae-faceplate-swatch {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: var(--faceplate-cell);
+  height: var(--faceplate-cell);
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--faceplate-rim);
+  border-radius: 3px;
+  background: var(--faceplate-panel);
+  color: var(--faceplate-text);
+  font:
+    400 10px/11px system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-transform: none;
+  text-indent: 0;
+  text-align: center;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.mae-faceplate-mark {
+  font-size: 11px;
+  line-height: 11px;
+}
+.mae-faceplate-cell[data-state="confirmed"],
+.mae-faceplate-swatch[data-state="confirmed"] {
+  border-color: var(--faceplate-confirmed);
+  color: var(--faceplate-confirmed);
+}
+.mae-faceplate-cell[data-state="stated"],
+.mae-faceplate-swatch[data-state="stated"] {
+  border-color: var(--faceplate-stated);
+  color: var(--faceplate-stated);
+}
+.mae-faceplate-cell[data-state="model"],
+.mae-faceplate-swatch[data-state="model"] {
+  border-style: dashed;
+  border-color: var(--faceplate-model);
+}
+.mae-faceplate-cell[data-state="conflict"],
+.mae-faceplate-swatch[data-state="conflict"] {
+  border-color: var(--faceplate-conflict);
+  color: var(--faceplate-conflict);
+}
+.mae-faceplate-cell[data-state="disabled"],
+.mae-faceplate-swatch[data-state="disabled"] {
+  border-color: var(--faceplate-disabled);
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    color-mix(in srgb, var(--faceplate-disabled) 35%, transparent) 3px 5px
+  );
+}
+.mae-faceplate-cell .mae-faceplate-face {
+  color: var(--faceplate-text);
+}
+.mae-faceplate-cell:focus-visible {
+  outline: 3px solid var(--faceplate-accent);
+  outline-offset: 2px;
+}
+.mae-faceplate-cell[data-picked="true"] {
+  box-shadow: 0 0 0 3px var(--faceplate-accent);
+}
+.mae-faceplate-cell[data-on-path="true"] {
+  box-shadow: 0 0 0 2px var(--faceplate-stated);
+}
+.mae-faceplate-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.mae-faceplate-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mae-faceplate-swatch {
+  --faceplate-cell: 18px;
+  cursor: default;
+}
+.mae-faceplate-path {
+  margin: 0;
+  padding-left: 20px;
+}
+.mae-faceplate-path[hidden] {
+  display: none;
 }

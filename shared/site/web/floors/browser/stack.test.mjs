@@ -9,7 +9,11 @@
 //   - a rack is drawn as an elevation, its items top-down (B9);
 //   - a click at any visible node's target lands on it: no region label and no
 //     neighbouring rack item covers it;
-//   - there is no floor list and no layout switch.
+//   - there is no floor list and no layout switch;
+//   - a device's faceplate (B12) opens on double-click, a click at any cell
+//     lands on it, keyboard focus is drawn, a host's button rule resizes no
+//     cell, a picked port lights its path's nodes, and Shift+Enter on a
+//     focused device opens it as double-click does.
 // It saves a screenshot per engine to out/ for a person to look at.
 
 import { test } from "node:test";
@@ -177,8 +181,9 @@ for (const engine of ENGINES) {
       p.on("pageerror", (e) => errors.push(String(e)));
       await p.goto(url, { waitUntil: "load" });
       await p.evaluate(() => {
-        window.log = { select: [], camera: [], focus: [] };
+        window.log = { select: [], camera: [], focus: [], faceplate: [] };
         window.view = window.MaeStack.mount(document.getElementById("root"), window.DOC, {
+          onFaceplate: (id) => window.log.faceplate.push(id),
           onSelect: (id) => window.log.select.push(id),
           onCamera: (c) => window.log.camera.push(c),
           onFocus: (f) => window.log.focus.push(f),
@@ -543,6 +548,119 @@ for (const engine of ENGINES) {
       await frames(p);
       await frames(p);
       assert.deepEqual(await collapsedChips(), [], "a region stays collapsed back at Home");
+
+      // ---- a device's faceplate (B12) ---------------------------------------------
+      const device = await p.evaluate(() =>
+        [...document.querySelectorAll(".mae-floors3d-node")]
+          .filter((b) => {
+            if (b.hidden || b.dataset.thin === "true") return false;
+            if (!(window.DOC.ports[b.dataset.id]?.length > 0)) return false;
+            const r = b.getBoundingClientRect();
+            return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b;
+          })
+          .map((b) => b.dataset.id)
+          .at(0),
+      );
+      assert.ok(device, "no visible device with a port table");
+      const dc = await centreOf(p, `.mae-floors3d-node[data-id="${device}"]`);
+      await p.mouse.click(dc.x, dc.y, { count: 2 });
+      await frames(p);
+      await frames(p);
+      assert.deepEqual((await log()).faceplate, [device], "double-click opened no faceplate");
+      const panelBox = () =>
+        p.evaluate(() => {
+          const e = document.querySelector(".mae-floors3d-faceplate");
+          return e.hidden ? null : e.getBoundingClientRect().toJSON();
+        });
+      assert.ok(await panelBox(), "the faceplate panel is not shown");
+      // a patched switch: its path runs through a panel to a device
+      await p.evaluate(() => window.view.faceplate("sw:cab"));
+      await frames(p);
+      await frames(p);
+      const cells = () =>
+        p.evaluate(() =>
+          [...document.querySelectorAll(".mae-floors3d-faceplate .mae-faceplate-cell")].map((e) => {
+            const r = e.getBoundingClientRect();
+            const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+            const hit = document.elementFromPoint(x, y)?.closest(".mae-faceplate-cell");
+            return {
+              port: e.dataset.port,
+              box: [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 2) / 2),
+              x,
+              y,
+              top: hit === e,
+            };
+          }),
+        );
+      const plate = await cells();
+      assert.ok(plate.length > 0, "the faceplate draws no cells");
+      for (const c of plate) assert.ok(c.top, `a click at ${c.port}'s cell lands elsewhere`);
+      // a host's button rule resizes no cell
+      await p.evaluate(() => {
+        const s = document.createElement("style");
+        s.id = "hostile-host";
+        s.textContent =
+          "button{min-height:44px;min-width:88px;height:48px;width:160px;margin:6px;" +
+          "padding:12px 24px;border:4px solid red;box-sizing:content-box;line-height:3;" +
+          "font-size:22px;letter-spacing:3px;word-spacing:9px;text-transform:uppercase;" +
+          "text-indent:8px;text-align:left;vertical-align:middle;max-width:40px;max-height:20px}";
+        document.head.append(s);
+      });
+      await frames(p);
+      assert.deepEqual(
+        (await cells()).map((c) => [c.port, c.box]),
+        plate.map((c) => [c.port, c.box]),
+        "a host's button rule resized a faceplate cell",
+      );
+      await p.evaluate(() => document.getElementById("hostile-host").remove());
+      await frames(p);
+      // keyboard focus is drawn: Tab from the close button reaches the first grid
+      await p.focus(".mae-floors3d-faceplate-close");
+      await p.keyboard.press("Tab");
+      const ring = await p.evaluate(() => {
+        const e = document.activeElement;
+        const st = getComputedStyle(e);
+        return {
+          cell: e.classList.contains("mae-faceplate-cell"),
+          style: st.outlineStyle,
+          width: parseFloat(st.outlineWidth),
+        };
+      });
+      assert.ok(ring.cell, "Tab from the close button does not reach a cell");
+      assert.ok(ring.style !== "none" && ring.width >= 2, "a focused cell draws no ring");
+      // a picked port lights its path's nodes in the view
+      const c1 = plate.find((c) => c.port === "c1");
+      assert.ok(c1, "sw:cab has no c1 cell");
+      await p.mouse.click(c1.x, c1.y);
+      await frames(p);
+      await frames(p);
+      const litPath = await p.evaluate(() =>
+        [...document.querySelectorAll('.mae-floors3d-node[data-highlighted="true"]')]
+          .map((b) => b.dataset.id)
+          .sort(),
+      );
+      assert.ok(
+        litPath.includes("pp:a") && litPath.includes("dev:cab-1"),
+        `the path is not lit: ${litPath.join(", ")}`,
+      );
+      await p.screenshot({ path: resolve(out, `stack-${engine.name}-faceplate.png`) });
+      // Escape, from inside the panel, closes it
+      await p.keyboard.press("Escape");
+      await frames(p);
+      assert.equal(await panelBox(), null, "Escape left the faceplate open");
+      assert.deepEqual((await log()).faceplate, [device, "sw:cab", null]);
+      // Shift+Enter on a focused device does what double-click does, and selects nothing
+      const selectedBefore = (await log()).select.length;
+      await p.focus(`.mae-floors3d-node[data-id="${device}"]`);
+      await p.keyboard.down("Shift");
+      await p.keyboard.press("Enter");
+      await p.keyboard.up("Shift");
+      await frames(p);
+      assert.deepEqual((await log()).faceplate.at(-1), device, "Shift+Enter opened no faceplate");
+      assert.equal((await log()).select.length, selectedBefore, "Shift+Enter also selected");
+      await p.keyboard.press("Escape");
+      await frames(p);
+      assert.equal(await panelBox(), null, "Escape left the faceplate open");
 
       const conflicted = await p.evaluate(() =>
         [...document.querySelectorAll('.mae-floors3d-node[data-conflict="true"]')]
