@@ -108,13 +108,15 @@ export interface StackHandle {
     thinIn(rackId: string): boolean;
     /**
      * Whether a region collapsed to a count at the current camera (B11) folds
-     * an element: "self" when it is the region drawn as a chip, "inside" when
-     * it is hidden in one, false otherwise (an unknown id included). Only a
-     * region's own node id can be "self"; a group's parent and a bucket's kind
-     * are never folded. Both strings are truthy. `centreOn` zooms in until it
-     * is false.
+     * what the reader can see of an element. An id can be drawn more than
+     * once (a rack's node, and its group on another floor); `floor` asks about
+     * that floor only. False when any appearance is shown: a node, an open
+     * region, or a group's chip (it names the id). Else "self" when a region
+     * of its own is drawn as a chip, else "inside" when every appearance is
+     * hidden in one. False for an unknown id or floor. Both strings are
+     * truthy. `centreOn` zooms in until the element shows.
      */
-    collapsed(id: string): "self" | "inside" | false;
+    collapsed(id: string, floor?: string): "self" | "inside" | false;
     destroy(): void;
 }
 /** The theme's CSS custom properties, with their defaults (light). */

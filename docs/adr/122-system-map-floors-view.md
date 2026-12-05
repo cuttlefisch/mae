@@ -833,8 +833,15 @@ These apply Amendment 2 (B2, B6).
   (`vm:db-1` does). A VM NIC with no peer gives a path of the NIC alone (`vm:c-1`, whose host is unknown).
   Guessing the bridge from `hosted_on` plus a shared subnet could pick the wrong one on a host with two
   bridges in a subnet. The producer should report the gap instead: #1173.
-- **`collapsed(id)`** (B11) now returns `"self"` when the id is a region drawn as a chip, `"inside"` when
-  it is hidden in one, and false otherwise. Both strings are truthy.
+- **`collapsed(id, floor?)`** (B11) now answers for what the reader can see. An id can be drawn more than
+  once: a rack's node inside a room, and its group (B3) on another floor.
+  - It is false when any appearance is shown: a node, an open region, or a group's chip, which names the id.
+  - Otherwise it is `"self"` when a region of the id's own is drawn as a chip, and `"inside"` when every
+    appearance is hidden in a collapsed region.
+  - `floor` asks about one floor only.
+  - Both strings are truthy.
+  - The single-answer version said a rack was hidden while its group was in plain view, and a host's rail
+    offered to zoom in to a rack the reader had just clicked.
 - **Not covered.**
   - B12's inspector, which shows the port table as written with each row's source and status, belongs to
     the host.

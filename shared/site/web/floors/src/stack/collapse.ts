@@ -258,19 +258,44 @@ function colliding(
  * elsewhere, and an unplaced bucket after a kind.
  */
 export function isFolded(c: Collapse, id: string): boolean {
-  return foldOf(c, id) !== false;
+  if (c.hidden.has(id)) return true;
+  for (const x of c.regions.values()) if (x.role === "region" && x.id === id) return true;
+  return false;
+}
+
+/** One place an id is drawn: its node on its floor, or a region named after it (`key`). */
+export interface Appearance {
+  floor: string;
+  key?: string;
+  role?: RegionRole;
 }
 
 /**
- * How a collapse folds an element: "inside" when it is hidden in a collapsed
- * region, "self" when it is a region drawn as a chip, false otherwise. Only a
- * region's own node id can be "self": a group's parent is drawn elsewhere and
- * a bucket's id is a kind.
+ * How a collapse folds an id, for what the reader can see of it. An id may be
+ * drawn more than once: a rack's node on its floor, and its group (B3) on
+ * another. Each appearance is hidden in a collapsed region ("inside"), a
+ * region of its own drawn as a chip ("self"), or shown: a node, an open
+ * region, or a group's chip, which names the id and opens on double-click.
+ * Any appearance shown gives false; else a chip gives "self"; else "inside".
+ * No appearance gives false. An unplaced bucket names a kind, never an id.
  */
-export function foldOf(c: Collapse, id: string): "self" | "inside" | false {
-  if (c.hidden.has(id)) return "inside";
-  for (const x of c.regions.values()) if (x.role === "region" && x.id === id) return "self";
-  return false;
+export function foldSeen(
+  c: Collapse,
+  id: string,
+  seen: readonly Appearance[],
+): "self" | "inside" | false {
+  let self = false;
+  let inside = false;
+  for (const a of seen) {
+    if (a.role === "unplaced") continue;
+    if (a.key === undefined) {
+      if (c.hidden.has(id)) inside = true;
+      else return false;
+    } else if (c.hidden.has(hiddenRegion(a.floor, a.key))) inside = true;
+    else if (a.role === "region" && c.regions.has(collapsedEnd(a.floor, a.key))) self = true;
+    else return false;
+  }
+  return self ? "self" : inside ? "inside" : false;
 }
 
 /** No region collapsed. */

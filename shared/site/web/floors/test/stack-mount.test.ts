@@ -917,11 +917,13 @@ describe("regions too small to click collapse to a count (B11)", () => {
       folded.filter((e) => e.dataset.role === "region").map((e) => e.dataset.id!),
     );
     expect(chips.size).toBeGreaterThan(0);
+    const floorOf = new Map(r.scenes[0]!.nodes.map((n) => [n.id, n.floor]));
     for (const b of hidden) {
-      expect(b.hidden, b.dataset.id).toBe(true);
-      expect(v.collapsed(b.dataset.id!), b.dataset.id).toBe(
-        chips.has(b.dataset.id!) ? "self" : "inside",
-      );
+      const id = b.dataset.id!;
+      expect(b.hidden, id).toBe(true);
+      // on its own floor it is folded; overall, only if nothing of it shows elsewhere
+      expect(v.collapsed(id, floorOf.get(id)), id).toBe(chips.has(id) ? "self" : "inside");
+      expect([false, "self", "inside"], id).toContain(v.collapsed(id));
     }
     expect(hidden.some((b) => v.collapsed(b.dataset.id!) === "inside")).toBe(true);
     for (const id of drawn) expect(v.collapsed(id), id).toBe(false);
@@ -939,7 +941,8 @@ describe("regions too small to click collapse to a count (B11)", () => {
       expect(e.getAttribute("aria-description")).toBe("doble clic para ver lo que contiene");
       expect(e.title).toContain(e.getAttribute("aria-label")!);
       // a region's own node is collapsed; a group's parent and a kind are not elements in it
-      if (e.dataset.role === "region") expect(v.collapsed(e.dataset.id!)).toBe("self");
+      if (e.dataset.role === "region")
+        expect(v.collapsed(e.dataset.id!, e.dataset.floor)).toBe("self");
     }
     // every link drawn ends at something drawn: a node, or a collapsed region's centre
     const paint = r.paints.at(-1)!;
@@ -1069,6 +1072,35 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(v.collapsed(member)).toBe(false);
     expect(button(member).hidden).toBe(false);
     expect(v.collapsed("nope")).toBe(false);
+  });
+
+  it("answers for what the reader sees of an id drawn on two floors", async () => {
+    // a rack's node inside a collapsed room, its group (B3) open on another floor
+    const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    const floorOf = new Map(r.scenes[0]!.nodes.map((n) => [n.id, n.floor]));
+    const groups = r.scenes[0]!.regions.filter((x) => x.role === "group" && floorOf.has(x.id));
+    expect(groups.length).toBeGreaterThan(0);
+    const isChip = (x: { floor: string; key: string }) =>
+      root.querySelector<HTMLElement>(
+        `.mae-floors3d-region[data-floor="${x.floor}"][data-region="${x.key}"]`,
+      )?.dataset.collapsed === "true";
+    let found: (typeof groups)[number] | undefined;
+    for (const f of [1, 0.8, 0.6, 0.5, 0.4, 1 / 3]) {
+      v.setCamera({ zoom: home * f });
+      await frame();
+      const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
+      const open = new Set(r.scenes.at(-1)!.regions.map((x) => `${x.floor} ${x.key}`));
+      found = groups.find((x) => !drawn.has(x.id) && open.has(`${x.floor} ${x.key}`) && !isChip(x));
+      if (found) break;
+    }
+    expect(found).toBeDefined();
+    const id = found!.id;
+    expect(v.collapsed(id)).toBe(false);
+    expect(v.collapsed(id, floorOf.get(id))).toBe("inside");
+    expect(v.collapsed(id, found!.floor)).toBe(false);
+    expect(v.collapsed(id, "no-such-floor")).toBe(false);
   });
 
   it("says what double-click does in English too", () => {
