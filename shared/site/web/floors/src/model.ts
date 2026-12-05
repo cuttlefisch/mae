@@ -4,12 +4,35 @@
 // refuses an unknown `schema`, a field of the wrong shape, and any reference to an
 // id the model does not hold, so the rest of the view never meets a dangling id.
 
-export const SCHEMA = "floor_model/1";
+import {
+  ModelError,
+  isObj,
+  list,
+  opt,
+  str,
+  strings,
+  page,
+  type Obj,
+  type Page,
+} from "./parse-util";
 
-export interface Page {
-  kb: string;
-  node_id: string;
-}
+import {
+  checkInventory,
+  conflictReason,
+  inventoryOf,
+  linkInventory,
+  nodeInventory,
+  rowInventory,
+  type ConflictReason,
+  type Inventory,
+  type LinkKind,
+  type RowInventory,
+  type Use,
+} from "./inventory";
+
+export { ModelError, type Page };
+
+export const SCHEMA = "floor_model/1";
 
 export interface Floor {
   id: string;
@@ -44,6 +67,10 @@ export interface MapNode {
   position?: Position;
   /** Its height, when its kind lays its contents out by U. */
   elevation?: { units: number };
+  /** What it is for when not ordinary use (ADR-121 Amendment 3, E11). */
+  use?: Use;
+  /** The source its own `:SOURCE:` names (E11): a key of the model's `sources`. */
+  source?: string;
 }
 
 /** A U span, `[low, high]`, U1 at the bottom. */
@@ -126,7 +153,7 @@ export interface TieLink {
  * cell (`vlan`, `subnet`, …) is given in `attrs` as node ids; any other cell
  * is text.
  */
-export interface PortRow {
+export interface PortRow extends RowInventory {
   port: string;
   peer?: string[];
   peer_port?: string;
@@ -145,6 +172,10 @@ export interface PortLink {
   b: { node: string; port?: string };
   /** The sides whose tables say so: one is normal, both is confirmation. */
   stated_by: string[];
+  /** From the two ends' types (E7); a logical link is never drawn as a cable. */
+  kind?: LinkKind;
+  /** The sources its stating rows cite (E11). */
+  sources?: string[];
 }
 
 /** Two tables that disagree about a port: never drawn, never picked (E3). */
@@ -153,9 +184,11 @@ export interface PortConflict {
   port: string;
   /** The claims as the model gives them; the view lists them and reads nothing in them. */
   claims: unknown[];
+  /** Absent when two tables disagree (E3); otherwise why (E9, E10). */
+  reason?: ConflictReason;
 }
 
-export interface FloorModel {
+export interface FloorModel extends Inventory {
   schema: typeof SCHEMA;
   kb: string;
   floors: Floor[];
@@ -178,53 +211,7 @@ export interface FloorModel {
   position_errors: PositionError[];
 }
 
-/** Why a document is not a floor model this view can draw. */
-export class ModelError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ModelError";
-  }
-}
-
 const STATUSES: readonly string[] = ["planned", "transitional", "active", "retiring", "retired"];
-
-type Obj = Record<string, unknown>;
-
-function isObj(v: unknown): v is Obj {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function str(o: Obj, k: string, where: string): string {
-  const v = o[k];
-  if (typeof v !== "string" || v === "")
-    throw new ModelError(`${where}: "${k}" must be a non-empty string`);
-  return v;
-}
-
-function list(o: Obj, k: string, where: string, required = false): unknown[] {
-  const v = o[k];
-  if (v === undefined && !required) return [];
-  if (!Array.isArray(v)) throw new ModelError(`${where}: "${k}" must be an array`);
-  return v;
-}
-
-function strings(v: unknown, where: string): string[] {
-  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
-    throw new ModelError(`${where}: must be an array of strings`);
-  }
-  return v as string[];
-}
-
-/** `{[k]: v}`, or no key at all when `v` is undefined (exactOptionalPropertyTypes). */
-function opt<K extends string, V>(k: K, v: V | undefined): Partial<Record<K, V>> {
-  return v === undefined ? {} : ({ [k]: v } as Record<K, V>);
-}
-
-function page(v: unknown, where: string): Page | undefined {
-  if (v === undefined) return undefined;
-  if (!isObj(v)) throw new ModelError(`${where}: "page" must be {kb, node_id}`);
-  return { kb: str(v, "kb", `${where}.page`), node_id: str(v, "node_id", `${where}.page`) };
-}
 
 function state(v: unknown, where: string): State | undefined {
   if (v === undefined) return undefined;
@@ -275,7 +262,7 @@ function nodeOf(v: unknown, i: number): MapNode {
   Object.assign(n, opt("state", state(v.state, w)));
   if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
   if (v.proposed !== undefined) n.proposed = v.proposed === true;
-  Object.assign(n, opt("page", page(v.page, w)));
+  Object.assign(n, opt("page", page(v.page, w)), nodeInventory(v, w));
   if (v.position !== undefined) n.position = positionOf(v.position, `${w}.position`);
   if (v.elevation !== undefined) {
     const e = v.elevation;
@@ -367,7 +354,7 @@ function anchorsOf(v: unknown): Record<string, string[]> {
 
 function portRowOf(v: unknown, w: string): PortRow {
   if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
-  const row: PortRow = { port: str(v, "port", w) };
+  const row: PortRow = { port: str(v, "port", w), ...rowInventory(v, w) };
   if (v.peer !== undefined) row.peer = strings(v.peer, `${w}.peer`);
   if (v.peer_port !== undefined) row.peer_port = str(v, "peer_port", w);
   if (v.attrs !== undefined) {
@@ -404,14 +391,19 @@ function portLinkOf(v: unknown, i: number): PortLink {
   const a = { node: str(v.a, "node", `${w}.a`), port: str(v.a, "port", `${w}.a`) };
   if (stated.some((s) => s !== a.node && s !== b.node))
     throw new ModelError(`${w}: "stated_by" names a node that is neither end`);
-  return { a, b, stated_by: stated };
+  return { a, b, stated_by: stated, ...linkInventory(v, w) };
 }
 
 function portConflictOf(v: unknown, i: number): PortConflict {
   const w = `port_conflicts[${i}]`;
   if (!isObj(v)) throw new ModelError(`${w}: must be an object`);
   if (!Array.isArray(v.claims)) throw new ModelError(`${w}: "claims" must be an array`);
-  return { node: str(v, "node", w), port: str(v, "port", w), claims: v.claims };
+  return {
+    node: str(v, "node", w),
+    port: str(v, "port", w),
+    claims: v.claims,
+    ...opt("reason", conflictReason(v, w)),
+  };
 }
 
 /** The port fields' references: port tables, ends and peers are map nodes. */
@@ -437,6 +429,7 @@ function checkPortReferences(m: FloorModel, has: (id: string, where: string) => 
     [c.in, ...c.claims].forEach((x) => node(x, `position_conflicts[${i}]`)),
   );
   m.position_errors.forEach((e, i) => node(e.node, `position_errors[${i}]`));
+  checkInventory(m);
 }
 
 /** Every reference must name an id the model holds (via may name nodes outside it). */
@@ -553,6 +546,7 @@ export function parseModel(doc: unknown): FloorModel {
     port_conflicts: list(doc, "port_conflicts", "model").map(portConflictOf),
     position_conflicts: list(doc, "position_conflicts", "model").map(positionConflictOf),
     position_errors: list(doc, "position_errors", "model").map(positionErrorOf),
+    ...inventoryOf(doc),
   };
   if (m.floors.length === 0) throw new ModelError("the model has no floors");
   checkReferences(m);

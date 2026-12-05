@@ -15,6 +15,7 @@ import {
 } from "../src/stack/contract";
 import { clickSelects, mount, sceneFor, stringsFor, type StackOptions } from "../src/stack/mount";
 import type { FocusGraph } from "../src/stack/focus-graph";
+import { cameraPose } from "../src/stack/batches";
 import { groupTree } from "../src/stack/group-tree";
 import { parseModel } from "../src/model";
 import { exampleDoc } from "./fixture";
@@ -126,6 +127,64 @@ const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe("the solid view's overlay", () => {
+  // A selector re-finds a region's label by its floor and its region, plain
+  // strings: an accessibility tool could not re-find one keyed by a NUL,
+  // which CSS reads as U+FFFD.
+  it("re-finds every region label by its floor and region, with no control character", async () => {
+    const quote = (v: string) => `"${v.replace(/["\\]/g, "\\$&")}"`;
+    for (const doc of [exampleDoc(), inventoryDoc()]) {
+      open({}, doc);
+      await frame();
+      const labels = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")];
+      expect(labels.length).toBeGreaterThan(3);
+      for (const e of [...root.querySelectorAll<HTMLElement>("*")])
+        for (const a of e.getAttributeNames().filter((n) => n.startsWith("data-")))
+          // eslint-disable-next-line no-control-regex
+          expect(/[\u0000-\u001f\u007f]/.test(e.getAttribute(a)!), `${a} on ${e.className}`).toBe(
+            false,
+          );
+      for (const e of labels) {
+        const { floor, region } = e.dataset;
+        expect(floor && region, e.textContent ?? "").toBeTruthy();
+        const found = root.querySelectorAll(
+          `.mae-floors3d-region[data-floor=${quote(floor!)}][data-region=${quote(region!)}]`,
+        );
+        expect([...found]).toEqual([e]);
+      }
+      views.forEach((x) => x.destroy());
+      views = [];
+    }
+  });
+
+  // B10: the port links between two nodes are one link, marked ×N. Oracles
+  // from the inventory seeds: host-1's bond (2), the branch router to the
+  // core stack (3), and two links each from the cabling seeds' switch pair.
+  it("marks a link standing for several port links with its count, decoration only", async () => {
+    const { v } = open({}, inventoryDoc());
+    await frame();
+    const counts = () =>
+      [...root.querySelectorAll<HTMLElement>(".mae-floors3d-count")].map((e) => e.textContent);
+    const all = counts();
+    expect(all.length).toBeGreaterThanOrEqual(3);
+    expect(all.filter((t) => t === "×3")).toHaveLength(1); // rt:branch–stk:core
+    expect(all.every((t) => /^×[2-9]\d*$/.test(t ?? ""))).toBe(true);
+    for (const e of root.querySelectorAll<HTMLElement>(".mae-floors3d-count")) {
+      expect(e.getAttribute("aria-hidden")).toBe("true");
+      expect(e.tagName).toBe("SPAN");
+    }
+    const shown = () =>
+      [...root.querySelectorAll<HTMLElement>(".mae-floors3d-count")].filter((e) => !e.hidden)
+        .length;
+    expect(shown()).toBeGreaterThan(0);
+    // the organisation floor holds neither end of any of them
+    v.focus("layer:organisation");
+    await frame();
+    expect(shown()).toBe(0);
+    v.focus(null);
+    await frame();
+    expect(shown()).toBeGreaterThan(0);
+  });
+
   it("has a named target for every element: a leaf's button or its region's label", async () => {
     for (const doc of [exampleDoc(), inventoryDoc()]) {
       const m = parseModel(doc);
@@ -441,7 +500,13 @@ describe("the camera (B6)", () => {
     expect(onSelect).toHaveBeenLastCalledWith("m:svc-web");
     const after = r.cameras.at(-1)!;
     expect(after.yaw).not.toBe(before.yaw);
-    expect(after.target).toEqual(before.target);
+    expect(after.zoom).toBe(before.zoom);
+    // it orbited and did not pan: the pivot moved, if at all, along the new
+    // view direction only, so it stays at the same pixel
+    const fwd = cameraPose(after, { centre: [0, 0, 0], radius: 1 }).forward;
+    const d = after.target.map((x, i) => x - before.target[i]!);
+    const along = d[0]! * fwd[0] + d[1]! * fwd[1] + d[2]! * fwd[2];
+    d.forEach((x, i) => expect(x - along * fwd[i]!).toBeCloseTo(0, 9));
     expect(onCamera).toHaveBeenCalledTimes(1);
     pointer("pointerdown", 100, 100);
     pointer("pointerup", 101, 100);
@@ -500,15 +565,18 @@ describe("the camera (B6)", () => {
       el.dispatchEvent(e);
       return e.defaultPrevented;
     };
+    const home = r.cameras.at(-1)!.zoom;
     expect(key(canvas, "+")).toBe(true);
-    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(1.25);
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(home * 1.25);
     expect(key(canvas, "ArrowLeft")).toBe(true);
     expect(r.cameras.at(-1)!.yaw).toBeCloseTo(22);
     const target = r.cameras.at(-1)!.target;
     expect(key(canvas, "ArrowUp", true)).toBe(true);
     expect(r.cameras.at(-1)!.target).not.toEqual(target);
     expect(key(canvas, "Home")).toBe(true);
-    expect(r.cameras.at(-1)).toMatchObject({ yaw: 32, tilt: 66, zoom: 1 });
+    // Home is the opening camera, framed at the ISO angles
+    expect(r.cameras.at(-1)).toEqual(r.cameras[0]);
+    expect(r.cameras[0]).toMatchObject({ yaw: 32, tilt: 66 });
     // the same keys on the view, not the canvas, move nothing
     const n = r.cameras.length;
     expect(key(viewOf(), "+")).toBe(false);
@@ -516,6 +584,58 @@ describe("the camera (B6)", () => {
     expect(r.cameras.length).toBe(n);
     // a key the camera does not use is let through
     expect(key(canvas, "x")).toBe(false);
+  });
+
+  it("frames Home again when the stage resizes, until the reader moves the camera (a)", () => {
+    let fire = () => {};
+    const RO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        fire = () => cb([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const width = (w: number) =>
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get: () => w,
+      });
+    const press = (k: string) =>
+      canvasOf().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    try {
+      const { v, r } = open();
+      const first = r.cameras.at(-1)!;
+      // a host's panel takes half the stage
+      width(W / 2);
+      fire();
+      const half = r.cameras.at(-1)!;
+      expect(half).not.toEqual(first);
+      // what the resize framed is Home at that size
+      press("Home");
+      expect(r.cameras.at(-1)).toEqual(half);
+      // once the reader moves the camera, a resize keeps it
+      press("+");
+      const moved = r.cameras.at(-1)!;
+      const n = r.cameras.length;
+      width(W);
+      fire();
+      expect(r.cameras.length).toBe(n);
+      expect(r.cameras.at(-1)).toEqual(moved);
+      // and Home frames again after it
+      press("Home");
+      expect(r.cameras.at(-1)).toEqual(first);
+      // a host's camera counts as moving it too
+      v.setCamera({ yaw: 50 });
+      const set = r.cameras.at(-1)!;
+      width(W / 2);
+      fire();
+      expect(r.cameras.at(-1)).toEqual(set);
+    } finally {
+      globalThis.ResizeObserver = RO;
+      width(W);
+    }
   });
 
   it("names the canvas and describes its keys, in the locale or the host's words", () => {
@@ -746,13 +866,14 @@ describe("a rack whose devices are too small to click (B9)", () => {
     await frame();
     expect(v.thinIn("rack:s2")).toBe(true);
     const label = rackLabel("rack:s2");
+    const home = r.cameras.at(-1)!.zoom;
     label.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     await frame();
     expect(picked).toEqual(["rack:s2"]);
-    expect(r.cameras.at(-1)!.zoom).toBe(1);
+    expect(r.cameras.at(-1)!.zoom).toBe(home);
     label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await frame();
-    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(1);
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
     expect(v.thinIn("rack:s2")).toBe(false);
   });
 });

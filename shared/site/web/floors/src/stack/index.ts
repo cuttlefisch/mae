@@ -21,6 +21,31 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+// What an inspector shows of a selection's ports (B10, B12).
+export {
+  inspectPorts,
+  linksBetween,
+  type Cited,
+  type InspectedPorts,
+  type InspectedRow,
+} from "../inspect";
+// ADR-121 Amendment 3's fields, as the model carries them.
+export type {
+  AddressConflict,
+  ConflictReason,
+  End,
+  Evidence,
+  IfType,
+  InventoryError,
+  LinkKind,
+  ModuleRow,
+  ModuleState,
+  PanelUse,
+  RowInventory,
+  RowStatus,
+  SourceInfo,
+  Use,
+} from "../inventory";
 // What a selection reveals: the one reading the view itself uses, so a host
 // listing a selection's ties agrees with what is lit.
 export { ties, type Stair, type Ties } from "../selection";

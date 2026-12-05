@@ -1,8 +1,7 @@
+import { ModelError, type Page } from "./parse-util";
+import { type ConflictReason, type Inventory, type LinkKind, type RowInventory, type Use } from "./inventory";
+export { ModelError, type Page };
 export declare const SCHEMA = "floor_model/1";
-export interface Page {
-    kb: string;
-    node_id: string;
-}
 export interface Floor {
     id: string;
     label: string;
@@ -35,6 +34,10 @@ export interface MapNode {
     elevation?: {
         units: number;
     };
+    /** What it is for when not ordinary use (ADR-121 Amendment 3, E11). */
+    use?: Use;
+    /** The source its own `:SOURCE:` names (E11): a key of the model's `sources`. */
+    source?: string;
 }
 /** A U span, `[low, high]`, U1 at the bottom. */
 export type USpan = [number, number];
@@ -112,7 +115,7 @@ export interface TieLink {
  * cell (`vlan`, `subnet`, …) is given in `attrs` as node ids; any other cell
  * is text.
  */
-export interface PortRow {
+export interface PortRow extends RowInventory {
     port: string;
     peer?: string[];
     peer_port?: string;
@@ -132,6 +135,10 @@ export interface PortLink {
     };
     /** The sides whose tables say so: one is normal, both is confirmation. */
     stated_by: string[];
+    /** From the two ends' types (E7); a logical link is never drawn as a cable. */
+    kind?: LinkKind;
+    /** The sources its stating rows cite (E11). */
+    sources?: string[];
 }
 /** Two tables that disagree about a port: never drawn, never picked (E3). */
 export interface PortConflict {
@@ -139,8 +146,10 @@ export interface PortConflict {
     port: string;
     /** The claims as the model gives them; the view lists them and reads nothing in them. */
     claims: unknown[];
+    /** Absent when two tables disagree (E3); otherwise why (E9, E10). */
+    reason?: ConflictReason;
 }
-export interface FloorModel {
+export interface FloorModel extends Inventory {
     schema: typeof SCHEMA;
     kb: string;
     floors: Floor[];
@@ -164,10 +173,6 @@ export interface FloorModel {
     /** Absent means none (E6). */
     position_conflicts: PositionConflict[];
     position_errors: PositionError[];
-}
-/** Why a document is not a floor model this view can draw. */
-export declare class ModelError extends Error {
-    constructor(message: string);
 }
 /** The tallest rack the model draws (mae-kb's MAX_UNITS). */
 export declare const MAX_UNITS = 100;

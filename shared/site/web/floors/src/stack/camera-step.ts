@@ -45,6 +45,16 @@ export interface CameraView {
   width: number;
   height: number;
   bounds: Bounds;
+  /** CSS px Home keeps clear at each edge, beyond HOME_MARGIN (the floor labels, at the left). */
+  inset?: Inset;
+}
+
+/** CSS px kept clear at each edge of the canvas. */
+export interface Inset {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
 
 /** One input, already read from the DOM. Pixels are CSS px of the canvas, y down. */
@@ -94,9 +104,42 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const add = (a: P3, b: P3, k: number): P3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** The camera Home and Reset view return to: the ISO angles, aimed at the stack's centre. */
-export function homeCamera(bounds: Bounds): StackCamera {
-  return { ...HOME_ANGLES, target: [...bounds.centre] };
+/** Between the framed stack and each edge of the canvas at Home, in CSS px. */
+export const HOME_MARGIN = 16;
+
+/**
+ * The camera Home and Reset view return to: the ISO angles, framing the stack.
+ * Given the canvas, the slabs' corners (`bounds.hull`) are projected at those
+ * angles and fitted to it, less HOME_MARGIN and the view's inset at each edge:
+ * as large as fits, and centred. The sphere fit (zoom 1, aimed at its centre)
+ * leaves a flat stack small and low, since a stack wider than it is tall
+ * projects well inside its sphere, and its middle is not its projection's.
+ * Without the canvas, the hull, or room to fit, it is the sphere fit.
+ */
+export function homeCamera(bounds: Bounds, view?: Omit<CameraView, "bounds">): StackCamera {
+  const sphere: StackCamera = { ...HOME_ANGLES, target: [...bounds.centre] };
+  const hull = bounds.hull ?? [];
+  if (!view || hull.length === 0) return sphere;
+  const pose = axes(HOME_ANGLES, bounds);
+  const c = bounds.centre;
+  const us = hull.map((p) => dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], pose.right));
+  const vs = hull.map((p) => dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], pose.up));
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const i = view.inset ?? { left: 0, right: 0, top: 0, bottom: 0 };
+  const w = view.width - i.left - i.right - 2 * HOME_MARGIN;
+  const h = view.height - i.top - i.bottom - 2 * HOME_MARGIN;
+  if (!(w > 0 && h > 0 && u1 > u0 && v1 > v0)) return sphere;
+  // px per unit to fit; as a zoom, through pixelsPerUnit's own scale
+  const fit = Math.min(w / (u1 - u0), h / (v1 - v0));
+  const zoom = clamp(fit / pixelsPerUnit(1, { ...view, bounds }), ZOOM_MIN, ZOOM_MAX);
+  const s = pixelsPerUnit(zoom, { ...view, bounds });
+  // the inner rectangle's centre, from the canvas's, in px (y down)
+  const dx = (i.left - i.right) / 2;
+  const dy = (i.top - i.bottom) / 2;
+  const tu = (u0 + u1) / 2 - dx / s;
+  const tv = (v0 + v1) / 2 + dy / s;
+  const target = add(add(c, pose.right, tu), pose.up, tv);
+  return settle({ ...HOME_ANGLES, zoom, target }, bounds);
 }
 
 /** CSS px per world unit: the same at every yaw and tilt (A3). */
@@ -139,11 +182,16 @@ const finite = (v: unknown, fallback: number) =>
 
 /**
  * A camera from a stored JSON value, whatever it holds: a missing or
- * non-finite field takes Home's value, a number out of range is clamped, and
- * a target that is not three finite numbers is the stack's centre.
+ * non-finite field takes Home's value (framed to `view` when given), a number
+ * out of range is clamped, and a target that is not three finite numbers is
+ * Home's.
  */
-export function clampCamera(raw: unknown, bounds: Bounds): StackCamera {
-  const home = homeCamera(bounds);
+export function clampCamera(
+  raw: unknown,
+  bounds: Bounds,
+  view?: Omit<CameraView, "bounds">,
+): StackCamera {
+  const home = homeCamera(bounds, view);
   const o = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const t = o.target;
   const target: P3 =
@@ -200,7 +248,7 @@ function key(cam: StackCamera, k: string, shift: boolean, view: CameraView): Sta
   if (a) return orbit(cam, a[0] * KEY_ORBIT_DEG, a[1] * KEY_ORBIT_DEG, view.bounds);
   if (k === "+" || k === "=") return zoomAtCentre(cam, ZOOM_STEP, view);
   if (k === "-" || k === "_") return zoomAtCentre(cam, 1 / ZOOM_STEP, view);
-  if (k === "Home") return homeCamera(view.bounds);
+  if (k === "Home") return homeCamera(view.bounds, view);
   return cam;
 }
 
@@ -236,7 +284,7 @@ export function step(cam: StackCamera, g: Gesture, view: CameraView): StackCamer
       return settle({ ...cam, zoom, target: g.point }, view.bounds);
     }
     case "reset":
-      return homeCamera(view.bounds);
+      return homeCamera(view.bounds, view);
   }
 }
 

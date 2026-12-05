@@ -107,23 +107,63 @@ const emptyPoint = (p) =>
     return null;
   });
 
-/** Every visible node whose target's centre is not what a click there hits, and what is. */
+/**
+ * Every visible node a click at its target's centre does not reach, and what
+ * it reaches instead. A click there must hit the node's own target, or a node
+ * target on a higher floor: along the view ray, which descends, a higher
+ * floor's object is nearer, and the overlay stacks floors bottom-up, so it is
+ * the one drawn in front (a slab projects over the back of the floor below).
+ * Never a region label, nothing, or a target on the same or a lower floor.
+ */
 const covered = (p) =>
-  p.evaluate(() =>
-    [...document.querySelectorAll(".mae-floors3d-node")]
-      // a rack item too thin to click takes no pointer events (hit-box.ts)
-      .filter((b) => !b.hidden && b.dataset.thin !== "true")
-      .flatMap((b) => {
-        const r = b.getBoundingClientRect();
-        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-        // off the stage, so nothing can be clicked there
-        const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
-        if (x < s.left || x > s.right || y < s.top || y > s.bottom) return [];
-        const top = document.elementFromPoint(x, y);
-        if (top === b || b.contains(top)) return [];
-        return [`${b.dataset.id} under ${top?.className} ${top?.dataset?.id ?? ""}`];
-      }),
-  );
+  p.evaluate(() => {
+    const order = new Map(
+      [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i]),
+    );
+    return (
+      [...document.querySelectorAll(".mae-floors3d-node")]
+        // a rack item too thin to click takes no pointer events (hit-box.ts)
+        .filter((b) => !b.hidden && b.dataset.thin !== "true")
+        .flatMap((b) => {
+          const r = b.getBoundingClientRect();
+          const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+          // off the stage, so nothing can be clicked there
+          const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+          if (x < s.left || x > s.right || y < s.top || y > s.bottom) return [];
+          const top = document.elementFromPoint(x, y);
+          if (top === b || b.contains(top)) return [];
+          const nearer =
+            top?.classList.contains("mae-floors3d-node") &&
+            order.get(top.dataset.floor) > order.get(b.dataset.floor);
+          if (nearer) return [];
+          return [`${b.dataset.id} under ${top?.className} ${top?.dataset?.id ?? ""}`];
+        })
+    );
+  });
+
+/**
+ * Across floors, what a click at each visible target's centre reaches when it
+ * is another floor's target: how many reach a higher (nearer) floor's, and
+ * which reach a lower floor's, which the bottom-up overlay must never allow.
+ */
+const acrossFloors = (p) =>
+  p.evaluate(() => {
+    const order = new Map(
+      [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i]),
+    );
+    let nearer = 0;
+    const lower = [];
+    for (const b of document.querySelectorAll(".mae-floors3d-node")) {
+      if (b.hidden || b.dataset.thin === "true") continue;
+      const r = b.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (top === b || !top?.classList.contains("mae-floors3d-node")) continue;
+      const [mine, theirs] = [order.get(b.dataset.floor), order.get(top.dataset.floor)];
+      if (theirs > mine) nearer++;
+      else if (theirs < mine) lower.push(`${b.dataset.id} under ${top.dataset.id}`);
+    }
+    return { nearer, lower };
+  });
 
 const url = await page();
 
@@ -153,6 +193,56 @@ for (const engine of ENGINES) {
           window.log.focus = [];
         });
 
+      // ---- a host's own button rule never resizes the view's controls -------------
+      // A host's reset (here, a hostile one) loses to the module's own rules:
+      // every control keeps its box, so labels neither inflate nor overlap.
+      const boxes = () =>
+        p.evaluate(() =>
+          Object.fromEntries(
+            [
+              ...document.querySelectorAll(
+                ".mae-floors3d-node, .mae-floors3d-region, .mae-floors3d-layer, " +
+                  ".mae-floors3d-reset, .mae-floors-here-toggle",
+              ),
+            ]
+              .filter((e) => !e.hidden)
+              .map((e) => {
+                const r = e.getBoundingClientRect();
+                const d = e.dataset;
+                return [
+                  `${e.className} ${d.id ?? ""} ${d.floor ?? ""} ${d.region ?? ""}`,
+                  [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 2) / 2),
+                ];
+              }),
+          ),
+        );
+      const settle = async () => {
+        await p.evaluate(() => window.view.resetView());
+        await frames(p);
+        await frames(p);
+      };
+      await settle();
+      const clean = await boxes();
+      assert.ok(
+        Object.keys(clean).some((k) => k.startsWith("mae-floors3d-region")) &&
+          Object.keys(clean).some((k) => k.startsWith("mae-floors3d-layer")),
+        "no region or layer label to measure",
+      );
+      await p.evaluate(() => {
+        const s = document.createElement("style");
+        s.id = "hostile-host";
+        s.textContent =
+          "button{min-height:44px;min-width:88px;height:48px;width:160px;margin:6px;" +
+          "padding:12px 24px;border:4px solid red;box-sizing:content-box;line-height:3;" +
+          "font-size:22px;letter-spacing:3px;word-spacing:9px;text-transform:uppercase;" +
+          "text-indent:8px;text-align:left;vertical-align:middle;max-width:40px;max-height:20px}";
+        document.head.append(s);
+      });
+      await settle();
+      assert.deepEqual(await boxes(), clean, "a host's button rule resized the view's controls");
+      await p.evaluate(() => document.getElementById("hostile-host").remove());
+      await settle();
+
       // No floor list and no layout switch.
       const extras = await p.evaluate(
         () =>
@@ -163,8 +253,14 @@ for (const engine of ENGINES) {
       // ---- one click selects ---------------------------------------------------
       const targets = await p.evaluate(() =>
         [...document.querySelectorAll(".mae-floors3d-node")]
-          // a rack item too thin to click at this zoom takes no clicks (hit-box.ts)
-          .filter((b) => !b.hidden && b.dataset.thin !== "true")
+          // a rack item too thin to click at this zoom takes no clicks
+          // (hit-box.ts), and one behind a nearer floor's target gives it the click
+          .filter((b) => {
+            if (b.hidden || b.dataset.thin === "true") return false;
+            const r = b.getBoundingClientRect();
+            const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return top === b;
+          })
           .map((b) => b.dataset.id),
       );
       assert.ok(targets.length >= 2, `only ${targets.length} visible hit targets`);
@@ -192,6 +288,20 @@ for (const engine of ENGINES) {
         b,
       );
       assert.ok(marked, "the selection is not marked");
+      // A selected or focused target is raised over its neighbours, so an
+      // upper floor's targets never cover its ring (WCAG 2.4.11).
+      const raised = await p.evaluate(
+        ([sel, other]) => {
+          const z = (id) =>
+            getComputedStyle(document.querySelector(`.mae-floors3d-node[data-id="${id}"]`)).zIndex;
+          const before = z(other);
+          document.querySelector(`.mae-floors3d-node[data-id="${other}"]`).focus();
+          return [z(sel), before, z(other)];
+        },
+        [b, a],
+      );
+      assert.deepEqual(raised, ["1", "auto", "1"], "selected, plain and focused targets' z-index");
+      await p.evaluate(() => document.activeElement?.blur());
 
       // ---- a drag never selects; left-drag orbits -----------------------------------
       const empty = await emptyPoint(p);
@@ -274,12 +384,46 @@ for (const engine of ENGINES) {
           shown[i].y < shown[i - 1].y,
           `${shown[i].floor}'s label is below the floor under it`,
         );
+      // Home frames the stack (a): no empty band above it (the sphere fit put
+      // the top floor's label at 31% of the stage's height), and every floor's
+      // label stands left of its slab, not over it
+      const stageBox = await p.evaluate(() => {
+        const r = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+        return { top: r.top, height: r.height };
+      });
+      assert.ok(
+        (shown.at(-1).y - stageBox.top) / stageBox.height < 0.2,
+        `the top floor's label is at ${shown.at(-1).y - stageBox.top} px of ${stageBox.height}`,
+      );
+      const sides = await p.evaluate(() =>
+        [...document.querySelectorAll(".mae-floors3d-layer")]
+          .filter((e) => !e.hidden)
+          .map((e) => [e.dataset.floor, e.dataset.side]),
+      );
+      for (const [floor, side] of sides)
+        assert.equal(side, "outside", `${floor}'s label is over its slab at Home`);
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-home.png`) });
 
       // ---- a click at any visible node's target lands on that node ---------------------
       // Neither a region's label nor a neighbouring rack item's target covers it,
       // at this size and at a wide one (the host's 1920 px).
       assert.deepEqual(await covered(p), [], "a node's hit target is covered at 1200 px");
+      // Looking nearly straight down (tilt 20) the floors project almost onto
+      // one another, so the nearer-floor case is exercised there whatever
+      // Home's packing does: a click must reach the higher floor's target,
+      // never a lower one's.
+      await p.evaluate(() => window.view.setCamera({ tilt: 20 }));
+      await frames(p);
+      await frames(p);
+      const down = await acrossFloors(p);
+      assert.deepEqual(down.lower, [], "a lower floor's target is in front at tilt 20");
+      assert.ok(down.nearer > 0, "no target is behind a nearer floor's at tilt 20");
+      // and a floor's label covers no node there (b): it stands clear of every
+      // slab, not only its own
+      assert.deepEqual(await covered(p), [], "a node's hit target is covered at tilt 20");
+      await p.evaluate(() => window.view.resetView());
+      await frames(p);
+      await frames(p);
       await p.setViewport({ width: 1920, height: 1080 });
       await p.evaluate(() => {
         Object.assign(document.getElementById("root").style, { width: "1900px", height: "1000px" });

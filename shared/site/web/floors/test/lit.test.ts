@@ -7,7 +7,7 @@ import { groupTree } from "../src/stack/group-tree";
 import { paintFor } from "../src/stack/lit";
 import { drawnLinks } from "../src/stack/group-tree";
 import { linkPaint } from "../src/stack/link-paint";
-import { inventory } from "./inventory";
+import { inventory, inventoryDoc } from "./inventory";
 import type { Paint } from "../src/stack/contract";
 
 function model(extra: Record<string, unknown> = {}): FloorModel {
@@ -198,5 +198,47 @@ describe("on the inventory estate (B5)", () => {
     const pairs = new Set(p.links.map((l) => [l.from, l.to].sort().join("|")));
     expect(pairs.has("dev:l2-1|sw:l1")).toBe(false);
     expect(pairs.has("dev:l2-1|sw:s2")).toBe(false);
+  });
+});
+
+// ADR-122 Amendment 4, B10: the port links between two nodes draw as one link
+// counting them, dashed only when every one is logical (E7). Oracles from the
+// inventory seeds (shared/kb/tests/fixtures/floor-inventory/map).
+describe("paintFor: one link per pair of nodes, counted, and dashed when logical (B10)", () => {
+  const linkOf = (p: Paint, a: string, b: string) => {
+    const got = p.links.filter((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
+    expect(got.length, `${a}–${b}`).toBe(1);
+    return got[0]!;
+  };
+  const at = (m: FloorModel, a: string, b: string) => {
+    const l = linkOf(paintFor(m, groupTree(m), null, null), a, b);
+    return [l.ports, l.logical];
+  };
+
+  it("counts a bond's two member links, solid", () => {
+    // host-1's eth0 and eth1 on the core stack's 1/ge-1 and 2/ge-1
+    expect(at(inventory(), "dev:host-1", "stk:core")).toEqual([2, false]);
+  });
+
+  it("is solid when any link it stands for is physical", () => {
+    // the branch router: ge0 by cable, ge2 and ge3 to the stack's LAG and SVI
+    expect(at(inventory(), "rt:branch", "stk:core")).toEqual([3, false]);
+  });
+
+  it("is dashed when every link is logical", () => {
+    expect(at(inventory(), "rt:branch", "rt:lab")).toEqual([1, true]); // a tunnel
+    expect(at(inventory(), "dev:s1-1", "vm:db-1")).toEqual([1, true]); // a VM NIC on a bridge
+  });
+
+  it("is solid when a typed link joins the same pair, counting only port links", () => {
+    const doc = inventoryDoc() as { links: unknown[] };
+    doc.links.push({ from: "rt:lab", to: "rt:branch", rel: "peers-with" });
+    expect(at(parseModel(doc), "rt:branch", "rt:lab")).toEqual([1, false]);
+  });
+
+  it("counts no ports on a link only the model's relations draw", () => {
+    const m = inventory();
+    const l = linkOf(paintFor(m, groupTree(m), null, null), "app:db", "vm:db-1");
+    expect([l.ports, l.logical]).toEqual([0, false]);
   });
 });

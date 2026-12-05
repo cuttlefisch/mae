@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { layoutFloors } from "../src/layout";
+import { layoutFloors, type Cell } from "../src/layout";
+import { inventory, tiny } from "./inventory";
 import { example } from "./fixture";
 
 describe("layoutFloors", () => {
@@ -39,6 +40,58 @@ describe("layoutFloors", () => {
       const cy = t.reduce((s, x) => s + x.y, 0) / t.length;
       expect(Math.max(Math.abs(c.x - cx), Math.abs(c.y - cy)), id).toBeLessThanOrEqual(3);
     }
+  });
+
+  it("places a stack over its members' centroid, whatever the ids sort to (B10)", () => {
+    // "stk:" sorts before "sw:", so a single id-order pass placed each stack
+    // before its members, in the free cells' corner. Now it takes the free
+    // cell nearest its members' centroid: every cell nearer is held by
+    // another node of its floor.
+    const m = inventory();
+    const l = layoutFloors(m);
+    const floorOf = new Map(m.nodes.map((n) => [n.id, n.floor]));
+    const cheb = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+    for (const [stack, members] of Object.entries(m.members)) {
+      const t = members.map((x) => l.cells.get(x)!);
+      const want = {
+        x: Math.round(t.reduce((s, c) => s + c.x, 0) / t.length),
+        y: Math.round(t.reduce((s, c) => s + c.y, 0) / t.length),
+      };
+      const at = l.cells.get(stack)!;
+      const held = new Set(
+        [...l.cells]
+          .filter(([id]) => id !== stack && floorOf.get(id) === floorOf.get(stack))
+          .map(([, c]) => `${c.x},${c.y}`),
+      );
+      const d = cheb(at, want);
+      for (let y = want.y - d; y <= want.y + d; y++)
+        for (let x = want.x - d; x <= want.x + d; x++)
+          if (x >= 0 && y >= 0 && cheb({ x, y }, want) < d)
+            expect(held.has(`${x},${y}`), `${stack}: ${x},${y} is nearer and free`).toBe(true);
+    }
+    expect(l.unanchored).not.toContain("stk:core");
+  });
+
+  it("places a node anchored on its own floor after its anchors, exactly", () => {
+    // "a" sorts first and rests on b, c, d on its own floor
+    const m = tiny(
+      [
+        ["a", "f", "stack"],
+        ["b", "f"],
+        ["c", "f"],
+        ["d", "f"],
+      ],
+      { a: ["b", "c", "d"] },
+    );
+    const l = layoutFloors(m);
+    // b, c, d fill the 2x2 grid's first three cells; their centroid rounds
+    // to (0, 0), which b holds, so a takes the first free cell around it
+    expect(["b", "c", "d"].map((id) => l.cells.get(id))).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+    ]);
+    expect(l.cells.get("a")).toEqual({ x: 1, y: 1 });
   });
 
   it("lists the nodes it placed with no anchor", () => {
