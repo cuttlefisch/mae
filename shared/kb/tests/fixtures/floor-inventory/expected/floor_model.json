@@ -241,6 +241,25 @@
       }
     },
     {
+      "id": "dev:array-2",
+      "kind": "device",
+      "label": "Storage array 2",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:array-2"
+      },
+      "state": {
+        "declared": true,
+        "observed": false
+      }
+    },
+    {
       "id": "dev:array-l4",
       "kind": "device",
       "label": "Disk array L4",
@@ -278,6 +297,22 @@
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:bench-1"
       }
+    },
+    {
+      "id": "dev:host-1",
+      "kind": "device",
+      "label": "Host 1",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:host-1"
+      },
+      "status": "active"
     },
     {
       "id": "dev:kvm-l4",
@@ -400,6 +435,21 @@
       }
     },
     {
+      "id": "dev:mystery",
+      "kind": "device",
+      "label": "Mystery box",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:mystery"
+      }
+    },
+    {
       "id": "dev:nas-1",
       "kind": "device",
       "label": "Lab NAS",
@@ -413,6 +463,37 @@
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:nas-1"
       }
+    },
+    {
+      "id": "dev:odd-1",
+      "kind": "device",
+      "label": "Odd unit",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:odd-1"
+      }
+    },
+    {
+      "id": "dev:old-1",
+      "kind": "device",
+      "label": "Old server",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "dev:old-1"
+      },
+      "status": "retired"
     },
     {
       "id": "dev:panels-l4",
@@ -898,6 +979,21 @@
       }
     },
     {
+      "id": "rt:branch",
+      "kind": "router",
+      "label": "Branch router",
+      "floor": "layer:network",
+      "facets": {
+        "layer": [
+          "layer:network"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "rt:branch"
+      }
+    },
+    {
       "id": "rt:lab",
       "kind": "router",
       "label": "Lab router",
@@ -935,6 +1031,159 @@
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "site:north"
       }
+    },
+    {
+      "id": "stk:core",
+      "kind": "stack",
+      "label": "Core stack",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "stk:core"
+      },
+      "status": "active"
+    },
+    {
+      "id": "stk:edge",
+      "kind": "stack",
+      "label": "Edge stack",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "stk:edge"
+      }
+    },
+    {
+      "id": "sw:c1",
+      "kind": "switch",
+      "label": "Core switch C1",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c1"
+      }
+    },
+    {
+      "id": "sw:c2",
+      "kind": "switch",
+      "label": "Core switch C2",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c2"
+      }
+    },
+    {
+      "id": "sw:c3",
+      "kind": "switch",
+      "label": "Core switch C3",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c3"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "sw:c4",
+      "kind": "switch",
+      "label": "Core switch C4",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c4"
+      }
+    },
+    {
+      "id": "sw:c5",
+      "kind": "switch",
+      "label": "Core switch C5",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c5"
+      }
+    },
+    {
+      "id": "sw:c6",
+      "kind": "switch",
+      "label": "Switch C6",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c6"
+      }
+    },
+    {
+      "id": "sw:c7",
+      "kind": "switch",
+      "label": "Edge switch C7",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:c7"
+      }
+    },
+    {
+      "id": "sw:desk-1",
+      "kind": "switch",
+      "label": "Desk switch",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:desk-1"
+      },
+      "status": "active"
     },
     {
       "id": "sw:l1",
@@ -1007,6 +1256,22 @@
           ]
         ]
       }
+    },
+    {
+      "id": "sw:spare-1",
+      "kind": "switch",
+      "label": "Spare switch",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:spare-1"
+      },
+      "use": "spare"
     },
     {
       "id": "team:ops",
@@ -1238,12 +1503,18 @@
     "desk:4": [
       "room:open-plan"
     ],
+    "dev:array-2": [
+      "room:server"
+    ],
     "dev:array-l4": [
       "rack:l4"
     ],
     "dev:bench-1": [
       "rack:l3",
       "room:lab"
+    ],
+    "dev:host-1": [
+      "room:server"
     ],
     "dev:kvm-l4": [
       "rack:l4"
@@ -1260,8 +1531,17 @@
     "dev:modem-s2": [
       "rack:s2"
     ],
+    "dev:mystery": [
+      "room:server"
+    ],
     "dev:nas-1": [
       "room:lab"
+    ],
+    "dev:odd-1": [
+      "room:server"
+    ],
+    "dev:old-1": [
+      "room:server"
     ],
     "dev:panels-l4": [
       "rack:l4"
@@ -1332,8 +1612,45 @@
     "room:server": [
       "area:ground"
     ],
+    "rt:branch": [
+      "room:server"
+    ],
     "rt:lab": [
       "rack:l2"
+    ],
+    "stk:core": [
+      "sw:c1",
+      "sw:c2",
+      "sw:c3",
+      "sw:c4",
+      "sw:c5"
+    ],
+    "stk:edge": [
+      "sw:c7"
+    ],
+    "sw:c1": [
+      "room:server"
+    ],
+    "sw:c2": [
+      "room:server"
+    ],
+    "sw:c3": [
+      "room:server"
+    ],
+    "sw:c4": [
+      "room:server"
+    ],
+    "sw:c5": [
+      "room:server"
+    ],
+    "sw:c6": [
+      "room:server"
+    ],
+    "sw:c7": [
+      "room:server"
+    ],
+    "sw:desk-1": [
+      "room:server"
     ],
     "sw:l1": [
       "rack:l1"
@@ -1343,6 +1660,9 @@
     ],
     "sw:s2": [
       "rack:s2"
+    ],
+    "sw:spare-1": [
+      "room:server"
     ],
     "ups:l1": [
       "rack:l1"
@@ -1445,6 +1765,11 @@
       "rel": "located-in"
     },
     {
+      "from": "dev:array-2",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:array-l4",
       "to": "rack:l4",
       "rel": "installed-in"
@@ -1457,6 +1782,11 @@
     {
       "from": "dev:bench-1",
       "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:host-1",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -1485,8 +1815,23 @@
       "rel": "installed-in"
     },
     {
+      "from": "dev:mystery",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "dev:nas-1",
       "to": "room:lab",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:odd-1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "dev:old-1",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -1640,8 +1985,73 @@
       "rel": "located-in"
     },
     {
+      "from": "rt:branch",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "rt:lab",
       "to": "rack:l2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "stk:core",
+      "to": "sw:c1",
+      "rel": "stacks"
+    },
+    {
+      "from": "stk:core",
+      "to": "sw:c2",
+      "rel": "stacks"
+    },
+    {
+      "from": "stk:edge",
+      "to": "sw:c6",
+      "rel": "stacks"
+    },
+    {
+      "from": "stk:edge",
+      "to": "sw:c7",
+      "rel": "stacks"
+    },
+    {
+      "from": "sw:c1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c2",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c3",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c4",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c5",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c6",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:c7",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:desk-1",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -1672,6 +2082,11 @@
     {
       "from": "sw:s2",
       "to": "rack:s2",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:spare-1",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -1743,7 +2158,9 @@
         "peer": [
           "sw:s1"
         ],
-        "peer_port": "ge-6"
+        "peer_port": "ge-6",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "ap:orion": [
@@ -1768,6 +2185,131 @@
         }
       }
     ],
+    "dev:array-2": [
+      {
+        "port": "a-mgmt",
+        "peer": [
+          "sw:desk-1"
+        ],
+        "peer_port": "p2",
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "module": "ctrl-a"
+      },
+      {
+        "port": "b-mgmt",
+        "peer": [
+          "sw:desk-1"
+        ],
+        "peer_port": "p3",
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "module": "ctrl-b"
+      },
+      {
+        "port": "a-fc1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "in-use",
+        "module": "ctrl-a"
+      },
+      {
+        "port": "b-fc1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "disabled",
+        "module": "ctrl-b"
+      },
+      {
+        "port": "a-fc2",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "module": "ctrl-a",
+        "combo": "a-fc9"
+      }
+    ],
+    "dev:host-1": [
+      {
+        "port": "eth0",
+        "peer": [
+          "stk:core"
+        ],
+        "peer_port": "1/ge-1",
+        "attrs": {
+          "lag": "bond0",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "active",
+        "source": "src:cabling",
+        "module": "onboard"
+      },
+      {
+        "port": "eth1",
+        "peer": [
+          "stk:core"
+        ],
+        "peer_port": "2/ge-1",
+        "attrs": {
+          "lag": "bond0",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "active",
+        "source": "src:cabling",
+        "module": "onboard"
+      },
+      {
+        "port": "bond0",
+        "type": "lag",
+        "iftype": "ieee8023adLag",
+        "source": "src:cabling"
+      },
+      {
+        "port": "ipmi",
+        "peer": [
+          "sw:desk-1"
+        ],
+        "peer_port": "p8",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "module": "bmc"
+      },
+      {
+        "port": "s1p1",
+        "attrs": {
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "planned",
+        "source": "src:cabling",
+        "module": "slot-1"
+      },
+      {
+        "port": "s1p2",
+        "attrs": {
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:cabling",
+        "module": "slot-1"
+      },
+      {
+        "port": "s9p1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:cabling",
+        "module": "slot-9"
+      }
+    ],
     "dev:l2-1": [
       {
         "port": "eno1",
@@ -1780,7 +2322,9 @@
           "subnet": [
             "net:lab"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "dev:laptop-1": [
@@ -1795,7 +2339,9 @@
           "subnet": [
             "net:office"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "dev:nas-1": [
@@ -1810,7 +2356,16 @@
           "subnet": [
             "net:lab"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      }
+    ],
+    "dev:odd-1": [
+      {
+        "port": "eth0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "dev:s1-1": [
@@ -1827,7 +2382,9 @@
         }
       },
       {
-        "port": "eno2"
+        "port": "eno2",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "vmbr0",
@@ -1853,7 +2410,9 @@
         "peer_port": "ge-2",
         "attrs": {
           "lag": "bond0"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "eno2",
@@ -1863,7 +2422,9 @@
         "peer_port": "ge-2",
         "attrs": {
           "lag": "bond0"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "bond0",
@@ -1872,7 +2433,9 @@
           "subnet": [
             "net:servers"
           ]
-        }
+        },
+        "type": "lag",
+        "iftype": "ieee8023adLag"
       }
     ],
     "dev:s2-1": [
@@ -1884,7 +2447,9 @@
         "peer_port": "ge-1"
       },
       {
-        "port": "eno2"
+        "port": "eno2",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "vmbr0",
@@ -1902,7 +2467,9 @@
         "port": "wan1",
         "attrs": {
           "ip": "198.51.100.2"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "port1",
@@ -1973,12 +2540,431 @@
         }
       }
     ],
-    "rt:lab": [
+    "rt:branch": [
       {
-        "port": "ge0"
+        "port": "ge0",
+        "peer": [
+          "stk:core"
+        ],
+        "peer_port": "1/sfp-1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
-        "port": "ge1"
+        "port": "ge1",
+        "peer": [
+          "stk:core"
+        ],
+        "peer_port": "3/sfp-1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      },
+      {
+        "port": "tun0",
+        "peer": [
+          "rt:lab"
+        ],
+        "peer_port": "tun0",
+        "type": "tunnel",
+        "iftype": "tunnel"
+      }
+    ],
+    "rt:lab": [
+      {
+        "port": "ge0",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      },
+      {
+        "port": "ge1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
+      }
+    ],
+    "stk:core": [
+      {
+        "port": "1/ge-1",
+        "peer": [
+          "dev:host-1"
+        ],
+        "peer_port": "eth0",
+        "attrs": {
+          "lag": "po1",
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c1"
+      },
+      {
+        "port": "2/ge-1",
+        "peer": [
+          "dev:host-1"
+        ],
+        "peer_port": "eth1",
+        "attrs": {
+          "lag": "po1",
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c2"
+      },
+      {
+        "port": "po1",
+        "type": "lag",
+        "iftype": "ieee8023adLag",
+        "source": "src:scan"
+      },
+      {
+        "port": "1/sfp-1",
+        "peer": [
+          "rt:branch"
+        ],
+        "peer_port": "ge0",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:migration",
+        "member": "sw:c1",
+        "combo": "1/ge-4"
+      },
+      {
+        "port": "3/ge-4",
+        "peer": [
+          "sw:desk-1"
+        ],
+        "peer_port": "p1",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c3",
+        "combo": "3/sfp-1"
+      },
+      {
+        "port": "3/sfp-1",
+        "peer": [
+          "rt:branch"
+        ],
+        "peer_port": "ge1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c3",
+        "combo": "3/ge-4"
+      },
+      {
+        "port": "2/ge-2",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c1"
+      },
+      {
+        "port": "9/ge-1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:s1"
+      },
+      {
+        "port": "1/ge-2",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c1"
+      },
+      {
+        "port": "1/ge-3",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "source": "src:scan",
+        "member": "sw:c1"
+      },
+      {
+        "port": "2/ge-3",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:scan",
+        "member": "sw:c2"
+      },
+      {
+        "port": "2/ge-4",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:hearsay",
+        "member": "sw:c2",
+        "combo": "2/sfp-1"
+      },
+      {
+        "port": "vlan10",
+        "type": "svi",
+        "iftype": "l3ipvlan",
+        "source": "src:scan"
+      },
+      {
+        "port": "vlan20",
+        "peer": [
+          "rt:branch"
+        ],
+        "peer_port": "ge3",
+        "type": "svi",
+        "iftype": "l3ipvlan",
+        "source": "src:scan"
+      },
+      {
+        "port": "po2",
+        "peer": [
+          "rt:branch"
+        ],
+        "peer_port": "ge2",
+        "type": "lag",
+        "iftype": "ieee8023adLag",
+        "source": "src:scan"
+      },
+      {
+        "port": "po3",
+        "type": "lag",
+        "iftype": "ieee8023adLag",
+        "source": "src:scan",
+        "member": "sw:c1"
+      },
+      {
+        "port": "1/ge-4",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c1",
+        "combo": "1/sfp-1",
+        "from": "model"
+      },
+      {
+        "port": "1/mgmt",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c1",
+        "from": "model"
+      },
+      {
+        "port": "1/con",
+        "type": "console",
+        "iftype": "rs232",
+        "source": "src:sw24-sheet",
+        "member": "sw:c1",
+        "from": "model"
+      },
+      {
+        "port": "2/sfp-1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c2",
+        "combo": "2/ge-4",
+        "from": "model"
+      },
+      {
+        "port": "2/mgmt",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c2",
+        "from": "model"
+      },
+      {
+        "port": "2/con",
+        "type": "console",
+        "iftype": "rs232",
+        "source": "src:sw24-sheet",
+        "member": "sw:c2",
+        "from": "model"
+      },
+      {
+        "port": "3/ge-1",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c3",
+        "from": "model"
+      },
+      {
+        "port": "3/ge-2",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c3",
+        "from": "model"
+      },
+      {
+        "port": "3/ge-3",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c3",
+        "from": "model"
+      },
+      {
+        "port": "3/mgmt",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c3",
+        "from": "model"
+      },
+      {
+        "port": "3/con",
+        "type": "console",
+        "iftype": "rs232",
+        "source": "src:sw24-sheet",
+        "member": "sw:c3",
+        "from": "model"
+      }
+    ],
+    "sw:desk-1": [
+      {
+        "port": "p1",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p2",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p3",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p4",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p5",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p6",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p7",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
+      },
+      {
+        "port": "p8",
+        "attrs": {
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:desk8-sheet",
+        "from": "model"
       }
     ],
     "sw:l1": [
@@ -1993,7 +2979,9 @@
           "vlan": [
             "vlan:30"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-2",
@@ -2002,13 +2990,19 @@
           "vlan": [
             "vlan:30"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
-        "port": "ge-3"
+        "port": "ge-3",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
-        "port": "ge-4"
+        "port": "ge-4",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-24",
@@ -2021,7 +3015,9 @@
           "vlan": [
             "vlan:30"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       }
     ],
     "sw:s1": [
@@ -2040,7 +3036,9 @@
             "vlan:10",
             "vlan:20"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-2",
@@ -2053,7 +3051,9 @@
           "vlan": [
             "vlan:10"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-3",
@@ -2068,10 +3068,14 @@
             "vlan:20",
             "vlan:30"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
-        "port": "ge-4"
+        "port": "ge-4",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-5",
@@ -2086,7 +3090,9 @@
           "vlans": [
             "vlan:20"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-6",
@@ -2101,7 +3107,9 @@
           "vlans": [
             "vlan:20"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-7",
@@ -2111,7 +3119,9 @@
         "peer_port": "ge-7",
         "attrs": {
           "lag": "ae1"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-8",
@@ -2121,7 +3131,9 @@
         "peer_port": "ge-8",
         "attrs": {
           "lag": "ae1"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ae1",
@@ -2132,7 +3144,9 @@
             "vlan:20",
             "vlan:30"
           ]
-        }
+        },
+        "type": "lag",
+        "iftype": "ieee8023adLag"
       }
     ],
     "sw:s2": [
@@ -2147,7 +3161,9 @@
           "vlan": [
             "vlan:10"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-2",
@@ -2160,7 +3176,9 @@
           "vlan": [
             "vlan:10"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-3",
@@ -2173,14 +3191,18 @@
           "vlan": [
             "vlan:10"
           ]
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-4",
         "peer": [
           "dev:l2-1"
         ],
-        "peer_port": "eno1"
+        "peer_port": "eno1",
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-7",
@@ -2190,7 +3212,9 @@
         "peer_port": "ge-7",
         "attrs": {
           "lag": "ae1"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ge-8",
@@ -2200,7 +3224,9 @@
         "peer_port": "ge-8",
         "attrs": {
           "lag": "ae1"
-        }
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd"
       },
       {
         "port": "ae1",
@@ -2211,7 +3237,9 @@
             "vlan:20",
             "vlan:30"
           ]
-        }
+        },
+        "type": "lag",
+        "iftype": "ieee8023adLag"
       }
     ],
     "vm:ci-1": [
@@ -2226,7 +3254,9 @@
           "subnet": [
             "net:servers"
           ]
-        }
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
       }
     ],
     "vm:db-1": [
@@ -2241,7 +3271,9 @@
           "subnet": [
             "net:servers"
           ]
-        }
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
       }
     ],
     "vm:web-1": [
@@ -2256,7 +3288,9 @@
           "subnet": [
             "net:servers"
           ]
-        }
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
       }
     ],
     "vm:web-2": [
@@ -2271,7 +3305,9 @@
           "subnet": [
             "net:servers"
           ]
-        }
+        },
+        "type": "virtual",
+        "iftype": "propVirtual"
       }
     ]
   },
@@ -2288,7 +3324,8 @@
       "stated_by": [
         "ap:lyra",
         "sw:s1"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2302,7 +3339,8 @@
       "stated_by": [
         "ap:orion",
         "sw:s1"
-      ]
+      ],
+      "kind": "unspecified"
     },
     {
       "a": {
@@ -2316,6 +3354,90 @@
       "stated_by": [
         "ap:orion",
         "dev:laptop-1"
+      ],
+      "kind": "unspecified"
+    },
+    {
+      "a": {
+        "node": "dev:array-2",
+        "port": "a-mgmt"
+      },
+      "b": {
+        "node": "sw:desk-1",
+        "port": "p2"
+      },
+      "stated_by": [
+        "dev:array-2"
+      ],
+      "kind": "physical"
+    },
+    {
+      "a": {
+        "node": "dev:array-2",
+        "port": "b-mgmt"
+      },
+      "b": {
+        "node": "sw:desk-1",
+        "port": "p3"
+      },
+      "stated_by": [
+        "dev:array-2"
+      ],
+      "kind": "physical"
+    },
+    {
+      "a": {
+        "node": "dev:host-1",
+        "port": "eth0"
+      },
+      "b": {
+        "node": "stk:core",
+        "port": "1/ge-1"
+      },
+      "stated_by": [
+        "dev:host-1",
+        "stk:core"
+      ],
+      "kind": "physical",
+      "sources": [
+        "src:cabling",
+        "src:scan"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:host-1",
+        "port": "eth1"
+      },
+      "b": {
+        "node": "stk:core",
+        "port": "2/ge-1"
+      },
+      "stated_by": [
+        "dev:host-1",
+        "stk:core"
+      ],
+      "kind": "physical",
+      "sources": [
+        "src:cabling",
+        "src:scan"
+      ]
+    },
+    {
+      "a": {
+        "node": "dev:host-1",
+        "port": "ipmi"
+      },
+      "b": {
+        "node": "sw:desk-1",
+        "port": "p8"
+      },
+      "stated_by": [
+        "dev:host-1"
+      ],
+      "kind": "physical",
+      "sources": [
+        "src:scan"
       ]
     },
     {
@@ -2329,7 +3451,8 @@
       },
       "stated_by": [
         "dev:nas-1"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2343,7 +3466,8 @@
       "stated_by": [
         "dev:s1-1",
         "sw:s1"
-      ]
+      ],
+      "kind": "unspecified"
     },
     {
       "a": {
@@ -2357,7 +3481,8 @@
       "stated_by": [
         "dev:s1-1",
         "vm:db-1"
-      ]
+      ],
+      "kind": "logical"
     },
     {
       "a": {
@@ -2371,7 +3496,8 @@
       "stated_by": [
         "dev:s1-1",
         "vm:web-1"
-      ]
+      ],
+      "kind": "logical"
     },
     {
       "a": {
@@ -2385,7 +3511,8 @@
       "stated_by": [
         "dev:s1-2",
         "sw:s1"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2399,7 +3526,8 @@
       "stated_by": [
         "dev:s1-2",
         "sw:s2"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2413,7 +3541,8 @@
       "stated_by": [
         "dev:s2-1",
         "sw:s2"
-      ]
+      ],
+      "kind": "unspecified"
     },
     {
       "a": {
@@ -2426,7 +3555,8 @@
       },
       "stated_by": [
         "sw:s2"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2439,7 +3569,8 @@
       },
       "stated_by": [
         "vm:ci-1"
-      ]
+      ],
+      "kind": "logical"
     },
     {
       "a": {
@@ -2452,7 +3583,8 @@
       },
       "stated_by": [
         "vm:web-2"
-      ]
+      ],
+      "kind": "logical"
     },
     {
       "a": {
@@ -2466,7 +3598,8 @@
       "stated_by": [
         "fw:edge",
         "sw:s1"
-      ]
+      ],
+      "kind": "unspecified"
     },
     {
       "a": {
@@ -2480,7 +3613,74 @@
       "stated_by": [
         "fw:edge",
         "sw:l1"
+      ],
+      "kind": "unspecified"
+    },
+    {
+      "a": {
+        "node": "rt:branch",
+        "port": "ge0"
+      },
+      "b": {
+        "node": "stk:core",
+        "port": "1/sfp-1"
+      },
+      "stated_by": [
+        "rt:branch",
+        "stk:core"
+      ],
+      "kind": "physical",
+      "sources": [
+        "src:migration"
       ]
+    },
+    {
+      "a": {
+        "node": "rt:branch",
+        "port": "ge2"
+      },
+      "b": {
+        "node": "stk:core",
+        "port": "po2"
+      },
+      "stated_by": [
+        "stk:core"
+      ],
+      "kind": "logical",
+      "sources": [
+        "src:scan"
+      ]
+    },
+    {
+      "a": {
+        "node": "rt:branch",
+        "port": "ge3"
+      },
+      "b": {
+        "node": "stk:core",
+        "port": "vlan20"
+      },
+      "stated_by": [
+        "stk:core"
+      ],
+      "kind": "logical",
+      "sources": [
+        "src:scan"
+      ]
+    },
+    {
+      "a": {
+        "node": "rt:branch",
+        "port": "tun0"
+      },
+      "b": {
+        "node": "rt:lab",
+        "port": "tun0"
+      },
+      "stated_by": [
+        "rt:branch"
+      ],
+      "kind": "logical"
     },
     {
       "a": {
@@ -2494,7 +3694,8 @@
       "stated_by": [
         "sw:s1",
         "sw:s2"
-      ]
+      ],
+      "kind": "physical"
     },
     {
       "a": {
@@ -2508,7 +3709,8 @@
       "stated_by": [
         "sw:s1",
         "sw:s2"
-      ]
+      ],
+      "kind": "physical"
     }
   ],
   "port_conflicts": [
@@ -2528,7 +3730,8 @@
           "stated_by": [
             "dev:l2-1",
             "sw:l1"
-          ]
+          ],
+          "kind": "physical"
         },
         {
           "a": {
@@ -2541,9 +3744,94 @@
           },
           "stated_by": [
             "sw:s2"
-          ]
+          ],
+          "kind": "physical"
         }
       ]
+    },
+    {
+      "node": "stk:core",
+      "port": "3/ge-4",
+      "claims": [
+        {
+          "a": {
+            "node": "rt:branch",
+            "port": "ge1"
+          },
+          "b": {
+            "node": "stk:core",
+            "port": "3/sfp-1"
+          },
+          "stated_by": [
+            "rt:branch",
+            "stk:core"
+          ],
+          "kind": "physical",
+          "sources": [
+            "src:scan"
+          ]
+        },
+        {
+          "a": {
+            "node": "stk:core",
+            "port": "3/ge-4"
+          },
+          "b": {
+            "node": "sw:desk-1",
+            "port": "p1"
+          },
+          "stated_by": [
+            "stk:core"
+          ],
+          "kind": "physical",
+          "sources": [
+            "src:scan"
+          ]
+        }
+      ],
+      "reason": "combo-both-used"
+    },
+    {
+      "node": "stk:core",
+      "port": "3/sfp-1",
+      "claims": [
+        {
+          "a": {
+            "node": "rt:branch",
+            "port": "ge1"
+          },
+          "b": {
+            "node": "stk:core",
+            "port": "3/sfp-1"
+          },
+          "stated_by": [
+            "rt:branch",
+            "stk:core"
+          ],
+          "kind": "physical",
+          "sources": [
+            "src:scan"
+          ]
+        },
+        {
+          "a": {
+            "node": "stk:core",
+            "port": "3/ge-4"
+          },
+          "b": {
+            "node": "sw:desk-1",
+            "port": "p1"
+          },
+          "stated_by": [
+            "stk:core"
+          ],
+          "kind": "physical",
+          "sources": [
+            "src:scan"
+          ]
+        }
+      ],
+      "reason": "combo-both-used"
     }
   ],
   "position_conflicts": [
@@ -2563,6 +3851,223 @@
     {
       "node": "dev:bench-1",
       "reason": "not-in-elevation"
+    }
+  ],
+  "members": {
+    "stk:core": [
+      "sw:c1",
+      "sw:c2",
+      "sw:c3",
+      "sw:c4",
+      "sw:c5"
+    ],
+    "stk:edge": [
+      "sw:c7"
+    ]
+  },
+  "modules": {
+    "dev:array-2": [
+      {
+        "slot": "chassis",
+        "state": "fitted"
+      },
+      {
+        "slot": "ctrl-a",
+        "type": "controller",
+        "state": "fitted",
+        "parent": "chassis"
+      },
+      {
+        "slot": "ctrl-b",
+        "type": "controller",
+        "state": "fitted",
+        "parent": "chassis"
+      }
+    ],
+    "dev:host-1": [
+      {
+        "slot": "slot-1",
+        "type": "2x10G card",
+        "state": "fitted",
+        "serial": "X-0001"
+      },
+      {
+        "slot": "slot-2",
+        "state": "empty"
+      },
+      {
+        "slot": "slot-3"
+      },
+      {
+        "slot": "onboard",
+        "type": "2x1G NIC",
+        "state": "fitted",
+        "from": "model"
+      },
+      {
+        "slot": "bmc",
+        "type": "BMC",
+        "state": "fitted",
+        "from": "model"
+      }
+    ]
+  },
+  "sources": {
+    "src:cabling": {
+      "label": "Cabling sheet",
+      "evidence": "record",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:cabling"
+      }
+    },
+    "src:desk8-sheet": {
+      "label": "Desk8 datasheet",
+      "evidence": "datasheet",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:desk8-sheet"
+      }
+    },
+    "src:hearsay": {
+      "label": "Hallway talk",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:hearsay"
+      }
+    },
+    "src:migration": {
+      "label": "Migration plan",
+      "evidence": "provisional",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:migration"
+      }
+    },
+    "src:scan": {
+      "label": "Switch scan",
+      "evidence": "live",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:scan"
+      }
+    },
+    "src:sw24-sheet": {
+      "label": "SW24 datasheet",
+      "evidence": "datasheet",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:sw24-sheet"
+      }
+    }
+  },
+  "inventory_errors": [
+    {
+      "node": "dev:array-2",
+      "port": "a-fc2",
+      "reason": "combo-dangling",
+      "value": "a-fc9"
+    },
+    {
+      "node": "dev:host-1",
+      "reason": "unknown-module-state",
+      "value": "rumoured"
+    },
+    {
+      "node": "dev:host-1",
+      "port": "s1p2",
+      "reason": "unknown-row-status",
+      "value": "spare"
+    },
+    {
+      "node": "dev:host-1",
+      "port": "s9p1",
+      "reason": "module-dangling",
+      "value": "slot-9"
+    },
+    {
+      "node": "dev:mystery",
+      "reason": "unknown-status",
+      "value": "on loan"
+    },
+    {
+      "node": "dev:odd-1",
+      "reason": "two-models"
+    },
+    {
+      "node": "dev:odd-1",
+      "reason": "two-sources"
+    },
+    {
+      "node": "src:hearsay",
+      "reason": "unknown-evidence",
+      "value": "rumour"
+    },
+    {
+      "node": "stk:core",
+      "port": "1/ge-2",
+      "reason": "two-members"
+    },
+    {
+      "node": "stk:core",
+      "port": "1/ge-3",
+      "reason": "unknown-type",
+      "value": "fibre"
+    },
+    {
+      "node": "stk:core",
+      "port": "2/ge-2",
+      "reason": "member-mismatch",
+      "value": "sw:c1"
+    },
+    {
+      "node": "stk:core",
+      "port": "2/ge-3",
+      "reason": "two-sources"
+    },
+    {
+      "node": "stk:core",
+      "port": "9/ge-1",
+      "reason": "member-not-in-stack",
+      "value": "sw:s1"
+    },
+    {
+      "node": "stk:core",
+      "port": "po2",
+      "reason": "peer-on-lag"
+    },
+    {
+      "node": "stk:core",
+      "port": "po3",
+      "reason": "member-on-logical"
+    },
+    {
+      "node": "stk:core",
+      "port": "vlan20",
+      "reason": "peer-on-svi"
+    },
+    {
+      "node": "sw:c4",
+      "reason": "no-stack-position"
+    },
+    {
+      "node": "sw:c5",
+      "reason": "stack-position-taken",
+      "value": "2"
+    },
+    {
+      "node": "sw:c6",
+      "reason": "member-of-two-stacks"
+    },
+    {
+      "node": "sw:c6",
+      "reason": "model-needs-stack",
+      "value": "hw:sw24"
+    },
+    {
+      "node": "sw:c7",
+      "reason": "model-names-no-member",
+      "value": "hw:desk8"
     }
   ],
   "some_hidden": false

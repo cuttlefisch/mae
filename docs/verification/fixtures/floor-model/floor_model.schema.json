@@ -107,11 +107,18 @@
               "retiring",
               "retired"
             ],
-            "description": "Lifecycle position, where known."
+            "description": "Lifecycle position, where known. ADR-121 Amendment 3 (E11): from the property the map type names :INVENTORY_STATUS:, decommissioned given as retired."
+          },
+          "use": {
+            "enum": [
+              "spare",
+              "template"
+            ],
+            "description": "ADR-121 Amendment 3 (E11), optional: what a node in service is for when it is not ordinary use."
           },
           "state": {
             "type": "object",
-            "description": "Where each source of truth places the component: true when that source says it exists.",
+            "description": "Where each source of truth places the component: true when that source says it exists. ADR-121 Amendment 3 (E11): offline is declared, not observed.",
             "properties": {
               "intended": {
                 "type": "boolean"
@@ -412,6 +419,54 @@
                   }
                 ]
               }
+            },
+            "type": {
+              "enum": [
+                "physical",
+                "lag",
+                "vlan",
+                "svi",
+                "bridge",
+                "tunnel",
+                "wireless",
+                "virtual",
+                "console",
+                "mgmt"
+              ],
+              "description": "ADR-121 Amendment 3 (E7), optional: the interface type, stated or inferred where the table leaves no doubt; absent when unspecified (a row with a parent, or named as one, until typed)."
+            },
+            "iftype": {
+              "type": "string",
+              "description": "The type's IANA ifType name (RFC 7224)."
+            },
+            "status": {
+              "enum": [
+                "active",
+                "planned",
+                "disabled",
+                "in-use"
+              ],
+              "description": "ADR-121 Amendment 3 (E11), optional: the row's status; in-use is connected to something not recorded."
+            },
+            "source": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E11), optional: the source node backing the row (its own, else its node's, else its hardware model's); a key of sources."
+            },
+            "member": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E8), optional: on a stack, the member node the row is on."
+            },
+            "module": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E9), optional: the slot of the node's modules the row is on."
+            },
+            "combo": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E9), optional: the other row of a combo pair; only one of the two can be in use."
+            },
+            "from": {
+              "const": "model",
+              "description": "ADR-121 Amendment 3 (E9), optional: present on a row only the node's hardware model gives."
             }
           }
         }
@@ -447,6 +502,10 @@
             "items": {
               "$ref": "#/$defs/portLink"
             }
+          },
+          "reason": {
+            "const": "combo-both-used",
+            "description": "ADR-121 Amendment 3 (E9), optional: absent when two tables disagree; combo-both-used when both rows of a combo pair carry a peer, and then each half lists the claims on both."
           }
         }
       }
@@ -467,6 +526,108 @@
           "host": {
             "type": "string",
             "description": "The host as the source names it."
+          }
+        }
+      }
+    },
+    "members": {
+      "type": "object",
+      "description": "ADR-121 Amendment 3 (E8), optional: each stack's member nodes, in id order. A stack is anchored over its members.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "modules": {
+      "type": "object",
+      "description": "ADR-121 Amendment 3 (E9), optional: each node's slots, stated then its hardware model's.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "slot"
+          ],
+          "properties": {
+            "slot": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "fitted",
+                "empty",
+                "unknown"
+              ]
+            },
+            "serial": {
+              "type": "string"
+            },
+            "parent": {
+              "type": "string",
+              "description": "Another slot of the same node."
+            },
+            "from": {
+              "const": "model"
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "description": "ADR-121 Amendment 3 (E11), optional: every source a row cites, by node id.",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "page"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "evidence": {
+            "enum": [
+              "live",
+              "datasheet",
+              "record",
+              "provisional"
+            ],
+            "description": "How sure the facts it backs are; absent when unstated or unknown."
+          },
+          "page": {
+            "$ref": "#/$defs/page"
+          }
+        }
+      }
+    },
+    "inventory_errors": {
+      "type": "array",
+      "description": "ADR-121 Amendment 3 (E7 to E11), optional: what the inventory's tables say that cannot stand, named rather than guessed around.",
+      "items": {
+        "type": "object",
+        "required": [
+          "node",
+          "reason"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value as written, where one is at fault."
           }
         }
       }
@@ -523,6 +684,21 @@
             "type": "string"
           },
           "description": "The nodes whose tables state it: one is normal, both is confirmation."
+        },
+        "kind": {
+          "enum": [
+            "physical",
+            "logical",
+            "unspecified"
+          ],
+          "description": "ADR-121 Amendment 3 (E7), optional: physical when both ends carry a cable, logical when either end is a logical interface (never drawn as a cable), else unspecified."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "ADR-121 Amendment 3 (E11), optional: the sources the stating rows cite; absent is unsourced."
         }
       }
     },
