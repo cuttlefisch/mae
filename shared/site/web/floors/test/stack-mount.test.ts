@@ -13,7 +13,16 @@ import {
   type Paint,
   type StackCamera,
 } from "../src/stack/contract";
-import { clickSelects, mount, sceneFor, stringsFor, type StackOptions } from "../src/stack/mount";
+import {
+  PRIORITY,
+  clickSelects,
+  mount,
+  regionPriority,
+  sceneFor,
+  stringsFor,
+  type StackOptions,
+} from "../src/stack/mount";
+import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
 import { cameraPose } from "../src/stack/batches";
 import { groupTree } from "../src/stack/group-tree";
@@ -884,6 +893,42 @@ describe("a rack whose devices are too small to click (B9)", () => {
   });
 });
 
+describe("a region label's place in the label pass (B8, B11)", () => {
+  it("a chip hiding the tie outranks every other chip; one hiding the selection is forced", () => {
+    const plainChip = regionPriority(false, undefined, true);
+    const tiedChip = regionPriority(false, "tied", true);
+    const openRegion = regionPriority(false, undefined, false);
+    const sel = regionPriority(true, undefined, false);
+    const selChip = regionPriority(false, "selected", true);
+    expect(sel).toEqual({ priority: PRIORITY.selected, force: true });
+    expect(selChip).toEqual(sel);
+    expect(tiedChip.force).toBe(false);
+    // the selection > a tied chip > a plain chip > an open region > a tied node's name
+    expect(sel.priority).toBeGreaterThan(tiedChip.priority);
+    expect(tiedChip.priority).toBeGreaterThan(plainChip.priority);
+    expect(plainChip.priority).toBeGreaterThan(openRegion.priority);
+    expect(openRegion.priority).toBeGreaterThan(PRIORITY.tied);
+    // the layer labels stay first; a lit role that is neither lights nothing
+    expect(PRIORITY.layer).toBeGreaterThan(sel.priority);
+    for (const r of ["rest", "faded", "filtered"] as const)
+      expect(regionPriority(false, r, true)).toEqual(plainChip);
+    // only a chip is lit: an open region marked tied keeps its rank
+    expect(regionPriority(false, "tied", false)).toEqual(openRegion);
+    // through the label pass: a plain chip listed first, a tied chip on the same spot
+    const at = { x: 100, y: 100, w: 80, h: 16, clickable: true };
+    const placed = placeLabels(
+      [
+        { id: "plain", ...at, ...plainChip },
+        { id: "tied", ...at, ...tiedChip },
+        { id: "name", ...at, x: 150, priority: PRIORITY.tied },
+      ],
+      800,
+      600,
+    );
+    expect(placed.map((b) => b.id)).toEqual(["tied"]);
+  });
+});
+
 describe("regions too small to click collapse to a count (B11)", () => {
   const collapsedLabels = () => [
     ...root.querySelectorAll<HTMLButtonElement>(
@@ -1187,6 +1232,35 @@ describe("regions too small to click collapse to a count (B11)", () => {
     v.setCamera({ zoom: home });
     await frame();
     for (const e of labels) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe(false);
+  });
+
+  it("a dropped chip shows when it hides the selection, and a dropped region when selected", async () => {
+    const { v } = await zoomedOut();
+    const dropped = collapsedLabels().filter((e) => e.hidden);
+    expect(dropped.length).toBeGreaterThan(0);
+    const members = nodeButtons()
+      .filter((b) => b.hidden && v.collapsed(b.dataset.id!) === "inside")
+      .map((b) => b.dataset.id!);
+    let shown = 0;
+    for (const id of members) {
+      v.select(id);
+      await frame();
+      const lit = collapsedLabels().filter((e) => e.dataset.lit === "selected");
+      expect(lit.length, id).toBeGreaterThan(0);
+      for (const e of lit) expect(e.hidden, `${e.dataset.region}, lit by ${id}`).toBe(false);
+      shown += lit.filter((e) => dropped.includes(e)).length;
+    }
+    // some chip the label pass dropped came back because it hid the selection
+    expect(shown).toBeGreaterThan(0);
+    v.select(null);
+    await frame();
+    const regions = dropped.filter((e) => e.dataset.role === "region");
+    expect(regions.length).toBeGreaterThan(0);
+    for (const e of regions) {
+      v.select(e.dataset.id!);
+      await frame();
+      expect(e.hidden, e.dataset.region).toBe(false);
+    }
   });
 
   it("says what double-click does in English too", () => {

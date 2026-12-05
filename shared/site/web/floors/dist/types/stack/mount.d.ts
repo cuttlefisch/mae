@@ -1,7 +1,7 @@
 import { type FloorModel } from "../model";
 import { type FaceplateStrings } from "../faceplate-dom";
 import type { Filters } from "../selection";
-import { type Renderer, type Scene, type StackCamera, type StackTheme } from "./contract";
+import { type Renderer, type Role, type Scene, type StackCamera, type StackTheme } from "./contract";
 import { type FloorTree } from "./group-tree";
 import { type FocusGraph } from "./focus-graph";
 /** The view's words, for a locale this module does not carry. */
@@ -161,11 +161,38 @@ export declare const LABEL_FONTS: {
     readonly layer: "600 12px system-ui, sans-serif";
 };
 /**
+ * Label priorities (B8): layer labels, then the selection, a collapsed
+ * region lit because what it hides is tied (its chip is the only sign of the
+ * tie, B11), other regions collapsed to a count (each stands for what it
+ * hides), regions, tied nodes, the rest. A link's count yields to every name
+ * (B10).
+ */
+export declare const PRIORITY: {
+    readonly layer: 7;
+    readonly selected: 6;
+    readonly tiedChip: 5;
+    readonly collapsed: 4;
+    readonly region: 3;
+    readonly tied: 2;
+    readonly rest: 1;
+    readonly count: 0;
+};
+/**
  * The scene for a model: its group tree packed per floor (B4), each slab
  * centred on the Y axis, floors stacked bottom-up in `:ORDER:`. A region is
  * an outline, not a solid; a link to it ends at the centre of its rectangle.
  */
 export declare function sceneFor(model: FloorModel, trees?: readonly FloorTree[]): Scene;
+/**
+ * A region label's place in the label pass (B8, B11). It is forced, like the
+ * selection, when the region is selected or its chip hides the selection. A
+ * chip hiding something tied outranks every other chip and region, so the
+ * tie stays visible when the label pass drops what collides.
+ */
+export declare function regionPriority(selected: boolean, lit: Role | undefined, folded: boolean): {
+    priority: number;
+    force: boolean;
+};
 /**
  * What a click on a node's hit target selects (B6): the node, or nothing when
  * it is already the selection. A double-click's second click (`detail` 2 or

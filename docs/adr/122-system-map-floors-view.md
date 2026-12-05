@@ -766,6 +766,10 @@ These apply Amendment 2 (B2, B6).
   - A chip is lit by the strongest of "selected" and "tied" among what it hides (`data-lit`), with a ring as
     well as a hue. A lit chip on an unfocused floor still shows.
   - A chip outranks an open region's name in the label pass, and yields to the selection and the layer labels.
+    A chip that hides the selection is forced like the selection. A chip that hides something tied outranks
+    every other chip, since it may be the only sign of the tie: a host found a tie line ending on a bare slab
+    after the pass dropped such a chip for colliding with a plain one. A lit chip can still be dropped where
+    it would cover a node's hit target or a forced label, or where it lies off screen.
 - **Opening.**
   - Double-clicking a chip, or a keyboard press on a bucket's chip, centres the region where it stands. It
     then zooms in by steps of 1.25 until the region opens, so the first zoom that opens it is the one used.
@@ -775,7 +779,8 @@ These apply Amendment 2 (B2, B6).
   - `collapsed(id)` tells a host whether an element is drawn as, or hidden in, a collapsed region. Only a
     region's own node counts: a group's parent is drawn elsewhere, and a bucket's id is a kind.
   - The hint is a new string, `showMembers`.
-- **Not covered.** A chip the label pass drops, because it collides, is not drawn. Its region's outline still
+- **Not covered.** A chip the label pass drops, because it collides, is not drawn (a lit one is ranked above
+  the rest, as above). Its region's outline still
   is, and zooming in opens it. How often that happens at full granularity is for B13.
 
 ### Amendment 4, continued: as built (B12)
