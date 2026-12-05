@@ -728,3 +728,52 @@ These apply Amendment 2 (B2, B6).
   an upper floor's corner, so a label placed beside its own slab alone sat on that lower floor's contents.
   - When the canvas leaves no room on the left, the label stands inside its own slab's rim and says so
     (`data-side`).
+
+### Amendment 4, continued: as built (B11)
+
+- **What collapses.** A region collapses when a click at one of its leaves' targets could land on another.
+  The view then draws the region's outline and one chip at its centre, reading "Label · N", where N counts
+  what the region hides on its floor: leaves and the regions inside it. Only the outermost collapsed region
+  is drawn.
+  - **The provisional threshold.** Two targets are told apart when their centres are at least half a target
+    (`HIT/2`) plus one pixel apart on one screen axis. The pixel is room for a browser snapping a box to whole
+    pixels when it hit-tests: Chromium sent a click 0.58 px outside a target's box to that target. This is
+    the browser test's invariant, that a click at any visible target's centre lands on it, kept as the view
+    zooms out. B13 fixes the threshold.
+  - **Within a grid,** the threshold is checked on the neighbours a grid has: none for one leaf, those across
+    for one row, and across, down and both diagonals past that. With the orthographic camera this depends on
+    the camera and the grid's size only.
+  - **Across grids,** two leaves still drawn on one floor that are that close collapse the innermost region
+    of each, until none are. A region's only leaf has no neighbour in its grid, yet it stands only a header's
+    width from the next region's leaves. The browser test found two such pairs covering each other. Another
+    floor's target may be in front, by design, so floors are not compared.
+  - **A region holding a collapsed region** stays open while that region's rectangle can hold a whole target
+    on screen. Otherwise it collapses too.
+  - **A rack given a height** keeps B9's rule (#1163) and never collapses. A region holding a rack too small
+    to hold a target collapses round it.
+  - **An unplaced bucket collapses like a region.** It names a kind, not a place, but its leaves are packed
+    the same way and would overlap the same way. Its label is text, so while it is collapsed a chip button
+    takes the label's place. One element stands for a region at a time, and a host re-finds it by its floor
+    and region.
+  - At a 1200 px Home on the test estate nothing collapses. Zooming out only ever hides more, and a property
+    test over random models holds both rules.
+- **Semantic zoom, never a filter.**
+  - The model, the selection and the paint's roles are unchanged.
+  - A link to a hidden node ends at its region's centre. A link inside one region is not drawn. Links that
+    now join the same two ends merge as a pair does: ports add, it is dashed only if every link is logical,
+    and it is selected if any link is.
+  - The `×N` counts are rebuilt from the links drawn.
+  - A chip is lit by the strongest of "selected" and "tied" among what it hides (`data-lit`), with a ring as
+    well as a hue. A lit chip on an unfocused floor still shows.
+  - A chip outranks an open region's name in the label pass, and yields to the selection and the layer labels.
+- **Opening.**
+  - Double-clicking a chip, or a keyboard press on a bucket's chip, centres the region where it stands. It
+    then zooms in by steps of 1.25 until the region opens, so the first zoom that opens it is the one used.
+  - A group's chip opens where the group stands. Its parent, which names it, stands on another floor.
+  - `centreOn(id)` on an element hidden in a region, or on a region's own node, zooms until it shows, as
+    well as B9's rack zoom.
+  - `collapsed(id)` tells a host whether an element is drawn as, or hidden in, a collapsed region. Only a
+    region's own node counts: a group's parent is drawn elsewhere, and a bucket's id is a kind.
+  - The hint is a new string, `showMembers`.
+- **Not covered.** A chip the label pass drops, because it collides, is not drawn. Its region's outline still
+  is, and zooming in opens it. How often that happens at full granularity is for B13.

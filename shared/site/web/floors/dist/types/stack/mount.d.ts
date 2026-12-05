@@ -17,6 +17,8 @@ export interface StackStrings {
     conflict: string;
     /** On a rack's label while its devices are too small to click (B9): what double-click does. */
     showDevices: string;
+    /** On a region collapsed to a count (B11): what double-click does. */
+    showMembers: string;
 }
 /** A U span as a rack label reads it, top U first: "U5–4", or "U7" for one U. */
 export declare function formatU([lo, hi]: readonly [number, number]): string;
@@ -72,7 +74,8 @@ export interface StackHandle {
     /**
      * Centre the view on a node or region (what double-click does). On a rack
      * whose devices are too small to click, also zoom in until they are not
-     * (B9). An unknown id does nothing.
+     * (B9); on a region collapsed to a count, or an element hidden in one,
+     * until it opens (B11). An unknown id does nothing.
      */
     centreOn(id: string): void;
     /**
@@ -82,6 +85,12 @@ export interface StackHandle {
      * items only. A host can offer `centreOn(rack)` while it holds.
      */
     thinIn(rackId: string): boolean;
+    /**
+     * Whether an element is drawn as, or hidden in, a region collapsed to a
+     * count at the current camera (B11): its members are too small to click.
+     * `centreOn` zooms in until it is not. False for an unknown id.
+     */
+    collapsed(id: string): boolean;
     destroy(): void;
 }
 /** The theme's CSS custom properties, with their defaults (light). */
