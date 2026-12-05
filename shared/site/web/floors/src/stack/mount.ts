@@ -948,17 +948,21 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const e = folded && chip ? chip : label;
       const other = e === label ? chip : label;
       if (other?.isConnected) other.replaceWith(e);
-      if (collapse.hidden.has(key)) {
-        e.hidden = true;
-        continue;
-      }
+      // the state first, kept current while hidden: a host reads it. A region
+      // hidden inside a collapsed one is never itself collapsed (stack-collapse
+      // pins it), so it is neither a chip nor lit.
+      const inside = collapse.hidden.has(key);
       const glow = folded && lit.get(folded.end);
       const role = paint.roles.get(r.id);
-      const rank = regionPriority(role === "selected", glow || undefined, folded !== undefined);
       e.dataset.selected = String(role === "selected");
       e.dataset.collapsed = String(folded !== undefined);
       if (glow) e.dataset.lit = glow;
       else delete e.dataset.lit;
+      if (inside) {
+        e.hidden = true;
+        continue;
+      }
+      const rank = regionPriority(role === "selected", glow || undefined, folded !== undefined);
       if (folded) {
         const said = `${r.label} \u00b7 ${folded.count}`;
         e.title = `${said} (${words.showMembers})`;
@@ -1009,15 +1013,16 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     for (const sn of scene.nodes) {
       const b = buttons.get(sn.id)!;
       const l = labels.get(sn.id)!;
+      // the state first, kept current while hidden: a host reads it
+      const role = paint.roles.get(sn.id) ?? "rest";
+      b.dataset.selected = String(role === "selected");
+      b.dataset.tied = String(role === "tied");
+      b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       if (collapse.hidden.has(sn.id)) {
         b.hidden = true;
         l.hidden = true;
         continue;
       }
-      const role = paint.roles.get(sn.id) ?? "rest";
-      b.dataset.selected = String(role === "selected");
-      b.dataset.tied = String(role === "tied");
-      b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       const height = sn.blocks ? BLOCK_HEIGHT : renderer.solidHeight(sn.shape, sn.scale);
       const base = visible(sn.id, sn.floor) ? renderer.project(sn.base) : null;
       const tip = base && renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]]);

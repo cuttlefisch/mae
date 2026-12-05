@@ -1263,6 +1263,67 @@ describe("regions too small to click collapse to a count (B11)", () => {
     }
   });
 
+  it("keeps a hidden element's state current: selected, tied, highlighted", async () => {
+    const opened = open({}, inventoryDoc(), true, true);
+    const { v, r } = opened;
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    const marked = (k: "selected" | "tied" | "highlighted") =>
+      nodeButtons()
+        .filter((b) => b.dataset[k] === "true")
+        .map((b) => b.dataset.id!)
+        .sort();
+    // which nodes a third of Home hides
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    const hidden = nodeButtons()
+      .filter((b) => v.collapsed(b.dataset.id!, b.dataset.floor) === "inside")
+      .map((b) => b.dataset.id!);
+    expect(hidden.length).toBeGreaterThan(1);
+    // at Home, nothing hidden: the ties of the second selection, as the oracle
+    v.setCamera({ zoom: home });
+    await frame();
+    const [first, second] = [hidden[0]!, hidden.find((id) => id !== hidden[0])!];
+    v.select(second);
+    await frame();
+    const tiedHome = marked("tied");
+    expect(tiedHome.some((id) => hidden.includes(id))).toBe(true);
+    // the reader's order: select one, zoom out so it hides, select another
+    v.select(first);
+    await frame();
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    expect(button(first).hidden).toBe(true);
+    v.select(second);
+    await frame();
+    expect(marked("selected")).toEqual([second]);
+    expect(marked("tied")).toEqual(tiedHome);
+    // the host's highlight reaches a hidden node, and clears from it
+    v.highlight([first]);
+    await frame();
+    expect(marked("highlighted")).toEqual([first]);
+    v.highlight(null);
+    await frame();
+    expect(marked("highlighted")).toEqual([]);
+    // a region label hidden inside a collapsed region: selected, never collapsed or lit
+    const drawn = new Set(r.scenes.at(-1)!.regions.map((x) => `${x.floor} ${x.key}`));
+    const inner = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")].find(
+      (e) => e.dataset.role === "region" && !drawn.has(`${e.dataset.floor} ${e.dataset.region}`),
+    )!;
+    expect(inner).toBeDefined();
+    v.select(inner.dataset.id!);
+    await frame();
+    expect(inner.hidden).toBe(true);
+    expect(inner.dataset.selected).toBe("true");
+    expect(inner.dataset.collapsed).toBe("false");
+    expect(inner.dataset.lit).toBeUndefined();
+    v.select(null);
+    await frame();
+    expect(inner.dataset.selected).toBe("false");
+    expect(marked("selected")).toEqual([]);
+    expect(marked("tied")).toEqual([]);
+  });
+
   it("says what double-click does in English too", () => {
     expect(stringsFor("en").showMembers).toBe("double-click or Shift+Enter to show what it holds");
   });

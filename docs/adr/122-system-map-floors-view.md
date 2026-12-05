@@ -759,6 +759,10 @@ These apply Amendment 2 (B2, B6).
     test over random models holds both rules.
 - **Semantic zoom, never a filter.**
   - The model, the selection and the paint's roles are unchanged.
+  - A hidden element's state attributes stay current while it is hidden: `data-selected`, `data-tied` and
+    `data-highlighted` on a node, and `data-selected` on a region label. Only drawing is skipped. Hosts read
+    these attributes, and a host found a node hidden in a chip still marked selected after the selection had
+    moved on.
   - A link to a hidden node ends at its region's centre. A link inside one region is not drawn. Links that
     now join the same two ends merge as a pair does: ports add, it is dashed only if every link is logical,
     and it is selected if any link is.
