@@ -27,6 +27,8 @@ pub use model::Snapshot;
 pub use prove::{prove, Outcome};
 
 #[cfg(test)]
+mod forge;
+#[cfg(test)]
 mod oracle;
 #[cfg(test)]
 mod tests;

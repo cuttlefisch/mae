@@ -237,6 +237,44 @@ fn an_unguarded_path_fails_and_an_unknown_guard_is_unknown() {
 }
 
 #[test]
+fn an_invariant_must_be_closed_under_its_edges() {
+    // s -> m -> d is unguarded. A forged invariant holding only s, with m
+    // certified as no destination, says nothing about the edge out of m.
+    let s = snap(
+        json!([
+            {"id": "s", "kind": "host", "attrs": {"zone": "out", "level": 0, "mfa": false}},
+            {"id": "m", "kind": "host", "attrs": {"zone": "dmz", "level": 1, "mfa": false}},
+            {"id": "d", "kind": "host", "attrs": {"zone": "in", "level": 2, "mfa": false}},
+            {"id": "e1", "kind": "flow", "from": "s", "to": "m", "attrs": {}},
+            {"id": "e2", "kind": "flow", "from": "m", "to": "d", "attrs": {}},
+            {"id": "r", "kind": "ev"}
+        ]),
+        closed_all(),
+    );
+    let f = parse(NO_UNGUARDED_PATH).unwrap();
+    let atom = |id: &str| Item {
+        id: id.to_string(),
+        p: Cert::Atom,
+    };
+    let forged = Cert::NoPathTrue {
+        inv: vec!["s".into()],
+        src_out: vec![atom("m"), atom("d")],
+        blocked: vec![],
+        dst_out: vec![atom("m")],
+    };
+    assert!(check(&s, POLICY, &f, true, &forged).is_err());
+    // With m in the invariant the edge to d is seen, and d is a destination.
+    let widened = Cert::NoPathTrue {
+        inv: vec!["s".into(), "m".into()],
+        src_out: vec![atom("d")],
+        blocked: vec![],
+        dst_out: vec![atom("m")],
+    };
+    assert!(check(&s, POLICY, &f, true, &widened).is_err());
+    assert!(is_fail(&decide(&s, NO_UNGUARDED_PATH)));
+}
+
+#[test]
 fn open_edges_never_prove_a_separation() {
     let s = snap(
         json!([
@@ -691,4 +729,58 @@ fn accepted_verdicts_hold_in_every_sampled_completion() {
     assert!(unknown > 100, "only {unknown} unknown");
     assert!(mutants > 1_000, "only {mutants} mutants");
     eprintln!("decided {decided}, unknown {unknown}, mutants {mutants}, accepted mutants {mutants_accepted}");
+}
+
+/// Forged certificates, of every shape and for either claim: whatever the
+/// kernel accepts holds in every sampled completion. This attacks the
+/// kernel's rules at their boundaries, which the prover never visits.
+#[test]
+fn forged_certificates_the_kernel_accepts_are_sound() {
+    let (mut forged, mut accepted) = (0, 0);
+    let mut accepted_by_rule = std::collections::BTreeMap::<&str, usize>::new();
+    for seed in 0..1_500u64 {
+        let mut rng = Rng::new(seed ^ 0x5eed_f0f0);
+        let s = random_snapshot(&mut rng);
+        let text = Gen {
+            rng: &mut rng,
+            vars: Vec::new(),
+            next: 0,
+        }
+        .formula(3);
+        let f = parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        for _ in 0..20 {
+            let claim = rng.chance(50);
+            let cert = crate::forge::Forger {
+                rng: &mut rng,
+                snap: &s,
+            }
+            .forge(&f, claim);
+            forged += 1;
+            if check(&s, POLICY, &f, claim, &cert).is_ok() {
+                accepted += 1;
+                let rule = match (&f, claim) {
+                    (Formula::AtLeast { .. }, false) => "at-least false",
+                    (Formula::AtLeast { .. }, true) => "at-least true",
+                    (Formula::NoPath { .. }, true) => "no-path true",
+                    (Formula::NoPath { .. }, false) => "no-path false",
+                    (Formula::Forall { .. }, true) | (Formula::Exists { .. }, false) => "each",
+                    _ => "other",
+                };
+                *accepted_by_rule.entry(rule).or_default() += 1;
+                holds_on_completions(&s, &f, claim, &mut rng, 30);
+            }
+        }
+    }
+    eprintln!("forged {forged}, accepted {accepted}: {accepted_by_rule:?}");
+    // Each boundary rule must be reached, or this test proves little there.
+    for rule in [
+        "at-least false",
+        "at-least true",
+        "no-path true",
+        "no-path false",
+        "each",
+    ] {
+        let n = accepted_by_rule.get(rule).copied().unwrap_or(0);
+        assert!(n >= 20, "only {n} accepted forgeries of {rule}");
+    }
 }
