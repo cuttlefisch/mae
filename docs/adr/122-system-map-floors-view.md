@@ -672,3 +672,41 @@ layer (Feyer et al.), so B13 is a test this design owes.
     success rate.
   - It runs in the form of ADR-121 D13, and is not a timing budget in a gating suite.
   - B11's collapse is by on-screen size (decided). Its threshold is fixed from this check's result.
+
+### Amendment 4: as built (B10)
+
+- **The parse.** `parseModel` reads ADR-121 Amendment 3's inventory fields. These are: a node's `use` and
+  `source`; a row's interface type, status, source, member, module, combo, panel position, `filled` and
+  `model_source`; a link's kind and sources; a conflict's reason; and `members`, `modules`, `panels`,
+  `address_conflicts`, `sources` (each with its evidence) and `inventory_errors`. It refuses a reference to a node or source the document does not hold. A document
+  from before the amendment reads as empty inventory.
+- **Links.** All the links between two nodes are drawn as one link. `DrawnLink.ports` counts the port
+  links it stands for. At two or more, a `×N` label is drawn at its middle while both ends are visible.
+  The label has the lowest priority, so it yields to every name. A link is drawn dashed
+  (`DrawnLink.logical`, every other curve segment, in the same batch) only when every port link it
+  stands for is logical: one typed or cabled link between the pair makes it solid.
+- **Stacks.** The producer anchors a stack on its members, and that anchor is membership, never
+  placement. A stack is drawn as a region over its members when every member is on its floor and they
+  share one place. The stack then takes that place. A link to the stack ends at its rectangle's centre,
+  over its members, and its `stacks` links count as containment, so they are not drawn.
+
+  The stack is not drawn as a region if:
+  - its members are split between places;
+  - a member is on another floor;
+  - a member is listed by two stacks;
+  - the members sit in a rack with a stated height, since their U blocks come first;
+  - the stack is placed somewhere other than its members.
+
+  In those cases each member stays where its own placement puts it, the stack stays where its own
+  placement puts it, and its links to its members are drawn. The 2D layout places a node anchored on its
+  own floor after the rest, so a stack sits over its members' centroid whatever its id. **Not built:**
+  a region on the physical floor over members that sit on another floor than the stack. The test estate
+  has none, and it waits for one.
+- **Inspector helpers.**
+  - `inspectPorts(model, id)` returns a node's rows as written. Each row carries its links and the
+    conflicts that name it, at the row itself or in a claim on it. Each row also carries its own source
+    and, for the cells it took from its model, the model's source.
+  - `inspectPorts` also returns the unused rows: cabled or untyped rows with no peer, no link and no
+    conflict, which an inspector folds into one line. It returns the node's modules and a stack's
+    members too.
+  - `linksBetween(model, a, b)` lists the port links that one drawn `×N` link stands for.
