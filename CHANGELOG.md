@@ -2,28 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.258] - 2026-12-05
+## [0.14.259] - 2026-12-05
 
 
 
 
 ### Features
 
-- *(scheme)* NFKC/NFKD normalization; document how \w differs from Python's ([f2ca77f](https://github.com/cuttlefisch/mae/commit/f2ca77fd9e214f0f53aa2922a8b5d6aa479a3837))
-- *(kb)* Floors inventory follow-ups: stack slots, model citations, node sources, standalone units ([281eebb](https://github.com/cuttlefisch/mae/commit/281eebb59df061b078e25735c59f5bbe3f3350ff))
 - *(floors)* Parse the inventory's fields (ADR-121 Amendment 3) ([0642556](https://github.com/cuttlefisch/mae/commit/0642556f5871c266f6b8a7cadf45d3508221ab67))
 - *(floors)* One link per pair, counted, and dashed when logical (B10) ([02542fd](https://github.com/cuttlefisch/mae/commit/02542fd65f09a6a887d64767d6c7b6e9726c1e66))
 - *(floors)* Inspector helpers for a selection's ports (B10, B12) ([92ba66e](https://github.com/cuttlefisch/mae/commit/92ba66ead294f2ab0432f029b83788983a984414))
 - *(floors)* A stack is a region over its members (B10) ([3035858](https://github.com/cuttlefisch/mae/commit/3035858a0027bf0e0383b7c196db20e704ff41a3))
 - *(floors)* Home frames the stack on its projected bounds ([39942bd](https://github.com/cuttlefisch/mae/commit/39942bd42ad07585809cb3323942eadb59e50093))
+- *(kb)* Floors inventory follow-ups: stack slots, model citations, node sources, standalone units ([281eebb](https://github.com/cuttlefisch/mae/commit/281eebb59df061b078e25735c59f5bbe3f3350ff))
 - *(floors)* Which regions a camera collapses to a count (B11) ([26de005](https://github.com/cuttlefisch/mae/commit/26de00539f5151570ad957017b74bb9721c0f0d4))
 - *(floors)* The scene, links and lighting a collapse draws (B11) ([a4976e4](https://github.com/cuttlefisch/mae/commit/a4976e40e47c118542a69c12d844019d6740379c))
 - *(floors)* A region too small to click draws as a count (B11) ([678207c](https://github.com/cuttlefisch/mae/commit/678207cf9eec4ef18eb439300e5af927cb456961))
+- *(scheme)* NFKC/NFKD normalization; document how \w differs from Python's ([f2ca77f](https://github.com/cuttlefisch/mae/commit/f2ca77fd9e214f0f53aa2922a8b5d6aa479a3837))
+- *(floors)* A device's faceplate and the path through a port (B12) ([eebe1d7](https://github.com/cuttlefisch/mae/commit/eebe1d7a463b4de482a1e079014bbeb1b46c031d))
+- *(floors)* RenderFaceplate draws a device's faceplate (B12) ([0e71036](https://github.com/cuttlefisch/mae/commit/0e710367bb00aec2312e7a20457a38c7c4f44737))
+- *(floors)* Open a device's faceplate in the stack view (ADR-122 B12) ([6ee94a3](https://github.com/cuttlefisch/mae/commit/6ee94a340e34ebd0830446b81176b4c3e41d927f))
+- *(floors)* OpenRegion and regionFolded on the handle (ADR-122 B11) ([541a1d0](https://github.com/cuttlefisch/mae/commit/541a1d06d8665e3cf44faba59f82bd9f04a53418))
+- *(floors)* A patch panel's faceplate (ADR-122 B12, E10) ([829e5f6](https://github.com/cuttlefisch/mae/commit/829e5f68f6a81eb794a50e86e2ea9720b6a3e207))
+- *(floors)* CollapseClearance, the collapse threshold as an option (B13) ([bd2bd6c](https://github.com/cuttlefisch/mae/commit/bd2bd6c5fdc818073df0aaefd26d12c52e902ca7))
+- *(floors)* RenderFaceplate takes a headingLevel (WCAG 1.3.1) ([e01bb36](https://github.com/cuttlefisch/mae/commit/e01bb3693ba8cf9c3cf6f7d1f911362e18cfe180))
+- *(floors)* B13's harness: a scale estate, tasks, a session log, a dry-run page ([c93afd3](https://github.com/cuttlefisch/mae/commit/c93afd32e0619d01f58d8f9548e5db33ee1a5263))
 
 ### Bug Fixes
 
 - *(floors)* Plain region-label attributes, self-protecting buttons, raised focus ([c9357ec](https://github.com/cuttlefisch/mae/commit/c9357ecfa41e386fa16b599fec8d327a70773e08))
 - *(floors)* A floor's label stands clear of every slab ([0864f93](https://github.com/cuttlefisch/mae/commit/0864f9352c92a114229421d2e539cdc6ef39c587))
+- *(floors)* Collapsed() answers for what the reader can see ([2e9cce9](https://github.com/cuttlefisch/mae/commit/2e9cce9f52767a4a7ecae644268de419dcb540be))
+- *(floors)* Shift+Enter does what double-click does (WCAG 2.1.1) ([1acd6aa](https://github.com/cuttlefisch/mae/commit/1acd6aa8b179525161dbd78939f50c49f56a54e6))
+- *(floors)* A chip hiding something tied outranks other chips (B11) ([8659506](https://github.com/cuttlefisch/mae/commit/86595064e8ee439d5e1c0036faa23259e542c2c3))
+- *(floors)* Keep a hidden element's state attributes current (B11) ([7ee75c1](https://github.com/cuttlefisch/mae/commit/7ee75c1b156d65747748c1b16cac37d7b7ae5047))
+- *(floors)* A collapsed chip's ring is an inset outline, not an inset shadow ([3ba31c2](https://github.com/cuttlefisch/mae/commit/3ba31c2fb649a2e0e94a3632b289175362dd2cd4))
 
 ### Performance
 
@@ -34,15 +47,22 @@ All notable changes to this project will be documented in this file.
 
 - *(adr-122)* Amendment 4 as built for B10 ([b38cc47](https://github.com/cuttlefisch/mae/commit/b38cc47f7742f7600025d19d1cb5e3c1fb0035d1))
 - *(adr-122)* Home framing and floor labels, as built ([e022ee6](https://github.com/cuttlefisch/mae/commit/e022ee6c058d0c0c8e3641206a526f8bb128228f))
+- *(adr-122)* Record B12 as built (the faceplate) ([933ed8b](https://github.com/cuttlefisch/mae/commit/933ed8b9a085e73133d7cc2443212f76fd392fe3))
+- *(floors)* B13's protocol, and ADR-122's as-built notes for B12 panels and B13 ([168f03b](https://github.com/cuttlefisch/mae/commit/168f03bc1bf410d0eb75cfd540cbe9bb704d8165))
 
 ### Testing
 
 - *(floors)* B2's fields, and the stack's 2D cell by its rule ([2bd4027](https://github.com/cuttlefisch/mae/commit/2bd4027db4f8cd341ed24f4ee23d36237ef93ee0))
 - *(scheme)* Keep the fast-path property test's regression seeds ([99c7eff](https://github.com/cuttlefisch/mae/commit/99c7effde77c6550c030cd04b161249add2c42d3))
 
+### CI
+
+- Each main commit's CI run gets its own concurrency group ([14078be](https://github.com/cuttlefisch/mae/commit/14078beb1ce131792fc650e9273e440ceadccf64))
+
 ### Miscellaneous
 
 - Bump version to 0.14.257 ([17fb228](https://github.com/cuttlefisch/mae/commit/17fb228849f8e640a7898cc7b5a516b3e8f7323d))
+- Bump version to 0.14.258 ([cdb3c0f](https://github.com/cuttlefisch/mae/commit/cdb3c0f4d763756b80d536b00ed466ff716b70ce))
 
 ## [0.14.256] - 2026-12-05
 
