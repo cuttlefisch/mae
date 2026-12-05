@@ -877,3 +877,192 @@ describe("a rack whose devices are too small to click (B9)", () => {
     expect(v.thinIn("rack:s2")).toBe(false);
   });
 });
+
+describe("regions too small to click collapse to a count (B11)", () => {
+  const collapsedLabels = () => [
+    ...root.querySelectorAll<HTMLButtonElement>(
+      'button.mae-floors3d-region[data-collapsed="true"]',
+    ),
+  ];
+  /** Out to a third of Home, where the estate's hosts close up (stack-collapse). */
+  async function zoomedOut() {
+    const opened = open({}, inventoryDoc(), true, true);
+    await frame();
+    const home = opened.r.cameras.at(-1)!.zoom;
+    opened.v.setCamera({ zoom: home / 3 });
+    await frame();
+    return { ...opened, home };
+  }
+
+  it("draws nothing collapsed at Home", async () => {
+    const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    expect(collapsedLabels()).toEqual([]);
+    expect(r.scenes).toHaveLength(1);
+    expect(v.collapsed("vm:s1-1a")).toBe(false);
+  });
+
+  it("zoomed out, hides what a region holds, labels it with its count and ends its links at it", async () => {
+    const { v, r } = await zoomedOut();
+    const folded = collapsedLabels();
+    expect(folded.length).toBeGreaterThan(0);
+    const scene = r.scenes.at(-1)!;
+    expect(r.scenes.length).toBe(2);
+    const drawn = new Set(scene.nodes.map((n) => n.id));
+    const hidden = nodeButtons().filter((b) => !drawn.has(b.dataset.id!));
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const b of hidden) {
+      expect(b.hidden, b.dataset.id).toBe(true);
+      expect(v.collapsed(b.dataset.id!), b.dataset.id).toBe(true);
+    }
+    for (const id of drawn) expect(v.collapsed(id), id).toBe(false);
+    // a region inside a collapsed one is not drawn, nor is its label
+    const regions = new Set(scene.regions.map((x) => `${x.floor} ${x.key}`));
+    const inner = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")].filter(
+      (e) => !regions.has(`${e.dataset.floor} ${e.dataset.region}`),
+    );
+    expect(inner.length).toBeGreaterThan(0);
+    for (const e of inner) expect(e.hidden, e.dataset.region).toBe(true);
+    // a collapsed label the label pass drops (it collides) is not drawn; most are
+    expect(folded.filter((e) => !e.hidden).length).toBeGreaterThan(folded.length / 2);
+    for (const e of folded) {
+      expect(e.textContent).toMatch(/ · \d+$/);
+      expect(e.getAttribute("aria-description")).toBe("doble clic para ver lo que contiene");
+      expect(e.title).toContain(e.getAttribute("aria-label")!);
+      // a region's own node is collapsed; a group's parent and a kind are not elements in it
+      if (e.dataset.role === "region") expect(v.collapsed(e.dataset.id!)).toBe(true);
+    }
+    // every link drawn ends at something drawn: a node, or a collapsed region's centre
+    const paint = r.paints.at(-1)!;
+    const ends = new Set([...drawn, ...scene.regionEnds.keys()]);
+    for (const l of paint.links) expect(ends.has(l.from) && ends.has(l.to)).toBe(true);
+    expect(paint.links.some((l) => l.from.startsWith("\u0000") || l.to.startsWith("\u0000"))).toBe(
+      true,
+    );
+    // the counts follow the links drawn: one per link standing for two or more ports
+    const counts = root.querySelectorAll(".mae-floors3d-count").length;
+    expect(counts).toBe(paint.links.filter((l) => (l.ports ?? 0) >= 2).length);
+  });
+
+  it("lights a collapsed region when what it hides is selected", async () => {
+    const { v, r } = await zoomedOut();
+    const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
+    const member = nodeButtons().find((b) => !drawn.has(b.dataset.id!))!.dataset.id!;
+    expect(collapsedLabels().some((e) => e.dataset.lit)).toBe(false);
+    v.select(member);
+    await frame();
+    const lit = collapsedLabels().filter((e) => e.dataset.lit === "selected");
+    expect(lit).toHaveLength(1);
+    expect(lit[0]!.hidden).toBe(false);
+    // the selection's paint is drawn re-ended too
+    const ends = new Set([...drawn, ...r.scenes.at(-1)!.regionEnds.keys()]);
+    for (const l of r.paints.at(-1)!.links) expect(ends.has(l.from) && ends.has(l.to)).toBe(true);
+    // with another floor focused, the lit chip still shows; an unlit one there does not
+    const floor = lit[0]!.dataset.floor!;
+    const other = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-layer")]
+      .map((e) => e.dataset.floor!)
+      .find((f) => f !== floor)!;
+    v.focus(other);
+    await frame();
+    expect(lit[0]!.hidden).toBe(false);
+    const unlit = collapsedLabels().filter((e) => e.dataset.floor === floor && !e.dataset.lit);
+    for (const e of unlit) expect(e.hidden, e.dataset.region).toBe(true);
+    v.focus(null);
+    await frame();
+    v.select(null);
+    await frame();
+    expect(collapsedLabels().some((e) => e.dataset.lit)).toBe(false);
+  });
+
+  it("double-click zooms in until the region opens; zooming back out collapses it again", async () => {
+    const { v, r, home } = await zoomedOut();
+    const label = collapsedLabels().find((e) => e.dataset.role === "region")!;
+    const id = label.dataset.id!;
+    const before = r.cameras.at(-1)!.zoom;
+    label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await frame();
+    const after = r.cameras.at(-1)!.zoom;
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThanOrEqual(home);
+    expect(v.collapsed(id)).toBe(false);
+    expect(label.dataset.collapsed).toBe("false");
+    // the least zoom that opens it: one step less does not
+    v.setCamera({ zoom: after / 1.25 });
+    await frame();
+    expect(v.collapsed(id)).toBe(true);
+    v.setCamera({ zoom: home });
+    await frame();
+    expect(collapsedLabels()).toEqual([]);
+    expect(r.scenes.at(-1)!.nodes.length).toBe(r.scenes[0]!.nodes.length);
+    expect(nodeButtons().every((b) => v.collapsed(b.dataset.id!) === false)).toBe(true);
+  });
+
+  it("a collapsed group opens where it stands, not at the parent it is named after", async () => {
+    // at 0.6 of Home the server room collapses, and so does its group on another floor
+    const a = open({}, inventoryDoc(), true, true);
+    await frame();
+    const home = a.r.cameras.at(-1)!.zoom;
+    a.v.setCamera({ zoom: home * 0.6 });
+    await frame();
+    const group = collapsedLabels().find((e) => e.dataset.region === "g:room:server")!;
+    expect(group.dataset.role).toBe("group");
+    group.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await frame();
+    expect(group.dataset.collapsed).toBe("false");
+    const mine = a.r.cameras.at(-1)!.target;
+    // the parent's own centring, from the same camera, lands elsewhere
+    const b = open({}, inventoryDoc(), true, true);
+    await frame();
+    b.v.setCamera({ zoom: home * 0.6 });
+    await frame();
+    b.v.centreOn("room:server");
+    await frame();
+    expect(mine).not.toEqual(b.r.cameras.at(-1)!.target);
+  });
+
+  it("an unplaced bucket collapses to a chip that opens it; a single click does nothing", async () => {
+    const { v, r } = await zoomedOut();
+    const chip = collapsedLabels().find((e) => e.dataset.region === "u:vlan")!;
+    expect(chip.dataset.role).toBe("unplaced");
+    expect(chip.textContent).toMatch(/ · 3$/);
+    // it stands in the text label's place: one element per region
+    const at = `.mae-floors3d-region[data-region="u:vlan"][data-floor="${chip.dataset.floor}"]`;
+    expect([...root.querySelectorAll(at)]).toEqual([chip]);
+    const zoom = r.cameras.at(-1)!.zoom;
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBe(zoom);
+    expect(r.paints.at(-1)!.roles.get("vlan:10")).not.toBe("selected");
+    // the keyboard's press (detail 0) opens it, as does a double click's second click
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(zoom);
+    expect(chip.isConnected).toBe(false);
+    v.setCamera({ zoom });
+    await frame();
+    expect(chip.isConnected).toBe(true);
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(zoom);
+    expect(chip.isConnected).toBe(false);
+    const text = root.querySelectorAll<HTMLElement>(at);
+    expect(text).toHaveLength(1);
+    expect(text[0]!.tagName).toBe("SPAN");
+    expect(button("vlan:10").hidden).toBe(false);
+  });
+
+  it("centring on an element hidden in a region opens it", async () => {
+    const { v, r } = await zoomedOut();
+    const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
+    const member = nodeButtons().find((b) => !drawn.has(b.dataset.id!))!.dataset.id!;
+    v.centreOn(member);
+    await frame();
+    expect(v.collapsed(member)).toBe(false);
+    expect(button(member).hidden).toBe(false);
+    expect(v.collapsed("nope")).toBe(false);
+  });
+
+  it("says what double-click does in English too", () => {
+    expect(stringsFor("en").showMembers).toBe("double-click to show what it holds");
+  });
+});

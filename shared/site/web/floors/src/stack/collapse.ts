@@ -6,7 +6,8 @@
 // - A leaf grid is too small to click when a click at a leaf's centre can
 //   land on a neighbour: the targets are HIT px squares, so that is when a
 //   neighbouring leaf (across, down or diagonal, one LEAF_PITCH away) sits
-//   less than HIT/2 px off on both screen axes. Only the neighbours a grid
+//   less than HIT/2 px, plus a pixel a browser may snap (SNAP_PX), off on
+//   both screen axes. Only the neighbours a grid
 //   has count: one leaf has none, and a single row (up to LEAF_COLUMNS) has
 //   only those across. With the orthographic camera that depends on the
 //   camera and the grid's size only.
@@ -17,10 +18,16 @@
 //   is open or, collapsed, is big enough on screen to hold one target (HIT px
 //   both ways). Otherwise it collapses. Only the outermost collapsed region
 //   is drawn; what is inside it is hidden and stands for it.
+// - Across grids the same holds: two leaves still drawn on one floor whose
+//   targets are that close on both axes collapse the innermost
+//   region of each, until none are (a region's only leaf has no neighbour in
+//   its grid, yet stands a header's width from the next region's). Another
+//   floor's target may be in front, by design, so floors are not compared.
 // - A rack the model gives a height keeps B9's rule (#1163) and never
 //   collapses; a region holding one collapses if the rack is too small to
-//   hold a target. An unplaced bucket names a kind, not a place, and never
-//   collapses; a region inside one still can.
+//   hold a target. An unplaced bucket collapses like a region: it names a
+//   kind, not a place, but its leaves are packed the same and would overlap
+//   the same (the browser test found them covering each other zoomed out).
 //
 // Semantic zoom, never a filter: nothing leaves the model or the selection.
 // The mount draws a collapsed region as its outline and one labelled target
@@ -30,7 +37,7 @@
 import { slabTop } from "./batches";
 import type { DrawnLink, P3, Role, Scene, SceneRegion, SlabRect } from "./contract";
 import { pairKey } from "./counts";
-import type { FloorTree, TreeRegion } from "./group-tree";
+import type { FloorTree, RegionRole, TreeRegion } from "./group-tree";
 import { LEAF_COLUMNS, LEAF_PITCH } from "./pack";
 
 /** A point or offset on screen, in CSS px. */
@@ -44,8 +51,9 @@ export interface Collapsed {
   floor: string;
   /** The tree key ("r:…" or "g:…"). */
   key: string;
-  /** The region's node id: a region's own, or a group's parent's. */
+  /** The region's node id: a region's own, or a group's parent's; an unplaced bucket's kind. */
   id: string;
+  role: RegionRole;
   /** The id its hidden contents' links end at (`collapsedEnd`). */
   end: string;
   /** The map nodes it hides on its floor: leaves and the regions inside it. */
@@ -70,9 +78,20 @@ export function hiddenRegion(floor: string, key: string): string {
   return `${floor}\u0000${key}`;
 }
 
+/**
+ * Room for a browser snapping a box to whole pixels when it hit-tests, in CSS
+ * px: Chromium sent a click 0.58 px outside a target's box to that target.
+ */
+export const SNAP_PX = 1;
+
+/** How far apart, on one screen axis, two targets' centres must be for a click at either's centre to land on it. */
+export function clearance(hit: number): number {
+  return hit / 2 + SNAP_PX;
+}
+
 /** Whether two targets `v` px apart can be told apart by a click at either's centre. */
 export function apart(v: ScreenVec, hit: number): boolean {
-  return Math.max(Math.abs(v.x), Math.abs(v.y)) >= hit / 2;
+  return Math.max(Math.abs(v.x), Math.abs(v.y)) >= clearance(hit);
 }
 
 /**
@@ -110,57 +129,138 @@ export function holdsTarget(
 /**
  * The regions a camera collapses, per floor (B11). `size` gives a region's
  * rectangle by floor and tree key (the scene's regions); `screen` maps a
- * world offset to a screen offset (linear with the orthographic camera).
+ * world offset to a screen offset (linear with the orthographic camera);
+ * `centre` gives a leaf's target centre in the world (a rack's items, drawn
+ * as blocks, are not asked).
  */
 export function collapseFloors(
   trees: readonly FloorTree[],
   size: (floor: string, key: string) => { w: number; d: number } | undefined,
   screen: (v: P3) => ScreenVec,
   hit: number,
+  centre: (id: string) => P3 | undefined,
 ): Collapse {
-  const leaves = (n: number) => leavesClickable(screen, hit, n);
   const regions = new Map<string, Collapsed>();
   const hidden = new Map<string, string>();
   for (const t of trees) {
-    const holds = (r: TreeRegion) => {
-      const s = size(t.floor, r.key);
-      return s !== undefined && holdsTarget(s, screen, hit);
-    };
-    const memo = new Map<string, boolean>();
-    const open = (r: TreeRegion): boolean => {
-      const known = memo.get(r.key);
-      if (known !== undefined) return known;
-      const ok =
-        (r.elevation !== undefined || leaves(r.members.length)) &&
-        r.children.every((c) => (c.elevation ? holds(c) : open(c) || holds(c)));
-      memo.set(r.key, ok);
-      return ok;
-    };
-    const hide = (r: TreeRegion, end: string): number => {
-      let n = 0;
-      for (const m of r.members) {
-        hidden.set(m, end);
-        n++;
+    // collapse what the grids need, then what still collides, until nothing does
+    const forced = new Set<string>();
+    for (;;) {
+      const once = collapseFloor(t, forced, size, screen, hit);
+      const more = colliding(t, once, screen, hit, centre).filter((k) => !forced.has(k));
+      if (more.length === 0) {
+        for (const [k, v] of once.regions) regions.set(k, v);
+        for (const [k, v] of once.hidden) hidden.set(k, v);
+        break;
       }
-      // a region's children are regions (only a floor's top level holds groups)
-      for (const c of r.children) {
-        hidden.set(hiddenRegion(t.floor, c.key), end);
-        hidden.set(c.id, end);
-        n += 1 + hide(c, end);
-      }
-      return n;
-    };
-    const walk = (r: TreeRegion) => {
-      if (r.role !== "unplaced" && r.elevation === undefined && !open(r)) {
-        const end = collapsedEnd(t.floor, r.key);
-        regions.set(end, { floor: t.floor, key: r.key, id: r.id, end, count: hide(r, end) });
-        return;
-      }
-      r.children.forEach(walk);
-    };
-    [...t.regions, ...t.unplaced].forEach(walk);
+      for (const k of more) forced.add(k);
+    }
   }
   return { regions, hidden };
+}
+
+/** One floor's collapse, with the regions in `forced` closed whatever their grids. */
+function collapseFloor(
+  t: FloorTree,
+  forced: ReadonlySet<string>,
+  size: (floor: string, key: string) => { w: number; d: number } | undefined,
+  screen: (v: P3) => ScreenVec,
+  hit: number,
+): Collapse {
+  const regions = new Map<string, Collapsed>();
+  const hidden = new Map<string, string>();
+  const holds = (r: TreeRegion) => {
+    const s = size(t.floor, r.key);
+    return s !== undefined && holdsTarget(s, screen, hit);
+  };
+  const memo = new Map<string, boolean>();
+  const open = (r: TreeRegion): boolean => {
+    const known = memo.get(r.key);
+    if (known !== undefined) return known;
+    const ok =
+      !forced.has(r.key) &&
+      (r.elevation !== undefined || leavesClickable(screen, hit, r.members.length)) &&
+      r.children.every((c) => (c.elevation ? holds(c) : open(c) || holds(c)));
+    memo.set(r.key, ok);
+    return ok;
+  };
+  const hide = (r: TreeRegion, end: string): number => {
+    let n = 0;
+    for (const m of r.members) {
+      hidden.set(m, end);
+      n++;
+    }
+    // a region's children are regions (only a floor's top level holds groups)
+    for (const c of r.children) {
+      hidden.set(hiddenRegion(t.floor, c.key), end);
+      hidden.set(c.id, end);
+      n += 1 + hide(c, end);
+    }
+    return n;
+  };
+  const walk = (r: TreeRegion) => {
+    if (r.elevation === undefined && !open(r)) {
+      const end = collapsedEnd(t.floor, r.key);
+      const count = hide(r, end);
+      regions.set(end, { floor: t.floor, key: r.key, id: r.id, role: r.role, end, count });
+      return;
+    }
+    r.children.forEach(walk);
+  };
+  [...t.regions, ...t.unplaced].forEach(walk);
+  return { regions, hidden };
+}
+
+/**
+ * The innermost regions of the leaves still drawn on a floor whose targets
+ * are less than `clearance(hit)` apart on both screen axes (a click at one's centre
+ * could land on the other), by tree key, in tree order.
+ */
+function colliding(
+  t: FloorTree,
+  c: Collapse,
+  screen: (v: P3) => ScreenVec,
+  hit: number,
+  centre: (id: string) => P3 | undefined,
+): string[] {
+  const half = clearance(hit);
+  const cells = new Map<string, { x: number; y: number; region: string }[]>();
+  const out = new Set<string>();
+  const cell = (x: number, y: number) => `${Math.floor(x / half)} ${Math.floor(y / half)}`;
+  const visit = (r: TreeRegion) => {
+    if (c.regions.has(collapsedEnd(t.floor, r.key))) return;
+    // a rack's items are blocks with their own rule (B9); its regions are not
+    if (r.elevation === undefined)
+      for (const m of r.members) {
+        const w = centre(m);
+        if (!w) continue;
+        const { x, y } = screen(w);
+        const [cx, cy] = [Math.floor(x / half), Math.floor(y / half)];
+        for (let i = -1; i <= 1; i++)
+          for (let j = -1; j <= 1; j++)
+            for (const o of cells.get(`${cx + i} ${cy + j}`) ?? [])
+              if (Math.abs(o.x - x) < half && Math.abs(o.y - y) < half) {
+                out.add(o.region);
+                out.add(r.key);
+              }
+        const k = cell(x, y);
+        cells.set(k, [...(cells.get(k) ?? []), { x, y, region: r.key }]);
+      }
+    r.children.forEach(visit);
+  };
+  [...t.regions, ...t.unplaced].forEach(visit);
+  return [...out];
+}
+
+/**
+ * Whether an element is drawn as a collapsed region or hidden in one. Only a
+ * region's own node is the region: a group is named after a parent drawn
+ * elsewhere, and an unplaced bucket after a kind.
+ */
+export function isFolded(c: Collapse, id: string): boolean {
+  if (c.hidden.has(id)) return true;
+  for (const x of c.regions.values()) if (x.role === "region" && x.id === id) return true;
+  return false;
 }
 
 /** No region collapsed. */
