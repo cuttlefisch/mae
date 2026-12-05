@@ -641,6 +641,65 @@ for (const engine of ENGINES) {
       });
       assert.ok(ring.cell, "Tab from the close button does not reach a cell");
       assert.ok(ring.style !== "none" && ring.width >= 2, "a focused cell draws no ring");
+      // contrast, in both modes: a mark is text (4.5:1) in the text colour, a
+      // state's border is a graphic (3:1), and text never sits on the hatch
+      const contrast = () =>
+        p.evaluate(() => {
+          const rgb = (c) => {
+            const m = c.match(/rgba?\(([^)]+)\)/);
+            const [r, g, b, a = 1] = m[1]
+              .split(/[ ,/]+/)
+              .filter(Boolean)
+              .map(Number);
+            return { r, g, b, a };
+          };
+          const lum = ({ r, g, b }) => {
+            const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+          };
+          const ratio = (x, y) => {
+            const [a, b] = [lum(rgb(x)), lum(rgb(y))].sort((m, n) => n - m);
+            return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100;
+          };
+          const plate = document.querySelector(".mae-floors3d-faceplate .mae-faceplate");
+          const text = getComputedStyle(plate).color;
+          const out = [];
+          for (const e of plate.querySelectorAll(".mae-faceplate-cell, .mae-faceplate-swatch")) {
+            const st = getComputedStyle(e);
+            const disabled = e.dataset.state === "disabled";
+            const panel = disabled
+              ? getComputedStyle(e.querySelector(".mae-faceplate-mark")).backgroundColor
+              : st.backgroundColor;
+            const mark = getComputedStyle(e.querySelector(".mae-faceplate-mark")).color;
+            const face = e.querySelector(".mae-faceplate-face");
+            out.push({
+              state: e.dataset.state,
+              solid: rgb(panel).a === 1 && (disabled || st.backgroundImage === "none"),
+              faceSolid: !disabled || !face || rgb(getComputedStyle(face).backgroundColor).a === 1,
+              markIsText: mark === text,
+              mark: ratio(mark, panel),
+              border: ratio(st.borderTopColor, panel),
+            });
+          }
+          return out;
+        });
+      for (const mode of ["light", "dark"]) {
+        await p.evaluate((m) => (document.documentElement.dataset.mode = m), mode);
+        const found = await contrast();
+        const states = new Set(found.map((c) => c.state));
+        for (const s of ["confirmed", "stated", "model", "conflict", "disabled"])
+          assert.ok(states.has(s), `${mode}: no ${s} mark is drawn`);
+        for (const c of found) {
+          const at = `${mode}, ${c.state}`;
+          assert.ok(c.solid && c.faceSolid, `${at}: text sits on a hatch or a clear backing`);
+          assert.ok(c.markIsText, `${at}: the mark is not in the text colour`);
+          assert.ok(c.mark >= 4.5, `${at}: the mark's contrast is ${c.mark}:1`);
+          // an empty port has no state colour: its border is the plain rim
+          if (c.state !== "empty")
+            assert.ok(c.border >= 3, `${at}: the border's contrast is ${c.border}:1`);
+        }
+      }
+      await p.evaluate(() => delete document.documentElement.dataset.mode);
       // a picked port lights its path's nodes in the view
       const c1 = plate.find((c) => c.port === "c1");
       assert.ok(c1, "sw:cab has no c1 cell");

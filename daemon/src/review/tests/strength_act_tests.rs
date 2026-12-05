@@ -80,6 +80,9 @@ async fn every_controlled_act_needs_a_recent_second_factor() {
     let weak = signed(&env, &env.viewer, &approvers, &["pwd"], 5);
     let stale = signed(&env, &env.viewer, &approvers, &["pwd", "mfa"], 301);
     let ok = strong(&env, &env.viewer, &approvers);
+    // the sign-in's own auth_time: recomputing it from the clock after the
+    // act would race a second boundary
+    let presented = ok.sign_in.as_ref().unwrap().auth_time.unwrap();
 
     let approve = json!({"kb_id": KB, "revision_id": revs[0]});
     let relayed = json!({"kb_id": KB, "revision_id": revs[0], "amr": ["mfa"],
@@ -106,7 +109,7 @@ async fn every_controlled_act_needs_a_recent_second_factor() {
         json!({"claim": "amr", "value": "mfa"}),
         "{s}"
     );
-    assert_eq!(s["auth_time"], json!(now_secs(&env) - 5), "{s}");
+    assert_eq!(s["auth_time"], json!(presented), "{s}");
 
     let blob = put(&env, &pdf("signed")).await;
     let attach = json!({"kb_id": KB, "revision_id": revs[0], "blob_sha256": blob});
