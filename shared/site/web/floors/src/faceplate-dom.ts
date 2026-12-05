@@ -113,6 +113,11 @@ export interface FaceplateOptions {
   strings?: Partial<FaceplateStrings>;
   /** A cell was picked, or the pick cleared (null). */
   onPick?: (pick: FaceplatePick | null) => void;
+  /**
+   * The heading level of the grids' titles, 2 to 6 (default 3), to sit under
+   * the host's own heading (WCAG 1.3.1). Anything else is the default.
+   */
+  headingLevel?: number;
 }
 
 export interface FaceplateHandle {
@@ -154,6 +159,10 @@ export function renderFaceplate(
     options.strings,
   );
   const f = faceplate(model, id);
+  const lv = options.headingLevel;
+  const heading =
+    `h${typeof lv === "number" && Number.isInteger(lv) && lv >= 2 && lv <= 6 ? lv : 3}` as
+      "h2" | "h3" | "h4" | "h5" | "h6";
   const labelOf = (n: string) => model.nodes.find((x) => x.id === n)?.label ?? n;
   /** A cell's name: "port, state", or on a panel "position N, state". */
   const said = (c: FaceplateCell, panel = false) =>
@@ -259,7 +268,7 @@ export function renderFaceplate(
     const name = [g.member ? labelOf(g.member) : undefined, slot].filter(Boolean).join(" · ");
     const label = g.panel ? words.positions : name || words.chassis;
     const section = el("section", "mae-faceplate-section");
-    section.append(el("h3", "mae-faceplate-title", label));
+    section.append(el(heading, "mae-faceplate-title", label));
     const grid = group(label, g.cells, true, g.panel === true);
     grid.style.setProperty("grid-template-columns", `repeat(${g.cols}, var(--faceplate-cell))`);
     section.append(grid);
@@ -267,7 +276,7 @@ export function renderFaceplate(
   }
   if (f.logical.length > 0) {
     const section = el("section", "mae-faceplate-section");
-    section.append(el("h3", "mae-faceplate-title", words.logical));
+    section.append(el(heading, "mae-faceplate-title", words.logical));
     section.append(group(words.logical, f.logical, false));
     root.append(section);
   }

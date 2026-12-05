@@ -37,6 +37,11 @@ export interface FaceplateOptions {
     strings?: Partial<FaceplateStrings>;
     /** A cell was picked, or the pick cleared (null). */
     onPick?: (pick: FaceplatePick | null) => void;
+    /**
+     * The heading level of the grids' titles, 2 to 6 (default 3), to sit under
+     * the host's own heading (WCAG 1.3.1). Anything else is the default.
+     */
+    headingLevel?: number;
 }
 export interface FaceplateHandle {
     /** Pick a port (as a click does), or clear with null; an unknown port clears. */

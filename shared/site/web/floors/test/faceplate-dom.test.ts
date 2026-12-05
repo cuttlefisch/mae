@@ -169,6 +169,27 @@ describe("renderFaceplate", () => {
     expect(cell(es.host, "2").getAttribute("aria-label")).toBe("posición 2, en conflicto");
   });
 
+  it("titles its grids at the heading level a host asks for, else 3", () => {
+    const levels = (headingLevel?: number) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      renderFaceplate(
+        host,
+        inventory(),
+        "stk:core",
+        headingLevel === undefined ? {} : { headingLevel },
+      );
+      const titles = [...host.querySelectorAll(".mae-faceplate-title")];
+      expect(titles.length).toBeGreaterThan(1);
+      return [...new Set(titles.map((t) => t.tagName))];
+    };
+    expect(levels()).toEqual(["H3"]);
+    expect(levels(4)).toEqual(["H4"]);
+    expect(levels(2)).toEqual(["H2"]);
+    expect(levels(6)).toEqual(["H6"]);
+    for (const bad of [1, 7, 2.5, Number.NaN]) expect(levels(bad), String(bad)).toEqual(["H3"]);
+  });
+
   it("draws nothing for a node with no table, and destroy removes what it drew", () => {
     const { host, h } = open("room:server");
     expect(host.querySelectorAll(".mae-faceplate-cell")).toHaveLength(0);
