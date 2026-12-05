@@ -205,7 +205,7 @@ export function faceplate(model: FloorModel, id: string): Faceplate {
 }
 
 /** One step of a path: a port of a node, or a position on a patch panel. */
-export type PathStep = PortEnd | { panel: string; patch_port?: string };
+export type PortPathStep = PortEnd | { panel: string; patch_port?: string };
 /** A port of a node; the far end of a connection may name no port (E3). */
 type PortEnd = { node: string; port?: string };
 
@@ -215,8 +215,8 @@ interface Step {
   to: string;
   way: Way;
   /** What lies between: a panel position on a connection through a panel. */
-  via: PathStep[];
-  end: PathStep;
+  via: PortPathStep[];
+  end: PortPathStep;
 }
 
 /**
@@ -227,7 +227,7 @@ interface Step {
  * port with more than two ways out takes its ways up, then a lone connection
  * or a lone way down.
  */
-export function portPath(model: FloorModel, node: string, port: string): PathStep[] {
+export function portPath(model: FloorModel, node: string, port: string): PortPathStep[] {
   const rows = (n: string) => model.ports[n] ?? [];
   if (!rows(node).some((r) => r.port === port)) return [];
   const key = (n: string, p?: string) => `${n}\u0000${p ?? ""}`;
@@ -235,7 +235,7 @@ export function portPath(model: FloorModel, node: string, port: string): PathSte
   const next = new Map<string, Step[]>();
   const add = (from: string, s: Step) => next.set(from, [...(next.get(from) ?? []), s]);
   /** `a` to `b`; `up` when b is a's parent or LAG. */
-  const join = (a: PortEnd, b: PortEnd, via: PathStep[], up: boolean) => {
+  const join = (a: PortEnd, b: PortEnd, via: PortPathStep[], up: boolean) => {
     const [ka, kb] = [key(a.node, a.port), key(b.node, b.port)];
     add(ka, { to: kb, way: up ? "up" : "across", via, end: b });
     add(kb, { to: ka, way: up ? "down" : "across", via: [...via].reverse(), end: a });
@@ -251,7 +251,7 @@ export function portPath(model: FloorModel, node: string, port: string): PathSte
   for (const l of model.port_links) {
     const [ra, rb] = [rowOf(l.a.node, l.a.port), rowOf(l.b.node, l.b.port)];
     const patched = ra?.panel !== undefined ? ra : rb?.panel !== undefined ? rb : undefined;
-    const via: PathStep[] = patched
+    const via: PortPathStep[] = patched
       ? [
           {
             panel: patched.panel!,
@@ -274,8 +274,8 @@ export function portPath(model: FloorModel, node: string, port: string): PathSte
     const ups = ahead.filter((x) => x.way === "up");
     return ups.length === 1 ? ups[0] : ahead.length === 1 ? ahead[0] : undefined;
   };
-  const extend = (first: Step): PathStep[] => {
-    const out: PathStep[] = [];
+  const extend = (first: Step): PortPathStep[] => {
+    const out: PortPathStep[] = [];
     for (let s: Step | undefined = first; s; s = onward(s.to)) {
       out.push(...s.via, s.end);
       seen.add(s.to);
@@ -291,7 +291,7 @@ export function portPath(model: FloorModel, node: string, port: string): PathSte
     all.length <= 2
       ? all
       : [...all.filter((x) => x.way === "up"), ...lone("across"), ...lone("down")].slice(0, 2);
-  const here: PathStep = { node, port };
+  const here: PortPathStep = { node, port };
   // the second way may already be on the first (a LAG's two members meet again)
   const [a, b] = dirs.map((d) => (seen.has(d.to) ? [] : extend(d)));
   if (!a?.length) return [here, ...(b ?? [])];

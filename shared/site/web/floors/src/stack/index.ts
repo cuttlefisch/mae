@@ -21,6 +21,30 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+// A device's faceplate and the path through a port (B12).
+export {
+  CELL_STATES,
+  FACEPLATE_COLUMNS,
+  cellState,
+  faceplate,
+  onFaceplate,
+  portNumber,
+  portPath,
+  type CellState,
+  type Faceplate,
+  type FaceplateCell,
+  type FaceplateGrid,
+  type PortPathStep,
+} from "../faceplate";
+export {
+  STATE_MARKS,
+  faceplateStrings,
+  renderFaceplate,
+  type FaceplateHandle,
+  type FaceplateOptions,
+  type FaceplatePick,
+  type FaceplateStrings,
+} from "../faceplate-dom";
 // What an inspector shows of a selection's ports (B10, B12).
 export {
   inspectPorts,

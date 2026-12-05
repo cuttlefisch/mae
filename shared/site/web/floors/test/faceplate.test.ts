@@ -11,7 +11,7 @@ import {
   portNumber,
   portPath,
   type CellState,
-  type PathStep,
+  type PortPathStep,
 } from "../src/faceplate";
 import type { InspectedRow } from "../src/inspect";
 import type { FloorModel, PortLink, PortRow } from "../src/model";
@@ -232,8 +232,8 @@ describe("the layout", () => {
 });
 
 describe("the path through a port", () => {
-  const isPort = (s: PathStep): s is { node: string; port?: string } => "node" in s;
-  const key = (s: PathStep) =>
+  const isPort = (s: PortPathStep): s is { node: string; port?: string } => "node" in s;
+  const key = (s: PortPathStep) =>
     isPort(s) ? `${s.node} ${s.port ?? ""}` : `panel ${s.panel} ${s.patch_port ?? ""}`;
 
   it("passes each port once, from the start, along stated steps only", () => {
