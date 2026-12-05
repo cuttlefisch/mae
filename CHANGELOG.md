@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.257] - 2026-12-05
+## [0.14.258] - 2026-12-05
 
 
 
@@ -16,11 +16,19 @@ All notable changes to this project will be documented in this file.
 - *(floors)* Inspector helpers for a selection's ports (B10, B12) ([92ba66e](https://github.com/cuttlefisch/mae/commit/92ba66ead294f2ab0432f029b83788983a984414))
 - *(floors)* A stack is a region over its members (B10) ([3035858](https://github.com/cuttlefisch/mae/commit/3035858a0027bf0e0383b7c196db20e704ff41a3))
 - *(floors)* Home frames the stack on its projected bounds ([39942bd](https://github.com/cuttlefisch/mae/commit/39942bd42ad07585809cb3323942eadb59e50093))
+- *(floors)* Which regions a camera collapses to a count (B11) ([26de005](https://github.com/cuttlefisch/mae/commit/26de00539f5151570ad957017b74bb9721c0f0d4))
+- *(floors)* The scene, links and lighting a collapse draws (B11) ([a4976e4](https://github.com/cuttlefisch/mae/commit/a4976e40e47c118542a69c12d844019d6740379c))
+- *(floors)* A region too small to click draws as a count (B11) ([678207c](https://github.com/cuttlefisch/mae/commit/678207cf9eec4ef18eb439300e5af927cb456961))
 
 ### Bug Fixes
 
 - *(floors)* Plain region-label attributes, self-protecting buttons, raised focus ([c9357ec](https://github.com/cuttlefisch/mae/commit/c9357ecfa41e386fa16b599fec8d327a70773e08))
 - *(floors)* A floor's label stands clear of every slab ([0864f93](https://github.com/cuttlefisch/mae/commit/0864f9352c92a114229421d2e539cdc6ef39c587))
+
+### Performance
+
+- *(scheme)* Fixnum fast paths for + - * and allocation-free comparisons ([282e15a](https://github.com/cuttlefisch/mae/commit/282e15ad0f7660dae86bea2706ec358598ddf2b5))
+- *(scheme)* Fold is generic, so the checked i64 operation inlines ([21bdb9a](https://github.com/cuttlefisch/mae/commit/21bdb9aabe76b9311a26bafe3cda8acd47141b70))
 
 ### Documentation
 
@@ -30,6 +38,11 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(floors)* B2's fields, and the stack's 2D cell by its rule ([2bd4027](https://github.com/cuttlefisch/mae/commit/2bd4027db4f8cd341ed24f4ee23d36237ef93ee0))
+- *(scheme)* Keep the fast-path property test's regression seeds ([99c7eff](https://github.com/cuttlefisch/mae/commit/99c7effde77c6550c030cd04b161249add2c42d3))
+
+### Miscellaneous
+
+- Bump version to 0.14.257 ([17fb228](https://github.com/cuttlefisch/mae/commit/17fb228849f8e640a7898cc7b5a516b3e8f7323d))
 
 ## [0.14.256] - 2026-12-05
 
