@@ -9,15 +9,16 @@
 //!
 //! **Trial deletion** (Bacon and Rajan, 2001; CPython's `gc` module works the
 //! same way): from the candidates, explore the subgraph of cells and closures
-//! (with [`Reach::All`], also pairs and vectors). A node's references from
+//! (with [`Reach::All`], also pairs, vectors, hash tables and continuations).
+//! A node's references from
 //! outside that subgraph are its strong count minus the edges found inside
 //! it. Every node with an outside reference is live, and so is everything it
-//! reaches; the rest is garbage, and clearing its cells and vectors breaks
-//! every cycle in it, because pairs and a closure's captures are immutable,
-//! so each cycle passes through a cell or a vector.
+//! reaches; the rest is garbage, and clearing its cells, vectors and tables
+//! breaks every cycle in it: pairs, a closure's captures and a continuation
+//! are immutable once made, so each cycle passes through one of those three.
 //!
 //! It is conservative by construction: a reference the walk does not see (a
-//! VM frame, a continuation, a hash table, a library environment, Rust code
+//! VM frame, a library environment, a constant in compiled code, Rust code
 //! holding an `Rc`) only ever counts as an outside reference, so it can keep
 //! garbage alive but never makes a live node look dead. A walk that cannot
 //! finish (a cell already borrowed, or more nodes than the budget) changes
@@ -27,7 +28,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use crate::value::{Closure, ConsCell, Value};
+use crate::hash_table::HashTable;
+use crate::value::{Closure, ConsCell, Continuation, Value};
 
 type Cell = Rc<RefCell<Value>>;
 
@@ -48,7 +50,7 @@ pub enum Reach {
     /// Cells and closures: the automatic collection, whose cost does not
     /// depend on the size of the data closures hold.
     Closures,
-    /// Also pairs and vectors: `(gc-collect!)`.
+    /// Also pairs, vectors, hash tables and continuations: `(gc-collect!)`.
     All,
 }
 
@@ -57,7 +59,8 @@ pub enum Reach {
 pub struct Outcome {
     /// Nodes walked.
     pub visited: usize,
-    /// Cells and vectors cleared because only garbage could reach them.
+    /// Cells, vectors and tables cleared because only garbage could reach
+    /// them.
     pub cleared: usize,
 }
 
@@ -66,6 +69,8 @@ enum Node {
     Closure(Rc<Closure>),
     Pair(Rc<ConsCell>),
     Vector(Rc<RefCell<Vec<Value>>>),
+    Table(Rc<RefCell<HashTable>>),
+    Continuation(Rc<Continuation>),
 }
 
 impl Node {
@@ -75,6 +80,8 @@ impl Node {
             Node::Closure(c) => Rc::as_ptr(c) as *const () as usize,
             Node::Pair(p) => Rc::as_ptr(p) as *const () as usize,
             Node::Vector(v) => Rc::as_ptr(v) as *const () as usize,
+            Node::Table(t) => Rc::as_ptr(t) as *const () as usize,
+            Node::Continuation(k) => Rc::as_ptr(k) as *const () as usize,
         }
     }
 
@@ -84,11 +91,14 @@ impl Node {
             Node::Closure(c) => Rc::strong_count(c),
             Node::Pair(p) => Rc::strong_count(p),
             Node::Vector(v) => Rc::strong_count(v),
+            Node::Table(t) => Rc::strong_count(t),
+            Node::Continuation(k) => Rc::strong_count(k),
         }
     }
 
     /// The nodes this one holds a strong reference to, one per reference;
-    /// `None` when a cell or vector is borrowed, so the walk must give up.
+    /// `None` when a cell, vector or table is borrowed, so the walk must
+    /// give up.
     fn children(&self, reach: Reach) -> Option<Vec<Node>> {
         let mut out = Vec::new();
         match self {
@@ -103,16 +113,44 @@ impl Node {
                     out.extend(as_node(item, reach));
                 }
             }
+            // A key is kept as given: a pair or vector key is a reference.
+            Node::Table(t) => {
+                for (key, value) in t.try_borrow().ok()?.entries.values() {
+                    out.extend(as_node(key, reach));
+                    out.extend(as_node(value, reach));
+                }
+            }
+            Node::Continuation(k) => continuation_children(k, reach, &mut out),
         }
         Some(out)
+    }
+}
+
+/// A continuation's references: its saved stack, each saved frame's
+/// captured cells (one edge per `Rc`, so a cell held twice is two edges) and
+/// closure, and its dynamic-wind thunks. A frame's module environment is not
+/// walked: it only ever counts as an outside reference.
+fn continuation_children(k: &Continuation, reach: Reach, out: &mut Vec<Node>) {
+    out.extend(k.stack.iter().filter_map(|v| as_node(v, reach)));
+    for frame in &k.frames {
+        out.extend(frame.upvalues.iter().cloned().map(Node::Cell));
+        out.extend(frame.local_cells.values().cloned().map(Node::Cell));
+        out.extend(frame.closure.iter().cloned().map(Node::Closure));
+    }
+    for w in &k.winders {
+        out.extend(as_node(&w.before, reach));
+        out.extend(as_node(&w.after, reach));
     }
 }
 
 fn as_node(value: &Value, reach: Reach) -> Option<Node> {
     match value {
         Value::Closure(c) => Some(Node::Closure(c.clone())),
-        Value::Pair(p) if reach == Reach::All => Some(Node::Pair(p.clone())),
-        Value::Vector(v) if reach == Reach::All => Some(Node::Vector(v.clone())),
+        _ if reach == Reach::Closures => None,
+        Value::Pair(p) => Some(Node::Pair(p.clone())),
+        Value::Vector(v) => Some(Node::Vector(v.clone())),
+        Value::HashTable(t) => Some(Node::Table(t.clone())),
+        Value::Continuation(k) => Some(Node::Continuation(k.clone())),
         _ => None,
     }
 }
@@ -224,7 +262,7 @@ impl Graph {
         Some(graph)
     }
 
-    /// Clear every cell and vector that no outside reference reaches, and
+    /// Clear every cell, vector and table that no outside reference reaches, and
     /// return how many. Consumes the graph: its clones must be gone before
     /// the cleared values drop, or they would keep each other alive.
     fn clear_garbage(self) -> usize {
@@ -269,7 +307,16 @@ impl Graph {
                         cleared += 1;
                     }
                 }
-                Node::Closure(_) | Node::Pair(_) => {}
+                Node::Table(t) => {
+                    if let Ok(mut t) = t.try_borrow_mut() {
+                        for (_, (key, value)) in t.entries.drain(..) {
+                            dropped.push(key);
+                            dropped.push(value);
+                        }
+                        cleared += 1;
+                    }
+                }
+                Node::Closure(_) | Node::Pair(_) | Node::Continuation(_) => {}
             }
         }
         drop(self);

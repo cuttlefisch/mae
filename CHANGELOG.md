@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.261] - 2026-12-05
+
+
+
+
+### Bug Fixes
+
+- *(scheme)* Free compiled code once nothing can run it ([11d778f](https://github.com/cuttlefisch/mae/commit/11d778f6f8674c9b4d22949d5485533a9b299b19))
+- *(scheme)* A full collection walks hash tables and continuations ([c887110](https://github.com/cuttlefisch/mae/commit/c8871101c009ce8edf63d6991eefe3f67a034c9b))
+
 ## [0.14.260] - 2026-12-05
 
 
@@ -14,6 +24,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(review)* Compare the recorded auth_time with the presented one ([b254e55](https://github.com/cuttlefisch/mae/commit/b254e5573e601df0b6c0c5764e24b57737d258f5))
+
+### Miscellaneous
+
+- Bump version to 0.14.260 ([cf71d80](https://github.com/cuttlefisch/mae/commit/cf71d804aa9d3597e6dfa3e57c0250112b675eed))
 
 ## [0.14.259] - 2026-12-05
 

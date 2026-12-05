@@ -9,7 +9,7 @@
 
 use crate::lisp_error::{Arity, LispError};
 use crate::permission::tier;
-use crate::value::Value;
+use crate::value::{Closure, Value};
 use crate::vm::Vm;
 
 /// Structured function documentation extracted from the live VM.
@@ -60,7 +60,7 @@ pub fn function_registry(vm: &Vm) -> Vec<FunctionDoc> {
                 });
             }
             Value::Closure(c) => {
-                let (file, line) = closure_source(vm, c.code_id);
+                let (file, line) = closure_source(c);
                 docs.push(FunctionDoc {
                     name: name.clone(),
                     doc: c.doc.clone().unwrap_or_default(),
@@ -105,7 +105,7 @@ pub fn describe_function(vm: &Vm, name: &str) -> Option<FunctionDoc> {
                 });
             }
             Value::Closure(c) => {
-                let (file, line) = closure_source(vm, c.code_id);
+                let (file, line) = closure_source(c);
                 return Some(FunctionDoc {
                     name: name.to_string(),
                     doc: c.doc.clone().unwrap_or_default(),
@@ -166,25 +166,19 @@ pub fn format_doc(doc: &FunctionDoc) -> String {
 }
 
 /// Extract source file and line for a closure's code object.
-fn closure_source(vm: &Vm, code_id: usize) -> (Option<String>, Option<u32>) {
-    if let Some(code) = vm.code_pool().get(code_id) {
-        // Try CodeObject.source first, then fall back to first source_map entry
-        let loc = code
-            .source
-            .as_ref()
-            .or_else(|| code.source_map.iter().flatten().next());
-        if let Some(loc) = loc {
-            let file = if loc.file == "<eval>" {
-                None
-            } else {
-                Some(loc.file.clone())
-            };
+pub(crate) fn closure_source(closure: &Closure) -> (Option<String>, Option<u32>) {
+    let code = &closure.code;
+    // Try CodeObject.source first, then fall back to first source_map entry
+    let loc = code
+        .source
+        .as_ref()
+        .or_else(|| code.source_map.iter().flatten().next());
+    match loc {
+        Some(loc) => {
+            let file = (loc.file != "<eval>").then(|| loc.file.clone());
             (file, Some(loc.line))
-        } else {
-            (None, None)
         }
-    } else {
-        (None, None)
+        None => (None, None),
     }
 }
 
@@ -241,7 +235,7 @@ pub fn register_introspection(vm: &mut Vm) {
         },
     );
 
-    // (gc-collect!) → number of cells and vectors cleared, or #f when the
+    // (gc-collect!) → number of cells, vectors and tables cleared, or #f when the
     // collection could not finish (a cell in use, or over budget).
     let cycles = vm.cycles.clone();
     vm.register_fn(
@@ -249,8 +243,9 @@ pub fn register_introspection(vm: &mut Vm) {
         "Run a full cycle collection now. The heap is refcounted, so \
          anything outside a cycle is already freed when its last reference \
          drops; this finds the cycles only garbage can reach (through closures, \
-         the variables they capture, pairs and vectors) and breaks them. \
-         Returns how many cells and vectors it cleared, or #f when it could not \
+         the variables they capture, pairs, vectors, hash tables and \
+         continuations) and breaks them. Returns how many cells, vectors and \
+         tables it cleared, or #f when it could not \
          finish and changed nothing. Collections also run automatically.",
         Arity::Fixed(0),
         tier::PURE,
@@ -543,6 +538,61 @@ mod tests {
         let mut vm = test_vm();
         let result = vm.eval("(gc-collect!)");
         assert!(result.is_ok());
+    }
+
+    /// Cleared by one full collection, after `setup` has run and returned.
+    fn cleared_after(setup: &str) -> i64 {
+        let mut vm = test_vm();
+        vm.eval(setup).expect("setup runs");
+        vm.eval("(gc-collect!)").expect("first collection");
+        // Run `(make)` twice more: the cycles it leaves are the only garbage.
+        vm.eval("(make)").expect("make runs");
+        vm.eval("(make)").expect("make runs");
+        match vm.eval("(gc-collect!)").expect("collects") {
+            Value::Int(n) => n,
+            other => panic!("the collection did not finish: {other}"),
+        }
+    }
+
+    #[test]
+    fn gc_collect_breaks_a_cycle_through_a_hash_table() {
+        // t's cell holds t, t holds f, f captures t's cell.
+        let n = cleared_after(
+            "(define (make)
+               (let ((t (make-hash-table)))
+                 (let ((f (lambda () t)))
+                   (hash-table-set! t 'self f)
+                   (set! t t)
+                   #t)))",
+        );
+        assert!(n >= 2, "each table cycle is cleared once: {n}");
+        let mut vm = test_vm();
+        vm.eval(
+            "(define keep (make-hash-table))
+             (define (keep!)
+               (let ((t keep))
+                 (hash-table-set! keep 'self (lambda () (set! t t) t))))
+             (keep!)",
+        )
+        .unwrap();
+        vm.eval("(gc-collect!)").unwrap();
+        // A table a global still holds keeps what it holds.
+        let alive = vm
+            .eval("(eq? ((hash-table-ref/default keep 'self #f)) keep)")
+            .unwrap();
+        assert_eq!(alive, Value::Bool(true));
+    }
+
+    #[test]
+    fn gc_collect_breaks_a_cycle_through_a_continuation() {
+        // k's cell holds the continuation; its saved frame holds k's cell.
+        let n = cleared_after(
+            "(define (make)
+               (let ((k #f))
+                 (call/cc (lambda (c) (set! k c)))
+                 #t))",
+        );
+        assert!(n >= 2, "each continuation cycle is cleared once: {n}");
     }
 
     #[test]

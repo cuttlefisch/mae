@@ -8,13 +8,13 @@
 //! @stability: unstable (Phase 13)
 //! @since: 0.12.0
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::compiler::{CodeObject, Compiler, MacroDef, Op, UpvalueDesc};
+use crate::compiler::{Code, CodeObject, Compiler, MacroDef, Op, UpvalueDesc};
 use crate::env::Env;
 use crate::library::{self, LibraryRegistry};
 use crate::lisp_error::{Arity, LispError};
@@ -91,8 +91,8 @@ pub enum StepMode {
 /// A call frame on the VM stack.
 #[derive(Clone, Debug)]
 pub struct Frame {
-    /// Index into the code pool.
-    pub code_id: usize,
+    /// The code this frame runs.
+    pub code: Code,
     /// Instruction pointer.
     pub ip: usize,
     /// Base pointer (start of locals on the value stack).
@@ -128,7 +128,7 @@ enum ExceptionHandler {
     /// Guard-based handler: unwinds stack/frames and jumps to handler code.
     Guard {
         handler_ip: usize,
-        code_id: usize,
+        code: Code,
         stack_depth: usize,
         frame_depth: usize,
     },
@@ -155,8 +155,9 @@ pub struct Vm {
     frames: Vec<Frame>,
     /// Global environment.
     pub globals: Env,
-    /// Compiled code objects.
-    pub code_pool: Vec<CodeObject>,
+    /// How many code objects compiled by this VM are still alive. Code is
+    /// held by what can run it (`compiler::Code`), not by the VM.
+    live_code: Rc<Cell<usize>>,
     /// Maximum stack depth (prevent infinite recursion crashes).
     max_frames: usize,
     /// Macro definitions persisted across eval calls.
@@ -263,7 +264,7 @@ impl Vm {
             stack: Vec::with_capacity(1024),
             frames: Vec::with_capacity(256),
             globals: Env::new(),
-            code_pool: Vec::new(),
+            live_code: Rc::new(Cell::new(0)),
             max_frames: 10_000,
             macros: HashMap::new(),
             libraries: LibraryRegistry::new(),
@@ -290,11 +291,6 @@ impl Vm {
     /// Read-only access to macro definitions (for LSP introspection).
     pub fn macros(&self) -> &HashMap<String, MacroDef> {
         &self.macros
-    }
-
-    /// Read-only access to the code pool (for introspection / source maps).
-    pub fn code_pool(&self) -> &[CodeObject] {
-        &self.code_pool
     }
 
     /// Resolve a global variable name, checking module environment first.
@@ -362,10 +358,45 @@ impl Vm {
         }
     }
 
+    /// How many compiled code objects this VM holds.
+    pub(crate) fn code_objects(&self) -> usize {
+        self.live_code.get()
+    }
+
+    /// Install what one compilation produced and return its top-level code.
+    ///
+    /// The compiler numbers code objects in the order it finishes them, so a
+    /// lambda's code comes before the code that creates it. Each
+    /// `MakeClosure` index is turned into an index into the parent's
+    /// `children`, which holds the child itself: from here on, code is held
+    /// only by what can run it.
+    fn install(&self, pool: Vec<CodeObject>, top: usize) -> Result<Code, LispError> {
+        let mut installed: Vec<Code> = Vec::with_capacity(pool.len());
+        for (i, mut obj) in pool.into_iter().enumerate() {
+            let mut children = Vec::new();
+            for op in &mut obj.ops {
+                if let Op::MakeClosure(idx, _) = op {
+                    let child = installed.get(*idx).ok_or_else(|| {
+                        LispError::internal(format!(
+                            "code object {i} creates a closure from code {idx}, which is not compiled before it"
+                        ))
+                    })?;
+                    children.push(child.clone());
+                    *idx = children.len() - 1;
+                }
+            }
+            installed.push(obj.into_code(children, &self.live_code));
+        }
+        installed
+            .get(top)
+            .cloned()
+            .ok_or_else(|| LispError::internal(format!("no top-level code object {top}")))
+    }
+
     /// Return GC statistics as a Scheme association list.
     pub fn gc_stats_alist(&self) -> Value {
         let mut entries = self.gc_stats_now().entries();
-        entries.push(("code-pool-size", self.code_pool.len() as i64));
+        entries.push(("code-pool-size", self.code_objects() as i64));
         alist(entries)
     }
 
@@ -461,10 +492,10 @@ impl Vm {
 
     /// Evaluate a string of Scheme code with a source file name for diagnostics.
     pub fn eval_with_file(&mut self, code: &str, file: &str) -> Result<Value, LispError> {
-        let Some(code_id) = self.compile_source(code, file)? else {
+        let Some(code) = self.compile_source(code, file)? else {
             return Ok(Value::Void);
         };
-        let result = self.execute(code_id);
+        let result = self.execute(code);
 
         // Update GC stats
         self.gc_stats.eval_count += 1;
@@ -479,7 +510,7 @@ impl Vm {
     /// Read and compile `code` into this VM's code pool, returning the
     /// top-level code object to run, or `None` when nothing is left to run
     /// (empty input, or only imports, libraries and loads, which run here).
-    fn compile_source(&mut self, code: &str, file: &str) -> Result<Option<usize>, LispError> {
+    fn compile_source(&mut self, code: &str, file: &str) -> Result<Option<Code>, LispError> {
         let located_datums = reader::read_all_located(code, file)?;
         if located_datums.is_empty() {
             return Ok(None);
@@ -520,19 +551,7 @@ impl Vm {
         // Persist any new macro definitions back to the VM
         self.macros = compiler.macros;
 
-        // Merge compiled code into VM's pool
-        let base = self.code_pool.len();
-        // Adjust code_id references in the compiled code
-        for mut code_obj in compiler.code_pool {
-            // Adjust MakeClosure references
-            for op in &mut code_obj.ops {
-                if let Op::MakeClosure(ref mut idx, _) = op {
-                    *idx += base;
-                }
-            }
-            self.code_pool.push(code_obj);
-        }
-        Ok(Some(base + code_id))
+        self.install(compiler.code_pool, code_id).map(Some)
     }
 
     /// `eval` and `load` from running code: compile `code` and run it as a
@@ -546,12 +565,12 @@ impl Vm {
     /// iterations on a 2 MiB thread).
     fn push_source_frame(&mut self, code: &str, file: &str) -> Result<(), LispError> {
         match self.compile_source(code, file)? {
-            Some(code_id) => self.frames.push(Frame {
-                code_id,
+            Some(code) => self.frames.push(Frame {
+                name: code.name.clone(),
+                code,
                 ip: 0,
                 bp: self.stack.len(),
                 upvalues: Vec::new(),
-                name: self.code_pool[code_id].name.clone(),
                 local_cells: HashMap::new(),
                 module_env: None,
                 closure: None,
@@ -601,17 +620,8 @@ impl Vm {
         let code_id = compiler.compile_top_level_located(&to_compile)?;
         self.macros = compiler.macros;
 
-        let base = self.code_pool.len();
-        for mut code_obj in compiler.code_pool {
-            for op in &mut code_obj.ops {
-                if let Op::MakeClosure(ref mut idx, _) = op {
-                    *idx += base;
-                }
-            }
-            self.code_pool.push(code_obj);
-        }
-
-        let result = self.execute_yielding(base + code_id);
+        let code = self.install(compiler.code_pool, code_id)?;
+        let result = self.execute_yielding(code);
 
         self.gc_stats.eval_count += 1;
         if self.stack.len() > self.gc_stats.stack_hwm {
@@ -664,17 +674,8 @@ impl Vm {
         let code_id = compiler.compile_top_level_located(&to_compile)?;
         self.macros = compiler.macros;
 
-        let base = self.code_pool.len();
-        for mut code_obj in compiler.code_pool {
-            for op in &mut code_obj.ops {
-                if let Op::MakeClosure(ref mut idx, _) = op {
-                    *idx += base;
-                }
-            }
-            self.code_pool.push(code_obj);
-        }
-
-        let result = self.execute_yielding(base + code_id);
+        let code = self.install(compiler.code_pool, code_id)?;
+        let result = self.execute_yielding(code);
 
         self.gc_stats.eval_count += 1;
         if self.stack.len() > self.gc_stats.stack_hwm {
@@ -849,17 +850,8 @@ impl Vm {
             let code_id = compiler.compile_top_level(&lib_def.body)?;
             self.macros = compiler.macros;
 
-            let base = self.code_pool.len();
-            for mut code_obj in compiler.code_pool {
-                for op in &mut code_obj.ops {
-                    if let Op::MakeClosure(ref mut idx, _) = op {
-                        *idx += base;
-                    }
-                }
-                self.code_pool.push(code_obj);
-            }
-
-            self.execute(base + code_id)?;
+            let code = self.install(compiler.code_pool, code_id)?;
+            self.execute(code)?;
         }
 
         // The library_env was set before evaluation, and DefineGlobal
@@ -906,10 +898,10 @@ impl Vm {
         Ok(())
     }
 
-    /// Execute a code object by index.
-    fn execute(&mut self, code_id: usize) -> Result<Value, LispError> {
+    /// Execute a code object.
+    fn execute(&mut self, code: Code) -> Result<Value, LispError> {
         if self.frames.is_empty() {
-            return self.execute_here(code_id);
+            return self.execute_here(code);
         }
         // Entered from running code (a top-level `load` or `import` inside
         // text being evaluated): `run` returns only when every frame is gone,
@@ -919,7 +911,7 @@ impl Vm {
         let saved_frames = std::mem::take(&mut self.frames);
         let saved_handlers = std::mem::take(&mut self.handlers);
         let saved_winders = self.winders.clone();
-        let result = self.execute_here(code_id);
+        let result = self.execute_here(code);
         self.stack = saved_stack;
         self.frames = saved_frames;
         self.handlers = saved_handlers;
@@ -927,14 +919,14 @@ impl Vm {
         result
     }
 
-    fn execute_here(&mut self, code_id: usize) -> Result<Value, LispError> {
+    fn execute_here(&mut self, code: Code) -> Result<Value, LispError> {
         // Push initial frame
         self.frames.push(Frame {
-            code_id,
+            name: code.name.clone(),
+            code,
             ip: 0,
             bp: self.stack.len(),
             upvalues: Vec::new(),
-            name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
             closure: None,
@@ -996,13 +988,13 @@ impl Vm {
 
     /// Execute a code object, returning yield requests to the caller
     /// instead of blocking on them.
-    pub fn execute_yielding(&mut self, code_id: usize) -> Result<EvalResult, LispError> {
+    pub fn execute_yielding(&mut self, code: Code) -> Result<EvalResult, LispError> {
         self.frames.push(Frame {
-            code_id,
+            name: code.name.clone(),
+            code,
             ip: 0,
             bp: self.stack.len(),
             upvalues: Vec::new(),
-            name: self.code_pool[code_id].name.clone(),
             local_cells: HashMap::new(),
             module_env: None,
             closure: None,
@@ -1025,10 +1017,9 @@ impl Vm {
             }
 
             let frame = self.frames.last().unwrap();
-            let code_id = frame.code_id;
             let ip = frame.ip;
 
-            if ip >= self.code_pool[code_id].ops.len() {
+            if ip >= frame.code.ops.len() {
                 // End of code — implicit return
                 let result = self.stack.pop().unwrap_or(Value::Void);
                 let frame = self.frames.pop().unwrap();
@@ -1037,7 +1028,7 @@ impl Vm {
                 continue;
             }
 
-            let op = self.code_pool[code_id].ops[ip].clone();
+            let op = frame.code.ops[ip].clone();
             self.frames.last_mut().unwrap().ip += 1;
 
             match op {
@@ -1200,8 +1191,8 @@ impl Vm {
                 Op::Dup => self.dup_top(),
                 Op::Swap => self.swap_top(),
 
-                Op::MakeClosure(code_id, upvalue_descs) => {
-                    let code = &self.code_pool[code_id];
+                Op::MakeClosure(child, upvalue_descs) => {
+                    let code = self.frames.last().unwrap().code.children[child].clone();
                     let arity = if code.variadic {
                         Arity::Variadic(code.arity)
                     } else {
@@ -1251,11 +1242,11 @@ impl Vm {
                     }
 
                     let closure = Closure {
-                        code_id,
                         upvalues,
                         arity,
                         name: code.name.clone(),
                         doc: code.doc.clone(),
+                        code,
                         module_env: self.library_env.clone(),
                     };
                     self.stack.push(Value::Closure(Rc::new(closure)));
@@ -1276,7 +1267,7 @@ impl Vm {
                         .frames
                         .iter()
                         .map(|f| CallFrame {
-                            code_id: f.code_id,
+                            code: f.code.clone(),
                             ip: f.ip,
                             bp: f.bp,
                             function_name: f.name.clone(),
@@ -1382,7 +1373,7 @@ impl Vm {
                     let handler_ip = (frame.ip as i32 + offset) as usize;
                     self.handlers.push(ExceptionHandler::Guard {
                         handler_ip,
-                        code_id: frame.code_id,
+                        code: frame.code.clone(),
                         stack_depth: self.stack.len(),
                         frame_depth: self.frames.len(),
                     });
@@ -1544,7 +1535,7 @@ impl Vm {
                         }
                     }
 
-                    frame.code_id = closure.code_id;
+                    frame.code = closure.code.clone();
                     frame.ip = 0;
                     frame.bp = self.stack.len()
                         - if let Arity::Variadic(min) = &closure.arity {
@@ -1593,7 +1584,7 @@ impl Vm {
                     }
 
                     self.frames.push(Frame {
-                        code_id: closure.code_id,
+                        code: closure.code.clone(),
                         ip: 0,
                         bp,
                         upvalues: closure.upvalues.clone(),
@@ -1699,7 +1690,7 @@ impl Vm {
                     .frames
                     .iter()
                     .map(|cf| Frame {
-                        code_id: cf.code_id,
+                        code: cf.code.clone(),
                         ip: cf.ip,
                         bp: cf.bp,
                         upvalues: cf.upvalues.clone(),
@@ -1765,9 +1756,7 @@ impl Vm {
     /// Convert a `LispError::Yield` into `Ok(EvalResult::Yield)`.
     /// Check if we should break at the given line.
     fn should_break(&mut self, line: u32, frame: &Frame) -> bool {
-        let file = self
-            .code_pool
-            .get(frame.code_id)
+        let file = Some(&frame.code)
             .and_then(|c| {
                 c.source_map
                     .iter()
@@ -1806,9 +1795,7 @@ impl Vm {
 
     /// Build debugger frame info at a breakpoint.
     fn build_breakpoint_info(&self, line: u32, current_frame: &Frame) -> BreakpointInfo {
-        let file = self
-            .code_pool
-            .get(current_frame.code_id)
+        let file = Some(&current_frame.code)
             .and_then(|c| {
                 c.source_map
                     .iter()
@@ -1823,9 +1810,7 @@ impl Vm {
 
         // Parent frames from the stack
         for f in self.frames.iter().rev() {
-            let f_line = self
-                .code_pool
-                .get(f.code_id)
+            let f_line = Some(&f.code)
                 .and_then(|c| c.source_map.get(f.ip.saturating_sub(1)))
                 .and_then(|l| l.as_ref())
                 .map(|l| l.line)
@@ -1838,9 +1823,7 @@ impl Vm {
 
     /// Convert a VM frame to a debug frame for display.
     fn frame_to_debug(&self, frame: &Frame, line: u32) -> DebugFrame {
-        let file = self
-            .code_pool
-            .get(frame.code_id)
+        let file = Some(&frame.code)
             .and_then(|c| {
                 c.source_map
                     .iter()
@@ -1954,7 +1937,7 @@ impl Vm {
             match handler {
                 ExceptionHandler::Guard {
                     handler_ip,
-                    code_id,
+                    code,
                     stack_depth,
                     frame_depth,
                 } => {
@@ -1963,7 +1946,7 @@ impl Vm {
                     self.stack.push(exception);
                     if let Some(frame) = self.frames.last_mut() {
                         frame.ip = handler_ip;
-                        frame.code_id = code_id;
+                        frame.code = code;
                     }
                     Ok(())
                 }
@@ -2032,7 +2015,7 @@ impl Vm {
             .iter()
             .rev()
             .map(|f| {
-                let loc = self.code_pool.get(f.code_id).and_then(|code| {
+                let loc = Some(&f.code).and_then(|code| {
                     if f.ip > 0 {
                         code.source_map.get(f.ip - 1).cloned().flatten()
                     } else {
@@ -2056,6 +2039,10 @@ use crate::lisp_error::SourceLocation;
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+#[path = "code_lifetime_tests.rs"]
+mod code_lifetime_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2910,14 +2897,19 @@ mod tests {
         assert_eq!(err.message(), "yield: wait-for-file /tmp/foo (3000ms)");
     }
 
+    /// The top-level code object compiling `src` produces. (A VM frees it
+    /// once it has run, so these tests read the compiler's output.)
+    fn compiled_top_level(src: &str, file: &str) -> CodeObject {
+        let located = reader::read_all_located(src, file).unwrap();
+        let mut compiler = Compiler::new();
+        let top = compiler.compile_top_level_located(&located).unwrap();
+        compiler.code_pool.swap_remove(top)
+    }
+
     #[test]
     fn source_map_populated_after_eval() {
-        let mut vm = Vm::new();
-        register_builtins(&mut vm);
-        vm.eval_with_file("(define x 42)\n(define y (+ x 1))", "test.scm")
-            .unwrap();
-        // The last code object should have source map entries
-        let code = vm.code_pool.last().unwrap();
+        // The top-level code object should have source map entries
+        let code = compiled_top_level("(define x 42)\n(define y (+ x 1))", "test.scm");
         // At least some entries should be non-None
         let non_none = code.source_map.iter().filter(|l| l.is_some()).count();
         assert!(
@@ -2934,11 +2926,7 @@ mod tests {
 
     #[test]
     fn source_map_tracks_lines() {
-        let mut vm = Vm::new();
-        register_builtins(&mut vm);
-        vm.eval_with_file("(define a 1)\n(define b 2)\n(define c 3)", "multi.scm")
-            .unwrap();
-        let code = vm.code_pool.last().unwrap();
+        let code = compiled_top_level("(define a 1)\n(define b 2)\n(define c 3)", "multi.scm");
         // Collect unique lines from source map
         let lines: std::collections::HashSet<u32> = code
             .source_map
