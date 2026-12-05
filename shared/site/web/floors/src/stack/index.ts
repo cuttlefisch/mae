@@ -21,6 +21,23 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+// ADR-121 Amendment 3's fields, as the model carries them.
+export type {
+  AddressConflict,
+  ConflictReason,
+  End,
+  Evidence,
+  IfType,
+  InventoryError,
+  LinkKind,
+  ModuleRow,
+  ModuleState,
+  PanelUse,
+  RowInventory,
+  RowStatus,
+  SourceInfo,
+  Use,
+} from "../inventory";
 // What a selection reveals: the one reading the view itself uses, so a host
 // listing a selection's ties agrees with what is lit.
 export { ties, type Stair, type Ties } from "../selection";

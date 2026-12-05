@@ -12,8 +12,13 @@ const path = resolve(
   "../../../kb/tests/fixtures/floor-inventory/expected/floor_model.json",
 );
 
+/** The inventory golden as the producer wrote it: raw JSON, as a host passes it. */
+export function inventoryDoc(): Record<string, unknown> {
+  return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+}
+
 export function inventory(): FloorModel {
-  return parseModel(JSON.parse(readFileSync(path, "utf8")));
+  return parseModel(inventoryDoc());
 }
 
 /** mulberry32: a small seeded PRNG, so a failing case is reproducible from its seed. */

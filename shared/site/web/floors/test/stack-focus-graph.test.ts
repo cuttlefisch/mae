@@ -100,6 +100,12 @@ function synthetic(seed: number, n: number): FloorModel {
     port_conflicts: [],
     position_conflicts: [],
     position_errors: [],
+    members: {},
+    modules: {},
+    sources: {},
+    panels: {},
+    address_conflicts: [],
+    inventory_errors: [],
   };
 }
 
