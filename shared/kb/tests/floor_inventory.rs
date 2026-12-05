@@ -581,12 +581,15 @@ fn every_planted_error_is_named_and_nothing_more() {
     assert_eq!(
         got,
         [
+            ("app:cl-app", None, "region-on-other-floor", Some("cl:prod")),
             (
                 "dev:array-2",
                 Some("a-fc2"),
                 "combo-dangling",
                 Some("a-fc9")
             ),
+            ("dev:cab-2", Some("eth0"), "cable-shared", Some("K-9")),
+            ("dev:cab-3", Some("eth0"), "cable-shared", Some("K-9")),
             ("dev:host-1", None, "unknown-module-state", Some("rumoured")),
             (
                 "dev:host-1",
@@ -622,6 +625,7 @@ fn every_planted_error_is_named_and_nothing_more() {
             ("sw:c6", None, "member-of-two-stacks", None),
             ("sw:c6", None, "model-needs-stack", Some("hw:sw24")),
             ("sw:c7", None, "model-names-no-member", Some("hw:desk8")),
+            ("vm:c-3", None, "host-not-in-cluster", Some("hv:n3")),
         ]
     );
 }
@@ -1021,4 +1025,163 @@ fn status_splits_into_its_fields_and_sources_carry_evidence() {
         "only cited sources: not src:uncited, nor src:srv1-sheet (every row of it the host states)"
     );
     assert_eq!(m.sources["src:migration"].label, "Migration plan");
+}
+
+// ---- cabling and clusters (ADR-121 Amendment 3, E10, E12): `map/cabling.org` ----
+
+fn errors_at<'a>(
+    m: &'a FloorModel,
+    nodes: &[&str],
+) -> Vec<(&'a str, Option<&'a str>, &'a str, Option<&'a str>)> {
+    m.inventory_errors
+        .iter()
+        .filter(|e| nodes.contains(&e.node.as_str()))
+        .map(|e| {
+            (
+                e.node.as_str(),
+                e.port.as_deref(),
+                e.reason,
+                e.value.as_deref(),
+            )
+        })
+        .collect()
+}
+
+/// A panel's uses, in position order, and a position two connections pass
+/// through: a conflict at the panel's position, neither drawn. The near
+/// misses: both ends of one connection naming one position, a position
+/// unknown, and a `patch` written as text.
+#[test]
+fn a_panel_lists_its_uses_and_a_shared_position_is_contested() {
+    let m = model(Audience::Editor);
+    let uses: Vec<(Option<&str>, &str, &str)> = m.panels["pp:a"]
+        .iter()
+        .map(|u| {
+            (
+                u.patch_port.as_deref(),
+                u.a.node.as_str(),
+                u.b.port.as_deref().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            (None, "dev:cab-4", "c5"),
+            (Some("1"), "dev:cab-1", "c1"),
+            (Some("2"), "dev:cab-2", "c2"),
+            (Some("2"), "dev:cab-3", "c3")
+        ]
+    );
+    assert_eq!(m.panels.len(), 1, "a text patch names no panel");
+    let both = |d: &str, p: &str| link((d, "eth0"), ("sw:cab", p), &[d, "sw:cab"]);
+    let shared: Vec<&PortConflict> = m
+        .port_conflicts
+        .iter()
+        .filter(|c| c.node == "pp:a")
+        .collect();
+    assert_eq!(
+        shared,
+        [&PortConflict {
+            node: "pp:a".into(),
+            port: "2".into(),
+            claims: vec![both("dev:cab-2", "c2"), both("dev:cab-3", "c3")],
+            reason: Some("patch-port-shared"),
+        }]
+    );
+    assert!(links_at(&m, "sw:cab", "c2").is_empty() && links_at(&m, "sw:cab", "c3").is_empty());
+    assert_eq!(links_at(&m, "sw:cab", "c1"), [&both("dev:cab-1", "c1")]);
+    assert_eq!(links_at(&m, "sw:cab", "c5"), [&both("dev:cab-4", "c5")]);
+    let c4 = row(&m, "sw:cab", "c4");
+    assert_eq!(
+        (c4.panel.as_deref(), text(c4, "patch").as_deref()),
+        (None, Some("PP-9:4"))
+    );
+    assert_eq!(links_at(&m, "sw:cab", "c4").len(), 1);
+    let c1 = row(&m, "sw:cab", "c1");
+    assert_eq!(
+        (
+            c1.panel.as_deref(),
+            c1.patch_port.as_deref(),
+            c1.cable.as_deref()
+        ),
+        (Some("pp:a"), Some("1"), Some("K-1"))
+    );
+    assert_eq!(
+        text(c1, "patch"),
+        None,
+        "a linked patch is the row's panel, not a text cell"
+    );
+    assert_eq!(
+        errors_at(&m, &["dev:cab-1", "dev:cab-2", "dev:cab-3", "sw:cab"]),
+        [
+            ("dev:cab-2", Some("eth0"), "cable-shared", Some("K-9")),
+            ("dev:cab-3", Some("eth0"), "cable-shared", Some("K-9")),
+        ],
+        "K-1 on both ends of one connection is fine"
+    );
+}
+
+/// A cluster is a hull over its hosts; a VM placed in it joins the hull
+/// with no anchor to it. The near misses: a host outside the cluster, a
+/// cluster with no hosts, and a node on another floor.
+#[test]
+fn a_cluster_holds_its_vms_and_a_host_outside_it_is_named() {
+    let m = model(Audience::Editor);
+    let prod = m
+        .regions
+        .iter()
+        .find(|r| r.id == "cl:prod")
+        .expect("a region");
+    assert_eq!(prod.floor, "layer:hosts");
+    assert_eq!(
+        prod.members,
+        ["hv:n1", "hv:n2", "vm:c-1", "vm:c-2", "vm:c-3"]
+    );
+    assert!(
+        !m.regions.iter().any(|r| r.id == "cl:empty"),
+        "no hosts, no hull"
+    );
+    assert!(anchors(&m, "vm:c-1").is_empty());
+    assert_eq!(anchors(&m, "vm:c-2"), ["hv:n1"]);
+    assert_eq!(
+        anchors(&m, "vm:c-3"),
+        ["hv:n3"],
+        "still anchored on the host it names"
+    );
+    assert!(anchors(&m, "vm:c-4").is_empty());
+    let unanchored: Vec<&str> = m.unanchored.iter().map(|u| u.node.as_str()).collect();
+    for id in ["vm:c-1", "vm:c-2", "vm:c-3", "vm:c-4", "app:cl-app"] {
+        assert!(
+            !unanchored.contains(&id),
+            "{id}: a region is no host outside the map"
+        );
+    }
+    assert_eq!(
+        errors_at(&m, &["vm:c-1", "vm:c-2", "vm:c-3", "vm:c-4", "app:cl-app"]),
+        [
+            ("app:cl-app", None, "region-on-other-floor", Some("cl:prod")),
+            ("vm:c-3", None, "host-not-in-cluster", Some("hv:n3")),
+        ]
+    );
+}
+
+/// One address on two interfaces in one subnet, every row listed. The near
+/// misses: the same address in another subnet, and a bridge and its NIC.
+#[test]
+fn a_duplicate_address_lists_every_row_holding_it() {
+    let m = model(Audience::Editor);
+    let got: Vec<String> = m
+        .address_conflicts
+        .iter()
+        .map(|c| {
+            let rows: Vec<String> = c
+                .rows
+                .iter()
+                .map(|e| format!("{} {}", e.node, e.port.as_deref().unwrap()))
+                .collect();
+            format!("{} {}: {}", c.subnet, c.ip, rows.join(", "))
+        })
+        .collect();
+    assert_eq!(got, ["net:servers 198.51.100.50: vm:c-1 net0, vm:c-2 net0"]);
 }

@@ -1136,7 +1136,7 @@ item with a position and two placement targets, and two 24U racks.
 ## Amendment 3 (2026-12-04, decided by the owner): the inventory at full granularity
 
 **Status: decided (design), 2026-12-04.** The owner read the review and took its recommendation on every
-open question (note §7). E7, E8, E9 and E11 are built (see "As built" at the end); E10 and E12 are not yet. The owner
+open question (note §7). E7 to E11 are built, and E12 except ties to `node#port`, which wait as decided (see "As built" at the end). The owner
 wants every VM on its host, every port on its switch and every NIC on its host. Amendments 1 and 2 cite
 no prior art for the inventory form. The review, `docs/research/121-inventory-model-prior-art.md`, compares
 them with NetBox and Nautobot, RackTables, openDCIM, Ralph, RFC 8345 and 8343, LLDP-MIB, vSphere, CIM and
@@ -1258,7 +1258,7 @@ What a row can say needs widening. Everything below is additive: today's tables 
 - a VM in a cluster with no host;
 - one row of each status.
 
-**As built (E7, E8, E9, E11; 2026-12-05).** Where the text above names a relation, a kind or a rule,
+**As built (E7 to E12; 2026-12-05).** Where the text above names a relation, a kind or a rule,
 the build follows D16 instead and has the type declare it. Each difference is listed here, so the text
 above isn't read as describing the build.
 
@@ -1303,3 +1303,24 @@ above isn't read as describing the build.
       `stack-position-taken`, `model-needs-stack` (a model whose names hold `{member}`, named outside a
       stack) and `model-names-no-member` (a member's model whose names don't);
     - `module-dangling`, `combo-dangling`, `peer-on-lag` and `peer-on-svi`.
+- **E10:**
+  - Only a `patch` cell that links names a panel (the row's `panel`). A `patch` written as text stays text.
+  - The model lists each panel's uses in `panels`.
+  - A shared position is a port conflict whose node and port are the panel and its position
+    (`patch-port-shared`). Its connections are not drawn, as E3 rules.
+  - A label that no single connection has on all of its rows names each of those rows in
+    `inventory_errors` (`cable-shared`). It is not a port conflict, because it names no one port.
+- **E12:**
+  - A cluster is any kind declaring `:REGION:`.
+  - Any placement relation may name a region node. The node joins the region's `members`, has no anchor
+    to it, and is never unanchored.
+  - Two new errors:
+    - `host-not-in-cluster`, for a host named alongside the region that is not one of its members;
+    - `region-on-other-floor`, for a node whose floor is not the region's.
+  - A region that isn't drawn takes no one.
+  - The fixture's `hosted-on` is `0..2`, so that a VM can name its cluster and its host.
+  - Duplicate addresses are listed in `address_conflicts` (subnet, address, every row), not in
+    `port_conflicts`, because an address is not a port. A row with no subnet is compared with nothing. A
+    prefix length is not part of the address.
+- **More errors:** E10 and E12 add the reasons `two-panels` (a `patch` cell linking two nodes),
+  `cable-shared`, `host-not-in-cluster` and `region-on-other-floor`.
