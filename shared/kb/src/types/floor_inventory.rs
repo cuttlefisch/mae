@@ -22,9 +22,15 @@
 //!   no position (`no-stack-position`), or one another member already holds
 //!   (`stack-position-taken`), adds nothing; a stated row naming another
 //!   member than its position gives is `member-mismatch`. A model whose
-//!   names hold `{member}` fills only a stack: a node outside one that names
-//!   it gets no rows (`model-needs-stack`), and a member's model whose names
-//!   do not would collide with its fellow members' (`model-names-no-member`).
+//!   names hold `{member}` fills a node outside a stack only at the node's
+//!   own `:STACK_POSITION:` (a standalone unit of a stackable model); with
+//!   none it gets no rows (`model-needs-stack`), never a guessed position. A
+//!   node two stacks claim gets no rows at all. A member's model whose names
+//!   do not hold `{member}` would collide with its fellow members'
+//!   (`model-names-no-member`).
+//! - **What a stated row takes from its model** is named: `filled` lists
+//!   the columns, and `model_source` is the model's source, so the
+//!   datasheet a cell came from stays cited beside the row's own source.
 //! - **Modules** are a node's `:MODULES:` record table: `slot` (required),
 //!   `type`, `state` (`fitted` | `empty` | `unknown`), `serial`, `parent`.
 
@@ -290,6 +296,44 @@ impl Fill<'_> {
     }
 }
 
+/// Complete a stated row from its model's row `r`: each cell the row leaves
+/// blank is taken, and named in `filled`, with the model's source as
+/// `model_source`. `ty` is the row's blank stated type and the model's.
+fn complete(
+    row: &mut PortRow,
+    r: &PortRow,
+    f: &Fill<'_>,
+    module: Option<String>,
+    combo: Option<String>,
+    ty: Option<(&mut Option<String>, &Option<String>)>,
+) {
+    let mut filled: BTreeSet<String> = BTreeSet::new();
+    if row.module.is_none() && module.is_some() {
+        row.module = module;
+        filled.insert("module".into());
+    }
+    if row.combo.is_none() && combo.is_some() {
+        row.combo = combo;
+        filled.insert("combo".into());
+    }
+    for (k, v) in &r.attrs {
+        if !row.attrs.contains_key(k) {
+            row.attrs.insert(k.clone(), f.attr(v));
+            filled.insert(k.clone());
+        }
+    }
+    if let Some((own, model)) = ty {
+        if model.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+            filled.insert("type".into());
+        }
+        own.clone_from(model);
+    }
+    if !filled.is_empty() {
+        row.filled = filled.into_iter().collect();
+        row.model_source.clone_from(&r.source);
+    }
+}
+
 /// Add the rows of `tpl` that `table` and `mods` do not state, and complete
 /// the ones they do.
 fn fill(
@@ -326,15 +370,12 @@ fn fill(
                 }
             }
             row.member = row.member.take().or(f.member.map(str::to_string));
-            row.module = row.module.take().or(module);
-            row.combo = row.combo.take().or(combo);
-            for (k, v) in &r.attrs {
-                row.attrs.entry(k.clone()).or_insert_with(|| f.attr(v));
-            }
             let own = &mut table.stated[i];
-            if own.as_deref().is_none_or(|t| t.trim().is_empty()) {
-                own.clone_from(s);
-            }
+            let own = own
+                .as_deref()
+                .is_none_or(|t| t.trim().is_empty())
+                .then_some(own);
+            complete(row, r, f, module, combo, own.map(|o| (o, s)));
             continue;
         }
         if module.as_ref().is_some_and(|m| empty.contains(m)) {
@@ -370,12 +411,63 @@ fn fill(
     }
 }
 
+/// The fills a stack's members' models give its table: each member's model
+/// at the member's own position, once per position.
+fn member_jobs<'a>(
+    ms: &'a [String],
+    by_id: &BTreeMap<&str, &'a Node>,
+    map: &KbNodes<'_>,
+    templates: &'a BTreeMap<String, Template>,
+    errors: &mut Vec<InventoryError>,
+) -> Vec<(&'a Template, Fill<'a>)> {
+    let mut jobs = Vec::new();
+    let mut taken: BTreeSet<&str> = BTreeSet::new();
+    for m in ms {
+        let Some(mn) = by_id.get(m.as_str()) else {
+            continue;
+        };
+        let Some((id, tpl)) = model_of(mn, map, templates, errors) else {
+            continue;
+        };
+        if !tpl.staged {
+            errors.push(InventoryError::new(
+                m,
+                None,
+                "model-names-no-member",
+                Some(id),
+            ));
+            continue;
+        }
+        let Some(position) = prop(mn, "STACK_POSITION") else {
+            errors.push(InventoryError::new(m, None, "no-stack-position", None));
+            continue;
+        };
+        if !taken.insert(position) {
+            errors.push(InventoryError::new(
+                m,
+                None,
+                "stack-position-taken",
+                Some(position),
+            ));
+            continue;
+        }
+        jobs.push((
+            tpl,
+            Fill {
+                member: Some(m),
+                position: Some(position),
+            },
+        ));
+    }
+    jobs
+}
+
 /// Fill every model node's table and modules from its model, or a stack's
 /// from its members' models.
 pub(super) fn expand(
     map: &KbNodes<'_>,
     part: &MapPart,
-    members: &BTreeMap<String, Vec<String>>,
+    stacks: &Stacks,
     templates: &BTreeMap<String, Template>,
     tables: &mut BTreeMap<String, Table>,
     modules: &mut BTreeMap<String, Vec<ModuleRow>>,
@@ -383,56 +475,27 @@ pub(super) fn expand(
 ) {
     let by_id: BTreeMap<&str, &Node> = map.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     // A member's model fills its stack's table, never its own.
-    let in_stack: BTreeSet<&str> = members.values().flatten().map(String::as_str).collect();
+    let in_stack: BTreeSet<&str> = stacks
+        .members
+        .values()
+        .flatten()
+        .map(String::as_str)
+        .collect();
     for node in map
         .nodes
         .iter()
         .filter(|n| part.floor_of.contains_key(&n.id))
     {
         let mut jobs: Vec<(&Template, Fill<'_>)> = Vec::new();
-        if let Some(ms) = members.get(&node.id) {
-            let mut taken: BTreeSet<&str> = BTreeSet::new();
-            for m in ms {
-                let Some(mn) = by_id.get(m.as_str()) else {
-                    continue;
-                };
-                let Some((id, tpl)) = model_of(mn, map, templates, errors) else {
-                    continue;
-                };
-                if !tpl.staged {
-                    errors.push(InventoryError::new(
-                        m,
-                        None,
-                        "model-names-no-member",
-                        Some(id),
-                    ));
-                    continue;
-                }
-                let Some(position) = prop(mn, "STACK_POSITION") else {
-                    errors.push(InventoryError::new(m, None, "no-stack-position", None));
-                    continue;
-                };
-                if !taken.insert(position) {
-                    errors.push(InventoryError::new(
-                        m,
-                        None,
-                        "stack-position-taken",
-                        Some(position),
-                    ));
-                    continue;
-                }
-                jobs.push((
-                    tpl,
-                    Fill {
-                        member: Some(m),
-                        position: Some(position),
-                    },
-                ));
-            }
-        } else if in_stack.contains(node.id.as_str()) {
+        if let Some(ms) = stacks.members.get(&node.id) {
+            jobs = member_jobs(ms, &by_id, map, templates, errors);
+        } else if in_stack.contains(node.id.as_str()) || stacks.contested.contains(&node.id) {
             continue;
         } else if let Some((id, tpl)) = model_of(node, map, templates, errors) {
-            if tpl.staged {
+            // A standalone unit of a stackable model names its own position;
+            // none is never guessed (D16).
+            let position = prop(node, "STACK_POSITION").filter(|_| tpl.staged);
+            if tpl.staged && position.is_none() {
                 errors.push(InventoryError::new(
                     &node.id,
                     None,
@@ -445,7 +508,7 @@ pub(super) fn expand(
                 tpl,
                 Fill {
                     member: None,
-                    position: None,
+                    position,
                 },
             ));
         }
@@ -460,12 +523,20 @@ pub(super) fn expand(
     }
 }
 
-/// Each stack's members, in id order.
+/// Each stack's members, in id order, and the nodes two stacks claim.
+#[derive(Debug, Default)]
+pub(super) struct Stacks {
+    pub(super) members: BTreeMap<String, Vec<String>>,
+    /// In neither stack, and given no rows of their own (`member-of-two-stacks`).
+    pub(super) contested: BTreeSet<String>,
+}
+
+/// Each stack's members, and the nodes claimed by two stacks.
 pub(super) fn members(
     map: &KbNodes<'_>,
     part: &MapPart,
     errors: &mut Vec<InventoryError>,
-) -> BTreeMap<String, Vec<String>> {
+) -> Stacks {
     let mut claims: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for node in map
         .nodes
@@ -499,13 +570,15 @@ pub(super) fn members(
             }
         }
     }
-    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut out = Stacks::default();
     for (m, stacks) in claims {
         if stacks.len() > 1 {
             errors.push(InventoryError::new(&m, None, "member-of-two-stacks", None));
+            out.contested.insert(m);
             continue;
         }
-        out.entry(stacks.into_iter().next().unwrap())
+        out.members
+            .entry(stacks.into_iter().next().unwrap())
             .or_default()
             .push(m);
     }

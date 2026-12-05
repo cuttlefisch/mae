@@ -623,8 +623,8 @@ fn every_planted_error_is_named_and_nothing_more() {
             ("sw:c4", None, "no-stack-position", None),
             ("sw:c5", None, "stack-position-taken", Some("2")),
             ("sw:c6", None, "member-of-two-stacks", None),
-            ("sw:c6", None, "model-needs-stack", Some("hw:sw24")),
             ("sw:c7", None, "model-names-no-member", Some("hw:desk8")),
+            ("sw:solo-2", None, "model-needs-stack", Some("hw:sw24")),
             ("vm:c-3", None, "host-not-in-cluster", Some("hv:n3")),
         ]
     );
@@ -685,9 +685,9 @@ fn a_stack_table_is_its_rows_then_its_members_models() {
             "1/ge-1", "2/ge-1", "po1", "1/sfp-1", "3/ge-4", "3/sfp-1", "2/ge-2", "9/ge-1",
             "1/ge-2", "1/ge-3", "2/ge-3", "2/ge-4", "vlan10", "vlan20", "po2",
             "po3", // stated
-            "1/ge-4", "1/mgmt", "1/con", // c1's model
-            "2/sfp-1", "2/mgmt", "2/con", // c2's
-            "3/ge-1", "3/ge-2", "3/ge-3", "3/mgmt", "3/con", // c3's
+            "1/ge-4", "1/mgmt", "1/con", "1/nm-1", "1/nm-2", // c1's model
+            "2/sfp-1", "2/mgmt", "2/con", "2/nm-1", "2/nm-2", // c2's
+            "3/ge-1", "3/ge-2", "3/ge-3", "3/mgmt", "3/con", // c3's: its uplink slot is empty
         ]
     );
     let r = |p: &str| row(&m, "stk:core", p);
@@ -850,6 +850,153 @@ fn a_unit_with_no_table_is_its_models_rows() {
         None,
         "two sources: neither"
     );
+}
+
+/// A stack states its members' slots in its own modules table, as it states
+/// their ports: C3's uplink slot is stated empty, so its model adds neither
+/// the slot nor its ports; C1's and C2's come from the model.
+#[test]
+fn a_stack_states_its_members_slots() {
+    let m = model(Audience::Editor);
+    let slots: Vec<(&str, Option<ModuleState>, Option<&str>)> = m.modules["stk:core"]
+        .iter()
+        .map(|s| (s.slot.as_str(), s.state, s.from))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("3/nm", Some(ModuleState::Empty), None),
+            ("1/nm", Some(ModuleState::Unknown), Some("model")),
+            ("2/nm", Some(ModuleState::Unknown), Some("model")),
+        ]
+    );
+    let r = row(&m, "stk:core", "2/nm-1");
+    assert_eq!(
+        (r.module.as_deref(), r.member.as_deref(), r.from),
+        (Some("2/nm"), Some("sw:c2"), Some("model"))
+    );
+    for p in ["3/nm-1", "3/nm-2"] {
+        assert!(
+            !m.ports["stk:core"].iter().any(|r| r.port == p),
+            "{p}: its slot is stated empty"
+        );
+    }
+    assert!(
+        !m.modules.contains_key("sw:c6"),
+        "a node two stacks claim gets no slots"
+    );
+}
+
+/// A stackable model's unit outside a stack is filled at the position it
+/// states, on no member; with none it is never given one (`model-needs-stack`).
+#[test]
+fn a_stackable_model_standing_alone_names_its_own_position() {
+    let m = model(Audience::Editor);
+    assert_eq!(
+        ports_of(&m, "sw:solo-1"),
+        [
+            "1/ge-1", // stated
+            "1/ge-2", "1/ge-3", "1/ge-4", "1/sfp-1", "1/mgmt", "1/con", "1/nm-1", "1/nm-2",
+        ]
+    );
+    for r in &m.ports["sw:solo-1"] {
+        assert_eq!(r.member, None, "{}: no stack, so no member", r.port);
+    }
+    let r = |p: &str| row(&m, "sw:solo-1", p);
+    assert_eq!(r("1/ge-4").combo.as_deref(), Some("1/sfp-1"));
+    assert_eq!(r("1/nm-2").module.as_deref(), Some("1/nm"));
+    assert_eq!(
+        (r("1/ge-2").from, r("1/ge-2").source.as_deref()),
+        (Some("model"), Some("src:sw24-sheet"))
+    );
+    assert_eq!(r("1/ge-1").status, Some(RowStatus::Planned));
+    let slots: Vec<(&str, Option<&str>)> = m.modules["sw:solo-1"]
+        .iter()
+        .map(|s| (s.slot.as_str(), s.from))
+        .collect();
+    assert_eq!(slots, [("1/nm", Some("model"))]);
+    assert!(!m.ports.contains_key("sw:solo-2"), "no position: no rows");
+    assert!(!m.modules.contains_key("sw:solo-2"));
+    assert!(
+        !m.ports.contains_key("sw:c6"),
+        "two stacks claim it: its own position is not used either"
+    );
+}
+
+/// A stated row names the columns it took from its model, and cites the
+/// model's source beside its own; a row the model gives, or one the model
+/// has no row for, names neither.
+#[test]
+fn a_stated_row_names_what_it_took_from_its_model() {
+    let m = model(Audience::Editor);
+    let took = |n: &str, p: &str| {
+        let r = row(&m, n, p);
+        (
+            r.filled.iter().map(String::as_str).collect::<Vec<_>>(),
+            r.model_source.as_deref(),
+            r.source.as_deref(),
+        )
+    };
+    let sw24 = Some("src:sw24-sheet");
+    let srv1 = Some("src:srv1-sheet");
+    for (n, p, want) in [
+        (
+            "stk:core",
+            "1/sfp-1",
+            (vec!["combo", "media", "speed"], sw24, Some("src:migration")),
+        ),
+        (
+            "stk:core",
+            "1/ge-1",
+            (vec!["media", "speed"], sw24, Some("src:scan")),
+        ),
+        // Its own type, though unknown, is stated, so not taken.
+        (
+            "stk:core",
+            "1/ge-3",
+            (vec!["media", "speed"], sw24, Some("src:scan")),
+        ),
+        (
+            "dev:host-1",
+            "eth0",
+            (vec!["module", "speed"], srv1, Some("src:cabling")),
+        ),
+        (
+            "dev:host-1",
+            "ipmi",
+            (vec!["module", "speed", "type"], srv1, Some("src:scan")),
+        ),
+        ("sw:solo-1", "1/ge-1", (vec!["media", "speed"], sw24, None)),
+        // No model row of that name.
+        ("stk:core", "po1", (vec![], None, Some("src:scan"))),
+        ("dev:host-1", "bond0", (vec![], None, Some("src:cabling"))),
+        // Given by the model: its source is already the model's.
+        ("stk:core", "3/ge-1", (vec![], None, sw24)),
+        ("sw:desk-1", "p1", (vec![], None, Some("src:desk8-sheet"))),
+    ] {
+        assert_eq!(took(n, p), want, "{n} {p}");
+    }
+}
+
+/// A node's own `:SOURCE:` is listed on the node, ported or not; two is
+/// neither.
+#[test]
+fn a_node_cites_its_own_source_with_or_without_ports() {
+    let m = model(Audience::Editor);
+    let src = |id: &str| {
+        m.nodes
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+            .source
+            .as_deref()
+    };
+    assert_eq!(src("ups:s9"), Some("src:ups-label"), "no ports");
+    assert_eq!(src("dev:host-1"), Some("src:cabling"));
+    assert_eq!(src("stk:core"), Some("src:scan"));
+    assert_eq!(src("dev:odd-1"), None, "two sources: neither");
+    assert_eq!(src("sw:c1"), None, "none stated");
+    assert_eq!(m.sources["src:ups-label"].label, "UPS label");
 }
 
 /// Each new link's kind and the sources its stating rows cite.
@@ -1020,9 +1167,12 @@ fn status_splits_into_its_fields_and_sources_carry_evidence() {
             ("src:hearsay", None),
             ("src:migration", Some(Evidence::Provisional)),
             ("src:scan", Some(Evidence::Live)),
+            ("src:srv1-sheet", Some(Evidence::Datasheet)),
             ("src:sw24-sheet", Some(Evidence::Datasheet)),
+            ("src:ups-label", Some(Evidence::Record)),
         ],
-        "only cited sources: not src:uncited, nor src:srv1-sheet (every row of it the host states)"
+        "only cited sources, not src:uncited; srv1-sheet by the host's rows that \
+         take cells from it, ups-label by a node with no ports"
     );
     assert_eq!(m.sources["src:migration"].label, "Migration plan");
 }

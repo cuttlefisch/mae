@@ -150,11 +150,11 @@ pub(super) fn derive(map: &super::KbNodes<'_>, model: &mut super::FloorModel) {
             )),
         }
     }
-    let cited: std::collections::BTreeSet<&String> = model
-        .ports
-        .values()
+    let rows = model.ports.values().flatten();
+    let cited: std::collections::BTreeSet<&String> = rows
+        .flat_map(|r| [r.source.as_ref(), r.model_source.as_ref()])
+        .chain(model.nodes.iter().map(|n| n.source.as_ref()))
         .flatten()
-        .filter_map(|r| r.source.as_ref())
         .collect();
     for id in cited {
         let Some(node) = by_id.get(id.as_str()) else {

@@ -727,14 +727,17 @@ async fn the_inventory_serves_its_ports_and_above_the_port_cap_is_refused() {
     // its members' models, the host's 7, the desk switch's 8 (all from its
     // model), the array's 5, the branch router's 3 and the odd unit's 1;
     // then E10/E12's cabling switch's 5, its four hosts' 5, a cluster node's
-    // 2 and three VMs' 3. The cap counts rows after a model fills them.
+    // 2 and three VMs' 3; then the uplink slots' 4 in the stack (C3's is
+    // stated empty) and the lone switch's 9 (1 stated, 8 from its model).
+    // The cap counts rows after a model fills them.
     assert_eq!(
         rows,
-        50 + 27 + 7 + 8 + 5 + 3 + 1 + 5 + 5 + 2 + 3,
+        50 + 27 + 7 + 8 + 5 + 3 + 1 + 5 + 5 + 2 + 3 + 4 + 9,
         "the estate's port rows, counted from the org files"
     );
     let got = port_model(&w, rows).await.expect("exactly at the cap");
     for k in [
+        "nodes",
         "ports",
         "port_links",
         "port_conflicts",
