@@ -36,6 +36,13 @@ export interface DrawnLink {
     sameFloor: boolean;
     /** "selected": the selection's, opaque in the accent. "rest": translucent. */
     style: "selected" | "rest";
+    /**
+     * How many port links it stands for (ADR-122 Amendment 4, B10): the links
+     * between two nodes are drawn as one, marked ×N when N is 2 or more.
+     */
+    ports?: number;
+    /** Every link it stands for is a logical port link (E7): drawn dashed, never as a cable. */
+    logical?: boolean;
 }
 /** A world-space point. */
 export type P3 = [number, number, number];

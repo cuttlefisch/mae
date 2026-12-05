@@ -249,6 +249,23 @@ span.mae-floors3d-region {
   background: var(--floors-accent);
   opacity: 0.7;
 }
+/* A link's count, ×N (B10): decoration, never a target. */
+.mae-floors3d-count {
+  position: absolute;
+  white-space: nowrap;
+  font:
+    12px/16px system-ui,
+    sans-serif;
+  color: var(--floors-text);
+  text-shadow:
+    0 0 3px var(--floors-background),
+    0 0 3px var(--floors-background),
+    0 0 2px var(--floors-background);
+  pointer-events: none;
+}
+.mae-floors3d-count[hidden] {
+  display: none;
+}
 .mae-floors3d-label {
   position: absolute;
   white-space: nowrap;

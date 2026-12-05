@@ -106,6 +106,12 @@ export interface LineBatches {
     rest: Float32Array;
 }
 /**
+ * A logical link (E7) is drawn dashed (B10): every other segment of its curve,
+ * starting with the first, so it is never read as a cable. It stays in its
+ * batch: dashes cost no material and no draw call.
+ */
+export declare const DASH_SEGMENTS: number;
+/**
  * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
  * link with an end the scene does not hold is skipped. A selected region's
  * outline joins the selected batch, so selecting a rack outlines it in the
@@ -206,3 +212,5 @@ export declare function projectOrtho(p: P3, pose: Pose, f: Frustum, width: numbe
     x: number;
     y: number;
 } | null;
+/** The middle of a link's drawn curve: where its count is written (B10). */
+export declare function linkMidpoint(a: End, b: End): P3;

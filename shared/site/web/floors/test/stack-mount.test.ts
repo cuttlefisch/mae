@@ -155,6 +155,35 @@ describe("the solid view's overlay", () => {
     }
   });
 
+  // B10: the port links between two nodes are one link, marked ×N. Oracles
+  // from the inventory seeds: host-1's bond (2), the branch router to the
+  // core stack (3), and two links each from the cabling seeds' switch pair.
+  it("marks a link standing for several port links with its count, decoration only", async () => {
+    const { v } = open({}, inventoryDoc());
+    await frame();
+    const counts = () =>
+      [...root.querySelectorAll<HTMLElement>(".mae-floors3d-count")].map((e) => e.textContent);
+    const all = counts();
+    expect(all.length).toBeGreaterThanOrEqual(3);
+    expect(all.filter((t) => t === "×3")).toHaveLength(1); // rt:branch–stk:core
+    expect(all.every((t) => /^×[2-9]\d*$/.test(t ?? ""))).toBe(true);
+    for (const e of root.querySelectorAll<HTMLElement>(".mae-floors3d-count")) {
+      expect(e.getAttribute("aria-hidden")).toBe("true");
+      expect(e.tagName).toBe("SPAN");
+    }
+    const shown = () =>
+      [...root.querySelectorAll<HTMLElement>(".mae-floors3d-count")].filter((e) => !e.hidden)
+        .length;
+    expect(shown()).toBeGreaterThan(0);
+    // the organisation floor holds neither end of any of them
+    v.focus("layer:organisation");
+    await frame();
+    expect(shown()).toBe(0);
+    v.focus(null);
+    await frame();
+    expect(shown()).toBeGreaterThan(0);
+  });
+
   it("has a named target for every element: a leaf's button or its region's label", async () => {
     for (const doc of [exampleDoc(), inventoryDoc()]) {
       const m = parseModel(doc);

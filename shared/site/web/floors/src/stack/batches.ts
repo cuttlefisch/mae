@@ -16,6 +16,7 @@ import {
   SHAPES,
   SLAB_CORNER,
   SLAB_THICKNESS,
+  type DrawnLink,
   type P3,
   type Paint,
   type Role,
@@ -233,10 +234,25 @@ export interface LineBatches {
   rest: Float32Array;
 }
 
-/** Write a sampled curve's segments into `out` at `at`; returns the next offset. */
-function writeSegments(out: Float32Array, at: number, pts: readonly P3[]): number {
+/**
+ * A logical link (E7) is drawn dashed (B10): every other segment of its curve,
+ * starting with the first, so it is never read as a cable. It stays in its
+ * batch: dashes cost no material and no draw call.
+ */
+export const DASH_SEGMENTS = CURVE_SEGMENTS / 2;
+
+/** How many segments a link writes: all of its curve's, or its dashes. */
+function segmentsOf(l: { logical?: boolean }): number {
+  return l.logical === true ? DASH_SEGMENTS : CURVE_SEGMENTS;
+}
+
+/**
+ * Write a sampled curve's segments into `out` at `at`, every `step`th one
+ * from the first (1: all, 2: dashed); returns the next offset.
+ */
+function writeSegments(out: Float32Array, at: number, pts: readonly P3[], step = 1): number {
   let o = at;
-  for (let i = 0; i + 1 < pts.length; i++) {
+  for (let i = 0; i + 1 < pts.length; i += step) {
     const p = pts[i] as P3;
     const q = pts[i + 1] as P3;
     out[o++] = p[0];
@@ -273,17 +289,18 @@ export function lineBatches(scene: Scene, paint: Paint, placement: Placement): L
     const y = floorY.get(r.floor);
     if (y !== undefined) pushRect(outline, r, slabTop(y) + CURVE_LIFT);
   }
-  // sized up front: a fixed number of floats per link
-  const per = CURVE_SEGMENTS * 6;
-  const nSel = drawn.reduce((k, l) => k + (l.style === "selected" ? 1 : 0), 0);
-  const selected = new Float32Array(nSel * per + outline.length);
-  const rest = new Float32Array((drawn.length - nSel) * per);
+  // sized up front: a fixed number of floats per link, half for a dashed one
+  const floats = (style: DrawnLink["style"]) =>
+    drawn.reduce((k, l) => k + (l.style === style ? segmentsOf(l) * 6 : 0), 0);
+  const selected = new Float32Array(floats("selected") + outline.length);
+  const rest = new Float32Array(floats("rest"));
   let oSel = 0;
   let oRest = 0;
   for (const l of drawn) {
     const pts = linkCurve(placement.ends.get(l.from) as End, placement.ends.get(l.to) as End);
-    if (l.style === "selected") oSel = writeSegments(selected, oSel, pts);
-    else oRest = writeSegments(rest, oRest, pts);
+    const step = l.logical === true ? 2 : 1;
+    if (l.style === "selected") oSel = writeSegments(selected, oSel, pts, step);
+    else oRest = writeSegments(rest, oRest, pts, step);
   }
   selected.set(outline, oSel);
   return { selected, rest };
@@ -582,4 +599,9 @@ export function projectOrtho(
   const sx = (dot(pose.right) - f.left) / (f.right - f.left);
   const sy = (f.top - dot(pose.up)) / (f.top - f.bottom);
   return { x: sx * width, y: sy * height };
+}
+
+/** The middle of a link's drawn curve: where its count is written (B10). */
+export function linkMidpoint(a: End, b: End): P3 {
+  return linkCurve(a, b)[CURVE_SEGMENTS / 2] as P3;
 }

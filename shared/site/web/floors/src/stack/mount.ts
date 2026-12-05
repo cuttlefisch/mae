@@ -8,7 +8,8 @@
 
 import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { slabTop, stackBounds, type Bounds } from "./batches";
+import { placeInstances, slabTop, stackBounds, type Bounds } from "./batches";
+import { countLabels } from "./counts";
 import {
   clampCamera,
   dragMode,
@@ -219,7 +220,8 @@ const HIT = 22;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
 /** Label priorities (B8): layer labels, then the selection, regions, tied nodes, the rest. */
-const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1 } as const;
+/** A link's count yields to every name (B10). */
+const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1, count: 0 } as const;
 /** A wheel line, for a wheel that reports lines rather than pixels. */
 const WHEEL_LINE_PX = 16;
 
@@ -529,6 +531,16 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     regionLabels.set(`${r.floor}\u0000${r.key}`, e);
     overlay.append(e);
   }
+  // A link's count (B10): ×N at the middle of its curve, for a link standing
+  // for two or more port links. Decoration: the links are listed on selection.
+  const counts = countLabels(paint.links, placeInstances(scene).ends);
+  const countEls = new Map<string, HTMLElement>();
+  for (const c of counts) {
+    const e = h("span", "mae-floors3d-count", c.text);
+    e.setAttribute("aria-hidden", "true");
+    countEls.set(c.key, e);
+    overlay.append(e);
+  }
   // A layer label per floor, beside its slab (B2): it focuses that floor.
   const layerLabels = new Map<string, HTMLButtonElement>();
   for (const f of scene.floors) {
@@ -733,6 +745,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       where.set(sn.id, { e: l, x, y });
     }
 
+    // link counts (B10): shown while both ends are, below every name
+    for (const c of counts) {
+      const e = countEls.get(c.key)!;
+      const shown = [c.from, c.to].every((id) => {
+        const f = sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
+        return f !== undefined && visible(id, f);
+      });
+      const p = shown ? renderer.project(c.at) : null;
+      if (!p) {
+        e.hidden = true;
+        continue;
+      }
+      const lw = measure.node(c.text) + 2 * LABEL_PAD;
+      const id = `count\u0000${c.key}`;
+      const [x, y] = [p.x - lw / 2, p.y - LABEL_H / 2];
+      candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.count });
+      where.set(id, { e, x, y });
+    }
     const hitBoxes = [...targets].map(([id, t]) => ({
       id,
       x: t.x - t.hx,
