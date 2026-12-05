@@ -348,8 +348,8 @@ impl fmt::Debug for ForeignFn {
 /// Compiled closure: bytecode + captured environment.
 #[derive(Clone, Debug)]
 pub struct Closure {
-    /// Index into the code pool.
-    pub code_id: usize,
+    /// The code this closure runs.
+    pub code: crate::compiler::Code,
     /// Captured upvalues from enclosing scope (mutable cells for set! support).
     pub upvalues: Vec<Rc<RefCell<Value>>>,
     /// Arity for argument checking.
@@ -402,8 +402,8 @@ pub struct Continuation {
 /// A single call frame (activation record), captured by continuations.
 #[derive(Clone, Debug)]
 pub struct CallFrame {
-    /// Index into the code pool.
-    pub code_id: usize,
+    /// The code this frame runs.
+    pub code: crate::compiler::Code,
     /// Instruction pointer within the code.
     pub ip: usize,
     /// Base pointer into the value stack.

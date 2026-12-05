@@ -9,7 +9,7 @@
 
 use crate::lisp_error::{Arity, LispError};
 use crate::permission::tier;
-use crate::value::Value;
+use crate::value::{Closure, Value};
 use crate::vm::Vm;
 
 /// Structured function documentation extracted from the live VM.
@@ -60,7 +60,7 @@ pub fn function_registry(vm: &Vm) -> Vec<FunctionDoc> {
                 });
             }
             Value::Closure(c) => {
-                let (file, line) = closure_source(vm, c.code_id);
+                let (file, line) = closure_source(c);
                 docs.push(FunctionDoc {
                     name: name.clone(),
                     doc: c.doc.clone().unwrap_or_default(),
@@ -105,7 +105,7 @@ pub fn describe_function(vm: &Vm, name: &str) -> Option<FunctionDoc> {
                 });
             }
             Value::Closure(c) => {
-                let (file, line) = closure_source(vm, c.code_id);
+                let (file, line) = closure_source(c);
                 return Some(FunctionDoc {
                     name: name.to_string(),
                     doc: c.doc.clone().unwrap_or_default(),
@@ -166,25 +166,19 @@ pub fn format_doc(doc: &FunctionDoc) -> String {
 }
 
 /// Extract source file and line for a closure's code object.
-fn closure_source(vm: &Vm, code_id: usize) -> (Option<String>, Option<u32>) {
-    if let Some(code) = vm.code_pool().get(code_id) {
-        // Try CodeObject.source first, then fall back to first source_map entry
-        let loc = code
-            .source
-            .as_ref()
-            .or_else(|| code.source_map.iter().flatten().next());
-        if let Some(loc) = loc {
-            let file = if loc.file == "<eval>" {
-                None
-            } else {
-                Some(loc.file.clone())
-            };
+pub(crate) fn closure_source(closure: &Closure) -> (Option<String>, Option<u32>) {
+    let code = &closure.code;
+    // Try CodeObject.source first, then fall back to first source_map entry
+    let loc = code
+        .source
+        .as_ref()
+        .or_else(|| code.source_map.iter().flatten().next());
+    match loc {
+        Some(loc) => {
+            let file = (loc.file != "<eval>").then(|| loc.file.clone());
             (file, Some(loc.line))
-        } else {
-            (None, None)
         }
-    } else {
-        (None, None)
+        None => (None, None),
     }
 }
 

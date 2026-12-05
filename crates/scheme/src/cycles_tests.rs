@@ -80,7 +80,7 @@ impl Heap {
             .iter()
             .map(|caps| {
                 Rc::new(Closure {
-                    code_id: 0,
+                    code: crate::compiler::Code::empty(),
                     upvalues: caps.iter().map(|&c| cells[c].clone()).collect(),
                     arity: Arity::Fixed(0),
                     name: None,
@@ -313,7 +313,7 @@ fn closure_collection_frees_every_cell_and_closure_cycle() {
     let cells: Vec<_> = (0..3).map(|_| Rc::new(RefCell::new(Value::Void))).collect();
     let make = |caps: &[usize]| {
         Rc::new(Closure {
-            code_id: 0,
+            code: crate::compiler::Code::empty(),
             upvalues: caps.iter().map(|&c| cells[c].clone()).collect(),
             arity: Arity::Fixed(0),
             name: None,
@@ -354,7 +354,7 @@ fn closure_collection_frees_every_cell_and_closure_cycle() {
 fn a_borrowed_cell_aborts_the_collection() {
     let cell = Rc::new(RefCell::new(Value::Void));
     let own = Rc::new(Closure {
-        code_id: 0,
+        code: crate::compiler::Code::empty(),
         upvalues: vec![cell.clone()],
         arity: Arity::Fixed(0),
         name: None,

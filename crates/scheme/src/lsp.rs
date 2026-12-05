@@ -302,17 +302,14 @@ pub fn hover(vm: &Vm, symbol: &str) -> Option<SchemeHover> {
 /// For closures, returns the source location from the CodeObject's source map.
 /// For foreign functions, returns None (defined in Rust, not Scheme source).
 pub fn goto_definition(vm: &Vm, symbol: &str) -> Option<SourceLocation> {
-    if let Some(Value::Closure(c)) = vm.globals.get(symbol) {
-        if let Some(code) = vm.code_pool.get(c.code_id) {
-            // Prefer the code object's source location
-            if let Some(loc) = &code.source {
-                return Some(loc.clone());
-            }
-            // Fall back to first non-None source map entry
-            return code.source_map.iter().find_map(|l| l.clone());
-        }
-    }
-    None
+    let Some(Value::Closure(c)) = vm.globals.get(symbol) else {
+        return None;
+    };
+    // Prefer the code object's source location, then the first source map entry.
+    c.code
+        .source
+        .clone()
+        .or_else(|| c.code.source_map.iter().find_map(|l| l.clone()))
 }
 
 /// Check-syntax: compile without executing, report diagnostics.
