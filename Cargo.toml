@@ -22,6 +22,7 @@ members = [
     "shared/kb",
     "shared/names",
     "shared/kbtypes",
+    "shared/verify",
     "shared/sync",
     "shared/mcp",
     "shared/effect-sandbox",

@@ -1,0 +1,32 @@
+//! mae-verify: certified verdicts over typed system models (ADR-123).
+//! @stability: experimental
+//!
+//! A requirement is a formula over a [`model::Snapshot`] of a system:
+//! typed objects with unknown attributes and open kinds. [`prove::prove`]
+//! decides it where the snapshot allows, as pass, fail or unknown, and for a
+//! pass or a fail builds a [`cert::Cert`]. [`kernel::check`] then checks that
+//! certificate without trusting the prover. A verdict means the formula has
+//! that value in every completion of the snapshot: no fact the snapshot
+//! lacks can overturn it.
+//!
+//! The kernel's twin in Lean (`lean/`) checks the same JSON and is proved
+//! sound; the two are held together by shared fixtures and differential
+//! tests. Pure: no I/O outside the command-line front end (`main.rs`).
+
+pub mod cert;
+pub mod formula;
+pub mod kernel;
+pub mod model;
+pub mod prove;
+pub mod report;
+
+pub use cert::Cert;
+pub use formula::{parse, typecheck, Formula};
+pub use kernel::{check, Policy};
+pub use model::Snapshot;
+pub use prove::{prove, Outcome};
+
+#[cfg(test)]
+mod oracle;
+#[cfg(test)]
+mod tests;

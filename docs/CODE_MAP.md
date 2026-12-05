@@ -85,6 +85,7 @@ graph TD
     mae_sync --> mae_crypto
     mae_sync --> mae_names
     mae_syntax[mae-syntax]
+    mae_verify[mae-verify]
 ```
 
 ## mae
@@ -645,6 +646,19 @@ Source: `shared/syntax/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `HIGHLIGHT_NAMES` | const |
+
+## mae-verify
+
+Source: `shared/verify/src/lib.rs`
+
+| Item | Kind |
+|------|------|
+| `cert` | mod |
+| `formula` | mod |
+| `kernel` | mod |
+| `model` | mod |
+| `prove` | mod |
+| `report` | mod |
 
 ## Scheme API
 

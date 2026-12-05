@@ -1648,6 +1648,36 @@
           "kind": "const"
         }
       ]
+    },
+    "mae-verify": {
+      "path": "shared/verify/src/lib.rs",
+      "dependencies": [],
+      "public_items": [
+        {
+          "name": "cert",
+          "kind": "mod"
+        },
+        {
+          "name": "formula",
+          "kind": "mod"
+        },
+        {
+          "name": "kernel",
+          "kind": "mod"
+        },
+        {
+          "name": "model",
+          "kind": "mod"
+        },
+        {
+          "name": "prove",
+          "kind": "mod"
+        },
+        {
+          "name": "report",
+          "kind": "mod"
+        }
+      ]
     }
   },
   "scheme_primitives": [
