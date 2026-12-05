@@ -83,6 +83,12 @@ pub struct PortRow {
     /// `"model"` for a row only the node's hardware model gives (E9).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<&'static str>,
+    /// The columns a stated row took from its model, in name order (E9).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filled: Vec<String>,
+    /// The model's source, when the row took cells from it (E9, E11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_source: Option<String>,
     /// The patch panel node a `patch` cell links to (E10); a `patch`
     /// written as text stays a text attribute.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +116,8 @@ impl PortRow {
             module: None,
             combo: None,
             from: None,
+            filled: Vec::new(),
+            model_source: None,
             panel: None,
             patch_port: None,
             cable: None,
@@ -723,30 +731,37 @@ fn connect(t: &Tables, model: &mut FloorModel, errors: &mut Vec<InventoryError>)
 }
 
 /// The port fields (E1–E3, E7–E11), and `some_hidden` from a hidden cell
-/// link. `members` is each stack's members (E8).
+/// link. `stacks` is each stack's members (E8). Returns each model node's
+/// own `:SOURCE:` (E11), ported or not.
 pub(super) fn derive(
     map: &KbNodes<'_>,
     part: &MapPart,
     r: &Resolver<'_>,
-    members: &BTreeMap<String, Vec<String>>,
+    stacks: &inventory::Stacks,
     model: &mut FloorModel,
     notes: &mut Vec<MapNote>,
-) {
+) -> BTreeMap<String, String> {
     let mut cells = Cells::new(map, part, r);
+    let node_sources: BTreeMap<String, String> = map
+        .nodes
+        .iter()
+        .filter(|n| part.floor_of.contains_key(&n.id))
+        .filter_map(|n| cells.node_source(n).map(|s| (n.id.clone(), s)))
+        .collect();
     let mut tables = tables(map, &mut cells, notes);
     let mut modules = inventory::modules(map, part, &mut cells.errors, notes);
     let templates = inventory::templates(map, part, &mut cells, notes);
     inventory::expand(
         map,
         part,
-        members,
+        stacks,
         &templates,
         &mut tables,
         &mut modules,
         &mut cells.errors,
     );
     settle(&mut tables, &mut cells.errors);
-    inventory::check(&tables, &modules, members, &mut cells.errors);
+    inventory::check(&tables, &modules, &stacks.members, &mut cells.errors);
     let t: Tables = tables
         .into_iter()
         .filter(|(_, t)| !t.rows.is_empty())
@@ -758,6 +773,7 @@ pub(super) fn derive(
     model.inventory_errors.extend(cells.errors);
     model.ports = t;
     model.modules = modules.into_iter().filter(|(_, m)| !m.is_empty()).collect();
+    node_sources
 }
 
 #[cfg(test)]

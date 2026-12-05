@@ -387,7 +387,8 @@
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "dev:host-1"
       },
-      "status": "active"
+      "status": "active",
+      "source": "src:cabling"
     },
     {
       "id": "dev:kvm-l4",
@@ -1211,7 +1212,8 @@
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "stk:core"
       },
-      "status": "active"
+      "status": "active",
+      "source": "src:scan"
     },
     {
       "id": "stk:edge",
@@ -1438,6 +1440,36 @@
       }
     },
     {
+      "id": "sw:solo-1",
+      "kind": "switch",
+      "label": "Lone switch 1",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:solo-1"
+      }
+    },
+    {
+      "id": "sw:solo-2",
+      "kind": "switch",
+      "label": "Lone switch 2",
+      "floor": "layer:datalink",
+      "facets": {
+        "layer": [
+          "layer:datalink"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "sw:solo-2"
+      }
+    },
+    {
       "id": "sw:spare-1",
       "kind": "switch",
       "label": "Spare switch",
@@ -1539,6 +1571,22 @@
           ]
         ]
       }
+    },
+    {
+      "id": "ups:s9",
+      "kind": "ups",
+      "label": "UPS 9",
+      "floor": "layer:physical",
+      "facets": {
+        "layer": [
+          "layer:physical"
+        ]
+      },
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "ups:s9"
+      },
+      "source": "src:ups-label"
     },
     {
       "id": "vlan:10",
@@ -1934,6 +1982,12 @@
     "sw:s2": [
       "rack:s2"
     ],
+    "sw:solo-1": [
+      "room:server"
+    ],
+    "sw:solo-2": [
+      "room:server"
+    ],
     "sw:spare-1": [
       "room:server"
     ],
@@ -1945,6 +1999,9 @@
     ],
     "ups:s1": [
       "rack:s1"
+    ],
+    "ups:s9": [
+      "room:server"
     ],
     "vm:c-2": [
       "hv:n1"
@@ -2432,6 +2489,16 @@
       "rel": "installed-in"
     },
     {
+      "from": "sw:solo-1",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
+      "from": "sw:solo-2",
+      "to": "room:server",
+      "rel": "installed-in"
+    },
+    {
       "from": "sw:spare-1",
       "to": "room:server",
       "rel": "installed-in"
@@ -2459,6 +2526,11 @@
     {
       "from": "ups:s1",
       "to": "rack:s1",
+      "rel": "installed-in"
+    },
+    {
+      "from": "ups:s9",
+      "to": "room:server",
       "rel": "installed-in"
     },
     {
@@ -2658,7 +2730,12 @@
         "iftype": "ethernetCsmacd",
         "status": "active",
         "source": "src:cabling",
-        "module": "onboard"
+        "module": "onboard",
+        "filled": [
+          "module",
+          "speed"
+        ],
+        "model_source": "src:srv1-sheet"
       },
       {
         "port": "eth1",
@@ -2674,7 +2751,12 @@
         "iftype": "ethernetCsmacd",
         "status": "active",
         "source": "src:cabling",
-        "module": "onboard"
+        "module": "onboard",
+        "filled": [
+          "module",
+          "speed"
+        ],
+        "model_source": "src:srv1-sheet"
       },
       {
         "port": "bond0",
@@ -2694,7 +2776,13 @@
         "type": "mgmt",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "module": "bmc"
+        "module": "bmc",
+        "filled": [
+          "module",
+          "speed",
+          "type"
+        ],
+        "model_source": "src:srv1-sheet"
       },
       {
         "port": "s1p1",
@@ -2705,7 +2793,12 @@
         "iftype": "ethernetCsmacd",
         "status": "planned",
         "source": "src:cabling",
-        "module": "slot-1"
+        "module": "slot-1",
+        "filled": [
+          "module",
+          "speed"
+        ],
+        "model_source": "src:srv1-sheet"
       },
       {
         "port": "s1p2",
@@ -2715,7 +2808,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:cabling",
-        "module": "slot-1"
+        "module": "slot-1",
+        "filled": [
+          "module",
+          "speed"
+        ],
+        "model_source": "src:srv1-sheet"
       },
       {
         "port": "s9p1",
@@ -3032,7 +3130,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "member": "sw:c1"
+        "member": "sw:c1",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "2/ge-1",
@@ -3048,7 +3151,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "member": "sw:c2"
+        "member": "sw:c2",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "po1",
@@ -3070,7 +3178,13 @@
         "iftype": "ethernetCsmacd",
         "source": "src:migration",
         "member": "sw:c1",
-        "combo": "1/ge-4"
+        "combo": "1/ge-4",
+        "filled": [
+          "combo",
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "3/ge-4",
@@ -3086,7 +3200,13 @@
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
         "member": "sw:c3",
-        "combo": "3/sfp-1"
+        "combo": "3/sfp-1",
+        "filled": [
+          "combo",
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "3/sfp-1",
@@ -3102,7 +3222,13 @@
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
         "member": "sw:c3",
-        "combo": "3/ge-4"
+        "combo": "3/ge-4",
+        "filled": [
+          "combo",
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "2/ge-2",
@@ -3113,7 +3239,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "member": "sw:c1"
+        "member": "sw:c1",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "9/ge-1",
@@ -3131,7 +3262,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "member": "sw:c1"
+        "member": "sw:c1",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "1/ge-3",
@@ -3140,7 +3276,12 @@
           "speed": "1G"
         },
         "source": "src:scan",
-        "member": "sw:c1"
+        "member": "sw:c1",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "2/ge-3",
@@ -3151,7 +3292,12 @@
         "type": "physical",
         "iftype": "ethernetCsmacd",
         "source": "src:scan",
-        "member": "sw:c2"
+        "member": "sw:c2",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "2/ge-4",
@@ -3163,7 +3309,13 @@
         "iftype": "ethernetCsmacd",
         "source": "src:hearsay",
         "member": "sw:c2",
-        "combo": "2/sfp-1"
+        "combo": "2/sfp-1",
+        "filled": [
+          "combo",
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
       },
       {
         "port": "vlan10",
@@ -3232,6 +3384,32 @@
         "from": "model"
       },
       {
+        "port": "1/nm-1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c1",
+        "module": "1/nm",
+        "from": "model"
+      },
+      {
+        "port": "1/nm-2",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c1",
+        "module": "1/nm",
+        "from": "model"
+      },
+      {
         "port": "2/sfp-1",
         "attrs": {
           "media": "sfp",
@@ -3262,6 +3440,32 @@
         "iftype": "rs232",
         "source": "src:sw24-sheet",
         "member": "sw:c2",
+        "from": "model"
+      },
+      {
+        "port": "2/nm-1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c2",
+        "module": "2/nm",
+        "from": "model"
+      },
+      {
+        "port": "2/nm-2",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "member": "sw:c2",
+        "module": "2/nm",
         "from": "model"
       },
       {
@@ -3734,6 +3938,111 @@
         },
         "type": "lag",
         "iftype": "ieee8023adLag"
+      }
+    ],
+    "sw:solo-1": [
+      {
+        "port": "1/ge-1",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "status": "planned",
+        "filled": [
+          "media",
+          "speed"
+        ],
+        "model_source": "src:sw24-sheet"
+      },
+      {
+        "port": "1/ge-2",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "from": "model"
+      },
+      {
+        "port": "1/ge-3",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "from": "model"
+      },
+      {
+        "port": "1/ge-4",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "combo": "1/sfp-1",
+        "from": "model"
+      },
+      {
+        "port": "1/sfp-1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "combo": "1/ge-4",
+        "from": "model"
+      },
+      {
+        "port": "1/mgmt",
+        "attrs": {
+          "media": "copper",
+          "speed": "1G"
+        },
+        "type": "mgmt",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "from": "model"
+      },
+      {
+        "port": "1/con",
+        "type": "console",
+        "iftype": "rs232",
+        "source": "src:sw24-sheet",
+        "from": "model"
+      },
+      {
+        "port": "1/nm-1",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "module": "1/nm",
+        "from": "model"
+      },
+      {
+        "port": "1/nm-2",
+        "attrs": {
+          "media": "sfp",
+          "speed": "10G"
+        },
+        "type": "physical",
+        "iftype": "ethernetCsmacd",
+        "source": "src:sw24-sheet",
+        "module": "1/nm",
+        "from": "model"
       }
     ],
     "vm:c-1": [
@@ -4525,6 +4834,32 @@
         "state": "fitted",
         "from": "model"
       }
+    ],
+    "stk:core": [
+      {
+        "slot": "3/nm",
+        "state": "empty"
+      },
+      {
+        "slot": "1/nm",
+        "type": "uplink",
+        "state": "unknown",
+        "from": "model"
+      },
+      {
+        "slot": "2/nm",
+        "type": "uplink",
+        "state": "unknown",
+        "from": "model"
+      }
+    ],
+    "sw:solo-1": [
+      {
+        "slot": "1/nm",
+        "type": "uplink",
+        "state": "unknown",
+        "from": "model"
+      }
     ]
   },
   "sources": {
@@ -4567,12 +4902,28 @@
         "node_id": "src:scan"
       }
     },
+    "src:srv1-sheet": {
+      "label": "SRV1 datasheet",
+      "evidence": "datasheet",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:srv1-sheet"
+      }
+    },
     "src:sw24-sheet": {
       "label": "SW24 datasheet",
       "evidence": "datasheet",
       "page": {
         "kb": "1a7e0000-0000-4000-8000-000000000001",
         "node_id": "src:sw24-sheet"
+      }
+    },
+    "src:ups-label": {
+      "label": "UPS label",
+      "evidence": "record",
+      "page": {
+        "kb": "1a7e0000-0000-4000-8000-000000000001",
+        "node_id": "src:ups-label"
       }
     }
   },
@@ -4755,14 +5106,14 @@
       "reason": "member-of-two-stacks"
     },
     {
-      "node": "sw:c6",
-      "reason": "model-needs-stack",
-      "value": "hw:sw24"
-    },
-    {
       "node": "sw:c7",
       "reason": "model-names-no-member",
       "value": "hw:desk8"
+    },
+    {
+      "node": "sw:solo-2",
+      "reason": "model-needs-stack",
+      "value": "hw:sw24"
     },
     {
       "node": "vm:c-3",

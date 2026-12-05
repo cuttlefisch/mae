@@ -243,6 +243,9 @@ pub struct MapNode {
     /// Declared but not observed, from `:STATUS: offline` (E11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<NodeState>,
+    /// The source node its own `:SOURCE:` names, ported or not (E11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -627,6 +630,7 @@ fn map_node(
         status: None,
         use_: None,
         state: None,
+        source: None,
     }
 }
 
@@ -708,21 +712,15 @@ pub fn floor_model(
     };
     placement(map, &part, resolver, &mut model);
     model.links = links(map.ty, &part);
-    model.members = inventory::members(map, &part, &mut model.inventory_errors);
+    let stacks = inventory::members(map, &part, &mut model.inventory_errors);
+    model.members = stacks.members.clone();
     for (stack, ms) in &model.members {
         let a = model.anchors.entry(stack.clone()).or_default();
         a.extend(ms.iter().cloned());
         a.sort();
         a.dedup();
     }
-    ports::derive(
-        map,
-        &part,
-        resolver,
-        &model.members.clone(),
-        &mut model,
-        &mut notes,
-    );
+    let node_sources = ports::derive(map, &part, resolver, &stacks, &mut model, &mut notes);
     for t in tied {
         match tied_group(map, t, &part, &facet, resolver, audience) {
             Ok((group, ties, hidden, ambiguous)) => {
@@ -744,6 +742,9 @@ pub fn floor_model(
     model.regions = part.regions.clone();
     cluster::place(map, &part, &mut model);
     model.nodes = part.nodes;
+    for n in &mut model.nodes {
+        n.source = node_sources.get(&n.id).cloned();
+    }
     elevation::derive(map, &part.floor_of, &mut model);
     status::derive(map, &mut model);
     model.inventory_errors.sort();

@@ -66,17 +66,24 @@ Cited by no row, so not among the model's sources.
 :KIND: hardware-model
 :SOURCE: [[id:src:sw24-sheet][datasheet]]
 :END:
-A stackable 24-port switch, shortened to its first four ports here.
+A stackable 24-port switch, shortened to its first four ports here, with a
+slot for an uplink module.
+#+NAME: modules
+| slot        | type   | state   |
+|-------------+--------+---------|
+| {member}/nm | uplink | unknown |
 #+NAME: ports
-| port           | speed | media  | combo          | type    |
-|----------------+-------+--------+----------------+---------|
-| {member}/ge-1  | 1G    | copper |                |         |
-| {member}/ge-2  | 1G    | copper |                |         |
-| {member}/ge-3  | 1G    | copper |                |         |
-| {member}/ge-4  | 1G    | copper | {member}/sfp-1 |         |
-| {member}/sfp-1 | 10G   | sfp    | {member}/ge-4  |         |
-| {member}/mgmt  | 1G    | copper |                | mgmt    |
-| {member}/con   |       |        |                | console |
+| port           | speed | media  | combo          | type    | module      |
+|----------------+-------+--------+----------------+---------+-------------|
+| {member}/ge-1  | 1G    | copper |                |         |             |
+| {member}/ge-2  | 1G    | copper |                |         |             |
+| {member}/ge-3  | 1G    | copper |                |         |             |
+| {member}/ge-4  | 1G    | copper | {member}/sfp-1 |         |             |
+| {member}/sfp-1 | 10G   | sfp    | {member}/ge-4  |         |             |
+| {member}/mgmt  | 1G    | copper |                | mgmt    |             |
+| {member}/con   |       |        |                | console |             |
+| {member}/nm-1  | 10G   | sfp    |                |         | {member}/nm |
+| {member}/nm-2  | 10G   | sfp    |                |         | {member}/nm |
 
 * Model Desk8
 :PROPERTIES:
@@ -129,7 +136,12 @@ datasheet.
 :SOURCE: [[id:src:scan][scan]]
 :STATUS: active
 :END:
-Members c1 and c2 are named here, c3 to c5 name the stack themselves.
+Members c1 and c2 are named here, c3 to c5 name the stack themselves. C3's
+uplink slot is stated empty, in the stack's own modules table.
+#+NAME: modules
+| slot | state |
+|------+-------|
+| 3/nm | empty |
 #+NAME: ports
 | port    | peer                      | peer_port | member                            | lag | type  | source                                            |
 |---------+---------------------------+-----------+-----------------------------------+-----+-------+---------------------------------------------------|
@@ -216,7 +228,7 @@ C2 already holds position 2.
 :HAS_MODEL: [[id:hw:sw24][SW24]]
 :STACK_POSITION: 4
 :END:
-Claimed by both stacks, so in neither.
+Claimed by both stacks, so in neither, and given no rows.
 
 * Edge switch C7
 :PROPERTIES:
@@ -237,6 +249,46 @@ Its model names no member, so it fills neither the stack nor itself.
 :STATUS: active
 :END:
 Unmanaged: no table of its own, every row from its model.
+
+* Lone switch 1
+:PROPERTIES:
+:ID: sw:solo-1
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 1
+:END:
+A stackable model standing alone: it names its own position. Its one stated
+row takes its speed and media from the model.
+#+NAME: ports
+| port   | status  |
+|--------+---------|
+| 1/ge-1 | planned |
+
+* Lone switch 2
+:PROPERTIES:
+:ID: sw:solo-2
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:END:
+The same model alone with no position: never given one.
+
+* UPS label
+:PROPERTIES:
+:ID: src:ups-label
+:KIND: source
+:EVIDENCE: record
+:END:
+
+* UPS 9
+:PROPERTIES:
+:ID: ups:s9
+:KIND: ups
+:INSTALLED_IN: [[id:room:server][server]]
+:SOURCE: [[id:src:ups-label][label]]
+:END:
+No ports: its source is the node's own.
 
 * Spare switch
 :PROPERTIES:

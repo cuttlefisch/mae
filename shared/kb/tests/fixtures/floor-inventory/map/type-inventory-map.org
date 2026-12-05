@@ -242,9 +242,20 @@ position in `patch_port` (ADR-121 Amendment 3, E10).
 :FACET_LAYER: layer:datalink
 :MEMBERS: stacks
 :PORTS: ports
+:MODULES: modules
 :END:
 Switches that act as one (ADR-121 Amendment 3, E8): one table for all its
-members, each physical row on the member `member` names.
+members, each physical row on the member `member` names. Its modules table
+holds its members' slots, as its ports table holds their ports.
+
+#+NAME: modules
+| column | required | value  |
+|--------+----------+--------|
+| slot   | yes      | string |
+| type   | no       | string |
+| state  | no       | string |
+| serial | no       | string |
+| parent | no       | string |
 
 #+NAME: ports
 | column     | required | value                                                         |
@@ -634,7 +645,7 @@ instances, never as a node and never placed (ADR-121 Amendment 1, E4).
 :PROPERTIES:
 :DECL: relation
 :NAME: source
-:DOMAIN: device switch stack router hardware-model
+:DOMAIN: device switch stack router hardware-model ups
 :RANGE: source
 :CARDINALITY: 0..1
 :END:

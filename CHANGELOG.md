@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.256] - 2026-12-05
+
+
+
+
+### Features
+
+- *(floors)* The inventory model (ADR-121 Amendment 3, E7-E9, E11) ([dd9c588](https://github.com/cuttlefisch/mae/commit/dd9c588bb4831bfe51cdf14feb8d1881b4300996))
+- *(floors)* Panels, cable labels, clusters, duplicate addresses (ADR-121 Amendment 3, E10, E12) ([6a40829](https://github.com/cuttlefisch/mae/commit/6a408299779c74ef8e2b2ca7724697b2a124fc86))
+
+### Bug Fixes
+
+- *(scheme)* The regex cache keeps the patterns in use (LRU, 256) ([12ccb8e](https://github.com/cuttlefisch/mae/commit/12ccb8e153ab4f1ac323f67af00207d5d63d55de))
+
+### Documentation
+
+- Prior art for the inventory at full granularity, with proposed ADR-121/122 amendments ([b56b05d](https://github.com/cuttlefisch/mae/commit/b56b05d8075d8838f58875af978c21c4eb69452c))
+- Record the owner's decisions on the inventory amendments ([bc7a38b](https://github.com/cuttlefisch/mae/commit/bc7a38bf9d5a12259593b381a7f4d5e107b6c460))
+- Say what type an internal port is, and where provisional goes ([4ea2b3e](https://github.com/cuttlefisch/mae/commit/4ea2b3e57fb4bc26a2c57959e04acecfd84e79f0))
+- E11's STATUS reuses floor_model/1's lifecycle status ([15c93d2](https://github.com/cuttlefisch/mae/commit/15c93d2684a66850acaf87741fd4f363f1b22ba0))
+- A row named as a parent is unspecified until typed ([720250c](https://github.com/cuttlefisch/mae/commit/720250c447f45ba1ba09ca3ac29559faab362ad8))
+- *(adr-121)* Amendment 3 as built for E7-E9 and E11 ([6b21261](https://github.com/cuttlefisch/mae/commit/6b21261b2764917b013ca1fa4e787a4bc01780cc))
+- *(adr-121)* Amendment 3 as built for E10 and E12 ([6605411](https://github.com/cuttlefisch/mae/commit/66054111801ebe52a103585f2e34bffedc5ed6e8))
+
+### Testing
+
+- *(scheme)* Re-anchor the regex cache mutants and declare the LRU ones ([1aedb7b](https://github.com/cuttlefisch/mae/commit/1aedb7bee67e5def1ad2767f7c0ab5b017f2e321))
+
 ## [0.14.255] - 2026-12-04
 
 
@@ -10,6 +38,10 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - *(floors)* Centring on a rack zooms in until its devices are clickable ([ae09716](https://github.com/cuttlefisch/mae/commit/ae097163a1b97fc3492d771dd01cdfaa545c3369))
+
+### Miscellaneous
+
+- Bump version to 0.14.255 ([ed60514](https://github.com/cuttlefisch/mae/commit/ed60514f427e315b98ca14f1758feb4339bdac0e))
 
 ## [0.14.254] - 2026-12-04
 
