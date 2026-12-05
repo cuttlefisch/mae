@@ -494,6 +494,56 @@ for (const engine of ENGINES) {
       await frames(p);
       await frames(p);
 
+      // ---- zoomed out, a region too small to click is one target with a count (B11) ----
+      // Nothing is collapsed at Home. At a third of its zoom the hosts close up:
+      // each collapsed region is a chip reading "Label · N", a click at its
+      // centre lands on it, no node target is covered, and double-clicking it
+      // zooms in until it opens.
+      const collapsedChips = () =>
+        p.evaluate(() =>
+          [...document.querySelectorAll('button.mae-floors3d-region[data-collapsed="true"]')]
+            .filter((e) => !e.hidden)
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+              const top = document.elementFromPoint(x, y) === e;
+              return { id: e.dataset.id, role: e.dataset.role, text: e.textContent, x, y, top };
+            }),
+        );
+      assert.deepEqual(await collapsedChips(), [], "a region is collapsed at Home");
+      const homeZoom = await p.evaluate(() => window.log.camera.at(-1).zoom);
+      await p.evaluate((z) => window.view.setCamera({ zoom: z / 3 }), homeZoom);
+      await frames(p);
+      await frames(p);
+      const chips = await collapsedChips();
+      assert.ok(chips.length > 0, "nothing collapses at a third of Home");
+      for (const c of chips) {
+        assert.match(c.text, / · \d+$/, `${c.id}'s chip has no count`);
+        assert.ok(c.top, `a click at ${c.id}'s chip lands elsewhere`);
+      }
+      assert.deepEqual(await covered(p), [], "a node's hit target is covered zoomed out");
+      await p.screenshot({ path: resolve(out, `stack-${engine.name}-collapsed.png`) });
+      // a region's own chip: collapsed(id) names the region's node
+      const chip = chips.find((c) => c.role === "region");
+      assert.ok(chip, "no region of its own collapses at a third of Home");
+      await reset();
+      await p.mouse.click(chip.x, chip.y, { count: 2 });
+      await frames(p);
+      await frames(p);
+      assert.equal(
+        await p.evaluate((id) => window.view.collapsed(id), chip.id),
+        false,
+        `double-clicking ${chip.id}'s chip did not open it`,
+      );
+      assert.ok((await log()).camera.at(-1).zoom > homeZoom / 3, "double-click did not zoom in");
+      await p.evaluate(() => {
+        window.view.select(null);
+        window.view.resetView();
+      });
+      await frames(p);
+      await frames(p);
+      assert.deepEqual(await collapsedChips(), [], "a region stays collapsed back at Home");
+
       const conflicted = await p.evaluate(() =>
         [...document.querySelectorAll('.mae-floors3d-node[data-conflict="true"]')]
           .map((b) => b.dataset.id)

@@ -8,8 +8,26 @@
 
 import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { placeInstances, slabCorners, slabTop, stackBounds, type Bounds } from "./batches";
-import { countLabels } from "./counts";
+import {
+  cameraPose,
+  placeInstances,
+  slabCorners,
+  slabTop,
+  stackBounds,
+  type Bounds,
+} from "./batches";
+import {
+  NOTHING_COLLAPSED,
+  collapseFloors,
+  collapsedEnd,
+  collapsedLinks,
+  collapsedScene,
+  isFolded,
+  litCollapsed,
+  sameCollapse,
+  type Collapse,
+} from "./collapse";
+import { countLabels, type CountLabel } from "./counts";
 import { convexHull, placeLayerLabel } from "./layer-place";
 import {
   clampCamera,
@@ -69,6 +87,8 @@ export interface StackStrings {
   conflict: string;
   /** On a rack's label while its devices are too small to click (B9): what double-click does. */
   showDevices: string;
+  /** On a region collapsed to a count (B11): what double-click does. */
+  showMembers: string;
 }
 
 const STRINGS: Record<"en" | "es", StackStrings> = {
@@ -81,6 +101,7 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     elements: "Map elements",
     conflict: "position conflict",
     showDevices: "double-click to show its devices",
+    showMembers: "double-click to show what it holds",
   },
   es: {
     canvas: "Plantas, en 3D",
@@ -92,6 +113,7 @@ const STRINGS: Record<"en" | "es", StackStrings> = {
     elements: "Elementos del mapa",
     conflict: "conflicto de posición",
     showDevices: "doble clic para ver sus equipos",
+    showMembers: "doble clic para ver lo que contiene",
   },
 };
 
@@ -162,7 +184,8 @@ export interface StackHandle {
   /**
    * Centre the view on a node or region (what double-click does). On a rack
    * whose devices are too small to click, also zoom in until they are not
-   * (B9). An unknown id does nothing.
+   * (B9); on a region collapsed to a count, or an element hidden in one,
+   * until it opens (B11). An unknown id does nothing.
    */
   centreOn(id: string): void;
   /**
@@ -172,6 +195,12 @@ export interface StackHandle {
    * items only. A host can offer `centreOn(rack)` while it holds.
    */
   thinIn(rackId: string): boolean;
+  /**
+   * Whether an element is drawn as, or hidden in, a region collapsed to a
+   * count at the current camera (B11): its members are too small to click.
+   * `centreOn` zooms in until it is not. False for an unknown id.
+   */
+  collapsed(id: string): boolean;
   destroy(): void;
 }
 
@@ -219,11 +248,24 @@ const LABEL_PAD = 8;
 const LABEL_MIN_W = 96;
 /** A node's hit target on screen, in CSS px. */
 const HIT = 22;
+/** Opening a collapsed region (B11) zooms in by this factor until it opens. */
+const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
-/** Label priorities (B8): layer labels, then the selection, regions, tied nodes, the rest. */
-/** A link's count yields to every name (B10). */
-const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1, count: 0 } as const;
+/**
+ * Label priorities (B8): layer labels, then the selection, regions collapsed
+ * to a count (each stands for what it hides, B11), regions, tied nodes, the
+ * rest. A link's count yields to every name (B10).
+ */
+const PRIORITY = {
+  layer: 6,
+  selected: 5,
+  collapsed: 4,
+  region: 3,
+  tied: 2,
+  rest: 1,
+  count: 0,
+} as const;
 /** A wheel line, for a wheel that reports lines rather than pixels. */
 const WHEEL_LINE_PX = 16;
 
@@ -443,8 +485,56 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   if (stage.clientWidth > 0 && stage.clientHeight > 0)
     camera = clampCamera(options.camera, bounds, cameraView());
   /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
-  const endOf = (id: string): P3 | undefined =>
+  const standsAt = (id: string): P3 | undefined =>
     sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
+
+  // ---- semantic zoom (B11) -------------------------------------------------------
+  // What the camera collapses to a count. The scene, links and counts drawn
+  // follow it; the model, the selection and the paint's roles never change.
+  let collapse: Collapse = NOTHING_COLLAPSED;
+  let drawnScene: Scene = scene;
+  const regionRect = new Map(scene.regions.map((r) => [`${r.floor}\u0000${r.key}`, r]));
+  const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** A node's hit target's centre in the world: half way up its solid, as layoutOverlay puts it. */
+  const targetCentre = (id: string): P3 | undefined => {
+    const n = sceneNode.get(id);
+    if (!n) return undefined;
+    const h = n.blocks ? BLOCK_HEIGHT : renderer.solidHeight(n.shape, n.scale);
+    return [n.base[0], n.base[1] + h / 2, n.base[2]];
+  };
+  /** What a camera at `zoom`, at the current angles, collapses; nothing before the stage has a size. */
+  const collapseAt = (zoom: number): Collapse => {
+    const v = cameraView();
+    if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
+    const k = pixelsPerUnit(zoom, v);
+    const { right, up } = cameraPose(camera, bounds);
+    return collapseFloors(
+      trees,
+      (f, key) => regionRect.get(`${f}\u0000${key}`),
+      (p) => ({ x: k * dot(p, right), y: -k * dot(p, up) }),
+      HIT,
+      targetCentre,
+    );
+  };
+  /** The zoom from `from` up at which `folded` no longer holds; undefined if it does not now. */
+  const zoomUntilOpen = (folded: (c: Collapse) => boolean, from: number): number | undefined => {
+    if (!folded(collapseAt(from))) return undefined;
+    // zooming in only ever shows more (a test holds it), so the first open step is the least
+    let z = from;
+    while (z < ZOOM_MAX && folded(collapseAt(z))) z = Math.min(ZOOM_MAX, z * OPEN_STEP);
+    return z;
+  };
+  const floorOf = (id: string) => sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
+  /** The paint as drawn: links re-ended at the collapsed regions. */
+  const drawnPaint = (): Paint =>
+    collapse.regions.size === 0
+      ? paint
+      : { ...paint, links: collapsedLinks(paint.links, collapse, floorOf) };
+  /** Where an element is drawn: its own place, or the centre of the region hiding it. */
+  const endOf = (id: string): P3 | undefined => {
+    const end = collapse.hidden.get(id);
+    return end !== undefined ? drawnScene.regionEnds.get(end)?.base : standsAt(id);
+  };
 
   // ---- theme --------------------------------------------------------------------
   const readTheme = (): StackTheme => {
@@ -514,6 +604,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // A region's label is its hit target: it selects the region's node (a
   // group's parent). An unplaced bucket names a kind, so it is text only.
   const regionLabels = new Map<string, HTMLElement>();
+  // An unplaced bucket collapsed to a count (B11) is a chip that opens it: its
+  // label is text, and there is nothing to select. The chip takes the label's
+  // place in the overlay while the bucket is collapsed, so one element stands
+  // for a region at a time and a host re-finds it by its floor and region.
+  const kindChips = new Map<string, HTMLButtonElement>();
   for (const r of scene.regions) {
     const selectable = r.role !== "unplaced";
     const e = selectable
@@ -537,22 +632,58 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       });
       e.addEventListener("dblclick", (ev) => {
         ev.stopPropagation();
-        handle.centreOn(r.id);
+        // collapsed, it opens where it stands (a group's parent is elsewhere)
+        if (collapse.regions.has(collapsedEnd(r.floor, r.key))) openRegion(r);
+        else handle.centreOn(r.id);
       });
-    } else e.setAttribute("aria-hidden", "true");
+    } else {
+      e.setAttribute("aria-hidden", "true");
+      const chip = h("button", "mae-floors3d-region");
+      chip.type = "button";
+      chip.dataset.region = r.key;
+      chip.dataset.id = r.id;
+      chip.dataset.role = r.role;
+      chip.dataset.floor = r.floor;
+      chip.hidden = true;
+      // a double click's second click, or the keyboard's (detail 0), opens it
+      chip.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (ev.detail !== 1) openRegion(r);
+      });
+      kindChips.set(`${r.floor}\u0000${r.key}`, chip);
+    }
     regionLabels.set(`${r.floor}\u0000${r.key}`, e);
     overlay.append(e);
   }
+  /** Centre on a region where it stands and zoom in until it is not collapsed (B11). */
+  function openRegion(r: SceneRegion): void {
+    const f = floorById.get(r.floor);
+    if (!f) return;
+    const end = collapsedEnd(r.floor, r.key);
+    const inner = `${r.floor}\u0000${r.key}`;
+    const zoom = zoomUntilOpen((c) => c.regions.has(end) || c.hidden.has(inner), camera.zoom);
+    const point: P3 = [r.x, slabTop(f.y), r.z];
+    gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
+  }
   // A link's count (B10): ×N at the middle of its curve, for a link standing
   // for two or more port links. Decoration: the links are listed on selection.
-  const counts = countLabels(paint.links, placeInstances(scene).ends);
+  // Rebuilt from the links drawn when what is collapsed changes (B11).
+  let counts: CountLabel[] = [];
   const countEls = new Map<string, HTMLElement>();
-  for (const c of counts) {
-    const e = h("span", "mae-floors3d-count", c.text);
-    e.setAttribute("aria-hidden", "true");
-    countEls.set(c.key, e);
-    overlay.append(e);
-  }
+  const countSlot = document.createComment("counts");
+  overlay.append(countSlot);
+  const buildCounts = () => {
+    for (const e of countEls.values()) e.remove();
+    countEls.clear();
+    counts = countLabels(drawnPaint().links, placeInstances(drawnScene).ends);
+    for (const c of counts) {
+      const e = h("span", "mae-floors3d-count", c.text);
+      e.setAttribute("aria-hidden", "true");
+      countEls.set(c.key, e);
+      overlay.insertBefore(e, countSlot);
+    }
+  };
+  buildCounts();
   // A layer label per floor, beside its slab (B2): it focuses that floor.
   const layerLabels = new Map<string, HTMLButtonElement>();
   for (const f of scene.floors) {
@@ -677,28 +808,59 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       where.set(id, { e: b, x, y });
     }
 
-    // region labels: inside the region's header, cut to its width
+    // region labels: inside the region's header, cut to its width; a region
+    // collapsed to a count (B11) is one target at its centre, "Label · N",
+    // lit by what it hides
+    const lit = litCollapsed(collapse, paint.roles);
     for (const r of scene.regions) {
       const key = `${r.floor}\u0000${r.key}`;
-      const e = regionLabels.get(key)!;
+      const label = regionLabels.get(key)!;
+      const chip = kindChips.get(key);
+      const folded = collapse.regions.get(collapsedEnd(r.floor, r.key));
+      const e = folded && chip ? chip : label;
+      const other = e === label ? chip : label;
+      if (other?.isConnected) other.replaceWith(e);
+      if (collapse.hidden.has(key)) {
+        e.hidden = true;
+        continue;
+      }
+      const glow = folded && lit.get(folded.end);
       const role = paint.roles.get(r.id);
+      const strong = role === "selected" || glow === "selected";
       e.dataset.selected = String(role === "selected");
-      if (rackItems.has(r.id) && e instanceof HTMLButtonElement) rackHint(e, r.id, r.label);
+      e.dataset.collapsed = String(folded !== undefined);
+      if (glow) e.dataset.lit = glow;
+      else delete e.dataset.lit;
+      if (folded) {
+        const said = `${r.label} \u00b7 ${folded.count}`;
+        e.title = `${said} (${words.showMembers})`;
+        e.setAttribute("aria-label", said);
+        e.setAttribute("aria-description", words.showMembers);
+      } else if (e instanceof HTMLButtonElement) {
+        e.title = r.label;
+        e.setAttribute("aria-label", r.label);
+        e.removeAttribute("aria-description");
+        if (rackItems.has(r.id)) rackHint(e, r.id, r.label);
+      }
       const f = floorById.get(r.floor);
+      const top = f && slabTop(f.y);
       const p =
-        f && (focused === null || r.floor === focused || role === "selected")
-          ? renderer.project([r.x + REGION_PADDING, slabTop(f.y), r.z + REGION_HEADER / 2])
+        f && (focused === null || r.floor === focused || role === "selected" || glow)
+          ? renderer.project(
+              folded ? [r.x, top!, r.z] : [r.x + REGION_PADDING, top!, r.z + REGION_HEADER / 2],
+            )
           : null;
       if (!p) {
         e.hidden = true;
         continue;
       }
       const room = Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
-      const m = r.role === "unplaced" ? measure.kind : measure.region;
-      const cut = cutLabel(r.label, room - 2 * LABEL_PAD, m);
-      e.textContent = cut.shown;
-      const lw = m(cut.shown) + 2 * LABEL_PAD;
-      const x = p.x;
+      const m = e === label && r.role === "unplaced" ? measure.kind : measure.region;
+      const tail = folded ? ` \u00b7 ${folded.count}` : "";
+      const cut = cutLabel(r.label, room - 2 * LABEL_PAD - m(tail), m);
+      e.textContent = cut.shown + tail;
+      const lw = m(cut.shown + tail) + 2 * LABEL_PAD;
+      const x = folded ? p.x - lw / 2 : p.x;
       const y = p.y - LABEL_H / 2;
       const id = `region\u0000${key}`;
       candidates.push({
@@ -707,10 +869,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         y,
         w: lw,
         h: LABEL_H,
-        priority: role === "selected" ? PRIORITY.selected : PRIORITY.region,
-        force: role === "selected",
+        priority: strong ? PRIORITY.selected : folded ? PRIORITY.collapsed : PRIORITY.region,
+        force: strong,
         // a region's label is a button: never over a node's hit target
-        clickable: r.role !== "unplaced",
+        clickable: e instanceof HTMLButtonElement,
       });
       where.set(id, { e, x, y });
     }
@@ -720,6 +882,11 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     for (const sn of scene.nodes) {
       const b = buttons.get(sn.id)!;
       const l = labels.get(sn.id)!;
+      if (collapse.hidden.has(sn.id)) {
+        b.hidden = true;
+        l.hidden = true;
+        continue;
+      }
       const role = paint.roles.get(sn.id) ?? "rest";
       b.dataset.selected = String(role === "selected");
       b.dataset.tied = String(role === "tied");
@@ -770,7 +937,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     for (const c of counts) {
       const e = countEls.get(c.key)!;
       const shown = [c.from, c.to].every((id) => {
-        const f = sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
+        const f = sceneNode.get(id)?.floor ?? drawnScene.regionEnds.get(id)?.floor;
         return f !== undefined && visible(id, f);
       });
       const p = shown ? renderer.project(c.at) : null;
@@ -847,9 +1014,20 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // After destroy() the handle is inert: no frame is queued against the
   // disposed renderer or the removed DOM, and destroy itself runs once.
   let dead = false;
+  /** Follow the camera (B11): rebuild what is drawn when what collapses changes. */
+  const recollapse = () => {
+    const next = collapseAt(camera.zoom);
+    if (sameCollapse(next, collapse)) return;
+    collapse = next;
+    drawnScene = collapsedScene(scene, collapse);
+    renderer.setScene(drawnScene);
+    renderer.paint(drawnPaint());
+    buildCounts();
+  };
   const draw = () => {
     frame = 0;
     if (dead) return;
+    recollapse();
     renderer.render();
     layoutOverlay();
   };
@@ -858,7 +1036,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   };
   const repaint = () => {
     paint = paintFor(model, trees, selected, focused, options.filters);
-    renderer.paint(paint);
+    renderer.paint(drawnPaint());
     view.dataset.selected = selected ?? "";
     schedule();
   };
@@ -1138,15 +1316,20 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       useCamera(clampCamera({ ...camera, ...c }, bounds), true);
     },
     centreOn(id) {
-      const point = endOf(id);
+      const point = standsAt(id);
       if (!point) return;
       const t = thinnest(id);
       // finite: the camera drops a gesture holding Infinity, centring and all
-      const zoom = t < MIN_BLOCK_HIT ? Math.min(ZOOM_MAX, zoomToClick(t, camera.zoom)) : undefined;
+      const thin = t < MIN_BLOCK_HIT ? Math.min(ZOOM_MAX, zoomToClick(t, camera.zoom)) : undefined;
+      const open = zoomUntilOpen((c) => isFolded(c, id), thin ?? camera.zoom);
+      const zoom = open ?? thin;
       gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
     },
     thinIn(rackId) {
       return thinnest(rackId) < MIN_BLOCK_HIT;
+    },
+    collapsed(id) {
+      return isFolded(collapseAt(camera.zoom), id);
     },
     destroy() {
       if (dead) return;
