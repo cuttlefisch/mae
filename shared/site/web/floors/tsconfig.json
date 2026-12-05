@@ -16,6 +16,6 @@
     "types": ["vitest/globals", "node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "test", "vitest.config.ts", "bench"],
+  "include": ["src", "test", "harness", "vitest.config.ts", "bench"],
   "exclude": ["dist", "node_modules"]
 }

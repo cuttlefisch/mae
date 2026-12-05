@@ -23,6 +23,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
+import { WEBGL_ENGINES as ENGINES } from "./engines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "out");
@@ -30,32 +31,6 @@ const fixture = resolve(
   here,
   "../../../../kb/tests/fixtures/floor-inventory/expected/floor_model.json",
 );
-
-const ENGINES = [
-  {
-    name: "chromium",
-    launch: {
-      executablePath: process.env.MAE_CHROMIUM ?? "/usr/bin/chromium-browser",
-      headless: true,
-      // WebGL without a GPU: SwiftShader
-      args: [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--use-angle=swiftshader",
-        "--enable-unsafe-swiftshader",
-      ],
-    },
-  },
-  {
-    name: "firefox",
-    launch: {
-      browser: "firefox",
-      executablePath: process.env.MAE_FIREFOX ?? "/usr/bin/firefox",
-      headless: true,
-      args: ["-no-remote"],
-    },
-  },
-];
 
 async function page() {
   mkdirSync(out, { recursive: true });

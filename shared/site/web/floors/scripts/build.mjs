@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds dist/ for hosts that vendor the solid floors view (ADR-122 Amendment 1):
 // one ESM file with three.js bundled in (the focused floor's graph is the host's), its
-// stylesheet, its declarations and the third-party notices. Deterministic: the
+// stylesheet, its declarations and the third-party notices; and B13's harness
+// (Amendment 4), b13.js, which a host's session route imports on its own. Deterministic: the
 // same sources and lockfile give the same bytes, which CI checks (`--check`).
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
@@ -27,6 +28,18 @@ await build({
   outfile: join(out, "floors.js"),
   logLevel: "warning",
 });
+// B13's harness (ADR-122 Amendment 4) as its own file, so that a host's
+// production bundle, which imports floors.js, never carries it.
+await build({
+  entryPoints: [join(here, "src/b13/index.ts")],
+  bundle: true,
+  format: "esm",
+  minify: true,
+  legalComments: "eof",
+  target: "es2022",
+  outfile: join(out, "b13.js"),
+  logLevel: "warning",
+});
 const css = readFileSync(join(here, "src/stack/floors3d.css"), "utf8");
 writeFileSync(join(out, "floors.css"), css);
 execFileSync(
@@ -35,6 +48,7 @@ execFileSync(
   { stdio: "inherit" },
 );
 writeFileSync(join(out, "floors.d.ts"), 'export * from "./types/stack/index";\n');
+writeFileSync(join(out, "b13.d.ts"), 'export * from "./types/b13/index";\n');
 // npm may hoist three to the workspace root: resolve it the way node does.
 // three exports no package.json: its main entry is build/three.cjs, two levels below its root.
 const threeDir = dirname(dirname(createRequire(join(here, "package.json")).resolve("three")));
@@ -50,7 +64,7 @@ writeFileSync(
     "",
   ].join("\n"),
 );
-const sums = ["floors.js", "floors.css", "floors.d.ts", "THIRD_PARTY.md"]
+const sums = ["floors.js", "floors.css", "floors.d.ts", "b13.js", "b13.d.ts", "THIRD_PARTY.md"]
   .map(
     (f) =>
       `${createHash("sha256")
