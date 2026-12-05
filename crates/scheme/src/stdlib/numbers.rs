@@ -54,12 +54,23 @@ fn nums(args: &[Value]) -> Result<Vec<Num<'_>>, LispError> {
 /// take over, from the value reached so far. A loop's `(+ i 1)` never leaves
 /// the native part: through the tower it cost several times the instructions
 /// and made a text-scanning checker about 25% slower than before the tower.
+///
+/// Generic over the operations so each primitive gets its own copy with the
+/// checked i64 operation inlined: through a function pointer it was an
+/// indirect call per argument.
+#[inline(always)]
 fn fold(
     args: &[Value],
     init: Value,
-    fix: fn(i64, i64) -> Option<i64>,
-    op: fn(Num, Num) -> Value,
+    fix: impl Fn(i64, i64) -> Option<i64>,
+    op: impl Fn(Num, Num) -> Value,
 ) -> Result<Value, LispError> {
+    // Two fixnums, the usual call, with no setup at all.
+    if let (Value::Int(n), [Value::Int(m)]) = (&init, args) {
+        if let Some(r) = fix(*n, *m) {
+            return Ok(Value::Int(r));
+        }
+    }
     let mut rest = args;
     let mut acc = init;
     if let Value::Int(mut n) = acc {
