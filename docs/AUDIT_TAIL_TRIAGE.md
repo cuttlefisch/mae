@@ -290,7 +290,7 @@ Legend: **FIX** = fixed this pass · **already** = already fixed by a named sibl
 2 fixed this pass · 0 already-fixed (pre-existing) · 0 stale · 6 cheap (3 in excluded `runtime/`) · 1 decision
 - 604.1 cheap, **excluded territory** (`crates/scheme/src/runtime/state_sync_inject.rs`) — triple-copy buffer text; flag to that agent.
 - 604.2 **FIXED this pass** (see above).
-- 604.3 **decision** — `Vm::code_pool` (`vm.rs:155`) is append-only with no reclamation; a real fix is a VM/GC design question. (A narrow mitigation — caching `(name)` thunks in `call_function` — is cheap but doesn't close the underlying growth.)
+- 604.3 **decision** — `Vm::code_pool` (`vm.rs:155`) is append-only with no reclamation; a real fix is a VM/GC design question. (A narrow mitigation — caching `(name)` thunks in `call_function` — is cheap but doesn't close the underlying growth.) **Resolved 2026-12:** the pool is gone; compiled code is refcounted (`compiler::Code`) and freed once nothing can run it.
 - 604.4 cheap, **excluded territory** (`crates/scheme/src/runtime/io_packages.rs`) — `read-file` returns `Ok(Value::string("ERROR: ..."))` on failure instead of `Err`; flag to that agent (also an ADR-086-class defect).
 - 604.5 cheap — `macros.rs:406-418`'s `unreachable!()` is provably reachable in principle (per the issue's analysis); `compiler.rs:159-163`'s `depth` field is dead.
 - 604.6 **FIXED this pass** (see above — same fix as 604.2).
