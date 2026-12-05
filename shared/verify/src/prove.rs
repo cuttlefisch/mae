@@ -324,18 +324,15 @@ impl Prover<'_> {
 
     fn no_path(&mut self, src: &Sel, dst: &Sel, rels: &[String], unless: &[Sel]) -> Outcome {
         // Edges out of each object, over the named relation kinds.
-        let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut g = Search::default();
         for r in rels {
             for &e in self.snap.of_kind(r) {
                 if let Some((a, _)) = self.snap.objects[e].ends {
-                    out.entry(a).or_default().push(e);
+                    g.out.entry(a).or_default().push(e);
                 }
             }
         }
         let mut why = BTreeSet::new();
-
-        // First look for a certain path: breadth-first from certain sources,
-        // through objects certainly not blocked.
         let mut src_certs = BTreeMap::new();
         let mut possible_sources = Vec::new();
         let mut src_out = Vec::new();
@@ -355,96 +352,15 @@ impl Prover<'_> {
                 }
             }
         }
-        let mut clear_memo = BTreeMap::new();
-        let mut dst_memo = BTreeMap::new();
-        let mut parent: BTreeMap<usize, usize> = BTreeMap::new(); // object -> edge entering it
-        let mut queue: VecDeque<usize> = src_certs.keys().copied().collect();
-        let mut seen: BTreeSet<usize> = queue.iter().copied().collect();
-        while let Some(a) = queue.pop_front() {
-            for &e in out.get(&a).map(Vec::as_slice).unwrap_or(&[]) {
-                let b = self.snap.objects[e].ends.expect("an edge").1;
-                // Only objects certainly not blocked carry a certain path.
-                let Some(clear_b) = self.clearance_memo(&mut clear_memo, unless, b).1 else {
-                    continue;
-                };
-                if self.snap.objects[b].kind == dst.kind {
-                    if let Outcome::True(cd) = self.dst_memo(&mut dst_memo, dst, b) {
-                        // Rebuild the path back to its source.
-                        let mut edges = vec![e];
-                        let mut clears = vec![clear_b];
-                        let mut at = a;
-                        while let Some(&pe) = parent.get(&at) {
-                            edges.push(pe);
-                            clears.push(
-                                self.clearance_memo(&mut clear_memo, unless, at)
-                                    .1
-                                    .expect("an object on a certain path is cleared"),
-                            );
-                            at = self.snap.objects[pe].ends.expect("an edge").0;
-                        }
-                        edges.reverse();
-                        clears.reverse();
-                        let cs = src_certs.remove(&at).expect("a certain source");
-                        return Outcome::False(Cert::NoPathFalse {
-                            edges: edges
-                                .iter()
-                                .map(|&e| self.snap.objects[e].id.clone())
-                                .collect(),
-                            src: Box::new(cs),
-                            dst: Box::new(cd),
-                            clear: clears,
-                        });
-                    }
-                }
-                if seen.insert(b) {
-                    parent.insert(b, e);
-                    queue.push_back(b);
-                }
-            }
+        if let Some(cert) = self.certain_path(&mut g, src_certs, dst, unless) {
+            return Outcome::False(cert);
         }
-
-        // Then try an invariant: everything reachable from every possible
-        // source through objects not certainly blocked.
         for r in rels {
             if let Err(e) = closure_ok(self.snap, self.policy, r) {
                 why.insert(e);
             }
         }
-        let mut inv: BTreeSet<usize> = possible_sources.iter().copied().collect();
-        let mut queue: VecDeque<usize> = inv.iter().copied().collect();
-        let mut blocked = BTreeMap::new();
-        let mut dst_out = BTreeMap::new();
-        while let Some(a) = queue.pop_front() {
-            for &e in out.get(&a).map(Vec::as_slice).unwrap_or(&[]) {
-                let b = self.snap.objects[e].ends.expect("an edge").1;
-                let (blk, _, blk_why) = self.clearance_memo(&mut clear_memo, unless, b);
-                if let Some(bc) = blk {
-                    blocked.insert(b, bc);
-                    continue;
-                }
-                why.extend(blk_why);
-                if self.snap.objects[b].kind == dst.kind && !dst_out.contains_key(&b) {
-                    match self.dst_memo(&mut dst_memo, dst, b) {
-                        Outcome::False(c) => {
-                            dst_out.insert(
-                                b,
-                                Item {
-                                    id: self.snap.objects[b].id.clone(),
-                                    p: c,
-                                },
-                            );
-                        }
-                        Outcome::True(_) => {
-                            why.insert(format!("{} may be reached", self.snap.objects[b].id));
-                        }
-                        u => merge(&mut why, u),
-                    }
-                }
-                if inv.insert(b) {
-                    queue.push_back(b);
-                }
-            }
-        }
+        let inv = self.invariant(&mut g, &possible_sources, dst, unless, &mut why);
         if !why.is_empty() {
             return Outcome::Unknown(why);
         }
@@ -454,8 +370,152 @@ impl Prover<'_> {
                 .map(|&i| self.snap.objects[i].id.clone())
                 .collect(),
             src_out,
-            blocked: blocked.into_values().collect(),
-            dst_out: dst_out.into_values().collect(),
+            blocked: std::mem::take(&mut g.blocked).into_values().collect(),
+            dst_out: std::mem::take(&mut g.dst_out).into_values().collect(),
         })
+    }
+
+    /// A certain path: breadth-first from certain sources, through objects
+    /// certainly not blocked, to a certain destination.
+    fn certain_path(
+        &mut self,
+        g: &mut Search,
+        mut src_certs: BTreeMap<usize, Cert>,
+        dst: &Sel,
+        unless: &[Sel],
+    ) -> Option<Cert> {
+        let mut parent: BTreeMap<usize, usize> = BTreeMap::new(); // object -> edge entering it
+        let mut queue: VecDeque<usize> = src_certs.keys().copied().collect();
+        let mut seen: BTreeSet<usize> = queue.iter().copied().collect();
+        while let Some(a) = queue.pop_front() {
+            for e in g.edges_from(a) {
+                let b = self.snap.objects[e].ends.expect("an edge").1;
+                // Only objects certainly not blocked carry a certain path.
+                let Some(clear_b) = self.clearance_memo(&mut g.clear, unless, b).1 else {
+                    continue;
+                };
+                if self.snap.objects[b].kind == dst.kind {
+                    if let Outcome::True(cd) = self.dst_memo(&mut g.dst, dst, b) {
+                        let (edges, clear, at) = self.rebuild(g, &parent, unless, a, e, clear_b);
+                        return Some(Cert::NoPathFalse {
+                            edges,
+                            src: Box::new(src_certs.remove(&at).expect("a certain source")),
+                            dst: Box::new(cd),
+                            clear,
+                        });
+                    }
+                }
+                if seen.insert(b) {
+                    parent.insert(b, e);
+                    queue.push_back(b);
+                }
+            }
+        }
+        None
+    }
+
+    /// The path that ends with edge `e` from `a`, back to its source: its
+    /// edge ids, each entered object's clearances, and the source.
+    fn rebuild(
+        &mut self,
+        g: &mut Search,
+        parent: &BTreeMap<usize, usize>,
+        unless: &[Sel],
+        a: usize,
+        e: usize,
+        clear_b: Vec<Cert>,
+    ) -> (Vec<String>, Vec<Vec<Cert>>, usize) {
+        let mut edges = vec![e];
+        let mut clears = vec![clear_b];
+        let mut at = a;
+        while let Some(&pe) = parent.get(&at) {
+            edges.push(pe);
+            clears.push(
+                self.clearance_memo(&mut g.clear, unless, at)
+                    .1
+                    .expect("an object on a certain path is cleared"),
+            );
+            at = self.snap.objects[pe].ends.expect("an edge").0;
+        }
+        edges.reverse();
+        clears.reverse();
+        let ids = edges
+            .iter()
+            .map(|&e| self.snap.objects[e].id.clone())
+            .collect();
+        (ids, clears, at)
+    }
+
+    /// An invariant: everything reachable from every possible source
+    /// through objects not certainly blocked. Records blocked objects and
+    /// excluded destinations in `g`, and what stands in the way in `why`.
+    fn invariant(
+        &mut self,
+        g: &mut Search,
+        possible_sources: &[usize],
+        dst: &Sel,
+        unless: &[Sel],
+        why: &mut BTreeSet<String>,
+    ) -> BTreeSet<usize> {
+        let mut inv: BTreeSet<usize> = possible_sources.iter().copied().collect();
+        let mut queue: VecDeque<usize> = inv.iter().copied().collect();
+        while let Some(a) = queue.pop_front() {
+            for e in g.edges_from(a) {
+                let b = self.snap.objects[e].ends.expect("an edge").1;
+                let (blk, _, blk_why) = self.clearance_memo(&mut g.clear, unless, b);
+                if let Some(bc) = blk {
+                    g.blocked.insert(b, bc);
+                    continue;
+                }
+                why.extend(blk_why);
+                if self.snap.objects[b].kind == dst.kind {
+                    self.exclude_destination(g, dst, b, why);
+                }
+                if inv.insert(b) {
+                    queue.push_back(b);
+                }
+            }
+        }
+        inv
+    }
+
+    /// A reached object of the destination kind must certainly not be one.
+    fn exclude_destination(
+        &mut self,
+        g: &mut Search,
+        dst: &Sel,
+        b: usize,
+        why: &mut BTreeSet<String>,
+    ) {
+        if g.dst_out.contains_key(&b) {
+            return;
+        }
+        match self.dst_memo(&mut g.dst, dst, b) {
+            Outcome::False(c) => {
+                let id = self.snap.objects[b].id.clone();
+                g.dst_out.insert(b, Item { id, p: c });
+            }
+            Outcome::True(_) => {
+                why.insert(format!("{} may be reached", self.snap.objects[b].id));
+            }
+            u => merge(why, u),
+        }
+    }
+}
+
+/// The state of one `no-path` search: edges out of each object, memoised
+/// selector results, and the invariant's blocked and excluded objects.
+#[derive(Default)]
+struct Search {
+    out: BTreeMap<usize, Vec<usize>>,
+    clear: BTreeMap<usize, Clearance>,
+    dst: BTreeMap<usize, Outcome>,
+    blocked: BTreeMap<usize, Blocked>,
+    dst_out: BTreeMap<usize, Item>,
+}
+
+impl Search {
+    fn edges_from(&self, a: usize) -> Vec<usize> {
+        self.out.get(&a).cloned().unwrap_or_default()
     }
 }

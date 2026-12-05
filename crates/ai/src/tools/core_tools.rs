@@ -565,17 +565,6 @@ fn agent_and_introspection_tools() -> Vec<ToolDefinition> {
         )
         .permission(PermissionTier::ReadOnly)
         .build(),
-        // --- Verification (ADR-123) ---
-        ToolDefBuilder::new(
-            "verify_run",
-            "Decide a catalogue of requirements against a snapshot of a system model (both JSON text: formats maeverify/1 and maeverify-catalogue/1). Returns a report: per requirement pass, fail, unknown, refused or not-checkable, each pass or fail with a certificate the kernel checked, and for an unknown the facts that block it. Missing information is unknown, never a pass.",
-        )
-        .prop("snapshot", "string", "The snapshot, as JSON text")
-        .prop("catalogue", "string", "The catalogue, as JSON text")
-        .prop("level", "string", "Decide only the requirements that apply at this level (optional)")
-        .required(["snapshot", "catalogue"])
-        .permission(PermissionTier::ReadOnly)
-        .build(),
         // --- Module tools ---
         ToolDefBuilder::new(
             "list_modules",
@@ -690,5 +679,21 @@ fn agent_and_introspection_tools() -> Vec<ToolDefinition> {
         )
         .permission(PermissionTier::ReadOnly)
         .build(),
+    ]
+}
+
+/// Verification (ADR-123): pure, read-only.
+pub(super) fn verify_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+    ToolDefBuilder::new(
+        "verify_run",
+        "Decide a catalogue of requirements against a snapshot of a system model (both JSON text: formats maeverify/1 and maeverify-catalogue/1). Returns a report: per requirement pass, fail, unknown, refused or not-checkable, each pass or fail with a certificate the kernel checked, and for an unknown the facts that block it. Missing information is unknown, never a pass.",
+    )
+    .prop("snapshot", "string", "The snapshot, as JSON text")
+    .prop("catalogue", "string", "The catalogue, as JSON text")
+    .prop("level", "string", "Decide only the requirements that apply at this level (optional)")
+    .required(["snapshot", "catalogue"])
+    .permission(PermissionTier::ReadOnly)
+    .build(),
     ]
 }

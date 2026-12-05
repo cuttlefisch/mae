@@ -271,90 +271,13 @@ impl Kernel<'_> {
                 self.check(b, false, cb)
             }
 
-            // forall-true, exists-false: every object of a closed kind.
-            (Formula::Forall { var, kind, body }, Cert::Each { items }) if claim => {
-                self.each(var, kind, body, true, items)
-            }
-            (Formula::Exists { var, kind, body }, Cert::Each { items }) if !claim => {
-                self.each(var, kind, body, false, items)
-            }
-            // forall-false, exists-true: one object (no closure needed:
-            // completions only add objects).
-            (Formula::Forall { var, kind, body }, Cert::Witness { id, p }) if !claim => {
-                let i = self.object_of(id, kind)?;
-                self.under(var, i, body, false, p)
-            }
-            (Formula::Exists { var, kind, body }, Cert::Witness { id, p }) if claim => {
-                let i = self.object_of(id, kind)?;
-                self.under(var, i, body, true, p)
-            }
+            (Formula::Forall { .. } | Formula::Exists { .. }, _) => self.quantifier(f, claim, cert),
 
-            (
-                Formula::AtLeast {
-                    n,
-                    var,
-                    kind,
-                    body,
-                    key,
-                },
-                Cert::AtLeastTrue { items },
-            ) if claim => {
-                if items.len() != *n as usize {
-                    return no(format!("at-least {n} needs exactly {n} items"));
-                }
-                let mut seen = BTreeSet::new();
-                for it in items {
-                    let i = self.object_of(&it.id, kind)?;
-                    let Cell::Known(v) = self.snap.objects[i].cell(key) else {
-                        return no(format!("{:?}'s {key} is not known and present", it.id));
-                    };
-                    if !seen.insert(v) {
-                        return no(format!("{:?}'s {key} repeats another item's", it.id));
-                    }
-                    self.under(var, i, body, true, &it.p)?;
-                }
-                Ok(())
+            (Formula::AtLeast { .. }, Cert::AtLeastTrue { items }) if claim => {
+                self.at_least_true(f, items)
             }
-            (
-                Formula::AtLeast {
-                    n,
-                    var,
-                    kind,
-                    body,
-                    key,
-                },
-                Cert::AtLeastFalse { excluded },
-            ) if !claim => {
-                self.closed(kind)?;
-                let mut out = BTreeSet::new();
-                for it in excluded {
-                    let i = self.object_of(&it.id, kind)?;
-                    self.under(var, i, body, false, &it.p)?;
-                    out.insert(i);
-                }
-                // Every other object counts, and an unknown key may take a
-                // value no other object has.
-                let mut known = BTreeSet::new();
-                let mut unknown = 0usize;
-                for &i in self.snap.of_kind(kind) {
-                    if out.contains(&i) {
-                        continue;
-                    }
-                    match self.snap.objects[i].cell(key) {
-                        Cell::Known(v) => {
-                            known.insert(v);
-                        }
-                        Cell::Unknown => unknown += 1,
-                        Cell::Absent => {}
-                    }
-                }
-                if known.len().saturating_add(unknown) >= *n as usize {
-                    return no(format!(
-                        "up to {} distinct {key} values remain, not fewer than {n}",
-                        known.len() + unknown
-                    ));
-                }
-                Ok(())
+            (Formula::AtLeast { .. }, Cert::AtLeastFalse { excluded }) if !claim => {
+                self.at_least_false(f, excluded)
             }
 
             (
@@ -388,6 +311,100 @@ impl Kernel<'_> {
 
             _ => no(format!("this certificate does not prove {f} {claim}")),
         }
+    }
+
+    /// `forall` true and `exists` false: every object of a closed kind.
+    /// `forall` false and `exists` true: one object, with no closure needed,
+    /// since completions only add objects.
+    fn quantifier(&mut self, f: &Formula, claim: bool, cert: &Cert) -> Result<(), Reject> {
+        let (universal, var, kind, body) = match f {
+            Formula::Forall { var, kind, body } => (true, var, kind, body),
+            Formula::Exists { var, kind, body } => (false, var, kind, body),
+            _ => return no("not a quantifier"),
+        };
+        match cert {
+            Cert::Each { items } if claim == universal => self.each(var, kind, body, claim, items),
+            Cert::Witness { id, p } if claim != universal => {
+                let i = self.object_of(id, kind)?;
+                self.under(var, i, body, claim, p)
+            }
+            _ => no(format!("this certificate does not prove {f} {claim}")),
+        }
+    }
+
+    /// `at-least n` true: n objects, each with the body true and a known,
+    /// present key, the keys pairwise distinct.
+    fn at_least_true(&mut self, f: &Formula, items: &[Item]) -> Result<(), Reject> {
+        let Formula::AtLeast {
+            n,
+            var,
+            kind,
+            body,
+            key,
+        } = f
+        else {
+            return no("not an at-least");
+        };
+        if items.len() != *n as usize {
+            return no(format!("at-least {n} needs exactly {n} items"));
+        }
+        let mut seen = BTreeSet::new();
+        for it in items {
+            let i = self.object_of(&it.id, kind)?;
+            let Cell::Known(v) = self.snap.objects[i].cell(key) else {
+                return no(format!("{:?}'s {key} is not known and present", it.id));
+            };
+            if !seen.insert(v) {
+                return no(format!("{:?}'s {key} repeats another item's", it.id));
+            }
+            self.under(var, i, body, true, &it.p)?;
+        }
+        Ok(())
+    }
+
+    /// `at-least n` false: the kind closed, the excluded objects' body
+    /// false, and fewer than n distinct keys possible among the rest.
+    fn at_least_false(&mut self, f: &Formula, excluded: &[Item]) -> Result<(), Reject> {
+        let Formula::AtLeast {
+            n,
+            var,
+            kind,
+            body,
+            key,
+        } = f
+        else {
+            return no("not an at-least");
+        };
+        self.closed(kind)?;
+        let mut out = BTreeSet::new();
+        for it in excluded {
+            let i = self.object_of(&it.id, kind)?;
+            self.under(var, i, body, false, &it.p)?;
+            out.insert(i);
+        }
+        // Every other object counts, and an unknown key may take a value no
+        // other object has.
+        let mut known = BTreeSet::new();
+        let mut unknown = 0usize;
+        for &i in self.snap.of_kind(kind) {
+            if out.contains(&i) {
+                continue;
+            }
+            match self.snap.objects[i].cell(key) {
+                Cell::Known(v) => {
+                    known.insert(v);
+                }
+                Cell::Unknown => unknown += 1,
+                Cell::Absent => {}
+            }
+        }
+        if known.len().saturating_add(unknown) >= *n as usize {
+            return no(format!(
+                "up to {} distinct {key} values remain, not fewer than {n}",
+                known.len() + unknown
+            ));
+        }
+        Ok(())
     }
 
     fn all(&mut self, ps: &[Formula], claim: bool, cs: &[Cert]) -> Result<(), Reject> {
@@ -435,6 +452,28 @@ impl Kernel<'_> {
         Ok(())
     }
 
+    /// Every source not in the invariant has a false source condition.
+    fn sources_outside(
+        &mut self,
+        src: &Sel,
+        members: &BTreeSet<usize>,
+        src_out: &BTreeMap<&str, &Cert>,
+    ) -> Result<(), Reject> {
+        for &i in self.snap.of_kind(&src.kind) {
+            if members.contains(&i) {
+                continue;
+            }
+            let id = &self.snap.objects[i].id;
+            let Some(c) = src_out.get(id.as_str()) else {
+                return no(format!(
+                    "source {id:?} is neither in the invariant nor excluded"
+                ));
+            };
+            self.sel(src, i, false, c)?;
+        }
+        Ok(())
+    }
+
     /// `no-path` true: every relation kind closed, and an invariant set
     /// closed under the edges (ADR-123 D4).
     #[allow(clippy::too_many_arguments)]
@@ -457,30 +496,10 @@ impl Kernel<'_> {
             .map(|id| self.object(id))
             .collect::<Result<_, _>>()?;
         let src_out = by_id(src_out)?;
-        let blocked: BTreeMap<&str, (usize, &Cert)> = {
-            let mut m = BTreeMap::new();
-            for b in blocked {
-                if m.insert(b.id.as_str(), (b.sel, &b.p)).is_some() {
-                    return no(format!("{:?} is blocked twice", b.id));
-                }
-            }
-            m
-        };
+        let blocked = blocked_by_id(blocked)?;
         let dst_out = by_id(dst_out)?;
 
-        // Every source not in the invariant has a false source condition.
-        for &i in self.snap.of_kind(&src.kind) {
-            if members.contains(&i) {
-                continue;
-            }
-            let id = &self.snap.objects[i].id;
-            let Some(c) = src_out.get(id.as_str()) else {
-                return no(format!(
-                    "source {id:?} is neither in the invariant nor excluded"
-                ));
-            };
-            self.sel(src, i, false, c)?;
-        }
+        self.sources_outside(src, &members, &src_out)?;
         // Every edge leaving the invariant enters a blocked object, or a
         // member that is not a destination.
         let mut checked_blocked = BTreeSet::new();
@@ -496,13 +515,7 @@ impl Kernel<'_> {
                 let bid = self.snap.objects[b].id.clone();
                 if let Some(&(s, c)) = blocked.get(bid.as_str()) {
                     if checked_blocked.insert(b) {
-                        let Some(sel) = unless.get(s) else {
-                            return no(format!("unless selector {s} does not exist"));
-                        };
-                        if self.snap.objects[b].kind != sel.kind {
-                            return no(format!("{bid:?} is not a {}", sel.kind));
-                        }
-                        self.sel(sel, b, true, c)?;
+                        self.blocks(unless, b, s, c)?;
                     }
                     continue;
                 }
@@ -521,6 +534,20 @@ impl Kernel<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Object `b` satisfies `unless` selector `s`, which applies to its kind.
+    fn blocks(&mut self, unless: &[Sel], b: usize, s: usize, c: &Cert) -> Result<(), Reject> {
+        let Some(sel) = unless.get(s) else {
+            return no(format!("unless selector {s} does not exist"));
+        };
+        if self.snap.objects[b].kind != sel.kind {
+            return no(format!(
+                "{:?} is not a {}",
+                self.snap.objects[b].id, sel.kind
+            ));
+        }
+        self.sel(sel, b, true, c)
     }
 
     /// `no-path` false: a path of one or more edges (ADR-123 D4).
@@ -584,6 +611,16 @@ impl Kernel<'_> {
         self.sel(src, x0, true, cs)?;
         self.sel(dst, xn, true, cd)
     }
+}
+
+fn blocked_by_id(blocked: &[Blocked]) -> Result<BTreeMap<&str, (usize, &Cert)>, Reject> {
+    let mut m = BTreeMap::new();
+    for b in blocked {
+        if m.insert(b.id.as_str(), (b.sel, &b.p)).is_some() {
+            return no(format!("{:?} is blocked twice", b.id));
+        }
+    }
+    Ok(m)
 }
 
 fn by_id(items: &[Item]) -> Result<BTreeMap<&str, &Cert>, Reject> {

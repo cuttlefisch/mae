@@ -371,6 +371,51 @@ fn selector(sx: &Sx, what: &str) -> Result<Sel, FormulaError> {
     })
 }
 
+fn at_least(rest: &[Sx]) -> Result<Formula, FormulaError> {
+    let n = match rest[0] {
+        Sx::Int(n) if n >= 1 && n <= u32::MAX as i64 => n as u32,
+        _ => return ferr("at-least's count is a positive integer"),
+    };
+    let (var, kind) = binder(&rest[1], "at-least")?;
+    Ok(Formula::AtLeast {
+        n,
+        var,
+        kind,
+        body: Box::new(formula(&rest[2])?),
+        key: sym(&rest[3], "at-least's distinct key")?,
+    })
+}
+
+fn no_path(rest: &[Sx]) -> Result<Formula, FormulaError> {
+    if !(rest.len() == 3 || rest.len() == 4) {
+        return ferr("(no-path SRC DST (REL …) [(unless SEL …)])");
+    }
+    let rels = list(&rest[2], "no-path's relations")?
+        .iter()
+        .map(|r| sym(r, "a relation kind"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let unless = match rest.get(3) {
+        None => Vec::new(),
+        Some(u) => {
+            let u = list(u, "no-path's unless")?;
+            match u.first() {
+                Some(Sx::Sym(h)) if h == "unless" => {}
+                _ => return ferr("no-path's fourth part is (unless SEL …)"),
+            }
+            u[1..]
+                .iter()
+                .map(|s| selector(s, "an unless selector"))
+                .collect::<Result<Vec<_>, _>>()?
+        }
+    };
+    Ok(Formula::NoPath {
+        src: selector(&rest[0], "no-path's source")?,
+        dst: selector(&rest[1], "no-path's destination")?,
+        rels,
+        unless,
+    })
+}
+
 fn formula(sx: &Sx) -> Result<Formula, FormulaError> {
     let items = match sx {
         Sx::Bool(v) => return Ok(Formula::Const { v: *v }),
@@ -434,48 +479,9 @@ fn formula(sx: &Sx) -> Result<Formula, FormulaError> {
         }
         "at-least" => {
             arity(items, 5, "at-least")?;
-            let n = match rest[0] {
-                Sx::Int(n) if n >= 1 && n <= u32::MAX as i64 => n as u32,
-                _ => return ferr("at-least's count is a positive integer"),
-            };
-            let (var, kind) = binder(&rest[1], "at-least")?;
-            Formula::AtLeast {
-                n,
-                var,
-                kind,
-                body: Box::new(formula(&rest[2])?),
-                key: sym(&rest[3], "at-least's distinct key")?,
-            }
+            at_least(rest)?
         }
-        "no-path" => {
-            if !(rest.len() == 3 || rest.len() == 4) {
-                return ferr("(no-path SRC DST (REL …) [(unless SEL …)])");
-            }
-            let rels = list(&rest[2], "no-path's relations")?
-                .iter()
-                .map(|r| sym(r, "a relation kind"))
-                .collect::<Result<Vec<_>, _>>()?;
-            let unless = match rest.get(3) {
-                None => Vec::new(),
-                Some(u) => {
-                    let u = list(u, "no-path's unless")?;
-                    match u.first() {
-                        Some(Sx::Sym(h)) if h == "unless" => {}
-                        _ => return ferr("no-path's fourth part is (unless SEL …)"),
-                    }
-                    u[1..]
-                        .iter()
-                        .map(|s| selector(s, "an unless selector"))
-                        .collect::<Result<Vec<_>, _>>()?
-                }
-            };
-            Formula::NoPath {
-                src: selector(&rest[0], "no-path's source")?,
-                dst: selector(&rest[1], "no-path's destination")?,
-                rels,
-                unless,
-            }
-        }
+        "no-path" => no_path(rest)?,
         other => return ferr(format!("unknown formula {other:?}")),
     })
 }

@@ -17,7 +17,7 @@ wrote them, and by a report that says "compliant" or not.
 
 Three things make that weak, and each has bitten:
 1. **An answer is only as good as the program that produced it.** A script that says "pass" has to be
-   believed. Nothing lets an auditor, or a second program, check that answer cheaply.
+   believed. Nothing lets a reviewer, or a second program, check that answer cheaply.
 2. **Missing information turns into a pass.** "Every component has X" over an inventory that missed
    one component is true. A missing field read as false or empty is a silent decision.
 3. **Evidence is judged outside the rules.** Which source wins a disagreement, what counts as fresh,

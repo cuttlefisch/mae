@@ -251,94 +251,21 @@ impl Snapshot {
         // every id is known, so an edge may come before its ends.
         let mut pending_ends = Vec::new();
         for (i, o) in raw.iter().enumerate() {
-            let what = format!("object #{i}");
-            let m = obj(o, &what)?;
-            only_keys(m, &["id", "kind", "attrs", "from", "to"], &what)?;
-            let id = string(m, "id", &what)?.to_string();
-            let kind = string(m, "kind", &what)?.to_string();
-            let what = format!("object {id:?}");
-            let Some(decl) = kinds.get(&kind) else {
-                return err(format!("{what} has the undeclared kind {kind:?}"));
-            };
-            let mut attrs = BTreeMap::new();
-            if let Some(a) = m.get("attrs") {
-                for (k, v) in obj(a, &format!("{what}'s attrs"))? {
-                    let Some(ty) = decl.attrs.get(k) else {
-                        return err(format!("{what} has the undeclared attribute {k:?}"));
-                    };
-                    attrs.insert(k.clone(), value(v, *ty, &format!("{what}.{k}"))?);
-                }
+            let (object, ends) = load_object(&kinds, i, o)?;
+            if let Some((f, t)) = ends {
+                pending_ends.push((objects.len(), f, t));
             }
-            match (&decl.ends, m.get("from"), m.get("to")) {
-                (Some(_), Some(Json::String(f)), Some(Json::String(t))) => {
-                    pending_ends.push((objects.len(), f.clone(), t.clone()));
-                }
-                (Some(_), _, _) => return err(format!("{what} is an edge without string from/to")),
-                (None, None, None) => {}
-                (None, _, _) => return err(format!("{what} is not an edge but has from/to")),
+            if index.insert(object.id.clone(), objects.len()).is_some() {
+                return err(format!("the id {:?} is used twice", object.id));
             }
-            if index.insert(id.clone(), objects.len()).is_some() {
-                return err(format!("the id {id:?} is used twice"));
-            }
-            by_kind.entry(kind.clone()).or_default().push(objects.len());
-            objects.push(Object {
-                id,
-                kind,
-                attrs,
-                ends: None,
-            });
+            by_kind
+                .entry(object.kind.clone())
+                .or_default()
+                .push(objects.len());
+            objects.push(object);
         }
-        for (i, f, t) in pending_ends {
-            let (fk, tk) = kinds[&objects[i].kind].ends.clone().expect("an edge kind");
-            let end = |id: &str, want: &str, side: &str| -> Result<usize, LoadError> {
-                let Some(&j) = index.get(id) else {
-                    return err(format!(
-                        "edge {:?}'s {side} {id:?} does not exist",
-                        objects[i].id
-                    ));
-                };
-                if objects[j].kind != want {
-                    return err(format!(
-                        "edge {:?}'s {side} {id:?} is a {}, not a {want}",
-                        objects[i].id, objects[j].kind
-                    ));
-                }
-                Ok(j)
-            };
-            let ends = (end(&f, &fk, "from")?, end(&t, &tk, "to")?);
-            objects[i].ends = Some(ends);
-        }
-
-        let mut closed = BTreeMap::new();
-        if let Some(c) = top.get("closed") {
-            let Json::Array(claims) = c else {
-                return err("closed is not an array");
-            };
-            for (i, claim) in claims.iter().enumerate() {
-                let what = format!("closure claim #{i}");
-                let m = obj(claim, &what)?;
-                only_keys(m, &["kind", "basis", "as_of"], &what)?;
-                let kind = string(m, "kind", &what)?.to_string();
-                if !kinds.contains_key(&kind) {
-                    return err(format!("{what} closes the undeclared kind {kind:?}"));
-                }
-                let basis = match m.get("basis") {
-                    Some(Json::Array(b)) => b
-                        .iter()
-                        .map(|x| x.as_str().map(str::to_string))
-                        .collect::<Option<Vec<_>>>()
-                        .ok_or_else(|| LoadError(format!("{what}'s basis is not a list of ids")))?,
-                    _ => return err(format!("{what} needs a basis list")),
-                };
-                let as_of = int(m, "as_of", &what)?;
-                if closed
-                    .insert(kind.clone(), Closure { basis, as_of })
-                    .is_some()
-                {
-                    return err(format!("the kind {kind:?} is closed twice"));
-                }
-            }
-        }
+        resolve_ends(&kinds, &index, &mut objects, pending_ends)?;
+        let closed = load_closed(&kinds, top.get("closed"))?;
         Ok(Snapshot {
             instant,
             kinds,
@@ -400,6 +327,114 @@ fn load_schema(v: &Json) -> Result<BTreeMap<String, KindDecl>, LoadError> {
         }
     }
     Ok(kinds)
+}
+
+/// One object: its id, kind and attributes, and an edge's unresolved ends.
+type Loaded = (Object, Option<(String, String)>);
+
+fn load_object(
+    kinds: &BTreeMap<String, KindDecl>,
+    i: usize,
+    o: &Json,
+) -> Result<Loaded, LoadError> {
+    let what = format!("object #{i}");
+    let m = obj(o, &what)?;
+    only_keys(m, &["id", "kind", "attrs", "from", "to"], &what)?;
+    let id = string(m, "id", &what)?.to_string();
+    let kind = string(m, "kind", &what)?.to_string();
+    let what = format!("object {id:?}");
+    let Some(decl) = kinds.get(&kind) else {
+        return err(format!("{what} has the undeclared kind {kind:?}"));
+    };
+    let mut attrs = BTreeMap::new();
+    if let Some(a) = m.get("attrs") {
+        for (k, v) in obj(a, &format!("{what}'s attrs"))? {
+            let Some(ty) = decl.attrs.get(k) else {
+                return err(format!("{what} has the undeclared attribute {k:?}"));
+            };
+            attrs.insert(k.clone(), value(v, *ty, &format!("{what}.{k}"))?);
+        }
+    }
+    let ends = match (&decl.ends, m.get("from"), m.get("to")) {
+        (Some(_), Some(Json::String(f)), Some(Json::String(t))) => Some((f.clone(), t.clone())),
+        (Some(_), _, _) => return err(format!("{what} is an edge without string from/to")),
+        (None, None, None) => None,
+        (None, _, _) => return err(format!("{what} is not an edge but has from/to")),
+    };
+    let object = Object {
+        id,
+        kind,
+        attrs,
+        ends: None,
+    };
+    Ok((object, ends))
+}
+
+/// Resolve each edge's ends to objects of its kind's declared end kinds.
+fn resolve_ends(
+    kinds: &BTreeMap<String, KindDecl>,
+    index: &BTreeMap<String, usize>,
+    objects: &mut [Object],
+    pending: Vec<(usize, String, String)>,
+) -> Result<(), LoadError> {
+    for (i, f, t) in pending {
+        let (fk, tk) = kinds[&objects[i].kind].ends.clone().expect("an edge kind");
+        let end = |id: &str, want: &str, side: &str| -> Result<usize, LoadError> {
+            let Some(&j) = index.get(id) else {
+                return err(format!(
+                    "edge {:?}'s {side} {id:?} does not exist",
+                    objects[i].id
+                ));
+            };
+            if objects[j].kind != want {
+                return err(format!(
+                    "edge {:?}'s {side} {id:?} is a {}, not a {want}",
+                    objects[i].id, objects[j].kind
+                ));
+            }
+            Ok(j)
+        };
+        let ends = (end(&f, &fk, "from")?, end(&t, &tk, "to")?);
+        objects[i].ends = Some(ends);
+    }
+    Ok(())
+}
+
+/// The closure claims: each names a declared kind once, with a basis.
+fn load_closed(
+    kinds: &BTreeMap<String, KindDecl>,
+    c: Option<&Json>,
+) -> Result<BTreeMap<String, Closure>, LoadError> {
+    let mut closed = BTreeMap::new();
+    let Some(c) = c else { return Ok(closed) };
+    let Json::Array(claims) = c else {
+        return err("closed is not an array");
+    };
+    for (i, claim) in claims.iter().enumerate() {
+        let what = format!("closure claim #{i}");
+        let m = obj(claim, &what)?;
+        only_keys(m, &["kind", "basis", "as_of"], &what)?;
+        let kind = string(m, "kind", &what)?.to_string();
+        if !kinds.contains_key(&kind) {
+            return err(format!("{what} closes the undeclared kind {kind:?}"));
+        }
+        let basis = match m.get("basis") {
+            Some(Json::Array(b)) => b
+                .iter()
+                .map(|x| x.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| LoadError(format!("{what}'s basis is not a list of ids")))?,
+            _ => return err(format!("{what} needs a basis list")),
+        };
+        let as_of = int(m, "as_of", &what)?;
+        if closed
+            .insert(kind.clone(), Closure { basis, as_of })
+            .is_some()
+        {
+            return err(format!("the kind {kind:?} is closed twice"));
+        }
+    }
+    Ok(closed)
 }
 
 /// Parse JSON, refusing an object that repeats a key. `serde_json` keeps
