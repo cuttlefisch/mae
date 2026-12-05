@@ -1,5 +1,6 @@
 //! `mae-verify`: decide a catalogue against a snapshot, or check one
 //! certificate (ADR-123 D9).
+//! @stability: experimental
 //!
 //! ```text
 //! mae-verify run SNAPSHOT.json CATALOGUE.json [--level LEVEL] [REPORT.json]
