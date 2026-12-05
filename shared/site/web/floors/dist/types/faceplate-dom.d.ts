@@ -16,8 +16,10 @@ export interface FaceplateStrings {
     path: string;
     /** The key to the marks. */
     legend: string;
-    /** Before a panel position in a path ("position 12"). */
+    /** Before a panel position in a path ("position 12"), and in a position's name. */
     position: string;
+    /** A patch panel's grid of positions. */
+    positions: string;
 }
 /** The words for a locale ("es…" Spanish, anything else English), with a host's overrides. */
 export declare function faceplateStrings(locale: string, over?: Partial<FaceplateStrings>): FaceplateStrings;

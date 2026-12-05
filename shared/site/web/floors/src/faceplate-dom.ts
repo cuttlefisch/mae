@@ -39,8 +39,10 @@ export interface FaceplateStrings {
   path: string;
   /** The key to the marks. */
   legend: string;
-  /** Before a panel position in a path ("position 12"). */
+  /** Before a panel position in a path ("position 12"), and in a position's name. */
   position: string;
+  /** A patch panel's grid of positions. */
+  positions: string;
 }
 
 const STRINGS: Record<"en" | "es", FaceplateStrings> = {
@@ -56,6 +58,7 @@ const STRINGS: Record<"en" | "es", FaceplateStrings> = {
     path: "Path",
     legend: "Key",
     position: "position",
+    positions: "Patch positions",
   },
   es: {
     conflict: "en conflicto",
@@ -69,6 +72,7 @@ const STRINGS: Record<"en" | "es", FaceplateStrings> = {
     path: "Ruta",
     legend: "Leyenda",
     position: "posición",
+    positions: "Posiciones de parcheo",
   },
 };
 
@@ -151,7 +155,9 @@ export function renderFaceplate(
   );
   const f = faceplate(model, id);
   const labelOf = (n: string) => model.nodes.find((x) => x.id === n)?.label ?? n;
-  const said = (c: FaceplateCell) => `${c.port}, ${words[c.state]}`;
+  /** A cell's name: "port, state", or on a panel "position N, state". */
+  const said = (c: FaceplateCell, panel = false) =>
+    `${panel ? `${words.position} ${c.port}` : c.port}, ${words[c.state]}`;
   host.replaceChildren();
   const root = el("div", "mae-faceplate");
   root.dataset.node = id;
@@ -162,14 +168,14 @@ export function renderFaceplate(
 
   const buttons = new Map<string, HTMLButtonElement>();
   const groups: HTMLButtonElement[][] = [];
-  const cellButton = (c: FaceplateCell): HTMLButtonElement => {
+  const cellButton = (c: FaceplateCell, panel: boolean): HTMLButtonElement => {
     const b = el("button", "mae-faceplate-cell");
     b.type = "button";
     b.dataset.port = c.port;
     b.dataset.state = c.state;
-    b.setAttribute("aria-label", said(c));
+    b.setAttribute("aria-label", said(c, panel));
     b.setAttribute("aria-pressed", "false");
-    b.title = said(c);
+    b.title = said(c, panel);
     b.append(
       el("span", "mae-faceplate-mark", STATE_MARKS[c.state]),
       el("span", "mae-faceplate-face", face(c.port)),
@@ -181,12 +187,17 @@ export function renderFaceplate(
     return b;
   };
   /** A group of cells: one tab stop, the arrow keys within it. */
-  const group = (label: string, cells: FaceplateCell[], grid: boolean): HTMLElement => {
+  const group = (
+    label: string,
+    cells: FaceplateCell[],
+    grid: boolean,
+    panel = false,
+  ): HTMLElement => {
     const g = el("div", grid ? "mae-faceplate-grid" : "mae-faceplate-strip");
     g.setAttribute("role", "group");
     g.setAttribute("aria-label", label);
     const list = cells.map((c) => {
-      const b = cellButton(c);
+      const b = cellButton(c, panel);
       if (grid) {
         b.style.setProperty("grid-row", String(c.row));
         b.style.setProperty("grid-column", String(c.col));
@@ -246,10 +257,10 @@ export function renderFaceplate(
         })()
       : undefined;
     const name = [g.member ? labelOf(g.member) : undefined, slot].filter(Boolean).join(" · ");
-    const label = name || words.chassis;
+    const label = g.panel ? words.positions : name || words.chassis;
     const section = el("section", "mae-faceplate-section");
     section.append(el("h3", "mae-faceplate-title", label));
-    const grid = group(label, g.cells, true);
+    const grid = group(label, g.cells, true, g.panel === true);
     grid.style.setProperty("grid-template-columns", `repeat(${g.cols}, var(--faceplate-cell))`);
     section.append(grid);
     root.append(section);

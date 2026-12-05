@@ -341,3 +341,74 @@ describe("the path through a port", () => {
     ]);
   });
 });
+
+describe("a patch panel's faceplate (E10)", () => {
+  it("is one grid of its positions, a position two connections claim in conflict", () => {
+    const m = inventory();
+    const uses = m.panels["pp:a"]!;
+    const f = faceplate(m, "pp:a");
+    expect(f.logical).toEqual([]);
+    expect(f.grids).toHaveLength(1);
+    const g = f.grids[0]!;
+    expect(g.panel).toBe(true);
+    // one cell per position stated, in its number's place; none for a use with no position
+    const positions = [...new Set(uses.flatMap((u) => (u.patch_port ? [u.patch_port] : [])))];
+    expect(g.cells.map((c) => c.port).sort()).toEqual(positions.sort());
+    expect(uses.some((u) => u.patch_port === undefined)).toBe(true);
+    for (const c of g.cells) {
+      const here = uses.filter((u) => u.patch_port === c.port);
+      expect(c.uses).toEqual(here);
+      expect(c.state, c.port).toBe(here.length > 1 ? "conflict" : "stated");
+      expect([c.row, c.col]).toEqual([
+        Math.floor((Number(c.port) - 1) / FACEPLATE_COLUMNS) + 1,
+        ((Number(c.port) - 1) % FACEPLATE_COLUMNS) + 1,
+      ]);
+      expect(c.inspected).toBeUndefined();
+    }
+    // the fixture's two claims on position 2
+    expect(g.cells.find((c) => c.port === "2")!.state).toBe("conflict");
+    expect(g.cells.find((c) => c.port === "1")!.state).toBe("stated");
+    // a node no panel names has no panel grid
+    expect(faceplate(m, "sw:cab").grids.some((x) => x.panel)).toBe(false);
+  });
+
+  it("has a path through a position: its two ends, or the position alone when two claim it", () => {
+    const m = inventory();
+    expect(portPath(m, "pp:a", "1")).toEqual([
+      { node: "dev:cab-1", port: "eth0" },
+      { panel: "pp:a", patch_port: "1" },
+      { node: "sw:cab", port: "c1" },
+    ]);
+    expect(portPath(m, "pp:a", "2")).toEqual([{ panel: "pp:a", patch_port: "2" }]);
+    expect(portPath(m, "pp:a", "99")).toEqual([]);
+    // every position one connection claims agrees with the path from the end that names
+    // the panel: the same panel position, between the same two ports
+    const same = (s: PortPathStep) => JSON.stringify(s);
+    let checked = 0;
+    for (const [panel, uses] of Object.entries(m.panels))
+      for (const u of uses) {
+        if (!u.patch_port || uses.filter((x) => x.patch_port === u.patch_port).length > 1) continue;
+        const through = portPath(m, panel, u.patch_port);
+        for (const end of [u.a, u.b]) {
+          const row = (m.ports[end.node] ?? []).find((r) => r.port === end.port);
+          if (row?.panel !== panel) continue;
+          const from = portPath(m, end.node, end.port!).map(same);
+          const at = from.indexOf(same(through[1]!));
+          expect(at, `${panel} ${u.patch_port}`).toBeGreaterThan(0);
+          expect(new Set([from[at - 1], from[at + 1]])).toEqual(
+            new Set([same(through[0]!), same(through[2]!)]),
+          );
+          checked++;
+        }
+      }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("keeps a port's own path when a panel also has a port table", () => {
+    const m = inventory();
+    m.ports["pp:a"] = [{ port: "1", type: "mgmt" } as PortRow];
+    expect(portPath(m, "pp:a", "1")).toEqual([{ node: "pp:a", port: "1" }]);
+    const f = faceplate(m, "pp:a");
+    expect(f.grids.map((g) => g.panel === true)).toEqual([false, true]);
+  });
+});

@@ -1450,6 +1450,22 @@ describe("a device's faceplate (B12)", () => {
     expect(viewOf().getAttribute("data-selected")).toBe("");
   });
 
+  it("opens a patch panel's positions too", async () => {
+    const said: (string | null)[] = [];
+    open({ onFaceplate: (id) => said.push(id) }, inventoryDoc());
+    await frame();
+    expect(button("pp:a").getAttribute("aria-description")).toBe(
+      "doble clic o Mayús+Intro para abrir su panel frontal",
+    );
+    button("pp:a").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(said).toEqual(["pp:a"]);
+    expect(cellOf("2").dataset.state).toBe("conflict");
+    // picking a position lights its two ends
+    cellOf("1").click();
+    await frame();
+    expect(lit()).toEqual(["dev:cab-1", "pp:a", "sw:cab"]);
+  });
+
   it("opens only for a device with a port table, and takes the host's words", async () => {
     const said: (string | null)[] = [];
     const { v } = open(
