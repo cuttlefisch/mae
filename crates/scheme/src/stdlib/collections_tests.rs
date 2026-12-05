@@ -250,6 +250,44 @@ fn case_folding_is_full_unicode_folding() {
 }
 
 #[test]
+fn compatibility_normalization_replaces_variants_and_composes() {
+    let mut r = rt();
+    let cases = [
+        // Superscript and subscript digits, a fraction, a ligature: the
+        // compatibility forms replace them; the canonical forms keep them.
+        ("m\u{b2}", "m2", "m2", "m\u{b2}"),
+        ("x\u{2081}", "x1", "x1", "x\u{2081}"),
+        ("\u{bd}", "1\u{2044}2", "1\u{2044}2", "\u{bd}"),
+        ("\u{fb01}n", "fin", "fin", "\u{fb01}n"),
+        // KC composes, KD decomposes, as C and D do.
+        ("Pen\u{303}a", "Pe\u{f1}a", "Pen\u{303}a", "Pe\u{f1}a"),
+        ("Pe\u{f1}a", "Pe\u{f1}a", "Pen\u{303}a", "Pe\u{f1}a"),
+    ];
+    for (input, nfkc, nfkd, nfc) in cases {
+        for (f, want) in [
+            ("string-normalize-nfkc", nfkc),
+            ("string-normalize-nfkd", nfkd),
+            ("string-normalize-nfc", nfc),
+        ] {
+            let src = format!("(string=? ({f} \"{input}\") \"{want}\")");
+            assert_eq!(
+                ev(&mut r, &src),
+                "#t",
+                "{f} of {input:?} should be {want:?}"
+            );
+        }
+    }
+    // The manual's example, character for character.
+    assert_eq!(
+        ev(
+            &mut r,
+            r#"(string=? (string-normalize-nfkc "m\xb2;") "m2")"#
+        ),
+        "#t"
+    );
+}
+
+#[test]
 fn normalization_composes_and_decomposes() {
     let mut r = rt();
     // "é" written as e + combining acute (U+0301), and precomposed (U+00E9).
