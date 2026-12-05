@@ -378,7 +378,7 @@ Inspect the runtime from Scheme:
 
 ;; GC / runtime stats (alist)
 (gc-stats)      ; => ((eval-count . 42) (collections . 3) (cells-cleared . 120) ...)
-(gc-collect!)   ; Break garbage reference cycles now; returns how many cells it cleared
+(gc-collect!)   ; Break garbage reference cycles now; returns how many cells, vectors and tables it cleared
 
 ;; Docstrings on user functions (first string in body)
 (define (greet name)

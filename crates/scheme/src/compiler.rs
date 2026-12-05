@@ -7,7 +7,9 @@
 //! @stability: unstable (Phase 13)
 //! @since: 0.12.0
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::lisp_error::{LispError, SourceLocation};
 use crate::macros::{self, SyntaxRules};
@@ -53,7 +55,10 @@ pub enum Op {
     Dup,
     /// Swap the top two stack values.
     Swap,
-    /// Create a closure from a CodeObject index + upvalue descriptors.
+    /// Create a closure from a child code object + upvalue descriptors.
+    /// The compiler emits an index into its own `code_pool`; installing the
+    /// code (`Vm::install`) turns it into an index into the parent's
+    /// [`CodeObject::children`].
     MakeClosure(usize, Vec<UpvalueDesc>),
     /// Capture the current continuation (call/cc support).
     CaptureCc,
@@ -99,6 +104,66 @@ pub enum Op {
     BreakpointCheck(u32),
 }
 
+/// Compiled code as the VM runs it, shared by reference count.
+///
+/// Closures, call frames, captured continuations, guard handlers and the
+/// parent code that creates a lambda each hold its code this way, and nothing
+/// holds code by index, so code nothing can run any more is freed. Code only
+/// refers to its children, and a child is compiled before its parent, so the
+/// references form a DAG and counting reclaims all of it. (Before, every eval
+/// appended to a pool that was never cleared.)
+#[derive(Clone)]
+pub struct Code(Rc<CodeObject>);
+
+impl std::ops::Deref for Code {
+    type Target = CodeObject;
+    fn deref(&self) -> &CodeObject {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<code {}>", self.name.as_deref().unwrap_or("anonymous"))
+    }
+}
+
+impl Code {
+    /// Whether two handles are the same code object.
+    pub fn ptr_eq(a: &Code, b: &Code) -> bool {
+        Rc::ptr_eq(&a.0, &b.0)
+    }
+
+    /// Empty code, for tests that build closures by hand.
+    #[cfg(test)]
+    pub(crate) fn empty() -> Code {
+        Code(Rc::new(CodeObject::new()))
+    }
+}
+
+/// One count in a VM's live-code counter, held by each installed code object.
+#[derive(Debug)]
+struct LiveToken(Rc<Cell<usize>>);
+
+impl LiveToken {
+    fn new(counter: &Rc<Cell<usize>>) -> Self {
+        counter.set(counter.get() + 1);
+        LiveToken(Rc::clone(counter))
+    }
+}
+
+impl Clone for LiveToken {
+    fn clone(&self) -> Self {
+        LiveToken::new(&self.0)
+    }
+}
+
+impl Drop for LiveToken {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
+
 /// Describes how to capture an upvalue when creating a closure.
 #[derive(Clone, Debug)]
 pub enum UpvalueDesc {
@@ -125,6 +190,11 @@ pub struct CodeObject {
     pub source: Option<SourceLocation>,
     /// Source map: instruction index → source location.
     pub source_map: Vec<Option<SourceLocation>>,
+    /// The code of the lambdas this code creates, indexed by its
+    /// `MakeClosure` ops. Empty until the code is installed.
+    pub children: Vec<Code>,
+    /// Counts this object among its VM's live code while it exists.
+    live: Option<LiveToken>,
 }
 
 impl CodeObject {
@@ -137,7 +207,16 @@ impl CodeObject {
             name: None,
             source: None,
             source_map: Vec::new(),
+            children: Vec::new(),
+            live: None,
         }
+    }
+
+    /// Wrap installed code for sharing, counted in `live` while it exists.
+    pub(crate) fn into_code(mut self, children: Vec<Code>, live: &Rc<Cell<usize>>) -> Code {
+        self.children = children;
+        self.live = Some(LiveToken::new(live));
+        Code(Rc::new(self))
     }
 
     fn emit(&mut self, op: Op, loc: Option<SourceLocation>) {
