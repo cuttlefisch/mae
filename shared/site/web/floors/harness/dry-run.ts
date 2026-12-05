@@ -33,6 +33,7 @@ const WORDS = {
     order: "Place in the schedule (0, 1, 2, …)",
     seed: "Task seed",
     count: "Tasks",
+    variants: "Clearances, in the schedule's order",
     start: "Start",
     badCode: "A code is letters, digits and hyphens, at most eight.",
     task: (i: number, n: number) => `Task ${i} of ${n}`,
@@ -55,6 +56,7 @@ const WORDS = {
     order: "Lugar en el calendario (0, 1, 2, …)",
     seed: "Semilla de las tareas",
     count: "Tareas",
+    variants: "Holguras, en el orden del calendario",
     start: "Empezar",
     badCode: "Un código son letras, dígitos y guiones, ocho como mucho.",
     task: (i: number, n: number) => `Tarea ${i} de ${n}`,
@@ -81,11 +83,18 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
   return e;
 };
 
-function start(lang: Lang, code: string, order: number, seed: number, count: number): void {
+function start(
+  lang: Lang,
+  code: string,
+  order: number,
+  seed: number,
+  count: number,
+  variants: number[],
+): void {
   const w = WORDS[lang];
   const doc = scaleEstate();
   const model = parseModel(doc);
-  const run: Assigned[] = assign(tasks(model, { seed, count }), order);
+  const run: Assigned[] = assign(tasks(model, { seed, count }), order, variants);
   const log: Log = createLog({
     participant: code,
     shape: B13_SHAPE,
@@ -204,6 +213,7 @@ function setup(): void {
     ["l-order", w.order],
     ["l-seed", w.seed],
     ["l-count", w.count],
+    ["l-variants", w.variants],
     ["start", w.start],
     ["answer", w.answer],
     ["skip", w.skip],
@@ -222,7 +232,11 @@ function setup(): void {
       return;
     }
     try {
-      start(lang, code, num("order"), num("seed"), num("count"));
+      // one clearance fixes every task at it (practice, the held-out session)
+      const variants = $<HTMLInputElement>("variants")
+        .value.split(",")
+        .map((x) => Number(x.trim()));
+      start(lang, code, num("order"), num("seed"), num("count"), variants);
     } catch (err) {
       // a schedule place, seed or count the harness refuses: say so, start nothing
       $("error").textContent = err instanceof Error ? err.message : String(err);

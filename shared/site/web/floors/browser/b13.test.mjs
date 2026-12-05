@@ -7,6 +7,7 @@
 //     server by selecting it; Answer with nothing picked does nothing;
 //   - the log holds the code, each task's variant in the Latin-square order
 //     and its outcome (right, wrong, skipped), and nothing typed;
+//   - one clearance in the list fixes every task at it;
 //   - the page reads in Spanish with ?lang=es.
 
 import { test } from "node:test";
@@ -35,17 +36,19 @@ const shown = (p, id) =>
   p.evaluate((x) => getComputedStyle(document.getElementById(x)).display !== "none", id);
 const text = (p, id) => p.evaluate((x) => document.getElementById(x).textContent, id);
 
-async function setUp(p, code, count = "4") {
+async function setUp(p, code, count = "4", variants = "0.5, 0.75, 1") {
   await p.evaluate(
-    (c, n) => {
+    (c, n, v) => {
       const set = (id, v) => (document.getElementById(id).value = v);
       set("code", c);
       set("order", "1");
       set("seed", "3");
       set("count", n);
+      set("variants", v);
     },
     code,
     count,
+    variants,
   );
   await p.click("#start");
   await frames(p);
@@ -73,6 +76,9 @@ for (const engine of WEBGL_ENGINES) {
       await setUp(p, "T1", "100000");
       assert.match(await text(p, "error"), /too few/);
       assert.equal(await shown(p, "session"), false, "a refused count started a session");
+      await setUp(p, "T1", "4", "0.5, , 1");
+      assert.match(await text(p, "error"), /variants/);
+      assert.equal(await shown(p, "session"), false, "a refused clearance list started a session");
 
       await setUp(p, "T1");
       assert.equal(await shown(p, "setup"), false, "the setup shows during the session");
@@ -135,6 +141,17 @@ for (const engine of WEBGL_ENGINES) {
       const rows = await p.evaluate(() => document.querySelectorAll("#summary tr").length);
       assert.equal(rows, 4, "the summary has a row per variant and a header");
       await p.screenshot({ path: resolve(out, `b13-${engine.name}-end.png`) });
+
+      // one clearance fixes every task at it: practice, and the held-out session
+      await p.goto(url, { waitUntil: "load" });
+      await setUp(p, "T2", "3", "0.75");
+      for (let k = 0; k < 3; k++) await p.click("#skip");
+      await frames(p);
+      const fixed = JSON.parse(await text(p, "log"));
+      assert.deepEqual(
+        fixed.entries.map((e) => e.variant),
+        [0.75, 0.75, 0.75],
+      );
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
