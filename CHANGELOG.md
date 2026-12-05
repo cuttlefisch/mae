@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.260] - 2026-12-05
+
+
+
+
+### Bug Fixes
+
+- *(floors)* Draw faceplate marks in the text colour, keep the state colour on the border ([791c2c7](https://github.com/cuttlefisch/mae/commit/791c2c7a6042539a50e4d63424da21e54cfcfdc2))
+
+### Testing
+
+- *(review)* Compare the recorded auth_time with the presented one ([b254e55](https://github.com/cuttlefisch/mae/commit/b254e5573e601df0b6c0c5764e24b57737d258f5))
+
 ## [0.14.259] - 2026-12-05
 
 
@@ -63,6 +76,7 @@ All notable changes to this project will be documented in this file.
 
 - Bump version to 0.14.257 ([17fb228](https://github.com/cuttlefisch/mae/commit/17fb228849f8e640a7898cc7b5a516b3e8f7323d))
 - Bump version to 0.14.258 ([cdb3c0f](https://github.com/cuttlefisch/mae/commit/cdb3c0f4d763756b80d536b00ed466ff716b70ce))
+- Bump version to 0.14.259 ([0cfb94e](https://github.com/cuttlefisch/mae/commit/0cfb94eee9f39b33dc17b61fe44a84230d62e1e2))
 
 ## [0.14.256] - 2026-12-05
 
