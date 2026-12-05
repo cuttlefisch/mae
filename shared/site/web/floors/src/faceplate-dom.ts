@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A device's faceplate in the DOM (ADR-122 Amendment 2, B12): what the view's
+// A device's faceplate in the DOM (ADR-122 Amendment 4, B12): what the view's
 // own panel draws, for a host to draw in its own place (`faceplate: "host"`)
 // with the same look. The readings are faceplate.ts's; this file only copies
 // them into elements.

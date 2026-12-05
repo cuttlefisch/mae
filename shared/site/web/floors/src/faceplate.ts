@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A device's faceplate (ADR-122 Amendment 2, B12): pure readings of the model.
+// A device's faceplate (ADR-122 Amendment 4, B12): pure readings of the model.
 // Its ports laid out as the hardware prints them, each cell in one state, and
 // the path through a port. renderFaceplate (faceplate-dom.ts) draws these; a
 // host may draw them itself.
@@ -9,10 +9,12 @@
 //   no type and no parent) is a cell; a logical row (a LAG, a bridge, a
 //   subinterface, a VM's NIC) is in the strip below, never on a grid.
 // - Layout: the model's faceplate `row` and `col` (E9) when every cell of a
-//   grid has both; otherwise the port names' numbering: the last number in a
-//   name is its place, in rows of FACEPLATE_COLUMNS, gaps kept (a 24-port
-//   switch with four ports recorded shows where the other twenty are not). A
-//   name with no number, or one whose place is taken, follows in table order.
+//   grid has both; otherwise the port names' numbering. Each family of two or
+//   more numbered ports (the name without its last number: "ge-", "sfp-") is
+//   a band of rows of FACEPLATE_COLUMNS, the number its place, gaps kept (a
+//   24-port switch with four ports recorded shows where the other twenty are
+//   not). A lone or unnumbered port, or one whose place is taken, follows in
+//   table order.
 // - State, the first that holds: in conflict, disabled, confirmed by both
 //   sides, stated by one side, from the model only, empty.
 // - The path through a port follows only what is stated (B12): a row's
