@@ -4,13 +4,18 @@ import { describe, expect, it } from "vitest";
 import { cameraPose, stackBounds } from "../src/stack/batches";
 import { homeCamera, pixelsPerUnit } from "../src/stack/camera-step";
 import {
+  NOTHING_COLLAPSED,
   collapseFloors,
   collapsedEnd,
+  collapsedLinks,
+  collapsedScene,
   hiddenRegion,
   leavesClickable,
+  litCollapsed,
   type Collapse,
 } from "../src/stack/collapse";
-import type { P3 } from "../src/stack/contract";
+import type { P3, Role } from "../src/stack/contract";
+import { paintFor } from "../src/stack/lit";
 import { groupTree, type FloorTree, type TreeRegion } from "../src/stack/group-tree";
 import { sceneFor } from "../src/stack/mount";
 import { LEAF_COLUMNS, LEAF_PITCH } from "../src/stack/pack";
@@ -200,5 +205,83 @@ describe("collapseFloors", () => {
     const big = (_f: string, k: string) => (k === "r:chassis" ? tiny : { w: 1000, d: 1000 });
     const d = collapseFloors(trees, big, flat(0.1), HIT);
     expect([...d.regions.values()].map((x) => [x.key, x.count])).toEqual([["r:chassis", 6]]);
+  });
+});
+
+describe("what a collapse draws", () => {
+  const m = inventory();
+  const trees = groupTree(m);
+  const scene = sceneFor(m, trees);
+  const c = collapseAt(m, flat((HIT / 2 / LEAF_PITCH) * 0.9));
+  const shown = collapsedScene(scene, c);
+
+  it("drops what it hides and ends each collapsed region at its centre", () => {
+    expect(c.regions.size).toBeGreaterThan(0);
+    for (const n of shown.nodes) expect(c.hidden.has(n.id), n.id).toBe(false);
+    expect(shown.nodes.length).toBe(scene.nodes.filter((n) => !c.hidden.has(n.id)).length);
+    for (const r of shown.regions)
+      expect(c.hidden.has(hiddenRegion(r.floor, r.key)), r.key).toBe(false);
+    for (const [end, x] of c.regions) {
+      const r = scene.regions.find((s) => s.floor === x.floor && s.key === x.key)!;
+      // the region itself is still drawn, its outline round nothing
+      expect(shown.regions).toContain(r);
+      const at = shown.regionEnds.get(end)!;
+      expect([at.floor, at.base[0], at.base[2]]).toEqual([r.floor, r.x, r.z]);
+    }
+    // a rack inside a collapsed room loses its column and marks; others keep theirs
+    expect(shown.rackColumns.length).toBeLessThan(scene.rackColumns.length);
+    expect(collapsedScene(scene, NOTHING_COLLAPSED)).toBe(scene);
+  });
+
+  it("ends every link at something drawn, once per pair, and keeps every port but those inside one region", () => {
+    const base = paintFor(m, trees, null, null);
+    const floorOf = (id: string) =>
+      scene.nodes.find((n) => n.id === id)?.floor ?? scene.regionEnds.get(id)?.floor;
+    const links = collapsedLinks(base.links, c, floorOf);
+    const drawn = new Set([...shown.nodes.map((n) => n.id), ...shown.regionEnds.keys()]);
+    const pairs = new Set<string>();
+    for (const l of links) {
+      expect(drawn.has(l.from) && drawn.has(l.to), `${l.from} ${l.to}`).toBe(true);
+      expect(l.from).not.toBe(l.to);
+      const k = [l.from, l.to].sort().join(" ");
+      expect(pairs.has(k), k).toBe(false);
+      pairs.add(k);
+    }
+    const endOf = (id: string) => c.hidden.get(id) ?? id;
+    const within = base.links.filter((l) => endOf(l.from) === endOf(l.to));
+    const sum = (ls: readonly { ports?: number }[]) => ls.reduce((s, l) => s + (l.ports ?? 0), 0);
+    expect(sum(links)).toBe(sum(base.links) - sum(within));
+    // some links really did move to a region's end
+    expect(links.some((l) => c.regions.has(l.from) || c.regions.has(l.to))).toBe(true);
+  });
+
+  it("lights a collapsed region when what it hides is selected or tied", () => {
+    const [end, x] = [...c.regions].find(
+      ([e]) => [...c.hidden].filter(([id, h]) => h === e && !id.includes("\u0000")).length > 1,
+    )!;
+    const member = [...c.hidden].find(([id, e]) => e === end && !id.includes("\u0000"))![0];
+    const roles = new Map<string, Role>([[member, "tied"]]);
+    expect(litCollapsed(c, roles).get(end)).toBe("tied");
+    roles.set(member, "selected");
+    expect(litCollapsed(c, roles).get(end)).toBe("selected");
+    // the strongest wins, whichever comes first
+    const members = [...c.hidden].filter(([id, e]) => e === end && !id.includes("\u0000"));
+    expect(members.length).toBeGreaterThan(1);
+    const [first, last] = [members[0]![0], members[members.length - 1]![0]];
+    const both = new Map<string, Role>([
+      [first, "selected"],
+      [last, "tied"],
+    ]);
+    expect(litCollapsed(c, both).get(end)).toBe("selected");
+    // the region's own role, or one at rest, lights nothing
+    expect(
+      litCollapsed(
+        c,
+        new Map([
+          [x.id, "selected"],
+          [member, "rest"],
+        ]),
+      ).has(end),
+    ).toBe(false);
   });
 });

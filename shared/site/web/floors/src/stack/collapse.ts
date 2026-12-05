@@ -27,7 +27,9 @@
 // with the count, ends at its centre every link of what it hides, and lights
 // it when anything it hides is lit.
 
-import type { P3 } from "./contract";
+import { slabTop } from "./batches";
+import type { DrawnLink, P3, Role, Scene, SceneRegion, SlabRect } from "./contract";
+import { pairKey } from "./counts";
 import type { FloorTree, TreeRegion } from "./group-tree";
 import { LEAF_COLUMNS, LEAF_PITCH } from "./pack";
 
@@ -159,4 +161,97 @@ export function collapseFloors(
     [...t.regions, ...t.unplaced].forEach(walk);
   }
   return { regions, hidden };
+}
+
+/** No region collapsed. */
+export const NOTHING_COLLAPSED: Collapse = { regions: new Map(), hidden: new Map() };
+
+/** Whether two collapses hide the same regions (the scene need not be rebuilt). */
+export function sameCollapse(a: Collapse, b: Collapse): boolean {
+  if (a.regions.size !== b.regions.size) return false;
+  for (const k of a.regions.keys()) if (!b.regions.has(k)) return false;
+  return true;
+}
+
+const inside = (r: SlabRect, o: SlabRect) =>
+  r.floor === o.floor &&
+  r.x - r.w / 2 >= o.x - o.w / 2 - 1e-9 &&
+  r.x + r.w / 2 <= o.x + o.w / 2 + 1e-9 &&
+  r.z - r.d / 2 >= o.z - o.d / 2 - 1e-9 &&
+  r.z + r.d / 2 <= o.z + o.d / 2 + 1e-9;
+
+/**
+ * The scene a collapse draws: what it hides removed (nodes, regions, and the
+ * rack columns and marks inside a collapsed region), and each collapsed
+ * region's centre added as the end of the links it now stands for.
+ */
+export function collapsedScene(scene: Scene, c: Collapse): Scene {
+  if (c.regions.size === 0) return scene;
+  const hiddenKey = (r: SceneRegion) => c.hidden.has(hiddenRegion(r.floor, r.key));
+  const outer = scene.regions.filter((r) => c.regions.has(collapsedEnd(r.floor, r.key)));
+  const under = (x: SlabRect) => outer.some((o) => inside(x, o));
+  const regionEnds = new Map(scene.regionEnds);
+  const floorY = new Map(scene.floors.map((f) => [f.id, f.y]));
+  for (const o of outer)
+    regionEnds.set(collapsedEnd(o.floor, o.key), {
+      floor: o.floor,
+      base: [o.x, slabTop(floorY.get(o.floor) ?? 0), o.z],
+    });
+  return {
+    ...scene,
+    nodes: scene.nodes.filter((n) => !c.hidden.has(n.id)),
+    regions: scene.regions.filter((r) => !hiddenKey(r)),
+    regionEnds,
+    rackColumns: scene.rackColumns.filter((x) => !under(x)),
+    rackRows: scene.rackRows.filter((x) => !under(x)),
+  };
+}
+
+/**
+ * The links a collapse draws: an end it hides moves to its region's centre;
+ * a link both of whose ends land in one region is not drawn; links that now
+ * join the same two ends are one, merged as lit.ts merges a pair (ports add,
+ * dashed only if every one is logical, selected if any is).
+ */
+export function collapsedLinks(
+  links: readonly DrawnLink[],
+  c: Collapse,
+  floorOf: (id: string) => string | undefined,
+): DrawnLink[] {
+  if (c.regions.size === 0) return [...links];
+  const endOf = (id: string) => c.hidden.get(id) ?? id;
+  const floor = (id: string) => c.regions.get(id)?.floor ?? floorOf(id);
+  const byKey = new Map<string, DrawnLink>();
+  for (const l of links) {
+    const [from, to] = [endOf(l.from), endOf(l.to)];
+    if (from === to) continue;
+    const key = pairKey(from, to);
+    const had = byKey.get(key);
+    if (had) {
+      if (l.style === "selected") had.style = "selected";
+      had.ports = (had.ports ?? 0) + (l.ports ?? 0);
+      had.logical = had.logical === true && l.logical === true;
+      continue;
+    }
+    const fa = floor(from);
+    byKey.set(key, { ...l, from, to, sameFloor: fa !== undefined && fa === floor(to) });
+  }
+  return [...byKey.values()];
+}
+
+const STRENGTH: Record<Role, number> = { filtered: 0, faded: 1, rest: 2, tied: 3, selected: 4 };
+
+/**
+ * What lights each collapsed region (B11: semantic zoom, never a filter): the
+ * strongest of "selected" and "tied" among what it hides, by its end.
+ */
+export function litCollapsed(c: Collapse, roles: ReadonlyMap<string, Role>): Map<string, Role> {
+  const out = new Map<string, Role>();
+  for (const [id, end] of c.hidden) {
+    const role = roles.get(id);
+    if (role !== "selected" && role !== "tied") continue;
+    const had = out.get(end);
+    if (!had || STRENGTH[role] > STRENGTH[had]) out.set(end, role);
+  }
+  return out;
 }
