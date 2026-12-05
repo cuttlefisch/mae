@@ -141,17 +141,29 @@ const covered = (p) =>
     );
   });
 
-/** How many visible targets a click at their centre reaches a nearer floor's target instead. */
-const behind = (p) =>
-  p.evaluate(
-    () =>
-      [...document.querySelectorAll(".mae-floors3d-node")].filter((b) => {
-        if (b.hidden || b.dataset.thin === "true") return false;
-        const r = b.getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return top !== b && top?.classList.contains("mae-floors3d-node");
-      }).length,
-  );
+/**
+ * Across floors, what a click at each visible target's centre reaches when it
+ * is another floor's target: how many reach a higher (nearer) floor's, and
+ * which reach a lower floor's, which the bottom-up overlay must never allow.
+ */
+const acrossFloors = (p) =>
+  p.evaluate(() => {
+    const order = new Map(
+      [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i]),
+    );
+    let nearer = 0;
+    const lower = [];
+    for (const b of document.querySelectorAll(".mae-floors3d-node")) {
+      if (b.hidden || b.dataset.thin === "true") continue;
+      const r = b.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (top === b || !top?.classList.contains("mae-floors3d-node")) continue;
+      const [mine, theirs] = [order.get(b.dataset.floor), order.get(top.dataset.floor)];
+      if (theirs > mine) nearer++;
+      else if (theirs < mine) lower.push(`${b.dataset.id} under ${top.dataset.id}`);
+    }
+    return { nearer, lower };
+  });
 
 const url = await page();
 
@@ -378,9 +390,19 @@ for (const engine of ENGINES) {
       // Neither a region's label nor a neighbouring rack item's target covers it,
       // at this size and at a wide one (the host's 1920 px).
       assert.deepEqual(await covered(p), [], "a node's hit target is covered at 1200 px");
-      // The estate's physical floor reaches under the data link floor at Home,
-      // so a target behind a nearer floor's is exercised, not vacuous.
-      assert.ok((await behind(p)) > 0, "no target is behind a nearer floor's at Home");
+      // Looking nearly straight down (tilt 20) the floors project almost onto
+      // one another, so the nearer-floor case is exercised there whatever
+      // Home's packing does: a click must reach the higher floor's target,
+      // never a lower one's.
+      await p.evaluate(() => window.view.setCamera({ tilt: 20 }));
+      await frames(p);
+      await frames(p);
+      const down = await acrossFloors(p);
+      assert.deepEqual(down.lower, [], "a lower floor's target is in front at tilt 20");
+      assert.ok(down.nearer > 0, "no target is behind a nearer floor's at tilt 20");
+      await p.evaluate(() => window.view.resetView());
+      await frames(p);
+      await frames(p);
       await p.setViewport({ width: 1920, height: 1080 });
       await p.evaluate(() => {
         Object.assign(document.getElementById("root").style, { width: "1900px", height: "1000px" });

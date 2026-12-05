@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { layoutFloors } from "../src/layout";
+import { inventory } from "./inventory";
 import { example } from "./fixture";
 
 describe("layoutFloors", () => {
@@ -39,6 +40,25 @@ describe("layoutFloors", () => {
       const cy = t.reduce((s, x) => s + x.y, 0) / t.length;
       expect(Math.max(Math.abs(c.x - cx), Math.abs(c.y - cy)), id).toBeLessThanOrEqual(3);
     }
+  });
+
+  it("places a stack over its members' centroid, whatever the ids sort to (B10)", () => {
+    const m = inventory();
+    const l = layoutFloors(m);
+    const near = (id: string, on: string[]) => {
+      const c = l.cells.get(id)!;
+      const t = on.map((x) => l.cells.get(x)!);
+      const cx = t.reduce((s, x) => s + x.x, 0) / t.length;
+      const cy = t.reduce((s, x) => s + x.y, 0) / t.length;
+      return Math.max(Math.abs(c.x - cx), Math.abs(c.y - cy));
+    };
+    // "stk:" sorts before "sw:", so a single id-order pass placed each stack
+    // before its members and left it in the free cells' corner, 5.4 and 7
+    // cells away. The members hold the centroid's cell and its ring, so the
+    // nearest free cell is up to two away.
+    for (const [stack, members] of Object.entries(m.members))
+      expect(near(stack, members), stack).toBeLessThanOrEqual(2);
+    expect(l.unanchored).not.toContain("stk:core");
   });
 
   it("lists the nodes it placed with no anchor", () => {

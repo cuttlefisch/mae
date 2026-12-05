@@ -35,13 +35,25 @@ function holder(trees: FloorTree[], id: string): TreeRegion | undefined {
  * The oracle for the containment rule, written apart from the code: a node's
  * same-floor ancestors through single placement. A node on a placement cycle
  * has no parent, so a chain that reaches a cycle stops at the first node of it
- * (which still contains the chain below it).
+ * (which still contains the chain below it). A stack's members are never its
+ * placement; a member one same-floor stack lists rests in it, and the stack
+ * rests where its members would (B10). The estate has no stack the guards
+ * refuse; the hand-written cases test those.
  */
 function sameFloorAncestors(m: FloorModel, id: string): Set<string> {
   const floor = new Map(m.nodes.map((n) => [n.id, n.floor]));
-  const parentOf = (x: string) => {
-    const t = [...new Set((m.anchors[x] ?? []).filter((y) => floor.has(y)))];
+  const lists = (x: string) => Object.keys(m.members).filter((s) => m.members[s]!.includes(x));
+  const placed = (x: string) => {
+    const t = [
+      ...new Set((m.anchors[x] ?? []).filter((y) => floor.has(y) && !m.members[x]?.includes(y))),
+    ];
     return t.length === 1 ? t[0] : undefined;
+  };
+  const parentOf = (x: string): string | undefined => {
+    const s = lists(x);
+    if (s.length === 1 && floor.get(s[0]!) === floor.get(x)) return s[0];
+    const ms = m.members[x] ?? [];
+    return placed(x) ?? (ms.length > 0 ? placed(ms[0]!) : undefined);
   };
   const seq = [id];
   for (let cur = parentOf(id); cur !== undefined && !seq.includes(cur); cur = parentOf(cur))
@@ -140,6 +152,26 @@ describe("groupTree on the inventory estate", () => {
     expect(drawn.map(key)).toContain("sw:s1 installed-in rack:s1");
     expect(drawn.map(key)).toContain("dev:bench-1 installed-in rack:l3");
     expect(dropped).toContain("rack:s1 installed-in room:server");
+    // a stack's links to its members are containment; one to a member it
+    // shares with another stack (sw:c6, contested) is drawn
+    expect(dropped).toContain("stk:core stacks sw:c1");
+    expect(dropped).toContain("stk:edge stacks sw:c7");
+    expect(drawn.map(key)).toContain("stk:edge stacks sw:c6");
+  });
+
+  it("draws a stack as a region over its members, in their place (B10)", () => {
+    const dl = floorOf(trees, "layer:datalink");
+    const room = all(dl).find((r) => r.key === "g:room:server")!;
+    const core = room.children.find((c) => c.id === "stk:core")!;
+    expect(core.key).toBe("r:stk:core");
+    expect(core.members).toEqual(["sw:c1", "sw:c2", "sw:c3", "sw:c4", "sw:c5"]);
+    expect(core.path.map((s) => s.id).slice(-2)).toEqual(["room:server", "stk:core"]);
+    expect(room.children.find((c) => c.id === "stk:edge")!.members).toEqual(["sw:c7"]);
+    // the contested switch stays in the room, in no stack
+    expect(room.members).toContain("sw:c6");
+    // neither stack is ambiguous, nor left in an unplaced bucket
+    expect(dl.ambiguous).toEqual([]);
+    expect(dl.unplaced.map((u) => u.key)).not.toContain("u:stack");
   });
 });
 
@@ -248,5 +280,185 @@ describe("groupTree properties (seeded random models)", () => {
         expect(drawn.has(l), `seed ${seed}: ${l.from} → ${l.to}`).toBe(!joins);
       }
     }
+  });
+});
+
+describe("a stack over its members (B10)", () => {
+  /** A tiny model with stacks, the producer's anchors on members, and racks given a height. */
+  function stacked(
+    nodes: [string, string, string?][],
+    anchors: Record<string, string[]>,
+    members: Record<string, string[]>,
+    racks: string[] = [],
+  ): FloorModel {
+    const m = tiny(
+      nodes,
+      Object.fromEntries(
+        [...new Set([...Object.keys(anchors), ...Object.keys(members)])].map((id) => [
+          id,
+          [...(anchors[id] ?? []), ...(members[id] ?? [])],
+        ]),
+      ),
+    );
+    return {
+      ...m,
+      members,
+      nodes: m.nodes.map((n) => (racks.includes(n.id) ? { ...n, elevation: { units: 42 } } : n)),
+    };
+  }
+  const where = (m: FloorModel, id: string) => {
+    for (const t of groupTree(m)) {
+      const found = all(t).find(
+        (r) => r.members.includes(id) || r.children.some((c) => c.id === id),
+      );
+      if (found) return found.key;
+    }
+    return undefined;
+  };
+  const noAmbiguity = (m: FloorModel) =>
+    expect(groupTree(m).flatMap((t) => t.ambiguous.map((a) => a.id))).toEqual([]);
+
+  it("gathers members that share a place, and takes that place", () => {
+    const m = stacked(
+      [
+        ["room", "p", "room"],
+        ["a", "d", "switch"],
+        ["b", "d", "switch"],
+        ["s", "d", "stack"],
+      ],
+      { a: ["room"], b: ["room"] },
+      { s: ["a", "b"] },
+    );
+    expect(where(m, "a")).toBe("r:s");
+    expect(where(m, "b")).toBe("r:s");
+    expect(where(m, "s")).toBe("g:room");
+    noAmbiguity(m);
+  });
+
+  it("makes a stack whose members rest on nothing a region of its own floor", () => {
+    const m = stacked(
+      [
+        ["a", "d", "switch"],
+        ["b", "d", "switch"],
+        ["s", "d", "stack"],
+      ],
+      {},
+      { s: ["a", "b"] },
+    );
+    const t = groupTree(m)[0]!;
+    expect(t.regions.map((r) => [r.key, r.members])).toEqual([["r:s", ["a", "b"]]]);
+    noAmbiguity(m);
+  });
+
+  // Each refusal leaves the members where their own placement puts them and
+  // the stack in its unplaced bucket: a link from the stack to each member is
+  // then drawn, never hidden as containment.
+  const refusals: [string, FloorModel][] = [
+    [
+      "members split between two places",
+      stacked(
+        [
+          ["r1", "p", "room"],
+          ["r2", "p", "room"],
+          ["a", "d", "switch"],
+          ["b", "d", "switch"],
+          ["s", "d", "stack"],
+        ],
+        { a: ["r1"], b: ["r2"] },
+        { s: ["a", "b"] },
+      ),
+    ],
+    [
+      "a member on another floor",
+      stacked(
+        [
+          ["a", "d", "switch"],
+          ["b", "p", "switch"],
+          ["s", "d", "stack"],
+        ],
+        {},
+        { s: ["a", "b"] },
+      ),
+    ],
+    [
+      "a member two stacks list",
+      stacked(
+        [
+          ["a", "d", "switch"],
+          ["b", "d", "switch"],
+          ["s", "d", "stack"],
+          ["t", "d", "stack"],
+        ],
+        {},
+        { s: ["a", "b"], t: ["b"] },
+      ),
+    ],
+    [
+      "members in a rack given a height",
+      stacked(
+        [
+          ["rack", "p", "rack"],
+          ["a", "d", "switch"],
+          ["b", "d", "switch"],
+          ["s", "d", "stack"],
+        ],
+        { a: ["rack"], b: ["rack"] },
+        { s: ["a", "b"] },
+        ["rack"],
+      ),
+    ],
+    [
+      "a stack placed elsewhere than its members",
+      stacked(
+        [
+          ["r1", "p", "room"],
+          ["r2", "p", "room"],
+          ["a", "d", "switch"],
+          ["b", "d", "switch"],
+          ["s", "d", "stack"],
+        ],
+        { a: ["r1"], b: ["r1"], s: ["r2"] },
+        { s: ["a", "b"] },
+      ),
+    ],
+  ];
+  it.each(refusals)("leaves members in place: %s", (_, m) => {
+    for (const x of ["a", "b"]) expect(where(m, x)).not.toBe("r:s");
+    const links = m.members.s!.map((x) => ({ from: "s", to: x, rel: "stacks" }));
+    const drawn = drawnLinks({ ...m, links }, groupTree(m));
+    expect(drawn).toEqual(links);
+    noAmbiguity(m);
+  });
+
+  it("never moves a stack under itself", () => {
+    // the members rest on x, and x rests on the stack
+    const m = stacked(
+      [
+        ["x", "d", "room"],
+        ["a", "d", "switch"],
+        ["b", "d", "switch"],
+        ["s", "d", "stack"],
+      ],
+      { a: ["x"], b: ["x"], x: ["s"] },
+      { s: ["a", "b"] },
+    );
+    const t = groupTree(m)[0]!;
+    expect(where(m, "a")).toBe("r:x");
+    expect(where(m, "x")).toBe("r:s");
+    expect(t.regions.map((r) => r.key)).toEqual(["r:s"]);
+  });
+
+  it("keeps a stack placed where its members are", () => {
+    const m = stacked(
+      [
+        ["room", "p", "room"],
+        ["a", "d", "switch"],
+        ["s", "d", "stack"],
+      ],
+      { a: ["room"], s: ["room"] },
+      { s: ["a"] },
+    );
+    expect(where(m, "a")).toBe("r:s");
+    expect(where(m, "s")).toBe("g:room");
   });
 });

@@ -9,6 +9,10 @@
 // anchors already placed; a node with none, or whose anchors are not placed yet,
 // is "unanchored" here and fills the free cells in id order, after the anchored
 // nodes of its floor. Same model, same cells, every run.
+//
+// Within a floor, a node anchored on another node of the same floor (a stack
+// on its members, B10; a rack on its room) is placed after those that are not,
+// so its anchors are placed before it whatever their ids.
 
 import type { FloorModel } from "./model";
 
@@ -60,7 +64,10 @@ export function layoutFloors(model: FloorModel): FloorLayout {
   const byFloor = new Map<string, string[]>();
   for (const n of model.nodes) byFloor.set(n.floor, [...(byFloor.get(n.floor) ?? []), n.id]);
   for (const f of floors) {
-    const ids = [...(byFloor.get(f.id) ?? [])].sort();
+    const onFloor = new Set(byFloor.get(f.id) ?? []);
+    const late = (id: string) => (model.anchors[id] ?? []).some((t) => onFloor.has(t));
+    const sorted = [...onFloor].sort();
+    const ids = [...sorted.filter((id) => !late(id)), ...sorted.filter(late)];
     const taken = new Set<string>();
     const free: string[] = [];
     for (const id of ids) {

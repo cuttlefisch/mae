@@ -15,6 +15,12 @@
 //   others on its floor, which makes it a top-level region.
 // - Two parents, or in a placement cycle: unplaced, and named in `ambiguous`.
 //   Nothing picks one parent (ADR-121 Amendment 1, E4).
+// - A stack (E8, B10) lists its members, and the producer anchors it on them;
+//   that is membership, never placement. A stack is a region over its members
+//   when they are all on its floor and share one place, which it then takes:
+//   a link to it ends over their middle, and its `stacks` links are
+//   containment. Otherwise (members split, on another floor, in a rack
+//   elevation, or in two stacks) it stays where its own placement puts it.
 //
 // "Declared order" has no source in floor_model/1 today (nodes carry no order
 // and the producer sorts them by id), so every order here is `byLabel`: label,
@@ -102,7 +108,8 @@ function targetsOf(model: FloorModel, nodes: Map<string, MapNode>): Map<string, 
   const out = new Map<string, string[]>();
   for (const [id, ts] of Object.entries(model.anchors)) {
     if (!nodes.has(id)) continue;
-    const t = [...new Set(ts.filter((x) => nodes.has(x)))].sort();
+    const members = new Set(model.members[id] ?? []);
+    const t = [...new Set(ts.filter((x) => nodes.has(x) && !members.has(x)))].sort();
     if (t.length > 0) out.set(id, t);
   }
   return out;
@@ -140,7 +147,46 @@ function placementOf(model: FloorModel): Placement {
     ambiguous.set(id, { id, reason: "cycle", parents: [parent.get(id)!] });
     parent.delete(id);
   }
+  gatherStacks(model, { nodes, parent, ambiguous });
   return { nodes, parent, ambiguous };
+}
+
+/** Whether `id` is `at` or above it. */
+function atOrAbove(parent: ReadonlyMap<string, string>, at: string, id: string): boolean {
+  for (let cur: string | undefined = at; cur !== undefined; cur = parent.get(cur))
+    if (cur === id) return true;
+  return false;
+}
+
+/**
+ * Each stack over its members (see the header): the members nest in it and it
+ * takes their one place. Stacks in id order; a member claimed by two stacks
+ * stays put. The tree stays acyclic: a stack never moves under itself.
+ */
+function gatherStacks(model: FloorModel, p: Placement): void {
+  const claims = new Map<string, number>();
+  for (const ms of Object.values(model.members))
+    for (const m of new Set(ms)) claims.set(m, (claims.get(m) ?? 0) + 1);
+  const stacks = Object.keys(model.members).sort();
+  for (const id of stacks) {
+    const stack = p.nodes.get(id);
+    const ms = [...new Set(model.members[id])];
+    if (!stack || p.ambiguous.has(id) || ms.length === 0) continue;
+    const alone = (m: string) =>
+      m !== id &&
+      p.nodes.get(m)?.floor === stack.floor &&
+      claims.get(m) === 1 &&
+      !p.ambiguous.has(m);
+    if (!ms.every(alone)) continue;
+    const places = new Set(ms.map((m) => p.parent.get(m)));
+    if (places.size !== 1) continue;
+    const at = ms.map((m) => p.parent.get(m))[0];
+    const own = p.parent.get(id);
+    if (own !== undefined && own !== at) continue;
+    if (at !== undefined && (atOrAbove(p.parent, at, id) || p.nodes.get(at)!.elevation)) continue;
+    for (const m of ms) p.parent.set(m, id);
+    if (at !== undefined) p.parent.set(id, at);
+  }
 }
 
 /** A node's containment path, root first, ending with itself. Stops at an ambiguous node. */
