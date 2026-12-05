@@ -18,18 +18,28 @@ on:
 #
 # `github.ref` is `refs/pull/N/merge` for a PR run and `refs/heads/main` for a
 # push, so a PR's runs only ever supersede that same PR's runs.
+#
+# ...but NEVER cancel a `main` run. Post-merge CI on main is the verdict the
+# badge/release jobs read, and each merged commit deserves its own — the same
+# reasoning that makes `version-bump.yml` use `cancel-in-progress: false`.
+#
+# So each main commit gets a group of its own (the sha is in the name).
+# `cancel-in-progress: false` alone is not enough: a group holds at most one
+# running and one PENDING run, and a newly queued run cancels the pending one
+# whatever that setting says. With one shared main group, a merge landing
+# while main CI was busy cancelled the run queued before it, and when that
+# was a version-bump commit, version-bump.yml read "cancelled", skipped the
+# tag, and the version landed on main with no release (0.14.257 on
+# 2026-12-05; four main runs cancelled the same way on 2026-11-29).
 concurrency:
-  group: ci-${{ github.ref }}
-  # ...but NEVER cancel a `main` run. Post-merge CI on main is the verdict the
-  # badge/release jobs read, and each merged commit deserves its own — the same
-  # reasoning that makes `version-bump.yml` use `cancel-in-progress: false`.
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 #
-# Because a main run is never cancelled, ONE hung job holds this group for
-# GitHub's default job timeout of 6 hours, and every later main commit queues
-# behind it. That skipped a release: a merge commit's lint job hung in
-# `apt-get`/`pip`, the bump commit's CI sat pending behind it, and
-# version-bump.yml's CI wait expired, so the version landed on main untagged.
+# A main run is never cancelled, so a hung job runs to GitHub's default job
+# timeout of 6 hours. (Before main runs had their own groups, it also held
+# every later main commit in the queue behind it; that skipped a release when
+# a merge commit's lint job hung in `apt-get`/`pip` and version-bump.yml's CI
+# wait expired.)
 # So every job carries `timeout-minutes`, in three tiers set at roughly twice
 # the slowest successful run in a 25-run sample (2026-09): 60 for the ~34-min
 # test legs, 40 for the <=18-min integration jobs, 15 for the rest. Raise a

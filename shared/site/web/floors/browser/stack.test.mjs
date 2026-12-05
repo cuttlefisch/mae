@@ -502,6 +502,44 @@ for (const engine of ENGINES) {
         assert.ok(c.top, `a click at ${c.id}'s chip lands elsewhere`);
       }
       assert.deepEqual(await covered(p), [], "a node's hit target is covered zoomed out");
+      // the ring is an outline inside the box, no inset shadow (a contrast
+      // checker resolves the one, not the other), and focus still replaces it
+      const chipRing = () =>
+        p.evaluate(() => {
+          const e = [
+            ...document.querySelectorAll('button.mae-floors3d-region[data-collapsed="true"]'),
+          ].find((x) => !x.hidden);
+          const s = getComputedStyle(e);
+          return {
+            width: s.outlineWidth,
+            offset: s.outlineOffset,
+            style: s.outlineStyle,
+            inset: s.boxShadow.includes("inset"),
+            focused: e.matches(":focus-visible"),
+          };
+        });
+      assert.deepEqual(await chipRing(), {
+        width: "1px",
+        offset: "-1px",
+        style: "solid",
+        inset: false,
+        focused: false,
+      });
+      await p.keyboard.press("Shift");
+      await p.evaluate(() =>
+        [...document.querySelectorAll('button.mae-floors3d-region[data-collapsed="true"]')]
+          .find((x) => !x.hidden)
+          // after a key, as a keyboard user's: Firefox also wants it asked for
+          .focus({ focusVisible: true }),
+      );
+      assert.deepEqual(await chipRing(), {
+        width: "2px",
+        offset: "1px",
+        style: "solid",
+        inset: false,
+        focused: true,
+      });
+      await p.evaluate(() => document.activeElement.blur());
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-collapsed.png`) });
       // a region's own chip: collapsed(id) names the region's node
       const chip = chips.find((c) => c.role === "region");
