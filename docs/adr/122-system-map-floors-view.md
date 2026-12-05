@@ -759,6 +759,10 @@ These apply Amendment 2 (B2, B6).
     test over random models holds both rules.
 - **Semantic zoom, never a filter.**
   - The model, the selection and the paint's roles are unchanged.
+  - A hidden element's state attributes stay current while it is hidden: `data-selected`, `data-tied` and
+    `data-highlighted` on a node, and `data-selected` on a region label. Only drawing is skipped. Hosts read
+    these attributes, and a host found a node hidden in a chip still marked selected after the selection had
+    moved on.
   - A link to a hidden node ends at its region's centre. A link inside one region is not drawn. Links that
     now join the same two ends merge as a pair does: ports add, it is dashed only if every link is logical,
     and it is selected if any link is.
@@ -766,6 +770,10 @@ These apply Amendment 2 (B2, B6).
   - A chip is lit by the strongest of "selected" and "tied" among what it hides (`data-lit`), with a ring as
     well as a hue. A lit chip on an unfocused floor still shows.
   - A chip outranks an open region's name in the label pass, and yields to the selection and the layer labels.
+    A chip that hides the selection is forced like the selection. A chip that hides something tied outranks
+    every other chip, since it may be the only sign of the tie: a host found a tie line ending on a bare slab
+    after the pass dropped such a chip for colliding with a plain one. A lit chip can still be dropped where
+    it would cover a node's hit target or a forced label, or where it lies off screen.
 - **Opening.**
   - Double-clicking a chip, or a keyboard press on a bucket's chip, centres the region where it stands. It
     then zooms in by steps of 1.25 until the region opens, so the first zoom that opens it is the one used.
@@ -775,7 +783,8 @@ These apply Amendment 2 (B2, B6).
   - `collapsed(id)` tells a host whether an element is drawn as, or hidden in, a collapsed region. Only a
     region's own node counts: a group's parent is drawn elsewhere, and a bucket's id is a kind.
   - The hint is a new string, `showMembers`.
-- **Not covered.** A chip the label pass drops, because it collides, is not drawn. Its region's outline still
+- **Not covered.** A chip the label pass drops, because it collides, is not drawn (a lit one is ranked above
+  the rest, as above). Its region's outline still
   is, and zooming in opens it. How often that happens at full granularity is for B13.
 
 ### Amendment 4, continued: as built (B12)
@@ -833,6 +842,13 @@ These apply Amendment 2 (B2, B6).
   (`vm:db-1` does). A VM NIC with no peer gives a path of the NIC alone (`vm:c-1`, whose host is unknown).
   Guessing the bridge from `hosted_on` plus a shared subnet could pick the wrong one on a host with two
   bridges in a subnet. The producer should report the gap instead: #1173.
+- **A host opens one region by its floor and key** (an element's `data-floor` and `data-region`), without
+  knowing the view's DOM.
+  - `openRegion(floor, region)` does what double-click on that region's label or chip does. A group opens
+    where it stands, which `centreOn(id)` cannot do, since it centres the id's own node.
+  - `regionFolded(floor, region)` says whether that region is a chip (`"self"`, a group's or a bucket's
+    included), hidden inside a collapsed region (`"inside"`), or open (false).
+  - The host's rail needed both for a rack whose only visible copy was its group's chip.
 - **Shift+Enter does what double-click does** on any element in the view: a node, a region's label, or a
   chip (WCAG 2.1.1). Before this, double-click had no keyboard form, so a keyboard reader could not open a
   collapsed region (B11), show a rack's devices (B9) or open a faceplate. Only an unplaced bucket's chip

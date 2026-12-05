@@ -184,25 +184,29 @@ span.mae-floors3d-region {
 }
 /*
  * A region collapsed to a count (B11) is one target standing for what it
- * hides: a chip over its outline. The ring is a shadow, not a border, so the
- * chip is as wide as the label pass measured it. Lit by what it hides, with
- * a mark as well as a hue (A5).
+ * hides: a chip over its outline. The ring is an outline drawn inside the
+ * box, not a border, so the chip is as wide as the label pass measured it,
+ * and not an inset shadow, which a contrast checker cannot resolve under
+ * text. Lit by what it hides, with a mark as well as a hue (A5): an outer
+ * shadow, outside the text.
  */
 button.mae-floors3d-region[data-collapsed="true"] {
   background: var(--floors-background);
-  box-shadow: inset 0 0 0 1px var(--floors-rim);
+  outline: 1px solid var(--floors-rim);
+  outline-offset: -1px;
   text-shadow: none;
 }
+/* The ring above outranks the focus rule below; focus must still win. */
+button.mae-floors3d-region[data-collapsed="true"]:focus-visible {
+  outline: 2px solid var(--floors-accent);
+  outline-offset: 1px;
+}
 button.mae-floors3d-region[data-lit="tied"] {
-  box-shadow:
-    inset 0 0 0 1px var(--floors-rim),
-    0 0 0 2px var(--floors-neighbour);
+  box-shadow: 0 0 0 2px var(--floors-neighbour);
 }
 button.mae-floors3d-region[data-lit="selected"] {
   color: var(--floors-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--floors-rim),
-    0 0 0 3px var(--floors-accent);
+  box-shadow: 0 0 0 3px var(--floors-accent);
 }
 .mae-floors3d-region:focus-visible,
 .mae-floors3d-layer:focus-visible {

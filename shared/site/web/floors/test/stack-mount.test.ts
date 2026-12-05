@@ -13,7 +13,16 @@ import {
   type Paint,
   type StackCamera,
 } from "../src/stack/contract";
-import { clickSelects, mount, sceneFor, stringsFor, type StackOptions } from "../src/stack/mount";
+import {
+  PRIORITY,
+  clickSelects,
+  mount,
+  regionPriority,
+  sceneFor,
+  stringsFor,
+  type StackOptions,
+} from "../src/stack/mount";
+import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
 import { cameraPose } from "../src/stack/batches";
 import { groupTree } from "../src/stack/group-tree";
@@ -884,6 +893,42 @@ describe("a rack whose devices are too small to click (B9)", () => {
   });
 });
 
+describe("a region label's place in the label pass (B8, B11)", () => {
+  it("a chip hiding the tie outranks every other chip; one hiding the selection is forced", () => {
+    const plainChip = regionPriority(false, undefined, true);
+    const tiedChip = regionPriority(false, "tied", true);
+    const openRegion = regionPriority(false, undefined, false);
+    const sel = regionPriority(true, undefined, false);
+    const selChip = regionPriority(false, "selected", true);
+    expect(sel).toEqual({ priority: PRIORITY.selected, force: true });
+    expect(selChip).toEqual(sel);
+    expect(tiedChip.force).toBe(false);
+    // the selection > a tied chip > a plain chip > an open region > a tied node's name
+    expect(sel.priority).toBeGreaterThan(tiedChip.priority);
+    expect(tiedChip.priority).toBeGreaterThan(plainChip.priority);
+    expect(plainChip.priority).toBeGreaterThan(openRegion.priority);
+    expect(openRegion.priority).toBeGreaterThan(PRIORITY.tied);
+    // the layer labels stay first; a lit role that is neither lights nothing
+    expect(PRIORITY.layer).toBeGreaterThan(sel.priority);
+    for (const r of ["rest", "faded", "filtered"] as const)
+      expect(regionPriority(false, r, true)).toEqual(plainChip);
+    // only a chip is lit: an open region marked tied keeps its rank
+    expect(regionPriority(false, "tied", false)).toEqual(openRegion);
+    // through the label pass: a plain chip listed first, a tied chip on the same spot
+    const at = { x: 100, y: 100, w: 80, h: 16, clickable: true };
+    const placed = placeLabels(
+      [
+        { id: "plain", ...at, ...plainChip },
+        { id: "tied", ...at, ...tiedChip },
+        { id: "name", ...at, x: 150, priority: PRIORITY.tied },
+      ],
+      800,
+      600,
+    );
+    expect(placed.map((b) => b.id)).toEqual(["tied"]);
+  });
+});
+
 describe("regions too small to click collapse to a count (B11)", () => {
   const collapsedLabels = () => [
     ...root.querySelectorAll<HTMLButtonElement>(
@@ -1134,6 +1179,149 @@ describe("regions too small to click collapse to a count (B11)", () => {
       if (role === "region") expect(v.collapsed(id, floor)).toBe(false);
     }
     expect(viewOf().getAttribute("data-selected")).toBe("");
+  });
+
+  it("regionFolded asks about one region; openRegion does what its double-click does", async () => {
+    const { v, r, home } = await zoomedOut();
+    const chips = collapsedLabels();
+    for (const role of ["region", "group", "unplaced"])
+      expect(
+        chips.some((e) => e.dataset.role === role),
+        role,
+      ).toBe(true);
+    for (const e of chips) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe("self");
+    // a region inside a collapsed one, and one drawn open
+    const drawn = new Set(r.scenes.at(-1)!.regions.map((x) => `${x.floor} ${x.key}`));
+    const labels = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")];
+    const inner = labels.find((e) => !drawn.has(`${e.dataset.floor} ${e.dataset.region}`))!;
+    expect(v.regionFolded(inner.dataset.floor!, inner.dataset.region!)).toBe("inside");
+    const unfolded = labels.find(
+      (e) => drawn.has(`${e.dataset.floor} ${e.dataset.region}`) && e.dataset.collapsed !== "true",
+    );
+    expect(unfolded).toBeDefined();
+    expect(v.regionFolded(unfolded!.dataset.floor!, unfolded!.dataset.region!)).toBe(false);
+    // unknown: false, and openRegion does nothing
+    const cams = r.cameras.length;
+    expect(v.regionFolded("nope", "r:x")).toBe(false);
+    expect(v.openRegion("nope", "r:x")).toBe(false);
+    expect(v.openRegion(chips[0]!.dataset.floor!, "r:no-such")).toBe(false);
+    expect(r.cameras.length).toBe(cams);
+    // a group's chip opens where it stands, landing where double-clicking it lands
+    const group = chips.find((e) => e.dataset.role === "group")!;
+    const [floor, region] = [group.dataset.floor!, group.dataset.region!];
+    expect(v.openRegion(floor, region)).toBe(true);
+    await frame();
+    expect(v.regionFolded(floor, region)).toBe(false);
+    const byHandle = r.cameras.at(-1)!;
+    // (open() points `root` at the new view)
+    const other = open({}, inventoryDoc(), true, true);
+    await frame();
+    other.v.setCamera({ zoom: home / 3 });
+    await frame();
+    root
+      .querySelector(`.mae-floors3d-region[data-floor="${floor}"][data-region="${region}"]`)!
+      .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await frame();
+    expect(other.r.cameras.at(-1)).toEqual(byHandle);
+    // a region hidden inside another opens too
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    expect(v.openRegion(inner.dataset.floor!, inner.dataset.region!)).toBe(true);
+    await frame();
+    expect(v.regionFolded(inner.dataset.floor!, inner.dataset.region!)).toBe(false);
+    v.setCamera({ zoom: home });
+    await frame();
+    for (const e of labels) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe(false);
+  });
+
+  it("a dropped chip shows when it hides the selection, and a dropped region when selected", async () => {
+    const { v } = await zoomedOut();
+    const dropped = collapsedLabels().filter((e) => e.hidden);
+    expect(dropped.length).toBeGreaterThan(0);
+    const members = nodeButtons()
+      .filter((b) => b.hidden && v.collapsed(b.dataset.id!) === "inside")
+      .map((b) => b.dataset.id!);
+    let shown = 0;
+    for (const id of members) {
+      v.select(id);
+      await frame();
+      const lit = collapsedLabels().filter((e) => e.dataset.lit === "selected");
+      expect(lit.length, id).toBeGreaterThan(0);
+      for (const e of lit) expect(e.hidden, `${e.dataset.region}, lit by ${id}`).toBe(false);
+      shown += lit.filter((e) => dropped.includes(e)).length;
+    }
+    // some chip the label pass dropped came back because it hid the selection
+    expect(shown).toBeGreaterThan(0);
+    v.select(null);
+    await frame();
+    const regions = dropped.filter((e) => e.dataset.role === "region");
+    expect(regions.length).toBeGreaterThan(0);
+    for (const e of regions) {
+      v.select(e.dataset.id!);
+      await frame();
+      expect(e.hidden, e.dataset.region).toBe(false);
+    }
+  });
+
+  it("keeps a hidden element's state current: selected, tied, highlighted", async () => {
+    const opened = open({}, inventoryDoc(), true, true);
+    const { v, r } = opened;
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    const marked = (k: "selected" | "tied" | "highlighted") =>
+      nodeButtons()
+        .filter((b) => b.dataset[k] === "true")
+        .map((b) => b.dataset.id!)
+        .sort();
+    // which nodes a third of Home hides
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    const hidden = nodeButtons()
+      .filter((b) => v.collapsed(b.dataset.id!, b.dataset.floor) === "inside")
+      .map((b) => b.dataset.id!);
+    expect(hidden.length).toBeGreaterThan(1);
+    // at Home, nothing hidden: the ties of the second selection, as the oracle
+    v.setCamera({ zoom: home });
+    await frame();
+    const [first, second] = [hidden[0]!, hidden.find((id) => id !== hidden[0])!];
+    v.select(second);
+    await frame();
+    const tiedHome = marked("tied");
+    expect(tiedHome.some((id) => hidden.includes(id))).toBe(true);
+    // the reader's order: select one, zoom out so it hides, select another
+    v.select(first);
+    await frame();
+    v.setCamera({ zoom: home / 3 });
+    await frame();
+    expect(button(first).hidden).toBe(true);
+    v.select(second);
+    await frame();
+    expect(marked("selected")).toEqual([second]);
+    expect(marked("tied")).toEqual(tiedHome);
+    // the host's highlight reaches a hidden node, and clears from it
+    v.highlight([first]);
+    await frame();
+    expect(marked("highlighted")).toEqual([first]);
+    v.highlight(null);
+    await frame();
+    expect(marked("highlighted")).toEqual([]);
+    // a region label hidden inside a collapsed region: selected, never collapsed or lit
+    const drawn = new Set(r.scenes.at(-1)!.regions.map((x) => `${x.floor} ${x.key}`));
+    const inner = [...root.querySelectorAll<HTMLElement>(".mae-floors3d-region")].find(
+      (e) => e.dataset.role === "region" && !drawn.has(`${e.dataset.floor} ${e.dataset.region}`),
+    )!;
+    expect(inner).toBeDefined();
+    v.select(inner.dataset.id!);
+    await frame();
+    expect(inner.hidden).toBe(true);
+    expect(inner.dataset.selected).toBe("true");
+    expect(inner.dataset.collapsed).toBe("false");
+    expect(inner.dataset.lit).toBeUndefined();
+    v.select(null);
+    await frame();
+    expect(inner.dataset.selected).toBe("false");
+    expect(marked("selected")).toEqual([]);
+    expect(marked("tied")).toEqual([]);
   });
 
   it("says what double-click does in English too", () => {

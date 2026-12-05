@@ -30,6 +30,7 @@ import {
   collapsedLinks,
   collapsedScene,
   foldSeen,
+  hiddenRegion,
   isFolded,
   type Appearance,
   litCollapsed,
@@ -57,6 +58,7 @@ import {
   type P3,
   type Paint,
   type Renderer,
+  type Role,
   type Scene,
   type SceneNode,
   type SceneRegion,
@@ -243,6 +245,21 @@ export interface StackHandle {
    * truthy. `centreOn` zooms in until the element shows.
    */
   collapsed(id: string, floor?: string): "self" | "inside" | false;
+  /**
+   * Whether one region, by its floor and its key (an element's `data-floor`
+   * and `data-region`), is drawn as a chip ("self"), hidden inside another
+   * collapsed region ("inside"), or open (false). Unlike `collapsed`, a
+   * group's or a bucket's chip is "self": this asks about the region, not
+   * the id it is named after. False for an unknown pair.
+   */
+  regionFolded(floor: string, region: string): "self" | "inside" | false;
+  /**
+   * Do what double-click on a region's label or chip does: centre it where it
+   * stands, and if it is collapsed or hidden in a collapsed region, zoom in by
+   * steps until it opens. A group opens where it stands, not at its parent.
+   * False, doing nothing, for an unknown floor and key.
+   */
+  openRegion(floor: string, region: string): boolean;
   destroy(): void;
 }
 
@@ -295,13 +312,16 @@ const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
 /**
- * Label priorities (B8): layer labels, then the selection, regions collapsed
- * to a count (each stands for what it hides, B11), regions, tied nodes, the
- * rest. A link's count yields to every name (B10).
+ * Label priorities (B8): layer labels, then the selection, a collapsed
+ * region lit because what it hides is tied (its chip is the only sign of the
+ * tie, B11), other regions collapsed to a count (each stands for what it
+ * hides), regions, tied nodes, the rest. A link's count yields to every name
+ * (B10).
  */
-const PRIORITY = {
-  layer: 6,
-  selected: 5,
+export const PRIORITY = {
+  layer: 7,
+  selected: 6,
+  tiedChip: 5,
   collapsed: 4,
   region: 3,
   tied: 2,
@@ -413,6 +433,22 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
       scene.rackRows.push({ ...onSlab(r.rect), kind: r.kind, u: r.u, ids: r.ids });
   }
   return scene;
+}
+
+/**
+ * A region label's place in the label pass (B8, B11). It is forced, like the
+ * selection, when the region is selected or its chip hides the selection. A
+ * chip hiding something tied outranks every other chip and region, so the
+ * tie stays visible when the label pass drops what collides.
+ */
+export function regionPriority(
+  selected: boolean,
+  lit: Role | undefined,
+  folded: boolean,
+): { priority: number; force: boolean } {
+  if (selected || lit === "selected") return { priority: PRIORITY.selected, force: true };
+  if (folded && lit === "tied") return { priority: PRIORITY.tiedChip, force: false };
+  return { priority: folded ? PRIORITY.collapsed : PRIORITY.region, force: false };
 }
 
 /**
@@ -912,17 +948,21 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const e = folded && chip ? chip : label;
       const other = e === label ? chip : label;
       if (other?.isConnected) other.replaceWith(e);
-      if (collapse.hidden.has(key)) {
-        e.hidden = true;
-        continue;
-      }
+      // the state first, kept current while hidden: a host reads it. A region
+      // hidden inside a collapsed one is never itself collapsed (stack-collapse
+      // pins it), so it is neither a chip nor lit.
+      const inside = collapse.hidden.has(key);
       const glow = folded && lit.get(folded.end);
       const role = paint.roles.get(r.id);
-      const strong = role === "selected" || glow === "selected";
       e.dataset.selected = String(role === "selected");
       e.dataset.collapsed = String(folded !== undefined);
       if (glow) e.dataset.lit = glow;
       else delete e.dataset.lit;
+      if (inside) {
+        e.hidden = true;
+        continue;
+      }
+      const rank = regionPriority(role === "selected", glow || undefined, folded !== undefined);
       if (folded) {
         const said = `${r.label} \u00b7 ${folded.count}`;
         e.title = `${said} (${words.showMembers})`;
@@ -961,8 +1001,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         y,
         w: lw,
         h: LABEL_H,
-        priority: strong ? PRIORITY.selected : folded ? PRIORITY.collapsed : PRIORITY.region,
-        force: strong,
+        ...rank,
         // a region's label is a button: never over a node's hit target
         clickable: e instanceof HTMLButtonElement,
       });
@@ -974,15 +1013,16 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     for (const sn of scene.nodes) {
       const b = buttons.get(sn.id)!;
       const l = labels.get(sn.id)!;
+      // the state first, kept current while hidden: a host reads it
+      const role = paint.roles.get(sn.id) ?? "rest";
+      b.dataset.selected = String(role === "selected");
+      b.dataset.tied = String(role === "tied");
+      b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       if (collapse.hidden.has(sn.id)) {
         b.hidden = true;
         l.hidden = true;
         continue;
       }
-      const role = paint.roles.get(sn.id) ?? "rest";
-      b.dataset.selected = String(role === "selected");
-      b.dataset.tied = String(role === "tied");
-      b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       const height = sn.blocks ? BLOCK_HEIGHT : renderer.solidHeight(sn.shape, sn.scale);
       const base = visible(sn.id, sn.floor) ? renderer.project(sn.base) : null;
       const tip = base && renderer.project([sn.base[0], sn.base[1] + height, sn.base[2]]);
@@ -1476,6 +1516,17 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         (a) => floor === undefined || a.floor === floor,
       );
       return foldSeen(collapseAt(camera.zoom), id, seen);
+    },
+    regionFolded(floor, region) {
+      const c = collapseAt(camera.zoom);
+      if (c.hidden.has(hiddenRegion(floor, region))) return "inside";
+      return c.regions.has(collapsedEnd(floor, region)) ? "self" : false;
+    },
+    openRegion(floor, region) {
+      const r = regionRect.get(`${floor}\u0000${region}`);
+      if (!r) return false;
+      openRegion(r);
+      return true;
     },
     destroy() {
       if (dead) return;
