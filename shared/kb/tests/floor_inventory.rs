@@ -163,7 +163,7 @@ fn containment_is_placement_at_every_depth() {
 // ---- port tables (ADR-121 Amendment 1, E1–E3): every seeded case in the
 // README, each with its near miss, written from the org files ----
 
-use mae_kb::types::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
+use mae_kb::types::{LinkKind, PortAttr, PortConflict, PortEnd, PortLink, PortRow};
 
 fn end(node: &str, port: Option<&str>) -> PortEnd {
     PortEnd {
@@ -172,12 +172,22 @@ fn end(node: &str, port: Option<&str>) -> PortEnd {
     }
 }
 
+/// A link between two plain ports: both inferred physical (E7).
 fn link(a: (&str, &str), b: (&str, &str), by: &[&str]) -> PortLink {
     PortLink {
         a: end(a.0, Some(a.1)),
         b: end(b.0, Some(b.1)),
         stated_by: by.iter().map(|s| s.to_string()).collect(),
+        kind: LinkKind::Physical,
+        sources: Vec::new(),
     }
+}
+
+/// The same link with another kind: an end named as a parent, or having
+/// one, is unspecified until typed; a VM's NIC is virtual, so logical.
+fn kinded(mut l: PortLink, kind: LinkKind) -> PortLink {
+    l.kind = kind;
+    l
 }
 
 /// The links with an end at `node`'s `port`.
@@ -212,8 +222,14 @@ fn text(r: &PortRow, col: &str) -> Option<String> {
 #[test]
 fn a_port_conflict_is_listed_and_never_drawn() {
     let m = model(Audience::Editor);
+    let disagreements: Vec<PortConflict> = m
+        .port_conflicts
+        .iter()
+        .filter(|c| c.reason.is_none())
+        .cloned()
+        .collect();
     assert_eq!(
-        m.port_conflicts,
+        disagreements,
         [PortConflict {
             node: "dev:l2-1".into(),
             port: "eno1".into(),
@@ -225,18 +241,22 @@ fn a_port_conflict_is_listed_and_never_drawn() {
                 ),
                 link(("dev:l2-1", "eno1"), ("sw:s2", "ge-4"), &["sw:s2"]),
             ],
+            reason: None,
         }],
-        "the only conflict in the estate"
+        "the only disagreement in the estate (the combo pair is its own test)"
     );
     assert!(links_at(&m, "dev:l2-1", "eno1").is_empty());
     assert!(links_at(&m, "sw:s2", "ge-4").is_empty());
     assert!(links_at(&m, "sw:l1", "ge-1").is_empty());
     assert_eq!(
         links_at(&m, "fw:edge", "port3"),
-        [&link(
-            ("fw:edge", "port3"),
-            ("sw:l1", "ge-24"),
-            &["fw:edge", "sw:l1"]
+        [&kinded(
+            link(
+                ("fw:edge", "port3"),
+                ("sw:l1", "ge-24"),
+                &["fw:edge", "sw:l1"]
+            ),
+            LinkKind::Unspecified
         )]
     );
 }
@@ -254,10 +274,13 @@ fn a_one_sided_connection_is_drawn_with_its_one_side() {
     assert!(row(&m, "dev:s2-1", "eno2").peer.is_empty());
     assert_eq!(
         links_at(&m, "dev:s2-1", "eno1"),
-        [&link(
-            ("dev:s2-1", "eno1"),
-            ("sw:s2", "ge-1"),
-            &["dev:s2-1", "sw:s2"]
+        [&kinded(
+            link(
+                ("dev:s2-1", "eno1"),
+                ("sw:s2", "ge-1"),
+                &["dev:s2-1", "sw:s2"]
+            ),
+            LinkKind::Unspecified
         )]
     );
     // A one-sided row whose far table lists nothing: `dev:nas-1` `eth0`.
@@ -284,24 +307,34 @@ fn a_shared_port_is_a_link_per_peer() {
     assert_eq!(
         links_at(&m, "dev:s1-1", "vmbr0"),
         [
-            &link(
-                ("dev:s1-1", "vmbr0"),
-                ("vm:db-1", "net0"),
-                &["dev:s1-1", "vm:db-1"]
+            &kinded(
+                link(
+                    ("dev:s1-1", "vmbr0"),
+                    ("vm:db-1", "net0"),
+                    &["dev:s1-1", "vm:db-1"]
+                ),
+                LinkKind::Logical
             ),
-            &link(
-                ("dev:s1-1", "vmbr0"),
-                ("vm:web-1", "net0"),
-                &["dev:s1-1", "vm:web-1"]
+            &kinded(
+                link(
+                    ("dev:s1-1", "vmbr0"),
+                    ("vm:web-1", "net0"),
+                    &["dev:s1-1", "vm:web-1"]
+                ),
+                LinkKind::Logical
             ),
         ]
     );
     assert_eq!(
         links_at(&m, "ap:orion", "wlan0"),
-        [&link(
-            ("ap:orion", "wlan0"),
-            ("dev:laptop-1", "wifi"),
-            &["ap:orion", "dev:laptop-1"]
+        // `wlan0` sits on `eth0` (its `parent`), so it is unspecified until typed.
+        [&kinded(
+            link(
+                ("ap:orion", "wlan0"),
+                ("dev:laptop-1", "wifi"),
+                &["ap:orion", "dev:laptop-1"]
+            ),
+            LinkKind::Unspecified
         )]
     );
 }
@@ -410,6 +443,19 @@ fn every_port_id_is_a_model_node() {
         named.extend([l.a.node.as_str(), l.b.node.as_str()]);
         named.extend(l.stated_by.iter().map(String::as_str));
     }
+    for rows in m.ports.values() {
+        named.extend(rows.iter().filter_map(|r| r.member.as_deref()));
+        for s in rows.iter().filter_map(|r| r.source.as_ref()) {
+            assert!(m.sources.contains_key(s), "{s}: a cited source is listed");
+        }
+    }
+    for l in &m.port_links {
+        assert!(l.sources.iter().all(|s| m.sources.contains_key(s)), "{l:?}");
+    }
+    for (stack, ms) in &m.members {
+        named.push(stack);
+        named.extend(ms.iter().map(String::as_str));
+    }
     for id in named {
         assert!(nodes.contains(id), "{id} is not a model node");
     }
@@ -500,4 +546,479 @@ fn racks_are_elevations_with_their_positions_and_their_one_conflict() {
         errors,
         [("dev:bench-1", PositionErrorReason::NotInElevation)]
     );
+}
+
+// ---- the inventory (ADR-121 Amendment 3, E7–E11): `map/inventory.org`'s
+// seeds, each beside its near miss, written from the org file ----
+
+use mae_kb::types::{Evidence, IfType, ModuleState, NodeState, RowStatus, Use};
+
+fn ports_of<'a>(m: &'a FloorModel, node: &str) -> Vec<&'a str> {
+    m.ports[node].iter().map(|r| r.port.as_str()).collect()
+}
+
+fn typed(r: &PortRow) -> Option<&'static str> {
+    r.ty.map(IfType::name)
+}
+
+/// Every error the seeds plant, and nothing else: each names its node, its
+/// row where it has one, and the value at fault.
+#[test]
+fn every_planted_error_is_named_and_nothing_more() {
+    let m = model(Audience::Editor);
+    let got: Vec<(&str, Option<&str>, &str, Option<&str>)> = m
+        .inventory_errors
+        .iter()
+        .map(|e| {
+            (
+                e.node.as_str(),
+                e.port.as_deref(),
+                e.reason,
+                e.value.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "dev:array-2",
+                Some("a-fc2"),
+                "combo-dangling",
+                Some("a-fc9")
+            ),
+            ("dev:host-1", None, "unknown-module-state", Some("rumoured")),
+            (
+                "dev:host-1",
+                Some("s1p2"),
+                "unknown-row-status",
+                Some("spare")
+            ),
+            (
+                "dev:host-1",
+                Some("s9p1"),
+                "module-dangling",
+                Some("slot-9")
+            ),
+            ("dev:mystery", None, "unknown-status", Some("on loan")),
+            ("dev:odd-1", None, "two-models", None),
+            ("dev:odd-1", None, "two-sources", None),
+            ("src:hearsay", None, "unknown-evidence", Some("rumour")),
+            ("stk:core", Some("1/ge-2"), "two-members", None),
+            ("stk:core", Some("1/ge-3"), "unknown-type", Some("fibre")),
+            ("stk:core", Some("2/ge-2"), "member-mismatch", Some("sw:c1")),
+            ("stk:core", Some("2/ge-3"), "two-sources", None),
+            (
+                "stk:core",
+                Some("9/ge-1"),
+                "member-not-in-stack",
+                Some("sw:s1")
+            ),
+            ("stk:core", Some("po2"), "peer-on-lag", None),
+            ("stk:core", Some("po3"), "member-on-logical", None),
+            ("stk:core", Some("vlan20"), "peer-on-svi", None),
+            ("sw:c4", None, "no-stack-position", None),
+            ("sw:c5", None, "stack-position-taken", Some("2")),
+            ("sw:c6", None, "member-of-two-stacks", None),
+            ("sw:c6", None, "model-needs-stack", Some("hw:sw24")),
+            ("sw:c7", None, "model-names-no-member", Some("hw:desk8")),
+        ]
+    );
+}
+
+/// A stack's members, named from either end, and the stack anchored over
+/// them. The near misses: a member two stacks claim is in neither, and the
+/// existing `stacked-with` pair is no stack at all.
+#[test]
+fn a_stack_is_its_members_from_either_end() {
+    let m = model(Audience::Editor);
+    let members: Vec<(&str, Vec<&str>)> = m
+        .members
+        .iter()
+        .map(|(s, ms)| (s.as_str(), ms.iter().map(String::as_str).collect()))
+        .collect();
+    assert_eq!(
+        members,
+        [
+            (
+                "stk:core",
+                vec!["sw:c1", "sw:c2", "sw:c3", "sw:c4", "sw:c5"]
+            ),
+            ("stk:edge", vec!["sw:c7"]),
+        ]
+    );
+    assert_eq!(
+        anchors(&m, "stk:core"),
+        ["sw:c1", "sw:c2", "sw:c3", "sw:c4", "sw:c5"]
+    );
+    assert_eq!(
+        anchors(&m, "sw:c6"),
+        ["room:server"],
+        "only its own placement"
+    );
+    assert!(!m.members.contains_key("sw:s1"));
+    for member in ["sw:c1", "sw:c2", "sw:c3", "sw:c6", "sw:c7"] {
+        assert!(
+            !m.ports.contains_key(member),
+            "{member}: its model fills the stack, never itself"
+        );
+    }
+    assert!(
+        !m.ports.contains_key("stk:edge"),
+        "c7's model names no member"
+    );
+}
+
+/// The stack's one table: its stated rows in order, then each positioned
+/// member's model rows it does not state. C4 (no position) and C5 (a taken
+/// position) add nothing.
+#[test]
+fn a_stack_table_is_its_rows_then_its_members_models() {
+    let m = model(Audience::Editor);
+    assert_eq!(
+        ports_of(&m, "stk:core"),
+        [
+            "1/ge-1", "2/ge-1", "po1", "1/sfp-1", "3/ge-4", "3/sfp-1", "2/ge-2", "9/ge-1",
+            "1/ge-2", "1/ge-3", "2/ge-3", "2/ge-4", "vlan10", "vlan20", "po2",
+            "po3", // stated
+            "1/ge-4", "1/mgmt", "1/con", // c1's model
+            "2/sfp-1", "2/mgmt", "2/con", // c2's
+            "3/ge-1", "3/ge-2", "3/ge-3", "3/mgmt", "3/con", // c3's
+        ]
+    );
+    let r = |p: &str| row(&m, "stk:core", p);
+    // A stated row takes what it leaves blank from its model's row.
+    let s = r("1/sfp-1");
+    assert_eq!(
+        (s.member.as_deref(), s.combo.as_deref(), s.from),
+        (Some("sw:c1"), Some("1/ge-4"), None)
+    );
+    assert_eq!(
+        (text(s, "speed").as_deref(), text(s, "media").as_deref()),
+        (Some("10G"), Some("sfp"))
+    );
+    assert_eq!(
+        s.source.as_deref(),
+        Some("src:migration"),
+        "its own source, not the model's"
+    );
+    // A model row: renamed, on its member, from the model, citing the datasheet.
+    let g = r("3/ge-1");
+    assert_eq!(
+        (g.member.as_deref(), g.from, g.source.as_deref()),
+        (Some("sw:c3"), Some("model"), Some("src:sw24-sheet"))
+    );
+    assert_eq!(r("2/sfp-1").combo.as_deref(), Some("2/ge-4"));
+    assert_eq!(r("3/ge-4").combo.as_deref(), Some("3/sfp-1"));
+    // The stated member wins over the position, and is named as a mismatch.
+    assert_eq!(r("2/ge-2").member.as_deref(), Some("sw:c1"));
+    assert_eq!(r("9/ge-1").member.as_deref(), Some("sw:s1"));
+    assert_eq!(
+        r("1/ge-2").member.as_deref(),
+        Some("sw:c1"),
+        "two members: neither, then its position's"
+    );
+    assert_eq!(r("po1").member, None, "a cross-member LAG is on no member");
+    assert_eq!(
+        r("2/ge-3").source.as_deref(),
+        Some("src:scan"),
+        "two sources: neither, then its node's"
+    );
+    for p in ["1/ge-1", "po1", "vlan10", "po2"] {
+        assert_eq!(r(p).from, None, "{p}");
+        assert_eq!(r(p).source.as_deref(), Some("src:scan"), "{p}");
+    }
+}
+
+/// Types: stated, or the model's, or inferred; never guessed past E7's
+/// rules. Each with its IANA name.
+#[test]
+fn every_row_has_its_type_and_its_iana_name() {
+    let m = model(Audience::Editor);
+    let ty = |n: &str, p: &str| typed(row(&m, n, p));
+    for (n, p, want) in [
+        ("stk:core", "1/ge-1", Some("physical")),
+        ("stk:core", "po1", Some("lag")),
+        ("stk:core", "1/ge-3", None),
+        ("stk:core", "vlan10", Some("svi")),
+        ("stk:core", "po3", Some("lag")),
+        ("stk:core", "1/mgmt", Some("mgmt")),
+        ("stk:core", "3/con", Some("console")),
+        ("dev:host-1", "eth0", Some("physical")),
+        ("dev:host-1", "bond0", Some("lag")),
+        ("dev:host-1", "ipmi", Some("mgmt")),
+        ("dev:array-2", "a-mgmt", Some("mgmt")),
+        ("dev:array-2", "a-fc1", Some("physical")),
+        ("rt:branch", "tun0", Some("tunnel")),
+        ("sw:desk-1", "p5", Some("physical")),
+        ("dev:odd-1", "eth0", Some("physical")),
+    ] {
+        assert_eq!(ty(n, p), want, "{n} {p}");
+    }
+    for (n, p, iana) in [
+        ("stk:core", "po1", Some("ieee8023adLag")),
+        ("stk:core", "vlan10", Some("l3ipvlan")),
+        ("stk:core", "3/con", Some("rs232")),
+        ("dev:host-1", "ipmi", Some("ethernetCsmacd")),
+        ("rt:branch", "tun0", Some("tunnel")),
+        ("stk:core", "1/ge-3", None),
+    ] {
+        assert_eq!(row(&m, n, p).iftype, iana, "{n} {p}");
+    }
+}
+
+/// A host's modules: what it states, then the model's slots it does not.
+/// The empty slot keeps its model row out; the dangling one is named.
+#[test]
+fn modules_are_stated_then_the_models_and_an_empty_slot_has_no_ports() {
+    let m = model(Audience::Editor);
+    let slots: Vec<(&str, Option<ModuleState>, Option<&str>)> = m.modules["dev:host-1"]
+        .iter()
+        .map(|s| (s.slot.as_str(), s.state, s.from))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("slot-1", Some(ModuleState::Fitted), None),
+            ("slot-2", Some(ModuleState::Empty), None),
+            ("slot-3", None, None),
+            ("onboard", Some(ModuleState::Fitted), Some("model")),
+            ("bmc", Some(ModuleState::Fitted), Some("model")),
+        ]
+    );
+    assert_eq!(m.modules["dev:host-1"][0].serial.as_deref(), Some("X-0001"));
+    assert_eq!(
+        ports_of(&m, "dev:host-1"),
+        ["eth0", "eth1", "bond0", "ipmi", "s1p1", "s1p2", "s9p1"]
+    );
+    let r = |p: &str| row(&m, "dev:host-1", p);
+    assert_eq!(r("eth0").module.as_deref(), Some("onboard"));
+    assert_eq!(r("ipmi").module.as_deref(), Some("bmc"));
+    assert_eq!(r("s1p1").module.as_deref(), Some("slot-1"));
+    assert_eq!(r("s1p1").status, Some(RowStatus::Planned));
+    assert_eq!(r("s1p2").status, None);
+    assert_eq!(r("eth0").status, Some(RowStatus::Active));
+    let ctrl: Vec<(&str, Option<&str>)> = m.modules["dev:array-2"]
+        .iter()
+        .map(|s| (s.slot.as_str(), s.parent.as_deref()))
+        .collect();
+    assert_eq!(
+        ctrl,
+        [
+            ("chassis", None),
+            ("ctrl-a", Some("chassis")),
+            ("ctrl-b", Some("chassis"))
+        ]
+    );
+    let a = |p: &str| row(&m, "dev:array-2", p);
+    assert_eq!(
+        (a("a-fc1").status, a("b-fc1").status),
+        (Some(RowStatus::InUse), Some(RowStatus::Disabled))
+    );
+    assert_eq!(a("b-mgmt").module.as_deref(), Some("ctrl-b"));
+    assert!(
+        !m.modules.contains_key("sw:desk-1"),
+        "a model without slots adds none"
+    );
+}
+
+/// An unmanaged switch: no table of its own, so its datasheet's eight
+/// rows; a two-model unit takes neither model.
+#[test]
+fn a_unit_with_no_table_is_its_models_rows() {
+    let m = model(Audience::Editor);
+    assert_eq!(
+        ports_of(&m, "sw:desk-1"),
+        ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]
+    );
+    for r in &m.ports["sw:desk-1"] {
+        assert_eq!(
+            (r.from, r.source.as_deref()),
+            (Some("model"), Some("src:desk8-sheet")),
+            "{}",
+            r.port
+        );
+        assert!(r.peer.is_empty());
+    }
+    assert_eq!(ports_of(&m, "dev:odd-1"), ["eth0"]);
+    assert_eq!(
+        row(&m, "dev:odd-1", "eth0").source,
+        None,
+        "two sources: neither"
+    );
+}
+
+/// Each new link's kind and the sources its stating rows cite.
+#[test]
+fn links_carry_their_kind_and_their_stating_sources() {
+    let m = model(Audience::Editor);
+    let one = |n: &str, p: &str| {
+        let at = links_at(&m, n, p);
+        assert_eq!(at.len(), 1, "{n} {p}: {at:?}");
+        at[0].clone()
+    };
+    let src = |l: PortLink, s: &[&str]| PortLink {
+        sources: s.iter().map(|x| x.to_string()).collect(),
+        ..l
+    };
+    assert_eq!(
+        one("dev:host-1", "eth0"),
+        src(
+            link(
+                ("dev:host-1", "eth0"),
+                ("stk:core", "1/ge-1"),
+                &["dev:host-1", "stk:core"]
+            ),
+            &["src:cabling", "src:scan"]
+        )
+    );
+    assert_eq!(
+        one("dev:host-1", "ipmi"),
+        src(
+            link(("dev:host-1", "ipmi"), ("sw:desk-1", "p8"), &["dev:host-1"]),
+            &["src:scan"]
+        )
+    );
+    assert_eq!(
+        one("dev:array-2", "a-mgmt"),
+        link(
+            ("dev:array-2", "a-mgmt"),
+            ("sw:desk-1", "p2"),
+            &["dev:array-2"]
+        )
+    );
+    assert_eq!(
+        one("rt:branch", "ge0"),
+        src(
+            link(
+                ("rt:branch", "ge0"),
+                ("stk:core", "1/sfp-1"),
+                &["rt:branch", "stk:core"]
+            ),
+            &["src:migration"]
+        )
+    );
+    assert_eq!(
+        one("rt:branch", "tun0"),
+        kinded(
+            link(("rt:branch", "tun0"), ("rt:lab", "tun0"), &["rt:branch"]),
+            LinkKind::Logical
+        )
+    );
+    assert_eq!(
+        one("stk:core", "vlan20"),
+        src(
+            kinded(
+                link(("rt:branch", "ge3"), ("stk:core", "vlan20"), &["stk:core"]),
+                LinkKind::Logical
+            ),
+            &["src:scan"]
+        )
+    );
+    assert!(
+        links_at(&m, "sw:s1", "ge-4").is_empty(),
+        "the seeds draw nothing at the estate's older nodes"
+    );
+}
+
+/// A combo pair both of whose rows carry a peer: both halves contested,
+/// each listing both uses (so never fewer than the contract's two claims),
+/// none drawn. Its near miss: `1/ge-4`/`1/sfp-1`, one in use.
+#[test]
+fn a_combo_pair_in_use_twice_is_contested() {
+    let m = model(Audience::Editor);
+    let src = |l: PortLink| PortLink {
+        sources: vec!["src:scan".into()],
+        ..l
+    };
+    let combo = Some("combo-both-used");
+    // Both uses, in the model's link order, under each half of the pair.
+    let both = vec![
+        src(link(
+            ("rt:branch", "ge1"),
+            ("stk:core", "3/sfp-1"),
+            &["rt:branch", "stk:core"],
+        )),
+        src(link(
+            ("stk:core", "3/ge-4"),
+            ("sw:desk-1", "p1"),
+            &["stk:core"],
+        )),
+    ];
+    let want = [
+        PortConflict {
+            node: "stk:core".into(),
+            port: "3/ge-4".into(),
+            claims: both.clone(),
+            reason: combo,
+        },
+        PortConflict {
+            node: "stk:core".into(),
+            port: "3/sfp-1".into(),
+            claims: both,
+            reason: combo,
+        },
+    ];
+    let got: Vec<&PortConflict> = m
+        .port_conflicts
+        .iter()
+        .filter(|c| c.node == "stk:core")
+        .collect();
+    assert_eq!(got, want.iter().collect::<Vec<_>>());
+    assert!(links_at(&m, "stk:core", "3/ge-4").is_empty());
+    assert!(links_at(&m, "stk:core", "3/sfp-1").is_empty());
+    assert!(
+        links_at(&m, "stk:core", "1/ge-4").is_empty(),
+        "no peer, no link"
+    );
+    assert_eq!(links_at(&m, "stk:core", "1/sfp-1").len(), 1);
+}
+
+/// `:STATUS:` split into the contract's fields, and only where the type
+/// names the property; each source cited with its evidence.
+#[test]
+fn status_splits_into_its_fields_and_sources_carry_evidence() {
+    let m = model(Audience::Editor);
+    let node = |id: &str| {
+        m.nodes
+            .iter()
+            .find(|n| n.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    };
+    let f = |id: &str| (node(id).status, node(id).use_, node(id).state);
+    assert_eq!(f("stk:core"), (Some("active"), None, None));
+    assert_eq!(f("sw:c3"), (Some("planned"), None, None));
+    assert_eq!(f("dev:old-1"), (Some("retired"), None, None));
+    assert_eq!(f("sw:spare-1"), (None, Some(Use::Spare), None));
+    assert_eq!(
+        f("dev:array-2"),
+        (
+            None,
+            None,
+            Some(NodeState {
+                declared: true,
+                observed: false
+            })
+        )
+    );
+    assert_eq!(f("dev:mystery"), (None, None, None));
+    assert_eq!(f("sw:c1"), (None, None, None), "nothing stated");
+    let ev: Vec<(&str, Option<Evidence>)> = m
+        .sources
+        .iter()
+        .map(|(k, s)| (k.as_str(), s.evidence))
+        .collect();
+    assert_eq!(
+        ev,
+        [
+            ("src:cabling", Some(Evidence::Record)),
+            ("src:desk8-sheet", Some(Evidence::Datasheet)),
+            ("src:hearsay", None),
+            ("src:migration", Some(Evidence::Provisional)),
+            ("src:scan", Some(Evidence::Live)),
+            ("src:sw24-sheet", Some(Evidence::Datasheet)),
+        ],
+        "only cited sources: not src:uncited, nor src:srv1-sheet (every row of it the host states)"
+    );
+    assert_eq!(m.sources["src:migration"].label, "Migration plan");
 }

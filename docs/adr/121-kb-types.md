@@ -1136,7 +1136,7 @@ item with a position and two placement targets, and two 24U racks.
 ## Amendment 3 (2026-12-04, decided by the owner): the inventory at full granularity
 
 **Status: decided (design), 2026-12-04.** The owner read the review and took its recommendation on every
-open question (note §7). Nothing here is built yet. The owner
+open question (note §7). E7, E8, E9 and E11 are built (see "As built" at the end); E10 and E12 are not yet. The owner
 wants every VM on its host, every port on its switch and every NIC on its host. Amendments 1 and 2 cite
 no prior art for the inventory form. The review, `docs/research/121-inventory-model-prior-art.md`, compares
 them with NetBox and Nautobot, RackTables, openDCIM, Ralph, RFC 8345 and 8343, LLDP-MIB, vSphere, CIM and
@@ -1257,3 +1257,49 @@ What a row can say needs widening. Everything below is additive: today's tables 
 - a tunnel;
 - a VM in a cluster with no host;
 - one row of each status.
+
+**As built (E7, E8, E9, E11; 2026-12-05).** Where the text above names a relation, a kind or a rule,
+the build follows D16 instead and has the type declare it. Each difference is listed here, so the text
+above isn't read as describing the build.
+
+- **E7:**
+  - "a row in a VM's table is `virtual`" is the kind's `:PORT_TYPE: virtual`, which stands for every row
+    of that kind's tables that states no type.
+  - A `console` end carries a cable as `physical`, `wireless` and `mgmt` do.
+- **E8:**
+  - A stack is a node of a kind declaring `:MEMBERS: <relation>`. Its members are what that relation
+    names from the stack, or what its `:INVERSE:` names from a member. `member-of` was not used, because
+    it already means person to team.
+  - A member is named by `member`, which is a link. The stack is anchored over its members, and the
+    model lists them as `members`.
+  - A member's model fills the stack's table and never the member's own.
+- **E9:**
+  - A model is any off-floor node whose kind has `:PORTS:` or `:MODULES:`, not a kind named `model`.
+  - A unit names its model through a relation declared `:TEMPLATE: true`. `instance-of` was not used,
+    because it already means service instance to service.
+  - A model's rows cite the model's `:SOURCE:` (its datasheet). A row the unit states cites the unit's.
+  - A stated row takes from the model's row of the same name every cell it leaves blank (type, module,
+    combo, text cells, and on a stack its member). Peers and link cells never come from a model.
+  - A row on an `unknown` slot is not marked on the row. Its `module` names the slot, and the slot's
+    `state` says unknown.
+  - Each half of a combo pair used twice lists both uses. A conflict therefore keeps the contract's two
+    claims.
+  - The faceplate `row`/`col` and a model's height in U pass through as text cells. Nothing draws them
+    yet.
+- **E11:**
+  - `:STATUS:` is split only where the map type names the property, as `:INVENTORY_STATUS: STATUS`.
+    Another type's `status` may be a vocabulary of its own (the kb-types estate's is), and is left to
+    its own rules.
+  - The model lists every cited source in `sources`, with its `evidence`.
+  - "Unsourced" is the absence of `source` on a row and of `sources` on a link. No field marks it.
+- **Errors:**
+  - Whatever cannot stand is named in `inventory_errors` (node, row, reason, value), and nothing is
+    guessed around it.
+  - The reasons are:
+    - `unknown-type`, `unknown-status`, `unknown-row-status`, `unknown-evidence` and
+      `unknown-module-state`;
+    - `two-models`, `two-sources`, `two-members` and `member-of-two-stacks`;
+    - `member-not-in-stack`, `member-mismatch`, `member-on-logical`, `no-stack-position`,
+      `stack-position-taken`, `model-needs-stack` (a model whose names hold `{member}`, named outside a
+      stack) and `model-names-no-member` (a member's model whose names don't);
+    - `module-dangling`, `combo-dangling`, `peer-on-lag` and `peer-on-svi`.

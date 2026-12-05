@@ -35,11 +35,17 @@
 //! - **some_hidden**: any edge from a node in the model resolves
 //!   `unresolvable` (D10). No count, no floor.
 //! - **ports / port_links / port_conflicts**: the port tables a kind marks
-//!   `:PORTS:` (Amendment 1, E3); see [`ports`].
+//!   `:PORTS:` (Amendment 1, E3; Amendment 3, E7–E11); see [`ports`].
+//! - **members / modules / inventory_errors**: stacks, slots and what the
+//!   inventory's tables say that cannot stand (Amendment 3, E8–E9); see
+//!   [`inventory`]. A stack is anchored over its members.
+//! - **status / use / state / sources**: one `:STATUS:` split into the
+//!   contract's fields, and each cited source's `:EVIDENCE:` (E11); see
+//!   [`status`].
 //!
-//! Fields the frozen schema has and no declaration yet derives (`status`,
-//! `state`, `columns`, `aspects`, a floor's `placement`, `people`) are absent:
-//! nothing here infers them from content (D16).
+//! Fields the frozen schema has and no declaration yet derives (`columns`,
+//! `aspects`, a floor's `placement`, `people`) are absent: nothing here
+//! infers them from content (D16).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,7 +63,16 @@ pub mod ports;
 pub use ports::{PortAttr, PortConflict, PortEnd, PortLink, PortRow};
 #[path = "floor_elevation.rs"]
 pub mod elevation;
+#[path = "floor_iface.rs"]
+pub mod iface;
+#[path = "floor_inventory.rs"]
+pub mod inventory;
+#[path = "floor_status.rs"]
+pub mod status;
 pub use elevation::{Elevation, Position, PositionConflict, PositionError, PositionErrorReason};
+pub use iface::{IfType, LinkKind};
+pub use inventory::{InventoryError, ModuleRow, ModuleState};
+pub use status::{Evidence, NodeState, RowStatus, SourceInfo, Use};
 
 /// The contract's version key.
 pub const FLOOR_MODEL_SCHEMA: &str = "floor_model/1";
@@ -158,6 +173,18 @@ pub struct FloorModel {
     /// Positions and heights that are not drawn, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub position_errors: Vec<PositionError>,
+    /// Each stack's members (Amendment 3, E8).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<String, Vec<String>>,
+    /// Each node's slots, stated or from its model (E9).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub modules: BTreeMap<String, Vec<ModuleRow>>,
+    /// The sources rows cite, with their evidence (E11).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, SourceInfo>,
+    /// What the inventory's tables say that cannot stand (E7–E11).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inventory_errors: Vec<InventoryError>,
     pub some_hidden: bool,
 }
 
@@ -193,6 +220,15 @@ pub struct MapNode {
     /// Its height, when its kind lays its contents out by U.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elevation: Option<Elevation>,
+    /// Its lifecycle, from `:STATUS:` (E11; the contract's enum).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<&'static str>,
+    /// `spare` or `template`, from `:STATUS:` (E11).
+    #[serde(rename = "use", skip_serializing_if = "Option::is_none")]
+    pub use_: Option<Use>,
+    /// Declared but not observed, from `:STATUS: offline` (E11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<NodeState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -569,6 +605,9 @@ fn map_node(
         page: page(kb, &node.id),
         position: None,
         elevation: None,
+        status: None,
+        use_: None,
+        state: None,
     }
 }
 
@@ -640,11 +679,29 @@ pub fn floor_model(
         port_conflicts: Vec::new(),
         position_conflicts: Vec::new(),
         position_errors: Vec::new(),
+        members: BTreeMap::new(),
+        modules: BTreeMap::new(),
+        sources: BTreeMap::new(),
+        inventory_errors: Vec::new(),
         some_hidden: false,
     };
     placement(map, &part, resolver, &mut model);
     model.links = links(map.ty, &part);
-    ports::derive(map, &part, resolver, &mut model, &mut notes);
+    model.members = inventory::members(map, &part, &mut model.inventory_errors);
+    for (stack, ms) in &model.members {
+        let a = model.anchors.entry(stack.clone()).or_default();
+        a.extend(ms.iter().cloned());
+        a.sort();
+        a.dedup();
+    }
+    ports::derive(
+        map,
+        &part,
+        resolver,
+        &model.members.clone(),
+        &mut model,
+        &mut notes,
+    );
     for t in tied {
         match tied_group(map, t, &part, &facet, resolver, audience) {
             Ok((group, ties, hidden, ambiguous)) => {
@@ -666,6 +723,9 @@ pub fn floor_model(
     model.nodes = part.nodes;
     model.regions = part.regions;
     elevation::derive(map, &part.floor_of, &mut model);
+    status::derive(map, &mut model);
+    model.inventory_errors.sort();
+    model.inventory_errors.dedup();
     Ok((model, notes))
 }
 
