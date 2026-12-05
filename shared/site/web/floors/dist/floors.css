@@ -88,6 +88,39 @@
   height: 100%;
   pointer-events: none;
 }
+/*
+ * Every button the view draws sets each property of its box that a host's own
+ * `button` rule could change, so a host's reset never resizes a label or a
+ * target: a host's `min-height` inflated region labels until they overlapped.
+ * The rules below set the rest (padding, border, font) per control.
+ */
+.mae-floors3d-node,
+.mae-floors3d-region,
+.mae-floors3d-layer,
+.mae-floors3d-reset,
+.mae-floors-here-toggle {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-transform: none;
+  text-indent: 0;
+  text-align: center;
+  vertical-align: baseline;
+  appearance: none;
+}
+/* The controls sized by their words; a node's target sets its own size. */
+.mae-floors3d-region,
+.mae-floors3d-layer,
+.mae-floors3d-reset,
+.mae-floors-here-toggle {
+  width: auto;
+  height: auto;
+}
 /* A node's hit target: invisible until focused, hovered or highlighted. */
 .mae-floors3d-node {
   position: absolute;
@@ -176,6 +209,15 @@ span.mae-floors3d-region {
   outline: 3px solid var(--floors-accent);
   outline-offset: 2px;
 }
+/*
+ * A focused or selected target is raised above its neighbours: an upper
+ * floor's targets come later in the overlay and would otherwise cover its
+ * ring (WCAG 2.4.11, focus not obscured).
+ */
+.mae-floors3d-node:focus,
+.mae-floors3d-node[data-selected="true"] {
+  z-index: 1;
+}
 .mae-floors3d-node[data-highlighted="true"] {
   box-shadow: 0 0 0 3px var(--floors-neighbour);
 }
@@ -206,6 +248,23 @@ span.mae-floors3d-region {
   outline: none;
   background: var(--floors-accent);
   opacity: 0.7;
+}
+/* A link's count, ×N (B10): decoration, never a target. */
+.mae-floors3d-count {
+  position: absolute;
+  white-space: nowrap;
+  font:
+    12px/16px system-ui,
+    sans-serif;
+  color: var(--floors-text);
+  text-shadow:
+    0 0 3px var(--floors-background),
+    0 0 3px var(--floors-background),
+    0 0 2px var(--floors-background);
+  pointer-events: none;
+}
+.mae-floors3d-count[hidden] {
+  display: none;
 }
 .mae-floors3d-label {
   position: absolute;

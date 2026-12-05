@@ -17,6 +17,15 @@ export interface CameraView {
     width: number;
     height: number;
     bounds: Bounds;
+    /** CSS px Home keeps clear at each edge, beyond HOME_MARGIN (the floor labels, at the left). */
+    inset?: Inset;
+}
+/** CSS px kept clear at each edge of the canvas. */
+export interface Inset {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
 }
 /** One input, already read from the DOM. Pixels are CSS px of the canvas, y down. */
 export type Gesture = {
@@ -92,16 +101,27 @@ export declare const HOME_ANGLES: {
     readonly tilt: 66;
     readonly zoom: 1;
 };
-/** The camera Home and Reset view return to: the ISO angles, aimed at the stack's centre. */
-export declare function homeCamera(bounds: Bounds): StackCamera;
+/** Between the framed stack and each edge of the canvas at Home, in CSS px. */
+export declare const HOME_MARGIN = 16;
+/**
+ * The camera Home and Reset view return to: the ISO angles, framing the stack.
+ * Given the canvas, the slabs' corners (`bounds.hull`) are projected at those
+ * angles and fitted to it, less HOME_MARGIN and the view's inset at each edge:
+ * as large as fits, and centred. The sphere fit (zoom 1, aimed at its centre)
+ * leaves a flat stack small and low, since a stack wider than it is tall
+ * projects well inside its sphere, and its middle is not its projection's.
+ * Without the canvas, the hull, or room to fit, it is the sphere fit.
+ */
+export declare function homeCamera(bounds: Bounds, view?: Omit<CameraView, "bounds">): StackCamera;
 /** CSS px per world unit: the same at every yaw and tilt (A3). */
 export declare function pixelsPerUnit(zoom: number, view: CameraView): number;
 /**
  * A camera from a stored JSON value, whatever it holds: a missing or
- * non-finite field takes Home's value, a number out of range is clamped, and
- * a target that is not three finite numbers is the stack's centre.
+ * non-finite field takes Home's value (framed to `view` when given), a number
+ * out of range is clamped, and a target that is not three finite numbers is
+ * Home's.
  */
-export declare function clampCamera(raw: unknown, bounds: Bounds): StackCamera;
+export declare function clampCamera(raw: unknown, bounds: Bounds, view?: Omit<CameraView, "bounds">): StackCamera;
 /**
  * The next camera after one gesture (B6). Pure: the same inputs give the same
  * camera. A key the mapping does not use returns the camera unchanged (the

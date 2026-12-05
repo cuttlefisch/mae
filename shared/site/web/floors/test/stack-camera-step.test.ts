@@ -3,10 +3,17 @@
 // renderer's own projection (batches.ts: cameraPose, orthoFrustum,
 // projectOrtho), so zoom-to-pointer and pan are exact where it is drawn.
 import { describe, expect, it } from "vitest";
-import { cameraPose, orthoFrustum, projectOrtho, type Bounds } from "../src/stack/batches";
+import {
+  cameraPose,
+  orthoFrustum,
+  projectOrtho,
+  stackBounds,
+  type Bounds,
+} from "../src/stack/batches";
 import {
   DRAG_SLOP,
   HOME_ANGLES,
+  HOME_MARGIN,
   KEY_ORBIT_DEG,
   KEY_PAN_PX,
   ORBIT_TILT_PER_PX,
@@ -26,7 +33,9 @@ import {
   type StackCamera,
 } from "../src/stack/camera-step";
 import type { P3 } from "../src/stack/contract";
-import { rng } from "./inventory";
+import { groupTree } from "../src/stack/group-tree";
+import { sceneFor } from "../src/stack/mount";
+import { inventory, rng } from "./inventory";
 
 const BOUNDS: Bounds = { centre: [0, 14.3, 0], radius: 19.5 };
 const VIEW: CameraView = { width: 960, height: 600, bounds: BOUNDS };
@@ -329,5 +338,115 @@ describe("the drag rule and the button map", () => {
     expect(dragMode(2, none)).toBe("pan");
     expect(dragMode(1, none)).toBe("zoom");
     expect(dragMode(3, none)).toBeNull();
+  });
+});
+
+describe("homeCamera: the stack framed in the canvas (a)", () => {
+  /** A random stack's hull: floors of random size, centred on the axis, stacked up. */
+  function stackHull(r: () => number): Bounds {
+    const hull: P3[] = [];
+    let y = 0;
+    let far = 0;
+    const n = 1 + Math.floor(r() * 6);
+    for (let i = 0; i < n; i++) {
+      const [w, d] = [2 + r() * 40, 2 + r() * 30];
+      for (const yy of [y, y + 0.4 + r() * 1.5])
+        for (const [sx, sz] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ])
+          hull.push([(sx! * w) / 2, yy, (sz! * d) / 2]);
+      y += 2 + r() * 6;
+    }
+    const centre: P3 = [0, y / 2, 0];
+    for (const p of hull) far = Math.max(far, Math.hypot(p[0], p[1] - centre[1], p[2]));
+    return { centre, radius: far * 1.04, hull };
+  }
+
+  it("fits the hull's projection inside the canvas less the margin and inset, centred and as large as fits", () => {
+    const r = rng(41);
+    let bound = 0;
+    for (let k = 0; k < 400; k++) {
+      const bounds = stackHull(r);
+      const inset = {
+        left: Math.floor(r() * 200),
+        right: Math.floor(r() * 40),
+        top: Math.floor(r() * 60),
+        bottom: Math.floor(r() * 40),
+      };
+      const view: CameraView = {
+        width: 360 + Math.floor(r() * 1600),
+        height: 300 + Math.floor(r() * 900),
+        bounds,
+        inset,
+      };
+      const cam = homeCamera(bounds, view);
+      expect(cam).toMatchObject({ yaw: HOME_ANGLES.yaw, tilt: HOME_ANGLES.tilt });
+      const px = bounds.hull!.map((p) => project(cam, p, view)!);
+      const [x0, x1] = [Math.min(...px.map((p) => p.x)), Math.max(...px.map((p) => p.x))];
+      const [y0, y1] = [Math.min(...px.map((p) => p.y)), Math.max(...px.map((p) => p.y))];
+      // the inner rectangle
+      const [L, R] = [inset.left + HOME_MARGIN, view.width - inset.right - HOME_MARGIN];
+      const [T, B] = [inset.top + HOME_MARGIN, view.height - inset.bottom - HOME_MARGIN];
+      const eps = 1e-6 * view.width;
+      // inside it, unless the canvas is too small to fit it at ZOOM_MIN
+      if (cam.zoom > ZOOM_MIN) {
+        expect(x0).toBeGreaterThanOrEqual(L - eps);
+        expect(x1).toBeLessThanOrEqual(R + eps);
+        expect(y0).toBeGreaterThanOrEqual(T - eps);
+        expect(y1).toBeLessThanOrEqual(B + eps);
+      }
+      // centred in it
+      expect(x0 - L).toBeCloseTo(R - x1, 6);
+      expect(y0 - T).toBeCloseTo(B - y1, 6);
+      // as large as fits: it reaches the inner rectangle on one axis, unless
+      // the zoom is at a clamp
+      if (cam.zoom > ZOOM_MIN && cam.zoom < ZOOM_MAX) {
+        bound++;
+        expect(Math.max((x1 - x0) / (R - L), (y1 - y0) / (B - T))).toBeCloseTo(1, 6);
+      }
+    }
+    expect(bound).toBeGreaterThan(300);
+  });
+
+  it("is the sphere fit without a canvas, a hull, or room to fit", () => {
+    const sphere = { ...HOME_ANGLES, target: BOUNDS.centre };
+    const hulled = stackHull(rng(5));
+    expect(homeCamera(BOUNDS, VIEW)).toEqual(sphere);
+    expect(homeCamera(hulled)).toEqual({ ...HOME_ANGLES, target: hulled.centre });
+    for (const v of [
+      { width: 0, height: 600 },
+      { width: 800, height: 0 },
+      { width: 100, height: 600, inset: { left: 80, right: 0, top: 0, bottom: 0 } },
+    ])
+      expect(homeCamera(hulled, v)).toEqual({ ...HOME_ANGLES, target: hulled.centre });
+  });
+
+  it("frames the inventory estate larger than the sphere fit at the browser test's size", () => {
+    // mae-web saw the stack in the lower 60% of the stage at Home, with an
+    // empty band above: the sphere fit leaves a flat, wide stack small and low
+    const scene = sceneFor(inventory(), groupTree(inventory()));
+    const bounds = stackBounds(scene);
+    const view: CameraView = { width: 1200, height: 800, bounds };
+    const cam = homeCamera(bounds, view);
+    expect(cam.zoom).toBeGreaterThan(1.2);
+    const ys = bounds.hull!.map((p) => project(cam, p, view)!.y);
+    const mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+    expect(mid).toBeCloseTo(view.height / 2, 6);
+    const sphereYs = bounds.hull!.map((p) => project(homeCamera(bounds), p, view)!.y);
+    const sphereMid = (Math.min(...sphereYs) + Math.max(...sphereYs)) / 2;
+    expect(Math.abs(sphereMid - view.height / 2)).toBeGreaterThan(20);
+  });
+
+  it("gives stackBounds a hull of each slab's eight corners, inside its sphere", () => {
+    const scene = sceneFor(inventory(), groupTree(inventory()));
+    const b = stackBounds(scene);
+    expect(b.hull).toHaveLength(8 * scene.floors.length);
+    for (const p of b.hull!)
+      expect(Math.hypot(p[0] - b.centre[0], p[1] - b.centre[1], p[2] - b.centre[2])).toBeLessThan(
+        b.radius,
+      );
   });
 });

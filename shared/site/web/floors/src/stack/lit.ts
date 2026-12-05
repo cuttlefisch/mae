@@ -8,6 +8,7 @@ import { ties, type Filters } from "../selection";
 import type { DrawnLink, Paint, Role } from "./contract";
 import { drawnLinks, type FloorTree } from "./group-tree";
 import { linkPaint } from "./link-paint";
+import { pairKey } from "./counts";
 
 /** Each node's role: the selection, what it ties to, the rest, the faded and the filtered. */
 function rolesFor(
@@ -52,7 +53,10 @@ function rolesFor(
  *   to, and the faded rest.
  * - One drawn link per unordered pair and kind of drawing, so a placement
  *   between floors that is also a typed link, or a bond's two member links,
- *   draw once; it is `selected` if any of them is.
+ *   draw once; it is `selected` if any of them is (B10). It counts the port
+ *   links it stands for, and is logical, drawn dashed, only when every link
+ *   it stands for is a logical port link (E7): a typed link or a physical or
+ *   unspecified port link makes it solid.
  */
 export function paintFor(
   model: FloorModel,
@@ -65,12 +69,21 @@ export function paintFor(
   const drawn = drawnLinks(model, trees);
   const paints = linkPaint(drawn, model.port_links, model.ports, selected);
   const all = [
-    ...drawn.map((l, i) => ({ from: l.from, to: l.to, rel: l.rel, style: paints.links[i]! })),
+    ...drawn.map((l, i) => ({
+      from: l.from,
+      to: l.to,
+      rel: l.rel,
+      style: paints.links[i]!,
+      ports: 0,
+      logical: false,
+    })),
     ...model.port_links.map((l, i) => ({
       from: l.a.node,
       to: l.b.node,
       rel: "port",
       style: paints.ports[i]!,
+      ports: 1,
+      logical: l.kind === "logical",
     })),
   ];
   const byKey = new Map<string, DrawnLink>();
@@ -78,13 +91,24 @@ export function paintFor(
     const fa = floorOf.get(l.from);
     const fb = floorOf.get(l.to);
     if (fa === undefined || fb === undefined || l.from === l.to) continue;
-    const key = l.from < l.to ? `${l.from}\0${l.to}` : `${l.to}\0${l.from}`;
+    const key = pairKey(l.from, l.to);
     const had = byKey.get(key);
+    const { ports, logical } = l;
     if (had) {
       if (l.style === "selected") had.style = "selected";
+      had.ports = (had.ports ?? 0) + ports;
+      had.logical = had.logical === true && logical;
       continue;
     }
-    byKey.set(key, { ...l, sameFloor: fa === fb });
+    byKey.set(key, {
+      from: l.from,
+      to: l.to,
+      rel: l.rel,
+      style: l.style,
+      sameFloor: fa === fb,
+      ports,
+      logical,
+    });
   }
   return { roles: rolesFor(model, selected, focus, filters), links: [...byKey.values()], focus };
 }

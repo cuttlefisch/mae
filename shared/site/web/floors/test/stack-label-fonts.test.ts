@@ -63,6 +63,11 @@ describe("label fonts", () => {
     expect(shorthand(LABEL_FONTS[key])).toEqual(css);
   });
 
+  // A link's count (B10) is measured with the node labels' font.
+  it("measures a link's count in the font the stylesheet draws it in", () => {
+    expect(shorthand(LABEL_FONTS.node)).toEqual(drawn(rule(".mae-floors3d-count")));
+  });
+
   it("draws region and layer labels bold and node labels regular", () => {
     // the oracle above is only as good as the parse: pin what it read
     expect(cases.map(([k, f]) => `${k} ${f.style} ${f.weight}`)).toEqual([

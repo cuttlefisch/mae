@@ -7,6 +7,7 @@ import {
   CORNER_SEGMENTS,
   CURVE_LIFT,
   CURVE_SEGMENTS,
+  DASH_SEGMENTS,
   FADED_MIX,
   FILTERED_MIX,
   SHAPE_DIMS,
@@ -205,6 +206,53 @@ describe("links", () => {
     expect(b.lines.rest.length).toBe(rest * per);
     expect(sel).toBeGreaterThan(0);
     expect(rest).toBeGreaterThan(0);
+  });
+
+  it("a logical link is dashed: every other segment of the same curve, from the first", () => {
+    const sc = scene(9, 2, 30);
+    const pl = placeInstances(sc);
+    const [a, b] = [
+      sc.nodes.find((n) => n.floor === "f0")!,
+      sc.nodes.find((n) => n.floor === "f1")!,
+    ];
+    const c = sc.nodes.filter((n) => n.floor === "f0")[1]!;
+    for (const [from, to, sameFloor] of [
+      [a.id, b.id, false],
+      [a.id, c.id, true],
+    ] as const) {
+      const link = (logical: boolean): DrawnLink => ({
+        from,
+        to,
+        rel: "port",
+        sameFloor,
+        style: "rest",
+        ports: 1,
+        logical,
+      });
+      const solid = lineBatches(sc, paint([link(false)]), pl).rest;
+      const dashed = lineBatches(sc, paint([link(true)]), pl).rest;
+      expect(solid.length).toBe(CURVE_SEGMENTS * 6);
+      expect(dashed.length).toBe(DASH_SEGMENTS * 6);
+      // dash k is the solid curve's segment 2k, both its ends
+      for (let k = 0; k < DASH_SEGMENTS; k++)
+        expect([...dashed.slice(k * 6, k * 6 + 6)]).toEqual([
+          ...solid.slice(2 * k * 6, 2 * k * 6 + 6),
+        ]);
+    }
+    // a mixed batch is sized for each link's own count, with no zeros left over
+    const mixed = [a, b, c].flatMap((x, i) =>
+      [true, false].map((logical): DrawnLink => ({
+        from: x.id,
+        to: [a, b, c][(i + 1) % 3]!.id,
+        rel: "port",
+        sameFloor: false,
+        style: logical ? "selected" : "rest",
+        logical,
+      })),
+    );
+    const got = lineBatches(sc, paint(mixed), pl);
+    expect(got.selected.length).toBe(3 * DASH_SEGMENTS * 6);
+    expect(got.rest.length).toBe(3 * CURVE_SEGMENTS * 6);
   });
 
   it("a selected region's outline joins the selected batch, on its slab, and only it", () => {

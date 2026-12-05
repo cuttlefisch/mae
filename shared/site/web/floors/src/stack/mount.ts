@@ -8,11 +8,14 @@
 
 import { parseModel, type FloorModel } from "../model";
 import type { Filters } from "../selection";
-import { slabTop, stackBounds, type Bounds } from "./batches";
+import { placeInstances, slabCorners, slabTop, stackBounds, type Bounds } from "./batches";
+import { countLabels } from "./counts";
+import { convexHull, placeLayerLabel } from "./layer-place";
 import {
   clampCamera,
   dragMode,
   HOME_ANGLES,
+  homeCamera,
   isDrag,
   pixelsPerUnit,
   step,
@@ -219,7 +222,8 @@ const HIT = 22;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
 /** Label priorities (B8): layer labels, then the selection, regions, tied nodes, the rest. */
-const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1 } as const;
+/** A link's count yields to every name (B10). */
+const PRIORITY = { layer: 5, selected: 4, region: 3, tied: 2, rest: 1, count: 0 } as const;
 /** A wheel line, for a wheel that reports lines rather than pixels. */
 const WHEEL_LINE_PX = 16;
 
@@ -423,11 +427,21 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     kind: measurer(LABEL_FONTS.kind),
     layer: measurer(LABEL_FONTS.layer),
   };
+  // Home keeps the floor labels' room clear at the left: each stands left of
+  // its slab's leftmost corner, and the lowest slab's is the hull's (a).
+  const layerRoom =
+    Math.max(0, ...scene.floors.map((f) => measure.layer(f.label))) + 2 * LABEL_PAD + LAYER_GAP;
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
     bounds,
+    inset: { left: layerRoom, right: 0, top: 0, bottom: 0 },
   });
+  // Home, framed, once the stage has a size; until the reader moves the
+  // camera, a resize (a host's panel opening) frames it again.
+  let atHome = options.camera === undefined;
+  if (stage.clientWidth > 0 && stage.clientHeight > 0)
+    camera = clampCamera(options.camera, bounds, cameraView());
   /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
   const endOf = (id: string): P3 | undefined =>
     sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
@@ -505,7 +519,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const e = selectable
       ? h("button", "mae-floors3d-region", r.label)
       : h("span", "mae-floors3d-region", r.label);
-    e.dataset.key = `${r.floor}\u0000${r.key}`;
+    // Two plain attributes, never one joined by a separator: a selector
+    // re-finds the label by them (an accessibility tool, a test). The NUL
+    // joins them only in the map key below.
+    e.dataset.region = r.key;
     e.dataset.id = r.id;
     e.dataset.role = r.role;
     e.dataset.floor = r.floor;
@@ -523,7 +540,17 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         handle.centreOn(r.id);
       });
     } else e.setAttribute("aria-hidden", "true");
-    regionLabels.set(e.dataset.key, e);
+    regionLabels.set(`${r.floor}\u0000${r.key}`, e);
+    overlay.append(e);
+  }
+  // A link's count (B10): ×N at the middle of its curve, for a link standing
+  // for two or more port links. Decoration: the links are listed on selection.
+  const counts = countLabels(paint.links, placeInstances(scene).ends);
+  const countEls = new Map<string, HTMLElement>();
+  for (const c of counts) {
+    const e = h("span", "mae-floors3d-count", c.text);
+    e.setAttribute("aria-hidden", "true");
+    countEls.set(c.key, e);
     overlay.append(e);
   }
   // A layer label per floor, beside its slab (B2): it focuses that floor.
@@ -611,7 +638,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
-    // layer labels: beside the slab's leftmost projected top corner
+    // layer labels: on the row of the slab's leftmost projected top corner,
+    // clear of every floor's outline (layer-place.ts)
+    const outlines = scene.floors.map((f) =>
+      convexHull(
+        slabCorners(f)
+          .map((p) => renderer.project(p))
+          .filter((p): p is { x: number; y: number } => p !== null),
+      ),
+    );
     for (const f of scene.floors) {
       const b = layerLabels.get(f.id)!;
       b.dataset.focused = String(focused === f.id);
@@ -630,12 +665,13 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       }
       const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
       const lw = measure.layer(f.label) + 2 * LABEL_PAD;
-      // Left of the corner when there is room, else just inside it, on the
-      // slab's rim. A slab whose corner is off screen has its label off screen
-      // too, so the label pass drops it rather than pinning it to an edge.
-      const outside = left.x - LAYER_GAP - lw;
-      const x = outside >= 0 ? outside : left.x + LAYER_GAP;
-      const y = left.y - LABEL_H / 2;
+      // Clear of every slab when there is room, else just inside its own
+      // slab's rim. A slab whose corner is off screen has its label off
+      // screen too, so the label pass drops it rather than pinning it to an
+      // edge. Which side it took is on the label: a host may style on it, and
+      // Home leaves room for "outside" (a).
+      const { x, y, side } = placeLayerLabel(left, lw, LABEL_H, outlines, LAYER_GAP);
+      b.dataset.side = side;
       const id = `layer\u0000${f.id}`;
       candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
       where.set(id, { e: b, x, y });
@@ -730,6 +766,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       where.set(sn.id, { e: l, x, y });
     }
 
+    // link counts (B10): shown while both ends are, below every name
+    for (const c of counts) {
+      const e = countEls.get(c.key)!;
+      const shown = [c.from, c.to].every((id) => {
+        const f = sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
+        return f !== undefined && visible(id, f);
+      });
+      const p = shown ? renderer.project(c.at) : null;
+      if (!p) {
+        e.hidden = true;
+        continue;
+      }
+      const lw = measure.node(c.text) + 2 * LABEL_PAD;
+      const id = `count\u0000${c.key}`;
+      const [x, y] = [p.x - lw / 2, p.y - LABEL_H / 2];
+      candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.count });
+      where.set(id, { e, x, y });
+    }
     const hitBoxes = [...targets].map(([id, t]) => ({
       id,
       x: t.x - t.hx,
@@ -810,6 +864,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   };
   const resize = () => {
     renderer.resize(stage.clientWidth, stage.clientHeight);
+    if (atHome && stage.clientWidth > 0 && stage.clientHeight > 0) {
+      camera = homeCamera(bounds, cameraView());
+      renderer.setCamera(camera);
+    }
     schedule();
   };
 
@@ -817,6 +875,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   /** Apply a camera; `settled` tells the host (a drag's moves do not, its end does). */
   const useCamera = (next: StackCamera, settled: boolean) => {
     if (dead) return;
+    atHome = false;
     camera = next;
     renderer.setCamera(camera);
     if (settled) options.onCamera?.({ ...camera, target: [...camera.target] });
@@ -826,6 +885,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const next = step(camera, g, cameraView());
     if (next === camera) return false;
     useCamera(next, settled);
+    atHome = g.kind === "reset" || (g.kind === "key" && g.key === "Home");
     return true;
   };
 
