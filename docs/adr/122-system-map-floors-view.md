@@ -710,3 +710,21 @@ layer (Feyer et al.), so B13 is a test this design owes.
     conflict, which an inspector folds into one line. It returns the node's modules and a stack's
     members too.
   - `linksBetween(model, a, b)` lists the port links that one drawn `×N` link stands for.
+
+**Also built in the same change: Home framing and floor labels, from a host's report.**
+
+These apply Amendment 2 (B2, B6).
+
+- **Home frames the stack.** Home is still the ISO angles. Its zoom and target now fit the slabs' projected
+  corners to the canvas: as large as fits, and centred. The fit leaves a margin and the floor labels' room
+  at the left.
+  - A3 still holds. The base scale is the sphere fit, and Home's zoom is an ordinary zoom on top of it, which
+    orbiting never changes.
+  - Until the reader or the host moves the camera, a resize frames Home again.
+  - Before, Home was zoom 1, aimed at the sphere's centre. That left a flat stack small and low, with the top
+    floor's label at 31% of the stage's height.
+- **A floor's label stands clear of every slab.** It stays on the row of its own slab's leftmost corner and
+  stands left of every floor's outline on that row, not only its own. A lower, wider floor reaches out under
+  an upper floor's corner, so a label placed beside its own slab alone sat on that lower floor's contents.
+  - When the canvas leaves no room on the left, the label stands inside its own slab's rim and says so
+    (`data-side`).
