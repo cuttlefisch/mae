@@ -1,6 +1,7 @@
 export { mount, sceneFor, clickSelects, stringsFor, formatU, ISO, THEME_VARS, type StackHandle, type StackOptions, type StackStrings, } from "./mount";
 export { FloorsWebGLUnavailable, SHAPES, shapeOf, type ShapeName, type StackCamera, type StackTheme, } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+export { inspectPorts, linksBetween, type Cited, type InspectedPorts, type InspectedRow, } from "../inspect";
 export type { AddressConflict, ConflictReason, End, Evidence, IfType, InventoryError, LinkKind, ModuleRow, ModuleState, PanelUse, RowInventory, RowStatus, SourceInfo, Use, } from "../inventory";
 export { ties, type Stair, type Ties } from "../selection";
 export type { FocusGraph, FocusGraphOptions, GraphData, GraphEntry, GraphHandle, } from "./focus-graph";

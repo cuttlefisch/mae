@@ -21,6 +21,14 @@ export {
   type StackTheme,
 } from "./contract";
 export { parseModel, ModelError, SCHEMA, type FloorModel } from "../model";
+// What an inspector shows of a selection's ports (B10, B12).
+export {
+  inspectPorts,
+  linksBetween,
+  type Cited,
+  type InspectedPorts,
+  type InspectedRow,
+} from "../inspect";
 // ADR-121 Amendment 3's fields, as the model carries them.
 export type {
   AddressConflict,
