@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.257] - 2026-12-05
+
+
+
+
+### Features
+
+- *(scheme)* NFKC/NFKD normalization; document how \w differs from Python's ([f2ca77f](https://github.com/cuttlefisch/mae/commit/f2ca77fd9e214f0f53aa2922a8b5d6aa479a3837))
+- *(kb)* Floors inventory follow-ups: stack slots, model citations, node sources, standalone units ([281eebb](https://github.com/cuttlefisch/mae/commit/281eebb59df061b078e25735c59f5bbe3f3350ff))
+- *(floors)* Parse the inventory's fields (ADR-121 Amendment 3) ([0642556](https://github.com/cuttlefisch/mae/commit/0642556f5871c266f6b8a7cadf45d3508221ab67))
+- *(floors)* One link per pair, counted, and dashed when logical (B10) ([02542fd](https://github.com/cuttlefisch/mae/commit/02542fd65f09a6a887d64767d6c7b6e9726c1e66))
+- *(floors)* Inspector helpers for a selection's ports (B10, B12) ([92ba66e](https://github.com/cuttlefisch/mae/commit/92ba66ead294f2ab0432f029b83788983a984414))
+- *(floors)* A stack is a region over its members (B10) ([3035858](https://github.com/cuttlefisch/mae/commit/3035858a0027bf0e0383b7c196db20e704ff41a3))
+- *(floors)* Home frames the stack on its projected bounds ([39942bd](https://github.com/cuttlefisch/mae/commit/39942bd42ad07585809cb3323942eadb59e50093))
+
+### Bug Fixes
+
+- *(floors)* Plain region-label attributes, self-protecting buttons, raised focus ([c9357ec](https://github.com/cuttlefisch/mae/commit/c9357ecfa41e386fa16b599fec8d327a70773e08))
+- *(floors)* A floor's label stands clear of every slab ([0864f93](https://github.com/cuttlefisch/mae/commit/0864f9352c92a114229421d2e539cdc6ef39c587))
+
+### Documentation
+
+- *(adr-122)* Amendment 4 as built for B10 ([b38cc47](https://github.com/cuttlefisch/mae/commit/b38cc47f7742f7600025d19d1cb5e3c1fb0035d1))
+- *(adr-122)* Home framing and floor labels, as built ([e022ee6](https://github.com/cuttlefisch/mae/commit/e022ee6c058d0c0c8e3641206a526f8bb128228f))
+
+### Testing
+
+- *(floors)* B2's fields, and the stack's 2D cell by its rule ([2bd4027](https://github.com/cuttlefisch/mae/commit/2bd4027db4f8cd341ed24f4ee23d36237ef93ee0))
+
 ## [0.14.256] - 2026-12-05
 
 
@@ -29,6 +58,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(scheme)* Re-anchor the regex cache mutants and declare the LRU ones ([1aedb7b](https://github.com/cuttlefisch/mae/commit/1aedb7bee67e5def1ad2767f7c0ab5b017f2e321))
+
+### Miscellaneous
+
+- Bump version to 0.14.256 ([cff316b](https://github.com/cuttlefisch/mae/commit/cff316bfb76e1cefc70c8201463da8d28ca40e3b))
 
 ## [0.14.255] - 2026-12-04
 
