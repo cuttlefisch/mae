@@ -54,6 +54,11 @@ describe("parseModel: the inventory's fields (ADR-121 Amendment 3)", () => {
     expect(rows.some((r) => r.panel !== undefined)).toBe(true);
     expect(m.port_links.some((l) => l.kind === "logical")).toBe(true);
     expect(m.nodes.some((n) => n.use === "spare")).toBe(true);
+    // ADR-121 E9 and E11: what a stated row took from its model, and a node's own source
+    expect(rows.some((r) => (r.filled ?? []).length > 0 && r.model_source !== undefined)).toBe(
+      true,
+    );
+    expect(m.nodes.some((n) => n.source !== undefined)).toBe(true);
   });
 
   it("reads a document without them as before, each as empty", () => {

@@ -54,6 +54,19 @@ describe("inspectPorts", () => {
     ]);
   });
 
+  it("cites a stated row's own source, and its model's for the cells it took (E9)", () => {
+    const eth0 = inspectPorts(m, "dev:host-1").rows.find((r) => r.row.port === "eth0")!;
+    expect(eth0.row.from).toBeUndefined();
+    expect(eth0.row.filled).toEqual(["module", "speed"]);
+    expect([eth0.source?.id, eth0.modelSource?.id]).toEqual(["src:cabling", "src:srv1-sheet"]);
+    // a row stated whole cites no model
+    const own = Object.values(m.ports)
+      .flat()
+      .filter((r) => r.from === undefined && r.filled === undefined);
+    expect(own.length).toBeGreaterThan(0);
+    for (const r of own) expect(r.model_source).toBeUndefined();
+  });
+
   it("lists a host's slots and the link through each row", () => {
     const h = inspectPorts(m, "dev:host-1");
     expect(h.modules.map((x) => [x.slot, x.state ?? null, x.from ?? null])).toEqual([
