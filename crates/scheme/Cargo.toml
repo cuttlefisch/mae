@@ -36,7 +36,7 @@ unicode-normalization = "0.1"
 # rationals, so exact arithmetic never silently becomes a float. num-bigint,
 # num-integer and num-traits were already in the lock; num-rational (same
 # rust-num project) is the one new crate.
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-integer = "0.1"
 num-traits = "0.2"
 num-rational = "0.4"
