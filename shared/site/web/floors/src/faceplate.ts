@@ -17,6 +17,11 @@
 //   table order.
 // - State, the first that holds: in conflict, disabled, confirmed by both
 //   sides, stated by one side, from the model only, empty.
+// - A patch panel (E10) has no port table: its faceplate is one grid of its
+//   patch positions, from the connections through it, laid out by number. A
+//   position two connections claim is in conflict; one is stated. The path
+//   through a position is its two ends. A connection that names no position
+//   is not drawn.
 // - The path through a port follows only what is stated (B12): a row's
 //   parent, a LAG's members, and the model's connections, with a panel
 //   position between the two ends of a connection through a panel. Each next
@@ -27,6 +32,7 @@
 
 import { inspectPorts, type InspectedRow } from "./inspect";
 import type { FloorModel, PortRow } from "./model";
+import type { PanelUse } from "./inventory";
 
 /** A cell's state, strongest first (B12). */
 export type CellState = "conflict" | "disabled" | "confirmed" | "stated" | "model" | "empty";
@@ -49,14 +55,18 @@ export const FACEPLATE_COLUMNS = 12;
 /** Interface types that carry a cable (E7), as inspect.ts reads them. */
 const CABLED: ReadonlySet<string> = new Set(["physical", "wireless", "console", "mgmt"]);
 
-/** One port on a faceplate, or in its logical strip. */
+/** One port on a faceplate, or in its logical strip; or a patch panel's position. */
 export interface FaceplateCell {
+  /** The port's name; on a panel, the position's number. */
   port: string;
   /** 1-based place on its grid; 0 in the logical strip. */
   row: number;
   col: number;
   state: CellState;
-  inspected: InspectedRow;
+  /** The port's row, read; absent on a panel position. */
+  inspected?: InspectedRow;
+  /** On a panel: the connections through this position. */
+  uses?: PanelUse[];
 }
 
 /** One grid: a stack member's ports, a module's, or the chassis's. */
@@ -64,6 +74,8 @@ export interface FaceplateGrid {
   /** The member, the module, both, or neither (the chassis). */
   member?: string;
   module?: string;
+  /** A patch panel's positions (E10). */
+  panel?: true;
   rows: number;
   cols: number;
   cells: FaceplateCell[];
@@ -112,7 +124,7 @@ export function portNumber(port: string): { family: string; n: number } | undefi
 /** Lay out one grid's cells (row, col set in place). */
 function layOut(cells: FaceplateCell[]): { rows: number; cols: number } {
   const given = cells.map((c) => {
-    const a = c.inspected.row.attrs ?? {};
+    const a = c.inspected?.row.attrs ?? {};
     const [row, col] = [place(a.row), place(a.col)];
     return row !== undefined && col !== undefined ? { row, col } : undefined;
   });
@@ -202,8 +214,28 @@ export function faceplate(model: FloorModel, id: string): Faceplate {
       rank(members, a.member) - rank(members, b.member) ||
       rank(slots, a.module) - rank(slots, b.module),
   );
+  const positions = panelGrid(model, id);
+  if (positions) grids.push(positions);
   for (const g of grids) Object.assign(g, layOut(g.cells));
   return { node: id, grids, logical };
+}
+
+/** A patch panel's positions (E10), one cell each; undefined for a node that is not one. */
+function panelGrid(model: FloorModel, id: string): FaceplateGrid | undefined {
+  const uses = model.panels[id];
+  if (!uses) return undefined;
+  const at = new Map<string, PanelUse[]>();
+  for (const u of uses)
+    if (u.patch_port !== undefined) at.set(u.patch_port, [...(at.get(u.patch_port) ?? []), u]);
+  if (at.size === 0) return undefined;
+  const cells = [...at].map(([port, list]): FaceplateCell => ({
+    port,
+    row: 0,
+    col: 0,
+    state: list.length > 1 ? "conflict" : "stated",
+    uses: list,
+  }));
+  return { panel: true, rows: 0, cols: 0, cells };
 }
 
 /** One step of a path: a port of a node, or a position on a patch panel. */
@@ -230,6 +262,17 @@ interface Step {
  * or a lone way down.
  */
 export function portPath(model: FloorModel, node: string, port: string): PortPathStep[] {
+  // a panel's position: its two ends, when one connection claims it
+  const through = (model.panels[node] ?? []).filter((u) => u.patch_port === port);
+  if (through.length > 0 && !(model.ports[node] ?? []).some((r) => r.port === port)) {
+    const here: PortPathStep = { panel: node, patch_port: port };
+    if (through.length > 1) return [here];
+    const end = (e: PanelUse["a"]): PortPathStep => ({
+      node: e.node,
+      ...(e.port !== undefined ? { port: e.port } : {}),
+    });
+    return [end(through[0]!.a), here, end(through[0]!.b)];
+  }
   const rows = (n: string) => model.ports[n] ?? [];
   if (!rows(node).some((r) => r.port === port)) return [];
   const key = (n: string, p?: string) => `${n}\u0000${p ?? ""}`;

@@ -1,5 +1,6 @@
 import { type InspectedRow } from "./inspect";
 import type { FloorModel, PortRow } from "./model";
+import type { PanelUse } from "./inventory";
 /** A cell's state, strongest first (B12). */
 export type CellState = "conflict" | "disabled" | "confirmed" | "stated" | "model" | "empty";
 export declare const CELL_STATES: readonly CellState[];
@@ -9,20 +10,26 @@ export declare const CELL_STATES: readonly CellState[];
  * B13 may revise it.
  */
 export declare const FACEPLATE_COLUMNS = 12;
-/** One port on a faceplate, or in its logical strip. */
+/** One port on a faceplate, or in its logical strip; or a patch panel's position. */
 export interface FaceplateCell {
+    /** The port's name; on a panel, the position's number. */
     port: string;
     /** 1-based place on its grid; 0 in the logical strip. */
     row: number;
     col: number;
     state: CellState;
-    inspected: InspectedRow;
+    /** The port's row, read; absent on a panel position. */
+    inspected?: InspectedRow;
+    /** On a panel: the connections through this position. */
+    uses?: PanelUse[];
 }
 /** One grid: a stack member's ports, a module's, or the chassis's. */
 export interface FaceplateGrid {
     /** The member, the module, both, or neither (the chassis). */
     member?: string;
     module?: string;
+    /** A patch panel's positions (E10). */
+    panel?: true;
     rows: number;
     cols: number;
     cells: FaceplateCell[];

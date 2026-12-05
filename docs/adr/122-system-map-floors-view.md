@@ -628,7 +628,8 @@ the click meant for the element under it.
 
 ## Amendment 4 (2026-12-04, decided by the owner): drawing the inventory at full granularity
 
-**Status: decided (design), 2026-12-04.** Nothing here is built yet. This amendment draws ADR-121
+**Status: decided (design), 2026-12-04; B10–B12 built, and B13's instrument (2026-12-05), whose check has
+not yet run.** This amendment draws ADR-121
 Amendment 3. The evidence is
 `docs/research/121-inventory-model-prior-art.md` §4. In short:
 - overview first, then details on demand (Shneiderman);
@@ -869,3 +870,38 @@ These apply Amendment 2 (B2, B6).
   - B12's inspector, which shows the port table as written with each row's source and status, belongs to
     the host.
   - The table view's port listing (D1), the accessible form, is not built here.
+
+### Amendment 4, continued: as built (B12 panels, B13's instrument)
+
+- **A patch panel's faceplate (E10).** A panel has no port table; its `panels` uses are its ports.
+  - It draws one grid of positions, numbered by `patch_port`, titled "Patch positions" ("Posiciones de
+    parcheo"). Each cell is named "position N, state".
+  - A position one use claims is stated; one that two or more claim is in conflict. A use with no
+    `patch_port` has no place on the grid and is not drawn.
+  - The path through a position is its two ends with the position between them: the same three steps the
+    switch-side path gives through that position. A position in conflict is the position alone, since a
+    fork ends a path.
+  - On a node with a port table as well, a port the table names takes its path from the table; a position
+    it does not name takes the panel's.
+- **`renderFaceplate` takes `headingLevel`** (2 to 6, default 3) for its grids' and strip's titles, so they
+  sit under the host's own heading (WCAG 1.3.1). Anything else is the default.
+- **The collapse threshold is a host option,** `collapseClearance` (experimental), and
+  `setCollapseClearance(k | null)` changes it without a remount. Two targets are told apart when their
+  centres are `k × HIT + 1 px` apart (`HIT` is 22 px); the default `k` is 0.5, B11's provisional rule. An
+  invalid value is ignored. The collision pass and the grid rule both read it; each masked a broken copy
+  of the other in the unit suite, so the clash property now runs at three clearances and the grid rule is
+  tested alone.
+- **B13's instrument** is `dist/b13.js`, a build entry of its own (no three.js), so a host's production
+  bundle never carries it.
+  - `scaleEstate(shape)` writes a seeded floor_model/1 document at full granularity: about 245 nodes on
+    the physical floor and 770 on the hosts floor at the default shape, with seeded noise (uplinks only the
+    switch states, one patch position per room in conflict).
+  - It is written in TypeScript rather than reusing the producer's generator (`estate_gen`), which writes
+    org text through ingest for the benchmark: that generator predates the inventory fields, and the
+    stimulus must load in a browser and pass `parseModel` there.
+  - `tasks`, `check` and `assign` draw the questions, judge an answer from the model's rows (never from
+    `portPath` or the faceplate) and rotate the clearances as a Latin square; `createLog` keeps a
+    participant code and outcomes only.
+  - `npm run dry-run` builds a self-contained page for rehearsals; real sessions run in the host's app.
+  - The protocol, including the success rate and decision rule left to the owner, is
+    `docs/verification/floors-b13-protocol.md`. Its result is recorded here when it has run.

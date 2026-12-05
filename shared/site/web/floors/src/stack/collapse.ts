@@ -89,9 +89,12 @@ export function clearance(hit: number): number {
   return hit / 2 + SNAP_PX;
 }
 
-/** Whether two targets `v` px apart can be told apart by a click at either's centre. */
-export function apart(v: ScreenVec, hit: number): boolean {
-  return Math.max(Math.abs(v.x), Math.abs(v.y)) >= clearance(hit);
+/**
+ * Whether two targets `v` px apart can be told apart by a click at either's
+ * centre: `clear` px apart on one axis (default `clearance(hit)`; B13 tries others).
+ */
+export function apart(v: ScreenVec, hit: number, clear = clearance(hit)): boolean {
+  return Math.max(Math.abs(v.x), Math.abs(v.y)) >= clear;
 }
 
 /**
@@ -99,7 +102,12 @@ export function apart(v: ScreenVec, hit: number): boolean {
  * for one leaf, those across for one row, and across, down and both
  * diagonals for more.
  */
-export function leavesClickable(screen: (v: P3) => ScreenVec, hit: number, n: number): boolean {
+export function leavesClickable(
+  screen: (v: P3) => ScreenVec,
+  hit: number,
+  n: number,
+  clear = clearance(hit),
+): boolean {
   const p = LEAF_PITCH;
   const steps: P3[] =
     n <= 1
@@ -112,7 +120,7 @@ export function leavesClickable(screen: (v: P3) => ScreenVec, hit: number, n: nu
             [p, 0, p],
             [p, 0, -p],
           ];
-  return steps.every((s) => apart(screen(s), hit));
+  return steps.every((s) => apart(screen(s), hit, clear));
 }
 
 /** Whether a w by d rectangle's screen box holds a whole target. */
@@ -139,6 +147,7 @@ export function collapseFloors(
   screen: (v: P3) => ScreenVec,
   hit: number,
   centre: (id: string) => P3 | undefined,
+  clear = clearance(hit),
 ): Collapse {
   const regions = new Map<string, Collapsed>();
   const hidden = new Map<string, string>();
@@ -146,8 +155,8 @@ export function collapseFloors(
     // collapse what the grids need, then what still collides, until nothing does
     const forced = new Set<string>();
     for (;;) {
-      const once = collapseFloor(t, forced, size, screen, hit);
-      const more = colliding(t, once, screen, hit, centre).filter((k) => !forced.has(k));
+      const once = collapseFloor(t, forced, size, screen, hit, clear);
+      const more = colliding(t, once, screen, clear, centre).filter((k) => !forced.has(k));
       if (more.length === 0) {
         for (const [k, v] of once.regions) regions.set(k, v);
         for (const [k, v] of once.hidden) hidden.set(k, v);
@@ -166,6 +175,7 @@ function collapseFloor(
   size: (floor: string, key: string) => { w: number; d: number } | undefined,
   screen: (v: P3) => ScreenVec,
   hit: number,
+  clear: number,
 ): Collapse {
   const regions = new Map<string, Collapsed>();
   const hidden = new Map<string, string>();
@@ -179,7 +189,7 @@ function collapseFloor(
     if (known !== undefined) return known;
     const ok =
       !forced.has(r.key) &&
-      (r.elevation !== undefined || leavesClickable(screen, hit, r.members.length)) &&
+      (r.elevation !== undefined || leavesClickable(screen, hit, r.members.length, clear)) &&
       r.children.every((c) => (c.elevation ? holds(c) : open(c) || holds(c)));
     memo.set(r.key, ok);
     return ok;
@@ -213,17 +223,17 @@ function collapseFloor(
 
 /**
  * The innermost regions of the leaves still drawn on a floor whose targets
- * are less than `clearance(hit)` apart on both screen axes (a click at one's centre
+ * are less than `clear` px apart on both screen axes (a click at one's centre
  * could land on the other), by tree key, in tree order.
  */
 function colliding(
   t: FloorTree,
   c: Collapse,
   screen: (v: P3) => ScreenVec,
-  hit: number,
+  clear: number,
   centre: (id: string) => P3 | undefined,
 ): string[] {
-  const half = clearance(hit);
+  const half = clear;
   const cells = new Map<string, { x: number; y: number; region: string }[]>();
   const out = new Set<string>();
   const cell = (x: number, y: number) => `${Math.floor(x / half)} ${Math.floor(y / half)}`;

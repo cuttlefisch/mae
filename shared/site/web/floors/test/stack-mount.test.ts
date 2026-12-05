@@ -1324,6 +1324,49 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(marked("tied")).toEqual([]);
   });
 
+  it("collapseClearance: the default is today's rule; more collapses more, switched live", async () => {
+    const hiddenIds = () =>
+      nodeButtons()
+        .filter((b) => v.collapsed(b.dataset.id!, b.dataset.floor) === "inside")
+        .map((b) => b.dataset.id!)
+        .sort();
+    // stated 0.5, and anything not a positive number, is the default: the same scene at Home/3
+    const base = await zoomedOut();
+    const baseScene = base.r.scenes.at(-1)!;
+    for (const k of [0.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const o = open({ collapseClearance: k }, inventoryDoc(), true, true);
+      await frame();
+      o.v.setCamera({ zoom: base.home / 3 });
+      await frame();
+      expect(o.r.scenes.at(-1), String(k)).toEqual(baseScene);
+    }
+    // one view, switched live: at Home nothing collapses until the clearance grows
+    const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    expect(collapsedLabels()).toEqual([]);
+    const scenes = r.scenes.length;
+    v.setCollapseClearance(2);
+    await frame();
+    expect(collapsedLabels().length).toBeGreaterThan(0);
+    expect(r.scenes.length).toBe(scenes + 1);
+    const wide = hiddenIds();
+    // never less hidden than a smaller clearance at the same camera
+    v.setCollapseClearance(1);
+    await frame();
+    const mid = hiddenIds();
+    expect(mid.every((id) => wide.includes(id))).toBe(true);
+    expect(mid.length).toBeLessThan(wide.length);
+    // a value that is not a positive number changes nothing; null restores the default
+    for (const k of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      v.setCollapseClearance(k);
+      await frame();
+      expect(hiddenIds(), String(k)).toEqual(mid);
+    }
+    v.setCollapseClearance(null);
+    await frame();
+    expect(collapsedLabels()).toEqual([]);
+  });
+
   it("says what double-click does in English too", () => {
     expect(stringsFor("en").showMembers).toBe("double-click or Shift+Enter to show what it holds");
   });
@@ -1448,6 +1491,22 @@ describe("a device's faceplate (B12)", () => {
     expect(said).toEqual(["sw:s1"]);
     expect(panel().hidden).toBe(false);
     expect(viewOf().getAttribute("data-selected")).toBe("");
+  });
+
+  it("opens a patch panel's positions too", async () => {
+    const said: (string | null)[] = [];
+    open({ onFaceplate: (id) => said.push(id) }, inventoryDoc());
+    await frame();
+    expect(button("pp:a").getAttribute("aria-description")).toBe(
+      "doble clic o Mayús+Intro para abrir su panel frontal",
+    );
+    button("pp:a").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(said).toEqual(["pp:a"]);
+    expect(cellOf("2").dataset.state).toBe("conflict");
+    // picking a position lights its two ends
+    cellOf("1").click();
+    await frame();
+    expect(lit()).toEqual(["dev:cab-1", "pp:a", "sw:cab"]);
   });
 
   it("opens only for a device with a port table, and takes the host's words", async () => {

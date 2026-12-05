@@ -34,7 +34,11 @@ const flat =
   (k: number) =>
   (v: P3): { x: number; y: number } => ({ x: k * v[0], y: k * v[2] });
 
-function collapseAt(m: FloorModel, screen: (v: P3) => { x: number; y: number }): Collapse {
+function collapseAt(
+  m: FloorModel,
+  screen: (v: P3) => { x: number; y: number },
+  clear = clearance(HIT),
+): Collapse {
   const trees = groupTree(m);
   const scene = sceneFor(m, trees);
   const sizes = new Map(scene.regions.map((r) => [`${r.floor}\u0000${r.key}`, r]));
@@ -45,6 +49,7 @@ function collapseAt(m: FloorModel, screen: (v: P3) => { x: number; y: number }):
     screen,
     HIT,
     (id) => bases.get(id),
+    clear,
   );
 }
 
@@ -78,6 +83,28 @@ describe("leavesClickable: the provisional threshold", () => {
     const tilted = (s: number) => (v: P3) => ({ x: s * v[0], y: (s * v[2]) / 3 });
     expect(leavesClickable(tilted(k), HIT, 8)).toBe(false);
     expect(leavesClickable(tilted(k * 3), HIT, 8)).toBe(true);
+  });
+
+  it("takes the clearance it is given, alone (the collision pass seeing no centres)", () => {
+    const m = inventory();
+    const trees = groupTree(m);
+    const scene = sceneFor(m, trees);
+    const sizes = new Map(scene.regions.map((r) => [`${r.floor}\u0000${r.key}`, r]));
+    const run = (k: number, clear: number) =>
+      collapseFloors(
+        trees,
+        (f, key) => sizes.get(`${f}\u0000${key}`),
+        flat(k),
+        HIT,
+        () => undefined,
+        clear,
+      ).regions.size;
+    // a scale where today's grids are clickable, and twice the clearance is not
+    const k = (clearance(HIT) * 1.5) / LEAF_PITCH;
+    expect(run(k, clearance(HIT))).toBe(0);
+    expect(run(k, 2 * clearance(HIT))).toBeGreaterThan(0);
+    expect(leavesClickable(flat(k), HIT, 8)).toBe(true);
+    expect(leavesClickable(flat(k), HIT, 8, 2 * clearance(HIT))).toBe(false);
   });
 
   it("counts only the neighbours a grid has", () => {
@@ -135,10 +162,14 @@ describe("collapseFloors", () => {
 
   it("leaves no two targets drawn on one floor within half a target of each other", () => {
     // the invariant the threshold keeps: a click at any visible target's centre lands on it
-    const clashes = (m: FloorModel, screen: (v: P3) => { x: number; y: number }) => {
+    const clashes = (
+      m: FloorModel,
+      screen: (v: P3) => { x: number; y: number },
+      clear = clearance(HIT),
+    ) => {
       const trees = groupTree(m);
       const scene = sceneFor(m, trees);
-      const c = collapseAt(m, screen);
+      const c = collapseAt(m, screen, clear);
       const out: string[] = [];
       for (const t of trees) {
         const drawn: { id: string; x: number; y: number }[] = [];
@@ -155,15 +186,17 @@ describe("collapseFloors", () => {
         for (let i = 0; i < drawn.length; i++)
           for (let j = i + 1; j < drawn.length; j++) {
             const [a, b] = [drawn[i]!, drawn[j]!];
-            if (Math.abs(a.x - b.x) < clearance(HIT) && Math.abs(a.y - b.y) < clearance(HIT))
+            if (Math.abs(a.x - b.x) < clear && Math.abs(a.y - b.y) < clear)
               out.push(`${a.id}~${b.id}`);
           }
       }
       return out;
     };
+    // at today's clearance, and at the wider ones B13 tries (collapseClearance)
     for (const seed of Array.from({ length: 60 }, (_, i) => i + 1))
       for (const k of [0.5, 2, 5, 9])
-        expect(clashes(randomModel(seed), flat(k)), `${seed}@${k}`).toEqual([]);
+        for (const clear of [clearance(HIT), 1 * HIT + SNAP_PX, 2 * HIT + SNAP_PX])
+          expect(clashes(randomModel(seed), flat(k), clear), `${seed}@${k}/${clear}`).toEqual([]);
     // and on the estate under the real camera, zoomed out to a third of Home,
     // where one-leaf regions stood a header apart and covered each other
     const m = inventory();

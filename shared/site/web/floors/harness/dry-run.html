@@ -1,0 +1,163 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- B13's dry-run page: `npm run dry-run` inlines the stylesheet and the bundle. -->
+<!-- one theme for every participant: the stimulus must not vary by machine -->
+<html lang="en" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floors: B13 dry run</title>
+    <style>
+      /*@floors-css@*/
+      /* the sections below set display, which would override hidden */
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+      }
+      main {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100vh;
+      }
+      header {
+        padding: 8px 16px;
+        border-bottom: 1px solid #ccc;
+      }
+      h1 {
+        font-size: 1.1rem;
+        margin: 0 0 4px;
+      }
+      form {
+        display: grid;
+        gap: 8px;
+        max-width: 360px;
+        padding: 16px;
+      }
+      #error {
+        color: #b00020;
+        min-height: 1.4em;
+      }
+      #session {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        min-height: 0;
+      }
+      #strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 16px;
+        background: #f4f4f4;
+      }
+      #question {
+        font-weight: 600;
+        flex: 1 1 320px;
+      }
+      #work {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        min-height: 0;
+      }
+      #stage {
+        position: relative;
+        min-height: 480px;
+      }
+      #faceplate {
+        /* twelve cells and the panel's padding */
+        width: min(420px, 45vw);
+        overflow: auto;
+        padding: 8px;
+        border-left: 1px solid #ccc;
+      }
+      #end {
+        padding: 16px;
+      }
+      #end table {
+        border-collapse: collapse;
+        margin: 12px 0;
+      }
+      #end th,
+      #end td {
+        border: 1px solid #ccc;
+        padding: 4px 8px;
+        text-align: right;
+      }
+      #log {
+        max-height: 240px;
+        overflow: auto;
+        background: #f4f4f4;
+        padding: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><h1 id="heading">Floors: B13 dry run</h1></header>
+      <form id="setup">
+        <label
+          ><span id="l-code"></span><br /><input
+            id="code"
+            required
+            maxlength="8"
+            autocomplete="off"
+        /></label>
+        <label
+          ><span id="l-order"></span><br /><input
+            id="order"
+            type="number"
+            min="0"
+            step="1"
+            value="0"
+        /></label>
+        <label
+          ><span id="l-seed"></span><br /><input id="seed" type="number" min="0" step="1" value="1"
+        /></label>
+        <label
+          ><span id="l-count"></span><br /><input
+            id="count"
+            type="number"
+            min="1"
+            step="1"
+            value="12"
+        /></label>
+        <label
+          ><span id="l-variants"></span><br /><input
+            id="variants"
+            value="0.5, 0.75, 1"
+            autocomplete="off"
+        /></label>
+        <button id="start" type="submit"></button>
+        <div id="error" role="alert"></div>
+      </form>
+      <section id="session" hidden>
+        <div id="strip">
+          <span id="progress"></span>
+          <span id="question" aria-live="polite"></span>
+          <span><span id="l-picked"></span> <output id="picked"></output></span>
+          <span id="clock"></span>
+          <button id="answer" type="button"></button>
+          <button id="skip" type="button"></button>
+        </div>
+        <div id="work">
+          <div id="stage"></div>
+          <aside id="faceplate" hidden></aside>
+        </div>
+      </section>
+      <section id="end" hidden>
+        <p id="done"></p>
+        <table id="summary"></table>
+        <button id="download" type="button"></button>
+        <pre id="log"></pre>
+      </section>
+    </main>
+    <script>
+      /*@dry-run-js@*/
+    </script>
+  </body>
+</html>

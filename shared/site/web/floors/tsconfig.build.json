@@ -7,5 +7,5 @@
     "rootDir": "src",
     "types": []
   },
-  "include": ["src/stack/index.ts"]
+  "include": ["src/stack/index.ts", "src/b13/index.ts"]
 }

@@ -146,6 +146,50 @@ describe("renderFaceplate", () => {
     expect(picks.at(-1)).toBeNull();
   });
 
+  it("draws a patch panel's positions, named as positions, with the path through one", () => {
+    const picks: (FaceplatePick | null)[] = [];
+    const { host, m } = open("pp:a", (p) => picks.push(p));
+    expect(host.querySelector(".mae-faceplate-title")!.textContent).toBe("Patch positions");
+    expect(cell(host, "2").getAttribute("aria-label")).toBe("position 2, in conflict");
+    expect(cell(host, "2").dataset.state).toBe("conflict");
+    expect(cell(host, "1").getAttribute("aria-label")).toBe("position 1, stated by one side");
+    cell(host, "1").click();
+    expect(picks).toEqual([{ node: "pp:a", port: "1", path: portPath(m, "pp:a", "1") }]);
+    const labelOf = (id: string) => m.nodes.find((n) => n.id === id)!.label;
+    expect([...host.querySelectorAll(".mae-faceplate-step")].map((li) => li.textContent)).toEqual([
+      `${labelOf("dev:cab-1")} · eth0`,
+      `${labelOf("pp:a")} · position 1`,
+      `${labelOf("sw:cab")} · c1`,
+    ]);
+    // in Spanish
+    const es = open("pp:a", undefined, "es");
+    expect(es.host.querySelector(".mae-faceplate-title")!.textContent).toBe(
+      "Posiciones de parcheo",
+    );
+    expect(cell(es.host, "2").getAttribute("aria-label")).toBe("posición 2, en conflicto");
+  });
+
+  it("titles its grids at the heading level a host asks for, else 3", () => {
+    const levels = (headingLevel?: number) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      renderFaceplate(
+        host,
+        inventory(),
+        "stk:core",
+        headingLevel === undefined ? {} : { headingLevel },
+      );
+      const titles = [...host.querySelectorAll(".mae-faceplate-title")];
+      expect(titles.length).toBeGreaterThan(1);
+      return [...new Set(titles.map((t) => t.tagName))];
+    };
+    expect(levels()).toEqual(["H3"]);
+    expect(levels(4)).toEqual(["H4"]);
+    expect(levels(2)).toEqual(["H2"]);
+    expect(levels(6)).toEqual(["H6"]);
+    for (const bad of [1, 7, 2.5, Number.NaN]) expect(levels(bad), String(bad)).toEqual(["H3"]);
+  });
+
   it("draws nothing for a node with no table, and destroy removes what it drew", () => {
     const { host, h } = open("room:server");
     expect(host.querySelectorAll(".mae-faceplate-cell")).toHaveLength(0);

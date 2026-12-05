@@ -72,6 +72,13 @@ export interface StackOptions {
     onFaceplate?: (id: string | null) => void;
     /** Words for the view's own faceplate panel, instead of the locale's. */
     faceplateStrings?: Partial<FaceplateStrings>;
+    /**
+     * Experimental (B13): how far apart, as a multiple of a target's size, two
+     * targets' centres must be on screen before a region stays open; plus a
+     * pixel a browser may snap. Default 0.5, today's rule. Larger collapses
+     * sooner. A usability check runs several values; B13 fixes the default.
+     */
+    collapseClearance?: number;
     /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
     renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -127,6 +134,12 @@ export interface StackHandle {
      * the id it is named after. False for an unknown pair.
      */
     regionFolded(floor: string, region: string): "self" | "inside" | false;
+    /**
+     * Experimental (B13): change `collapseClearance` without remounting; null
+     * restores the default. A value that is not a positive finite number is
+     * ignored.
+     */
+    setCollapseClearance(k: number | null): void;
     /**
      * Do what double-click on a region's label or chip does: centre it where it
      * stands, and if it is collapsed or hidden in a collapsed region, zoom in by
