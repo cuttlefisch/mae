@@ -821,6 +821,10 @@ These apply Amendment 2 (B2, B6).
 
   Each state has a distinct mark as well as a colour (WCAG 1.4.1); empty has none. A cell's accessible
   name is "port, state", and the panel carries a key. A test checks every combination of the six facts.
+  The state colour is drawn on the border, which needs 3:1 (WCAG 1.4.11). The mark is a text glyph, which
+  needs 4.5:1, and no state colour reaches that on every host palette, so the mark takes
+  `--faceplate-mark`. That variable defaults to the text colour. No text sits on the disabled hatch: the
+  mark and the port number have a solid backing. The browser suite measures all three, in both modes.
 - **Keyboard.** Each grid, and the strip, is one tab stop.
   - The arrow keys move within it: Down and Up go to the nearest cell on the next or previous row.
   - Home and End go to its ends.

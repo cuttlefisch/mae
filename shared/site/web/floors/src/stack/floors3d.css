@@ -493,6 +493,12 @@ button.mae-floors3d-region[data-lit="selected"] {
  * state is a mark and a border as well as a colour (WCAG 1.4.1): a ring for
  * confirmed, a half disc for one side, a dashed border for the model only, a
  * cross for a conflict, a hatch and a slashed circle for disabled.
+ *
+ * The state colour is drawn on the border only, which needs 3:1 (WCAG
+ * 1.4.11). The mark is a text glyph, which needs 4.5:1 (1.4.3), and no state
+ * colour reaches that on every host palette, so the mark is drawn in
+ * --faceplate-mark, the text colour unless a host sets it. Text never sits on
+ * the disabled hatch: the mark and the port's face have a solid backing.
  */
 .mae-faceplate {
   --faceplate-cell: 30px;
@@ -505,6 +511,7 @@ button.mae-floors3d-region[data-lit="selected"] {
   --faceplate-text: var(--floors-text, #2b2f36);
   --faceplate-panel: var(--floors-panel, #ffffff);
   --faceplate-accent: var(--floors-accent, #d9480f);
+  --faceplate-mark: var(--faceplate-text);
   color: var(--faceplate-text);
   font:
     400 12px/16px system-ui,
@@ -590,18 +597,17 @@ button.mae-floors3d-region[data-lit="selected"] {
   cursor: pointer;
 }
 .mae-faceplate-mark {
+  color: var(--faceplate-mark);
   font-size: 11px;
   line-height: 11px;
 }
 .mae-faceplate-cell[data-state="confirmed"],
 .mae-faceplate-swatch[data-state="confirmed"] {
   border-color: var(--faceplate-confirmed);
-  color: var(--faceplate-confirmed);
 }
 .mae-faceplate-cell[data-state="stated"],
 .mae-faceplate-swatch[data-state="stated"] {
   border-color: var(--faceplate-stated);
-  color: var(--faceplate-stated);
 }
 .mae-faceplate-cell[data-state="model"],
 .mae-faceplate-swatch[data-state="model"] {
@@ -611,7 +617,6 @@ button.mae-floors3d-region[data-lit="selected"] {
 .mae-faceplate-cell[data-state="conflict"],
 .mae-faceplate-swatch[data-state="conflict"] {
   border-color: var(--faceplate-conflict);
-  color: var(--faceplate-conflict);
 }
 .mae-faceplate-cell[data-state="disabled"],
 .mae-faceplate-swatch[data-state="disabled"] {
@@ -621,6 +626,13 @@ button.mae-floors3d-region[data-lit="selected"] {
     transparent 0 3px,
     color-mix(in srgb, var(--faceplate-disabled) 35%, transparent) 3px 5px
   );
+}
+.mae-faceplate-cell[data-state="disabled"] .mae-faceplate-mark,
+.mae-faceplate-cell[data-state="disabled"] .mae-faceplate-face,
+.mae-faceplate-swatch[data-state="disabled"] .mae-faceplate-mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--faceplate-panel);
 }
 .mae-faceplate-cell .mae-faceplate-face {
   color: var(--faceplate-text);
