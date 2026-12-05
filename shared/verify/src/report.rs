@@ -1,0 +1,386 @@
+//! Deciding a catalogue of requirements into a report (ADR-123 D7, D8).
+//!
+//! A catalogue is checked whole before anything is decided: its ids, its
+//! levels, what each requirement refines or replaces, and its definitions.
+//! Each requirement's formula is then expanded, type-checked, decided by the
+//! prover, and the prover's certificate is checked by the kernel before its
+//! verdict is reported. A certificate the kernel refuses makes the verdict
+//! unknown and is reported as a prover defect: never a pass.
+//!
+//! The report never says "compliant": it counts pass, fail, unknown,
+//! refused and not machine-checkable.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::cert::Cert;
+use crate::define::{Definition, Library};
+use crate::formula::{parse_sx, typecheck, Formula};
+use crate::kernel::{check, Policy};
+use crate::model::Snapshot;
+use crate::prove::{prove, Outcome};
+
+/// The format tag a catalogue must carry.
+pub const CATALOGUE_FORMAT: &str = "maeverify-catalogue/1";
+/// The format tag of a report.
+pub const REPORT_FORMAT: &str = "maeverify-report/1";
+
+/// One requirement.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub id: String,
+    /// The formula, as an S-expression. Absent: the requirement is not
+    /// machine-checkable, and is counted as such.
+    #[serde(default)]
+    pub formula: Option<String>,
+    /// The framework text this requirement implements, quoted.
+    #[serde(default)]
+    pub quote: String,
+    /// The lowest level at which it applies; absent, every level.
+    #[serde(default)]
+    pub level: Option<String>,
+    /// A requirement at a lower level that this one strengthens. Its
+    /// formula must be `(and REFINED-FORMULA more …)`.
+    #[serde(default)]
+    pub refines: Option<String>,
+    /// A requirement this one stands in for (a compensating measure). Both
+    /// are decided and reported.
+    #[serde(default)]
+    pub replaces: Option<String>,
+    /// Why a replacement is acceptable; required with `replaces`.
+    #[serde(default)]
+    pub justification: String,
+    /// Who approved the formula as meaning the quoted text.
+    #[serde(default)]
+    pub approved_by: Option<String>,
+}
+
+/// A catalogue: requirements, the definitions they use, their levels, and
+/// the policy they are decided under.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalogue {
+    pub format: String,
+    /// The oldest closure claim (seconds before the instant) accepted.
+    pub max_closure_age: i64,
+    /// Levels, lowest first.
+    #[serde(default)]
+    pub levels: Vec<String>,
+    #[serde(default)]
+    pub definitions: Vec<Definition>,
+    pub requirements: Vec<Requirement>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    Pass,
+    Fail,
+    Unknown,
+    /// The formula could not be read or type-checked: nothing was decided.
+    Refused,
+    /// The requirement has no formula.
+    NotCheckable,
+}
+
+/// One requirement's result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Result1 {
+    pub id: String,
+    pub verdict: Verdict,
+    pub level: Option<String>,
+    /// The formula decided, expanded to the core language, and its hash.
+    pub formula: Option<Formula>,
+    pub formula_sha256: Option<String>,
+    /// The certificate the kernel accepted, for a pass or a fail.
+    pub certificate: Option<Cert>,
+    /// For an unknown or a refusal: why.
+    pub blockers: Vec<String>,
+    /// The closure claims a pass or a fail relied on.
+    pub closures: Vec<String>,
+    /// A pass with a quantifier over an empty domain.
+    pub vacuous: bool,
+    pub refines: Option<String>,
+    pub replaces: Option<String>,
+    /// The applicable requirement that stands in for this one.
+    pub replaced_by: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counts {
+    pub pass: usize,
+    pub fail: usize,
+    pub unknown: usize,
+    pub refused: usize,
+    pub not_checkable: usize,
+    /// Requirements above the level decided, left out of the results.
+    pub not_applicable: usize,
+    /// Results that an applicable replacement stands in for (each is also
+    /// counted under its own verdict).
+    pub replaced: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub format: String,
+    pub instant: i64,
+    /// The level decided; absent, every requirement.
+    pub level: Option<String>,
+    pub counts: Counts,
+    pub results: Vec<Result1>,
+}
+
+fn has_empty_each(c: &Cert) -> bool {
+    match c {
+        Cert::Each { items } => items.is_empty() || items.iter().any(|i| has_empty_each(&i.p)),
+        Cert::Atom | Cert::NoPathTrue { .. } | Cert::NoPathFalse { .. } => false,
+        Cert::Not { p }
+        | Cert::Pick { p, .. }
+        | Cert::ImpLeft { p }
+        | Cert::ImpRight { p }
+        | Cert::Witness { p, .. } => has_empty_each(p),
+        Cert::All { ps } => ps.iter().any(has_empty_each),
+        Cert::ImpBoth { a, b } => has_empty_each(a) || has_empty_each(b),
+        Cert::AtLeastTrue { items } => items.iter().any(|i| has_empty_each(&i.p)),
+        Cert::AtLeastFalse { excluded } => excluded.iter().any(|i| has_empty_each(&i.p)),
+    }
+}
+
+/// A checked catalogue: definitions expanded, each requirement's level as
+/// an index.
+struct Checked<'c> {
+    cat: &'c Catalogue,
+    lib: Library,
+    rank: BTreeMap<&'c str, usize>,
+}
+
+impl<'c> Checked<'c> {
+    fn new(cat: &'c Catalogue) -> Result<Checked<'c>, String> {
+        if cat.format != CATALOGUE_FORMAT {
+            return Err(format!("the catalogue's format is not {CATALOGUE_FORMAT}"));
+        }
+        let mut rank = BTreeMap::new();
+        for (i, l) in cat.levels.iter().enumerate() {
+            if rank.insert(l.as_str(), i).is_some() {
+                return Err(format!("the level {l:?} is listed twice"));
+            }
+        }
+        let mut by_id = BTreeMap::new();
+        for r in &cat.requirements {
+            if by_id.insert(r.id.as_str(), r).is_some() {
+                return Err(format!("the requirement id {:?} is used twice", r.id));
+            }
+            if let Some(l) = &r.level {
+                if !rank.contains_key(l.as_str()) {
+                    return Err(format!("{:?}'s level {l:?} is not declared", r.id));
+                }
+            }
+        }
+        let checked = Checked {
+            cat,
+            lib: Library::new(&cat.definitions).map_err(|e| e.to_string())?,
+            rank,
+        };
+        let mut replaced = BTreeSet::new();
+        for r in &cat.requirements {
+            checked.links(r, &by_id, &mut replaced)?;
+        }
+        Ok(checked)
+    }
+
+    /// What `r` refines or replaces exists and is consistent with it.
+    fn links(
+        &self,
+        r: &Requirement,
+        by_id: &BTreeMap<&str, &'c Requirement>,
+        replaced: &mut BTreeSet<&'c str>,
+    ) -> Result<(), String> {
+        let id = &r.id;
+        if let Some(t) = &r.refines {
+            let target = by_id
+                .get(t.as_str())
+                .ok_or(format!("{id:?} refines {t:?}, which does not exist"))?;
+            let (Some(lo), Some(hi)) = (self.level(target), self.level(r)) else {
+                return Err(format!("{id:?} refines {t:?}: both need a level"));
+            };
+            if lo >= hi {
+                return Err(format!("{id:?} refines {t:?} at a level no higher than it"));
+            }
+            if r.formula.is_none() || target.formula.is_none() {
+                return Err(format!("{id:?} refines {t:?}: both need a formula"));
+            }
+        }
+        if let Some(t) = &r.replaces {
+            if t == id || !by_id.contains_key(t.as_str()) {
+                return Err(format!(
+                    "{id:?} replaces {t:?}, which is not another requirement"
+                ));
+            }
+            if r.justification.trim().is_empty() {
+                return Err(format!("{id:?} replaces {t:?} without a justification"));
+            }
+            let t: &'c str = by_id[t.as_str()].id.as_str();
+            if !replaced.insert(t) {
+                return Err(format!("{t:?} is replaced twice"));
+            }
+        }
+        Ok(())
+    }
+
+    fn level(&self, r: &Requirement) -> Option<usize> {
+        r.level.as_deref().map(|l| self.rank[l])
+    }
+
+    fn applies(&self, r: &Requirement, target: Option<usize>) -> bool {
+        match (target, self.level(r)) {
+            (Some(t), Some(l)) => l <= t,
+            _ => true,
+        }
+    }
+
+    /// The requirement's formula, expanded, parsed and type-checked.
+    fn formula(&self, snap: &Snapshot, text: &str) -> Result<Formula, String> {
+        let sx = self.lib.expand_text(text).map_err(|e| e.to_string())?;
+        let f = parse_sx(&sx).map_err(|e| e.to_string())?;
+        typecheck(&snap.kinds, &f).map_err(|e| e.to_string())?;
+        Ok(f)
+    }
+
+    /// A refinement's formula is its target's, conjoined with more.
+    fn refinement_ok(&self, snap: &Snapshot, r: &Requirement, f: &Formula) -> Result<(), String> {
+        let Some(t) = &r.refines else { return Ok(()) };
+        let target = self
+            .cat
+            .requirements
+            .iter()
+            .find(|x| &x.id == t)
+            .expect("checked in links");
+        let tf = self
+            .formula(snap, target.formula.as_deref().expect("checked in links"))
+            .map_err(|e| format!("refines {t:?}, whose formula is refused: {e}"))?;
+        match f {
+            Formula::And { ps } if ps.len() >= 2 && ps[0] == tf => Ok(()),
+            _ => Err(format!(
+                "refines {t:?}, so its formula must be (and <{t}'s formula> more …)"
+            )),
+        }
+    }
+}
+
+fn result(r: &Requirement) -> Result1 {
+    Result1 {
+        id: r.id.clone(),
+        verdict: Verdict::Refused,
+        level: r.level.clone(),
+        formula: None,
+        formula_sha256: None,
+        certificate: None,
+        blockers: Vec::new(),
+        closures: Vec::new(),
+        vacuous: false,
+        refines: r.refines.clone(),
+        replaces: r.replaces.clone(),
+        replaced_by: None,
+    }
+}
+
+/// Decide one formula: prove it, then have the kernel check the proof.
+pub fn decide_formula(snap: &Snapshot, policy: Policy, f: Formula, r: &mut Result1) {
+    r.formula_sha256 = Some(f.hash());
+    let (claim, cert) = match prove(snap, policy, &f) {
+        Outcome::True(c) => (true, c),
+        Outcome::False(c) => (false, c),
+        Outcome::Unknown(why) => {
+            r.verdict = Verdict::Unknown;
+            r.blockers = why.into_iter().collect();
+            r.formula = Some(f);
+            return;
+        }
+    };
+    match check(snap, policy, &f, claim, &cert) {
+        Ok(acc) => {
+            r.verdict = if claim { Verdict::Pass } else { Verdict::Fail };
+            r.vacuous = claim && has_empty_each(&cert);
+            r.closures = acc.closures.into_iter().collect();
+            r.certificate = Some(cert);
+        }
+        Err(e) => {
+            // A prover defect: report it, decide nothing.
+            r.verdict = Verdict::Unknown;
+            r.blockers.push(format!(
+                "prover defect: the kernel refused its certificate: {e}"
+            ));
+        }
+    }
+    r.formula = Some(f);
+}
+
+fn decide(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement) -> Result1 {
+    let mut r = result(req);
+    let Some(text) = &req.formula else {
+        r.verdict = Verdict::NotCheckable;
+        return r;
+    };
+    let f = match c
+        .formula(snap, text)
+        .and_then(|f| c.refinement_ok(snap, req, &f).map(|()| f))
+    {
+        Ok(f) => f,
+        Err(e) => {
+            r.blockers.push(e);
+            return r;
+        }
+    };
+    decide_formula(snap, policy, f, &mut r);
+    r
+}
+
+/// Decide every requirement of a catalogue that applies at `level` (every
+/// requirement when `level` is `None`).
+pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Report, String> {
+    let c = Checked::new(cat)?;
+    let target = match level {
+        None => None,
+        Some(l) => Some(
+            *c.rank
+                .get(l)
+                .ok_or(format!("the level {l:?} is not declared"))?,
+        ),
+    };
+    let policy = Policy {
+        max_closure_age: cat.max_closure_age,
+    };
+    let mut counts = Counts::default();
+    let mut results = Vec::new();
+    for req in &cat.requirements {
+        if c.applies(req, target) {
+            results.push(decide(&c, snap, policy, req));
+        } else {
+            counts.not_applicable += 1;
+        }
+    }
+    let by: BTreeMap<String, String> = results
+        .iter()
+        .filter_map(|r| r.replaces.clone().map(|t| (t, r.id.clone())))
+        .collect();
+    for r in &mut results {
+        r.replaced_by = by.get(&r.id).cloned();
+        counts.replaced += usize::from(r.replaced_by.is_some());
+        match r.verdict {
+            Verdict::Pass => counts.pass += 1,
+            Verdict::Fail => counts.fail += 1,
+            Verdict::Unknown => counts.unknown += 1,
+            Verdict::Refused => counts.refused += 1,
+            Verdict::NotCheckable => counts.not_checkable += 1,
+        }
+    }
+    Ok(Report {
+        format: REPORT_FORMAT.to_string(),
+        instant: snap.instant,
+        level: level.map(str::to_string),
+        counts,
+        results,
+    })
+}

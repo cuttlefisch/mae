@@ -18,6 +18,7 @@ mod project;
 mod shell;
 mod stale_archive;
 mod syntax;
+mod verify;
 
 pub use buffer::{
     execute_buffer_read, execute_buffer_write, execute_cursor_info, execute_file_read,
@@ -85,6 +86,7 @@ pub use shell::{
     execute_terminal_at_file, execute_terminal_spawn,
 };
 pub use syntax::execute_syntax_tree;
+pub use verify::execute_verify_run;
 
 use mae_core::window::WindowId;
 use mae_core::Editor;

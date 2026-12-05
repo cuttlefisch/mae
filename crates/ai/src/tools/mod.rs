@@ -195,6 +195,7 @@ pub fn ai_specific_tools(registry: &OptionRegistry) -> Vec<ToolDefinition> {
     let mut tools = Vec::new();
     tools.extend(ai_tools::ai_tool_definitions());
     tools.extend(core_tools::core_tool_definitions(registry));
+    tools.extend(core_tools::verify_tool_definitions());
     tools.extend(lsp_tools::lsp_tool_definitions());
     tools.extend(dap_tools::dap_tool_definitions());
     tools.extend(kb_tools::kb_tool_definitions());

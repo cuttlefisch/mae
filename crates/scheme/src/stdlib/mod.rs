@@ -28,6 +28,7 @@ pub(crate) mod numbers;
 mod string;
 mod string_search;
 mod vector;
+pub mod verify;
 
 use crate::vm::Vm;
 
@@ -56,4 +57,5 @@ pub fn register_r7rs_libraries(vm: &mut Vm) {
 pub fn register_mae_libs(vm: &mut Vm) {
     mae_async::register(vm);
     json::register(vm);
+    verify::register(vm);
 }

@@ -958,6 +958,19 @@ core's graph module; never a free 3D cloud.
 - **Tests:** an invented RFC 5737 estate with an oracle; performance lives in a non-gating
   benchmark.
 
+**ADR-123** (*accepted, design; phased V1–V6; V1, most of V4 and V5 built*): **certified verdicts over typed system
+models.** `mae-verify` (`shared/verify`) decides requirements written as formulas over a typed
+snapshot of a system model and its evidence, and every pass or fail carries a certificate that a
+small kernel re-checks.
+- **Unknown is a verdict.** An absent attribute is unknown, a kind is open until a dated closure
+  claim with a basis closes it, and a verdict must hold in every completion of the snapshot.
+- **Trusted base:** `kernel.rs` only. The prover is untrusted: a certificate the kernel refuses
+  becomes unknown, reported as a prover defect, never a pass. A Lean twin kernel (V2) is planned.
+- **Surfaces:** the `(mae verify)` Scheme library, the `mae-verify` command and the read-only MCP
+  tool `verify_run`, all over `mae_verify::api`.
+- **Tests:** a random-completion oracle checks every verdict the kernel accepts, both from the
+  prover and from a certificate forger, against sampled completions.
+
 > **This index goes stale silently and has done so before** — ADR-068 through 091 were missing
 > from it entirely until 2026-08-04, i.e. every ADR from the KB-visualization arc and the whole
 > pre-v0.15 audit set, so agents rediscovered decisions that already existed. `docs/adr/` is the

@@ -1,0 +1,273 @@
+# ADR-123: Certified verdicts over typed system models
+
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5 except the KB projection.
+**Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
+decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
+requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
+source of evidence), ADR-036 (signed content ops), CLAUDE.md principles #8, #14 and #16.
+**Prior art:** listed under *Prior art* below.
+
+## Context
+
+A team that runs systems under a security framework has to show, measure by measure, that what the
+framework requires holds of what it runs: every remote access path into a component of a given level
+passes a second factor; every backup set has a restore test younger than its period; nobody approves
+their own change. Today that is done by reading, by scripts whose output is trusted because someone
+wrote them, and by a report that says "compliant" or not.
+
+Three things make that weak, and each has bitten:
+1. **An answer is only as good as the program that produced it.** A script that says "pass" has to be
+   believed. Nothing lets a reviewer, or a second program, check that answer cheaply.
+2. **Missing information turns into a pass.** "Every component has X" over an inventory that missed
+   one component is true. A missing field read as false or empty is a silent decision.
+3. **Evidence is judged outside the rules.** Which source wins a disagreement, what counts as fresh,
+   and how trusted a record is are decided in glue code, so a proof of the rules says nothing about
+   them.
+
+MAE holds the inventory, the requirements and the evidence as KB nodes, and has an embedded Scheme.
+This ADR adds the piece that decides requirements over them in a way that can be checked.
+
+## Decision
+
+### D1. An untrusted prover, a small kernel, and a certificate for every decided verdict
+
+Each requirement gets one of three verdicts: **pass**, **fail** or **unknown**. A pass or a fail
+carries a **certificate**: a proof object a separate, small **kernel** checks against the snapshot
+without trusting whatever produced it. Anything the kernel can't verify is reported as unknown, so a
+bug in the prover can cost precision, never correctness. This is the certifying-algorithm discipline
+(a witness for both outcomes, checked by a simple checker) and the de Bruijn criterion of proof
+assistants such as Lean (a large untrusted elaborator, a small trusted kernel).
+
+- The **kernel** is `mae_verify::kernel`: no I/O, no parsing, no dependency beyond the crate's own
+  types. It checks a certificate rule by rule and enumerates every domain itself, so a certificate
+  can't omit an element.
+- The **prover** is `mae_verify::prove`: it evaluates a formula and builds the certificate, or reports
+  unknown with the facts that block a decision.
+- A **second kernel** in Lean 4 (`shared/verify/lean`) checks the same certificates, and its soundness
+  is proved in Lean (D5). Lean's checker is the authoritative gate; the Rust kernel is the fast path
+  used while editing. They are kept in agreement by differential testing (D6).
+
+### D2. The model: a snapshot of objects, with unknowns and open kinds
+
+A **snapshot** (`maeverify/1`, JSON) is what the rules are evaluated over:
+
+- `instant`: the evaluation time, an input. Never read from the clock; a report states it.
+- `schema`: each **kind** declares its attributes and their types (`bool`, `int`, `sym`). A
+  **relation kind** also declares the kinds of its `from` and `to` ends. An edge is an object of a
+  relation kind, so it has attributes too (a port, a protocol, "crosses a boundary").
+- `objects`: `{id, kind, attrs}`, plus `from`/`to` for an edge. Loading refuses a duplicate id, an
+  undeclared kind or attribute, a value of the wrong type, and an edge whose end is missing or of the
+  wrong kind.
+- **Every JSON input is read strictly**, because two kernels must read one file the same way: an
+  object that repeats a key is refused (a common JSON reader keeps the last, another may keep the
+  first), a formula or certificate with a field its type does not have is refused, and a symbol
+  constant must be in Unicode NFC (the S-expression reader normalises; JSON must arrive normalised).
+- **Unknown is first-class.** An attribute that is absent is *unknown*. An attribute set to `null`
+  is *known absent*. Neither is false, zero or empty.
+- **Kinds are open unless closed.** `closed` lists the kinds whose set of objects the snapshot claims
+  is complete. Each claim names its **basis** (the ids of objects, typically reconciliation evidence,
+  that justify it) and an `as_of` time. The kernel accepts a claim only when its basis is non-empty
+  and resolves, and `as_of` is no later than the instant and no older than the request's maximum
+  closure age. Every verdict lists the closure claims it relied on. The kernel does not judge what
+  the basis is: any object resolves it. Whether the basis is adequate evidence is for a requirement
+  over the evidence kinds to say, or for the reader of the report, which names every claim used.
+
+**Semantics: truth in every completion.** A *completion* of a snapshot fills each unknown attribute
+with any value of its type or `null`, and adds any finite number of objects of each open kind (with
+any attributes, and, for edges, any ends of the declared kinds). A formula **passes** when it is true
+in every completion, **fails** when it is false in every completion, and is **unknown** otherwise.
+So a pass can't be overturned by any fact the snapshot doesn't have, and an incomplete inventory is
+modelled rather than assumed away. This is the supervaluation reading of a partial model; Kleene's
+strong three-valued logic is sound for it, which is what the kernel's rules implement.
+
+### D3. The formula language
+
+Formulas are data (S-expressions as written, JSON as exchanged), never Scheme to evaluate, and are
+type-checked against the schema before anything runs: an ill-typed formula is refused, not
+evaluated.
+
+```
+term    := INT | #t | #f | "sym" | (attr OBJ KEY) | instant | (+ term term) | (- term term)
+OBJ     := VAR | (from VAR) | (to VAR)
+formula := #t | #f
+         | (= term term) | (< term term) | (<= term term)   ; < and <= on ints only
+         | (has OBJ KEY) | (same OBJ OBJ)
+         | (not f) | (and f ...) | (or f ...) | (implies f f)
+         | (forall (VAR KIND) f) | (exists (VAR KIND) f)
+         | (at-least N (VAR KIND) f KEY)          ; ≥ N objects with distinct known KEY
+         | (no-path (VAR KIND f) (VAR KIND f) (REL ...) [(unless (VAR KIND f) ...)])
+```
+
+- **Atoms** are three-valued: an atom that reads an unknown attribute is unknown. Arithmetic is on
+  64-bit integers; an overflow makes the atom unknown, never wrapped.
+- **`no-path (x K₁ φ) (y K₂ ψ) (R…) (unless (z₁ L₁ β₁) …)`** is graph separation: there is no path
+  of **one or more** edges of kinds `R…`, followed in their direction, from an object of `K₁`
+  satisfying φ to an object of `K₂` satisfying ψ, such that every object after the first — the last
+  included — fails every `unless` selector that applies to it. A selector `(z L β)` applies to the
+  objects of kind `L` only, and names what stops a path: an authentication hop, a mediator. An object
+  satisfying an applicable selector cannot be entered. The `unless` part may be omitted.
+  `(not (no-path …))` says a path exists.
+- **`at-least N (x K) φ KEY`**: at least N objects of `K` satisfy φ with pairwise distinct, known,
+  non-null values of `KEY`: "two independent sources" is `at-least 2` over evidence by its source.
+- There is no recursion except `no-path`, and every quantifier ranges over a finite, named kind.
+
+### D4. The certificate rules
+
+The kernel decides `check(snapshot, env, φ, v, cert)` for a claimed value `v` ∈ {true, false}:
+
+| Formula | Certificate for true | Certificate for false |
+|---|---|---|
+| atom | none: every attribute it reads must be known, and it must evaluate to the claim | same |
+| `not φ` | φ false | φ true |
+| `and` | each conjunct true | one conjunct (index) false |
+| `or` | one disjunct (index) true | each disjunct false |
+| `implies a b` | a false, or b true (tagged) | a true and b false |
+| `forall (x K) φ` | K closed (a valid claim); φ true for **every** object of K, which the kernel enumerates | one object of K, φ false |
+| `exists (x K) φ` | one object, φ true | K closed; φ false for every object |
+| `at-least N` | N objects, φ true for each, KEY known, non-null and pairwise distinct | K closed; each object either has φ false (certified), or is counted; known distinct values + objects with an unknown KEY < N |
+| `no-path` | every `R` closed, and an invariant set I: every object of K₁ is in I or has φ false; for every edge of `R` from a member of I to an object o, either an `unless` selector applying to o is true of it, or o is in I and (o is not of K₂ or ψ(o) is false) | a path: edges of `R` in order, its first object of K₁ with φ true, its last of K₂ with ψ true, every object after the first false for every `unless` selector applying to it |
+
+With every `R` closed no edge can be added, so objects of open kinds can't start or extend a path,
+and a path has at least one edge: that is why the pass rule needs only the existing graph. The
+false-certificate for `forall` and the true-certificate for `exists` need no closure, because a
+completion only adds objects.
+
+### D5. What is proved, in Lean
+
+`shared/verify/lean` is a Lean 4 project (toolchain pinned, no Mathlib). It defines the model, the
+completions, a two-valued evaluator on complete models, and the checker, and proves:
+
+- **Soundness:** if `check M φ true c` accepts, then `eval C φ = true` for every completion C of M;
+  likewise for false.
+- **Consistency:** no snapshot admits certificates for both values of one formula (soundness plus the
+  existence of a completion, which is itself proved, so the soundness theorem is not vacuous).
+- **Information monotonicity:** a verdict decided on a snapshot stays decided, the same way, on any
+  snapshot that refines it (fills unknowns, closes kinds consistently). A corollary of soundness.
+
+The project's build fails on `sorry` or any axiom beyond Lean's standard three (`propext`,
+`Classical.choice`, `Quot.sound`). The Lean checker is compiled into an executable that reads the same
+JSON as the Rust kernel.
+
+**What the proofs do not cover**, stated so nobody reads more into them: the JSON and S-expression
+parsers, the type checker, the snapshot assembler (which collects evidence and verifies its
+signatures), and whether a requirement's formula says what the framework's text means. The last is the
+reason a formula is controlled text with a human approver (D7).
+
+### D6. The two kernels are held together by tests
+
+- Golden fixtures: the same snapshot, formula, verdict and certificate files are accepted or rejected
+  identically by both kernels.
+- Differential testing: random snapshots and formulas, the prover's certificates, and **mutated**
+  certificates (an element dropped, an index moved, a value flipped), through both kernels; any
+  disagreement fails.
+- A brute-force oracle on small snapshots enumerates completions (filling unknowns from the values
+  that matter to the formula, and adding up to N+1 objects per open kind) and checks every verdict
+  the Rust kernel accepts against all of them.
+
+### D7. Requirements, evidence and procedures are data over the same model
+
+There is no special case for evidence or procedures in the logic; they are kinds, and the rules about
+them are formulas, so they are inside the proof rather than in glue code:
+
+- **Evidence** is a kind whose objects record what was observed about which subject, by which
+  method (observed by a probe, declared in configuration, attested by a person, inferred), from
+  which `source` (a catalogue-owned object, so two collectors can't name one upstream system twice),
+  when, and whether the assembler verified its signature. **Trust, freshness, independence and
+  disagreement are formulas over these objects**, written once in a shared library of definitions
+  (`fresh` is "collected no later than the instant and no older than the catalogue's maximum age";
+  a disagreement between two fresh, trusted records is a fail of its own requirement, never silently
+  resolved).
+- **Procedures** are kinds too: a procedure with its steps, an execution with its evidence per step,
+  its performer and its approver. "Every execution's approver is a different person from its
+  performer" compares resolved person identities, not account ids, so an agent acting for a person
+  is that person for this purpose.
+- **Requirements** form a catalogue: an id, the level from which it applies, the formula, a quote of
+  the framework text it implements, and who approved it. A requirement that replaces another for
+  named subjects (a compensating measure) names what it replaces, and both appear in the report.
+  The catalogue is checked for **level monotonicity**: what applies at a level also applies at every
+  higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
+- **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
+  hash, the signer's identity) into objects. It never decides trust, freshness or precedence.
+
+### D8. The report never says "compliant"
+
+A report lists, for each requirement and subject: the verdict; the certificate; for an unknown, the
+facts that block it; the closure claims relied on; the evidence objects a certificate cites; the
+hash of the formula decided. Its header counts pass, fail and unknown, and how many requirements are
+not machine-checkable at all. A pass over an empty domain is flagged as vacuous. The report can be
+exported in the shape of OSCAL assessment results (observations from evidence, one finding per
+requirement), so it can travel to tools that read that format.
+
+### D9. Surfaces
+
+The same core (`mae_verify::api`, JSON text in and out) serves:
+- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-check`, `verify-check-reason` and
+  `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
+- **A `mae-verify` command** for pipelines: `run` and `check`. Exit 0 when every verdict passes, 1 on
+  any fail, 2 on any unknown, refusal or requirement that is not machine-checkable (so a gate never
+  reads "nothing failed" as "everything holds"), 3 on an input error.
+- **The MCP tool `verify_run`**, read-only and pure.
+
+None of them evaluates a formula any other way. Projecting a KB's nodes into a snapshot, by a mapping
+declared as data, is not built yet.
+
+## Prior art
+
+- K. Mehlhorn et al., *Certifying algorithms*, Computer Science Review 5(2), 2011: a witness for every
+  output, both outcomes (a bipartite graph's 2-colouring, or its odd cycle), and a simple checker
+  that makes the main program untrusted. LEDA is built this way.
+- G. Bruns and P. Godefroid, *Model checking partial state spaces with 3-valued temporal logics*,
+  CAV 1999, and Godefroid's later work on three-valued models: Kleene's strong logic over a partial
+  model is sound — a true or false answer holds in every completion; supervaluation is more precise.
+- C. Disselkoen et al., *How we built Cedar: a verification-guided approach*, 2024: Lean models and
+  proofs for an authorization language, held to the Rust implementation by differential random
+  testing. This ADR takes the method and reverses one choice: here Lean also checks every shipped
+  verdict, because the checker is small enough to run.
+- Independent Lean kernels (nanoda, in Rust, among those the Lean reference lists): an independent
+  kernel is a known pattern. Embedding one is rejected for now: the export format it reads was still
+  changing in late 2025, and checking these certificates needs nothing like the full type theory.
+- NIST OSCAL Assessment Results: the vocabulary of observations, relevant evidence and findings used
+  for export. Rejected as the internal model: it is too loose to prove anything about.
+
+## Consequences
+
+- A verdict can be re-checked by anyone with the snapshot, without trusting MAE or its prover.
+- An inventory that is not shown complete can't produce a "for every component" pass. That will
+  surface many unknowns at first; each one names what is missing, which is the useful output.
+- The logic is deliberately small. A requirement that can't be written in it stays outside
+  automation and is counted as such, rather than escaping to code.
+- The Lean toolchain is a CI dependency of changes under `shared/verify/`, not of the rest of MAE.
+
+## Rejected
+
+- **A second, independent evaluator of the rules** (two implementations that must agree on every
+  verdict). Checking certificates is simpler than re-deciding everything, and it moves the trusted
+  part to the smaller program.
+- **Defaulting unknown to false, or open kinds to closed.** Both are the silent decision this ADR
+  exists to remove.
+- **A case-split rule** for supervaluation precision (`P or not P` with P unknown). Deferred: it needs
+  assumptions modelled as constraints on one attribute, which V1 doesn't have.
+- **SMT solving inside the kernel.** A solver is large and is exactly what should not be trusted;
+  it may be used later as a prover that emits certificates.
+
+## Phases
+
+| Phase | What |
+|---|---|
+| V1 | `shared/verify`: model and loading, formula parser and type checker, kernel, prover, brute-force oracle and mutation tests |
+| V2 | Lean: model, completions, checker, soundness and consistency proofs, the axiom gate, the executable checker; golden fixtures shared with V1 |
+| V3 | Differential testing in CI, path-filtered to `shared/verify/` |
+| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built. The OSCAL export is not built yet |
+| V5 | Scheme library, the `mae-verify` command, the MCP tool: built. Projection of a KB into a snapshot: not built yet |
+| V6 | A worked catalogue for one real measure, run end to end by a team that uses it (outside this repo) |
+
+## Adversarial tests (principle #14)
+
+- A snapshot missing an object must not pass a `forall` over an open kind; closing the kind without a
+  basis must be refused.
+- A blocked destination with an edge from a source: `no-path` must pass, and must not be provable
+  false. A path through an object for which an applicable `unless` selector is unknown must not pass.
+- Evidence dated after the instant is not fresh.
+- Every certificate the prover produces, mutated, is rejected by both kernels.
+- A formula that reads an attribute the schema doesn't declare, or compares a symbol with `<`, is
+  refused before evaluation.

@@ -96,6 +96,10 @@ const IMPL_SOURCES: &[(&str, &str)] = &[
         include_str!("../tool_impls/syntax.rs"),
     ),
     (
+        "tool_impls/verify.rs",
+        include_str!("../tool_impls/verify.rs"),
+    ),
+    (
         "executor/ai_exec.rs",
         include_str!("../executor/ai_exec.rs"),
     ),
