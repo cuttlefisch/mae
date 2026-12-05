@@ -116,6 +116,10 @@
             ],
             "description": "ADR-121 Amendment 3 (E11), optional: what a node in service is for when it is not ordinary use."
           },
+          "source": {
+            "type": "string",
+            "description": "ADR-121 Amendment 3 (E11), optional: the source node the node's own :SOURCE: names, whether or not it has ports; listed in sources."
+          },
           "state": {
             "type": "object",
             "description": "Where each source of truth places the component: true when that source says it exists. ADR-121 Amendment 3 (E11): offline is declared, not observed.",
@@ -467,6 +471,19 @@
             "from": {
               "const": "model",
               "description": "ADR-121 Amendment 3 (E9), optional: present on a row only the node's hardware model gives."
+            },
+            "filled": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "ADR-121 Amendment 3 (E9), optional: on a row the node states, the columns it took from its hardware model's row of that name, in name order."
+            },
+            "model_source": {
+              "type": "string",
+              "description": "ADR-121 Amendment 3 (E9, E11), optional: the hardware model's source, when the row took cells from the model; listed in sources. The row's own source is unchanged."
             },
             "panel": {
               "type": "string",
