@@ -33,7 +33,7 @@ MAE exposes ~50 Scheme functions to extension code. They fall into categories:
 ~regex-match?~, ~regex-find-all~, ~regex-captures~, ~regex-captures-all~, ~regex-replace~, ~regex-split~ (linear-time)
 
 ** Collections and text
-~make-hash-table~ and the SRFI 69 ~hash-table-*~ procedures (insertion-ordered), ~sort~, ~list-sort~, ~sort-by~, ~default-compare~, ~make-random-generator~ (seeded, reproducible), ~string-normalize-nfc~, ~string-normalize-nfd~; ~string-foldcase~ is full Unicode case folding.
+~make-hash-table~ and the SRFI 69 ~hash-table-*~ procedures (insertion-ordered), ~sort~, ~list-sort~, ~sort-by~, ~default-compare~, ~make-random-generator~ (seeded, reproducible), ~string-normalize-nfc~, ~string-normalize-nfd~, ~string-normalize-nfkc~, ~string-normalize-nfkd~; ~string-foldcase~ is full Unicode case folding.
 
 ** Searching and splitting strings
 ~string-prefix?~, ~string-suffix?~, ~string-search-forward~, ~string-search-all~, ~string-lines~, ~string-split~, ~string-contains~. These cost a few milliseconds per megabyte; the same work written as a ~string-ref~ / ~substring~ loop costs about seventy times more (~make bench-scheme-scan~ measures both).

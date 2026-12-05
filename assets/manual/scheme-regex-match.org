@@ -14,6 +14,7 @@
 
 All the ~regex-*~ primitives share these rules:
 - *Syntax:* the Rust ~regex~ crate's (Perl-like, Unicode-aware); ~(?i)~ makes a pattern case-insensitive.
+- *Word characters:* ~\w~ follows Unicode (UTS #18): letters, combining marks, decimal digits and connector punctuation. Python's ~re~ differs (no combining marks, but every numeric character), so the same pattern can split text differently: a decomposed "ñ" is one word here and two in Python, and "m²" is "m" here and "m²" in Python. Normalize the text first (~string-normalize-nfc~, or ~string-normalize-nfkc~ to turn "²" into "2") to get the same result in both, or write the class out, such as ~[A-Za-z0-9_]~.
 - *Time:* matching is linear in the input whatever the pattern, so a pattern cannot hang the editor. Backreferences and look-around are not supported, for that reason.
 - *Errors:* an invalid pattern, or one that compiles larger than the option ~scheme_regex_size_limit~ (default 1 MiB), raises an error.
 - *Results* are strings, never byte offsets.

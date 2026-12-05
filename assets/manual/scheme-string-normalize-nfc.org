@@ -9,15 +9,20 @@
 #+begin_src scheme
 (string-normalize-nfc STRING)
 (string-normalize-nfd STRING)
+(string-normalize-nfkc STRING)
+(string-normalize-nfkd STRING)
 #+end_src
 
 STRING in Unicode Normalization Form C (composed) or D (decomposed). Text from different sources can spell "é" as one code point or as "e" plus a combining accent; normalize both sides to NFC before comparing them.
+
+The compatibility forms KC and KD also replace a character by its plain equivalent: "²" becomes "2", "ﬁ" becomes "fi", "½" becomes "1⁄2". That loses the distinction, which is the point when text from different sources must compare or match alike (see ~regex-match?~ on word characters).
 
 ~string-foldcase~, and the ~string-ci~ comparisons that use it, apply full Unicode case folding: "Straße" and "STRASSE" compare equal.
 
 ** Example
 #+begin_src scheme
 (string=? (string-normalize-nfc "e\x301;") "\xe9;") ; => #t
+(string-normalize-nfkc "m\xb2;")                    ; => "m2"
 #+end_src
 
 *Category:* text

@@ -162,6 +162,38 @@ fn the_primitives_through_the_runtime() {
     assert!(e.contains("scheme_regex_size_limit"), "{e}");
 }
 
+/// `\w` is Unicode's word class (UTS #18): letters, combining marks, decimal
+/// digits and connector punctuation. Python's `re` differs: it leaves out
+/// the marks and takes in every numeric character. The documented remedy,
+/// normalizing the text first, is pinned here with the difference itself.
+#[test]
+fn word_characters_follow_unicode_not_python() {
+    let mut rt = SchemeRuntime::new().unwrap();
+    let words = |rt: &mut SchemeRuntime, text: &str| {
+        eval(rt, &format!(r#"(regex-find-all "\\w+" {text})"#))
+    };
+    // A decomposed "ñ" (n + U+0303) stays one word; Python splits it.
+    assert_eq!(words(&mut rt, "\"Pen\u{303}a\""), "(\"Pen\u{303}a\")");
+    // Connector punctuation joins a word.
+    assert_eq!(words(&mut rt, "\"a\u{203f}b\""), "(\"a\u{203f}b\")");
+    // "²" is not a word character; Python's \w takes it.
+    assert_eq!(words(&mut rt, "\"m\u{b2} \u{bd}\""), "(\"m\")");
+    // Normalized, both readings agree.
+    assert_eq!(
+        words(&mut rt, "(string-normalize-nfkc \"m\u{b2}\")"),
+        "(\"m2\")"
+    );
+    assert_eq!(
+        words(&mut rt, "(string-normalize-nfc \"Pen\u{303}a\")"),
+        "(\"Pe\u{f1}a\")"
+    );
+    // An explicit class means the same in every engine.
+    assert_eq!(
+        eval(&mut rt, r#"(regex-find-all "[A-Za-z0-9_]+" "niño_2")"#),
+        r#"("ni" "o_2")"#
+    );
+}
+
 /// End to end: the limit set on the editor (as `:set` does) reaches the
 /// primitive through the runtime's option snapshot. A unit test that fills
 /// the snapshot by hand cannot see a missing get_option arm; this one can.

@@ -406,6 +406,25 @@ fn register_unicode(vm: &mut Vm) {
         tier::PURE,
         |args| Ok(Value::string(args[0].as_str()?.nfd().collect::<String>())),
     );
+
+    // The compatibility forms also replace a character by its plain
+    // equivalent ("²" by "2", "ﬁ" by "fi"), losing the distinction, which is
+    // what makes text from different sources compare and match alike.
+    vm.register_fn(
+        "string-normalize-nfkc",
+        "The string in Unicode Normalization Form KC (compatibility, composed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfkc().collect::<String>())),
+    );
+
+    vm.register_fn(
+        "string-normalize-nfkd",
+        "The string in Unicode Normalization Form KD (compatibility, decomposed)",
+        Arity::Fixed(1),
+        tier::PURE,
+        |args| Ok(Value::string(args[0].as_str()?.nfkd().collect::<String>())),
+    );
 }
 
 /// The string's shared allocation, which the character index is keyed by.
