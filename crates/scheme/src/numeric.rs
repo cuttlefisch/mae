@@ -48,6 +48,7 @@ pub enum Num<'a> {
 }
 
 /// The numeric view of `v`, or `None` for a non-number.
+#[inline]
 pub fn num(v: &Value) -> Option<Num<'_>> {
     match v {
         Value::Int(n) => Some(Num::Fix(*n)),
@@ -59,6 +60,7 @@ pub fn num(v: &Value) -> Option<Num<'_>> {
 }
 
 /// The numeric view of `v`, or a type error naming it.
+#[inline]
 pub fn require(v: &Value) -> Result<Num<'_>, LispError> {
     num(v).ok_or_else(|| LispError::type_error("number", format!("{v}")))
 }
