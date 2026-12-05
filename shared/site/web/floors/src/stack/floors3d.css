@@ -98,7 +98,9 @@
 .mae-floors3d-region,
 .mae-floors3d-layer,
 .mae-floors3d-reset,
-.mae-floors-here-toggle {
+.mae-floors-here-toggle,
+.mae-floors3d-faceplate-close,
+.mae-faceplate-cell {
   box-sizing: border-box;
   min-width: 0;
   min-height: 0;
@@ -317,6 +319,70 @@ button.mae-floors3d-region[data-lit="selected"] {
 .is-focusing .mae-floors3d-controls {
   right: calc(58% + 12px);
 }
+.is-faceplate .mae-floors3d-controls {
+  right: calc(var(--floors-faceplate-width) + 12px);
+}
+.is-focusing.is-faceplate .mae-floors3d-controls {
+  right: calc(58% + var(--floors-faceplate-width) + 12px);
+}
+/* A device's faceplate (B12), beside the stage. */
+.mae-floors3d {
+  --floors-faceplate-width: min(360px, 40%);
+}
+.mae-floors3d-faceplate {
+  flex: 0 0 var(--floors-faceplate-width);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--floors-rim);
+  background: var(--floors-panel);
+  color: var(--floors-text);
+}
+.mae-floors3d-faceplate[hidden] {
+  display: none;
+}
+.mae-floors3d-faceplate-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 12px 4px 18px;
+}
+.mae-floors3d-faceplate-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    600 18px system-ui,
+    sans-serif;
+}
+.mae-floors3d-faceplate-close {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--floors-rim);
+  border-radius: 4px;
+  background: var(--floors-panel);
+  color: var(--floors-text);
+  font:
+    18px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.mae-floors3d-faceplate-close:focus-visible {
+  outline: 3px solid var(--floors-accent);
+  outline-offset: 1px;
+}
+.mae-floors3d-faceplate-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 18px 18px;
+}
 .mae-floors3d-focus {
   flex: 0 0 58%;
   display: flex;
@@ -500,6 +566,8 @@ button.mae-floors3d-region[data-lit="selected"] {
   height: var(--faceplate-cell);
   min-width: 0;
   min-height: 0;
+  max-width: none;
+  max-height: none;
   margin: 0;
   padding: 0;
   border: 2px solid var(--faceplate-rim);
@@ -510,7 +578,11 @@ button.mae-floors3d-region[data-lit="selected"] {
     400 10px/11px system-ui,
     sans-serif;
   letter-spacing: normal;
+  word-spacing: normal;
   text-transform: none;
+  text-indent: 0;
+  text-align: center;
+  vertical-align: baseline;
   cursor: pointer;
 }
 .mae-faceplate-mark {

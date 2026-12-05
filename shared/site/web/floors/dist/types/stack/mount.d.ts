@@ -1,4 +1,5 @@
 import { type FloorModel } from "../model";
+import { type FaceplateStrings } from "../faceplate-dom";
 import type { Filters } from "../selection";
 import { type Renderer, type Scene, type StackCamera, type StackTheme } from "./contract";
 import { type FloorTree } from "./group-tree";
@@ -19,6 +20,8 @@ export interface StackStrings {
     showDevices: string;
     /** On a region collapsed to a count (B11): what double-click does. */
     showMembers: string;
+    /** The faceplate panel's close button (B12). */
+    closeFaceplate: string;
 }
 /** A U span as a rack label reads it, top U first: "U5–4", or "U7" for one U. */
 export declare function formatU([lo, hi]: readonly [number, number]): string;
@@ -56,6 +59,17 @@ export interface StackOptions {
      * focused floor is shown in the stack only.
      */
     focusGraph?: FocusGraph;
+    /**
+     * Where a device's faceplate (B12) shows when it is double-clicked or
+     * `centreOn` or `faceplate` is called on it: "own" (the default), in the
+     * view's panel beside the stage; "host", nowhere, the host drawing it on
+     * `onFaceplate` (renderFaceplate draws the same).
+     */
+    faceplate?: "own" | "host";
+    /** A device's faceplate opened (its id) or closed (null), in either mode. */
+    onFaceplate?: (id: string | null) => void;
+    /** Words for the view's own faceplate panel, instead of the locale's. */
+    faceplateStrings?: Partial<FaceplateStrings>;
     /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
     renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -75,9 +89,16 @@ export interface StackHandle {
      * Centre the view on a node or region (what double-click does). On a rack
      * whose devices are too small to click, also zoom in until they are not
      * (B9); on a region collapsed to a count, or an element hidden in one,
-     * until it opens (B11). An unknown id does nothing.
+     * until it opens (B11). On a device with a port table, also open its
+     * faceplate (B12). An unknown id does nothing.
      */
     centreOn(id: string): void;
+    /**
+     * Open a device's faceplate (B12), or close it with null: in the view's
+     * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
+     * table closes it.
+     */
+    faceplate(id: string | null): void;
     /**
      * Whether a rack's devices are too small to click at the current camera:
      * some item drawn in its elevation is thinner on screen than MIN_BLOCK_HIT.
@@ -86,11 +107,14 @@ export interface StackHandle {
      */
     thinIn(rackId: string): boolean;
     /**
-     * Whether an element is drawn as, or hidden in, a region collapsed to a
-     * count at the current camera (B11): its members are too small to click.
-     * `centreOn` zooms in until it is not. False for an unknown id.
+     * Whether a region collapsed to a count at the current camera (B11) folds
+     * an element: "self" when it is the region drawn as a chip, "inside" when
+     * it is hidden in one, false otherwise (an unknown id included). Only a
+     * region's own node id can be "self"; a group's parent and a bucket's kind
+     * are never folded. Both strings are truthy. `centreOn` zooms in until it
+     * is false.
      */
-    collapsed(id: string): boolean;
+    collapsed(id: string): "self" | "inside" | false;
     destroy(): void;
 }
 /** The theme's CSS custom properties, with their defaults (light). */

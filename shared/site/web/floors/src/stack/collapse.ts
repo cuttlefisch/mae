@@ -258,8 +258,18 @@ function colliding(
  * elsewhere, and an unplaced bucket after a kind.
  */
 export function isFolded(c: Collapse, id: string): boolean {
-  if (c.hidden.has(id)) return true;
-  for (const x of c.regions.values()) if (x.role === "region" && x.id === id) return true;
+  return foldOf(c, id) !== false;
+}
+
+/**
+ * How a collapse folds an element: "inside" when it is hidden in a collapsed
+ * region, "self" when it is a region drawn as a chip, false otherwise. Only a
+ * region's own node id can be "self": a group's parent is drawn elsewhere and
+ * a bucket's id is a kind.
+ */
+export function foldOf(c: Collapse, id: string): "self" | "inside" | false {
+  if (c.hidden.has(id)) return "inside";
+  for (const x of c.regions.values()) if (x.role === "region" && x.id === id) return "self";
   return false;
 }
 

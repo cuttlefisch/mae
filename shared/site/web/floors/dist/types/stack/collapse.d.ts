@@ -66,6 +66,13 @@ export declare function collapseFloors(trees: readonly FloorTree[], size: (floor
  * elsewhere, and an unplaced bucket after a kind.
  */
 export declare function isFolded(c: Collapse, id: string): boolean;
+/**
+ * How a collapse folds an element: "inside" when it is hidden in a collapsed
+ * region, "self" when it is a region drawn as a chip, false otherwise. Only a
+ * region's own node id can be "self": a group's parent is drawn elsewhere and
+ * a bucket's id is a kind.
+ */
+export declare function foldOf(c: Collapse, id: string): "self" | "inside" | false;
 /** No region collapsed. */
 export declare const NOTHING_COLLAPSED: Collapse;
 /** Whether two collapses hide the same regions (the scene need not be rebuilt). */
