@@ -141,7 +141,7 @@ pub async fn list(
 
 /// One node of the published list, from its in-force revision `r`.
 fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
-    let Some(node) = super::published_anchors::verified(r, src) else {
+    let Some(node) = super::published_anchors::verified(&r.source_sha256, &r.version, src) else {
         return json!({"id": r.node_id, "unavailable": true});
     };
     let mut m: Map<String, Value> = crate::kb_query::content_fields(&node, body_format, &r.kb_id);

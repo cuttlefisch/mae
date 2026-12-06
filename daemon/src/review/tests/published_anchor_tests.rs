@@ -83,6 +83,18 @@ async fn a_reader_resolves_a_published_headline_and_never_a_draft_one() {
     );
     let m = get_as(&env, &env.editor, "sec-later").await.unwrap();
     assert_eq!(m["node_id"], json!("n1"), "{m}");
+    // A member asking for the published view gets the reader's answers.
+    let p = |id: &str| json!({"kb_id": KB, "node_id": id, "view": "published"});
+    let m = call(&env, &env.editor, "kb/query.get", p("sec-pub"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (m["node_id"].clone(), m["anchor"].clone()),
+        (json!("n1"), json!("sec-pub"))
+    );
+    assert_eq!(m["title"], json!("Approved n1"), "{m}");
+    let e = call(&env, &env.editor, "kb/query.get", p("sec-draft")).await;
+    assert_eq!(err_kind(e), "node_not_in_kb");
 }
 
 /// Drafts neither split nor add a published claim: a draft holding the same
@@ -93,7 +105,8 @@ async fn a_reader_resolves_a_published_headline_and_never_a_draft_one() {
 async fn only_published_holders_count_and_two_are_never_settled_by_a_pick() {
     let env = env().await;
     policy(&env, json!({})).await;
-    set_body(&env, "n1", &["sec-one", "sec-two"]).await;
+    // n1 also holds a headline whose id is n3's own: the node wins.
+    set_body(&env, "n1", &["sec-one", "sec-two", "n3"]).await;
     set_body(&env, "n3", &["sec-two"]).await;
     let rq = approved(&env, &["n1", "n3"]).await;
     into_force(&env, &rq).await;
@@ -112,6 +125,43 @@ async fn only_published_holders_count_and_two_are_never_settled_by_a_pick() {
     let e = get_as(&env, &env.viewer, "sec-two").await.unwrap_err();
     assert_eq!(kind(&e), "ambiguous_anchor");
     assert_eq!(named(&e), json!(["n1", "n3"]));
+    assert!(!e.message.contains("n2"), "{}", e.message);
+
+    let own = get_as(&env, &env.viewer, "n3").await.unwrap();
+    assert_eq!(own["node_id"], json!("n3"), "{own}");
+    assert!(
+        own.get("anchor").is_none(),
+        "a node's own id is never an anchor: {own}"
+    );
+}
+
+/// A frozen source that no longer verifies (a damaged store: the trigger
+/// that keeps sources immutable is dropped to make one) turns a miss into a
+/// fault through `kb/query.get`, never an absence, since that source might
+/// hold the id; the message does not say how many are damaged.
+#[tokio::test]
+async fn a_damaged_published_source_is_a_fault_never_an_absence() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    set_body(&env, "n1", &["sec-a"]).await;
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    // Damaged before any lookup read it (a source once read is never read
+    // again: it is immutable).
+    env.store
+        .review_write(|c| {
+            c.execute("DROP TRIGGER kb_review_sources_no_update")?;
+            Ok(c.execute("UPDATE kb_review_sources SET content = x'00'")?)
+        })
+        .await
+        .unwrap();
+    let e = get_as(&env, &env.viewer, "sec-zz").await.unwrap_err();
+    assert_eq!(kind(&e), "internal", "{e:?}");
+    assert!(
+        !e.message.chars().any(|c| c.is_ascii_digit()),
+        "{}",
+        e.message
+    );
 }
 
 /// A new revision entering into force moves the claims at once: the

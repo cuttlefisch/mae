@@ -33,8 +33,8 @@ filter = "test(a_review_event_moves_the_published_claims)"
 ref = "a review event moves the published claims at once"
 [[mutant.edit]]
 file = "daemon/src/review/published_anchors.rs"
-find = '''    if let Some((_, c)) = cached.filter(|(h, _)| *h == head) {'''
-replace = '''    if let Some((_, c)) = cached.filter(|_| true) {'''
+find = '''    let hit = |head: &Head| cached(store, kb_id).filter(|(h, _)| h == head);'''
+replace = '''    let hit = |_head: &Head| cached(store, kb_id);'''
 
 [[mutant]]
 id = "published-anchors/no-recheck"
@@ -53,6 +53,39 @@ runner = "daemon"
 targets = ["--lib"]
 filter = "test(an_unreadable_source_makes_one_holder_or_none_a_fault)"
 ref = "an unreadable in-force source makes one holder or none a fault"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        if self.unreadable > 0 {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "published-anchors/no-reuse"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a rebuild decodes only the revisions it has not read from the same source"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''            let read = match kept {'''
+replace = '''            let read = match None::<&Read> {'''
+
+[[mutant]]
+id = "published-anchors/kept-after-force"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a revision no longer in force holds no claim"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        let mut revs = BTreeMap::new();'''
+replace = '''        let mut revs = old.map(|o| o.revs.clone()).unwrap_or_default();'''
+
+[[mutant]]
+id = "published-anchors/unreadable-ignored-e2e"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_damaged_published_source_is_a_fault_never_an_absence)"
+ref = "a damaged published source is a fault through kb/query.get"
 [[mutant.edit]]
 file = "daemon/src/review/published_anchors.rs"
 find = '''        if self.unreadable > 0 {'''

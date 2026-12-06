@@ -159,6 +159,9 @@ pub struct DocStore {
     /// event they were derived at (`review::published_anchors`).
     pub(crate) published_anchors:
         std::sync::Mutex<HashMap<String, crate::review::published_anchors::Cached>>,
+    /// Held while a KB's published anchor claims are rebuilt, so a burst of
+    /// lookups after a review event builds once.
+    pub(crate) published_anchor_builds: Mutex<()>,
     /// The live site's derived KBs (ADR-119 D6, first step).
     site_cache: crate::site_cache::SiteCache,
     /// Per-KB LOCAL self-protection blocklist (ADR-039 A2, #162): principals this
@@ -443,6 +446,7 @@ impl DocStore {
             kb_access_generations: std::sync::Mutex::new(HashMap::new()),
             published_blobs: std::sync::Mutex::new(HashMap::new()),
             published_anchors: std::sync::Mutex::new(HashMap::new()),
+            published_anchor_builds: Mutex::new(()),
             site_cache: crate::site_cache::SiteCache::default(),
             kb_blocklists: RwLock::new(HashMap::new()),
             derive_cache: RwLock::new(HashMap::new()),
