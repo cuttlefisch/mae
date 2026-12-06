@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-VERSION="0.14.264"  # updated by version-bump workflow
+VERSION="0.14.265"  # updated by version-bump workflow
 
 BINARIES="mae mae-mcp-shim mae-daemon"
 SERVICES="mae-daemon"
