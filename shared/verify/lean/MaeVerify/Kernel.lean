@@ -7,9 +7,9 @@ The Lean twin of `shared/verify/src/kernel.rs`: it checks a certificate for a cl
 of a formula on a snapshot, never searching. `Soundness.lean` proves that an accepted check
 holds in every completion of the snapshot.
 
-Stage 1 covers atoms, the connectives and the two quantifiers. `atLeast` and `noPath`
-accept no certificate yet, which is trivially sound; the Rust kernel's rules for them are
-stage 2 and 3.
+Stages 1 and 2 cover atoms, the connectives, the two quantifiers and `atLeast`.
+`noPath` accepts no certificate yet, which is trivially sound; the Rust kernel's rule for it
+is stage 3.
 -/
 
 namespace MaeVerify
@@ -139,6 +139,26 @@ def Snapshot.objectOf (S : Snapshot) (id k : String) : Option Nat :=
   (List.range S.objects.length).find? fun i =>
     S.objects[i]?.map (fun o => (o.id, o.kind)) == some (id, k)
 
+/-- What the snapshot says about `key` on the object at `i`. -/
+def Snapshot.cellAt (S : Snapshot) (i : Nat) (key : String) : Option Cell :=
+  S.objects[i]?.map (·.cell key)
+
+def Item.ident : Item → String
+  | .mk id _ => id
+
+/-- The objects an `atLeastFalse` certificate excludes. -/
+def Snapshot.excludedIdx (S : Snapshot) (k : String) (items : List Item) : List Nat :=
+  items.filterMap fun it => S.objectOf it.ident k
+
+/-- How many distinct `key` values the objects of `k` outside `out` can still have: the
+distinct known values, plus one for every unknown cell (`at_least_false`). -/
+def Snapshot.remaining (S : Snapshot) (k key : String) (out : List Nat) : Nat :=
+  let rest := (S.ofKind k).filter fun i => !out.contains i
+  (rest.filterMap fun i => match S.cellAt i key with
+    | some (.known x) => some x
+    | _ => none).eraseDups.length +
+  rest.countP fun i => S.cellAt i key == some .unknown
+
 mutual
   /-- `check S env φ b c`: the certificate `c` proves that `φ` has value `b`. -/
   def check (S : Snapshot) (env : Env) : Formula → Bool → Cert → Bool
@@ -169,7 +189,36 @@ mutual
       match S.objectOf id k with
       | some i => check S ((v, i) :: env) body true c
       | none => false
+    | .atLeast n v k body key, true, .atLeastTrue items =>
+      items.length == n && checkWitnesses S env v k body key [] items
+    | .atLeast n v k body key, false, .atLeastFalse excluded =>
+      S.closedOk k && checkExcluded S env v k body excluded &&
+        decide (S.remaining k key (S.excludedIdx k excluded) < n)
     | _, _, _ => false
+
+  /-- `at_least_true`: each item an object of the kind, its key known and unlike every
+  earlier item's, and the body true of it. -/
+  def checkWitnesses (S : Snapshot) (env : Env) (v k : String) (body : Formula)
+      (key : String) : List Val → List Item → Bool
+    | _, [] => true
+    | seen, .mk id c :: items =>
+      match S.objectOf id k with
+      | none => false
+      | some i =>
+        match S.cellAt i key with
+        | some (.known x) =>
+          !seen.contains x && check S ((v, i) :: env) body true c &&
+            checkWitnesses S env v k body key (x :: seen) items
+        | _ => false
+
+  /-- `at_least_false`'s excluded objects: each of the kind, with the body false. -/
+  def checkExcluded (S : Snapshot) (env : Env) (v k : String) (body : Formula) :
+      List Item → Bool
+    | [] => true
+    | .mk id c :: items =>
+      match S.objectOf id k with
+      | some i => check S ((v, i) :: env) body false c && checkExcluded S env v k body items
+      | none => false
 
   /-- One certificate per operand, in order. -/
   def checkAll (S : Snapshot) (env : Env) : List Formula → Bool → List Cert → Bool

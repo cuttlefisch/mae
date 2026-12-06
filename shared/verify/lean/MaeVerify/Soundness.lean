@@ -237,16 +237,131 @@ theorem objectOf_mem (hc : Completes S M) {id k : String} {i : Nat}
   simp only [List.mem_filter, List.mem_range]
   exact ⟨(List.getElem?_eq_some_iff.mp hm).1, by simp [hm, hkeep.kind, hpo]⟩
 
-/-- **T1, stage 1.** A certificate the kernel accepts gives the formula that value in
-every completion of the snapshot: connectives and the quantifiers. -/
+/-! ## Distinct counts (stage 2) -/
+
+theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] : ∀ (l : List α), l.eraseDups.Nodup
+  | [] => by simp
+  | a :: as => by
+    rw [List.eraseDups_cons, List.nodup_cons]
+    have : (as.filter fun b => !b == a).length < as.length + 1 :=
+      Nat.lt_add_one_of_le (List.length_filter_le _ _)
+    exact ⟨by simp [List.mem_eraseDups], nodup_eraseDups _⟩
+  termination_by l => l.length
+
+theorem eraseDups_length_le {α : Type} [BEq α] [LawfulBEq α] (l : List α) :
+    l.eraseDups.length ≤ l.length :=
+  (nodup_eraseDups l).length_le_of_subset (by intro x hx; exact List.mem_eraseDups.mp hx)
+
+/-- `n` distinct values, all among `ys`, are at most `ys`'s distinct count. -/
+theorem length_le_distinct {α : Type} [BEq α] [LawfulBEq α] {xs ys : List α} (hx : xs.Nodup)
+    (h : ∀ x ∈ xs, x ∈ ys) : xs.length ≤ ys.eraseDups.length :=
+  hx.length_le_of_subset (by intro x hm; exact List.mem_eraseDups.mpr (h x hm))
+
+theorem distinct_mono {α : Type} [BEq α] [LawfulBEq α] {xs ys : List α}
+    (h : ∀ x ∈ xs, x ∈ ys) : xs.eraseDups.length ≤ ys.eraseDups.length :=
+  length_le_distinct (nodup_eraseDups xs) (fun x hm => h x (List.mem_eraseDups.mp hm))
+
+theorem distinct_append_le {α : Type} [BEq α] [LawfulBEq α] (xs ys : List α) :
+    (xs ++ ys).eraseDups.length ≤ xs.eraseDups.length + ys.length := by
+  rw [List.eraseDups_append, List.length_append]
+  have h1 := eraseDups_length_le (ys.removeAll xs)
+  have h2 : (ys.removeAll xs).length ≤ ys.length := by
+    simp only [List.removeAll]; exact List.length_filter_le _ _
+  omega
+
+theorem filterMap_length_le_countP {α β : Type} {f : α → Option β} {p : α → Bool} :
+    ∀ (l : List α), (∀ i ∈ l, (f i).isSome → p i = true) → (l.filterMap f).length ≤ l.countP p
+  | [], _ => by simp
+  | i :: l, h => by
+    have ih := filterMap_length_le_countP l (fun j hj => h j (List.mem_cons_of_mem _ hj))
+    rw [List.filterMap_cons, List.countP_cons]
+    cases hf : f i with
+    | none => simp only; omega
+    | some y =>
+      have := h i (List.mem_cons_self ..) (by simp [hf])
+      simp [this]; omega
+
+theorem keysWhere_cons {env : Env} {v : String} {body : Formula} {key : String} {i : Nat}
+    {is : List Nat} : M.keysWhere env v body key (i :: is) =
+      (if M.eval ((v, i) :: env) body = true then
+        (M.objects[i]?.bind fun ob => ob.attrs key).toList else []) ++
+      M.keysWhere env v body key is := by
+  rw [Model.keysWhere]
+  by_cases he : M.eval ((v, i) :: env) body = true
+  · simp only [he, ite_true]
+    cases hb : (M.objects[i]?.bind fun ob => ob.attrs key) <;> simp
+  · simp [he]
+
+theorem mem_keysWhere {env : Env} {v : String} {body : Formula} {key : String} {x : Val} :
+    ∀ (is : List Nat), x ∈ M.keysWhere env v body key is ↔
+      ∃ i ∈ is, M.eval ((v, i) :: env) body = true ∧
+        (M.objects[i]?.bind fun ob => ob.attrs key) = some x
+  | [] => by simp [Model.keysWhere]
+  | i :: is => by
+    rw [keysWhere_cons, List.mem_append, mem_keysWhere is]
+    by_cases he : M.eval ((v, i) :: env) body = true
+    · cases hb : (M.objects[i]?.bind fun ob => ob.attrs key) with
+      | none => simp [he, hb]
+      | some y =>
+        simp only [he, ite_true, Option.toList_some, List.mem_singleton]
+        constructor
+        · rintro (rfl | ⟨j, hj, he', hb'⟩)
+          · exact ⟨i, List.mem_cons_self .., he, hb⟩
+          · exact ⟨j, List.mem_cons_of_mem _ hj, he', hb'⟩
+        · rintro ⟨j, hj, he', hb'⟩
+          rcases List.mem_cons.mp hj with rfl | hj
+          · rw [hb] at hb'; exact Or.inl (Option.some.inj hb').symm
+          · exact Or.inr ⟨j, hj, he', hb'⟩
+    · simp [he]
+
+/-- A known cell is that value in every completion. -/
+theorem cellAt_known (hc : Completes S M) {i : Nat} {key : String} {x : Val}
+    (h : S.cellAt i key = some (.known x)) :
+    (M.objects[i]?.bind fun ob => ob.attrs key) = some x := by
+  unfold Snapshot.cellAt at h
+  cases hs : S.objects[i]? with
+  | none => simp [hs] at h
+  | some o =>
+    simp only [hs, Option.map_some, Option.some.injEq] at h
+    obtain ⟨m, hm, hk⟩ := hc.keeps i o hs
+    simp [hm, hk.known key x h]
+
+/-- A known-absent cell is absent in every completion. -/
+theorem cellAt_absent (hc : Completes S M) {i : Nat} {key : String}
+    (h : S.cellAt i key = some .absent) :
+    (M.objects[i]?.bind fun ob => ob.attrs key) = none := by
+  unfold Snapshot.cellAt at h
+  cases hs : S.objects[i]? with
+  | none => simp [hs] at h
+  | some o =>
+    simp only [hs, Option.map_some, Option.some.injEq] at h
+    obtain ⟨m, hm, hk⟩ := hc.keeps i o hs
+    simp [hm, hk.absent key h]
+
+/-- Every object of a kind has a cell for every key. -/
+theorem cellAt_ofKind {k : String} {i : Nat} (h : i ∈ S.ofKind k) (key : String) :
+    ∃ cl, S.cellAt i key = some cl := by
+  unfold Snapshot.ofKind at h
+  simp only [List.mem_filter, List.mem_range] at h
+  exact ⟨S.objects[i].cell key, by simp [Snapshot.cellAt, List.getElem?_eq_getElem h.1]⟩
+
+/-- **T1, stages 1 and 2.** A certificate the kernel accepts gives the formula that value in
+every completion of the snapshot: atoms, connectives, the quantifiers and `atLeast`. -/
 theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (c : Cert)
     (h : check S env φ b c = true) : M.eval env φ = b := by
   revert h
   apply check.induct S
     (motive_1 := fun env φ b c => check S env φ b c = true → M.eval env φ = b)
-    (motive_2 := fun env v body b dom items => checkEach S env v body b dom items = true →
+    (motive_2 := fun env v k body excluded => checkExcluded S env v k body excluded = true →
+      ∀ i ∈ S.excludedIdx k excluded, M.eval ((v, i) :: env) body = false)
+    (motive_3 := fun env v k body key seen items =>
+      checkWitnesses S env v k body key seen items = true → seen.Nodup →
+      (∀ x ∈ seen, x ∈ M.keysWhere env v body key (M.ofKind k)) →
+      ∃ out : List Val, out.Nodup ∧ out.length = seen.length + items.length ∧
+        ∀ x ∈ out, x ∈ M.keysWhere env v body key (M.ofKind k))
+    (motive_4 := fun env v body b dom items => checkEach S env v body b dom items = true →
       ∀ i ∈ dom, M.eval ((v, i) :: env) body = b)
-    (motive_3 := fun env ps b cs => checkAll S env ps b cs = true →
+    (motive_5 := fun env ps b cs => checkAll S env ps b cs = true →
       (b = true → M.evalAll env ps = true) ∧ (b = false → M.evalAny env ps = false))
   -- atom
   · intro env φ b h
@@ -325,8 +440,63 @@ theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (
     exact (evalExists_iff _).mpr ⟨i, objectOf_mem hc hi, ih h⟩
   · intro env v k body id c hi h
     simp [check, hi] at h
+  -- at-least true: n distinct present keys among objects with the body true
+  · intro env n v k body key items ih h
+    simp only [check, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨out, hnd, hlen, hsub⟩ := ih h.2 List.nodup_nil (by simp)
+    simp only [Model.eval, decide_eq_true_eq]
+    have := length_le_distinct hnd hsub
+    simp at hlen
+    omega
+  -- at-least false: the kind closed, and fewer than n distinct keys can remain
+  · intro env n v k body key excluded ih h
+    simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hk, hex⟩, hlt⟩ := h
+    simp only [Model.eval, ofKind_closed hc hk, decide_eq_false_iff_not, Nat.not_le]
+    refine Nat.lt_of_le_of_lt ?_ hlt
+    let out := S.excludedIdx k excluded
+    let rest := (S.ofKind k).filter fun i => !out.contains i
+    let known := rest.filterMap fun i => match S.cellAt i key with
+      | some (.known x) => some x
+      | _ => none
+    let unk := rest.filterMap fun i =>
+      if S.cellAt i key = some .unknown then (M.objects[i]?.bind fun ob => ob.attrs key)
+      else none
+    have hsub : ∀ x ∈ M.keysWhere env v body key (S.ofKind k), x ∈ known ++ unk := by
+      intro x hx
+      obtain ⟨i, hi, he, hb⟩ := (mem_keysWhere _).mp hx
+      have hin : i ∈ rest := by
+        refine List.mem_filter.mpr ⟨hi, ?_⟩
+        cases hc' : out.contains i with
+        | false => rfl
+        | true =>
+          have := ih hex i (by simpa [out] using hc')
+          simp [he] at this
+      obtain ⟨cl, hcl⟩ := cellAt_ofKind hi key
+      cases cl with
+      | known y =>
+        have := cellAt_known hc hcl
+        rw [hb] at this
+        cases this
+        exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨i, hin, by simp [hcl]⟩)
+      | absent =>
+        have := cellAt_absent hc hcl
+        rw [hb] at this
+        cases this
+      | unknown =>
+        exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨i, hin, by simp [hcl, hb]⟩)
+    have h1 := distinct_mono hsub
+    have h2 := distinct_append_le known unk
+    have h3 : unk.length ≤ rest.countP fun i => S.cellAt i key == some .unknown := by
+      apply filterMap_length_le_countP
+      intro i _ hs
+      by_cases hu : S.cellAt i key = some .unknown
+      · simp [hu]
+      · simp [hu] at hs
+    show _ ≤ known.eraseDups.length + rest.countP fun i => S.cellAt i key == some .unknown
+    omega
   -- every other certificate is refused
-  · intro t env x b n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 h
+  · intro t env x b n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 h
     unfold check at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
   -- checkAll
@@ -340,6 +510,38 @@ theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (
   · intro t env x b n1 n2 h
     unfold checkAll at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  -- checkExcluded
+  · intro env v k body h i hi
+    simp [Snapshot.excludedIdx] at hi
+  · intro env v k body id c items i hi ih1 ih2 h j hj
+    simp only [checkExcluded, hi, Bool.and_eq_true] at h
+    simp only [Snapshot.excludedIdx, List.filterMap_cons, Item.ident, hi, List.mem_cons] at hj
+    rcases hj with rfl | hj
+    · exact ih1 h.1
+    · exact ih2 h.2 j hj
+  · intro env v k body id c items hi h
+    simp [checkExcluded, hi] at h
+  -- checkWitnesses
+  · intro env v k body key seen h hnd hseen
+    exact ⟨seen, hnd, by simp, hseen⟩
+  · intro env v k body key seen id c items hi h
+    simp [checkWitnesses, hi] at h
+  · intro env v k body key seen id c items i hi x hx ih1 ih3 h hnd hseen
+    simp only [checkWitnesses, hi, hx, Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨⟨hnot, hb⟩, hrest⟩ := h
+    have hnot : x ∉ seen := by simpa using hnot
+    have hxK : x ∈ M.keysWhere env v body key (M.ofKind k) :=
+      (mem_keysWhere _).mpr ⟨i, objectOf_mem hc hi, ih1 hb, cellAt_known hc hx⟩
+    obtain ⟨out, hnd', hlen, hsub⟩ := ih3 hrest (List.nodup_cons.mpr ⟨hnot, hnd⟩)
+      (by intro y hy; rcases List.mem_cons.mp hy with rfl | hy; exact hxK; exact hseen y hy)
+    exact ⟨out, hnd', by simp at hlen ⊢; omega, hsub⟩
+  · intro env v k body key seen id c items i hi hn h
+    simp only [checkWitnesses, hi] at h
+    first
+      | (simp at h; done)
+      | (split at h
+         · exact absurd ‹_› (hn _)
+         · simp at h)
   -- checkEach
   · intro env v body b h i hi
     simp at hi
