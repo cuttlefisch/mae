@@ -1680,6 +1680,10 @@
           "kind": "mod"
         },
         {
+          "name": "oscal",
+          "kind": "mod"
+        },
+        {
           "name": "project",
           "kind": "mod"
         },

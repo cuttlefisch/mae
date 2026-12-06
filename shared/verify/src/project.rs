@@ -701,7 +701,7 @@ fn clock(p: &str) -> Option<i64> {
 }
 
 /// Days since 1970-01-01 of a `YYYY-MM-DD` date (Hinnant's algorithm).
-fn civil_days(s: &str) -> Option<i64> {
+pub(crate) fn civil_days(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let shape = b.iter().enumerate().all(|(i, c)| match i {
         4 | 7 => *c == b'-',

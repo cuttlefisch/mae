@@ -958,7 +958,7 @@ core's graph module; never a free 3D cloud.
 - **Tests:** an invented RFC 5737 estate with an oracle; performance lives in a non-gating
   benchmark.
 
-**ADR-123** (*accepted, design; phased V1–V6; V1, V5 and most of V4 built*): **certified verdicts over typed system
+**ADR-123** (*accepted, design; phased V1–V6; V1, V4 and V5 built*): **certified verdicts over typed system
 models.** `mae-verify` (`shared/verify`) decides requirements written as formulas over a typed
 snapshot of a system model and its evidence, and every pass or fail carries a certificate that a
 small kernel re-checks.
@@ -968,6 +968,9 @@ small kernel re-checks.
   becomes unknown, reported as a prover defect, never a pass. A Lean twin kernel (V2) is planned.
 - **Surfaces:** the `(mae verify)` Scheme library, the `mae-verify` command and the read-only MCP
   tools `verify_run` and `kb_verify`, all over `mae_verify::api`.
+- **OSCAL export (D8):** OSCAL 1.1.3 assessment results, where only a checked pass is `satisfied`
+  and every finding states its verdict. The inputs are named by SHA-256, the UUIDs are version 5,
+  and an id OSCAL cannot carry is refused, never rewritten.
 - **KB projection (D10):** a mapping declared as data selects nodes by tag or property, never by
   kind, and turns properties and links into objects and edges. Lost information is unknown, never a
   guess: an unplaceable edge drops its kind's closure claim, and every closure claim needs a

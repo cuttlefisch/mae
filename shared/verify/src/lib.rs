@@ -19,6 +19,7 @@ pub mod define;
 pub mod formula;
 pub mod kernel;
 pub mod model;
+pub mod oscal;
 pub mod project;
 pub mod prove;
 pub mod report;
@@ -35,6 +36,8 @@ mod catalogue_tests;
 mod forge;
 #[cfg(test)]
 mod oracle;
+#[cfg(test)]
+mod oscal_tests;
 #[cfg(test)]
 mod project_tests;
 #[cfg(test)]

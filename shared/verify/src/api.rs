@@ -8,8 +8,9 @@ use crate::cert::Cert;
 use crate::formula::{parse, typecheck};
 use crate::kernel::{check, Policy};
 use crate::model::{exact, strict_json, Snapshot};
+use crate::oscal::{assessment_results, sha256_hex, Inputs};
 use crate::project::{project, KbNodes, Mapping};
-use crate::report::{run, Catalogue};
+use crate::report::{run, Catalogue, Report};
 
 /// Decide a catalogue against a snapshot at `level` (every requirement when
 /// `None`) and return the report as JSON.
@@ -60,4 +61,32 @@ pub fn project_json(nodes: &str, mapping: &str, instant: i64) -> Result<String, 
         serde_json::from_value(strict_json(mapping)?).map_err(|e| format!("mapping: {e}"))?;
     let p = project(&n, &m, instant)?;
     serde_json::to_string_pretty(&p).map_err(|e| e.to_string())
+}
+
+/// Decide a catalogue against a snapshot, as [`run_json`] does, and export
+/// the report as OSCAL assessment results (ADR-123 D8). The export names
+/// both inputs by the SHA-256 of the text given here. Returns the report
+/// too, for a caller that needs its counts.
+pub fn oscal(
+    snapshot: &str,
+    catalogue: &str,
+    level: Option<&str>,
+) -> Result<(Report, String), String> {
+    let s = Snapshot::from_json(snapshot).map_err(|e| format!("snapshot: {e}"))?;
+    let c: Catalogue =
+        serde_json::from_value(strict_json(catalogue)?).map_err(|e| format!("catalogue: {e}"))?;
+    let report = run(&s, &c, level)?;
+    let doc = assessment_results(&Inputs {
+        report: &report,
+        catalogue: &c,
+        snapshot_sha256: &sha256_hex(snapshot),
+        catalogue_sha256: &sha256_hex(catalogue),
+    })?;
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    Ok((report, text))
+}
+
+/// [`oscal`]'s document alone.
+pub fn oscal_json(snapshot: &str, catalogue: &str, level: Option<&str>) -> Result<String, String> {
+    oscal(snapshot, catalogue, level).map(|(_, text)| text)
 }

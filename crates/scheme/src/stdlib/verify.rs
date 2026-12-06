@@ -7,6 +7,8 @@
 //! passing an empty one.
 //!
 //! - `(verify-run SNAPSHOT CATALOGUE [LEVEL])` → the report, as JSON text.
+//! - `(verify-oscal SNAPSHOT CATALOGUE [LEVEL])` → the same decision as OSCAL
+//!   assessment results, as JSON text (ADR-123 D8).
 //! - `(verify-check SNAPSHOT FORMULA CLAIM CERTIFICATE MAX-CLOSURE-AGE)` →
 //!   `#t` when the kernel accepts the certificate, else `#f`.
 //! - `(verify-check-reason …)`, same arguments → `#f` when accepted, else
@@ -17,7 +19,7 @@
 //!   claims dropped, as JSON text.
 //!
 //! An input that cannot be read raises an error; a refused certificate does
-//! not. All five are pure: no I/O, no editor state.
+//! not. All six are pure: no I/O, no editor state.
 //!
 //! @stability: experimental
 
@@ -31,6 +33,7 @@ use crate::vm::Vm;
 
 const EXPORTS: &[&str] = &[
     "verify-run",
+    "verify-oscal",
     "verify-check",
     "verify-check-reason",
     "verify-formula-hash",
@@ -60,6 +63,22 @@ fn check_args(name: &str, args: &[Value]) -> Result<Result<(), String>, LispErro
     .map_err(|e| fail(name, e))
 }
 
+/// `(NAME SNAPSHOT CATALOGUE [LEVEL])`: decide through `f`, which returns
+/// JSON text.
+fn decide(
+    name: &str,
+    args: &[Value],
+    f: fn(&str, &str, Option<&str>) -> Result<String, String>,
+) -> Result<Value, LispError> {
+    let level = match args.get(2) {
+        Some(l) => Some(l.as_str()?.to_string()),
+        None => None,
+    };
+    f(args[0].as_str()?, args[1].as_str()?, level.as_deref())
+        .map(Value::string)
+        .map_err(|e| fail(name, e))
+}
+
 /// Register the procedures as globals and as the `(mae verify)` library.
 pub fn register(vm: &mut Vm) {
     vm.register_fn(
@@ -67,15 +86,14 @@ pub fn register(vm: &mut Vm) {
         "Decide a catalogue against a snapshot (both JSON text), at LEVEL when given; return the report as JSON text. Every pass or fail in it carries a certificate the kernel checked.",
         Arity::Multi(vec![2, 3]),
         tier::PURE,
-        |args: &[Value]| {
-            let level = match args.get(2) {
-                Some(l) => Some(l.as_str()?.to_string()),
-                None => None,
-            };
-            mae_verify::api::run_json(args[0].as_str()?, args[1].as_str()?, level.as_deref())
-                .map(Value::string)
-                .map_err(|e| fail("verify-run", e))
-        },
+        |args: &[Value]| decide("verify-run", args, mae_verify::api::run_json),
+    );
+    vm.register_fn(
+        "verify-oscal",
+        "Decide a catalogue against a snapshot as verify-run does, and return the report as OSCAL assessment results (JSON text). A finding is satisfied only for a pass the kernel checked; every other verdict is not-satisfied.",
+        Arity::Multi(vec![2, 3]),
+        tier::PURE,
+        |args: &[Value]| decide("verify-oscal", args, mae_verify::api::oscal_json),
     );
     vm.register_fn(
         "verify-check",
@@ -177,6 +195,35 @@ mod tests {
         // ev is open: "every evidence is ok" is unknown, never a pass.
         assert_eq!(verdicts, ["fail", "pass", "unknown"]);
         assert_eq!(r["counts"]["unknown"], 1);
+    }
+
+    #[test]
+    fn a_catalogue_is_exported_as_oscal_from_scheme() {
+        let doc = report(&mut vm(), "(verify-oscal snap cat)");
+        let findings = doc["assessment-results"]["results"][0]["findings"]
+            .as_array()
+            .unwrap();
+        let states: Vec<(&str, &str)> = findings
+            .iter()
+            .map(|f| {
+                (
+                    f["target"]["target-id"].as_str().unwrap(),
+                    f["target"]["status"]["state"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        // The unknown is not satisfied: an open kind never exports as held.
+        assert_eq!(
+            states,
+            [
+                ("mfa", "not-satisfied"),
+                ("any", "satisfied"),
+                ("ev", "not-satisfied")
+            ]
+        );
+        assert!(vm()
+            .eval("(verify-oscal snap cat \"no-such-level\")")
+            .is_err());
     }
 
     #[test]
