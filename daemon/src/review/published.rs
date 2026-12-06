@@ -9,9 +9,7 @@
 //! `None` and `kb/query` serves the working view.
 
 use mae_mcp::protocol::McpError;
-use mae_sync::kb::history::decode_content;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use super::reads::revision_reply;
 use super::store::{self, Revision};
@@ -71,12 +69,22 @@ pub async fn get(
         .review_read(move |c| store::node_revisions_in(c, &kb, &node, &["in_force"]))
         .await
         .map_err(storage_fault)?;
-    let Some(r) = in_force.last() else {
+    if let Some(r) = in_force.last() {
+        let reply = revision_reply(store, &g, kb_id, &r.revision_id, None, max_body_bytes).await?;
+        return Ok(Some(reply));
+    }
+    // #1148: no published node of that id; a headline id inside one may be.
+    let Some((_, revision)) = super::published_anchors::locate(store, kb_id, node_id).await? else {
         return Err(McpError::node_not_in_kb(format!(
             "node '{node_id}' has no published revision in KB '{kb_id}'"
         )));
     };
-    let reply = revision_reply(store, &g, kb_id, &r.revision_id, None, max_body_bytes).await?;
+    let mut reply = revision_reply(store, &g, kb_id, &revision, None, max_body_bytes).await?;
+    // As the working view answers it: present only when the id named a place
+    // inside the node.
+    if let Value::Object(o) = &mut reply {
+        o.insert("anchor".into(), json!(node_id));
+    }
     Ok(Some(reply))
 }
 
@@ -133,19 +141,9 @@ pub async fn list(
 
 /// One node of the published list, from its in-force revision `r`.
 fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
-    let unavailable = || json!({"id": r.node_id, "unavailable": true});
-    let Some(src) = src else {
-        return unavailable();
+    let Some(node) = super::published_anchors::verified(&r.source_sha256, &r.version, src) else {
+        return json!({"id": r.node_id, "unavailable": true});
     };
-    if hex::encode(Sha256::digest(src)) != r.source_sha256 {
-        return unavailable();
-    }
-    let Ok(node) = decode_content(src) else {
-        return unavailable();
-    };
-    if hex::encode(&node.digest()[..16]) != r.version {
-        return unavailable();
-    }
     let mut m: Map<String, Value> = crate::kb_query::content_fields(&node, body_format, &r.kb_id);
     m.insert("id".into(), json!(r.node_id));
     m.insert("version".into(), json!(r.version));
