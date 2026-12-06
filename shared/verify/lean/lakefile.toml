@@ -1,0 +1,5 @@
+name = "maeverify"
+defaultTargets = ["MaeVerify"]
+
+[[lean_lib]]
+name = "MaeVerify"
