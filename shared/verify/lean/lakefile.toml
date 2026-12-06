@@ -3,3 +3,7 @@ defaultTargets = ["MaeVerify"]
 
 [[lean_lib]]
 name = "MaeVerify"
+
+[[lean_exe]]
+name = "maeverify-check"
+root = "Main"

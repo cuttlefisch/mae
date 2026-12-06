@@ -10,7 +10,7 @@ use crate::model::Snapshot;
 use crate::oracle::{candidates, complete, eval, Rng};
 use crate::prove::{prove, Outcome};
 
-const POLICY: Policy = Policy {
+pub(crate) const POLICY: Policy = Policy {
     max_closure_age: 1_000,
 };
 
@@ -545,7 +545,7 @@ fn random_cell(rng: &mut Rng, val: Json) -> Option<Json> {
     }
 }
 
-fn random_snapshot(rng: &mut Rng) -> Snapshot {
+pub(crate) fn random_snapshot(rng: &mut Rng) -> Snapshot {
     let mut objects = Vec::new();
     let hosts = 1 + rng.below(4);
     for i in 0..hosts {
@@ -628,7 +628,7 @@ pub(crate) fn holds_on_completions(
 }
 
 /// Perturb one node of a certificate's JSON.
-fn mutate(rng: &mut Rng, v: &mut Json, ids: &[String]) -> bool {
+pub(crate) fn mutate(rng: &mut Rng, v: &mut Json, ids: &[String]) -> bool {
     match v {
         Json::Array(a) if !a.is_empty() => match rng.below(4) {
             0 => {
