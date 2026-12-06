@@ -661,6 +661,7 @@ Source: `shared/verify/src/lib.rs`
 | `formula` | mod |
 | `kernel` | mod |
 | `model` | mod |
+| `project` | mod |
 | `prove` | mod |
 | `report` | mod |
 

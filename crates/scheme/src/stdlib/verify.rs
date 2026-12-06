@@ -12,9 +12,12 @@
 //! - `(verify-check-reason …)`, same arguments → `#f` when accepted, else
 //!   why the kernel refused it.
 //! - `(verify-formula-hash SNAPSHOT FORMULA)` → the SHA-256 a report binds.
+//! - `(verify-project NODES MAPPING INSTANT)` → a KB's nodes projected into a
+//!   snapshot (ADR-123 D10): the snapshot, the diagnostics, and the closure
+//!   claims dropped, as JSON text.
 //!
 //! An input that cannot be read raises an error; a refused certificate does
-//! not. All four are pure: no I/O, no editor state.
+//! not. All five are pure: no I/O, no editor state.
 //!
 //! @stability: experimental
 
@@ -31,6 +34,7 @@ const EXPORTS: &[&str] = &[
     "verify-check",
     "verify-check-reason",
     "verify-formula-hash",
+    "verify-project",
 ];
 
 fn fail(name: &str, e: String) -> LispError {
@@ -101,6 +105,21 @@ pub fn register(vm: &mut Vm) {
             mae_verify::api::formula_hash(args[0].as_str()?, args[1].as_str()?)
                 .map(Value::string)
                 .map_err(|e| fail("verify-formula-hash", e))
+        },
+    );
+    vm.register_fn(
+        "verify-project",
+        "Project a KB's nodes (JSON text, maeverify-kbnodes/1) through a mapping (JSON text, maeverify-map/1) at INSTANT (unix seconds); return the snapshot, the diagnostics and the closure claims dropped, as JSON text.",
+        Arity::Fixed(3),
+        tier::PURE,
+        |args: &[Value]| {
+            let instant = match &args[2] {
+                Value::Int(n) => *n,
+                other => return Err(LispError::type_error("integer", other.type_name())),
+            };
+            mae_verify::api::project_json(args[0].as_str()?, args[1].as_str()?, instant)
+                .map(Value::string)
+                .map_err(|e| fail("verify-project", e))
         },
     );
 
@@ -187,6 +206,39 @@ mod tests {
                 .unwrap(),
             Value::Bool(false)
         );
+    }
+
+    const NODES: &str = r#"{"format":"maeverify-kbnodes/1","nodes":[
+      {"id":"h1","tags":["host"],"properties":{"MFA":"true"}},
+      {"id":"h2","tags":["host"],"properties":{"MFA":"maybe"}},
+      {"id":"r","tags":["recon"],"properties":{"AS_OF":"90","HOSTS":"2"}}]}"#;
+    const MAP: &str = r#"{"format":"maeverify-map/1",
+      "kinds":{"host":{"select":{"tag":"host"},"attrs":{"mfa":{"type":"bool","property":"MFA"}}},
+               "ev":{"select":{"tag":"recon"},"attrs":{"ok":{"type":"bool","property":"OK"}}}},
+      "closed":[{"kind":"host","basis":["r"],"as_of_property":"AS_OF","count_property":"HOSTS"}]}"#;
+
+    #[test]
+    fn a_projected_kb_is_decided_from_scheme() {
+        let mut vm = vm();
+        vm.globals.define("nodes".into(), Value::string(NODES));
+        vm.globals.define("map".into(), Value::string(MAP));
+        let p = report(&mut vm, "(verify-project nodes map 100)");
+        assert_eq!(p["closures_dropped"], serde_json::json!([]));
+        assert_eq!(p["diagnostics"][0]["subject"], "h2");
+        let snap = serde_json::to_string(&p["snapshot"]).unwrap();
+        vm.globals.define("psnap".into(), Value::string(snap));
+        let r = report(&mut vm, "(verify-run psnap cat)");
+        // h2's "maybe" is unknown: "every host has mfa" is not decided by it,
+        // and h1 alone makes "some host has mfa" pass.
+        let verdicts: Vec<&str> = r["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["verdict"].as_str().unwrap())
+            .collect();
+        assert_eq!(verdicts, ["unknown", "pass", "unknown"]);
+        assert!(vm.eval("(verify-project nodes map \"100\")").is_err());
+        assert!(vm.eval("(verify-project map nodes 100)").is_err());
     }
 
     #[test]

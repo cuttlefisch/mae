@@ -28,7 +28,7 @@ pub enum Ty {
 }
 
 impl Ty {
-    fn parse(s: &str) -> Option<Ty> {
+    pub fn parse(s: &str) -> Option<Ty> {
         match s {
             "bool" => Some(Ty::Bool),
             "int" => Some(Ty::Int),

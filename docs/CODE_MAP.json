@@ -1680,6 +1680,10 @@
           "kind": "mod"
         },
         {
+          "name": "project",
+          "kind": "mod"
+        },
+        {
           "name": "prove",
           "kind": "mod"
         },

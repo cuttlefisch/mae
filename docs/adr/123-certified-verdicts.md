@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5 except the KB projection.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5, with the KB projection (D10) added on 2026-12-06.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -207,9 +207,72 @@ The same core (`mae_verify::api`, JSON text in and out) serves:
   any fail, 2 on any unknown, refusal or requirement that is not machine-checkable (so a gate never
   reads "nothing failed" as "everything holds"), 3 on an input error.
 - **The MCP tool `verify_run`**, read-only and pure.
+- **The MCP tool `kb_verify`**, read-only: projects a registered KB through a mapping (D10) and
+  decides a catalogue against the result. `verify-project` is the same projection from Scheme, over
+  nodes the caller supplies.
 
-None of them evaluates a formula any other way. Projecting a KB's nodes into a snapshot, by a mapping
-declared as data, is not built yet.
+None of them evaluates a formula any other way.
+
+### D10. Projecting a KB into a snapshot
+
+The evidence MAE holds is KB nodes. A **mapping** (`maeverify-map/1`) says, as data kept beside the
+catalogue, how nodes become a snapshot. `mae_verify::project` is pure; `kb_verify` reads one
+registered KB's store, which is its truth (ADR-110), and calls it.
+
+**What a mapping declares.**
+- **Each kind's selector:** a tag, or a property equal to a value. Never the node's own kind, which a
+  store reads back lossily (ADR-114). A node that two selectors choose refuses the projection.
+- **Each attribute's property and type.** A `values` table maps written words to values. `date` reads
+  an org date into an `int`, in a zone the mapping must state (`utc_offset_minutes`), since an org
+  date carries none.
+- **Relation kinds**, in two forms: a node whose two properties name its ends (an edge with
+  attributes), or the KB's links of one rel between two kinds.
+- **Null words**, which mean known absent.
+- **Closure claims:** the kind; its basis nodes; the basis's property holding `as_of`; and the
+  property holding the **count** of objects the basis found.
+
+**Information lost is unknown, never a guess.** A random-KB test checks this against the completions
+oracle: damaging a KB never flips a verdict, and every verdict decided on the damaged KB holds on the
+whole one.
+- An absent property is unknown, and a null word is `null`. A value that does not read as its type,
+  or a key written twice in different case, is unknown, with a diagnostic.
+- An edge whose end cannot be placed (no such node, a node of another kind, not exactly one node) is
+  dropped, and its relation kind can no longer be claimed closed. Dropping an edge from an open kind
+  is sound, since a completion can add it back. Dropping one from a closed kind would prove a
+  separation the system does not have.
+- A closure claim is dropped, leaving the kind open, when:
+  - the adapter could not read the whole KB;
+  - the kind lost an edge;
+  - a basis node was not projected;
+  - a basis node has no readable `as_of` or count;
+  - the count differs from the number of objects projected. Only the count can notice a node whose
+    selector was mistyped, which otherwise leaves its kind without a trace.
+- Every dropped claim, edge and unread value is reported, by node.
+
+**What it cannot catch, stated.**
+- **A mistyped symbol** is a valid, different symbol. A `values` table (an enumerated vocabulary)
+  turns it into unknown. Without one, two sources, one of them misspelt, count as two.
+- **A closure claim** is only as good as the reconciliation behind it. The report names each claim
+  it used.
+- **KB content is declared evidence**, not verified evidence (D7). A requirement that needs verified
+  evidence cannot be met by a projected attribute alone.
+
+**What the KB must hold** for a requirement to be decided rather than unknown:
+- every object of a kind the requirement quantifies over, carrying that kind's selector;
+- each attribute the formula reads, written as a property in a form its type reads;
+- an explicit null word where a fact is known not to hold;
+- for each kind a `forall`, `no-path` or count-based fail needs closed, a reconciliation node that
+  states when it was made and how many it found;
+- for a relation used by `no-path`, every edge, with both ends resolvable.
+
+**Reading the store.** The bulk load skips rows it cannot read, silently. The adapter therefore
+compares it with the store's id list, fetches each missing id on its own, and marks the read
+incomplete for any that fails. Edges are derived from each node's own text by the store's own
+derivation, not read from cached link rows, which a stale or unparseable row can shorten silently.
+
+**Residency (ADR-048).** `kb_verify` reads the one KB it names and is gated on it. For a
+`local_models_only` KB and a requester that is not local, it refuses outright and never projects
+part of the KB: a KB with nodes withheld is an incomplete read.
 
 ## Prior art
 
@@ -258,7 +321,7 @@ declared as data, is not built yet.
 | V2 | Lean: model, completions, checker, soundness and consistency proofs, the axiom gate, the executable checker; golden fixtures shared with V1 |
 | V3 | Differential testing in CI, path-filtered to `shared/verify/` |
 | V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built. The OSCAL export is not built yet |
-| V5 | Scheme library, the `mae-verify` command, the MCP tool: built. Projection of a KB into a snapshot: not built yet |
+| V5 | Scheme library, the `mae-verify` command, the MCP tools, and the projection of a KB into a snapshot (D10): built |
 | V6 | A worked catalogue for one real measure, run end to end by a team that uses it (outside this repo) |
 
 ## Adversarial tests (principle #14)

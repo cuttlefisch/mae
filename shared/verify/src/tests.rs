@@ -527,6 +527,16 @@ impl Gen<'_> {
     }
 }
 
+/// A random formula over the test schema's kinds (`host`, `flow`, `ev`).
+pub(crate) fn random_formula(rng: &mut Rng, depth: usize) -> String {
+    Gen {
+        rng,
+        vars: Vec::new(),
+        next: 0,
+    }
+    .formula(depth)
+}
+
 fn random_cell(rng: &mut Rng, val: Json) -> Option<Json> {
     match rng.below(4) {
         0 => None,             // unknown
@@ -599,7 +609,13 @@ fn random_snapshot(rng: &mut Rng) -> Snapshot {
 }
 
 /// Every verdict the kernel accepts holds on `n` random completions.
-fn holds_on_completions(s: &Snapshot, f: &Formula, claim: bool, rng: &mut Rng, n: usize) {
+pub(crate) fn holds_on_completions(
+    s: &Snapshot,
+    f: &Formula,
+    claim: bool,
+    rng: &mut Rng,
+    n: usize,
+) {
     let cands = candidates(s, f);
     for _ in 0..n {
         let m = complete(s, POLICY, &cands, 3, rng);
