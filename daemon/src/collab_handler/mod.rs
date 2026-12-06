@@ -2292,22 +2292,17 @@ async fn handle_doc_request_inner(
         }
 
         // ADR-067 Phase D2: the live scoped read-through KB query surface
-        // (ADR-053), previously reachable only over the OAuth HTTPS listener
-        // (`daemon/src/oauth.rs`) — closes the gap where ADR-053's own
-        // Decision-1 prose claimed mTLS reachability that was never actually
-        // implemented. Reuses `crate::kb_query::dispatch` UNCHANGED — same
-        // access gate (`check_kb_read_access`, Read-only), same encryption-
-        // aware branching, same per-call caps. `auth_principal` is already
-        // the exact `SHA256:...` fingerprint-or-`psk:<keyid>` shape
-        // `kb_query::dispatch`'s `principal` parameter expects (see this
-        // function's own doc comment) — zero translation needed.
+        // (ADR-053), also on the OAuth HTTPS listener (`daemon/src/oauth.rs`);
+        // ADR-121's floors map is one of them. Reuses `crate::kb_query::dispatch`
+        // UNCHANGED: the same access gate (`check_kb_read_access`, Read-only),
+        // published-view rule, encryption-aware branching and per-call caps.
+        // `auth_principal` is already the `SHA256:...` fingerprint-or-
+        // `psk:<keyid>` shape `dispatch`'s `principal` expects: no translation.
         Method::KbQueryCapabilities
         | Method::KbQueryGet
         | Method::KbQueryList
         | Method::KbQuerySearch
         | Method::KbQueryGraph
-        // ADR-121 T11b: the floors map, for a browser on the WebSocket as on
-        // the HTTPS listener; the reader rule and its own caps are the dispatcher's.
         | Method::KbQueryFloorModel
         | Method::KbQueryMyWrappedKey => {
             match crate::kb_query::dispatch(
