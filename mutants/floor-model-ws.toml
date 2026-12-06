@@ -1,0 +1,43 @@
+# `kb/query.floor_model` on the collab listener (the browser's WebSocket),
+# and its `no_map_type` kind. A routing change on an access-gated surface, so
+# one mutant per thing the tests pin, each named for the test that must catch
+# it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "floor-model-ws/not-routed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_collab_listener_serves_the_same_model_and_the_same_refusals)"
+ref = "the collab listener routes kb/query.floor_model"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/method_authz.rs"
+find = '''            "kb/query.floor_model" => Self::KbQueryFloorModel,'''
+replace = '''            "kb/query.floor_model_off" => Self::KbQueryFloorModel,'''
+
+[[mutant]]
+id = "floor-model-ws/reader-not-refused"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_collab_listener_serves_the_same_model_and_the_same_refusals)"
+ref = "a reader of a review-enabled map is refused on the collab listener too"
+# The reader is refused by the dispatcher, before floor_model runs; the
+# `is_reader` in `readable` covers tied KBs (a_review_enabled_tied_kb_...).
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await
+    {'''
+replace = '''    if false
+        && collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub)
+            .await
+    {'''
+
+[[mutant]]
+id = "floor-model-ws/no-kind"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_non_member_gets_nothing)"
+ref = "a KB with no map type answers no_map_type"
+[[mutant.edit]]
+file = "daemon/src/kb_floor_model.rs"
+find = '''        (None, []) => Err(McpError::no_map_type(format!('''
+replace = '''        (None, []) => Err(refuse(format!('''
