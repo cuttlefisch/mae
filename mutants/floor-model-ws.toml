@@ -20,13 +20,16 @@ runner = "daemon"
 targets = ["--lib"]
 filter = "test(the_collab_listener_serves_the_same_model_and_the_same_refusals)"
 ref = "a reader of a review-enabled map is refused on the collab listener too"
+# The reader is refused by the dispatcher, before floor_model runs; the
+# `is_reader` in `readable` covers tied KBs (a_review_enabled_tied_kb_...).
 [[mutant.edit]]
-file = "daemon/src/kb_floor_model.rs"
-find = '''        || collab_handler::published_view::is_reader(doc_store, kb_id, principal, Transport::Hub)
-            .await'''
-replace = '''        || (false
-            && collab_handler::published_view::is_reader(doc_store, kb_id, principal, Transport::Hub)
-                .await)'''
+file = "daemon/src/kb_query.rs"
+find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await
+    {'''
+replace = '''    if false
+        && collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub)
+            .await
+    {'''
 
 [[mutant]]
 id = "floor-model-ws/no-kind"

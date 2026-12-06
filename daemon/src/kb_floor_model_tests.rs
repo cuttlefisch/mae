@@ -304,9 +304,10 @@ async fn the_collab_listener_serves_the_same_model_and_the_same_refusals() {
             json!(hub.message),
             "{who} on {kb}"
         );
+        let kind = kind_of(&hub).unwrap_or_else(|| panic!("{who} on {kb}: no kind: {hub:?}"));
         assert_eq!(
             over_ws["error"]["data"]["kind"],
-            json!(kind_of(&hub)),
+            json!(kind),
             "{who} on {kb}"
         );
     }
