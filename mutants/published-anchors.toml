@@ -90,3 +90,15 @@ ref = "a damaged published source is a fault through kb/query.get"
 file = "daemon/src/review/published_anchors.rs"
 find = '''        if self.unreadable > 0 {'''
 replace = '''        if false {'''
+
+[[mutant]]
+id = "published-anchors/reuse-ignores-source"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a reading is kept only for the same source"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''                (&k.source_sha256, &k.node_id, &k.version)
+                    == (&r.source_sha256, &r.node_id, &r.version)'''
+replace = '''                k.node_id == r.node_id'''

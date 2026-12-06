@@ -62,6 +62,7 @@ pub(crate) struct InForce {
 struct Read {
     node_id: String,
     source_sha256: String,
+    version: String,
     anchors: Option<Vec<String>>,
 }
 
@@ -127,9 +128,10 @@ impl Claims {
     ) -> Result<Self, StorageError> {
         let mut revs = BTreeMap::new();
         for r in in_force {
-            let kept = old
-                .and_then(|o| o.revs.get(&r.revision_id))
-                .filter(|k| k.source_sha256 == r.source_sha256 && k.node_id == r.node_id);
+            let kept = old.and_then(|o| o.revs.get(&r.revision_id)).filter(|k| {
+                (&k.source_sha256, &k.node_id, &k.version)
+                    == (&r.source_sha256, &r.node_id, &r.version)
+            });
             let read = match kept {
                 Some(k) => k.clone(),
                 None => {
@@ -139,6 +141,7 @@ impl Claims {
                         anchors: node.map(|n| anchors_of(&r.node_id, &n)),
                         node_id: r.node_id,
                         source_sha256: r.source_sha256,
+                        version: r.version,
                     }
                 }
             };
@@ -418,5 +421,13 @@ mod tests {
         );
         assert!(matches!(next.answer("c"), Ok(Found::Node(n, _)) if n == "n1"));
         assert!(matches!(next.answer("b"), Ok(Found::Node(n, _)) if n == "n2"));
+
+        // The same revision id over another source is read again, never kept.
+        let (mut other, s4) = revision("r2", "n2", &["d"]);
+        other.revision_id = "r2".into();
+        let mut loads = vec![];
+        let again = derive_from(&[(other, s4)], Some(&next), &mut loads);
+        assert_eq!(loads, ["r2"], "a reading is kept only for the same source");
+        assert_eq!(again.answer("b"), Ok(Found::None));
     }
 }

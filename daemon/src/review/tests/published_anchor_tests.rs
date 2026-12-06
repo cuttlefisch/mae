@@ -148,6 +148,15 @@ async fn a_damaged_published_source_is_a_fault_never_an_absence() {
     into_force(&env, &rq).await;
     // Damaged before any lookup read it (a source once read is never read
     // again: it is immutable).
+    assert!(
+        env.store
+            .published_anchors
+            .lock()
+            .unwrap()
+            .get(KB)
+            .is_none(),
+        "nothing has read the claims yet"
+    );
     env.store
         .review_write(|c| {
             c.execute("DROP TRIGGER kb_review_sources_no_update")?;
