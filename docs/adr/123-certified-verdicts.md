@@ -223,11 +223,14 @@ registered KB's store, which is its truth (ADR-110), and calls it.
 - **Each kind's selector:** a tag, or a property equal to a value. Never the node's own kind, which a
   store reads back lossily (ADR-114). A node that two selectors choose refuses the projection.
 - **Each attribute's property and type.** A `values` table maps written words to values. `date` reads
-  an org date into an `int`, in a zone the mapping must state (`utc_offset_minutes`), since an org
-  date carries none.
+  an org date into an `int`, at an offset the mapping must state (`utc_offset_minutes`, between −12:00
+  and +14:00), since an org date carries none. The offset is fixed: in a zone with daylight saving,
+  dates of the other season read an hour off. The summer offset reads every date at its earliest,
+  which is the conservative choice for `as_of` and for freshness.
 - **Relation kinds**, in two forms: a node whose two properties name its ends (an edge with
   attributes), or the KB's links of one rel between two kinds.
-- **Null words**, which mean known absent.
+- **Null words, per attribute**, which mean known absent for that attribute only: a word that is
+  null for one attribute can be a real symbol of another.
 - **Closure claims:** the kind; its basis nodes; the basis's property holding `as_of`; and the
   property holding the **count** of objects the basis found.
 
@@ -265,10 +268,18 @@ whole one.
   states when it was made and how many it found;
 - for a relation used by `no-path`, every edge, with both ends resolvable.
 
-**Reading the store.** The bulk load skips rows it cannot read, silently. The adapter therefore
-compares it with the store's id list, fetches each missing id on its own, and marks the read
-incomplete for any that fails. Edges are derived from each node's own text by the store's own
-derivation, not read from cached link rows, which a stale or unparseable row can shorten silently.
+**Reading the store.** The bulk load skips rows it cannot read, silently, and it and the id list
+both skip a node whose title is empty. The adapter therefore compares the load with every row of the
+store, fetches each missing node on its own, and marks the read incomplete for any that fails. Edges
+are derived from each node's own text by the store's own derivation, not read from cached link rows,
+which a stale or unparseable row can shorten silently. A KB attached to its org files (ADR-110),
+whose files are its truth, is read as incomplete: its store may lag them, so no closure claim stands
+on it.
+
+**Time.** `kb_verify` decides at the time it reads the KB, and the result states that time. It takes
+no instant: the KB is read as it is now, and an earlier instant would make a stale reconciliation
+look fresh. The pure surfaces keep the instant as an input, because their caller supplies the
+snapshot too.
 
 **Residency (ADR-048).** `kb_verify` reads the one KB it names and is gated on it. For a
 `local_models_only` KB and a requester that is not local, it refuses outright and never projects

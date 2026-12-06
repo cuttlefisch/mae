@@ -4,12 +4,14 @@
 //!
 //! `kb_verify`: project a registered KB into a snapshot through a mapping
 //! (ADR-123 D10), and optionally decide a catalogue against it. Reads the
-//! KB's store, which is its truth (ADR-110), never the in-memory copy.
+//! KB's store, which is its truth (ADR-110), never the in-memory copy, and
+//! evaluates at the time of the read: the KB is read as it is now, so a
+//! caller-chosen earlier instant would make stale evidence look fresh.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use mae_core::Editor;
-use mae_kb::federation::AiResidency;
+use mae_kb::federation::{AiResidency, IngestPolicy};
 use mae_kb::{CozoKbStore, KbStore, Node};
 use mae_verify::project::{KbLink, KbNode, KbNodes, NODES_FORMAT};
 
@@ -38,10 +40,6 @@ pub fn execute_kb_verify(
     let str_arg = |k: &str| args.get(k).and_then(|v| v.as_str());
     let kb = str_arg("kb").ok_or("Missing 'kb' argument (a KB name, or primary)")?;
     let mapping = str_arg("mapping").ok_or("Missing 'mapping' argument (JSON text)")?;
-    let instant = args
-        .get("instant")
-        .and_then(|v| v.as_i64())
-        .ok_or("Missing 'instant' argument (unix seconds; never read from the clock)")?;
     let catalogue = str_arg("catalogue");
     let level = str_arg("level");
     let include_snapshot = args
@@ -49,7 +47,7 @@ pub fn execute_kb_verify(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let (store, residency) = locate_store(editor, kb)?;
+    let (store, residency, policy) = locate_store(editor, kb)?;
     // ADR-048: the whole KB's properties would leave the machine. Refused,
     // never partly projected: a KB with nodes withheld is an incomplete read.
     if residency == AiResidency::LocalModelsOnly
@@ -61,7 +59,17 @@ pub fn execute_kb_verify(
             requester_provider.unwrap_or("none/unauthenticated")
         ));
     }
-    let (nodes, incomplete) = read_whole(store)?;
+    let instant = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs() as i64;
+    let (nodes, mut incomplete) = read_whole(store)?;
+    if policy == IngestPolicy::FromOrgDir {
+        incomplete.push(format!(
+            "KB '{kb}' is attached to its org files (ADR-110), which are its truth; the store \
+             may lag them"
+        ));
+    }
     let input = serde_json::to_string(&kb_nodes(&nodes, incomplete)).map_err(|e| e.to_string())?;
     let projection = mae_verify::api::project_json(&input, mapping, instant)?;
     let mut p: serde_json::Value = serde_json::from_str(&projection).map_err(|e| e.to_string())?;
@@ -83,40 +91,37 @@ pub fn execute_kb_verify(
     serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
 }
 
-/// The store of the KB `kb` names, and its residency. "primary" is the
-/// editor's own store; anything else is a registered instance's name or
-/// uuid (never the registry's `primary` flag, ADR-110 D7).
+/// The store of the KB `kb` names, its residency and its ingest policy.
+/// "primary" is the editor's own store; anything else is a registered
+/// instance's name or uuid (never the registry's `primary` flag, ADR-110 D7).
 fn locate_store<'e>(
     editor: &'e Editor,
     kb: &str,
-) -> Result<(&'e dyn KbStore, AiResidency), String> {
+) -> Result<(&'e dyn KbStore, AiResidency, IngestPolicy), String> {
+    let reg = &editor.kb.registry;
     if kb.eq_ignore_ascii_case("primary") {
         let store = editor
             .kb
             .store
             .as_deref()
             .ok_or("kb_verify: the primary KB has no store")?;
-        return Ok((store, editor.kb.registry.primary_ai_residency));
+        return Ok((store, reg.primary_ai_residency, reg.primary_ingest_policy));
     }
-    let inst = editor.kb.registry.find(kb).ok_or_else(|| {
-        let names: Vec<&str> = editor
-            .kb
-            .registry
-            .instances
-            .iter()
-            .map(|i| i.name.as_str())
-            .collect();
-        format!(
-            "kb_verify: no KB named '{kb}' (registered: {})",
-            names.join(", ")
-        )
-    })?;
+    // No list of names in the error: it would name restricted KBs to a
+    // remote model. kb_instances lists them under its own gate.
+    let inst = reg
+        .find(kb)
+        .ok_or_else(|| format!("kb_verify: no KB named '{kb}' (see kb_instances)"))?;
     let store = editor
         .kb
         .instance_stores
         .get(&inst.uuid)
         .ok_or_else(|| format!("kb_verify: KB '{kb}' has no open store"))?;
-    Ok((store.as_ref() as &dyn KbStore, inst.ai_residency))
+    Ok((
+        store.as_ref() as &dyn KbStore,
+        inst.ai_residency,
+        inst.ingest_policy,
+    ))
 }
 
 /// Every node of `store`, and why the read was not whole if it was not.
@@ -125,12 +130,28 @@ fn locate_store<'e>(
 /// incomplete, which drops every closure claim (ADR-123 D10).
 pub fn read_whole(store: &dyn KbStore) -> Result<(Vec<Node>, Vec<String>), String> {
     let nodes = store.load_all().map_err(|e| format!("kb_verify: {e}"))?;
-    let ids = store
-        .list_ids(None)
-        .map_err(|e| format!("kb_verify: {e}"))?;
-    Ok(reconcile(nodes, &ids, |id| {
+    // Every row, not `list_ids`: both it and the bulk load skip a node whose
+    // title is empty, which `get_node` still returns.
+    let (ids, mut incomplete) = match store.raw_query("?[id] := *nodes{id}") {
+        Ok((_, rows)) => (
+            rows.into_iter()
+                .filter_map(|r| r.into_iter().next())
+                .map(|id| id.trim_matches('"').to_string())
+                .collect(),
+            Vec::new(),
+        ),
+        Err(e) => (
+            store
+                .list_ids(None)
+                .map_err(|e| format!("kb_verify: {e}"))?,
+            vec![format!("the store's rows could not be listed: {e}")],
+        ),
+    };
+    let (nodes, missing) = reconcile(nodes, &ids, |id| {
         store.get_node(id).map_err(|e| e.to_string())
-    }))
+    });
+    incomplete.extend(missing);
+    Ok((nodes, incomplete))
 }
 
 /// `nodes` plus every id in `ids` they lack, fetched by `get`: one that is
@@ -231,13 +252,22 @@ mod tests {
 
     /// Two hosts, a document that covers one by a property link and the other
     /// by a body link, and a reconciliation that counted both hosts.
+    fn now() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    }
+
+    /// The reconciliation is a minute old: fresh under the catalogue's 100 s.
     fn store() -> std::sync::Arc<CozoKbStore> {
         let s = CozoKbStore::open_mem().unwrap();
+        let as_of = (now() - 60).to_string();
         for n in [
             node("h1", &["host"], &[("MFA", "true")], ""),
             node("h2", &["host"], &[("MFA", "false")], ""),
             node("d", &["doc"], &[("COVERS", "[[id:h1]]")], "See [[id:h2]]."),
-            node("r", &["recon"], &[("AS_OF", "90"), ("HOSTS", "2")], ""),
+            node("r", &["recon"], &[("AS_OF", &as_of), ("HOSTS", "2")], ""),
         ] {
             s.insert_node(&n).unwrap();
         }
@@ -291,21 +321,60 @@ mod tests {
         assert!(incomplete[0].contains("\"c\""), "{incomplete:?}");
     }
 
+    /// A KB attached to its org files is read as incomplete: the store may
+    /// lag the files that are its truth, so no closure claim stands.
+    #[test]
+    fn an_attached_kb_keeps_every_kind_open() {
+        let mut e = editor_with(AiResidency::Open);
+        e.kb.registry.primary_ingest_policy = IngestPolicy::FromOrgDir;
+        let out = verify(&e, None).unwrap();
+        let dropped = out["closures_dropped"].as_array().unwrap();
+        assert_eq!(dropped.len(), 1, "{dropped:?}");
+        assert!(dropped[0]["what"].as_str().unwrap().contains("attached"));
+        // h2's known false is a counterexample, which needs no closure: the
+        // fail stands. Only what closure gives is taken away.
+        assert_eq!(out["report"]["results"][0]["verdict"], "fail");
+        assert_eq!(out["report"]["results"][0]["closures"], json!([]));
+    }
+
+    /// The bulk load and `list_ids` skip a node with an empty title; the
+    /// store still holds it, so the whole read must still find it.
+    #[test]
+    fn a_node_with_an_empty_title_is_still_read() {
+        let s = store();
+        let mut n = node("h3", &["host"], &[("MFA", "true")], "body");
+        n.title = String::new();
+        s.insert_node(&n).unwrap();
+        let (nodes, incomplete) = read_whole(s.as_ref()).unwrap();
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        assert!(ids.contains(&"h3"), "{ids:?} {incomplete:?}");
+    }
+
     fn editor_with(residency: AiResidency) -> Editor {
         let mut e = Editor::new();
         e.kb.store = Some(store());
         e.kb.registry.primary_ai_residency = residency;
+        e.kb.registry.primary_ingest_policy = IngestPolicy::StoreIsTruth;
         e
     }
 
     fn verify(e: &Editor, requester: Option<&str>) -> Result<serde_json::Value, String> {
-        let args = json!({"kb": "primary", "mapping": MAP, "instant": 100, "catalogue": CAT});
+        let args = json!({"kb": "primary", "mapping": MAP, "catalogue": CAT});
         execute_kb_verify(e, &args, requester).map(|t| serde_json::from_str(&t).unwrap())
     }
 
     #[test]
-    fn a_kb_is_projected_and_decided() {
+    fn a_kb_is_projected_and_decided_at_the_time_of_the_read() {
+        let before = now();
         let out = verify(&editor_with(AiResidency::Open), Some("claude")).unwrap();
+        let at = out["instant"].as_i64().unwrap();
+        assert!((before..=now()).contains(&at), "{at}");
+        // A caller cannot choose the time: an `instant` argument is ignored.
+        let e = editor_with(AiResidency::Open);
+        let args = json!({"kb": "primary", "mapping": MAP, "instant": 0});
+        let again: serde_json::Value =
+            serde_json::from_str(&execute_kb_verify(&e, &args, None).unwrap()).unwrap();
+        assert!(again["instant"].as_i64().unwrap() >= before);
         assert_eq!(
             out["objects"],
             json!({"covers": 1, "doc": 1, "host": 2, "recon": 1})
@@ -329,12 +398,14 @@ mod tests {
     #[test]
     fn a_missing_kb_or_argument_is_an_error() {
         let e = editor_with(AiResidency::Open);
-        let args = json!({"kb": "nope", "mapping": MAP, "instant": 100});
-        assert!(execute_kb_verify(&e, &args, None)
-            .unwrap_err()
-            .contains("no KB named"));
-        for drop in ["kb", "mapping", "instant"] {
-            let mut args = json!({"kb": "primary", "mapping": MAP, "instant": 100});
+        let args = json!({"kb": "nope", "mapping": MAP});
+        let err = execute_kb_verify(&e, &args, None).unwrap_err();
+        assert!(
+            err.contains("no KB named") && !err.contains("registered"),
+            "{err}"
+        );
+        for drop in ["kb", "mapping"] {
+            let mut args = json!({"kb": "primary", "mapping": MAP});
             args.as_object_mut().unwrap().remove(drop);
             assert!(execute_kb_verify(&e, &args, None).is_err(), "{drop}");
         }

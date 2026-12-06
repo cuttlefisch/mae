@@ -20,12 +20,11 @@ const POLICY: Policy = Policy {
 fn mapping() -> Json {
     json!({
         "format": "maeverify-map/1",
-        "null": ["none"],
         "kinds": {
             "host": {"select": {"tag": "host"}, "attrs": {
-                "level": {"type": "int", "property": "LEVEL"},
-                "mfa": {"type": "bool", "property": "MFA"},
-                "zone": {"type": "sym", "property": "ZONE"}}},
+                "level": {"type": "int", "property": "LEVEL", "null": ["none"]},
+                "mfa": {"type": "bool", "property": "MFA", "null": ["none"]},
+                "zone": {"type": "sym", "property": "ZONE", "null": ["none"]}}},
             "flow": {"select": {"tag": "flow"},
                 "from": "host", "to": "host", "from_property": "FROM", "to_property": "TO",
                 "attrs": {
@@ -261,9 +260,85 @@ fn org_dates_read_against_python_datetime() {
         "<2026-12-01 Tue 25:00>",
         "1 Dec 2026",
         "",
+        "+202-12-01",
+        "2026-+1-01",
+        "2026-12-01 10:30 11:30",
+        "<2026-12-01 Tue 10:5>",
+        "2026-12-01 +1:30",
+        "2026-12-01 Tue Wed",
+        "2026-12-01 10:30 Tue",
     ] {
         assert_eq!(read_date(bad, 0), None, "{bad:?}");
     }
+    assert_eq!(read_date("<2026-12-01 9:30>", 0), Some(1_796_117_400));
+    // An offset far outside any zone cannot wrap into a plausible time.
+    assert_eq!(read_date("2026-12-01", i64::MAX), None);
+    assert_eq!(read_date("2026-12-01", i64::MIN), None);
+}
+
+#[test]
+fn the_offset_must_be_a_real_utc_offset() {
+    for (offset, ok) in [
+        (840, true),
+        (-720, true),
+        (841, false),
+        (-721, false),
+        (i64::MAX, false),
+    ] {
+        let mut m = mapping();
+        m["utc_offset_minutes"] = json!(offset);
+        assert_eq!(run(&kb(vec![]), &m).is_ok(), ok, "{offset}");
+    }
+}
+
+/// A null word belongs to one attribute: "none" is known-absent for a
+/// host's zone and a real symbol for evidence's source, which declares none.
+#[test]
+fn null_words_are_per_attribute() {
+    let p = run(
+        &kb(vec![
+            host("h", json!({"ZONE": "none"})),
+            json!({"id": "e", "properties": {"TYPE": "evidence", "SOURCE": "none"}}),
+        ]),
+        &mapping(),
+    )
+    .unwrap();
+    assert_eq!(object(&p, "h").unwrap()["attrs"], json!({"zone": null}));
+    assert_eq!(object(&p, "e").unwrap()["attrs"], json!({"src": "none"}));
+    let mut m = mapping();
+    m["null"] = json!(["none"]);
+    assert!(
+        run(&kb(vec![]), &m).is_err(),
+        "a mapping-wide null list is refused"
+    );
+}
+
+#[test]
+fn a_selector_key_set_twice_selects_nothing_and_says_so() {
+    let e = json!({"id": "e", "properties": {"TYPE": "evidence", "type": "evidence"}});
+    let p = run(&nodes(vec![e, recon()]), &mapping()).unwrap();
+    assert!(object(&p, "e").is_none());
+    assert!(
+        p.diagnostics.iter().any(|d| d.subject == "e"),
+        "{:?}",
+        p.diagnostics
+    );
+}
+
+#[test]
+fn keys_fold_case_beyond_ascii() {
+    let mut m = mapping();
+    m["kinds"]["host"]["attrs"]["year"] = json!({"type": "int", "property": "AÑO"});
+    let p = run(
+        &kb(vec![
+            host("a", json!({"año": "2026"})),
+            host("b", json!({"AÑO": "2026", "año": "2025"})),
+        ]),
+        &m,
+    )
+    .unwrap();
+    assert_eq!(object(&p, "a").unwrap()["attrs"], json!({"year": 2026}));
+    assert_eq!(object(&p, "b").unwrap()["attrs"], json!({}));
 }
 
 #[test]
@@ -547,7 +622,7 @@ fn unknown_fields_are_refused_at_every_level() {
 fn explicit_empty_lists_are_accepted() {
     let mut m = mapping();
     m["links"] = json!({});
-    m["null"] = json!([]);
+    m["kinds"]["ev"]["attrs"]["ok"]["null"] = json!([]);
     let mut n = nodes(vec![
         json!({"id": "z", "tags": [], "properties": {}, "links": []}),
     ]);
@@ -640,12 +715,16 @@ fn random_kb(rng: &mut Rng) -> Vec<Json> {
 /// `a_values_table_turns_a_symbol_typo_into_unknown`).
 const SYMBOLS: [&str; 2] = ["ZONE", "SOURCE"];
 
-/// Lose information the ways a real KB does: a value mistyped (where the
-/// type can tell) or deleted, an end or a selector mistyped, a read that was
-/// not whole.
+/// Lose information the ways a real KB does: a node deleted, a tag
+/// dropped, a value mistyped (where the type can tell) or deleted (ends,
+/// selectors and the reconciliation's date and count included), a read that
+/// was not whole.
 fn damage(rng: &mut Rng, kb: &[Json]) -> Json {
-    let mut kb = kb.to_vec();
-    for n in kb.iter_mut().filter(|n| n["id"] != "recon") {
+    let mut kb: Vec<Json> = kb.iter().filter(|_| !rng.chance(5)).cloned().collect();
+    for n in kb.iter_mut() {
+        if rng.chance(5) {
+            n["tags"] = json!([]);
+        }
         let Some(props) = n["properties"].as_object_mut() else {
             continue;
         };

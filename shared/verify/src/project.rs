@@ -32,9 +32,6 @@ pub struct Mapping {
     /// and a silent default would shift every freshness check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utc_offset_minutes: Option<i64>,
-    /// Property values that mean "known absent" (`null`), after trimming.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub null: Vec<String>,
     /// Object kinds and node-backed relation kinds.
     pub kinds: BTreeMap<String, KindMap>,
     /// Relation kinds whose edges are the KB's links.
@@ -86,6 +83,11 @@ pub struct AttrMap {
     /// A table from written values to values; anything else is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<BTreeMap<String, Json>>,
+    /// Written values that mean "known absent" (`null`) for this attribute
+    /// only: a word that is null for one attribute can be a real symbol of
+    /// another.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub null: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,6 +177,7 @@ pub fn project(nodes: &KbNodes, map: &Mapping, instant: i64) -> Result<Projectio
     let by_id = index_nodes(&nodes.nodes)?;
     let kind_of = classify(&nodes.nodes, map)?;
     let mut out = Builder::default();
+    out.ambiguous_selectors(&nodes.nodes, map);
     for n in &nodes.nodes {
         let Some(kind) = kind_of.get(n.id.as_str()) else {
             continue;
@@ -211,6 +214,13 @@ pub fn project(nodes: &KbNodes, map: &Mapping, instant: i64) -> Result<Projectio
 fn check_mapping(map: &Mapping) -> Result<(), String> {
     if map.format != MAP_FORMAT {
         return Err(format!("the mapping's format is not {MAP_FORMAT}"));
+    }
+    if let Some(o) = map.utc_offset_minutes {
+        if !(-12 * 60..=14 * 60).contains(&o) {
+            return Err(format!(
+                "utc_offset_minutes {o} is not a UTC offset (-720..=840)"
+            ));
+        }
     }
     for (name, k) in &map.kinds {
         check_kind(map, name, k)?;
@@ -387,7 +397,7 @@ fn property<'a>(n: &'a KbNode, key: &str) -> Lookup<'a> {
     let mut hits = n
         .properties
         .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case(key));
+        .filter(|(k, _)| k.to_lowercase() == key.to_lowercase());
     match (hits.next(), hits.next()) {
         (None, _) => Lookup::Absent,
         (Some((_, v)), None) => Lookup::Value(v.trim()),
@@ -452,7 +462,7 @@ impl Builder {
             }
             Lookup::Value(v) => v,
         };
-        if map.null.iter().any(|w| w.trim() == raw) {
+        if a.null.iter().any(|w| w.trim() == raw) {
             return Some(Json::Null);
         }
         let v = read_value(raw, a, map.utc_offset_minutes);
@@ -543,6 +553,20 @@ impl Builder {
         self.note(&n.id, format!("the {} link to {:?} {why}", l.rel, l.dst));
         for k in kinds {
             self.lost_edge.insert((*k).clone());
+        }
+    }
+
+    /// A selector key set twice selects nothing: say so, since the node then
+    /// leaves its kind (the closure count is what keeps that sound).
+    fn ambiguous_selectors(&mut self, nodes: &[KbNode], map: &Mapping) {
+        for n in nodes {
+            for (kind, k) in &map.kinds {
+                if let Select::Property { key, .. } = &k.select {
+                    if matches!(property(n, key), Lookup::Ambiguous) {
+                        self.note(&n.id, format!("{key:?} is set twice; not a {kind}"));
+                    }
+                }
+            }
         }
     }
 
@@ -646,27 +670,44 @@ pub fn read_date(raw: &str, offset: i64) -> Option<i64> {
     };
     let mut parts = inner.split_whitespace();
     let days = civil_days(parts.next()?)?;
-    let mut minutes = 0;
-    for (i, p) in parts.enumerate() {
-        match (i, clock(p)) {
-            (_, Some(m)) => minutes = m,
-            (0, None) if p.chars().all(|c| c.is_alphabetic() || c == '.') => {}
-            _ => return None,
-        }
+    let rest: Vec<&str> = parts.collect();
+    let (name, time) = match rest.as_slice() {
+        [] => (None, None),
+        [t] if clock(t).is_some() => (None, Some(*t)),
+        [n] => (Some(*n), None),
+        [n, t] => (Some(*n), Some(*t)),
+        _ => return None,
+    };
+    if name.is_some_and(|n| !n.chars().all(|c| c.is_alphabetic() || c == '.')) {
+        return None;
     }
-    Some(days * 86_400 + (minutes - offset) * 60)
+    let minutes = match time {
+        Some(t) => clock(t)?,
+        None => 0,
+    };
+    days.checked_mul(86_400)?
+        .checked_add(minutes.checked_sub(offset)?.checked_mul(60)?)
 }
 
+/// `H:MM` or `HH:MM`, ASCII digits only.
 fn clock(p: &str) -> Option<i64> {
     let (h, m) = p.split_once(':')?;
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if !(1..=2).contains(&h.len()) || m.len() != 2 || !digits(h) || !digits(m) {
+        return None;
+    }
     let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
-    ((0..24).contains(&h) && (0..60).contains(&m) && p.len() <= 5).then_some(h * 60 + m)
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
 }
 
 /// Days since 1970-01-01 of a `YYYY-MM-DD` date (Hinnant's algorithm).
 fn civil_days(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+    let shape = b.iter().enumerate().all(|(i, c)| match i {
+        4 | 7 => *c == b'-',
+        _ => c.is_ascii_digit(),
+    });
+    if b.len() != 10 || !shape {
         return None;
     }
     let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();

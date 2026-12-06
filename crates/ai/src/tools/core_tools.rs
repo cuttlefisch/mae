@@ -697,15 +697,14 @@ pub(super) fn verify_tool_definitions() -> Vec<ToolDefinition> {
     .build(),
     ToolDefBuilder::new(
         "kb_verify",
-        "Project a registered KB's nodes into a verification snapshot through a mapping (JSON text, maeverify-map/1: which tag or property selects each kind, which property holds each attribute, which links are edges, which kinds a reconciliation node claims complete), and optionally decide a catalogue against it. Returns the objects per kind, every value or edge that could not be read (left unknown, never guessed), every closure claim dropped and why, and the report. Reads the KB's store at the instant given, never the clock.",
+        "Project a registered KB's nodes into a verification snapshot through a mapping (JSON text, maeverify-map/1: which tag or property selects each kind, which property holds each attribute, which links are edges, which kinds a reconciliation node claims complete), and optionally decide a catalogue against it. Returns the objects per kind, every value or edge that could not be read (left unknown, never guessed), every closure claim dropped and why, and the report. Reads the KB's store and decides at the time of the read, which the result states.",
     )
     .prop("kb", "string", "The KB: a registered instance name or uuid, or primary")
     .prop("mapping", "string", "The mapping, as JSON text (maeverify-map/1)")
-    .prop("instant", "integer", "The evaluation time, in unix seconds")
     .prop("catalogue", "string", "A catalogue to decide (maeverify-catalogue/1, JSON text); optional")
     .prop("level", "string", "Decide only the catalogue's requirements at this level (optional)")
     .prop("include_snapshot", "boolean", "Also return the projected snapshot (default false)")
-    .required(["kb", "mapping", "instant"])
+    .required(["kb", "mapping"])
     .permission(PermissionTier::ReadOnly)
     .build(),
     ]
