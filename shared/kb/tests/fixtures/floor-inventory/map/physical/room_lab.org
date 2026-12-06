@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: room:lab
+:KIND: room
+:LOCATED_IN: [[id:area:ground][ground]]
+:END:
+#+title: Lab
+

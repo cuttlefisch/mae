@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID: dev:odd-1
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:srv1][SRV1]] [[id:hw:desk8][Desk8]]
+:SOURCE: [[id:src:scan][scan]] [[id:src:cabling][cabling]]
+:END:
+#+title: Odd unit
+Two models, so neither; two sources, so neither.
+#+NAME: ports
+| port |
+|------|
+| eth0 |
+

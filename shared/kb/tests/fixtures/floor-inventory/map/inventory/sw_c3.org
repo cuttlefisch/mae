@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: sw:c3
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:STACKED_IN: [[id:stk:core][core]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 3
+:STATUS: planned
+:END:
+#+title: Core switch C3
+

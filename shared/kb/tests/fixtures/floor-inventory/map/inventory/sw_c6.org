@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: sw:c6
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:STACKED_IN: [[id:stk:core][core]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 4
+:END:
+#+title: Switch C6
+Claimed by both stacks, so in neither, and given no rows.
+

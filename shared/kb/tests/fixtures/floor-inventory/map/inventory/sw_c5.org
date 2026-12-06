@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: sw:c5
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:STACKED_IN: [[id:stk:core][core]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 2
+:END:
+#+title: Core switch C5
+C2 already holds position 2.
+

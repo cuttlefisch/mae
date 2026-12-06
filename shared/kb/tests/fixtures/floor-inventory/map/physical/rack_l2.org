@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: rack:l2
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:RACK_UNITS: 24
+:END:
+#+title: Rack L2
+

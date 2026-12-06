@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: vm:c-3
+:KIND: vm
+:HOSTED_ON: [[id:cl:prod][prod]] [[id:hv:n3][n3]]
+:END:
+#+title: VM c-3
+Names a host outside its cluster.
+#+NAME: ports
+| port | ip            | subnet              |
+|------+---------------+---------------------|
+| net0 | 198.51.100.50 | [[id:net:lab][lab]] |
+

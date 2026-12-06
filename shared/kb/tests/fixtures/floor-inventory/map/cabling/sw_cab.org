@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: sw:cab
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cabling switch
+#+NAME: ports
+| port | peer                    | peer_port | patch          | patch_port | cable |
+|------+-------------------------+-----------+----------------+------------+-------|
+| c1   | [[id:dev:cab-1][cab-1]] | eth0      | [[id:pp:a][A]] | 1          | K-1   |
+| c2   | [[id:dev:cab-2][cab-2]] | eth0      | [[id:pp:a][A]] | 2          |       |
+| c3   | [[id:dev:cab-3][cab-3]] | eth0      | [[id:pp:a][A]] | 2          |       |
+| c4   | [[id:dev:cab-3][cab-3]] | eth1      | PP-9:4         |            |       |
+| c5   | [[id:dev:cab-4][cab-4]] | eth0      | [[id:pp:a][A]] |            |       |
+

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: room:orion
+:KIND: room
+:LOCATED_IN: [[id:area:office][office]]
+:END:
+#+title: Meeting room Orion
+

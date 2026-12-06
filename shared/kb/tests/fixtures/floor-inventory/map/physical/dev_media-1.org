@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: dev:media-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U10-9
+:END:
+#+title: Media converter 1
+Seed: two items on one shelf at U10-9, sharing it with no conflict.
+

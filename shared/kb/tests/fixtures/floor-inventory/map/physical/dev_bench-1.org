@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: dev:bench-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:l3][l3]] [[id:room:lab][lab]]
+:RACK_U: U10
+:END:
+#+title: Bench rig
+Seed: two placement targets. Drawn unplaced and named; never picked.
+

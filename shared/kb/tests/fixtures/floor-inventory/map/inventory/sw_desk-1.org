@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID: sw:desk-1
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:desk8][Desk8]]
+:STATUS: active
+:END:
+#+title: Desk switch
+Unmanaged: no table of its own, every row from its model.
+

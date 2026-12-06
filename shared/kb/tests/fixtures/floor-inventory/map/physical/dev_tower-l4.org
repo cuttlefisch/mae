@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: dev:tower-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: free-standing
+:END:
+#+title: Tower L4
+
