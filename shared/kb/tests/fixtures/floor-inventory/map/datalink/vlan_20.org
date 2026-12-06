@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: vlan:20
+:KIND: vlan
+:END:
+#+title: VLAN 20 Office
+

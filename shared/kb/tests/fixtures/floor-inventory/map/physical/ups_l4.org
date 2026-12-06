@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: ups:l4
+:KIND: ups
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U05–04
+:END:
+#+title: Battery pack L4
+

@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: dev:laptop-1
+:KIND: device
+:END:
+#+title: Laptop 1
+A laptop on Wi-Fi: no wired ports, one wireless row with its address.
+#+NAME: ports
+| port | peer                   | ip            | ssid        | subnet                    |
+|------+------------------------+---------------+-------------+---------------------------|
+| wifi | [[id:ap:orion][orion]] | 198.51.100.41 | north-staff | [[id:net:office][office]] |
+

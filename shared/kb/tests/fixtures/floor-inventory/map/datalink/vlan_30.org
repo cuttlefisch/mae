@@ -1,0 +1,5 @@
+:PROPERTIES:
+:ID: vlan:30
+:KIND: vlan
+:END:
+#+title: VLAN 30 Lab

@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: dev:node-1
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cluster node 1
+A bridge over its NIC, both carrying one address: one interface.
+#+NAME: ports
+| port  | parent | ip               | subnet                      |
+|-------+--------+------------------+-----------------------------|
+| eno1  |        | 198.51.100.60    | [[id:net:servers][servers]] |
+| vmbr0 | eno1   | 198.51.100.60/24 | [[id:net:servers][servers]] |
+

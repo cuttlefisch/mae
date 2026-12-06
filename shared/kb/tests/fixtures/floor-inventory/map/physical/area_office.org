@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: area:office
+:KIND: area
+:LOCATED_IN: [[id:building:one][one]]
+:END:
+#+title: Office floor
+

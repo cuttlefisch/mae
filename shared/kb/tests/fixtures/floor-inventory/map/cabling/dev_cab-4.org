@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: dev:cab-4
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cabled host 4
+#+NAME: ports
+| port | peer               | peer_port |
+|------+--------------------+-----------|
+| eth0 | [[id:sw:cab][cab]] | c5        |
+

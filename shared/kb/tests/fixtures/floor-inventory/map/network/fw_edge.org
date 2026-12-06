@@ -1,22 +1,3 @@
-* Servers 192.0.2.0/25
-:PROPERTIES:
-:ID: net:servers
-:KIND: subnet
-:END:
-
-* Office 198.51.100.0/24
-:PROPERTIES:
-:ID: net:office
-:KIND: subnet
-:END:
-
-* Lab 203.0.113.0/24
-:PROPERTIES:
-:ID: net:lab
-:KIND: subnet
-:END:
-
-* Edge firewall
 :PROPERTIES:
 :ID: fw:edge
 :KIND: firewall
@@ -24,6 +5,7 @@
 :POWERED_BY: [[id:ups:s1][s1]]
 :RACK_U: U41
 :END:
+#+title: Edge firewall
 #+NAME: ports
 | port        | peer             | peer_port | mode  | vlan               | parent   | ip           | subnet                      |
 |-------------+------------------+-----------+-------+--------------------+----------+--------------+-----------------------------|
@@ -36,15 +18,3 @@
 | port3       | [[id:sw:l1][l1]] | ge-24     |       |                    | internal |              |                             |
 | internal.30 |                  |           |       | [[id:vlan:30][30]] | internal | 203.0.113.1  | [[id:net:lab][lab]]         |
 
-* Lab router
-:PROPERTIES:
-:ID: rt:lab
-:KIND: router
-:INSTALLED_IN: [[id:rack:l2][l2]]
-:RACK_U: U24
-:END:
-#+NAME: ports
-| port |
-|------|
-| ge0  |
-| ge1  |

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: rack:l3
+:KIND: rack
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+#+title: Rack L3
+

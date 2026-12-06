@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: app:db
+:KIND: app
+:RUNS_ON: [[id:vm:db-1][db-1]]
+:END:
+#+title: Database
+

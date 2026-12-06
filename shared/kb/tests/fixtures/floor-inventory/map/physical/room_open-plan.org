@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: room:open-plan
+:KIND: room
+:LOCATED_IN: [[id:area:office][office]]
+:END:
+#+title: Open-plan office
+

@@ -4,6 +4,27 @@ An invented company's whole inventory in one map KB (`map/`, `:KB_ID:` `1a7e…0
 `type:inventory-map`). Every name is invented. Every address is in an RFC 5737 documentation range.
 It is hand-written, and the oracle in `tests/floor_inventory.rs` is written by hand from these files.
 
+## Layout: seed form
+
+`map/` is in the daemon's seed form (`org-literal-v1`): **one file per node**, each starting with
+its own `:PROPERTIES:` drawer, then `#+title:`, then the node's text verbatim (a `ports` table
+included). A file is one node; a headline `:ID:` inside a file is an anchor, never a node of its
+own. So this map seeds as committed, and a map KB generated from this form seeds too:
+`daemon/src/seed/tests/floor_inventory_tests.rs` seeds it through the real planner and `apply`
+and checks `kb/query.floor_model` against `expected/floor_model.json`.
+
+- `kb.org` declares the KB; `type-inventory-map.org` is the map type, one note whose vocabulary
+  headlines stay inside it as anchors.
+- One directory per group of nodes, file names from the `:ID:` (the seed never reads an id from
+  a file name):
+  - `physical/`, `datalink/`, `network/`, `hosts/`, `services/`, `organisation/`: the floors below;
+  - `inventory/`: the inventory seeds (ADR-121 Amendment 3): stacks, hardware models, modules,
+    interface types, status and sources, each beside the near miss that must be named rather
+    than guessed around;
+  - `cabling/`: the cabling and cluster seeds (Amendment 3, E10, E12): patch panels, cable
+    labels, clusters and addresses, each beside the near miss that must not be named. Every node
+    there is new, so the estate's older nodes keep their links.
+
 ## The floors, bottom first
 
 | Floor | What is on it |

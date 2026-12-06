@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID: dev:s2-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: U20-19
+:END:
+#+title: Server S2-1
+#+NAME: ports
+| port  | peer             | peer_port | parent | ip         | subnet                      |
+|-------+------------------+-----------+--------+------------+-----------------------------|
+| eno1  | [[id:sw:s2][s2]] | ge-1      |        |            |                             |
+| eno2  |                  |           |        |            |                             |
+| vmbr0 |                  |           | eno1   | 192.0.2.21 | [[id:net:servers][servers]] |
+

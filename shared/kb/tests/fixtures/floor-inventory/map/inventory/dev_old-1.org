@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: dev:old-1
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:STATUS: decommissioned
+:END:
+#+title: Old server
+

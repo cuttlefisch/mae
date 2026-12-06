@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: vm:c-2
+:KIND: vm
+:HOSTED_ON: [[id:cl:prod][prod]] [[id:hv:n1][n1]]
+:END:
+#+title: VM c-2
+#+NAME: ports
+| port | ip               | subnet                      |
+|------+------------------+-----------------------------|
+| net0 | 198.51.100.50/24 | [[id:net:servers][servers]] |
+

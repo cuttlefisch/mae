@@ -1,0 +1,34 @@
+:PROPERTIES:
+:ID: stk:core
+:KIND: stack
+:STACKS: [[id:sw:c1][c1]] [[id:sw:c2][c2]]
+:SOURCE: [[id:src:scan][scan]]
+:STATUS: active
+:END:
+#+title: Core stack
+Members c1 and c2 are named here, c3 to c5 name the stack themselves. C3's
+uplink slot is stated empty, in the stack's own modules table.
+#+NAME: modules
+| slot | state |
+|------+-------|
+| 3/nm | empty |
+#+NAME: ports
+| port    | peer                      | peer_port | member                            | lag | type  | source                                            |
+|---------+---------------------------+-----------+-----------------------------------+-----+-------+---------------------------------------------------|
+| 1/ge-1  | [[id:dev:host-1][host-1]] | eth0      |                                   | po1 |       |                                                   |
+| 2/ge-1  | [[id:dev:host-1][host-1]] | eth1      |                                   | po1 |       |                                                   |
+| po1     |                           |           |                                   |     |       |                                                   |
+| 1/sfp-1 | [[id:rt:branch][branch]]  | ge0       |                                   |     |       | [[id:src:migration][migration]]                   |
+| 3/ge-4  | [[id:sw:desk-1][desk-1]]  | p1        |                                   |     |       |                                                   |
+| 3/sfp-1 | [[id:rt:branch][branch]]  | ge1       |                                   |     |       |                                                   |
+| 2/ge-2  |                           |           | [[id:sw:c1][c1]]                  |     |       |                                                   |
+| 9/ge-1  |                           |           | [[id:sw:s1][s1]]                  |     |       |                                                   |
+| 1/ge-2  |                           |           | [[id:sw:c1][c1]] [[id:sw:c2][c2]] |     |       |                                                   |
+| 1/ge-3  |                           |           |                                   |     | fibre |                                                   |
+| 2/ge-3  |                           |           |                                   |     |       | [[id:src:scan][scan]] [[id:src:cabling][cabling]] |
+| 2/ge-4  |                           |           |                                   |     |       | [[id:src:hearsay][hearsay]]                       |
+| vlan10  |                           |           |                                   |     | svi   |                                                   |
+| vlan20  | [[id:rt:branch][branch]]  | ge3       |                                   |     | svi   |                                                   |
+| po2     | [[id:rt:branch][branch]]  | ge2       |                                   |     | lag   |                                                   |
+| po3     |                           |           | [[id:sw:c1][c1]]                  |     | lag   |                                                   |
+

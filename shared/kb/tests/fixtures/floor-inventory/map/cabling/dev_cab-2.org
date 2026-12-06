@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: dev:cab-2
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cabled host 2
+#+NAME: ports
+| port | peer               | peer_port | cable |
+|------+--------------------+-----------+-------|
+| eth0 | [[id:sw:cab][cab]] | c2        | K-9   |
+

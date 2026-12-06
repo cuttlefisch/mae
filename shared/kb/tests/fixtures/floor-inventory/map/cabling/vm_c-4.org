@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: vm:c-4
+:KIND: vm
+:HOSTED_ON: [[id:cl:empty][empty]]
+:END:
+#+title: VM c-4
+

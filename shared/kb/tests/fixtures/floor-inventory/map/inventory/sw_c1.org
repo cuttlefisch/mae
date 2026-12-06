@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: sw:c1
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 1
+:END:
+#+title: Core switch C1
+
