@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.263] - 2026-12-06
+
+
+
+
+### Bug Fixes
+
+- *(mutants)* Re-anchor tool-not-dispatched on dispatch_more ([88ff775](https://github.com/cuttlefisch/mae/commit/88ff7756314a26c95e9176c3aed80cfa13edbc88))
+
+### Verify
+
+- Project a KB into a snapshot through a declared mapping ([234dd66](https://github.com/cuttlefisch/mae/commit/234dd66625519a87d4b06387312e075e3c35fff8))
+- Close the projection review's findings ([15c660f](https://github.com/cuttlefisch/mae/commit/15c660f6dfdfbb112282fb04cd24862e92bb6e81))
+
 ## [0.14.262] - 2026-12-05
 
 
@@ -23,6 +37,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(verify)* Forge certificates against the kernel's rule boundaries ([e33f3a5](https://github.com/cuttlefisch/mae/commit/e33f3a5060c774ab3629dcc2983044a97877721b))
+
+### Miscellaneous
+
+- Bump version to 0.14.262 ([8c7a254](https://github.com/cuttlefisch/mae/commit/8c7a254557384f25ebdc8c371629d99fe4b9d729))
 
 ### Verify
 
