@@ -30,6 +30,7 @@ pub mod import;
 mod import_check;
 mod methods;
 pub mod published;
+pub(crate) mod published_anchors;
 mod reads;
 pub mod store;
 mod strength;
