@@ -155,6 +155,10 @@ pub struct DocStore {
     /// 5), under the review event it was computed at: what a reader may
     /// download. Only a review event changes which revisions are published.
     pub(crate) published_blobs: std::sync::Mutex<HashMap<String, PublishedBlobs>>,
+    /// KB → its published view's anchor claims (#1148), under the review
+    /// event they were derived at (`review::published_anchors`).
+    pub(crate) published_anchors:
+        std::sync::Mutex<HashMap<String, crate::review::published_anchors::Cached>>,
     /// The live site's derived KBs (ADR-119 D6, first step).
     site_cache: crate::site_cache::SiteCache,
     /// Per-KB LOCAL self-protection blocklist (ADR-039 A2, #162): principals this
@@ -438,6 +442,7 @@ impl DocStore {
             kb_generations: std::sync::Mutex::new(HashMap::new()),
             kb_access_generations: std::sync::Mutex::new(HashMap::new()),
             published_blobs: std::sync::Mutex::new(HashMap::new()),
+            published_anchors: std::sync::Mutex::new(HashMap::new()),
             site_cache: crate::site_cache::SiteCache::default(),
             kb_blocklists: RwLock::new(HashMap::new()),
             derive_cache: RwLock::new(HashMap::new()),
