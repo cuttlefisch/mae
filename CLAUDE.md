@@ -971,6 +971,10 @@ small kernel re-checks.
 - **OSCAL export (D8):** OSCAL 1.1.3 assessment results, where only a checked pass is `satisfied`
   and every finding states its verdict. The inputs are named by SHA-256, the UUIDs are version 5,
   and an id OSCAL cannot carry is refused, never rewritten.
+- **Evidence requirements (D7):** `docs/verification/evidence-requirements.md` says what a
+  collector must provide and what each gap does to a verdict. A test holds it to a worked example
+  (`shared/verify/examples/evidence/`) carrying the shared definitions. The snapshot assembler that
+  sets `verified` is not built.
 - **KB projection (D10):** a mapping declared as data selects nodes by tag or property, never by
   kind, and turns properties and links into objects and edges. Lost information is unknown, never a
   guess: an unplaceable edge drops its kind's closure claim, and every closure claim needs a

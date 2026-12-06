@@ -33,6 +33,8 @@ pub use prove::{prove, Outcome};
 #[cfg(test)]
 mod catalogue_tests;
 #[cfg(test)]
+mod evidence_example_tests;
+#[cfg(test)]
 mod forge;
 #[cfg(test)]
 mod oracle;

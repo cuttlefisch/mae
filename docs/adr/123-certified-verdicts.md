@@ -188,6 +188,18 @@ them are formulas, so they are inside the proof rather than in glue code:
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
   hash, the signer's identity) into objects. It never decides trust, freshness or precedence.
+  It is not built yet. Until it is, `verified` is what the snapshot's author wrote.
+
+**What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
+over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the
+shared definitions (`fresh`, `trusted`, `usable`, `shown`, `contradicted`, `four-eyes`,
+`executed`). A test applies every gap the document lists, from an inferred record to self-approval,
+and holds the verdicts to the ones the document states.
+
+Building it found one rule a collector must know. To refute "at least N sources", the kernel needs
+the source kind closed. A closed evidence log is not enough, because the kernel does not reason
+that a new source would have no evidence. Sources are owned by the catalogue, so their register is
+closed.
 
 ### D8. The report never says "compliant"
 
