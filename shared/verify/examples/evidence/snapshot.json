@@ -1,0 +1,314 @@
+{
+  "format": "maeverify/1",
+  "instant": 1765000000,
+  "schema": {
+    "kinds": {
+      "asset": {
+        "attrs": {
+          "class": "sym"
+        }
+      },
+      "source": {
+        "attrs": {
+          "name": "sym"
+        }
+      },
+      "evidence": {
+        "from": "source",
+        "to": "asset",
+        "attrs": {
+          "claim": "sym",
+          "holds": "bool",
+          "method": "sym",
+          "collected_at": "int",
+          "verified": "bool",
+          "raw_sha256": "sym"
+        }
+      },
+      "person": {
+        "attrs": {
+          "class": "sym"
+        }
+      },
+      "procedure": {
+        "attrs": {
+          "period": "int"
+        }
+      },
+      "execution": {
+        "attrs": {
+          "at": "int",
+          "verified": "bool"
+        }
+      },
+      "of": {
+        "from": "execution",
+        "to": "procedure"
+      },
+      "performed-by": {
+        "from": "execution",
+        "to": "person"
+      },
+      "approved-by": {
+        "from": "execution",
+        "to": "person"
+      },
+      "reconciliation": {
+        "attrs": {
+          "at": "int",
+          "inventories": "int"
+        }
+      }
+    }
+  },
+  "closed": [
+    {
+      "kind": "asset",
+      "basis": [
+        "rec.inventory"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "evidence",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "procedure",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "execution",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "of",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "performed-by",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "approved-by",
+      "basis": [
+        "rec.logs"
+      ],
+      "as_of": 1764996400
+    },
+    {
+      "kind": "source",
+      "basis": [
+        "rec.sources"
+      ],
+      "as_of": 1764996400
+    }
+  ],
+  "objects": [
+    {
+      "id": "rec.inventory",
+      "kind": "reconciliation",
+      "attrs": {
+        "at": 1764996400,
+        "inventories": 3
+      }
+    },
+    {
+      "id": "rec.logs",
+      "kind": "reconciliation",
+      "attrs": {
+        "at": 1764996400,
+        "inventories": 1
+      }
+    },
+    {
+      "id": "rec.sources",
+      "kind": "reconciliation",
+      "attrs": {
+        "at": 1764996400,
+        "inventories": 1
+      }
+    },
+    {
+      "id": "web-1",
+      "kind": "asset",
+      "attrs": {
+        "class": "server"
+      }
+    },
+    {
+      "id": "db-1",
+      "kind": "asset",
+      "attrs": {
+        "class": "server"
+      }
+    },
+    {
+      "id": "laptop-7",
+      "kind": "asset",
+      "attrs": {
+        "class": "endpoint"
+      }
+    },
+    {
+      "id": "src.scanner",
+      "kind": "source",
+      "attrs": {
+        "name": "scanner"
+      }
+    },
+    {
+      "id": "src.idp",
+      "kind": "source",
+      "attrs": {
+        "name": "identity-provider"
+      }
+    },
+    {
+      "id": "src.agent",
+      "kind": "source",
+      "attrs": {
+        "name": "assistant"
+      }
+    },
+    {
+      "id": "ev.web-1.scan",
+      "kind": "evidence",
+      "from": "src.scanner",
+      "to": "web-1",
+      "attrs": {
+        "claim": "mfa",
+        "holds": true,
+        "method": "observed",
+        "collected_at": 1764827200,
+        "verified": true,
+        "raw_sha256": "8ca8b42881ef8dbe59696a349a70ca3fc089ccfac61645746316ac92e10eb1cc"
+      }
+    },
+    {
+      "id": "ev.web-1.idp",
+      "kind": "evidence",
+      "from": "src.idp",
+      "to": "web-1",
+      "attrs": {
+        "claim": "mfa",
+        "holds": true,
+        "method": "declared",
+        "collected_at": 1764913600,
+        "verified": true,
+        "raw_sha256": "33b68b6fea648e7a391c4d081ec159638aaa17465d2322882ff520577169ddc9"
+      }
+    },
+    {
+      "id": "ev.db-1.scan",
+      "kind": "evidence",
+      "from": "src.scanner",
+      "to": "db-1",
+      "attrs": {
+        "claim": "mfa",
+        "holds": true,
+        "method": "observed",
+        "collected_at": 1764740800,
+        "verified": true,
+        "raw_sha256": "22a4e12950fc2ce94a63722ec4163903506444387a48e05a45a2a8ea60fcb88b"
+      }
+    },
+    {
+      "id": "ev.db-1.idp",
+      "kind": "evidence",
+      "from": "src.idp",
+      "to": "db-1",
+      "attrs": {
+        "claim": "mfa",
+        "holds": true,
+        "method": "declared",
+        "collected_at": 1764740800,
+        "verified": true,
+        "raw_sha256": "0c67a0af0be5d24b85c9d83a7a3fe23c79f2938f51f4bf75777142627dcf3279"
+      }
+    },
+    {
+      "id": "ev.db-1.assistant",
+      "kind": "evidence",
+      "from": "src.agent",
+      "to": "db-1",
+      "attrs": {
+        "claim": "mfa",
+        "holds": true,
+        "method": "inferred",
+        "collected_at": 1764913600,
+        "verified": true,
+        "raw_sha256": "0a23b2a9ca2b5ef169130bdec8e4163c09806a2908ca1f78a294f5a4f37e0c5e"
+      }
+    },
+    {
+      "id": "ana",
+      "kind": "person",
+      "attrs": {
+        "class": "person"
+      }
+    },
+    {
+      "id": "luis",
+      "kind": "person",
+      "attrs": {
+        "class": "person"
+      }
+    },
+    {
+      "id": "bot-1",
+      "kind": "person",
+      "attrs": {
+        "class": "agent"
+      }
+    },
+    {
+      "id": "proc.backup-restore",
+      "kind": "procedure",
+      "attrs": {
+        "period": 2592000
+      }
+    },
+    {
+      "id": "run.2025-11-20",
+      "kind": "execution",
+      "attrs": {
+        "at": 1763617600,
+        "verified": true
+      }
+    },
+    {
+      "id": "run.2025-11-20.of",
+      "kind": "of",
+      "from": "run.2025-11-20",
+      "to": "proc.backup-restore"
+    },
+    {
+      "id": "run.2025-11-20.by",
+      "kind": "performed-by",
+      "from": "run.2025-11-20",
+      "to": "ana"
+    },
+    {
+      "id": "run.2025-11-20.ok",
+      "kind": "approved-by",
+      "from": "run.2025-11-20",
+      "to": "luis"
+    }
+  ]
+}

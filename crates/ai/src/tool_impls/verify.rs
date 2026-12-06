@@ -27,7 +27,15 @@ pub fn execute_verify_run(args: &serde_json::Value) -> Result<String, String> {
         .and_then(|v| v.as_str())
         .ok_or("Missing 'catalogue' argument (JSON text)")?;
     let level = args.get("level").and_then(|v| v.as_str());
-    mae_verify::api::run_json(snapshot, catalogue, level)
+    match args
+        .get("format")
+        .and_then(|v| v.as_str())
+        .unwrap_or("report")
+    {
+        "report" => mae_verify::api::run_json(snapshot, catalogue, level),
+        "oscal" => mae_verify::api::oscal_json(snapshot, catalogue, level),
+        other => Err(format!("Unknown 'format' {other:?}: report or oscal")),
+    }
 }
 
 /// Project the KB the call names through its mapping; decide its catalogue
@@ -238,6 +246,24 @@ mod tests {
         assert_eq!(report["results"][0]["verdict"], "unknown");
         assert!(execute_verify_run(&json!({"snapshot": SNAP})).is_err());
         assert!(execute_verify_run(&json!({"snapshot": SNAP, "catalogue": "{}"})).is_err());
+    }
+
+    #[test]
+    fn the_same_decision_exports_as_oscal_and_an_unknown_format_is_refused() {
+        let cat = r#"{"format":"maeverify-catalogue/1","max_closure_age":5,
+          "requirements":[{"id":"all","formula":"(forall (h host) (= (attr h mfa) #t))"}]}"#;
+        let args = |f: &str| json!({"snapshot": SNAP, "catalogue": cat, "format": f});
+        let out = execute_verify_run(&args("oscal")).unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let f = &doc["assessment-results"]["results"][0]["findings"][0];
+        // The unknown above is not satisfied in OSCAL either.
+        assert_eq!(f["target"]["status"]["state"], "not-satisfied");
+        assert_eq!(
+            execute_verify_run(&args("report")).unwrap(),
+            execute_verify_run(&json!({"snapshot": SNAP, "catalogue": cat})).unwrap()
+        );
+        assert!(execute_verify_run(&args("OSCAL")).is_err());
+        assert!(execute_verify_run(&args("")).is_err());
     }
 
     fn node(id: &str, tags: &[&str], props: &[(&str, &str)], body: &str) -> Node {

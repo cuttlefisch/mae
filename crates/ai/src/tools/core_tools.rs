@@ -692,6 +692,7 @@ pub(super) fn verify_tool_definitions() -> Vec<ToolDefinition> {
     .prop("snapshot", "string", "The snapshot, as JSON text")
     .prop("catalogue", "string", "The catalogue, as JSON text")
     .prop("level", "string", "Decide only the requirements that apply at this level (optional)")
+    .prop("format", "string", "report (default): the report; oscal: the same decision as OSCAL 1.1.3 assessment results, where a finding is satisfied only for a checked pass")
     .required(["snapshot", "catalogue"])
     .permission(PermissionTier::ReadOnly)
     .build(),

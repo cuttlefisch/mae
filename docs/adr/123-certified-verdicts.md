@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5, with the KB projection (D10) added on 2026-12-06.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -188,6 +188,18 @@ them are formulas, so they are inside the proof rather than in glue code:
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
   hash, the signer's identity) into objects. It never decides trust, freshness or precedence.
+  It is not built yet. Until it is, `verified` is what the snapshot's author wrote.
+
+**What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
+over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the
+shared definitions (`fresh`, `trusted`, `usable`, `shown`, `contradicted`, `four-eyes`,
+`executed`). A test applies every gap the document lists, from an inferred record to self-approval,
+and holds the verdicts to the ones the document states.
+
+Building it found one rule a collector must know. To refute "at least N sources", the kernel needs
+the source kind closed. A closed evidence log is not enough, because the kernel does not reason
+that a new source would have no evidence. Sources are owned by the catalogue, so their register is
+closed.
 
 ### D8. The report never says "compliant"
 
@@ -198,15 +210,41 @@ not machine-checkable at all. A pass over an empty domain is flagged as vacuous.
 exported in the shape of OSCAL assessment results (observations from evidence, one finding per
 requirement), so it can travel to tools that read that format.
 
+**The OSCAL export** (`mae_verify::oscal`, OSCAL 1.1.3) is built on these rules:
+- **Only a pass is `satisfied`.** A fail, an unknown, a refusal and a requirement with no formula
+  are all `not-satisfied` (reason `fail` for a fail, `other` otherwise). Each finding carries the
+  verdict as a property in the namespace `urn:mae:verify`, so a reader that sees only the state
+  never takes "not shown to fail" for "holds". A vacuous pass is `satisfied` and flagged.
+- **Only what the prover examined is observed.** A pass, a fail or an unknown gets one observation
+  (method `TEST`, collected at the snapshot's instant), with the formula's hash, and the blockers
+  and closure claims in its remarks. A refusal or a requirement with no formula observed nothing,
+  so it gets none.
+- **There is no assessment plan.** `import-ap` names the catalogue by its SHA-256 and says so.
+- **The inputs are named by hash.** The result carries the SHA-256 of the snapshot text and the
+  catalogue text, and of the report file `mae-verify run` writes for them, so anyone can re-decide
+  the inputs and compare.
+- **Every UUID is version 5**, derived from those hashes. The same inputs always export the same
+  document, and a different decision gets a different one.
+- **The export refuses rather than rewrites what OSCAL cannot carry:** a requirement id that is not
+  an ASCII token, a level that is not an OSCAL string, and an instant outside 1900–2999.
+  - OSCAL's tokens admit any Unicode letter. Checking that exactly needs Unicode category tables,
+    which the standard library lacks, so the export accepts only the ASCII subset.
+- **Certificates are not copied.** They live in the report the `report-sha256` property names.
+
+The output validates against NIST's published JSON schema for assessment results 1.1.3. The check
+used Python `jsonschema`, with `\p{L}` and `\p{N}` rewritten into the Unicode classes of Python's
+`re`; five deliberately broken documents were each refused.
+
 ### D9. Surfaces
 
 The same core (`mae_verify::api`, JSON text in and out) serves:
-- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-check`, `verify-check-reason` and
-  `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
-- **A `mae-verify` command** for pipelines: `run` and `check`. Exit 0 when every verdict passes, 1 on
+- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-oscal`, `verify-check`,
+  `verify-check-reason` and `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
+- **A `mae-verify` command** for pipelines: `run`, `oscal` (the same decision, written as OSCAL
+  assessment results) and `check`. Exit 0 when every verdict passes, 1 on
   any fail, 2 on any unknown, refusal or requirement that is not machine-checkable (so a gate never
   reads "nothing failed" as "everything holds"), 3 on an input error.
-- **The MCP tool `verify_run`**, read-only and pure.
+- **The MCP tool `verify_run`**, read-only and pure; `format: "oscal"` returns the OSCAL export.
 - **The MCP tool `kb_verify`**, read-only: projects a registered KB through a mapping (D10) and
   decides a catalogue against the result. `verify-project` is the same projection from Scheme, over
   nodes the caller supplies.
@@ -331,7 +369,7 @@ part of the KB: a KB with nodes withheld is an incomplete read.
 | V1 | `shared/verify`: model and loading, formula parser and type checker, kernel, prover, brute-force oracle and mutation tests |
 | V2 | Lean: model, completions, checker, soundness and consistency proofs, the axiom gate, the executable checker; golden fixtures shared with V1 |
 | V3 | Differential testing in CI, path-filtered to `shared/verify/` |
-| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built. The OSCAL export is not built yet |
+| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built, with the OSCAL export (D8) |
 | V5 | Scheme library, the `mae-verify` command, the MCP tools, and the projection of a KB into a snapshot (D10): built |
 | V6 | A worked catalogue for one real measure, run end to end by a team that uses it (outside this repo) |
 

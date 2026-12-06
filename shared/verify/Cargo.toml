@@ -16,6 +16,9 @@ path = "src/main.rs"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# Name-based (version 5) UUIDs for the OSCAL export, which RFC 9562 defines
+# over SHA-1. Never used for anything a verdict depends on.
+sha1 = "0.11"
 # Symbols are compared as NFC strings; pinned exactly like mae-names, since
 # what it computes decides which symbols are equal.
 unicode-normalization = "=0.1.26"

@@ -4,8 +4,12 @@
 //!
 //! ```text
 //! mae-verify run SNAPSHOT.json CATALOGUE.json [--level LEVEL] [REPORT.json]
+//! mae-verify oscal SNAPSHOT.json CATALOGUE.json [--level LEVEL] [RESULTS.json]
 //! mae-verify check SNAPSHOT.json FORMULA.json true|false CERT.json MAX_CLOSURE_AGE
 //! ```
+//!
+//! `oscal` decides as `run` does and writes the report as OSCAL assessment
+//! results (ADR-123 D8) instead, with the same exit status.
 //!
 //! Exit status: 0 every verdict passes (or the certificate is accepted);
 //! 1 a verdict fails (or the certificate is refused); 2 a verdict is unknown
@@ -14,7 +18,7 @@
 
 use std::process::ExitCode;
 
-use mae_verify::report::{run, Catalogue};
+use mae_verify::report::{run, Catalogue, Report};
 use mae_verify::{check, Cert, Formula, Policy, Snapshot};
 
 fn read(path: &str) -> Result<String, String> {
@@ -45,8 +49,12 @@ fn main() -> ExitCode {
         ["run", snap, cat, out] => cmd_run(snap, cat, None, Some(out)),
         ["run", snap, cat, "--level", l] => cmd_run(snap, cat, Some(l), None),
         ["run", snap, cat, "--level", l, out] => cmd_run(snap, cat, Some(l), Some(out)),
+        ["oscal", snap, cat] => cmd_oscal(snap, cat, None, None),
+        ["oscal", snap, cat, out] => cmd_oscal(snap, cat, None, Some(out)),
+        ["oscal", snap, cat, "--level", l] => cmd_oscal(snap, cat, Some(l), None),
+        ["oscal", snap, cat, "--level", l, out] => cmd_oscal(snap, cat, Some(l), Some(out)),
         ["check", snap, formula, claim, cert, age] => cmd_check(snap, formula, claim, cert, age),
-        _ => Err("usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE".to_string()),
+        _ => Err("usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE".to_string()),
     };
     match result {
         Ok(code) => ExitCode::from(code),
@@ -62,6 +70,17 @@ fn cmd_run(snap: &str, cat: &str, level: Option<&str>, out: Option<&str>) -> Res
     let c: Catalogue = json(cat)?;
     let report = run(&s, &c, level)?;
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+    emit(&report, text, out)
+}
+
+fn cmd_oscal(snap: &str, cat: &str, level: Option<&str>, out: Option<&str>) -> Result<u8, String> {
+    let (report, text) = mae_verify::api::oscal(&read(snap)?, &read(cat)?, level)?;
+    emit(&report, text, out)
+}
+
+/// Write `text`, summarise the report's counts, and return the exit status
+/// they call for.
+fn emit(report: &Report, text: String, out: Option<&str>) -> Result<u8, String> {
     match out {
         Some(path) => std::fs::write(path, text + "\n").map_err(|e| format!("{path}: {e}"))?,
         None => println!("{text}"),
