@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.264] - 2026-12-06
+
+
+
+
+### Features
+
+- *(verify)* Export a decision as OSCAL 1.1.3 assessment results (ADR-123 D8) ([21365fc](https://github.com/cuttlefisch/mae/commit/21365fcd68e66f891f9d2b9596e985fc10020384))
+
+### Documentation
+
+- *(verify)* What a collector must provide, held to a worked example (ADR-123 D7) ([9303ea5](https://github.com/cuttlefisch/mae/commit/9303ea55879e98d6804eb255fbad78b0d8f2bc53))
+
 ## [0.14.263] - 2026-12-06
 
 
@@ -10,6 +23,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(mutants)* Re-anchor tool-not-dispatched on dispatch_more ([88ff775](https://github.com/cuttlefisch/mae/commit/88ff7756314a26c95e9176c3aed80cfa13edbc88))
+
+### Miscellaneous
+
+- Bump version to 0.14.263 ([85a99f4](https://github.com/cuttlefisch/mae/commit/85a99f4c86abc1548b23931717d74e6ceb44b2bd))
 
 ### Verify
 
