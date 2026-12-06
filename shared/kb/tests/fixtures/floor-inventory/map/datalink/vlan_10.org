@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: vlan:10
+:KIND: vlan
+:END:
+#+title: VLAN 10 Servers
+

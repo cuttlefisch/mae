@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: dev:nas-1
+:KIND: device
+:INSTALLED_IN: [[id:room:lab][lab]]
+:END:
+#+title: Lab NAS
+Sits on a shelf in the lab, in no rack.
+#+NAME: ports
+| port | peer             | peer_port | ip           | subnet              |
+|------+------------------+-----------+--------------+---------------------|
+| eth0 | [[id:sw:l1][l1]] | ge-2      | 203.0.113.30 | [[id:net:lab][lab]] |
+

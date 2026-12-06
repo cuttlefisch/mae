@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: app:cl-app
+:KIND: app
+:RUNS_ON: [[id:cl:prod][prod]]
+:END:
+#+title: Cluster app
+On the services floor, so not drawn in a hull on the hosts floor.

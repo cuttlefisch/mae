@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: vm:web-1
+:KIND: vm
+:HOSTED_ON: [[id:hv:s1-1][s1-1]]
+:END:
+#+title: VM web-1
+#+NAME: ports
+| port | peer                  | peer_port | ip         | subnet                      |
+|------+-----------------------+-----------+------------+-----------------------------|
+| net0 | [[id:dev:s1-1][s1-1]] | vmbr0     | 192.0.2.51 | [[id:net:servers][servers]] |
+

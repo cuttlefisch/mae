@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dev:screen-orion
+:KIND: device
+:INSTALLED_IN: [[id:room:orion][orion]]
+:END:
+#+title: Orion screen
+

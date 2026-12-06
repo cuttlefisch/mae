@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: vm:c-1
+:KIND: vm
+:HOSTED_ON: [[id:cl:prod][prod]]
+:END:
+#+title: VM c-1
+In the cluster, its host not known.
+#+NAME: ports
+| port | ip            | subnet                      |
+|------+---------------+-----------------------------|
+| net0 | 198.51.100.50 | [[id:net:servers][servers]] |
+

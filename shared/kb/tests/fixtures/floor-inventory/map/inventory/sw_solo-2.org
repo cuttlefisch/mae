@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: sw:solo-2
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:END:
+#+title: Lone switch 2
+The same model alone with no position: never given one.
+

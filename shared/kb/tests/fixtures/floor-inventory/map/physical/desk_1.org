@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: desk:1
+:KIND: desk
+:LOCATED_IN: [[id:room:open-plan][open-plan]]
+:END:
+#+title: Desk 1
+

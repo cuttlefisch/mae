@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: sw:spare-1
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:STATUS: spare
+:END:
+#+title: Spare switch
+

@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: site:north
+:KIND: site
+:END:
+#+title: North campus
+

@@ -1,0 +1,26 @@
+:PROPERTIES:
+:ID: dev:host-1
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:srv1][SRV1]]
+:SOURCE: [[id:src:cabling][cabling]]
+:STATUS: active
+:END:
+#+title: Host 1
+#+NAME: modules
+| slot   | type       | state    | serial |
+|--------+------------+----------+--------|
+| slot-1 | 2x10G card | fitted   | X-0001 |
+| slot-2 |            | empty    |        |
+| slot-3 |            | rumoured |        |
+#+NAME: ports
+| port  | peer                     | peer_port | lag   | source                | status  | module |
+|-------+--------------------------+-----------+-------+-----------------------+---------+--------|
+| eth0  | [[id:stk:core][core]]    | 1/ge-1    | bond0 |                       | active  |        |
+| eth1  | [[id:stk:core][core]]    | 2/ge-1    | bond0 |                       | active  |        |
+| bond0 |                          |           |       |                       |         |        |
+| ipmi  | [[id:sw:desk-1][desk-1]] | p8        |       | [[id:src:scan][scan]] |         |        |
+| s1p1  |                          |           |       |                       | planned |        |
+| s1p2  |                          |           |       |                       | spare   |        |
+| s9p1  |                          |           |       |                       |         | slot-9 |
+

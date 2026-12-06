@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: svc:web
+:KIND: service
+:HAS_INSTANCE: [[id:inst:web-a][web-a]] [[id:inst:web-b][web-b]]
+:END:
+#+title: Web service
+The logical service: a hull over its two instances.
+

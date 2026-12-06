@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: team:ops
+:KIND: team
+:OPERATES: [[id:app:db][db]] [[id:app:ci][ci]]
+:END:
+#+title: Operations
+

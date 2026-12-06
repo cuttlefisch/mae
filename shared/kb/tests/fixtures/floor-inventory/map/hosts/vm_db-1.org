@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: vm:db-1
+:KIND: vm
+:HOSTED_ON: [[id:hv:s1-1][s1-1]]
+:END:
+#+title: VM db-1
+#+NAME: ports
+| port | peer                  | peer_port | ip         | subnet                      |
+|------+-----------------------+-----------+------------+-----------------------------|
+| net0 | [[id:dev:s1-1][s1-1]] | vmbr0     | 192.0.2.52 | [[id:net:servers][servers]] |
+

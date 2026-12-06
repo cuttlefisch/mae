@@ -32,15 +32,25 @@ fn nodes(dir: &str) -> Vec<Node> {
     nodes_at(&estate_dir().join(dir))
 }
 
-/// The nodes of the `.org` files in `dir`, type notes whole.
+/// Every `.org` file under `dir`, at any depth, in path order (the inventory
+/// map is one file per node, in a directory per floor).
+fn org_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(org_files(&p));
+        } else if p.extension().is_some_and(|x| x == "org") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The nodes of the `.org` files under `dir`, type notes whole.
 fn nodes_at(dir: &Path) -> Vec<Node> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "org"))
-        .collect();
-    files.sort();
-    files
+    org_files(dir)
         .iter()
         .flat_map(|f| {
             let text = std::fs::read_to_string(f).unwrap();

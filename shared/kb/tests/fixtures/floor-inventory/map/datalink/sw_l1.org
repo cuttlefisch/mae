@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID: sw:l1
+:KIND: switch
+:INSTALLED_IN: [[id:rack:l1][l1]]
+:POWERED_BY: [[id:ups:l1][l1]]
+:RACK_U: U24
+:END:
+#+title: Switch L1
+#+NAME: ports
+| port  | peer                  | peer_port | mode   | vlan               |
+|-------+-----------------------+-----------+--------+--------------------|
+| ge-1  | [[id:dev:l2-1][l2-1]] | eno1      | access | [[id:vlan:30][30]] |
+| ge-2  |                       |           | access | [[id:vlan:30][30]] |
+| ge-3  |                       |           |        |                    |
+| ge-4  |                       |           |        |                    |
+| ge-24 | [[id:fw:edge][edge]]  | port3     | access | [[id:vlan:30][30]] |
+
