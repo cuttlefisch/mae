@@ -279,6 +279,20 @@ impl McpError {
         )
     }
 
+    /// The caller may read the KB, and no usable type note in it declares
+    /// `:MAP: in`, so it has no floors map (ADR-121 D16: never inferred from
+    /// content). Only ever returned after the read gate passed. The code stays
+    /// invalid-params, with `param: "kb_id"`, as the answer was before it had
+    /// a kind of its own.
+    pub fn no_map_type(message: String) -> Self {
+        Self::kinded(
+            INVALID_PARAMS,
+            message,
+            "no_map_type",
+            serde_json::json!({ "param": "kb_id" }),
+        )
+    }
+
     /// The caller may read the KB, and the KB's manifest does not list this
     /// node. Only ever returned after the read gate passed.
     pub fn node_not_in_kb(message: String) -> Self {

@@ -264,7 +264,7 @@ fn map_type<'a>(map: &'a Loaded, named: Option<&str>) -> Result<&'a KbType, McpE
             )
         }),
         (None, [one]) => Ok(one),
-        (None, []) => Err(refuse(format!(
+        (None, []) => Err(McpError::no_map_type(format!(
             "no type in this KB declares :MAP: in{}: a declaration error, never inferred \
              from content (D16)",
             rejected(map.rejected_types)
