@@ -361,6 +361,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/query.list",
     "kb/query.search",
     "kb/query.graph",
+    "kb/query.floor_model",
     "kb/query.my_wrapped_key",
     "kb/query.self_token",
 ];
