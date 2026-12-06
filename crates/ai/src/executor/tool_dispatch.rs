@@ -695,9 +695,9 @@ where
 }
 
 /// Dispatch a synchronous tool call to the appropriate submodule.
-/// `requester_provider` is threaded only to `kb_exec::dispatch` (the only
-/// category with AI-residency post-filter tools, #358) -- every other
-/// category dispatcher keeps its plain 2-arg signature.
+/// `requester_provider` is threaded only to `kb_exec::dispatch` and
+/// `kb_exec::dispatch_more` (the KB tools subject to AI residency, #358) --
+/// every other category dispatcher keeps its plain 2-arg signature.
 fn dispatch_tool(
     editor: &mut Editor,
     call: &ToolCall,
@@ -726,7 +726,7 @@ fn dispatch_tool(
     if let Some(result) = super::kb_exec::dispatch(editor, call, requester_provider) {
         return result;
     }
-    if let Some(result) = super::kb_exec::dispatch_property(editor, call) {
+    if let Some(result) = super::kb_exec::dispatch_more(editor, call, requester_provider) {
         return result;
     }
     if let Some(result) = super::shell_exec::dispatch(editor, call) {

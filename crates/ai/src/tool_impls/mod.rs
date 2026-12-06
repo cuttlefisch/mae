@@ -86,7 +86,7 @@ pub use shell::{
     execute_terminal_at_file, execute_terminal_spawn,
 };
 pub use syntax::execute_syntax_tree;
-pub use verify::execute_verify_run;
+pub use verify::{execute_kb_verify, execute_verify_run};
 
 use mae_core::window::WindowId;
 use mae_core::Editor;

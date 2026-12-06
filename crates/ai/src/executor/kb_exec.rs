@@ -33,12 +33,20 @@ use crate::types::ToolCall;
 /// every other arm is unaffected.
 /// The node-property tools, beside [`dispatch`] (whose preamble has already
 /// run for the call by the time this is reached).
-pub(super) fn dispatch_property(
+/// KB tools dispatched outside [`dispatch`], which is past the function-length
+/// ceiling: a new arm goes here rather than lengthening it.
+pub(super) fn dispatch_more(
     editor: &mut Editor,
     call: &ToolCall,
+    requester_provider: Option<&str>,
 ) -> Option<Result<String, String>> {
     match call.name.as_str() {
         "kb_set_property" => Some(execute_kb_set_property(editor, &call.arguments)),
+        "kb_verify" => Some(crate::tool_impls::execute_kb_verify(
+            editor,
+            &call.arguments,
+            requester_provider,
+        )),
         _ => None,
     }
 }

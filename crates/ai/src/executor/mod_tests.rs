@@ -114,7 +114,7 @@ fn a_silent_command_still_acknowledges() {
 }
 
 /// `kb_set_property` is reachable through the real dispatch (its own
-/// `kb_exec::dispatch_property` arm), and `kb_get` reads the result back.
+/// `kb_exec::dispatch_more` arm), and `kb_get` reads the result back.
 #[test]
 fn kb_set_property_dispatches_and_kb_get_reads_it_back() {
     let mut editor = make_editor_with_text("");

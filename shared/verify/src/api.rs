@@ -8,6 +8,7 @@ use crate::cert::Cert;
 use crate::formula::{parse, typecheck};
 use crate::kernel::{check, Policy};
 use crate::model::{exact, strict_json, Snapshot};
+use crate::project::{project, KbNodes, Mapping};
 use crate::report::{run, Catalogue};
 
 /// Decide a catalogue against a snapshot at `level` (every requirement when
@@ -44,4 +45,19 @@ pub fn formula_hash(snapshot: &str, formula: &str) -> Result<String, String> {
     let f = parse(formula).map_err(|e| e.to_string())?;
     typecheck(&s.kinds, &f).map_err(|e| e.to_string())?;
     Ok(f.hash())
+}
+
+/// Project a KB's nodes (`maeverify-kbnodes/1`) through a mapping
+/// (`maeverify-map/1`) at `instant`, and return the projection as JSON: the
+/// snapshot, the diagnostics, and the closure claims it dropped (ADR-123
+/// D10).
+pub fn project_json(nodes: &str, mapping: &str, instant: i64) -> Result<String, String> {
+    // `deny_unknown_fields` on every type, not `exact`: these have no unit
+    // variant for it to miss, and `exact` would refuse an explicit `[]`.
+    let n: KbNodes =
+        serde_json::from_value(strict_json(nodes)?).map_err(|e| format!("nodes: {e}"))?;
+    let m: Mapping =
+        serde_json::from_value(strict_json(mapping)?).map_err(|e| format!("mapping: {e}"))?;
+    let p = project(&n, &m, instant)?;
+    serde_json::to_string_pretty(&p).map_err(|e| e.to_string())
 }

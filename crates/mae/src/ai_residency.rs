@@ -217,13 +217,18 @@ enum ToolResidencyShape {
 /// that case rather than defaulting to Allow (see module doc). Every real
 /// tool name must have an arm here; enforced by
 /// `every_kb_tool_and_help_open_is_explicitly_classified`.
+///
+/// `kb_verify` is SingleTarget: it projects exactly the one KB its `kb`
+/// argument names (ADR-123 D10). Its impl also refuses a restricted KB rather
+/// than projecting part of it, since a KB with nodes withheld is an
+/// incomplete read and the projection's closure claims would lie.
 fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
     use ToolResidencyShape::*;
     Some(match tool_name {
         // --- SingleTarget: resolves to one node id or KB instance name ---
         "kb_get" | "kb_update" | "kb_delete" | "kb_promote" | "kb_restore" | "kb_add_link"
         | "kb_history" | "kb_preview_show" | "kb_create" | "kb_set_role" | "kb_set_property"
-        | "kb_reimport" | "help_open" => SingleTarget,
+        | "kb_reimport" | "help_open" | "kb_verify" => SingleTarget,
 
         // --- SingleTarget (not Filterable): kb_export_subgraph_html's BFS
         // walk (mae_kb::KnowledgeBase::extract_subgraph) runs against ONE
