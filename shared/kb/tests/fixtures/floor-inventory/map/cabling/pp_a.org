@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: pp:a
+:KIND: patch-panel
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Panel A
+

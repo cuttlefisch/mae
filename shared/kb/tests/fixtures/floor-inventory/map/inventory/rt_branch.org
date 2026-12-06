@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: rt:branch
+:KIND: router
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Branch router
+#+NAME: ports
+| port | peer                  | peer_port | type   |
+|------+-----------------------+-----------+--------|
+| ge0  | [[id:stk:core][core]] | 1/sfp-1   |        |
+| ge1  | [[id:stk:core][core]] | 3/sfp-1   |        |
+| tun0 | [[id:rt:lab][lab]]    | tun0      | tunnel |
+

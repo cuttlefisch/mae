@@ -1,0 +1,20 @@
+:PROPERTIES:
+:ID: hw:desk8
+:KIND: hardware-model
+:SOURCE: [[id:src:desk8-sheet][datasheet]]
+:END:
+#+title: Model Desk8
+An unmanaged eight-port desk switch: its ports are known only from its
+datasheet.
+#+NAME: ports
+| port | speed |
+|------+-------|
+| p1   | 1G    |
+| p2   | 1G    |
+| p3   | 1G    |
+| p4   | 1G    |
+| p5   | 1G    |
+| p6   | 1G    |
+| p7   | 1G    |
+| p8   | 1G    |
+

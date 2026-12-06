@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: app:ci
+:KIND: app
+:RUNS_ON: [[id:vm:ci-1][ci-1]]
+:END:
+#+title: CI server
+

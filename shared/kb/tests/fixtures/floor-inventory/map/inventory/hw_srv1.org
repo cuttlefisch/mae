@@ -1,0 +1,23 @@
+:PROPERTIES:
+:ID: hw:srv1
+:KIND: hardware-model
+:SOURCE: [[id:src:srv1-sheet][datasheet]]
+:END:
+#+title: Model SRV1
+#+NAME: modules
+| slot    | type     | state   |
+|---------+----------+---------|
+| onboard | 2x1G NIC | fitted  |
+| slot-1  |          | unknown |
+| slot-2  |          | unknown |
+| bmc     | BMC      | fitted  |
+#+NAME: ports
+| port | module  | type | speed |
+|------+---------+------+-------|
+| eth0 | onboard |      | 1G    |
+| eth1 | onboard |      | 1G    |
+| s1p1 | slot-1  |      | 10G   |
+| s1p2 | slot-1  |      | 10G   |
+| s2p1 | slot-2  |      | 10G   |
+| ipmi | bmc     | mgmt | 1G    |
+

@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: net:servers
+:KIND: subnet
+:END:
+#+title: Servers 192.0.2.0/25
+
