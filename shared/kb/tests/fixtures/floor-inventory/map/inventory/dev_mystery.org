@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dev:mystery
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:STATUS: on loan
+:END:
+#+title: Mystery box

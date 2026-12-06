@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: cl:prod
+:KIND: cluster
+:HAS_HOST: [[id:hv:n1][n1]] [[id:hv:n2][n2]]
+:END:
+#+title: Production cluster
+

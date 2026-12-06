@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID: dev:array-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U04-05
+:END:
+#+title: Disk array L4
+Seed: claims U4 and U5, as the battery pack below does. Both are listed in a
+conflict and neither is drawn at a U.
+

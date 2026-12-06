@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: ups:l1
+:KIND: ups
+:INSTALLED_IN: [[id:rack:l1][l1]]
+:RACK_U: U01-02
+:END:
+#+title: UPS L1
+

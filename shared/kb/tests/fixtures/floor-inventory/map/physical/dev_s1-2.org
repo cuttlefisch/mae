@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: dev:s1-2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U18-17
+:END:
+#+title: Server S1-2
+#+NAME: ports
+| port  | peer             | peer_port | lag   | ip         | subnet                      |
+|-------+------------------+-----------+-------+------------+-----------------------------|
+| eno1  | [[id:sw:s1][s1]] | ge-2      | bond0 |            |                             |
+| eno2  | [[id:sw:s2][s2]] | ge-2      | bond0 |            |                             |
+| bond0 |                  |           |       | 192.0.2.12 | [[id:net:servers][servers]] |
+

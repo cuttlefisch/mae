@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: dev:s1-1
+:KIND: device
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U20-19
+:END:
+#+title: Server S1-1
+#+NAME: ports
+| port  | peer                                        | peer_port | speed | media | parent | mac               | ip         | subnet                      |
+|-------+---------------------------------------------+-----------+-------+-------+--------+-------------------+------------+-----------------------------|
+| eno1  | [[id:sw:s1][s1]]                            | ge-1      | 10G   | sfp   |        | 02:00:00:00:01:01 |            |                             |
+| eno2  |                                             |           |       |       |        |                   |            |                             |
+| vmbr0 | [[id:vm:web-1][web-1]] [[id:vm:db-1][db-1]] |           |       |       | eno1   |                   | 192.0.2.11 | [[id:net:servers][servers]] |
+

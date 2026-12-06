@@ -22,13 +22,24 @@ struct Kb {
     nodes: Vec<Node>,
 }
 
+/// Every `.org` file under `dir`, at any depth, in path order: the map is
+/// one file per node, in a directory per floor (seed form, `org-literal-v1`).
+fn org_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(org_files(&p));
+        } else if p.extension().is_some_and(|x| x == "org") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
 fn load() -> Kb {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("map"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "org"))
-        .collect();
-    files.sort();
+    let files = org_files(&root().join("map"));
     let mut ty = None;
     let mut nodes = Vec::new();
     for f in files {
@@ -548,8 +559,8 @@ fn racks_are_elevations_with_their_positions_and_their_one_conflict() {
     );
 }
 
-// ---- the inventory (ADR-121 Amendment 3, E7–E11): `map/inventory.org`'s
-// seeds, each beside its near miss, written from the org file ----
+// ---- the inventory (ADR-121 Amendment 3, E7–E11): `map/inventory/`'s
+// seeds, each beside its near miss, written from its org files ----
 
 use mae_kb::types::{Evidence, IfType, ModuleState, NodeState, RowStatus, Use};
 
@@ -1177,7 +1188,7 @@ fn status_splits_into_its_fields_and_sources_carry_evidence() {
     assert_eq!(m.sources["src:migration"].label, "Migration plan");
 }
 
-// ---- cabling and clusters (ADR-121 Amendment 3, E10, E12): `map/cabling.org` ----
+// ---- cabling and clusters (ADR-121 Amendment 3, E10, E12): `map/cabling/` ----
 
 fn errors_at<'a>(
     m: &'a FloorModel,

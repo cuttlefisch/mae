@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: dev:panels-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:RACK_U: U28, 25, 22, 14
+:END:
+#+title: Patch panels L4
+Seed: one item on four separate Us.
+

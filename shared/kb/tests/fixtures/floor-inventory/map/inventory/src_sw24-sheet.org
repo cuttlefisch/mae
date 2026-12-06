@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: src:sw24-sheet
+:KIND: source
+:EVIDENCE: datasheet
+:END:
+#+title: SW24 datasheet
+

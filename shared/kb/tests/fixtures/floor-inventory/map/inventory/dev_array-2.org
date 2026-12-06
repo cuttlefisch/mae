@@ -1,0 +1,23 @@
+:PROPERTIES:
+:ID: dev:array-2
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:STATUS: offline
+:END:
+#+title: Storage array 2
+Two controllers, each a module of the chassis.
+#+NAME: modules
+| slot    | type       | state  | parent  |
+|---------+------------+--------+---------|
+| chassis |            | fitted |         |
+| ctrl-a  | controller | fitted | chassis |
+| ctrl-b  | controller | fitted | chassis |
+#+NAME: ports
+| port   | peer                     | peer_port | module | type | status   | combo |
+|--------+--------------------------+-----------+--------+------+----------+-------|
+| a-mgmt | [[id:sw:desk-1][desk-1]] | p2        | ctrl-a | mgmt |          |       |
+| b-mgmt | [[id:sw:desk-1][desk-1]] | p3        | ctrl-b | mgmt |          |       |
+| a-fc1  |                          |           | ctrl-a |      | in-use   |       |
+| b-fc1  |                          |           | ctrl-b |      | disabled |       |
+| a-fc2  |                          |           | ctrl-a |      |          | a-fc9 |
+

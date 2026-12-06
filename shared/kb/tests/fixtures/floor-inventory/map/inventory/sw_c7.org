@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID: sw:c7
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:desk8][Desk8]]
+:STACK_POSITION: 1
+:END:
+#+title: Edge switch C7
+Its model names no member, so it fills neither the stack nor itself.
+

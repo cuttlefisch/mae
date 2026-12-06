@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: dev:cab-1
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cabled host 1
+Names the same position and label as the switch's end: one connection.
+#+NAME: ports
+| port | peer               | peer_port | patch          | patch_port | cable |
+|------+--------------------+-----------+----------------+------------+-------|
+| eth0 | [[id:sw:cab][cab]] | c1        | [[id:pp:a][A]] | 1          | K-1   |
+

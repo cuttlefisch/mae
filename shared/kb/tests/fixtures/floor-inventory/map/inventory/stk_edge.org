@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: stk:edge
+:KIND: stack
+:STACKS: [[id:sw:c6][c6]] [[id:sw:c7][c7]]
+:END:
+#+title: Edge stack
+

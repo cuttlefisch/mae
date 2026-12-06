@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: os:l2-1
+:KIND: bare-metal-os
+:RUNS_ON: [[id:dev:l2-1][l2-1]]
+:END:
+#+title: Build OS L2-1
+

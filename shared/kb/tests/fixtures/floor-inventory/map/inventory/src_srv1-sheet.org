@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: src:srv1-sheet
+:KIND: source
+:EVIDENCE: datasheet
+:END:
+#+title: SRV1 datasheet
+
