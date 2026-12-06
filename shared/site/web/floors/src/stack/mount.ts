@@ -30,6 +30,8 @@ import {
   collapsedEnd,
   collapsedLinks,
   collapsedScene,
+  crowdedRegions,
+  FOLD_ALIKE,
   foldSeen,
   hiddenRegion,
   isFolded,
@@ -206,6 +208,13 @@ export interface StackOptions {
    * sooner. A usability check runs several values; B13 fixes the default.
    */
   collapseClearance?: number;
+  /**
+   * At Home and further out, a room holding this many leaves of one kind or
+   * more is folded into its count (`crowdedRegions`); zooming in past Home
+   * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
+   * is not a whole number from 0 up is the default.
+   */
+  foldAlike?: number;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
   renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -688,10 +697,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const clearanceOf = (k: unknown) =>
     (typeof k === "number" && Number.isFinite(k) && k > 0 ? k : DEFAULT_CLEARANCE) * HIT + SNAP_PX;
   let clear = clearanceOf(options.collapseClearance);
-  /** What a camera at `zoom`, at the current angles, collapses; nothing before the stage has a size. */
+  /** The rooms folded at Home and further out: FOLD_ALIKE leaves or more of one kind. */
+  const alike = options.foldAlike;
+  const crowded =
+    alike === 0
+      ? new Set<string>()
+      : crowdedRegions(
+          trees,
+          (id) => byId.get(id)?.kind,
+          typeof alike === "number" && Number.isInteger(alike) && alike > 0 ? alike : FOLD_ALIKE,
+        );
+  /**
+   * What a camera at `zoom`, at the current angles, collapses; nothing before
+   * the stage has a size. At Home's zoom or below, the crowded rooms fold too.
+   */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
     if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
+    const home = homeCamera(bounds, v).zoom;
     const k = pixelsPerUnit(zoom, v);
     const { right, up } = cameraPose(camera, bounds);
     return collapseFloors(
@@ -701,6 +724,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       HIT,
       targetCentre,
       clear,
+      crowded.size > 0 && zoom <= home * (1 + 1e-9) ? crowded : undefined,
     );
   };
   /** The zoom from `from` up at which `folded` no longer holds; undefined if it does not now. */
