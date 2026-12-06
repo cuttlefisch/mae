@@ -197,6 +197,18 @@ async fn a_non_member_gets_nothing() {
         .await
         .unwrap_err();
     assert!(e.message.contains(":MAP: in"), "{}", e.message);
+    // a kind of its own, so a client falls back to a stored map by kind, never by text
+    assert_eq!(kind_of(&e).as_deref(), Some("no_map_type"), "{e:?}");
+    assert_eq!(e.code, mae_mcp::protocol::INVALID_PARAMS);
+    // a stranger asking the same KB learns nothing of what it declares
+    let stranger = model_as(&w, &stranger, RESTRICTED, 20_000)
+        .await
+        .unwrap_err();
+    assert_ne!(
+        kind_of(&stranger).as_deref(),
+        Some("no_map_type"),
+        "{stranger:?}"
+    );
 }
 
 fn person(p: &str) -> ValidatedPrincipal {
@@ -250,6 +262,73 @@ async fn a_reader_of_a_review_enabled_map_is_refused() {
     assert_eq!(kind.as_deref(), Some("published_view_only"), "{e:?}");
     // The owner, an editor, still gets the model.
     assert!(model_as(&w, &w.me, MAP, 20_000).await.is_ok());
+}
+
+/// `kb/query.floor_model` over the collab listener (the browser's WebSocket):
+/// a JSON-RPC response, the result or the error as one value.
+async fn collab_model(w: &World, who: &str, kb: &str) -> Value {
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "kb/query.floor_model",
+        "params": {"kb_id": kb}});
+    let r = crate::collab_handler::tests::dispatch_as(
+        &w.store,
+        &crate::collab_handler::tests::test_broadcaster(),
+        None,
+        Some(who),
+        msg,
+        &mut std::collections::HashSet::new(),
+    )
+    .await;
+    serde_json::to_value(&r).unwrap()
+}
+
+/// The collab listener serves the map as the HTTPS listener does, and refuses
+/// the same callers the same way: the same dispatcher, gate and caps.
+#[tokio::test]
+async fn the_collab_listener_serves_the_same_model_and_the_same_refusals() {
+    let w = world(None).await;
+    let got = collab_model(&w, &w.me, MAP).await;
+    assert!(
+        got["result"] == golden(),
+        "the collab model differs from the golden:\n{got:#}"
+    );
+    // a stranger, and a member asking for a KB that is no map: the hub's error, word for word
+    let stranger = fp("stranger");
+    for (who, kb) in [(stranger.as_str(), MAP), (w.owner.as_str(), RESTRICTED)] {
+        let over_ws = collab_model(&w, who, kb).await;
+        let hub = model_as(&w, who, kb, crate::kb_floor_model::DEFAULT_MAX_MODEL_NODES)
+            .await
+            .unwrap_err();
+        assert!(over_ws.get("result").is_none(), "{who} on {kb}: {over_ws}");
+        assert_eq!(
+            over_ws["error"]["message"],
+            json!(hub.message),
+            "{who} on {kb}"
+        );
+        assert_eq!(
+            over_ws["error"]["data"]["kind"],
+            json!(kind_of(&hub)),
+            "{who} on {kb}"
+        );
+    }
+    // a reader of a review-enabled map has the published view only, here too
+    let reader = fp("reader");
+    let mut coll = crate::collab_handler::load_collection(&w.store, MAP)
+        .await
+        .unwrap();
+    coll.upsert_member(&reader, "reader", Role::Viewer);
+    w.store
+        .share_doc(
+            &format!("kbc:{MAP}"),
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    assert!(collab_model(&w, &reader, MAP).await.get("result").is_some());
+    enable_review(&w, MAP, &w.me).await;
+    let r = collab_model(&w, &reader, MAP).await;
+    assert_eq!(r["error"]["data"]["kind"], "published_view_only", "{r}");
+    assert!(collab_model(&w, &w.me, MAP).await["result"] == golden());
 }
 
 #[tokio::test]

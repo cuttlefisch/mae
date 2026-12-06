@@ -2306,6 +2306,9 @@ async fn handle_doc_request_inner(
         | Method::KbQueryList
         | Method::KbQuerySearch
         | Method::KbQueryGraph
+        // ADR-121 T11b: the floors map, for a browser on the WebSocket as on
+        // the HTTPS listener; the reader rule and its own caps are the dispatcher's.
+        | Method::KbQueryFloorModel
         | Method::KbQueryMyWrappedKey => {
             match crate::kb_query::dispatch(
                 &request.method,
