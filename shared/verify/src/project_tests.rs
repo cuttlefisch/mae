@@ -516,6 +516,84 @@ fn a_node_two_kinds_select_is_refused() {
     assert!(err.contains("\"x\""), "{err}");
 }
 
+/// The mapping with `host` chosen by the kind as written.
+fn kind_mapping() -> Json {
+    let mut m = mapping();
+    m["kinds"]["host"]["select"] = json!({"kind": "host"});
+    m
+}
+
+/// Only a known written kind that is exactly the selector's is chosen: an
+/// unknown one is never read as anything, and is named.
+#[test]
+fn a_kind_selector_chooses_by_the_kind_as_written_only() {
+    let list = vec![
+        json!({"id": "a", "kind": "host"}),
+        json!({"id": "b"}),
+        json!({"id": "c", "kind": "Host"}),
+        json!({"id": "d", "kind": "hostess"}),
+    ];
+    let p = run(&nodes([list, vec![recon()]].concat()), &kind_mapping()).unwrap();
+    assert!(object(&p, "a").is_some());
+    for id in ["b", "c", "d"] {
+        assert!(object(&p, id).is_none(), "{id}");
+    }
+    let said = |s: &str| p.diagnostics.iter().filter(|d| d.subject == s).count();
+    assert_eq!(said("b"), 1, "{:?}", p.diagnostics);
+    assert_eq!(said("a") + said("c") + said("d"), 0, "{:?}", p.diagnostics);
+}
+
+#[test]
+fn a_kind_and_a_tag_choosing_one_node_is_refused() {
+    let err = run(
+        &kb(vec![json!({"id": "x", "kind": "host", "tags": ["flow"]})]),
+        &kind_mapping(),
+    )
+    .unwrap_err();
+    assert!(err.contains("\"x\""), "{err}");
+}
+
+/// A selector that matches nothing reads, in every verdict, like an empty
+/// kind: the projection says which kinds chose no node.
+#[test]
+fn every_kind_that_chose_no_node_is_said() {
+    let empty = |p: &Projection| -> Vec<String> {
+        p.diagnostics
+            .iter()
+            .filter(|d| d.what.contains("chose no node"))
+            .map(|d| d.subject.clone())
+            .collect()
+    };
+    let p = run(&nodes(vec![recon()]), &mapping()).unwrap();
+    assert_eq!(empty(&p), ["ev", "flow", "host"]);
+    let p = run(&kb(vec![host("h", json!({}))]), &mapping()).unwrap();
+    assert_eq!(empty(&p), ["ev", "flow"]);
+}
+
+/// A host whose written kind is unknown leaves its kind unseen; only the
+/// basis's count notices, and the claim is dropped: never a pass over one
+/// host where there are two.
+#[test]
+fn the_count_catches_a_node_a_kind_selector_cannot_see() {
+    let r = json!({"id": "recon", "tags": ["recon"], "properties": {
+        "AS_OF": "90", "HOSTS": "2", "FLOWS": "0", "EVS": "0"}});
+    let list = vec![
+        json!({"id": "h1", "kind": "host", "properties": {"MFA": "true"}}),
+        json!({"id": "h2", "properties": {"MFA": "false"}}),
+        r,
+    ];
+    let p = run(&nodes(list), &kind_mapping()).unwrap();
+    assert!(
+        p.closures_dropped.iter().any(|d| d.subject == "host"),
+        "{:?}",
+        p.closures_dropped
+    );
+    assert!(matches!(
+        decide(&snapshot(&p), "(forall (h host) (= (attr h mfa) #t))"),
+        Outcome::Unknown(_)
+    ));
+}
+
 #[test]
 fn a_closure_needs_a_whole_read_a_projected_basis_and_a_readable_date() {
     let base = || {

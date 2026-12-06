@@ -60,14 +60,18 @@ pub struct KindMap {
     pub to_property: Option<String>,
 }
 
-/// Which nodes are of a kind. Never the node's own `kind`: a store reads it
-/// back lossily (ADR-114), and a node that silently fell out of a kind is a
-/// missing object.
+/// Which nodes are of a kind: a tag, a property equal to a value, or the
+/// node's kind **as written** (ADR-114 D1). Never the store's kind enum,
+/// which reads a domain kind (`vm`) back as `note`: a node whose written
+/// kind the reader does not know has no `kind`, and `Kind` never selects it.
+/// A node that silently fell out of a kind is a missing object, so the
+/// projection names every kind that selected nothing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Select {
     Tag(String),
     Property { key: String, equals: String },
+    Kind(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +132,11 @@ pub struct KbNodes {
 #[serde(deny_unknown_fields)]
 pub struct KbNode {
     pub id: String,
+    /// The node's kind as written, when the reader knows it (ADR-114 D1);
+    /// absent when it does not, as for a store row written before the
+    /// written kind was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -178,6 +187,7 @@ pub fn project(nodes: &KbNodes, map: &Mapping, instant: i64) -> Result<Projectio
     let kind_of = classify(&nodes.nodes, map)?;
     let mut out = Builder::default();
     out.ambiguous_selectors(&nodes.nodes, map);
+    out.unselected(&nodes.nodes, map, &kind_of);
     for n in &nodes.nodes {
         let Some(kind) = kind_of.get(n.id.as_str()) else {
             continue;
@@ -380,6 +390,7 @@ fn classify<'a>(
 fn selects(s: &Select, n: &KbNode) -> bool {
     match s {
         Select::Tag(t) => n.tags.iter().any(|x| x == t),
+        Select::Kind(k) => n.kind.as_deref() == Some(k.as_str()),
         Select::Property { key, equals } => {
             matches!(property(n, key), Lookup::Value(v) if v == equals.trim())
         }
@@ -566,6 +577,30 @@ impl Builder {
                         self.note(&n.id, format!("{key:?} is set twice; not a {kind}"));
                     }
                 }
+            }
+        }
+    }
+
+    /// A kind that selected no node is said, by kind: an empty kind and a
+    /// selector that matches nothing read alike in every verdict. So is
+    /// every node a `Kind` selector cannot see, its written kind unknown.
+    fn unselected(&mut self, nodes: &[KbNode], map: &Mapping, kind_of: &BTreeMap<&str, &str>) {
+        let chosen: BTreeSet<&str> = kind_of.values().copied().collect();
+        for kind in map.kinds.keys() {
+            if !chosen.contains(kind.as_str()) {
+                self.note(kind, "the kind's selector chose no node".into());
+            }
+        }
+        if map
+            .kinds
+            .values()
+            .any(|k| matches!(k.select, Select::Kind(_)))
+        {
+            for n in nodes.iter().filter(|n| n.kind.is_none()) {
+                self.note(
+                    &n.id,
+                    "its kind as written is not known; no kind selector chooses it".into(),
+                );
             }
         }
     }

@@ -258,8 +258,15 @@ catalogue, how nodes become a snapshot. `mae_verify::project` is pure; `kb_verif
 registered KB's store, which is its truth (ADR-110), and calls it.
 
 **What a mapping declares.**
-- **Each kind's selector:** a tag, or a property equal to a value. Never the node's own kind, which a
-  store reads back lossily (ADR-114). A node that two selectors choose refuses the projection.
+- **Each kind's selector:** a tag, a property equal to a value, or the node's **kind as written**
+  (`{"kind": "vm"}`, ADR-114 D1), matched exactly. Never the store's kind enum, which reads a domain
+  kind back as `note`: the adapter passes the written kind only when the store knows it and it still
+  names the stored kind, and a `kind` selector never chooses a node whose written kind is unknown
+  (each such node is reported). This is the only selector that works on a seeded KB, written one
+  file per node: a file node's `:KIND:` is a field, not a property, so a property selector on `kind`
+  chooses nothing there. A node that two selectors choose refuses the projection, and **every kind
+  whose selector chose no node is reported**: an empty kind and a selector that matches nothing read
+  alike in every verdict, so only the diagnostic (and, for a closed kind, the count) tells them apart.
 - **Each attribute's property and type.** A `values` table maps written words to values. `date` reads
   an org date into an `int`, at an offset the mapping must state (`utc_offset_minutes`, between −12:00
   and +14:00), since an org date carries none. The offset is fixed: in a zone with daylight saving,
