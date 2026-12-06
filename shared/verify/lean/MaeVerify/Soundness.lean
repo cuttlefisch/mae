@@ -1,4 +1,4 @@
-import MaeVerify.Semantics
+import MaeVerify.Reach
 
 /-!
 # Soundness (ADR-123 D5, T1)
@@ -345,23 +345,220 @@ theorem cellAt_ofKind {k : String} {i : Nat} (h : i ∈ S.ofKind k) (key : Strin
   simp only [List.mem_filter, List.mem_range] at h
   exact ⟨S.objects[i].cell key, by simp [Snapshot.cellAt, List.getElem?_eq_getElem h.1]⟩
 
-/-- **T1, stages 1 and 2.** A certificate the kernel accepts gives the formula that value in
-every completion of the snapshot: atoms, connectives, the quantifiers and `atLeast`. -/
-theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (c : Cert)
-    (h : check S env φ b c = true) : M.eval env φ = b := by
+/-! ## `noPath` (stage 3) -/
+
+theorem evalSel_eq (env : Env) (s : Sel) (i : Nat) :
+    M.evalSel env s i = (M.kindIs i s.kind && M.eval ((s.var, i) :: env) s.body) := by
+  cases s; simp [Model.evalSel, Sel.kind, Sel.var, Sel.body]
+
+theorem evalSels_iff (env : Env) (i : Nat) : ∀ (us : List Sel),
+    M.evalSels env us i = true ↔ ∃ s ∈ us, M.evalSel env s i = true
+  | [] => by simp [Model.evalSels]
+  | s :: ss => by simp [Model.evalSels, evalSels_iff env i ss]
+
+theorem kindIs_lt {i : Nat} {k : String} (h : S.kindIs i k = true) : i < S.objects.length := by
+  unfold Snapshot.kindIs at h
+  rcases Nat.lt_or_ge i S.objects.length with hi | hi
+  · exact hi
+  · simp [List.getElem?_eq_none hi] at h
+
+theorem kindIs_keep (hc : Completes S M) {i : Nat} (hi : i < S.objects.length) (k : String) :
+    M.kindIs i k = S.kindIs i k := by
+  obtain ⟨m, hm, hk⟩ := hc.keeps i S.objects[i] (List.getElem?_eq_getElem hi)
+  simp [Model.kindIs, Snapshot.kindIs, hm, hk.kind, List.getElem?_eq_getElem hi]
+
+theorem mem_ofKind_iff {i : Nat} {k : String} : i ∈ S.ofKind k ↔ S.kindIs i k = true := by
+  unfold Snapshot.ofKind
+  simp only [List.mem_filter, List.mem_range]
+  exact ⟨fun h => h.2, fun h => ⟨kindIs_lt h, h⟩⟩
+
+theorem lookup_lt {id : String} {i : Nat} (h : S.lookup id = some i) : i < S.objects.length :=
+  List.mem_range.mp (List.mem_of_find?_eq_some h)
+
+theorem members_lt {inv : List String} {i : Nat} (h : i ∈ S.members inv) :
+    i < S.objects.length := by
+  obtain ⟨id, _, hl⟩ := List.mem_filterMap.mp h
+  exact lookup_lt hl
+
+theorem mem_relEdges {rels : List String} {e : Nat} :
+    e ∈ S.relEdges rels ↔ ∃ r ∈ rels, S.kindIs e r = true := by
+  simp [Snapshot.relEdges, List.mem_flatMap, mem_ofKind_iff]
+
+theorem endsAt_lt {e a b : Nat} (h : S.endsAt e = some (a, b)) : e < S.objects.length := by
+  unfold Snapshot.endsAt at h
+  rcases Nat.lt_or_ge e S.objects.length with he | he
+  · exact he
+  · simp [List.getElem?_eq_none he] at h
+
+/-- With every relation kind closed, a completion's edges are the snapshot's. -/
+theorem edge_of_model (hc : Completes S M) {rels : List String}
+    (hclosed : ∀ r ∈ rels, S.closedOk r = true) {e : MObj} (he : e ∈ M.objects)
+    (hk : rels.contains e.kind = true) {a b : Nat} (hends : e.ends = some (a, b)) :
+    ∃ j ∈ S.relEdges rels, S.endsAt j = some (a, b) := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp he
+  rcases Nat.lt_or_ge j S.objects.length with hjl | hjl
+  · obtain ⟨m, hm, hkeep⟩ := hc.keeps j S.objects[j] (List.getElem?_eq_getElem hjl)
+    rw [hj] at hm
+    cases hm
+    refine ⟨j, mem_relEdges.mpr ⟨e.kind, by simpa using hk, ?_⟩, ?_⟩
+    · simp [Snapshot.kindIs, List.getElem?_eq_getElem hjl, hkeep.kind]
+    · simp [Snapshot.endsAt, List.getElem?_eq_getElem hjl, ← hkeep.ends, hends]
+  · have := hc.extra j e hjl hj
+    rw [hclosed e.kind (by simpa using hk)] at this
+    cases this
+
+/-- A property every edge carries from a source or a holder to its unblocked end holds of
+every entered object. -/
+theorem entered_inv (hc : Completes S M) {rels : List String} {isSrc blocked : Nat → Bool}
+    (hclosed : ∀ r ∈ rels, S.closedOk r = true) (P : Nat → Prop)
+    (hstep : ∀ j a b, j ∈ S.relEdges rels → S.endsAt j = some (a, b) →
+      (isSrc a = true ∨ P a) → blocked b = false → P b) :
+    ∀ n, ∀ b ∈ entered M rels isSrc blocked n, P b
+  | 0, b, h => by simp [entered] at h
+  | n + 1, b, h => by
+    have ih := entered_inv hc hclosed P hstep n
+    obtain ⟨_, h⟩ := mem_entered_succ.mp h
+    simp only [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ih b (by simpa using h)
+    · unfold enters at h
+      obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hk, h⟩ := h
+      cases hends : e.ends with
+      | none => simp [hends] at h
+      | some ab =>
+        obtain ⟨a, b'⟩ := ab
+        simp only [hends, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true,
+          Bool.not_eq_true'] at h
+        obtain ⟨⟨hb, hsrc⟩, hbl⟩ := h
+        obtain ⟨j, hj, hje⟩ := edge_of_model hc hclosed he hk hends
+        rw [hb] at hje
+        refine hstep j a b hj hje ?_ hbl
+        rcases hsrc with hs | hs
+        · exact Or.inl hs
+        · exact Or.inr (ih a (by simpa using hs))
+
+/-- One `rels` edge of the snapshot after another. -/
+def Chain (S : Snapshot) (rels : List String) : Nat → List Nat → Prop
+  | _, [] => True
+  | p, b :: bs => (∃ j ∈ S.relEdges rels, S.endsAt j = some (p, b)) ∧ Chain S rels b bs
+
+theorem pathFrom_chain {rels : List String} :
+    ∀ (p : Nat) (ids : List String) (xs : List Nat),
+      S.pathFrom rels p ids = some xs → Chain S rels p xs
+  | p, [], xs, h => by
+    simp only [Snapshot.pathFrom, Option.some.injEq] at h
+    subst h; trivial
+  | p, id :: ids, xs, h => by
+    unfold Snapshot.pathFrom at h
+    cases hl : S.lookup id with
+    | none => simp [hl] at h
+    | some e =>
+      cases hr : rels.any (fun r => S.kindIs e r) with
+      | false => simp [hl, hr] at h
+      | true =>
+        cases he : S.endsAt e with
+        | none => simp [hl, hr, he] at h
+        | some ab =>
+          obtain ⟨a, b⟩ := ab
+          by_cases hap : a = p
+          · subst hap
+            simp only [hl, hr, he, beq_self_eq_true, ↓reduceIte, Option.map_eq_some_iff] at h
+            obtain ⟨rest, hrest, rfl⟩ := h
+            obtain ⟨r, hrm, hrk⟩ := List.any_eq_true.mp hr
+            exact ⟨⟨e, mem_relEdges.mpr ⟨r, hrm, hrk⟩, he⟩, pathFrom_chain b ids rest hrest⟩
+          · simp [hl, hr, he, hap] at h
+
+theorem pathNodes_chain {rels : List String} {edges : List String} {x0 : Nat} {xs : List Nat}
+    (h : S.pathNodes rels edges = some (x0, xs)) : Chain S rels x0 xs := by
+  cases edges with
+  | nil => simp [Snapshot.pathNodes] at h
+  | cons id ids =>
+    unfold Snapshot.pathNodes at h
+    cases hl : S.lookup id with
+    | none => simp [hl] at h
+    | some e =>
+      cases hr : rels.any (fun r => S.kindIs e r) with
+      | false => simp [hl, hr] at h
+      | true =>
+        cases he : S.endsAt e with
+        | none => simp [hl, hr, he] at h
+        | some ab =>
+          obtain ⟨a, b⟩ := ab
+          simp only [hl, hr, he, ite_true, Option.map_eq_some_iff, Prod.mk.injEq] at h
+          obtain ⟨rest, hrest, rfl, rfl⟩ := h
+          obtain ⟨r, hrm, hrk⟩ := List.any_eq_true.mp hr
+          exact ⟨⟨e, mem_relEdges.mpr ⟨r, hrm, hrk⟩, he⟩, pathFrom_chain b ids rest hrest⟩
+
+theorem chain_lt (hw : S.Wf) {rels : List String} :
+    ∀ (p : Nat) (xs : List Nat), Chain S rels p xs → ∀ b ∈ xs, b < S.objects.length
+  | _, [], _, b, hb => by simp at hb
+  | p, x :: xs, ⟨⟨j, _, hje⟩, hch⟩, b, hb => by
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact (hw j p b hje).2
+    · exact chain_lt hw x xs hch b hb
+
+/-- Each object of a chain from a source or an entered object, none blocked, is entered. -/
+theorem chain_entered (hc : Completes S M) (hw : S.Wf) {rels : List String}
+    {isSrc blocked : Nat → Bool} :
+    ∀ (p : Nat) (xs : List Nat) (k : Nat), Chain S rels p xs →
+      (isSrc p = true ∨ p ∈ entered M rels isSrc blocked k) →
+      (∀ b ∈ xs, blocked b = false) →
+      ∀ x, xs.getLast? = some x → x ∈ entered M rels isSrc blocked (k + xs.length)
+  | _, [], _, _, _, _, x, hx => by simp at hx
+  | p, b :: bs, k, ⟨⟨j, hj, hje⟩, hch⟩, hp, hbl, x, hx => by
+    have hjl := endsAt_lt hje
+    have hb : b ∈ entered M rels isSrc blocked (k + 1) := by
+      obtain ⟨m, hm, hkeep⟩ := hc.keeps j S.objects[j] (List.getElem?_eq_getElem hjl)
+      refine mem_entered_succ.mpr ⟨Nat.lt_of_lt_of_le (hw j p b hje).2 (length_le hc), ?_⟩
+      simp only [Bool.or_eq_true]
+      right
+      unfold enters
+      refine List.any_eq_true.mpr ⟨m, List.mem_of_getElem? hm, ?_⟩
+      obtain ⟨r, hrm, hrk⟩ := mem_relEdges.mp hj
+      have hmk : m.kind = r := by
+        simp [Snapshot.kindIs, List.getElem?_eq_getElem hjl] at hrk
+        rw [hkeep.kind, hrk]
+      have hme : m.ends = some (p, b) := by
+        simp [Snapshot.endsAt, List.getElem?_eq_getElem hjl] at hje
+        rw [hkeep.ends, hje]
+      simpa [hmk, hrm, hme, hbl b (List.mem_cons_self ..)] using hp
+    cases bs with
+    | nil =>
+      simp only [List.getLast?_singleton, Option.some.injEq] at hx
+      subst hx
+      simpa using hb
+    | cons b2 bs2 =>
+      have := chain_entered hc hw b (b2 :: bs2) (k + 1) hch (Or.inr hb)
+        (fun y hy => hbl y (List.mem_cons_of_mem _ hy)) x (by simpa [List.getLast?_cons_cons] using hx)
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
+
+/-- **T1.** A certificate the kernel accepts gives the formula that value in every completion
+of a well-formed snapshot. -/
+theorem check_sound (hc : Completes S M) (hw : S.Wf) (env : Env) (φ : Formula) (b : Bool)
+    (c : Cert) (h : check S env φ b c = true) : M.eval env φ = b := by
   revert h
   apply check.induct S
     (motive_1 := fun env φ b c => check S env φ b c = true → M.eval env φ = b)
-    (motive_2 := fun env v k body excluded => checkExcluded S env v k body excluded = true →
+    (motive_2 := fun env us bs cls => checkClears S env us bs cls = true →
+      ∀ b ∈ bs, ∀ s ∈ us, S.kindIs b s.kind = true → M.eval ((s.var, b) :: env) s.body = false)
+    (motive_3 := fun env ss b cs => checkSels S env ss b cs = true →
+      ∀ s ∈ ss, M.eval ((s.var, b) :: env) s.body = false)
+    (motive_4 := fun env us targets bs => checkBlocked S env us targets bs = true →
+      ∀ b ∈ targets, S.isBlockedId bs b = true → M.evalSels env us b = true)
+    (motive_5 := fun env s b targets items => checkOut S env s b targets items = true →
+      ∀ i ∈ targets, S.covered items i = true → M.eval ((s.var, i) :: env) s.body = b)
+    (motive_6 := fun env v k body excluded => checkExcluded S env v k body excluded = true →
       ∀ i ∈ S.excludedIdx k excluded, M.eval ((v, i) :: env) body = false)
-    (motive_3 := fun env v k body key seen items =>
+    (motive_7 := fun env v k body key seen items =>
       checkWitnesses S env v k body key seen items = true → seen.Nodup →
       (∀ x ∈ seen, x ∈ M.keysWhere env v body key (M.ofKind k)) →
       ∃ out : List Val, out.Nodup ∧ out.length = seen.length + items.length ∧
         ∀ x ∈ out, x ∈ M.keysWhere env v body key (M.ofKind k))
-    (motive_4 := fun env v body b dom items => checkEach S env v body b dom items = true →
+    (motive_8 := fun env v body b dom items => checkEach S env v body b dom items = true →
       ∀ i ∈ dom, M.eval ((v, i) :: env) body = b)
-    (motive_5 := fun env ps b cs => checkAll S env ps b cs = true →
+    (motive_9 := fun env ps b cs => checkAll S env ps b cs = true →
       (b = true → M.evalAll env ps = true) ∧ (b = false → M.evalAny env ps = false))
   -- atom
   · intro env φ b h
@@ -495,9 +692,96 @@ theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (
       · simp [hu] at hs
     show _ ≤ known.eraseDups.length + rest.countP fun i => S.cellAt i key == some .unknown
     omega
+  -- no-path true: an invariant closed under the edges (ADR-123 D4)
+  · intro env src dst rels us inv srcOut blocked dstOut ihs ihb ihd h
+    simp only [check, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨hrels, hshape⟩, hso⟩, hbo⟩, hdo⟩ := h
+    have hclosed : ∀ r ∈ rels, S.closedOk r = true := fun r hr => List.all_eq_true.mp hrels r hr
+    simp only [Snapshot.noPathShape, Bool.and_eq_true] at hshape
+    obtain ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hcov⟩, hreach⟩ := hshape
+    have hinv := entered_inv hc hclosed (isSrc := fun a => M.evalSel env src a)
+      (blocked := fun b => M.evalSels env us b)
+      (fun b => b ∈ S.members inv ∧ b ∈ S.reached rels inv ∧ S.isBlockedId blocked b = false)
+      (by
+        intro j a b hj hje hsrc hbl
+        have ha : a ∈ S.members inv := by
+          rcases hsrc with hs | hp
+          · apply Classical.byContradiction
+            intro hna
+            have hal := (hw j a b hje).1
+            rw [evalSel_eq, Bool.and_eq_true, kindIs_keep hc hal] at hs
+            have hout : a ∈ S.outside src inv :=
+              List.mem_filter.mpr ⟨mem_ofKind_iff.mpr hs.1, by simpa using hna⟩
+            have := ihs hso a hout (List.all_eq_true.mp hcov a hout)
+            rw [this] at hs
+            cases hs.2
+          · exact hp.1
+        have hbr : b ∈ S.reached rels inv :=
+          List.mem_filterMap.mpr ⟨j, hj, by simp [hje, ha]⟩
+        have hr := List.all_eq_true.mp hreach b hbr
+        cases hx : S.isBlockedId blocked b with
+        | true =>
+          have := ihb hbo b hbr hx
+          rw [this] at hbl
+          cases hbl
+        | false =>
+          simp only [hx, Bool.false_or, Bool.and_eq_true] at hr
+          exact ⟨by simpa using hr.1, hbr, rfl⟩)
+    simp only [Model.eval, Bool.not_eq_true', List.any_eq_false]
+    intro b hb hd
+    obtain ⟨hm, hr, hnb⟩ := hinv _ b hb
+    rw [evalSel_eq, Bool.and_eq_true, kindIs_keep hc (members_lt hm)] at hd
+    have hdr : b ∈ S.dstReached dst rels inv blocked :=
+      List.mem_filter.mpr ⟨hr, by simp [hnb, hd.1]⟩
+    have hcd : S.covered dstOut b = true := by
+      have := List.all_eq_true.mp hreach b hr
+      simp only [hnb, hd.1, Bool.false_or, Bool.not_true, Bool.and_eq_true] at this
+      exact this.2
+    have := ihd hdo b hdr hcd
+    rw [this] at hd
+    cases hd.2
+  -- no-path false: a path whose ends are a source and a destination
+  · intro env src dst rels us edges cs cd clear x0 xs hpn xn hlast ihc ihs ihd h
+    simp only [check, hpn, hlast, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨hk0, hkn⟩, hcl⟩, hcs⟩, hcd⟩ := h
+    have hch := pathNodes_chain hpn
+    have hsrc : M.evalSel env src x0 = true := by
+      rw [evalSel_eq, kindIs_keep hc (kindIs_lt hk0), hk0, ihs hcs]; rfl
+    have hnb : ∀ b ∈ xs, M.evalSels env us b = false := by
+      intro b hb
+      cases hx : M.evalSels env us b with
+      | false => rfl
+      | true =>
+        obtain ⟨s, hs, hsel⟩ := (evalSels_iff env b us).mp hx
+        rw [evalSel_eq, Bool.and_eq_true, kindIs_keep hc (chain_lt hw x0 xs hch b hb)] at hsel
+        have := ihc hcl b hb s hs hsel.1
+        rw [this] at hsel
+        cases hsel.2
+    have hreach := chain_entered hc hw (isSrc := fun a => M.evalSel env src a)
+      (blocked := fun b => M.evalSels env us b) x0 xs 0 hch (Or.inl hsrc) hnb xn hlast
+    simp only [Model.eval, Bool.not_eq_false', List.any_eq_true]
+    exact ⟨xn, entered_stable hreach,
+      by rw [evalSel_eq, kindIs_keep hc (kindIs_lt hkn), hkn, ihd hcd]; rfl⟩
+  · intro env src dst rels us edges cs cd clear x0 xs hpn hlast h
+    simp [check, hpn, hlast] at h
+  · intro env src dst rels us edges cs cd clear hpn h
+    simp [check, hpn] at h
   -- every other certificate is refused
-  · intro t env x b n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 h
+  · intro t env x b
+    intros
+    rename_i h
     unfold check at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  -- checkSels
+  · intro env x h s hs
+    simp at hs
+  · intro env s ss b c cs ih1 ih3 h s' hs'
+    simp only [checkSels, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hs' with rfl | hs'
+    · exact ih1 h.1
+    · exact ih3 h.2 s' hs'
+  · intro t env x b n1 n2 h
+    unfold checkSels at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
   -- checkAll
   · intro env b h
@@ -510,6 +794,20 @@ theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (
   · intro t env x b n1 n2 h
     unfold checkAll at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  -- checkOut
+  · intro env s b targets h i hi hcov
+    unfold Snapshot.covered at hcov
+    split at hcov <;> simp at hcov
+  · intro env s b targets id c items ih1 ih2 h i hi hcov
+    simp only [checkOut, Bool.and_eq_true, List.all_eq_true] at h
+    cases hid : S.idAt i with
+    | none => simp [Snapshot.covered, hid] at hcov
+    | some iid =>
+      by_cases heq : iid = id
+      · have := h.1 i hi
+        simp only [hid, heq, bne_self_eq_false, Bool.false_or] at this
+        exact ih1 i this
+      · exact ih2 h.2 i hi (by simpa [Snapshot.covered, hid, heq, Item.ident] using hcov)
   -- checkExcluded
   · intro env v k body h i hi
     simp [Snapshot.excludedIdx] at hi
@@ -552,6 +850,36 @@ theorem check_sound (hc : Completes S M) (env : Env) (φ : Formula) (b : Bool) (
     · exact ih2 h.2 j hj
   · intro t env v body b x n1 n2 h
     unfold checkEach at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  -- checkBlocked
+  · intro env us targets h b hb hbl
+    unfold Snapshot.isBlockedId at hbl
+    split at hbl <;> simp at hbl
+  · intro env us targets id s c bs ih1 ih2 h b hb hbl
+    simp only [checkBlocked, Bool.and_eq_true, List.all_eq_true] at h
+    cases hid : S.idAt b with
+    | none => simp [Snapshot.isBlockedId, hid] at hbl
+    | some bid =>
+      by_cases heq : bid = id
+      · have := h.1 b hb
+        simp only [hid, heq, bne_self_eq_false, Bool.false_or] at this
+        split at this
+        · rename_i sel hsel
+          rw [Bool.and_eq_true] at this
+          exact (evalSels_iff env b us).mpr ⟨sel, List.mem_of_getElem? hsel, by
+            rw [evalSel_eq, kindIs_keep hc (kindIs_lt this.1), this.1, ih1 b sel this.2]; rfl⟩
+        · cases this
+      · exact ih2 h.2 b hb (by simpa [Snapshot.isBlockedId, hid, heq, Blocked.ident] using hbl)
+  -- checkClears
+  · intro env us h b hb
+    simp at hb
+  · intro env us b bs cl cls ih1 ih2 h x hx s hs hk
+    simp only [checkClears, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ih1 h.1 s (List.mem_filter.mpr ⟨hs, hk⟩)
+    · exact ih2 h.2 x hx s hs hk
+  · intro t env us x n1 n2 h
+    unfold checkClears at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
 
 end MaeVerify

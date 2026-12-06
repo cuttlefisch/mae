@@ -52,6 +52,16 @@ def Model.ofKind (M : Model) (k : String) : List Nat :=
 
 def Model.kindIs (M : Model) (i : Nat) (k : String) : Bool := M.objects[i]?.map (·.kind) == some k
 
+/-- One more edge: some `rels` edge goes from a source or an object of `prev` to `b`, and
+`b` is not blocked. -/
+def enters (M : Model) (rels : List String) (isSrc blocked : Nat → Bool) (prev : List Nat)
+    (b : Nat) : Bool :=
+  M.objects.any fun e =>
+    rels.contains e.kind &&
+      match e.ends with
+      | some (a, b') => b' == b && (isSrc a || prev.contains a) && !blocked b
+      | none => false
+
 /-- The objects entered by a path of `rels` edges from a source, never entering a blocked
 object: `n` rounds of one more edge, enough when `n` is the number of objects. -/
 def entered (M : Model) (rels : List String) (isSrc blocked : Nat → Bool) : Nat → List Nat
@@ -59,12 +69,7 @@ def entered (M : Model) (rels : List String) (isSrc blocked : Nat → Bool) : Na
   | n + 1 =>
     let prev := entered M rels isSrc blocked n
     (List.range M.objects.length).filter fun b =>
-      prev.contains b ||
-        M.objects.any fun e =>
-          rels.contains e.kind &&
-            match e.ends with
-            | some (a, b') => b' == b && (isSrc a || prev.contains a) && !blocked b
-            | none => false
+      prev.contains b || enters M rels isSrc blocked prev b
 
 mutual
   def Model.eval (M : Model) (env : Env) : Formula → Bool
