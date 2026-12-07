@@ -36,9 +36,52 @@
         gap: 6px;
         align-items: center;
       }
-      #stage {
+      main {
         flex: 1 1 auto;
         min-height: 0;
+        display: flex;
+      }
+      #stage {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      /* the sidebar: what the selection is in, contains and links to, by type */
+      #side {
+        flex: 0 0 320px;
+        overflow: auto;
+        padding: 10px 14px;
+        border-left: 1px solid #8884;
+        font-size: 13px;
+      }
+      #side h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      #side h3 {
+        margin: 14px 0 4px;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        opacity: 0.7;
+      }
+      #side .kind {
+        opacity: 0.7;
+      }
+      #side summary {
+        cursor: pointer;
+      }
+      #side ul {
+        margin: 2px 0 6px;
+        padding-left: 18px;
+      }
+      #side button {
+        all: unset;
+        cursor: pointer;
+        text-decoration: underline dotted;
+      }
+      #side .via {
+        opacity: 0.6;
+        font-size: 12px;
       }
       /* the label halo variants under comparison */
       #stage[data-halo="slab"] .mae-floors3d-label,
@@ -126,7 +169,10 @@
         </select>
       </label>
     </form>
-    <div id="stage"></div>
+    <main>
+      <div id="stage"></div>
+      <aside id="side" aria-live="polite"></aside>
+    </main>
     <script>
       /*@playground-js@*/
     </script>

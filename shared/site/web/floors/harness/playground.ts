@@ -11,6 +11,8 @@ import { groupTree } from "../src/stack/group-tree";
 import { sceneFor } from "../src/stack/mount";
 import type { Scene } from "../src/stack/contract";
 import { DEFAULT_MERGE, mergeLayers, type Merge } from "../src/stack/l2merge";
+import { inspectNode, type InspectedItem, type KindGroup } from "../src/inspect-node";
+import type { FloorModel } from "../src/model";
 
 /**
  * The sliders: each drives a theme variable live, and starts at each theme's
@@ -61,6 +63,67 @@ function pickedFloor(scene: Scene): string | undefined {
 
 let handle: StackHandle | undefined;
 
+/** An element with text, never markup: the labels are the model's. */
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+/** The sidebar for a selection: where it is, what it contains and links to, by type. */
+function side(model: FloorModel, id: string | null) {
+  const aside = $<HTMLElement>("side");
+  const x = id === null ? null : inspectNode(model, id);
+  // always there, so the stage keeps its size and the camera its frame
+  aside.replaceChildren();
+  if (!x) {
+    aside.append(el("div", "Click a room, rack, subnet or host.", "kind"));
+    return;
+  }
+  const name = (i: InspectedItem) => {
+    const b = el("button", i.label);
+    b.title = `${i.kind} \u00b7 ${i.id}`;
+    b.addEventListener("click", () => handle?.select(i.id));
+    return b;
+  };
+  const groups = (gs: KindGroup[], open = 8) => {
+    const out = document.createDocumentFragment();
+    for (const g of gs) {
+      const d = el("details");
+      d.open = g.items.length <= open;
+      d.append(el("summary", `${g.kind || "?"} \u00b7 ${g.items.length}`));
+      const ul = el("ul");
+      for (const i of g.items) {
+        const li = el("li");
+        li.append(name(i));
+        if (i.via?.length) li.append(" ", el("span", i.via.join(", "), "via"));
+        ul.append(li);
+      }
+      d.append(ul);
+      out.append(d);
+    }
+    return out;
+  };
+  const count = (gs: KindGroup[]) => gs.reduce((n, g) => n + g.items.length, 0);
+  aside.append(el("h2", x.label), el("div", x.kind, "kind"));
+  if (x.where.length) {
+    aside.append(el("h3", "In"));
+    const p = el("div");
+    x.where.forEach((w, k) => p.append(...(k ? [" \u203a ", name(w)] : [name(w)])));
+    aside.append(p);
+  }
+  if (x.contains.length)
+    aside.append(el("h3", `Contains (${count(x.contains)})`), groups(x.contains));
+  if (x.attached.length) aside.append(el("h3", `On it (${count(x.attached)})`), groups(x.attached));
+  for (const l of x.links)
+    aside.append(
+      el("h3", l.dir === "out" ? `${l.rel} \u2192` : `\u2190 ${l.rel}`),
+      groups(l.groups),
+    );
+  if (x.cables.length) aside.append(el("h3", `Port links (${count(x.cables)})`), groups(x.cables));
+}
+
 function render() {
   const fit = value("fit") as Fit;
   document.documentElement.dataset.mode = value("theme");
@@ -79,8 +142,11 @@ function render() {
   const merge = mergeChoice();
   const drawn = mergeLayers(model, merge);
   const floorId = pickedFloor(sceneFor(drawn, groupTree(drawn)));
+  side(drawn, null);
   handle = mount(stage, model, {
     merge,
+    // the sidebar reads the model the view draws, so its rooms match the screen's
+    onSelect: (id) => side(drawn, id),
     theme: Object.fromEntries(SLIDER_IDS.map((id) => [SLIDERS[id].cssVar, value(id)])),
     ...(fit === "floor" && floorId ? { focus: floorId } : {}),
     // a floor label clicked in the view: the controls follow it

@@ -53,6 +53,16 @@ export {
   type InspectedPorts,
   type InspectedRow,
 } from "../inspect";
+// The data link floor merged into the network one, as the view draws it by default.
+export { DEFAULT_MERGE, mergeLayers, type Merge } from "./l2merge";
+// What a sidebar shows of a selection: where it is, what it contains and links to.
+export {
+  inspectNode,
+  type InspectedItem,
+  type InspectedNode,
+  type KindGroup,
+  type RelGroup,
+} from "../inspect-node";
 // ADR-121 Amendment 3's fields, as the model carries them.
 export type {
   AddressConflict,
