@@ -36,6 +36,7 @@ import { groupTree } from "../src/stack/group-tree";
 import { FOLD_ALIKE } from "../src/stack/collapse";
 import { turnedBox } from "../src/stack/edge-label";
 import { parseModel } from "../src/model";
+import { DEFAULT_MERGE, mergeLayers } from "../src/stack/l2merge";
 import { portPath } from "../src/faceplate";
 import { exampleDoc } from "./fixture";
 import { inventory } from "./inventory";
@@ -227,9 +228,20 @@ describe("the solid view's overlay", () => {
     expect(shown()).toBeGreaterThan(0);
   });
 
+  it("folds data link into network by default; merge: null keeps every floor", async () => {
+    const floors = (opts: StackOptions) => {
+      const { r } = open(opts, inventoryDoc());
+      return r.scenes.at(-1)!.floors.map((f) => f.id);
+    };
+    const all = parseModel(inventoryDoc()).floors.map((f) => f.id);
+    expect(floors({})).toEqual(all.filter((f) => f !== "layer:datalink"));
+    expect(floors({ merge: null })).toEqual(all);
+  });
+
   it("has a named target for every element: a leaf's button or its region's label", async () => {
     for (const doc of [exampleDoc(), inventoryDoc()]) {
-      const m = parseModel(doc);
+      // what the view draws: data link folded into network by default
+      const m = mergeLayers(parseModel(doc), DEFAULT_MERGE);
       open({}, doc);
       await frame();
       const leaves = nodeButtons().map((b) => b.dataset.id!);
@@ -1260,8 +1272,8 @@ describe("regions too small to click collapse to a count (B11)", () => {
     ),
   ];
   /** Out to a third of Home, where the estate's hosts close up (stack-collapse). */
-  async function zoomedOut() {
-    const opened = open({ collapseSmall: true }, inventoryDoc(), true, true);
+  async function zoomedOut(more: StackOptions = {}) {
+    const opened = open({ collapseSmall: true, ...more }, inventoryDoc(), true, true);
     await frame();
     const home = opened.r.cameras.at(-1)!.zoom;
     opened.v.setCamera({ zoom: home / 3 });
@@ -1427,7 +1439,8 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("an unplaced bucket collapses to a chip that opens it; a single click does nothing", async () => {
-    const { v, r } = await zoomedOut();
+    // the floors kept apart: merged, the VLANs are regions, not a bucket
+    const { v, r } = await zoomedOut({ merge: null });
     const chip = collapsedLabels().find((e) => e.dataset.region === "u:vlan")!;
     expect(chip.dataset.role).toBe("unplaced");
     expect(chip.textContent).toMatch(/ · 3$/);

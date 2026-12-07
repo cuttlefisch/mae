@@ -845,8 +845,8 @@ for (const engine of ENGINES) {
   });
 }
 
-/** The fixture's floors, bottom-up, as the view stacks them. */
+/** The fixture's floors, bottom-up, as the view stacks them: data link folded into network by default. */
 function stackedFloors() {
   const doc = JSON.parse(readFileSync(fixture, "utf8"));
-  return [...doc.floors].sort((x, y) => x.order - y.order);
+  return [...doc.floors].filter((f) => f.id !== "layer:datalink").sort((x, y) => x.order - y.order);
 }

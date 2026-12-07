@@ -87,6 +87,7 @@ import {
   type Rect,
 } from "./pack";
 import { splitAway } from "./away";
+import { DEFAULT_MERGE, mergeLayers, type Merge } from "./l2merge";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -211,6 +212,15 @@ export interface StackOptions {
   onFaceplate?: (id: string | null) => void;
   /** Words for the view's own faceplate panel, instead of the locale's. */
   faceplateStrings?: Partial<FaceplateStrings>;
+  /**
+   * A floor folded into another (Amendment 5): its nodes drawn on the other,
+   * and it gone. Default: the data link floor into the network floor, each
+   * VLAN drawn as a region enclosing the subnet it holds (from the port
+   * tables), when the model has both floors; `vlans: "links"` draws those as
+   * links instead. Null keeps every floor (the owner's decision, 2026-12-07:
+   * the two floors held nearly the same things twice).
+   */
+  merge?: Merge | null;
   /**
    * Whether a region whose contents are too small on screen to click
    * collapses into a chip with their count, hiding them (B11). Default false:
@@ -625,7 +635,10 @@ function measurer(font: string): (s: string) => number {
 let viewCount = 0;
 
 export function mount(root: HTMLElement, json: unknown, options: StackOptions = {}): StackHandle {
-  const model = parseModel(json);
+  const model = mergeLayers(
+    parseModel(json),
+    options.merge === undefined ? DEFAULT_MERGE : options.merge,
+  );
   const own = options.controls !== "host";
   const locale = options.locale ?? document.documentElement.lang ?? "en";
   const words = stringsFor(locale, options.strings);

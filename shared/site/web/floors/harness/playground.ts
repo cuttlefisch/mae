@@ -10,6 +10,7 @@ import { scaleEstate } from "../src/b13/index";
 import { groupTree } from "../src/stack/group-tree";
 import { sceneFor } from "../src/stack/mount";
 import type { Scene } from "../src/stack/contract";
+import { DEFAULT_MERGE, mergeLayers, type Merge } from "../src/stack/l2merge";
 
 /**
  * The sliders: each drives a theme variable live, and starts at each theme's
@@ -22,7 +23,22 @@ const SLIDERS = {
 type Slider = keyof typeof SLIDERS;
 const SLIDER_IDS = Object.keys(SLIDERS) as Slider[];
 /** Every control, in the order the URL hash keeps them. */
-const CONTROLS = ["rooms", "racks", "fit", "floor", "theme", "halo", ...SLIDER_IDS] as const;
+const CONTROLS = [
+  "rooms",
+  "racks",
+  "fit",
+  "floor",
+  "vlans",
+  "theme",
+  "halo",
+  ...SLIDER_IDS,
+] as const;
+
+/** The data link floor: folded into network (VLANs enclosing or linked), or kept apart. */
+function mergeChoice(): Merge | null {
+  const v = value("vlans");
+  return v === "apart" ? null : { ...DEFAULT_MERGE, vlans: v === "links" ? "links" : "enclose" };
+}
 
 type Fit = "stack" | "floor";
 
@@ -60,8 +76,11 @@ function render() {
     if (l) l.style.display = given ? "none" : "";
   }
   const model = parseModel(doc);
-  const floorId = pickedFloor(sceneFor(model, groupTree(model)));
+  const merge = mergeChoice();
+  const drawn = mergeLayers(model, merge);
+  const floorId = pickedFloor(sceneFor(drawn, groupTree(drawn)));
   handle = mount(stage, model, {
+    merge,
     theme: Object.fromEntries(SLIDER_IDS.map((id) => [SLIDERS[id].cssVar, value(id)])),
     ...(fit === "floor" && floorId ? { focus: floorId } : {}),
     // a floor label clicked in the view: the controls follow it
@@ -108,7 +127,8 @@ for (const id of SLIDER_IDS) {
   if (!new URLSearchParams(location.hash.slice(1)).has(id)) reset(id);
   show(id);
 }
-for (const id of ["rooms", "racks", "fit", "halo"]) $(id).addEventListener("change", render);
+for (const id of ["rooms", "racks", "fit", "halo", "vlans"])
+  $(id).addEventListener("change", render);
 // a theme brings its own defaults
 $("theme").addEventListener("change", () => {
   SLIDER_IDS.forEach(reset);
