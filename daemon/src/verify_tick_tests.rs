@@ -65,8 +65,12 @@ async fn state(with_docs: bool) -> Arc<Mutex<DaemonState>> {
         ("plain", Some("c-plain"), truth),
         ("sealed", Some("c-sealed"), truth),
         ("orphan", Some("c-orphan"), truth),
+        ("nocollab", None, truth),
     ] {
-        st.registry.instances.push(instance(uuid, collab, policy));
+        let mut inst = instance(uuid, collab, policy);
+        // Marked shared, yet no collab id names its collection.
+        inst.shared |= uuid == "nocollab";
+        st.registry.instances.push(inst);
         if uuid != "nostore" {
             let s = CozoKbStore::open_mem().unwrap();
             st.instance_stores.insert(uuid.to_string(), Arc::new(s));
@@ -102,6 +106,7 @@ async fn a_kb_is_read_only_when_its_content_is_readable() {
         ("sealed", "end-to-end encrypted"),
         ("c-sealed", "end-to-end encrypted"),
         ("orphan", "encryption could not be established"),
+        ("nocollab", "its encryption is unknown"),
     ] {
         let e = read(kb).await.expect_err(kb);
         assert!(e.contains(why), "{kb}: {e}");
@@ -113,13 +118,27 @@ async fn a_kb_is_read_only_when_its_content_is_readable() {
     assert!(e.contains("its encryption is unknown"), "{e}");
 }
 
+/// A run that panics does not leave its check marked running for good.
 #[test]
-fn the_log_carries_the_start_of_an_error_only() {
-    assert_eq!(log_line("short"), "short");
-    assert_eq!(log_line("first\nsecond"), "first");
-    let long = "é".repeat(300);
-    assert_eq!(log_line(&long), format!("{}…", "é".repeat(200)));
-    assert_eq!(log_line(""), "");
+fn a_check_is_not_left_running_by_a_panic() {
+    let due = Arc::new(std::sync::Mutex::new(HashMap::new()));
+    lock(&due).insert(
+        "c".to_string(),
+        Due {
+            next: Instant::now(),
+            running: true,
+        },
+    );
+    let held = Arc::clone(&due);
+    let r = std::panic::catch_unwind(move || {
+        let _running = Running {
+            due: held,
+            name: "c".into(),
+        };
+        panic!("a run panics");
+    });
+    assert!(r.is_err());
+    assert!(!lock(&due)["c"].running);
 }
 
 fn checker(dir: &std::path::Path, body: &str) -> PathBuf {

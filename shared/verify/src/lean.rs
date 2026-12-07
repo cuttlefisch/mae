@@ -146,38 +146,71 @@ impl LeanChecker {
     /// protocol.
     pub fn answers(&self, cases: &[String]) -> Result<Vec<Answer>, String> {
         let who = format!("the Lean checker {}", self.exe.display());
+        let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut child = self.spawn().map_err(|e| format!("{who}: {e}"))?;
+        let group = child.id();
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let mut stderr = child.stderr.take().ok_or("no stderr")?;
         // Write and drain stderr on their own threads, so no pipe fills
         // while another is waited on.
         let lines = cases.to_vec();
-        let writer = std::thread::spawn(move || -> std::io::Result<()> {
+        let writer = Helper::start(move || -> std::io::Result<()> {
             for l in lines {
                 writeln!(stdin, "{l}")?;
             }
             Ok(())
         });
-        let errors = std::thread::spawn(move || {
+        let errors = Helper::start(move || {
             let mut s = String::new();
             let _ = stderr.read_to_string(&mut s);
             s
         });
-        let reader = std::thread::spawn(move || -> std::io::Result<Vec<String>> {
+        let reader = Helper::start(move || -> std::io::Result<Vec<String>> {
             BufReader::new(stdout).lines().collect()
         });
-        let waited = match self.timeout {
+        let waited = match deadline {
             None => child.wait().map(Some),
-            Some(limit) => wait_within(&mut child, limit),
+            Some(deadline) => wait_until(&mut child, deadline),
         };
-        let read = reader
-            .join()
-            .map_err(|_| format!("{who}: the reader panicked"))?;
-        let wrote = writer
-            .join()
-            .map_err(|_| format!("{who}: the writer panicked"))?;
-        let errors = errors.join().unwrap_or_default();
+        let (mut read, mut wrote, mut errs) = (None, None, None);
+        let mut gather = |by: Option<Instant>| {
+            read = read.take().or_else(|| reader.get(by));
+            wrote = wrote.take().or_else(|| writer.get(by));
+            errs = errs.take().or_else(|| errors.get(by));
+            read.is_some() && wrote.is_some() && errs.is_some()
+        };
+        // With a limit nothing waits past it. The streams close when the
+        // checker exits, unless a process it started still holds them: that
+        // process is in the checker's group, which a live member keeps in
+        // existence, so stopping the group reaches it. One that left the
+        // group cannot be reached, and its streams are abandoned.
+        let whole = match deadline {
+            None => gather(None),
+            Some(deadline) => {
+                let stopped = matches!(waited, Ok(None) | Err(_));
+                let by = if stopped {
+                    Instant::now() + GRACE
+                } else {
+                    deadline
+                };
+                gather(Some(by.max(Instant::now()))) || {
+                    stop_group(group);
+                    gather(Some(Instant::now() + GRACE))
+                }
+            }
+        };
+        if !whole {
+            return Err(format!(
+                "{who}: its output stayed open after it exited, held by a process outside its \
+                 group, and was abandoned"
+            ));
+        }
+        let (read, wrote, errors) = (
+            read.unwrap_or_else(|| Ok(Vec::new())),
+            wrote.unwrap_or(Ok(())),
+            errs.unwrap_or_default(),
+        );
         let detail = |what: String| {
             let e = errors.trim();
             if e.is_empty() {
@@ -231,13 +264,19 @@ impl LeanChecker {
     }
 }
 
-/// `child`'s exit status, or `None` once `limit` has passed, when it has
-/// been stopped with its whole process group and reaped.
-fn wait_within(child: &mut Child, limit: Duration) -> std::io::Result<Option<ExitStatus>> {
-    let deadline = Instant::now() + limit;
+/// `child`'s exit status, or `None` once `deadline` has passed, when it has
+/// been stopped with its whole process group and reaped. A child that
+/// cannot be waited on is stopped too.
+fn wait_until(child: &mut Child, deadline: Instant) -> std::io::Result<Option<ExitStatus>> {
     loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(Some(status)),
+            Ok(None) => {}
+            Err(e) => {
+                stop(child);
+                let _ = child.wait();
+                return Err(e);
+            }
         }
         if Instant::now() >= deadline {
             stop(child);
@@ -252,16 +291,54 @@ fn wait_within(child: &mut Child, limit: Duration) -> std::io::Result<Option<Exi
 /// alone elsewhere.
 fn stop(child: &mut Child) {
     #[cfg(unix)]
-    if let Ok(pgid) = i32::try_from(child.id()) {
+    stop_group(child.id());
+    let _ = child.kill();
+}
+
+/// Stop every process in the group `id` leads (unix; nothing elsewhere).
+fn stop_group(id: u32) {
+    #[cfg(unix)]
+    if let Ok(pgid) = i32::try_from(id) {
         // SAFETY: kill(2) with a negative pid signals that process group; the
-        // group is the child's own (`process_group(0)` above), so nothing
+        // group is the checker's own (`process_group(0)` above), so nothing
         // outside it is reached. The result is ignored: the group may be gone.
         unsafe {
             libc::kill(-pgid, libc::SIGKILL);
         }
-        return;
     }
-    let _ = child.kill();
+    #[cfg(not(unix))]
+    let _ = id;
+}
+
+/// How long the streams are waited for once the checker has been stopped
+/// or its streams' holders signalled.
+const GRACE: Duration = Duration::from_secs(1);
+
+/// A helper thread's result, received by a deadline when there is one: a
+/// thread blocked on a stream someone else holds open must not hold up the
+/// caller past it.
+struct Helper<T>(std::sync::mpsc::Receiver<T>);
+
+impl<T: Send + 'static> Helper<T> {
+    fn start(f: impl FnOnce() -> T + Send + 'static) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        Self(rx)
+    }
+
+    /// The result, waiting for it until `by` (forever with `None`); `None`
+    /// when it is not there by then.
+    fn get(&self, by: Option<Instant>) -> Option<T> {
+        match by {
+            None => self.0.recv().ok(),
+            Some(by) => self
+                .0
+                .recv_timeout(by.saturating_duration_since(Instant::now()))
+                .ok(),
+        }
+    }
 }
 
 /// One line of the checker's output as an answer, or why it is outside the

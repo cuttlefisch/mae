@@ -89,6 +89,13 @@ fn stubs_dir() -> &'static PathBuf {
             // stays, and both leave a process holding their output.
             ("hangs", "sleep 30 & wait".to_string()),
             ("lingers", format!("{}; sleep 30 & wait", each("echo accept"))),
+            // Answers every case and exits, leaving a process that holds its
+            // output: inside its group, and (where `setsid` exists) outside.
+            ("leaves", format!("{}; sleep 30 & exit 0", each("echo accept"))),
+            (
+                "escapes",
+                format!("{}; setsid sleep 30 & exit 0", each("echo accept")),
+            ),
             (
                 "record",
                 "cat > \"$0.cases\"; while IFS= read -r l; do echo accept; done < \"$0.cases\"".to_string(),
@@ -352,4 +359,42 @@ fn a_checker_past_its_time_limit_is_stopped_with_what_it_started() {
     );
     assert_eq!(a.results, b.results);
     assert_eq!(a.counts, b.counts);
+}
+
+/// A checker that answers and exits, leaving a process that holds its
+/// output, is not waited on past its limit: a process in its group is
+/// stopped and the answers stand; one that left the group cannot be
+/// reached, and the run has no answers. Each stub's leftover sleeps 30 s.
+#[test]
+fn a_checker_that_leaves_its_output_open_is_not_waited_on() {
+    use std::time::{Duration, Instant};
+    let limited = |name: &str| {
+        LeanChecker::open(&stub(name))
+            .unwrap()
+            .with_timeout(Duration::from_secs(5))
+    };
+    let started = Instant::now();
+    let b = run_gated(&snapshot(), &catalogue(), None, Some(&limited("leaves")))
+        .expect("its answers stand once what it left is stopped");
+    assert_eq!(b.results, gated("accept").expect("gated").results);
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+    let has_setsid = std::process::Command::new("sh")
+        .args(["-c", "command -v setsid"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if has_setsid {
+        let started = Instant::now();
+        let e = run_gated(&snapshot(), &catalogue(), None, Some(&limited("escapes")))
+            .expect_err("abandoned");
+        assert!(e.contains("its output stayed open"), "{e}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+    }
 }

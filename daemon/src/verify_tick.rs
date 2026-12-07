@@ -22,7 +22,9 @@ pub(crate) const POLL: Duration = Duration::from_secs(mae_daemon::verify_checks:
 pub(crate) struct VerifyRunner {
     settings: Arc<VerifySettings>,
     daemon_state: Arc<Mutex<DaemonState>>,
-    due: Arc<Mutex<HashMap<String, Due>>>,
+    // A std mutex: held for a lookup only, never across an await, and
+    // reachable from `Running`'s drop.
+    due: Arc<std::sync::Mutex<HashMap<String, Due>>>,
 }
 
 struct Due {
@@ -35,7 +37,7 @@ impl VerifyRunner {
         Self {
             settings: Arc::new(settings),
             daemon_state,
-            due: Arc::new(Mutex::new(HashMap::new())),
+            due: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
@@ -52,8 +54,8 @@ impl VerifyRunner {
     pub(crate) async fn tick_at(&self, now: Instant) -> Vec<tokio::task::JoinHandle<()>> {
         let mut started = Vec::new();
         for check in &self.settings.check {
-            {
-                let mut due = self.due.lock().await;
+            let running = {
+                let mut due = lock(&self.due);
                 let d = due.entry(check.name.clone()).or_insert(Due {
                     next: now,
                     running: false,
@@ -63,10 +65,17 @@ impl VerifyRunner {
                 }
                 d.running = true;
                 d.next = now + Duration::from_secs(check.interval_secs);
-            }
+                Running {
+                    due: Arc::clone(&self.due),
+                    name: check.name.clone(),
+                }
+            };
             let me = self.clone();
             let check = check.clone();
-            started.push(tokio::spawn(async move { me.run_one(check).await }));
+            started.push(tokio::spawn(async move {
+                let _running = running;
+                me.run_one(check).await
+            }));
         }
         started
     }
@@ -91,39 +100,60 @@ impl VerifyRunner {
             run_check(&settings, &check, kb, instant)
         })
         .await;
+        // The log names the run and its counts, never the reason a run did
+        // not decide: that may quote the checker's output or the KB's
+        // values, and is in the owner-only `run.json`.
         match ran {
-            Ok(Ok(out)) if out.decided() => tracing::info!(
+            Ok(Ok(out)) if !out.decided() => tracing::error!(
+                check = %name,
+                dir = %out.dir.display(),
+                "verify check did not decide; the reason is in its run.json"
+            ),
+            Ok(Ok(out)) if out.record["counts"]["kernel_disagreements"] != 0 => tracing::error!(
+                check = %name,
+                dir = %out.dir.display(),
+                counts = %out.record["counts"],
+                "verify check decided, but the kernels disagree: one of them has a defect"
+            ),
+            Ok(Ok(out)) => tracing::info!(
                 check = %name,
                 dir = %out.dir.display(),
                 counts = %out.record["counts"],
                 "verify check decided"
             ),
-            Ok(Ok(out)) => tracing::error!(
-                check = %name,
-                dir = %out.dir.display(),
-                error = %log_line(out.record["error"].as_str().unwrap_or_default()),
-                "verify check did not decide"
-            ),
             Ok(Err(e)) => {
                 tracing::error!(check = %name, error = %e, "verify check was not written")
             }
-            Err(e) => tracing::error!(check = %name, error = %e, "verify check panicked"),
+            Err(e) => tracing::error!(
+                check = %name,
+                panicked = e.is_panic(),
+                "verify check did not finish"
+            ),
         }
-        if let Some(d) = self.due.lock().await.get_mut(&name) {
+    }
+}
+
+/// A check under way: clears its `running` flag when dropped, so a run
+/// that panics, or a task that is cancelled, never stops the check for good.
+struct Running {
+    due: Arc<std::sync::Mutex<HashMap<String, Due>>>,
+    name: String,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(d) = lock(&self.due).get_mut(&self.name) {
             d.running = false;
         }
     }
 }
 
-/// The start of an error, for the log: its first line, at most 200
-/// characters. The whole of it is in the owner-only `run.json`; a checker's
-/// own output, which the error may quote, could carry what the KB holds.
-fn log_line(error: &str) -> String {
-    let first = error.lines().next().unwrap_or_default();
-    match first.char_indices().nth(200) {
-        Some((at, _)) => format!("{}…", &first[..at]),
-        None => first.to_string(),
-    }
+/// The schedule, even after a panic elsewhere poisoned it: it holds only
+/// times and flags, which a panic cannot leave half-written.
+fn lock(
+    due: &std::sync::Mutex<HashMap<String, Due>>,
+) -> std::sync::MutexGuard<'_, HashMap<String, Due>> {
+    due.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// The store of the KB a check names, and whether it is attached to its org
@@ -148,6 +178,11 @@ pub(crate) async fn kb_for(
             .get(&inst.uuid)
             .cloned()
             .ok_or("it has no open store")?;
+        if inst.shared && inst.collab_id.is_none() {
+            return Err(
+                "it is marked shared without a collab id, so its encryption is unknown".into(),
+            );
+        }
         (
             store,
             inst.ingest_policy == IngestPolicy::FromOrgDir,

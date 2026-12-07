@@ -212,6 +212,11 @@ pub fn run_check(
         .results_dir
         .as_deref()
         .ok_or("verify.results_dir is not set")?;
+    // Settings are validated at start-up; the name is a path component, so
+    // it is checked again here, where it is used.
+    if !valid_name(&check.name) {
+        return Err(format!("{:?} is not a check name", check.name));
+    }
     let mut record = json!({
         "format": RUN_FORMAT,
         "check": check.name,

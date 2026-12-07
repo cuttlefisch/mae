@@ -10,8 +10,8 @@ filter = "test(a_checker_past_its_time_limit)"
 ref = "a stop reaches every process the checker started"
 [[mutant.edit]]
 file = "shared/verify/src/lean.rs"
-find = '''    if let Ok(pgid) = i32::try_from(child.id()) {'''
-replace = '''    if let (Ok(pgid), false) = (i32::try_from(child.id()), true) {'''
+find = '''    if let Ok(pgid) = i32::try_from(id) {'''
+replace = '''    if let (Ok(pgid), false) = (i32::try_from(id), true) {'''
 
 [[mutant]]
 id = "verify-daemon-checks/timeout-ignored"
@@ -21,8 +21,31 @@ filter = "test(a_checker_past_its_time_limit)"
 ref = "a checker past its limit gives no answers"
 [[mutant.edit]]
 file = "shared/verify/src/lean.rs"
-find = '''            Some(limit) => wait_within(&mut child, limit),'''
+find = '''            Some(deadline) => wait_until(&mut child, deadline),'''
 replace = '''            Some(_) => child.wait().map(Some),'''
+
+[[mutant]]
+id = "verify-daemon-checks/straggler-not-stopped"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_that_leaves_its_output_open)"
+ref = "a process the checker left holding its output is stopped with its group"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''                    stop_group(group);
+'''
+replace = ""
+
+[[mutant]]
+id = "verify-daemon-checks/streams-waited-forever"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_that_leaves_its_output_open)"
+ref = "nothing waits on the checker's streams past its limit"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''gather(Some(by.max(Instant::now())))'''
+replace = '''gather(None)'''
 
 [[mutant]]
 id = "verify-daemon-checks/rust-only-fallback"
@@ -91,6 +114,45 @@ ref = "the daemon holds no key to an E2E KB's content"
 file = "daemon/src/verify_tick.rs"
 find = '''        if docs.collection_is_e2e(&id, &coll).await {'''
 replace = '''        if false && docs.collection_is_e2e(&id, &coll).await {'''
+
+[[mutant]]
+id = "verify-daemon-checks/shared-without-collab-id-read"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_kb_is_read_only_when_its_content_is_readable)"
+ref = "a shared KB whose collection is unnamed has an unknown encryption"
+[[mutant.edit]]
+file = "daemon/src/verify_tick.rs"
+find = '''        if inst.shared && inst.collab_id.is_none() {'''
+replace = '''        if false && inst.shared && inst.collab_id.is_none() {'''
+
+[[mutant]]
+id = "verify-daemon-checks/running-left-set"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_check_is_not_left_running_by_a_panic)"
+ref = "a panicking run does not stop its check for good"
+[[mutant.edit]]
+file = "daemon/src/verify_tick.rs"
+find = '''            d.running = false;
+        }
+    }'''
+replace = '''            let _ = d;
+        }
+    }'''
+
+[[mutant]]
+id = "verify-daemon-checks/name-not-rechecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(runs_accumulate_and_none_is_overwritten)"
+ref = "a check name is a path component"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    if !valid_name(&check.name) {
+        return Err(format!("{:?} is not a check name", check.name));'''
+replace = '''    if false && !valid_name(&check.name) {
+        return Err(format!("{:?} is not a check name", check.name));'''
 
 [[mutant]]
 id = "verify-daemon-checks/started-twice"

@@ -313,6 +313,14 @@ fn runs_accumulate_and_none_is_overwritten() {
     };
     let again = run_check(&e.settings, &e.check, kb, NOW).unwrap_err();
     assert!(again.contains("already exists"), "{again}");
+    // A name is a path component: one that is not a check name writes nothing.
+    let mut bad = e.check.clone();
+    bad.name = "../escape".into();
+    let kb = KbRead::Refused("unused".into());
+    let err = run_check(&e.settings, &bad, kb, NOW + 120).unwrap_err();
+    assert!(err.contains("is not a check name"), "{err}");
+    assert!(!e.results().join("escape").exists());
+    assert!(!e.results().parent().unwrap().join("escape").exists());
     assert_eq!(read(&first.dir.join("run.json")), first.record);
 }
 

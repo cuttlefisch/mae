@@ -1092,7 +1092,10 @@ measurement, and how stale a result may be is the requirement owner's decision. 
 when the daemon starts and then every `interval_secs`. A check still running when it falls due
 again is not started twice. A setting that is missing or wrong stops the daemon at start-up.
 `--check-config` reports the same problems, and also opens the checker (and checks its pin) and
-reads every mapping and catalogue, as a run would.
+reads every mapping and catalogue, as a run would. Nothing waits on the checker past its limit: a
+checker still running is stopped with every process it started. If it exits but leaves a process
+holding its output, that process is stopped too. One that has left the checker's process group is
+abandoned, and the run records an error.
 
 **A run decides through Lean or records why it did not.** It never falls back to the Rust kernel
 alone. Each run is a directory, `<results_dir>/<check>/<UTC time>/`, written under a temporary name
@@ -1107,10 +1110,14 @@ and renamed into place once complete:
 
 `<results_dir>/<check>/latest.json` is the newest `run.json`. Nothing is ever deleted. Results hold
 the KB's facts, so directories are `0700` and files `0600`. The log line `verify check decided`
-carries the counts. `verify check did not decide` (an `ERROR`) carries the reason; alert on it.
+carries the counts. Two `ERROR` lines are worth an alert: `verify check did not decide`, and
+`verify check decided, but the kernels disagree` (one of the two kernels has a defect). Both name the
+run's directory. The log never carries why a run did not decide, since that may quote the KB; the
+reason is in the run's `run.json`.
 
-**What a run does not read.** A run does not read a KB that is end-to-end encrypted, or whose
-collection it cannot load: the daemon holds no key to that content. Such a run is an error record. A
+**What a run does not read.** A run does not read a KB that is end-to-end encrypted, or one whose
+encryption it cannot establish: a shared KB whose collection it cannot load, or one marked shared
+without a collab id. The daemon holds no key to that content. Such a run is an error record. A
 KB attached to its org files (ADR-110) is read, but as incomplete, so no closure claim stands on it.
 
 ### `doctor`'s exit code is a readiness verdict, not a liveness probe
