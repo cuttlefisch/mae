@@ -660,6 +660,7 @@ Source: `shared/verify/src/lib.rs`
 | `define` | mod |
 | `formula` | mod |
 | `kernel` | mod |
+| `lean` | mod |
 | `model` | mod |
 | `oscal` | mod |
 | `project` | mod |
