@@ -87,7 +87,7 @@ graph TD
     mae_sync --> mae_crypto
     mae_sync --> mae_names
     mae_syntax[mae-syntax]
-    mae_verify[mae-verify]
+    mae_verify --> mae_kb
 ```
 
 ## mae
@@ -659,6 +659,7 @@ Source: `shared/verify/src/lib.rs`
 | `cert` | mod |
 | `define` | mod |
 | `formula` | mod |
+| `kb` | mod |
 | `kernel` | mod |
 | `lean` | mod |
 | `model` | mod |

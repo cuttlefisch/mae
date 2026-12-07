@@ -7,7 +7,7 @@
 //! that refuses only the k-th case for every k (each answer reaches its own
 //! verdict), one that records what it is sent (each case carries its
 //! verdict's own claim and certificate), and one for each way out of the
-//! protocol (no report at all). The real checker is run against the same
+//! protocol (no report at all), including one past its time limit. The real checker is run against the same
 //! reports by `lean_twin_tests`.
 
 use std::os::unix::fs::PermissionsExt;
@@ -85,6 +85,17 @@ fn stubs_dir() -> &'static PathBuf {
             ("extra", format!("{}; echo accept", each("echo accept"))),
             ("garbage", each("echo yes")),
             ("fails", format!("{}; exit 1", each("echo accept"))),
+            // Past any limit: one reads nothing, one answers every case and then
+            // stays, and both leave a process holding their output.
+            ("hangs", "sleep 30 & wait".to_string()),
+            ("lingers", format!("{}; sleep 30 & wait", each("echo accept"))),
+            // Answers every case and exits, leaving a process that holds its
+            // output: inside its group, and (where `setsid` exists) outside.
+            ("leaves", format!("{}; sleep 30 & exit 0", each("echo accept"))),
+            (
+                "escapes",
+                format!("{}; setsid sleep 30 & exit 0", each("echo accept")),
+            ),
             (
                 "record",
                 "cat > \"$0.cases\"; while IFS= read -r l; do echo accept; done < \"$0.cases\"".to_string(),
@@ -316,4 +327,74 @@ fn lean_twin_gates_every_report_as_the_rust_kernel_decided_it() {
         decided_total >= 500,
         "only {decided_total} decided verdicts"
     );
+}
+
+/// A checker past its limit is stopped, with the process it left holding its
+/// output, and gives no report: whether it read nothing or answered every
+/// case first. Each stub sleeps 30 s, so finishing well inside that shows
+/// it was stopped, not waited out. A checker inside its limit gates exactly
+/// as it does without one.
+#[test]
+fn a_checker_past_its_time_limit_is_stopped_with_what_it_started() {
+    use std::time::{Duration, Instant};
+    for name in ["hangs", "lingers"] {
+        let lean = LeanChecker::open(&stub(name))
+            .unwrap()
+            .with_timeout(Duration::from_millis(500));
+        let started = Instant::now();
+        let e = run_gated(&snapshot(), &catalogue(), None, Some(&lean)).expect_err(name);
+        assert!(e.contains("did not finish within 0.5 s"), "{name}: {e}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{name}: waited {:?}",
+            started.elapsed()
+        );
+    }
+    let lean = LeanChecker::open(&stub("accept"))
+        .unwrap()
+        .with_timeout(Duration::from_secs(600));
+    let (a, b) = (
+        gated("accept").expect("gated"),
+        run_gated(&snapshot(), &catalogue(), None, Some(&lean)).expect("gated in time"),
+    );
+    assert_eq!(a.results, b.results);
+    assert_eq!(a.counts, b.counts);
+}
+
+/// A checker that answers and exits, leaving a process that holds its
+/// output, is not waited on past its limit: a process in its group is
+/// stopped and the answers stand; one that left the group cannot be
+/// reached, and the run has no answers. Each stub's leftover sleeps 30 s.
+#[test]
+fn a_checker_that_leaves_its_output_open_is_not_waited_on() {
+    use std::time::{Duration, Instant};
+    let limited = |name: &str| {
+        LeanChecker::open(&stub(name))
+            .unwrap()
+            .with_timeout(Duration::from_secs(5))
+    };
+    let started = Instant::now();
+    let b = run_gated(&snapshot(), &catalogue(), None, Some(&limited("leaves")))
+        .expect("its answers stand once what it left is stopped");
+    assert_eq!(b.results, gated("accept").expect("gated").results);
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+    let has_setsid = std::process::Command::new("sh")
+        .args(["-c", "command -v setsid"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if has_setsid {
+        let started = Instant::now();
+        let e = run_gated(&snapshot(), &catalogue(), None, Some(&limited("escapes")))
+            .expect_err("abandoned");
+        assert!(e.contains("its output stayed open"), "{e}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+    }
 }

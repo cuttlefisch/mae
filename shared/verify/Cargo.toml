@@ -22,6 +22,18 @@ sha1 = "0.11"
 # Symbols are compared as NFC strings; pinned exactly like mae-names, since
 # what it computes decides which symbols are equal.
 unicode-normalization = "=0.1.26"
+# `kb`: reading a KB's store as the projection's input (ADR-123 D10), shared
+# by the editor's `kb_verify` and the daemon's periodic checks (D11). No
+# backend features of its own: each workspace's own mae-kb features apply.
+mae-kb = { path = "../kb", default-features = false, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Stopping a Lean checker past its time limit with every process it started
+# (`lean::LeanChecker::with_timeout`): std kills one process, not a group.
+libc = "0.2"
+
+[features]
+kb = ["dep:mae-kb"]
 
 [dev-dependencies]
 proptest = "1"

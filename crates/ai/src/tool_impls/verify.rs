@@ -8,12 +8,11 @@
 //! evaluates at the time of the read: the KB is read as it is now, so a
 //! caller-chosen earlier instant would make stale evidence look fresh.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mae_core::Editor;
 use mae_kb::federation::{AiResidency, IngestPolicy};
-use mae_kb::{CozoKbStore, KbStore, Node};
-use mae_verify::project::{KbLink, KbNode, KbNodes, NODES_FORMAT};
+use mae_kb::KbStore;
 
 /// Run `mae_verify` on the call's `snapshot`, `catalogue` and optional
 /// `level`.
@@ -71,15 +70,14 @@ pub fn execute_kb_verify(
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_secs() as i64;
-    let (nodes, mut incomplete) = read_whole(store)?;
+    let mut incomplete = Vec::new();
     if policy == IngestPolicy::FromOrgDir {
         incomplete.push(format!(
             "KB '{kb}' is attached to its org files (ADR-110), which are its truth; the store \
              may lag them"
         ));
     }
-    let input = serde_json::to_string(&kb_nodes(&nodes, incomplete)).map_err(|e| e.to_string())?;
-    let projection = mae_verify::api::project_json(&input, mapping, instant)?;
+    let projection = mae_verify::kb::project_store(store, mapping, instant, incomplete)?;
     let mut p: serde_json::Value = serde_json::from_str(&projection).map_err(|e| e.to_string())?;
     let snapshot = p["snapshot"].take();
     let mut out = serde_json::json!({
@@ -132,102 +130,6 @@ fn locate_store<'e>(
     ))
 }
 
-/// Every node of `store`, and why the read was not whole if it was not.
-/// The bulk load skips rows it cannot read without saying so; every id it
-/// missed is fetched alone, and one that does not read marks the input
-/// incomplete, which drops every closure claim (ADR-123 D10).
-pub fn read_whole(store: &dyn KbStore) -> Result<(Vec<Node>, Vec<String>), String> {
-    let nodes = store.load_all().map_err(|e| format!("kb_verify: {e}"))?;
-    // Every row, not `list_ids`: both it and the bulk load skip a node whose
-    // title is empty, which `get_node` still returns.
-    let (ids, mut incomplete) = match store.raw_query("?[id] := *nodes{id}") {
-        Ok((_, rows)) => (
-            rows.into_iter()
-                .filter_map(|r| r.into_iter().next())
-                .map(|id| id.trim_matches('"').to_string())
-                .collect(),
-            Vec::new(),
-        ),
-        Err(e) => (
-            store
-                .list_ids(None)
-                .map_err(|e| format!("kb_verify: {e}"))?,
-            vec![format!("the store's rows could not be listed: {e}")],
-        ),
-    };
-    let (nodes, missing) = reconcile(nodes, &ids, |id| {
-        store.get_node(id).map_err(|e| e.to_string())
-    });
-    incomplete.extend(missing);
-    Ok((nodes, incomplete))
-}
-
-/// `nodes` plus every id in `ids` they lack, fetched by `get`: one that is
-/// gone was deleted meanwhile; one that fails makes the read incomplete.
-fn reconcile(
-    mut nodes: Vec<Node>,
-    ids: &[String],
-    get: impl Fn(&str) -> Result<Option<Node>, String>,
-) -> (Vec<Node>, Vec<String>) {
-    let loaded: BTreeSet<String> = nodes.iter().map(|n| n.id.clone()).collect();
-    let mut incomplete = Vec::new();
-    for id in ids.iter().filter(|id| !loaded.contains(*id)) {
-        match get(id) {
-            Ok(Some(n)) => nodes.push(n),
-            Ok(None) => {}
-            Err(e) => incomplete.push(format!("node {id:?} could not be read: {e}")),
-        }
-    }
-    (nodes, incomplete)
-}
-
-/// The projection's view of the nodes: ids, tags, properties, and every
-/// edge derived from each node's own text, by the store's own derivation
-/// rather than its cached link rows (which a stale or unparseable row can
-/// silently shorten).
-pub fn kb_nodes(nodes: &[Node], incomplete: Vec<String>) -> KbNodes {
-    let nodes = nodes
-        .iter()
-        .map(|n| {
-            let mut links: BTreeSet<(String, String)> = CozoKbStore::derived_links(n)
-                .into_iter()
-                .map(|(dst, rel, _, _)| (dst, rel))
-                .collect();
-            links.extend(
-                CozoKbStore::derived_prop_links(n)
-                    .edges
-                    .into_iter()
-                    .map(|e| (e.dst, e.rel_type)),
-            );
-            KbNode {
-                id: n.id.clone(),
-                kind: written_kind(n),
-                tags: n.tags.clone(),
-                properties: n.properties.clone().into_iter().collect::<BTreeMap<_, _>>(),
-                links: links
-                    .into_iter()
-                    .map(|(dst, rel)| KbLink { dst, rel })
-                    .collect(),
-            }
-        })
-        .collect();
-    KbNodes {
-        format: NODES_FORMAT.into(),
-        nodes,
-        incomplete,
-    }
-}
-
-/// The node's kind as written, only when it is known and still names the
-/// stored kind (as [`Node::kind_str`] trusts it); never the enum's spelling,
-/// which reads a domain kind back as `note` (ADR-114 D1, ADR-123 D10).
-fn written_kind(n: &Node) -> Option<String> {
-    n.kind_written
-        .as_ref()
-        .filter(|w| mae_kb::NodeKind::from_str_lossy(w) == n.kind)
-        .cloned()
-}
-
 /// Objects per declared kind, a kind with none included: a mapping whose
 /// selectors match nothing must not read like a KB that is merely small.
 fn objects_per_kind(snapshot: &serde_json::Value) -> BTreeMap<String, usize> {
@@ -248,6 +150,7 @@ fn objects_per_kind(snapshot: &serde_json::Value) -> BTreeMap<String, usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mae_kb::{CozoKbStore, Node};
     use serde_json::json;
 
     const SNAP: &str = r#"{"format":"maeverify/1","instant":10,
@@ -326,84 +229,6 @@ mod tests {
     const CAT: &str = r#"{"format":"maeverify-catalogue/1","max_closure_age":100,
       "requirements":[{"id":"mfa","formula":"(forall (h host) (= (attr h mfa) #t))"}]}"#;
 
-    #[test]
-    fn a_store_is_read_whole_with_edges_from_properties_and_bodies() {
-        let s = store();
-        let (nodes, incomplete) = read_whole(s.as_ref()).unwrap();
-        assert_eq!(incomplete, Vec::<String>::new());
-        assert_eq!(nodes.len(), 4);
-        let input = kb_nodes(&nodes, incomplete);
-        let d = input.nodes.iter().find(|n| n.id == "d").unwrap();
-        let to = |dst: &str| {
-            d.links
-                .iter()
-                .filter(|l| l.dst == dst)
-                .map(|l| l.rel.as_str())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(to("h1"), ["covers"], "{:?}", d.links);
-        assert_eq!(to("h2").len(), 1, "{:?}", d.links);
-        assert_eq!(
-            d.properties.get("COVERS").map(String::as_str),
-            Some("[[id:h1]]")
-        );
-    }
-
-    /// A file per entity, as a seeded KB is written: the file node's `:KIND:`
-    /// is a field, not a property, so only the written kind can select it.
-    /// It survives the store; a node whose written kind is unknown gets none,
-    /// never the enum's `note`.
-    #[test]
-    fn a_seeded_nodes_kind_as_written_survives_the_store_and_selects_it() {
-        let s = CozoKbStore::open_mem().unwrap();
-        let text = ":PROPERTIES:\n:ID: vm:a\n:KIND: vm\n:STATUS: active\n:END:\n#+title: A\n";
-        let parsed = mae_kb::org_ingest::parse_nodes(text);
-        assert_eq!(parsed.len(), 1);
-        s.insert_node(&parsed[0]).unwrap();
-        s.insert_node(&node("old", &[], &[], "")).unwrap();
-        let (nodes, _) = read_whole(&s).unwrap();
-        let input = kb_nodes(&nodes, Vec::new());
-        let by = |id: &str| input.nodes.iter().find(|n| n.id == id).unwrap();
-        assert_eq!(by("vm:a").kind.as_deref(), Some("vm"));
-        assert!(!by("vm:a")
-            .properties
-            .keys()
-            .any(|k| k.eq_ignore_ascii_case("kind")));
-        assert_eq!(by("old").kind, None);
-
-        let text = serde_json::to_string(&input).unwrap();
-        let project = |select: &str| {
-            let map =
-                format!(r#"{{"format":"maeverify-map/1","kinds":{{"vm":{{"select":{select}}}}}}}"#);
-            let p: serde_json::Value =
-                serde_json::from_str(&mae_verify::api::project_json(&text, &map, 0).unwrap())
-                    .unwrap();
-            p
-        };
-        let by_kind = project(r#"{"kind":"vm"}"#);
-        assert_eq!(by_kind["snapshot"]["objects"][0]["id"], "vm:a");
-        let by_property = project(r#"{"property":{"key":"kind","equals":"vm"}}"#);
-        assert_eq!(by_property["snapshot"]["objects"], serde_json::json!([]));
-        let said = by_property["diagnostics"].to_string();
-        assert!(said.contains("chose no node"), "{said}");
-    }
-
-    /// The bulk load skipped b, c and d: b reads alone, c does not (the read
-    /// is not whole), d was deleted meanwhile (it is).
-    #[test]
-    fn a_node_the_bulk_load_skipped_is_fetched_or_marks_the_read_incomplete() {
-        let ids: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
-        let (nodes, incomplete) = reconcile(vec![node("a", &[], &[], "")], &ids, |id| match id {
-            "b" => Ok(Some(node("b", &[], &[], ""))),
-            "c" => Err("short tuple".into()),
-            _ => Ok(None),
-        });
-        let got: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(got, ["a", "b"]);
-        assert_eq!(incomplete.len(), 1);
-        assert!(incomplete[0].contains("\"c\""), "{incomplete:?}");
-    }
-
     /// A KB attached to its org files is read as incomplete: the store may
     /// lag the files that are its truth, so no closure claim stands.
     #[test]
@@ -418,19 +243,6 @@ mod tests {
         // fail stands. Only what closure gives is taken away.
         assert_eq!(out["report"]["results"][0]["verdict"], "fail");
         assert_eq!(out["report"]["results"][0]["closures"], json!([]));
-    }
-
-    /// The bulk load and `list_ids` skip a node with an empty title; the
-    /// store still holds it, so the whole read must still find it.
-    #[test]
-    fn a_node_with_an_empty_title_is_still_read() {
-        let s = store();
-        let mut n = node("h3", &["host"], &[("MFA", "true")], "body");
-        n.title = String::new();
-        s.insert_node(&n).unwrap();
-        let (nodes, incomplete) = read_whole(s.as_ref()).unwrap();
-        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
-        assert!(ids.contains(&"h3"), "{ids:?} {incomplete:?}");
     }
 
     fn editor_with(residency: AiResidency) -> Editor {

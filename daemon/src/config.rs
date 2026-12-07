@@ -82,6 +82,9 @@ pub struct DaemonConfig {
     pub enrichment: EnrichmentConfig,
     /// ADR-120: the activity record, off by default (D11).
     pub activity: mae_daemon::activity::ActivitySettings,
+    /// ADR-123 D11: periodic checks through the Lean checker. None by
+    /// default; each is named here, by the operator, and nowhere else.
+    pub verify: mae_daemon::verify_checks::VerifySettings,
 }
 
 /// ADR-061 Phase C: background embedding-enrichment sweep settings. Disabled
@@ -508,6 +511,7 @@ impl Default for DaemonConfig {
             tenant: Vec::new(),
             enrichment: EnrichmentConfig::default(),
             activity: Default::default(),
+            verify: Default::default(),
         }
     }
 }

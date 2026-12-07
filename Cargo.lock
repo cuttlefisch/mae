@@ -3677,6 +3677,8 @@ dependencies = [
 name = "mae-verify"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "mae-kb",
  "proptest",
  "serde",
  "serde_json",
