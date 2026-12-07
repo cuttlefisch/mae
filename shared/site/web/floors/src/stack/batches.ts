@@ -389,6 +389,11 @@ function pushPolygon(out: number[], pts: readonly [number, number][], y: number)
   }
 }
 
+/** A rectangle's centre in world x and z: its x and z are its corner. */
+export function rectCentre(r: { x: number; z: number; w: number; d: number }): [number, number] {
+  return [r.x + r.w / 2, r.z + r.d / 2];
+}
+
 /** The slab's top face height for a floor whose slab is centred at `y`. */
 export function slabTop(y: number): number {
   return y + SLAB_THICKNESS / 2;

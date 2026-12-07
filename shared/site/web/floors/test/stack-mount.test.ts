@@ -983,7 +983,11 @@ describe("crowded rooms fold at Home when the host asks", () => {
     root = document.createElement("div");
     document.body.append(root);
     const r = fake(true, true);
-    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es", foldAlike: FOLD_ALIKE });
+    const v = mount(root, inventoryDoc(), {
+      renderer: () => r,
+      locale: "es",
+      foldAlike: FOLD_ALIKE,
+    });
     views.push(v);
     await frame();
     expect(v.regionFolded(floor, room)).toBe("self");
@@ -1400,7 +1404,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     for (const e of labels) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe(false);
   });
 
-  it("a dropped chip shows when it hides the selection, and a dropped region when selected", async () => {
+  it("a dropped chip shows when it hides the selection, and a region's chip when selected", async () => {
     const { v } = await zoomedOut();
     const dropped = collapsedLabels().filter((e) => e.hidden);
     expect(dropped.length).toBeGreaterThan(0);
@@ -1420,7 +1424,11 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(shown).toBeGreaterThan(0);
     v.select(null);
     await frame();
-    const regions = dropped.filter((e) => e.dataset.role === "region");
+    // a region's own chip, selected, is forced (regionPriority). Since chips
+    // stand at their region's centre (2026-12-07) none of the estate's region
+    // chips is dropped at a third of Home, so every one is checked: a dropped
+    // one would be among them.
+    const regions = collapsedLabels().filter((e) => e.dataset.role === "region");
     expect(regions.length).toBeGreaterThan(0);
     for (const e of regions) {
       v.select(e.dataset.id!);

@@ -442,7 +442,9 @@ describe("what a collapse draws", () => {
       // the region itself is still drawn, its outline round nothing
       expect(shown.regions).toContain(r);
       const at = shown.regionEnds.get(end)!;
-      expect([at.floor, at.base[0], at.base[2]]).toEqual([r.floor, r.x, r.z]);
+      // a region's x and z are its corner: the centre is half its size in
+      // (this pinned the corner until 2026-12-07, against the test's own name)
+      expect([at.floor, at.base[0], at.base[2]]).toEqual([r.floor, r.x + r.w / 2, r.z + r.d / 2]);
     }
     // a rack inside a collapsed room loses its column and marks; others keep theirs
     expect(shown.rackColumns.length).toBeLessThan(scene.rackColumns.length);

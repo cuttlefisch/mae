@@ -44,7 +44,7 @@
 // with the count, ends at its centre every link of what it hides, and lights
 // it when anything it hides is lit.
 
-import { slabTop } from "./batches";
+import { rectCentre, slabTop } from "./batches";
 import {
   shapeOf,
   type DrawnLink,
@@ -429,11 +429,13 @@ export function collapsedScene(scene: Scene, c: Collapse): Scene {
   const under = (x: SlabRect) => outer.some((o) => inside(x, o));
   const regionEnds = new Map(scene.regionEnds);
   const floorY = new Map(scene.floors.map((f) => [f.id, f.y]));
-  for (const o of outer)
+  for (const o of outer) {
+    const [x, z] = rectCentre(o);
     regionEnds.set(collapsedEnd(o.floor, o.key), {
       floor: o.floor,
-      base: [o.x, slabTop(floorY.get(o.floor) ?? 0), o.z],
+      base: [x, slabTop(floorY.get(o.floor) ?? 0), z],
     });
+  }
   return {
     ...scene,
     nodes: scene.nodes.filter((n) => !c.hidden.has(n.id)),

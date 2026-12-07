@@ -19,6 +19,7 @@ import {
   cameraPose,
   placeInstances,
   slabCorners,
+  rectCentre,
   slabTop,
   stackBounds,
   type Bounds,
@@ -892,7 +893,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const end = collapsedEnd(r.floor, r.key);
     const inner = `${r.floor}\u0000${r.key}`;
     const zoom = zoomUntilOpen((c) => c.regions.has(end) || c.hidden.has(inner), camera.zoom);
-    const point: P3 = [r.x, slabTop(f.y), r.z];
+    const [cx, cz] = rectCentre(r);
+    const point: P3 = [cx, slabTop(f.y), cz];
     gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
   }
   // A link's count (B10): ×N at the middle of its curve, for a link standing
@@ -1084,7 +1086,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const p =
         f && (focused === null || r.floor === focused || role === "selected" || glow)
           ? renderer.project(
-              folded ? [r.x, top!, r.z] : [r.x + REGION_PADDING, top!, r.z + REGION_HEADER / 2],
+              folded
+                ? [rectCentre(r)[0], top!, rectCentre(r)[1]]
+                : [r.x + REGION_PADDING, top!, r.z + REGION_HEADER / 2],
             )
           : null;
       if (!p) {

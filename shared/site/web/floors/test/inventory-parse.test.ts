@@ -78,7 +78,7 @@ describe("parseModel: the inventory's fields (ADR-121 Amendment 3)", () => {
     expect(cites).toBe(true);
     const m = parseModel(d);
     expect(m.sources).toEqual({});
-    expect(m.nodes.length).toBe(inventoryDoc().nodes.length);
+    expect(m.nodes.length).toBe((inventoryDoc() as Doc).nodes.length);
     // a host may hand mount() the parsed model, which parses it again
     expect(parseModel(JSON.parse(JSON.stringify(m)))).toEqual(m);
   });
