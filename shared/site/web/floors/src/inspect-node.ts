@@ -7,6 +7,7 @@
 // sidebar's containment match the regions on screen.
 
 import type { FloorModel, MapNode } from "./model";
+import { portLinkEnds } from "./inspect";
 
 /** One node in a list, with how it is reached. */
 export interface InspectedItem {
@@ -77,6 +78,8 @@ function grouped(items: Iterable<InspectedItem>): KindGroup[] {
  * - `contains` is every node whose placement chain reaches it, each once at
  *   its shortest depth. A stack contains its members and is not inside them:
  *   it is inside what its first member is in.
+ * - `cables` are drawn as the view draws them: a cable on a stack's row ends
+ *   at the member switch the row is on, which lists it too.
  * - `attached` is every node with a port row whose `subnet`, `vlan` or
  *   `vlans` attribute names it.
  */
@@ -160,15 +163,24 @@ export function inspectNode(model: FloorModel, id: string): InspectedNode | null
     .map(({ rel, dir, far }) => ({ rel, dir, groups: grouped([...far].map((x) => item(x))) }))
     .sort((a, b) => a.rel.localeCompare(b.rel) || (a.dir === b.dir ? 0 : a.dir === "out" ? -1 : 1));
 
-  // cables: each port link's far end, with "here ↔ there" per link
+  // cables: each port link's far end, where the view draws it (a stack's
+  // row on its member, `endNode`), with "here ↔ there" per link; a member
+  // switch has the cables on its rows of its stack's table
   const far = new Map<string, string[]>();
-  for (const l of model.port_links) {
-    const [here, there] =
-      l.a.node === id ? [l.a, l.b] : l.b.node === id ? [l.b, l.a] : [null, null];
-    if (!here || !there) continue;
-    if (!far.has(there.node)) far.set(there.node, []);
-    far.get(there.node)!.push(`${here.port ?? "?"} ↔ ${there.port ?? "?"}`);
-  }
+  const ends = portLinkEnds(model.port_links, model.ports);
+  model.port_links.forEach((l, i) => {
+    const [ea, eb] = ends[i]!;
+    const mine = (end: { node: string }, drawn: string) => end.node === id || drawn === id;
+    const pick = mine(l.a, ea)
+      ? ([l.a, l.b, eb] as const)
+      : mine(l.b, eb)
+        ? ([l.b, l.a, ea] as const)
+        : null;
+    if (!pick) return;
+    const [here, there, at] = pick;
+    if (!far.has(at)) far.set(at, []);
+    far.get(at)!.push(`${here.port ?? "?"} \u2194 ${there.port ?? "?"}`);
+  });
   const cables = grouped([...far].map(([x, v]) => item(x, { via: v.sort() })));
 
   return { id, label: self.label, kind: self.kind, where, contains, attached, links, cables };

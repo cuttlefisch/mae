@@ -215,14 +215,45 @@ describe("paintFor: one link per pair of nodes, counted, and dashed when logical
     return [l.ports, l.logical];
   };
 
-  it("counts a bond's two member links, solid", () => {
-    // host-1's eth0 and eth1 on the core stack's 1/ge-1 and 2/ge-1
-    expect(at(inventory(), "dev:host-1", "stk:core")).toEqual([2, false]);
+  /** The member switch a row of the core stack's table is on (E8). */
+  const memberOf = (m: FloorModel, port: string) =>
+    m.ports["stk:core"]!.find((r) => r.port === port)!.member!;
+
+  it("draws a cable on a stack's row to the member it is on, a bond's two to their two members", () => {
+    // host-1's eth0 and eth1 on the core stack's 1/ge-1 and 2/ge-1: two members
+    const m = inventory();
+    const [one, two] = [memberOf(m, "1/ge-1"), memberOf(m, "2/ge-1")];
+    expect(one).not.toBe(two);
+    expect(at(m, "dev:host-1", one)).toEqual([1, false]);
+    expect(at(m, "dev:host-1", two)).toEqual([1, false]);
+    const p = paintFor(m, groupTree(m), null, null);
+    expect(p.links.some((l) => [l.from, l.to].sort().join() === "dev:host-1,stk:core")).toBe(false);
   });
 
-  it("is solid when any link it stands for is physical", () => {
+  it("selecting a member switch selects the cables on its rows of the stack's table", () => {
+    const m = inventory();
+    const one = memberOf(m, "1/ge-1");
+    const p = paintFor(m, groupTree(m), one, null);
+    const sel = p.links
+      .filter((l) => l.style === "selected")
+      .map((l) => [l.from, l.to].sort().join());
+    expect(sel).toContain([one, "dev:host-1"].sort().join());
+    // and not host-1's other cable, on another member
+    const two = memberOf(m, "2/ge-1");
+    expect(sel).not.toContain([two, "dev:host-1"].sort().join());
+  });
+
+  it("keeps on the stack what is on no member, its LAG and SVI, and lands the cable on a member", () => {
     // the branch router: ge0 by cable, ge2 and ge3 to the stack's LAG and SVI
-    expect(at(inventory(), "rt:branch", "stk:core")).toEqual([3, false]);
+    const m = inventory();
+    const p = paintFor(m, groupTree(m), null, null);
+    const cable = p.links.filter(
+      (l) =>
+        (l.from === "rt:branch" || l.to === "rt:branch") &&
+        m.members["stk:core"]!.includes(l.from === "rt:branch" ? l.to : l.from),
+    );
+    expect(cable.map((l) => [l.ports, l.logical])).toEqual([[1, false]]);
+    expect(at(m, "rt:branch", "stk:core")).toEqual([2, true]);
   });
 
   it("is dashed when every link is logical", () => {

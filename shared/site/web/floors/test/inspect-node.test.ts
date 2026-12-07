@@ -106,6 +106,24 @@ describe("inspectNode on the inventory", () => {
     }
   });
 
+  it("a cable on a stack's row is at the member it is on, from both ends; LAG and SVI stay on the stack", () => {
+    const member = (port: string) => inv.ports["stk:core"]!.find((r) => r.port === port)!.member!;
+    const host = of(inspectNode(inv, "dev:host-1"));
+    const at = new Map(host.cables.flatMap((g) => g.items.map((i) => [i.id, i.via])));
+    expect(at.get(member("1/ge-1"))).toEqual(["eth0 \u2194 1/ge-1"]);
+    expect(at.get(member("2/ge-1"))).toEqual(["eth1 \u2194 2/ge-1"]);
+    expect(at.has("stk:core")).toBe(false);
+    // the member lists the cable on its row of the stack's table
+    const sw = of(inspectNode(inv, member("1/ge-1")));
+    const swAt = new Map(sw.cables.flatMap((g) => g.items.map((i) => [i.id, i.via])));
+    expect(swAt.get("dev:host-1")).toEqual(["1/ge-1 \u2194 eth0"]);
+    // the branch router: its cable on a member, its LAG and SVI on the stack
+    const br = of(inspectNode(inv, "rt:branch"));
+    const brAt = new Map(br.cables.flatMap((g) => g.items.map((i) => [i.id, i.via])));
+    expect(brAt.get(member("1/sfp-1"))).toEqual(["ge0 \u2194 1/sfp-1"]);
+    expect(brAt.get("stk:core")).toEqual(["ge2 \u2194 po2", "ge3 \u2194 vlan20"]);
+  });
+
   it("a VLAN has every interface naming it, trunks included", () => {
     for (const vlan of ["vlan:10", "vlan:20", "vlan:30"]) {
       const want = new Set<string>();
