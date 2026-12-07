@@ -7,6 +7,10 @@
 //! and `list` shows which bindings were made which way. A new binding is an
 //! `agent`; only `set-kind` makes one a `person`.
 //!
+//! Every change is logged, with the OS user running the command, in the same
+//! transaction (ADR-117 D7); `binding log` prints the log, checks its chain
+//! and checks that replaying it gives the table.
+//!
 //! Runs against a serving daemon: the table is its own file
 //! ([`BINDINGS_FILE`]) that the listener reads on every request, so an
 //! `unbind` or `set-kind` takes effect on the next request.
@@ -16,7 +20,9 @@
 //! as which member key and who counts as a person. Never an MCP tool, a Scheme
 //! primitive or a network method.
 
-use mae_daemon::identity_binding::{BindingError, BindingStore, BoundBy, Selector, BINDINGS_FILE};
+use mae_daemon::identity_binding::{
+    log, Actor, BindingError, BindingStore, BoundBy, Selector, BINDINGS_FILE,
+};
 use mae_daemon::oauth_self_issue::PrincipalKind;
 
 use crate::config::DaemonConfig;
@@ -24,7 +30,8 @@ use crate::config::DaemonConfig;
 const USAGE: &str = "usage: mae-daemon binding list\n\
      \x20      mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint <SHA256:…>\n\
      \x20      mae-daemon binding unbind (--fingerprint <SHA256:…> | --issuer <iss> --subject <sub>)\n\
-     \x20      mae-daemon binding set-kind (--fingerprint <SHA256:…> | --issuer <iss> --subject <sub>) --kind person|agent";
+     \x20      mae-daemon binding set-kind (--fingerprint <SHA256:…> | --issuer <iss> --subject <sub>) --kind person|agent\n\
+     \x20      mae-daemon binding log";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Args {
@@ -90,9 +97,10 @@ pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
     };
     let result = match action {
         "list" if args == Args::default() => list(&store),
-        "bind" => bind(&store, &args),
-        "unbind" if args.kind.is_none() => unbind(&store, &args),
-        "set-kind" => set_kind(&store, &args),
+        "log" if args == Args::default() => show_log(&store),
+        "bind" => bind(&store, &args, &actor(action, &args)),
+        "unbind" if args.kind.is_none() => unbind(&store, &args, &actor(action, &args)),
+        "set-kind" => set_kind(&store, &args, &actor(action, &args)),
         _ => return usage("unknown action or argument"),
     };
     match result {
@@ -140,38 +148,133 @@ fn list(store: &BindingStore) -> Result<String, Refusal> {
     Ok(out)
 }
 
-fn bind(store: &BindingStore, a: &Args) -> Result<String, Refusal> {
+/// The log's actor for this command: the OS user running it, and the command
+/// as parsed (never raw argv: one spelling per meaning).
+fn actor(action: &str, a: &Args) -> Actor {
+    let mut command = format!("binding {action}");
+    for (flag, v) in [
+        ("--issuer", &a.issuer),
+        ("--subject", &a.subject),
+        ("--fingerprint", &a.fingerprint),
+        ("--kind", &a.kind),
+    ] {
+        if let Some(v) = v {
+            command.push_str(&format!(" {flag} {v}"));
+        }
+    }
+    Actor::Cli {
+        os_user: crate::activity_cli::os_user(),
+        command,
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// A field as printed: control characters (tab and newline among them) and
+/// the bidirectional overrides are escaped, and so is `\\`, so a subject
+/// from an identity provider or argv can never forge a row or hide one.
+fn printable(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let bidi = matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if c == '\\' || c.is_control() || bidi {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `binding log`: every entry, then whether the chain holds and whether
+/// replaying it gives the table. Either failing is a refusal (exit 1),
+/// printed after the entries so they can be read.
+fn show_log(store: &BindingStore) -> Result<String, Refusal> {
+    let entries = store.log()?;
+    let mut out = String::from(
+        "seq\tat\taction\tissuer\tsubject\tfingerprint\tkind_before\tkind_after\tbound_by\tactor_kind\tactor\tcommand\n",
+    );
+    let o = |v: &Option<String>| v.as_deref().map_or_else(|| "-".into(), printable);
+    for e in &entries {
+        let row = [
+            e.seq.to_string(),
+            e.at.to_string(),
+            printable(&e.action),
+            printable(&e.issuer),
+            printable(&e.subject),
+            printable(&e.fingerprint),
+            o(&e.kind_before),
+            o(&e.kind_after),
+            o(&e.bound_by),
+            printable(&e.actor_kind),
+            printable(&e.actor),
+            printable(&e.command),
+        ];
+        out.push_str(&row.join("\t"));
+        out.push('\n');
+    }
+    let refused = |msg: String| {
+        print!("{out}");
+        Err(Refusal::Refused(msg))
+    };
+    let n = match log::verify(&entries) {
+        Ok(n) => n,
+        Err(b) => {
+            return refused(format!(
+                "the binding log's chain breaks at entry {}: {}",
+                b.seq, b.reason
+            ))
+        }
+    };
+    if let Err(m) = log::check_table(&entries, &store.list()?) {
+        return refused(format!(
+            "the binding table does not match its log at {} {}: {}",
+            printable(&m.issuer),
+            printable(&m.subject),
+            m.reason
+        ));
+    }
+    let head = entries
+        .last()
+        .map_or(log::ZERO_HASH, |e| e.entry_hash.as_str());
+    out.push_str(&format!(
+        "chain ok: {n} entries, head {head}; the table matches it\n"
+    ));
+    Ok(out)
+}
+
+fn bind(store: &BindingStore, a: &Args, actor: &Actor) -> Result<String, Refusal> {
     let (Some(iss), Some(sub), Some(fp), None) = (&a.issuer, &a.subject, &a.fingerprint, &a.kind)
     else {
         return Err(Refusal::Usage(
             "bind needs --issuer, --subject and --fingerprint".into(),
         ));
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or_default();
-    store.bind(iss, sub, fp, BoundBy::Admin, now)?;
+    store.bind(iss, sub, fp, BoundBy::Admin, actor, now())?;
     Ok(format!("bound {iss} {sub} -> {fp} (agent, admin)\n"))
 }
 
-fn unbind(store: &BindingStore, a: &Args) -> Result<String, Refusal> {
+fn unbind(store: &BindingStore, a: &Args, actor: &Actor) -> Result<String, Refusal> {
     let sel = selector(a).map_err(Refusal::Usage)?;
-    let b = store.unbind(&sel)?;
+    let b = store.unbind(&sel, actor, now())?;
     Ok(format!(
         "unbound {} {} -> {}\n",
         b.issuer, b.subject, b.fingerprint
     ))
 }
 
-fn set_kind(store: &BindingStore, a: &Args) -> Result<String, Refusal> {
+fn set_kind(store: &BindingStore, a: &Args, actor: &Actor) -> Result<String, Refusal> {
     let kind = a
         .kind
         .as_deref()
         .and_then(PrincipalKind::parse)
         .ok_or_else(|| Refusal::Usage("--kind must be person or agent".into()))?;
     let sel = selector(a).map_err(Refusal::Usage)?;
-    let b = store.set_kind(&sel, kind)?;
+    let b = store.set_kind(&sel, kind, actor, now())?;
     Ok(format!(
         "{} {} -> {} is now {}\n",
         b.issuer,
@@ -208,6 +311,21 @@ mod tests {
         );
         let fp = parse(&s(&["--fingerprint=f"])).unwrap();
         assert_eq!(selector(&fp), Ok(Selector::Fingerprint("f".into())));
+    }
+
+    /// A subject from an identity provider or argv cannot add a row, split
+    /// one, or hide text: tab, newline, escape and the bidi overrides are
+    /// escaped, and so is `\\`, so an escape cannot be faked either.
+    #[test]
+    fn a_logged_field_cannot_forge_a_row_of_the_log() {
+        let forged = "x\n9\t1\tset_kind\u{1b}[2K\u{202e}\\n";
+        let shown = printable(forged);
+        assert!(
+            !shown.chars().any(|c| c.is_control() || c == '\u{202e}'),
+            "{shown:?}"
+        );
+        assert_eq!(shown, "x\\n9\\t1\\tset_kind\\u{1b}[2K\\u{202e}\\\\n");
+        assert_eq!(printable("ana@example.com"), "ana@example.com");
     }
 
     #[test]

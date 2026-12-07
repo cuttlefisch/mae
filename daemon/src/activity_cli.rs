@@ -264,7 +264,7 @@ pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
 
 /// The OS user running this command (D1's `operator:<os user>`): the name
 /// of the effective uid, or the uid itself.
-fn os_user() -> String {
+pub(crate) fn os_user() -> String {
     #[cfg(unix)]
     {
         let uid = unsafe { libc::geteuid() };

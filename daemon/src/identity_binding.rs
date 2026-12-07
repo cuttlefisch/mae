@@ -25,6 +25,10 @@ use std::sync::Mutex;
 
 use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
 
+#[path = "identity_binding_log.rs"]
+pub mod log;
+pub use log::{Actor, ChainBreak, LogEntry, TableMismatch};
+
 /// The bindings file, in the collab data directory beside `state.db`.
 pub const BINDINGS_FILE: &str = "identity-bindings.db";
 
@@ -158,9 +162,23 @@ impl BindingStore {
 
     fn from_conn(conn: sqlite::Connection) -> Result<Self, BindingError> {
         conn.execute(SCHEMA)?;
+        conn.execute(log::SCHEMA)?;
+        // Only a log with no entry yet needs its baseline, under the write
+        // lock (baseline checks again inside it). Every later open only
+        // reads, so it never waits on, or blocks, another writer.
+        if log::is_empty(&conn)? {
+            conn.execute("BEGIN IMMEDIATE")?;
+            let result = select(&conn, None).and_then(|all| log::baseline(&conn, &all, unix_now()));
+            finish_tx(&conn, result)?;
+        }
         Ok(BindingStore {
             conn: Mutex::new(conn),
         })
+    }
+
+    /// The binding log, in order (ADR-117 D7); check it with [`log::verify`].
+    pub fn log(&self) -> Result<Vec<LogEntry>, BindingError> {
+        log::entries(&self.lock())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, sqlite::Connection> {
@@ -184,12 +202,14 @@ impl BindingStore {
     /// Bind `(issuer, subject)` to `fingerprint` as an `agent` (C3: a binding
     /// is an agent until an administrator sets it). Refused if either side is
     /// already bound: replacing a binding takes an explicit unbind first.
+    /// Logged as `actor`'s, in the same transaction.
     pub fn bind(
         &self,
         issuer: &str,
         subject: &str,
         fingerprint: &str,
         bound_by: BoundBy,
+        actor: &Actor,
         now: i64,
     ) -> Result<(), BindingError> {
         if !is_fingerprint(fingerprint) || subject.is_empty() {
@@ -197,12 +217,23 @@ impl BindingStore {
         }
         let conn = self.lock();
         conn.execute("BEGIN IMMEDIATE")?;
-        let result = bind_in_tx(&conn, issuer, subject, fingerprint, bound_by, now);
+        let result = bind_in_tx(&conn, issuer, subject, fingerprint, bound_by, now).and_then(|b| {
+            let change = log::Change {
+                action: "bind",
+                binding: &b,
+                kind_before: None,
+                kind_after: Some(b.kind),
+                actor,
+                at: now,
+            };
+            log::append(&conn, &change).map(|_| ())
+        });
         finish_tx(&conn, result)
     }
 
-    /// Remove the binding `sel` names. `NotFound` when none does.
-    pub fn unbind(&self, sel: &Selector) -> Result<Binding, BindingError> {
+    /// Remove the binding `sel` names. `NotFound` when none does. Logged as
+    /// `actor`'s, in the same transaction.
+    pub fn unbind(&self, sel: &Selector, actor: &Actor, now: i64) -> Result<Binding, BindingError> {
         let conn = self.lock();
         conn.execute("BEGIN IMMEDIATE")?;
         let result = (|| -> Result<Binding, BindingError> {
@@ -215,13 +246,29 @@ impl BindingStore {
             st.bind((1, found.issuer.as_str()))?;
             st.bind((2, found.subject.as_str()))?;
             while st.next()? != sqlite::State::Done {}
+            let change = log::Change {
+                action: "unbind",
+                binding: &found,
+                kind_before: Some(found.kind),
+                kind_after: None,
+                actor,
+                at: now,
+            };
+            log::append(&conn, &change)?;
             Ok(found)
         })();
         finish_tx(&conn, result)
     }
 
-    /// Set the `kind` of the binding `sel` names.
-    pub fn set_kind(&self, sel: &Selector, kind: PrincipalKind) -> Result<Binding, BindingError> {
+    /// Set the `kind` of the binding `sel` names. Logged as `actor`'s, with
+    /// the kind before and after, in the same transaction.
+    pub fn set_kind(
+        &self,
+        sel: &Selector,
+        kind: PrincipalKind,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<Binding, BindingError> {
         let conn = self.lock();
         conn.execute("BEGIN IMMEDIATE")?;
         let result = (|| -> Result<Binding, BindingError> {
@@ -236,11 +283,27 @@ impl BindingStore {
             st.bind((2, found.issuer.as_str()))?;
             st.bind((3, found.subject.as_str()))?;
             while st.next()? != sqlite::State::Done {}
+            let before = found.kind;
             found.kind = kind;
+            let change = log::Change {
+                action: "set_kind",
+                binding: &found,
+                kind_before: Some(before),
+                kind_after: Some(kind),
+                actor,
+                at: now,
+            };
+            log::append(&conn, &change)?;
             Ok(found)
         })();
         finish_tx(&conn, result)
     }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 fn finish_tx<T>(
@@ -272,7 +335,7 @@ fn bind_in_tx(
     fingerprint: &str,
     bound_by: BoundBy,
     now: i64,
-) -> Result<(), BindingError> {
+) -> Result<Binding, BindingError> {
     let by_subject = Selector::Subject {
         issuer: issuer.to_string(),
         subject: subject.to_string(),
@@ -294,7 +357,14 @@ fn bind_in_tx(
     st.bind((4, bound_by.as_str()))?;
     st.bind((5, now))?;
     while st.next()? != sqlite::State::Done {}
-    Ok(())
+    Ok(Binding {
+        issuer: issuer.to_string(),
+        subject: subject.to_string(),
+        fingerprint: fingerprint.to_string(),
+        kind: PrincipalKind::Agent,
+        bound_by,
+        bound_at: now,
+    })
 }
 
 fn select(conn: &sqlite::Connection, sel: Option<&Selector>) -> Result<Vec<Binding>, BindingError> {

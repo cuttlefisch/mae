@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.269] - 2026-12-07
+## [0.14.270] - 2026-12-07
 
 
 
@@ -10,6 +10,15 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - *(review)* Kb/review.in_force, requester labels, requests end on entry into force ([a9bf3a8](https://github.com/cuttlefisch/mae/commit/a9bf3a80d327e91914001006de80b8cfd0297f93))
+- *(daemon)* The binding log, an attributed record of every binding change (ADR-117 D7) ([076048c](https://github.com/cuttlefisch/mae/commit/076048c3a17a1721deb9d55d2dbb01b8b18b6e4b))
+
+### Bug Fixes
+
+- *(deps)* Serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 ([ed328f7](https://github.com/cuttlefisch/mae/commit/ed328f7e372ed1c9ccb538d28cdc7d5d2eb64f57))
+
+### Miscellaneous
+
+- Bump version to 0.14.269 ([7db2f9c](https://github.com/cuttlefisch/mae/commit/7db2f9ca7e1f4501e69a2ecb348bec91f92eb465))
 
 ## [0.14.268] - 2026-12-07
 

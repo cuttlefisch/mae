@@ -1,0 +1,106 @@
+# ADR-117 D7, first slice: every change to the identity-binding table is
+# logged in its own transaction, with the kind before and after, and the log's
+# hash chain shows an edit, removal or re-hash in the middle. Tests: daemon
+# identity_binding::log::tests, and binding_cli::tests for the printed log.
+
+[[mutant]]
+id = "binding-log/unbind-unlogged"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_change_is_logged_with_who_when_and_the_kind_before_and_after)"
+ref = "ADR-117 D7: an unbind is logged in its own transaction"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''                kind_after: None,
+                actor,
+                at: now,
+            };
+            log::append(&conn, &change)?;'''
+replace = '''                kind_after: None,
+                actor,
+                at: now,
+            };
+            let _ = &change;'''
+
+[[mutant]]
+id = "binding-log/kind-before-lost"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_change_is_logged_with_who_when_and_the_kind_before_and_after)"
+ref = "ADR-117 D7: set_kind records the kind before and after"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''                kind_before: Some(before),'''
+replace = '''                kind_before: Some({ let _ = before; kind }),'''
+
+[[mutant]]
+id = "binding-log/chain-link-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_edit_in_the_middle_of_the_log_breaks_its_chain)"
+ref = "ADR-117 D7: a re-hashed entry breaks the next entry's link"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''        if e.prev_hash != prev {'''
+replace = '''        if false && e.prev_hash != prev {'''
+
+[[mutant]]
+id = "binding-log/baseline-every-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_baseline_is_written_once_even_if_asked_twice)"
+ref = "ADR-117 D7: the baseline marks where the log starts, once, even when two opens race"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''    if st.next()? == sqlite::State::Row {
+        return Ok(());
+    }'''
+replace = '''    if { let _ = st.next()?; false } {
+        return Ok(());
+    }'''
+
+[[mutant]]
+id = "binding-log/open-takes-the-write-lock"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_open_does_not_wait_for_a_writer_once_the_log_has_started)"
+ref = "ADR-117 D7: once the log has started, an open only reads"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''        if log::is_empty(&conn)? {'''
+replace = '''        if { let _ = log::is_empty(&conn)?; true } {'''
+
+[[mutant]]
+id = "binding-log/replay-ignores-set-kind"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_table_edit_with_no_entry_shows_against_the_log)"
+ref = "ADR-117 D7: replaying the log follows every set_kind"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''                if let Some(b) = out.get_mut(&key) {
+                    b.1 = kind;
+                }'''
+replace = '''                let _ = (&key, kind);'''
+
+[[mutant]]
+id = "binding-log/table-kind-uncompared"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_table_edit_with_no_entry_shows_against_the_log)"
+ref = "ADR-117 D7: a kind changed in the table with no entry shows"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''        if fp != b.fingerprint || kind != b.kind.as_str() || by != b.bound_by.as_str() {'''
+replace = '''        if fp != b.fingerprint || { let _ = &kind; false } || by != b.bound_by.as_str() {'''
+
+[[mutant]]
+id = "binding-log/field-unescaped"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_logged_field_cannot_forge_a_row_of_the_log)"
+ref = "ADR-117 D7: a logged field cannot forge a row of `binding log`"
+[[mutant.edit]]
+file = "daemon/src/binding_cli.rs"
+find = '''        if c == '\\' || c.is_control() || bidi {'''
+replace = '''        if c == '\\' || bidi {'''

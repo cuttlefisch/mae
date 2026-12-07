@@ -17,6 +17,14 @@ use mae_mcp::identity_challenge::{
     sign_challenge, Claimant, DOMAIN_TAG, MAX_CHALLENGE_LIFETIME_SECS,
 };
 
+/// The actor these tests change bindings as.
+fn op() -> mae_daemon::identity_binding::Actor {
+    mae_daemon::identity_binding::Actor::Cli {
+        os_user: "test".into(),
+        command: "test".into(),
+    }
+}
+
 const ISS: &str = "https://idp.example.com";
 const AUD: &str = "https://mae.example.com";
 
@@ -129,6 +137,20 @@ fn a_signature_by_the_claimed_key_binds_the_subject_as_an_agent_by_proof() {
         (b.fingerprint, b.kind, b.bound_by),
         (key.fingerprint(), PrincipalKind::Agent, BoundBy::Proof)
     );
+    // ADR-117 D7: the self-bind is logged as the key that proved itself, for
+    // the token's own subject.
+    let log = store.log().unwrap();
+    let e = log.last().expect("a log entry");
+    assert_eq!(
+        (
+            e.action.as_str(),
+            e.actor_kind.as_str(),
+            e.actor.as_str(),
+            e.subject.as_str()
+        ),
+        ("bind", "proof", key.fingerprint().as_str(), "alice")
+    );
+    assert_eq!(e.command, "POST /identity/bind");
 }
 
 /// The editor's signer (`mae --sign-identity-challenge` is a thin wrapper over
@@ -297,7 +319,7 @@ fn a_challenge_is_used_once_whatever_the_outcome() {
     let body = bind_body(&id, &key, &text);
     assert_eq!(bind_now(&r, &store, &vp, &body).0, StatusCode::OK);
     store
-        .unbind(&Selector::Fingerprint(key.fingerprint()))
+        .unbind(&Selector::Fingerprint(key.fingerprint()), &op(), 1)
         .unwrap();
     let (status, v, _) = bind_now(&r, &store, &vp, &body);
     assert_eq!(
