@@ -253,10 +253,14 @@ fn finding(r: &Result1, ids: &Ids, cat: &Catalogue) -> Result<Json, String> {
         ("refines", &r.refines),
         ("replaces", &r.replaces),
         ("replaced-by", &r.replaced_by),
+        ("alternative-of", &r.alternative_of),
     ] {
         if let Some(id) = id {
             props.push(prop(name, id)?);
         }
+    }
+    for id in &r.any_of {
+        props.push(prop("any-of", id)?);
     }
     let mut f = Map::new();
     f.insert("uuid".into(), json!(ids.of("finding", &r.id)));
@@ -308,6 +312,7 @@ fn result_props(inp: &Inputs, report_sha256: &str) -> Result<Vec<Json>, String> 
         ("not-checkable-count", n.not_checkable),
         ("not-applicable-count", n.not_applicable),
         ("replaced-count", n.replaced),
+        ("alternative-count", n.alternatives),
         ("kernel-disagreement-count", n.kernel_disagreements),
     ] {
         props.push(prop(name, &k.to_string())?);

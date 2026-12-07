@@ -374,3 +374,205 @@ fn json_inputs_are_read_strictly() {
     )
     .is_err());
 }
+
+// --- "Any of" groups -------------------------------------------------------
+
+const MET: &str = "(exists (h host) (= (attr h mfa) #t))";
+const UNMET: &str = "(forall (h host) (= (attr h mfa) #t))";
+const UNMET2: &str = "(forall (h host) (= (attr h zone) \"a\"))";
+
+fn group(id: &str, alternatives: &[&str]) -> Requirement {
+    Requirement {
+        id: id.into(),
+        any_of: alternatives.iter().map(|a| a.to_string()).collect(),
+        ..Requirement::default()
+    }
+}
+
+fn result<'r>(r: &'r Report, id: &str) -> &'r crate::report::Result1 {
+    r.results.iter().find(|x| x.id == id).expect(id)
+}
+
+/// One alternative met is the group met, and the group's pass carries a
+/// certificate the kernel accepts for the disjunction, as any pass does. The
+/// alternatives that fail are still reported, as alternatives.
+#[test]
+fn a_group_is_met_by_any_one_alternative() {
+    let s = snapshot(objects());
+    for order in [["A", "B", "C"], ["C", "A", "B"], ["B", "C", "A"]] {
+        let cat = catalogue(
+            &[],
+            vec![],
+            vec![
+                req("A", UNMET),
+                req("B", MET),
+                req("C", UNMET2),
+                group("G", &order),
+            ],
+        );
+        let report = run(&s, &cat, None).unwrap();
+        let g = result(&report, "G");
+        assert_eq!(g.verdict, Verdict::Pass, "{order:?}");
+        let f = g.formula.clone().expect("the disjunction decided");
+        assert!(matches!(&f, Formula::Or { ps } if ps.len() == 3), "{f:?}");
+        let policy = Policy {
+            max_closure_age: 1_000,
+        };
+        check(&s, policy, &f, true, g.certificate.as_ref().unwrap()).expect("kernel accepts");
+        assert_eq!(verdict(&report, "A"), Verdict::Fail, "still decided");
+        for m in ["A", "B", "C"] {
+            assert_eq!(result(&report, m).alternative_of.as_deref(), Some("G"));
+        }
+        assert_eq!(g.any_of, order.to_vec());
+        assert_eq!(report.counts.alternatives, 3);
+    }
+}
+
+#[test]
+fn a_group_fails_only_when_every_alternative_fails() {
+    let s = snapshot(objects());
+    let cat = catalogue(
+        &[],
+        vec![],
+        vec![req("A", UNMET), req("C", UNMET2), group("G", &["A", "C"])],
+    );
+    let report = run(&s, &cat, None).unwrap();
+    let g = result(&report, "G");
+    assert_eq!(g.verdict, Verdict::Fail);
+    let policy = Policy {
+        max_closure_age: 1_000,
+    };
+    let f = g.formula.as_ref().unwrap();
+    check(&s, policy, f, false, g.certificate.as_ref().unwrap()).expect("kernel accepts");
+}
+
+/// An alternative the machine cannot decide may be met, so the others
+/// failing proves nothing about the group: unknown, never fail. A decidable
+/// alternative that passes still passes the group.
+#[test]
+fn an_alternative_without_a_formula_never_lets_the_group_fail() {
+    let s = snapshot(objects());
+    let manual = Requirement {
+        id: "M".into(),
+        ..Requirement::default()
+    };
+    let cat = catalogue(
+        &[],
+        vec![],
+        vec![req("A", UNMET), manual.clone(), group("G", &["A", "M"])],
+    );
+    let report = run(&s, &cat, None).unwrap();
+    let g = result(&report, "G");
+    assert_eq!(g.verdict, Verdict::Unknown);
+    assert!(g.certificate.is_none() && g.closures.is_empty(), "{g:?}");
+    assert!(
+        g.blockers.iter().any(|b| b.contains("\"M\"")),
+        "{:?}",
+        g.blockers
+    );
+    let cat = catalogue(
+        &[],
+        vec![],
+        vec![req("B", MET), manual.clone(), group("G", &["B", "M"])],
+    );
+    assert_eq!(verdict(&run(&s, &cat, None).unwrap(), "G"), Verdict::Pass);
+    let other = Requirement {
+        id: "N".into(),
+        ..Requirement::default()
+    };
+    let cat = catalogue(&[], vec![], vec![manual, other, group("G", &["M", "N"])]);
+    assert_eq!(
+        verdict(&run(&s, &cat, None).unwrap(), "G"),
+        Verdict::NotCheckable
+    );
+}
+
+#[test]
+fn a_refused_alternative_refuses_the_group() {
+    let s = snapshot(objects());
+    let bad = req("X", "(forall (h host) (= (attr h nosuch) #t))");
+    let cat = catalogue(
+        &[],
+        vec![],
+        vec![req("B", MET), bad, group("G", &["B", "X"])],
+    );
+    let report = run(&s, &cat, None).unwrap();
+    assert_eq!(verdict(&report, "G"), Verdict::Refused, "even with B met");
+    assert!(result(&report, "G").blockers[0].contains("\"X\""));
+}
+
+#[test]
+fn a_malformed_group_is_a_catalogue_error() {
+    let s = snapshot(objects());
+    let leveled = |id: &str, f: &str, l: &str| {
+        let mut r = req(id, f);
+        r.level = Some(l.into());
+        r
+    };
+    let mut stated = group("G", &["A", "B"]);
+    stated.formula = Some(MET.into());
+    let mut high_group = group("G", &["A", "H"]);
+    high_group.level = Some("basic".into());
+    let cases: Vec<(&str, Vec<Requirement>)> = vec![
+        ("one alternative", vec![req("A", MET), group("G", &["A"])]),
+        (
+            "states a formula",
+            vec![req("A", MET), req("B", MET), stated],
+        ),
+        (
+            "unknown member",
+            vec![req("A", MET), group("G", &["A", "Z"])],
+        ),
+        ("itself", vec![req("A", MET), group("G", &["A", "G"])]),
+        ("listed twice", vec![req("A", MET), group("G", &["A", "A"])]),
+        (
+            "nested",
+            vec![
+                req("A", MET),
+                req("B", MET),
+                req("C", MET),
+                group("H", &["A", "B"]),
+                group("G", &["C", "H"]),
+            ],
+        ),
+        (
+            "two groups",
+            vec![
+                req("A", MET),
+                req("B", MET),
+                group("G", &["A", "B"]),
+                group("K", &["A", "B"]),
+            ],
+        ),
+        (
+            "member applies at fewer levels",
+            vec![req("A", MET), leveled("H", MET, "high"), high_group],
+        ),
+        (
+            "levelled member, group at every level",
+            vec![
+                req("A", MET),
+                leveled("H", MET, "high"),
+                group("G", &["A", "H"]),
+            ],
+        ),
+    ];
+    for (why, reqs) in cases {
+        let cat = catalogue(&["basic", "high"], vec![], reqs);
+        assert!(run(&s, &cat, None).is_err(), "{why}");
+    }
+    // The well-formed shape of the last two is accepted.
+    let mut g = group("G", &["A", "H"]);
+    g.level = Some("high".into());
+    let cat = catalogue(
+        &["basic", "high"],
+        vec![],
+        vec![req("A", MET), leveled("H", MET, "high"), g],
+    );
+    let report = run(&s, &cat, Some("high")).unwrap();
+    assert_eq!(verdict(&report, "G"), Verdict::Pass);
+    // Below the group's level only its alternative applies, and alone.
+    let low = run(&s, &cat, Some("basic")).unwrap();
+    assert_eq!(result(&low, "A").alternative_of, None);
+    assert_eq!(low.counts.alternatives, 0);
+}
