@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.276] - 2026-12-07
+
+
+
+
+### CI
+
+- Make the function-length and nesting check a review flag ([5a9efe3](https://github.com/cuttlefisch/mae/commit/5a9efe3bdc47f627b668249c3217f9ef96b3bbfa))
+
+### Verify
+
+- "any of" groups in the requirements catalogue ([0a38af5](https://github.com/cuttlefisch/mae/commit/0a38af59b7c072eef956c2a8fc312c1127dbe156))
+
 ## [0.14.275] - 2026-12-07
 
 
@@ -24,6 +37,10 @@ All notable changes to this project will be documented in this file.
 
 - *(kb)* A lease read back within its TTL, not across a second boundary ([1c37f55](https://github.com/cuttlefisch/mae/commit/1c37f55b924d274f61642abff9e9c2eb97d34273))
 - *(kb)* Keep the lease test under the function-length ceiling ([553a94f](https://github.com/cuttlefisch/mae/commit/553a94fb2491cc6150b98d0644f14e78aa50992b))
+
+### Miscellaneous
+
+- Bump version to 0.14.275 ([84f1b43](https://github.com/cuttlefisch/mae/commit/84f1b43677d67b75272a47306b7955fbff5d82b9))
 
 ## [0.14.274] - 2026-12-07
 
