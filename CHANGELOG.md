@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.271] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* The Lean checker gates the report (ADR-123 D1) ([2f9cfbc](https://github.com/cuttlefisch/mae/commit/2f9cfbccbe762e25657f83b50f4313be7bf9627a))
+
 ## [0.14.270] - 2026-12-07
 
 
@@ -19,6 +28,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.269 ([7db2f9c](https://github.com/cuttlefisch/mae/commit/7db2f9ca7e1f4501e69a2ecb348bec91f92eb465))
+- Bump version to 0.14.270 ([1c2ba98](https://github.com/cuttlefisch/mae/commit/1c2ba98f8cfbbdc9958333b3b06a60a13e735847))
 
 ## [0.14.268] - 2026-12-07
 

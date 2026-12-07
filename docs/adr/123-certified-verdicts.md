@@ -251,6 +251,13 @@ The same core (`mae_verify::api`, JSON text in and out) serves:
 
 None of them evaluates a formula any other way.
 
+**Which kernels checked a report.** Every report names them (`gate.kernels`, report format `/2`). The
+Lean checker gates a report through `mae-verify run|oscal --lean EXE`: each pass and fail is sent to
+it as well, one it does not accept becomes unknown and is counted as a kernel disagreement, the report
+records the checker's SHA-256, and a checker that cannot be run or does not answer every case gives
+exit status 3 and no report. The editor's surfaces report `rust` alone for now: running a program
+named by an option would let an agent choose what runs (principle #16), so it waits on its own design.
+
 ### D10. Projecting a KB into a snapshot
 
 The evidence MAE holds is KB nodes. A **mapping** (`maeverify-map/1`) says, as data kept beside the

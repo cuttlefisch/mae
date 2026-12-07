@@ -49,7 +49,7 @@ fn catalogue() -> String {
 }
 
 fn export(snap: &str, cat: &str) -> Json {
-    let (_, text) = oscal(snap, cat, None).expect("exports");
+    let (_, text) = oscal(snap, cat, None, None).expect("exports");
     serde_json::from_str(&text).unwrap()
 }
 
@@ -180,7 +180,7 @@ fn only_a_pass_is_satisfied_and_the_verdict_is_always_stated() {
 
 #[test]
 fn the_counts_match_the_report_and_cover_every_finding() {
-    let (report, text) = oscal(&snapshot(100), &catalogue(), None).unwrap();
+    let (report, text) = oscal(&snapshot(100), &catalogue(), None, None).unwrap();
     let doc: Json = serde_json::from_str(&text).unwrap();
     let r = result(&doc);
     let n = &report.counts;
@@ -286,8 +286,8 @@ fn uuids(doc: &Json, out: &mut Vec<String>) {
 #[test]
 fn the_same_inputs_export_the_same_document_and_other_inputs_do_not() {
     let (snap, cat) = (snapshot(100), catalogue());
-    let a = oscal(&snap, &cat, None).unwrap().1;
-    assert_eq!(a, oscal(&snap, &cat, None).unwrap().1);
+    let a = oscal(&snap, &cat, None, None).unwrap().1;
+    assert_eq!(a, oscal(&snap, &cat, None, None).unwrap().1);
 
     let doc: Json = serde_json::from_str(&a).unwrap();
     let mut all = Vec::new();
@@ -310,11 +310,11 @@ fn the_same_inputs_export_the_same_document_and_other_inputs_do_not() {
     let respaced = format!("{cat} ");
     assert_ne!(
         doc_uuid(&a),
-        doc_uuid(&oscal(&snap, &respaced, None).unwrap().1)
+        doc_uuid(&oscal(&snap, &respaced, None, None).unwrap().1)
     );
     assert_ne!(
         doc_uuid(&a),
-        doc_uuid(&oscal(&snapshot(101), &cat, None).unwrap().1)
+        doc_uuid(&oscal(&snapshot(101), &cat, None, None).unwrap().1)
     );
 }
 
@@ -329,7 +329,7 @@ fn an_id_or_level_oscal_cannot_carry_is_refused_not_rewritten() {
             "requirements": [{"id": id, "formula": "(exists (h host) (= (attr h mfa) #t))"}]
         })
         .to_string();
-        let e = oscal(&snap, &cat, None).unwrap_err();
+        let e = oscal(&snap, &cat, None, None).unwrap_err();
         assert!(e.contains("not an OSCAL token"), "{id}: {e}");
     }
     let cat = json!({
@@ -338,17 +338,17 @@ fn an_id_or_level_oscal_cannot_carry_is_refused_not_rewritten() {
         "requirements": [{"id": "r", "formula": "(exists (h host) (= (attr h mfa) #t))"}]
     })
     .to_string();
-    assert!(oscal(&snap, &cat, Some(" high")).is_err());
+    assert!(oscal(&snap, &cat, Some(" high"), None).is_err());
     assert!(
-        oscal(&snap, &cat, None).is_ok(),
+        oscal(&snap, &cat, None, None).is_ok(),
         "no level decided, none exported"
     );
 }
 
 #[test]
 fn an_instant_outside_oscals_years_is_refused() {
-    assert!(oscal(&snapshot(-2_208_988_801), &catalogue(), None).is_err());
-    assert!(oscal(&snapshot(32_503_680_000), &catalogue(), None).is_err());
+    assert!(oscal(&snapshot(-2_208_988_801), &catalogue(), None, None).is_err());
+    assert!(oscal(&snapshot(32_503_680_000), &catalogue(), None, None).is_err());
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn a_report_with_no_applicable_requirement_claims_no_control() {
         "requirements": [{"id": "r", "level": "high", "formula": "(exists (h host) (= (attr h mfa) #t))"}]
     })
     .to_string();
-    let (_, text) = oscal(&snapshot(100), &cat, Some("low")).unwrap();
+    let (_, text) = oscal(&snapshot(100), &cat, Some("low"), None).unwrap();
     let doc: Json = serde_json::from_str(&text).unwrap();
     let r = result(&doc);
     let sel = &r["reviewed-controls"]["control-selections"][0];

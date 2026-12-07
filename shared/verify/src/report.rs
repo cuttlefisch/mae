@@ -7,6 +7,11 @@
 //! verdict is reported. A certificate the kernel refuses makes the verdict
 //! unknown and is reported as a prover defect: never a pass.
 //!
+//! With a Lean checker, every pass and fail is then sent to it as well, and
+//! stands only if it accepts the same certificate (ADR-123 D1: the Lean
+//! checker is the authoritative gate). The report records which kernels
+//! checked it.
+//!
 //! The report never says "compliant": it counts pass, fail, unknown,
 //! refused and not machine-checkable.
 
@@ -18,13 +23,16 @@ use crate::cert::Cert;
 use crate::define::{Definition, Library};
 use crate::formula::{parse_sx, typecheck, Formula};
 use crate::kernel::{check, Policy};
+use crate::lean::{case, Answer, LeanChecker};
 use crate::model::Snapshot;
 use crate::prove::{prove, Outcome};
 
 /// The format tag a catalogue must carry.
 pub const CATALOGUE_FORMAT: &str = "maeverify-catalogue/1";
 /// The format tag of a report.
-pub const REPORT_FORMAT: &str = "maeverify-report/1";
+/// `/2` added `gate` and `kernel_disagreements`: a `/1` report was checked by
+/// the Rust kernel alone.
+pub const REPORT_FORMAT: &str = "maeverify-report/2";
 
 /// One requirement.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +128,19 @@ pub struct Counts {
     /// Results that an applicable replacement stands in for (each is also
     /// counted under its own verdict).
     pub replaced: usize,
+    /// Verdicts the Rust kernel accepted and the Lean checker did not: each
+    /// is reported unknown, and each is a defect in one of the kernels.
+    pub kernel_disagreements: usize,
+}
+
+/// Which kernels checked the report's certificates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gate {
+    /// `["rust"]`, or `["rust", "lean"]` when every pass and fail was also
+    /// checked by the Lean checker (ADR-123 D1's authoritative gate).
+    pub kernels: Vec<String>,
+    /// The SHA-256 of the Lean checker's executable, when it checked.
+    pub lean_checker_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +149,7 @@ pub struct Report {
     pub instant: i64,
     /// The level decided; absent, every requirement.
     pub level: Option<String>,
+    pub gate: Gate,
     pub counts: Counts,
     pub results: Vec<Result1>,
 }
@@ -337,9 +359,69 @@ fn decide(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement) -> Re
     r
 }
 
+/// Have the Lean checker check every pass and fail in `results`; demote each
+/// it does not accept to unknown. Returns how many it demoted.
+fn lean_gate(
+    snap: &Snapshot,
+    policy: Policy,
+    results: &mut [Result1],
+    lean: &LeanChecker,
+) -> Result<usize, String> {
+    let mut decided = Vec::new();
+    let mut cases = Vec::new();
+    for (i, r) in results.iter().enumerate() {
+        let claim = match r.verdict {
+            Verdict::Pass => true,
+            Verdict::Fail => false,
+            _ => continue,
+        };
+        let (Some(f), Some(c)) = (&r.formula, &r.certificate) else {
+            return Err(format!(
+                "{}: a decided verdict without its formula and certificate",
+                r.id
+            ));
+        };
+        decided.push(i);
+        cases.push(case(snap, policy, f, claim, c));
+    }
+    let answers = lean.answers(&cases)?;
+    let mut demoted = 0;
+    for (i, a) in decided.into_iter().zip(answers) {
+        if let Answer::Refuse(why) = a {
+            let r = &mut results[i];
+            let cert = r
+                .certificate
+                .take()
+                .and_then(|c| serde_json::to_string(&c).ok())
+                .unwrap_or_default();
+            r.blockers.push(format!(
+                "the kernels disagree: the Rust kernel accepted this certificate for {:?} and the Lean checker answered {why:?}, so one of them has a defect and nothing is decided; the certificate: {cert}",
+                r.verdict
+            ));
+            r.verdict = Verdict::Unknown;
+            r.closures.clear();
+            r.vacuous = false;
+            demoted += 1;
+        }
+    }
+    Ok(demoted)
+}
+
 /// Decide every requirement of a catalogue that applies at `level` (every
-/// requirement when `level` is `None`).
+/// requirement when `level` is `None`), with the Rust kernel alone.
 pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Report, String> {
+    run_gated(snap, cat, level, None)
+}
+
+/// As [`run`], and with `lean`, have the Lean checker check every pass and
+/// fail as well (ADR-123 D1). An error, and no report, when the checker
+/// cannot answer every case.
+pub fn run_gated(
+    snap: &Snapshot,
+    cat: &Catalogue,
+    level: Option<&str>,
+    lean: Option<&LeanChecker>,
+) -> Result<Report, String> {
     let c = Checked::new(cat)?;
     let target = match level {
         None => None,
@@ -361,6 +443,9 @@ pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Repo
             counts.not_applicable += 1;
         }
     }
+    if let Some(l) = lean {
+        counts.kernel_disagreements = lean_gate(snap, policy, &mut results, l)?;
+    }
     let by: BTreeMap<String, String> = results
         .iter()
         .filter_map(|r| r.replaces.clone().map(|t| (t, r.id.clone())))
@@ -380,6 +465,13 @@ pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Repo
         format: REPORT_FORMAT.to_string(),
         instant: snap.instant,
         level: level.map(str::to_string),
+        gate: Gate {
+            kernels: match lean {
+                None => vec!["rust".to_string()],
+                Some(_) => vec!["rust".to_string(), "lean".to_string()],
+            },
+            lean_checker_sha256: lean.map(|l| l.sha256().to_string()),
+        },
         counts,
         results,
     })

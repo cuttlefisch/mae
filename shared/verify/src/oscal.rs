@@ -296,6 +296,10 @@ fn result_props(inp: &Inputs, report_sha256: &str) -> Result<Vec<Json>, String> 
     if let Some(l) = &report.level {
         props.push(prop("level", l)?);
     }
+    props.push(prop("kernels", &report.gate.kernels.join(" "))?);
+    if let Some(h) = &report.gate.lean_checker_sha256 {
+        props.push(prop("lean-checker-sha256", h)?);
+    }
     for (name, k) in [
         ("pass-count", n.pass),
         ("fail-count", n.fail),
@@ -304,6 +308,7 @@ fn result_props(inp: &Inputs, report_sha256: &str) -> Result<Vec<Json>, String> 
         ("not-checkable-count", n.not_checkable),
         ("not-applicable-count", n.not_applicable),
         ("replaced-count", n.replaced),
+        ("kernel-disagreement-count", n.kernel_disagreements),
     ] {
         props.push(prop(name, &k.to_string())?);
     }

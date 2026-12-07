@@ -18,6 +18,7 @@ pub mod cert;
 pub mod define;
 pub mod formula;
 pub mod kernel;
+pub mod lean;
 pub mod model;
 pub mod oscal;
 pub mod project;
@@ -36,6 +37,8 @@ mod catalogue_tests;
 mod evidence_example_tests;
 #[cfg(test)]
 mod forge;
+#[cfg(all(test, unix))]
+mod lean_gate_tests;
 #[cfg(test)]
 mod lean_twin_tests;
 #[cfg(test)]

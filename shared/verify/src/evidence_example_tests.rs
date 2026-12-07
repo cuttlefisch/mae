@@ -341,6 +341,6 @@ fn the_example_exports_and_its_definitions_are_all_used() {
         let name = d["name"].as_str().unwrap();
         assert!(text.contains(&format!("({name} ")), "{name} is never used");
     }
-    let (_, doc) = crate::api::oscal(SNAPSHOT, CATALOGUE, None).expect("exports");
+    let (_, doc) = crate::api::oscal(SNAPSHOT, CATALOGUE, None, None).expect("exports");
     assert!(doc.contains("\"satisfied\""));
 }
