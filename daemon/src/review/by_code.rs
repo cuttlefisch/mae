@@ -14,7 +14,8 @@
 //! With `rev`, the node's revision of that number (`view: "revision"`;
 //! approval numbers a revision, so one in review has none); a reader is
 //! given published revisions only, and any other number is
-//! `unknown_revision`. Read access is `kb/review.in_force`'s. It records
+//! `unknown_revision`; a code whose node has nothing published is
+//! `unknown_code` to a reader, with or without `rev`. Read access is `kb/review.in_force`'s. It records
 //! nothing.
 
 use mae_mcp::protocol::McpError;
@@ -88,6 +89,12 @@ pub(super) async fn by_code(
     let published = |r: &&Revision| PUBLISHED_STATES.contains(&r.state.as_str());
     let (view, pick) = match rev {
         Some(n) => {
+            // A node with nothing published is a draft a reader may not
+            // know of: its code answers as one that names nothing, whatever
+            // the number.
+            if !drafts && !f.revs.iter().any(|r| published(&r)) {
+                return Err(unknown_code());
+            }
             let r = f.revs.iter().find(|r| r.rev_no == Some(n));
             let r = r
                 .filter(|r| drafts || published(r))

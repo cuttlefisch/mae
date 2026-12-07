@@ -106,6 +106,15 @@ async fn a_hidden_code_and_a_missing_one_answer_the_same_bytes() {
     for c in ["PRO-2", "PRO-3"] {
         assert_eq!(wire(code(&env, &viewer, c).await), missing, "{c}");
     }
+    // A number pinned on a hidden code changes nothing.
+    let pinned = wire(by(&env, &viewer, json!({"code": "PRO-99", "rev": 0})).await);
+    assert_eq!(pinned, missing);
+    for c in ["PRO-2", "PRO-3"] {
+        for n in [0, 1, 9] {
+            let got = wire(by(&env, &viewer, json!({"code": c, "rev": n})).await);
+            assert_eq!(got, missing, "{c} rev {n}");
+        }
+    }
     assert!(missing.contains("unknown_code"), "{missing}");
     let stranger = person(&env.stranger);
     let outside = wire(code(&env, &stranger, "PRO-1").await);
@@ -227,7 +236,7 @@ async fn by_code_answers_in_its_fixture_shape() {
             data(code(&env, &viewer, "PRO-2").await),
         ),
         (
-            "a revision number the node lacks, or a draft's revision asked by a reader",
+            "a revision number the node lacks, or one not yet published, asked by a reader",
             data(by(&env, &viewer, json!({"code": "PRO-1", "rev": 9})).await),
         ),
         ("not a code", data(code(&env, &viewer, "pro 1").await)),
@@ -285,12 +294,13 @@ async fn an_approved_revision_is_a_draft_with_its_rendered_pdf() {
     let viewer = person(&env.viewer);
     let e = code(&env, &viewer, "PRO-2").await.unwrap_err();
     assert_eq!(e.data.as_deref().unwrap()["kind"], "unknown_code");
-    // Approval numbered it 0: pinned, a reader gets what a missing number
+    // Approval numbered it 0: pinned, a reader gets what a missing code
     // gets, and an editor the revision.
     let pin = |n: i64| json!({"code": "PRO-2", "rev": n});
-    let missing = wire(by(&env, &viewer, pin(9)).await);
-    assert!(missing.contains("unknown_revision"), "{missing}");
-    assert_eq!(wire(by(&env, &viewer, pin(0)).await), missing);
+    let missing = wire(code(&env, &viewer, "PRO-99").await);
+    for n in [0, 9] {
+        assert_eq!(wire(by(&env, &viewer, pin(n)).await), missing, "rev {n}");
+    }
     let r = by(&env, &editor, pin(0)).await.unwrap();
     assert_eq!(
         (&r["view"], &r["revision"]["state"]),

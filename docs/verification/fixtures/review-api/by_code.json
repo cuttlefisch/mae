@@ -1,7 +1,7 @@
 {
   "$comment": "Fixture for mae-web, ahead of the daemon. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, as kb/review.* is. Clients branch on result.view and on error.data.kind only; error.code is informative. Identifiers, hashes and times are examples; field names, views and kinds are normative.",
   "method": "kb/review.by_code",
-  "description": "Open a document by its code (ADR-113 D2). The code resolves to its node, then to: the revision in force (view \"in_force\"); else, for a caller who may read drafts (an editor or above, a named or group reviewer/approver, or a draft reader), the node's working copy (view \"draft\", with `revision` the open revision if there is one, else null); else the last derogated revision (view \"derogated\"); else unknown_code. A code nobody may see and a code that names nothing get the same unknown_code, byte for byte. With `rev`, the node's revision of that number (view \"revision\"; a revision is numbered when approved, so one in review has no number yet); a reader is given published revisions only, and any other number is unknown_revision. A code is never freed: an old code of a renumbered node still resolves, and `current_code` is the node's code now. Read access as kb/review.in_force; an unknown KB and a non-member get the gate's one refusal. A KB with review off is refused review_not_enabled, after the membership check, so it tells a non-member nothing. Records nothing.",
+  "description": "Open a document by its code (ADR-113 D2). The code resolves to its node, then to: the revision in force (view \"in_force\"); else, for a caller who may read drafts (an editor or above, a named or group reviewer/approver, or a draft reader), the node's working copy (view \"draft\", with `revision` the open revision if there is one, else null); else the last derogated revision (view \"derogated\"); else unknown_code. A code the caller may not see and a code that names nothing get the same unknown_code, byte for byte, with or without rev. With `rev`, the node's revision of that number (view \"revision\"; a revision is numbered when approved, so one in review has no number yet); a reader is given published revisions only, and any other number is unknown_revision, on a node that has something published. A code whose node has nothing published is unknown_code to a reader, with or without rev. A code is never freed: an old code of a renumbered node still resolves, and `current_code` is the node's code now. Read access as kb/review.in_force; an unknown KB and a non-member get the gate's one refusal. A KB with review off is refused review_not_enabled, after the membership check, so it tells a non-member nothing. Records nothing.",
   "transport": {
     "http": "POST /",
     "headers": {
@@ -203,7 +203,7 @@
       }
     },
     {
-      "case": "a revision number the node lacks, or a draft's revision asked by a reader",
+      "case": "a revision number the node lacks, or one not yet published, asked by a reader",
       "request": {
         "jsonrpc": "2.0",
         "id": 91,
