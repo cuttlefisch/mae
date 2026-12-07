@@ -34,6 +34,13 @@
 //! decides nothing, so its exit status is 0 when it writes, and 3 when an
 //! input cannot be read or the report was not decided over that snapshot.
 //!
+//! `coverage` says how much of a catalogue the verdicts speak for
+//! (`mae_verify::coverage`): each requirement checked, evidence only or
+//! uncovered, and with `--snapshot`, whether the records its procedures
+//! must leave behind exist, count and are fresh. It decides nothing: its
+//! exit status is 0 with no gap, 2 with one, and 3 when an input cannot be
+//! read.
+//!
 //! Exit status: 0 every verdict passes (or the certificate is accepted);
 //! 1 a verdict fails (or the certificate is refused); 2 a verdict is unknown
 //! or refused, or a requirement is not machine-checkable; 3 an input could
@@ -42,6 +49,7 @@
 use std::process::ExitCode;
 
 use mae_verify::basis::{basis_report, BasisNames, Class};
+use mae_verify::coverage::coverage;
 use mae_verify::lean::LeanChecker;
 use mae_verify::report::{run_gated, Catalogue, Report};
 use mae_verify::{check, Cert, Formula, Policy, Snapshot};
@@ -66,7 +74,7 @@ fn exact<T: serde::Serialize + serde::de::DeserializeOwned>(path: &str) -> Resul
     mae_verify::model::exact(v).map_err(|e| format!("{path}: {e}"))
 }
 
-const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE\n       mae-verify assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]\n       mae-verify basis SNAPSHOT REPORT [BASIS] [--names NAMES]";
+const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE\n       mae-verify assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]\n       mae-verify basis SNAPSHOT REPORT [BASIS] [--names NAMES]\n       mae-verify coverage CATALOGUE [--snapshot SNAPSHOT] [--level LEVEL] [COVERAGE]";
 
 /// Remove `FLAG VALUE` from `args`, and return the value.
 fn take_flag(args: &mut Vec<String>, flag: &str, what: &str) -> Result<Option<String>, String> {
@@ -95,6 +103,9 @@ fn take_lean(args: &mut Vec<String>) -> Result<Option<LeanChecker>, String> {
 fn dispatch(mut args: Vec<String>) -> Result<u8, String> {
     if args.first().map(String::as_str) == Some("assemble") {
         return cmd_assemble(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("coverage") {
+        return cmd_coverage(args.split_off(1));
     }
     let names = take_flag(&mut args, "--names", "a file of evidence names")?;
     let lean = take_lean(&mut args)?;
@@ -186,6 +197,35 @@ fn emit(report: &Report, text: String, out: Option<&str>) -> Result<u8, String> 
     } else {
         0
     })
+}
+
+fn cmd_coverage(mut args: Vec<String>) -> Result<u8, String> {
+    let snap = take_flag(&mut args, "--snapshot", "a snapshot")?;
+    let level = take_flag(&mut args, "--level", "a level")?;
+    let (cat, out) = match args.as_slice() {
+        [cat] => (cat, None),
+        [cat, out] if !out.starts_with("--") => (cat, Some(out)),
+        _ => return Err(USAGE.to_string()),
+    };
+    let c: Catalogue = json(cat)?;
+    let s = snap.as_deref().map(snapshot).transpose()?;
+    let cov = coverage(&c, level.as_deref(), s.as_ref())?;
+    let text = serde_json::to_string_pretty(&cov).map_err(|e| e.to_string())?;
+    match out {
+        Some(path) => std::fs::write(path, text + "\n").map_err(|e| format!("{path}: {e}"))?,
+        None => println!("{text}"),
+    }
+    eprintln!("{}", cov.headline());
+    if !cov.summary.entries.is_empty() {
+        let e: Vec<String> = cov
+            .summary
+            .entries
+            .iter()
+            .map(|(k, n)| format!("{n} {k}"))
+            .collect();
+        eprintln!("evidence entries: {}", e.join(", "));
+    }
+    Ok(if cov.has_gaps() { 2 } else { 0 })
 }
 
 fn cmd_basis(

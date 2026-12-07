@@ -23,6 +23,7 @@ pub mod assemble_fs;
 pub mod assemble_provenance;
 pub mod basis;
 pub mod cert;
+pub mod coverage;
 pub mod define;
 pub mod family;
 pub mod formula;
@@ -56,6 +57,8 @@ mod assemble_tests;
 mod basis_tests;
 #[cfg(test)]
 mod catalogue_tests;
+#[cfg(test)]
+mod coverage_tests;
 #[cfg(test)]
 mod evidence_example_tests;
 #[cfg(test)]

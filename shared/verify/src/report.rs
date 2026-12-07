@@ -71,6 +71,10 @@ pub struct Requirement {
     /// the kernels check. Each alternative is also decided and reported.
     #[serde(default)]
     pub any_of: Vec<String>,
+    /// The records its procedures must leave behind (`crate::coverage`).
+    /// Decides nothing: coverage reports whether they exist.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<crate::coverage::EvidenceNeed>,
 }
 
 /// A catalogue: requirements, the definitions they use, their levels, and
@@ -187,6 +191,12 @@ fn has_empty_each(c: &Cert) -> bool {
         Cert::AtLeastTrue { items } => items.iter().any(|i| has_empty_each(&i.p)),
         Cert::AtLeastFalse { excluded } => excluded.iter().any(|i| has_empty_each(&i.p)),
     }
+}
+
+/// Refuse a catalogue `run` would refuse: its format, levels, ids, groups,
+/// links and definitions.
+pub fn check_catalogue(cat: &Catalogue) -> Result<(), String> {
+    Checked::new(cat).map(|_| ())
 }
 
 /// A checked catalogue: definitions expanded, each requirement's level as

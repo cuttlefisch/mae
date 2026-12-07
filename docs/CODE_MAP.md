@@ -663,6 +663,7 @@ Source: `shared/verify/src/lib.rs`
 | `assemble_provenance` | mod |
 | `basis` | mod |
 | `cert` | mod |
+| `coverage` | mod |
 | `define` | mod |
 | `family` | mod |
 | `formula` | mod |

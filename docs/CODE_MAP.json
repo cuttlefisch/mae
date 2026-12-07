@@ -1690,6 +1690,10 @@
           "kind": "mod"
         },
         {
+          "name": "coverage",
+          "kind": "mod"
+        },
+        {
           "name": "define",
           "kind": "mod"
         },

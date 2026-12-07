@@ -214,6 +214,10 @@ them are formulas, so they are inside the proof rather than in glue code:
   unknown asserter is unknown to the kernel, so it is never a second source and weighs `stated`;
   independence counts distinct asserters and distinct accounts with `at-least`, separately. The
   assembly log lists every asset and claim whose records disagree, stated records included.
+  **Coverage** (`mae-verify coverage`) says how many applicable requirements are machine-checked,
+  how many only list the records their procedures must leave, and how many have neither; against a
+  snapshot it says whether each listed record is present, stale, unusable or missing. It decides
+  nothing.
 
 **What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
 over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the

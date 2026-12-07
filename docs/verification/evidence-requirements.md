@@ -313,6 +313,39 @@ Each lives in `catalogue.json`, and each is reached by a requirement there.
 A disagreement between usable records fails the requirement it touches, and also fails
 `evidence.consistent`. It is never resolved by picking one record.
 
+## Coverage: what the verdicts speak for
+
+A verdict says whether a requirement holds. `mae-verify coverage CATALOGUE [--snapshot SNAPSHOT]
+[--level LEVEL] [OUT]` says how much of the catalogue the verdicts can speak for
+(`maeverify-coverage/1`). Each requirement is **checked** (it has a formula, or is an "any of" group),
+**evidence only** (no formula, but it lists the records that show it is done) or **uncovered**. The
+headline reads "N of M applicable requirements machine-checked; K more have evidence listed; J have
+neither", and never "compliant".
+
+A requirement lists what its procedures must leave behind in `evidence`:
+
+```json
+{"id": "backup.restore-tested", "quote": "…", "evidence": [
+  {"procedure": "proc.backup-restore", "step": "restore test",
+   "kind": "evidence-vm/restored", "where": {"method": "observed"}, "max_age": 15724800},
+  {"procedure": "proc.backup-restore", "step": "sign-off"}
+]}
+```
+
+`procedure` and `step` are labels; a named procedure must be a map object, and the report says
+whether it is. `kind` is the record kind, or a kind family; `where` keeps only records whose
+attributes are those symbols; `dated_by` names the integer attribute that dates a record
+(`collected_at` by default). An entry with no `kind` is a step that names no record yet: a gap even
+without a snapshot.
+
+Against a snapshot, a record **counts** when it is verified (if its kind has `verified`) and dated no
+later than the instant. Each entry is then `present`, `stale` (its newest counting record is older
+than `max_age`), `unusable` (records exist, none counts), `missing`, `undated` (`max_age` is set but
+a kind lacks the `dated_by` attribute) or `unknown-kind`. The exit status is 0 with no gap, 2 with
+one (an uncovered requirement, or an entry short of `present`), and 3 when an input cannot be read.
+Coverage decides nothing: a present record may still fail a formula, and listing evidence changes no
+verdict (a test holds `run` to the same results with and without it).
+
 ## Each gap, and what it does to a verdict
 
 Starting from the example, where everything passes except `staff.trained`, which has no formula:
