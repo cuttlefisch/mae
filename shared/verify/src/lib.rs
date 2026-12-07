@@ -37,6 +37,8 @@ mod evidence_example_tests;
 #[cfg(test)]
 mod forge;
 #[cfg(test)]
+mod lean_twin_tests;
+#[cfg(test)]
 mod oracle;
 #[cfg(test)]
 mod oscal_tests;
