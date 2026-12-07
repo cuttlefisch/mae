@@ -59,5 +59,7 @@ basis disagrees on 32.
   it, and the differential test uses well-typed formulas only), and the prover.
 - `closure_ok`'s policy, and whether the evidence behind a closure claim is true.
 - Whether a requirement's formula says what the framework's text means (ADR-123 D7).
-- The product does not run the Lean checker yet. `kb_verify` and the `mae-verify` command use the
-  Rust kernel. ADR-123 D1 makes the Lean checker the authoritative gate. Wiring it in is not done.
+- That a report was gated by this build. `mae-verify run|oscal --lean EXE` sends every pass and fail
+  to the checker and keeps only what it accepts (ADR-123 D1, D9); the report records the
+  executable's SHA-256, which a reader compares with a build of this tree. The editor's surfaces
+  (`kb_verify`, `verify_run`, `(mae verify)`) do not run it yet, and their reports say `rust` alone.

@@ -1676,6 +1676,10 @@
           "kind": "mod"
         },
         {
+          "name": "lean",
+          "kind": "mod"
+        },
+        {
           "name": "model",
           "kind": "mod"
         },
