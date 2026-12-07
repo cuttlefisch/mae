@@ -1,7 +1,8 @@
 # ADR-124: Who made a change: an agent, an attested person, or unattested
 
-**Status:** Proposed (design), 2026-12-05. Nothing here is built; every rule below, including each
-test it names, describes what the phases (A1–A5) will build.
+**Status:** Accepted (design), 2026-12-07; proposed 2026-12-05. The owner decided its three open
+questions on 2026-12-07. Nothing here is built; every rule below, including each test it names,
+describes what the phases (A1–A5) will build.
 **Amends:** ADR-036 (signed content ops: a v2 header), ADR-118 (an agent's key reaches every agent
 surface, not only the HTTPS listener), ADR-120 (the activity record's `agent` principal is filled
 from a verified class), ADR-113 (per-kind `require-attested` and a hard `forbid-self-approval`).
