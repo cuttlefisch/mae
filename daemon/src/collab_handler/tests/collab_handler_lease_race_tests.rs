@@ -275,13 +275,17 @@ async fn generation_fence_rejects_a_stale_generation_after_a_new_grant() {
     )
     .await;
 
-    // Alice claims with a short TTL and captures her generation.
+    // Alice claims and captures her generation. Her TTL must outlast the
+    // read-back below: the claim is stamped with the server's whole second
+    // and `is_expired` is `now >= claimed_at + ttl`, so with a 1 s TTL a
+    // read that crossed into the next second found no lease (a CI flake).
+    // Her lapse is simulated with an explicit later instant instead.
     dispatch_as(
         &store,
         &bc,
         Some("alice"),
         Some(&fp("alice")),
-        kb_claim_lease_msg("kb-lease-stale", "enrichment", 1),
+        kb_claim_lease_msg("kb-lease-stale", "enrichment", 60),
         &mut docs,
     )
     .await;
@@ -292,7 +296,7 @@ async fn generation_fence_rejects_a_stale_generation_after_a_new_grant() {
         .expect("alice holds the lease")
         .generation;
 
-    // Simulate her TTL (1s) lapsing, then bob claims — a genuinely new grant,
+    // Simulate her TTL lapsing, then bob claims — a genuinely new grant,
     // applied directly on the same in-process doc (no need to round-trip through
     // the RPC layer again for this half of the test).
     let after_expiry = claim_time + 1_000_000;
