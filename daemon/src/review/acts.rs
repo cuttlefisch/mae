@@ -40,7 +40,12 @@ pub(super) fn listed(list: &[Performer], who: &ValidatedPrincipal) -> bool {
 }
 
 /// [`listed`]'s one rule, for any surface that carries the sign-in's groups.
+/// No principal, no match: groups never stand in for a caller nobody
+/// authenticated, as `Policy::reads_drafts` holds too.
 pub(super) fn on_list(list: &[Performer], caller: crate::collab_handler::Caller<'_>) -> bool {
+    if caller.principal.is_none() {
+        return false;
+    }
     list.iter().any(|p| match p {
         Performer::Member(m) => caller.principal == Some(m.as_str()),
         Performer::Group(g) => caller.groups.iter().any(|x| x == g),
@@ -862,4 +867,28 @@ pub(super) async fn approver_may_withdraw(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod on_list_tests {
+    use super::*;
+    use crate::collab_handler::Caller;
+
+    /// A group matches only beside a principal, a member only by its own
+    /// principal, and an unlisted group never. Kills dropping the principal
+    /// guard, and a member arm that ignores the principal.
+    #[test]
+    fn a_group_needs_a_principal_and_a_member_its_own() {
+        let list = [
+            Performer::Group("approvers".into()),
+            Performer::Member("fp-ana".into()),
+        ];
+        let (g, o) = (["approvers".to_string()], ["staff".to_string()]);
+        let on = |principal, groups| on_list(&list, Caller { principal, groups });
+        assert!(on(Some("fp-luis"), &g[..]));
+        assert!(!on(None, &g[..]), "groups without a principal");
+        assert!(on(Some("fp-ana"), &[]));
+        assert!(!on(Some("fp-luis"), &o[..]));
+        assert!(!on(None, &[]));
+    }
 }

@@ -292,3 +292,18 @@ ref = "A6: a performer is matched by group as well as by key"
 file = "daemon/src/review/acts.rs"
 find = '''        Performer::Group(g) => caller.groups.iter().any(|x| x == g),'''
 replace = '''        Performer::Group(g) => caller.groups.iter().any(|x| x == g) && false,'''
+
+[[mutant]]
+id = "published-view/performer-group-without-principal"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_needs_a_principal_and_a_member_its_own)"
+ref = "review: groups never stand in for an unauthenticated caller"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if caller.principal.is_none() {
+        return false;
+    }'''
+replace = '''    if caller.principal.is_none() && false {
+        return false;
+    }'''
