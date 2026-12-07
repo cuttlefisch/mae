@@ -450,7 +450,7 @@ export function collapsedScene(scene: Scene, c: Collapse): Scene {
  * The links a collapse draws: an end it hides moves to its region's centre;
  * a link both of whose ends land in one region is not drawn; links that now
  * join the same two ends are one, merged as lit.ts merges a pair (ports add,
- * dashed only if every one is logical, selected if any is).
+ * dotted only if every one is logical, selected if any is).
  */
 export function collapsedLinks(
   links: readonly DrawnLink[],

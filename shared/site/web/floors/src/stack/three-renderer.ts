@@ -50,6 +50,7 @@ import {
   unitOpacity,
   type RegionTint,
   slabTop,
+  dotSpacing,
   lineBatches,
   orthoFrustum,
   placeInstances,
@@ -375,7 +376,24 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   let pose: Pose = cameraPose(view, bounds);
   let frustum: Frustum = orthoFrustum(bounds.radius, view.zoom, width, height);
 
+  /** The dot spacing the drawn lines were built with (NaN before any). */
+  let linesSpacing = NaN;
+  /**
+   * The dot spacing for the current zoom and canvas: the zoom snapped to a
+   * step of √2, so orbiting and small zooms never rebuild the lines and a
+   * dot's gap on screen stays within √2 of DOT_GAP_PX.
+   */
+  const spacingNow = () =>
+    dotSpacing(
+      bounds.radius,
+      2 ** (Math.round(2 * Math.log2(view.zoom > 0 ? view.zoom : 1)) / 2),
+      Math.min(width, height),
+    );
+
   function applyCamera(): void {
+    // a zoom past a step re-spaces the logical links' dots
+    if (current?.links.some((l) => l.logical === true) && spacingNow() !== linesSpacing)
+      applyLines();
     pose = cameraPose(view, bounds);
     frustum = orthoFrustum(bounds.radius, view.zoom, width, height);
     camera.position.set(...pose.position);
@@ -577,7 +595,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       for (const l of [selectedLine, restLine, awayLine]) setLine(l, new Float32Array(0));
       return;
     }
-    const lines = lineBatches(data, current, placement);
+    applyLines();
+  }
+
+  function applyLines(): void {
+    if (data === null || placement === null || current === null) return;
+    linesSpacing = spacingNow();
+    const lines = lineBatches(data, current, placement, linesSpacing);
     setLine(selectedLine, lines.selected);
     setLine(restLine, lines.rest);
     setLine(awayLine, lines.away);

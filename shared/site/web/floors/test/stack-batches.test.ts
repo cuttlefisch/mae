@@ -9,7 +9,8 @@ import {
   CORNER_SEGMENTS,
   CURVE_LIFT,
   CURVE_SEGMENTS,
-  DASH_SEGMENTS,
+  DOT_GAP_PX,
+  dotSpacing,
   FADED_MIX,
   FILTERED_MIX,
   SHAPE_DIMS,
@@ -35,6 +36,7 @@ import {
   unitOpacity,
 } from "../src/stack/batches";
 import { BLOCK_HEIGHT, MARK_HEIGHT } from "../src/stack/contract";
+import { pixelsPerUnit } from "../src/stack/camera-step";
 import {
   FLOOR_GAP,
   NODE_FOOTPRINT,
@@ -213,7 +215,7 @@ describe("links", () => {
     expect(rest).toBeGreaterThan(0);
   });
 
-  it("a logical link is dashed: every other segment of the same curve, from the first", () => {
+  it("a logical link is dotted: dots a fixed spacing apart on its curve, however long it is", () => {
     const sc = scene(9, 2, 30);
     const pl = placeInstances(sc);
     const [a, b] = [
@@ -221,6 +223,28 @@ describe("links", () => {
       sc.nodes.find((n) => n.floor === "f1")!,
     ];
     const c = sc.nodes.filter((n) => n.floor === "f0")[1]!;
+    const pts = (f: Float32Array, k: number): [P3, P3] => [
+      [f[6 * k]!, f[6 * k + 1]!, f[6 * k + 2]!],
+      [f[6 * k + 3]!, f[6 * k + 4]!, f[6 * k + 5]!],
+    ];
+    const dist = (p: P3, q: P3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    /** Distance from p to segment [a, b]. */
+    const toSeg = (p: P3, [a, b]: [P3, P3]) => {
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const l2 = ab[0]! ** 2 + ab[1]! ** 2 + ab[2]! ** 2;
+      const t =
+        l2 === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                ((p[0] - a[0]) * ab[0]! + (p[1] - a[1]) * ab[1]! + (p[2] - a[2]) * ab[2]!) / l2,
+              ),
+            );
+      return dist(p, [a[0] + t * ab[0]!, a[1] + t * ab[1]!, a[2] + t * ab[2]!]);
+    };
+    const counts: number[] = [];
     for (const [from, to, sameFloor] of [
       [a.id, b.id, false],
       [a.id, c.id, true],
@@ -235,16 +259,32 @@ describe("links", () => {
         logical,
       });
       const solid = lineBatches(sc, paint([link(false)]), pl).rest;
-      const dashed = lineBatches(sc, paint([link(true)]), pl).rest;
       expect(solid.length).toBe(CURVE_SEGMENTS * 6);
-      expect(dashed.length).toBe(DASH_SEGMENTS * 6);
-      // dash k is the solid curve's segment 2k, both its ends
-      for (let k = 0; k < DASH_SEGMENTS; k++)
-        expect([...dashed.slice(k * 6, k * 6 + 6)]).toEqual([
-          ...solid.slice(2 * k * 6, 2 * k * 6 + 6),
-        ]);
+      const curve = Array.from({ length: CURVE_SEGMENTS }, (_, k) => pts(solid, k));
+      const arc = curve.reduce((n, [p, q]) => n + dist(p, q), 0);
+      for (const spacing of [arc / 40.5, arc / 13.5, arc / 3.2]) {
+        const dots = lineBatches(sc, paint([link(true)]), pl, spacing).rest;
+        const n = dots.length / 6;
+        // one dot per spacing of arc, the leftover shared by both ends
+        expect(n).toBe(Math.floor(arc / spacing));
+        for (let k = 0; k < n; k++) {
+          const [p, q] = pts(dots, k);
+          // a dot: a segment far shorter than the gap, on the curve
+          expect(dist(p, q)).toBeLessThan(spacing / 100);
+          expect(dist(p, q)).toBeGreaterThan(0);
+          expect(Math.min(...curve.map((s) => toSeg(p, s)))).toBeLessThan(1e-4);
+          // the next dot is a spacing further along: a chord no longer than that
+          if (k + 1 < n) {
+            const d = dist(p, pts(dots, k + 1)[0]);
+            expect(d).toBeLessThanOrEqual(spacing + 1e-6);
+            expect(d).toBeGreaterThan(spacing * 0.8);
+          }
+        }
+      }
+      counts.push(lineBatches(sc, paint([link(true)]), pl, 0.05).rest.length / 6);
+      expect(Math.abs(counts.at(-1)! - arc / 0.05)).toBeLessThan(1);
     }
-    // a mixed batch is sized for each link's own count, with no zeros left over
+    // a mixed batch: the logical links' dots, the others' whole curves
     const mixed = [a, b, c].flatMap((x, i) =>
       [true, false].map((logical): DrawnLink => ({
         from: x.id,
@@ -255,9 +295,25 @@ describe("links", () => {
         logical,
       })),
     );
-    const got = lineBatches(sc, paint(mixed), pl);
-    expect(got.selected.length).toBe(3 * DASH_SEGMENTS * 6);
+    const got = lineBatches(sc, paint(mixed), pl, 0.05);
     expect(got.rest.length).toBe(3 * CURVE_SEGMENTS * 6);
+    expect(got.selected.length % 6).toBe(0);
+    for (let k = 0; k < got.selected.length / 6; k++)
+      expect(dist(...pts(got.selected, k))).toBeLessThan(0.05 / 100);
+  });
+
+  it("dots are DOT_GAP_PX apart on screen at any zoom, canvas and stack size", () => {
+    for (const radius of [3, 40, 900])
+      for (const zoom of [0.5, 1, 2.7, 8])
+        for (const [width, height] of [
+          [640, 480],
+          [1920, 1080],
+          [500, 900],
+        ] as const) {
+          const view = { width, height, bounds: { centre: [0, 0, 0] as P3, radius } };
+          const px = dotSpacing(radius, zoom, Math.min(width, height)) * pixelsPerUnit(zoom, view);
+          expect(px).toBeCloseTo(DOT_GAP_PX, 9);
+        }
   });
 
   it("a selected region's outline joins the selected batch, on its slab, and only it", () => {

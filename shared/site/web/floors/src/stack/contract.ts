@@ -98,7 +98,7 @@ export interface DrawnLink {
    * between two nodes are drawn as one, marked ×N when N is 2 or more.
    */
   ports?: number;
-  /** Every link it stands for is a logical port link (E7): drawn dashed, never as a cable. */
+  /** Every link it stands for is a logical port link (E7): drawn dotted, never as a cable. */
   logical?: boolean;
 }
 

@@ -242,34 +242,63 @@ export interface LineBatches {
 }
 
 /**
- * A logical link (E7) is drawn dashed (B10): every other segment of its curve,
- * starting with the first, so it is never read as a cable. It stays in its
- * batch: dashes cost no material and no draw call.
+ * A logical link (E7) is drawn dotted (B10), so it is never read as a cable:
+ * a dot every DOT_GAP_PX along its curve. Dashes, every other segment of the
+ * curve, were as long as the link was ("a bit off", the owner, 2026-12-07):
+ * a long link's read as broken cable, a short one's as specks. The dots stay
+ * in their batch: no material and no draw call of their own.
  */
-export const DASH_SEGMENTS = CURVE_SEGMENTS / 2;
+export const DOT_GAP_PX = 7;
+/** A dot's segment, as a share of the gap: long enough to have a direction, drawn as its round caps. */
+const DOT_LENGTH_SHARE = 1e-3;
 
-/** How many segments a link writes: all of its curve's, or its dashes. */
-function segmentsOf(l: { logical?: boolean }): number {
-  return l.logical === true ? DASH_SEGMENTS : CURVE_SEGMENTS;
+/**
+ * The world distance between two dots: DOT_GAP_PX at `zoom`, on a canvas
+ * whose short side is `short` px, for a stack of radius `radius` (the
+ * orthographic frustum's scale, `orthoFrustum`).
+ */
+export function dotSpacing(radius: number, zoom: number, short: number): number {
+  const z = zoom > 0 && Number.isFinite(zoom) ? zoom : 1;
+  return (DOT_GAP_PX * 2 * radius) / (z * Math.max(1, short));
+}
+
+/** Push a sampled curve's segments onto `out`. */
+function pushSegments(out: number[], pts: readonly P3[]): void {
+  for (let i = 0; i + 1 < pts.length; i++) out.push(...(pts[i] as P3), ...(pts[i + 1] as P3));
 }
 
 /**
- * Write a sampled curve's segments into `out` at `at`, every `step`th one
- * from the first (1: all, 2: dashed); returns the next offset.
+ * Push a sampled curve as dots `spacing` apart along it, the first half a
+ * gap in: each a segment DOT_LENGTH_SHARE of a gap long, along the curve.
+ * At least one dot, at the middle, however short the curve.
  */
-function writeSegments(out: Float32Array, at: number, pts: readonly P3[], step = 1): number {
-  let o = at;
-  for (let i = 0; i + 1 < pts.length; i += step) {
-    const p = pts[i] as P3;
-    const q = pts[i + 1] as P3;
-    out[o++] = p[0];
-    out[o++] = p[1];
-    out[o++] = p[2];
-    out[o++] = q[0];
-    out[o++] = q[1];
-    out[o++] = q[2];
+export function pushDots(out: number[], pts: readonly P3[], spacing: number): void {
+  const lengths: number[] = [];
+  let total = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [p, q] = [pts[i] as P3, pts[i + 1] as P3];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    lengths.push(d);
+    total += d;
   }
-  return o;
+  if (!(total > 0) || !(spacing > 0)) return;
+  const count = Math.max(1, Math.floor(total / spacing));
+  // centred: the leftover length is shared by both ends
+  const first = (total - (count - 1) * spacing) / 2;
+  const eps = spacing * DOT_LENGTH_SHARE;
+  let seg = 0;
+  let start = 0;
+  for (let k = 0; k < count; k++) {
+    const at = first + k * spacing;
+    while (seg < lengths.length - 1 && start + lengths[seg]! < at) start += lengths[seg++]!;
+    const [p, q] = [pts[seg] as P3, pts[seg + 1] as P3];
+    const len = lengths[seg]!;
+    if (!(len > 0)) continue;
+    const t = Math.min(1, (at - start) / len);
+    const dir = [(q[0] - p[0]) / len, (q[1] - p[1]) / len, (q[2] - p[2]) / len];
+    const c = [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])];
+    out.push(...c, c[0]! + eps * dir[0]!, c[1]! + eps * dir[1]!, c[2]! + eps * dir[2]!);
+  }
 }
 
 /** A link's sampled curve between two ends: an arc on one slab, else a stair. */
@@ -283,9 +312,16 @@ function linkCurve(a: End, b: End): P3[] {
  * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
  * link with an end the scene does not hold is skipped. A selected region's
  * outline joins the selected batch, so selecting a rack outlines it in the
- * accent on its own floor and on every floor that groups by it.
+ * accent on its own floor and on every floor that groups by it. A logical
+ * link's dots are `spacing` apart (`dotSpacing`), by default as they are at
+ * zoom 1 on a 1000 px canvas.
  */
-export function lineBatches(scene: Scene, paint: Paint, placement: Placement): LineBatches {
+export function lineBatches(
+  scene: Scene,
+  paint: Paint,
+  placement: Placement,
+  spacing = dotSpacing(stackBounds(scene).radius, 1, 1000),
+): LineBatches {
   const drawn = paint.links.filter(
     (l) => l.from !== l.to && placement.ends.has(l.from) && placement.ends.has(l.to),
   );
@@ -305,22 +341,18 @@ export function lineBatches(scene: Scene, paint: Paint, placement: Placement): L
       : focus !== null && floorOf.get(l.from) !== focus && floorOf.get(l.to) !== focus
         ? "away"
         : "rest";
-  // sized up front: a fixed number of floats per link, half for a dashed one
-  const floats = (batch: keyof LineBatches) =>
-    drawn.reduce((k, l) => k + (batchOf(l) === batch ? segmentsOf(l) * 6 : 0), 0);
-  const out: LineBatches = {
-    selected: new Float32Array(floats("selected") + outline.length),
-    rest: new Float32Array(floats("rest")),
-    away: new Float32Array(floats("away")),
-  };
-  const at = { selected: 0, rest: 0, away: 0 };
+  const out: Record<keyof LineBatches, number[]> = { selected: [], rest: [], away: [] };
   for (const l of drawn) {
     const pts = linkCurve(placement.ends.get(l.from) as End, placement.ends.get(l.to) as End);
-    const b = batchOf(l);
-    at[b] = writeSegments(out[b], at[b], pts, l.logical === true ? 2 : 1);
+    if (l.logical === true) pushDots(out[batchOf(l)], pts, spacing);
+    else pushSegments(out[batchOf(l)], pts);
   }
-  out.selected.set(outline, at.selected);
-  return out;
+  out.selected.push(...outline);
+  return {
+    selected: new Float32Array(out.selected),
+    rest: new Float32Array(out.rest),
+    away: new Float32Array(out.away),
+  };
 }
 
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */
