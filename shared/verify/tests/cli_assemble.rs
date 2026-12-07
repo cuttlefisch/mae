@@ -143,6 +143,28 @@ fn a_changed_file_or_a_refused_record_is_status_2() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// A link to nothing in the store may hide a capture: the run is not clean.
+#[test]
+fn what_may_hide_a_capture_is_status_2() {
+    let d = dir("unread");
+    let store = setup(&d, "8.0");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let args = || {
+        mae_verify(&[
+            &d.join("map.json"),
+            &d.join("claims.json"),
+            &out,
+            &log,
+            &store,
+        ])
+    };
+    assert_eq!(args().0, 0);
+    std::os::unix::fs::symlink(d.join("gone"), store.join("later")).unwrap();
+    assert_eq!(args().0, 2);
+    assert_eq!(read(&log)["unread"], 1);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn nothing_assembled_is_status_3_and_nothing_written() {
     let d = dir("broken");
@@ -178,11 +200,37 @@ fn nothing_assembled_is_status_3_and_nothing_written() {
         &store,
     ]);
     assert_eq!(code, 3);
-    // OUT cannot be written: LOG is not written either, nor left staged.
+    // The same file however spelled, or a destination that is a link.
+    std::fs::create_dir_all(d.join("x")).unwrap();
+    let dotted = d.join("x").join("..").join("out.json");
+    let (code, err) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &dotted,
+        &store,
+    ]);
+    assert_eq!(code, 3);
+    assert!(err.contains("three different files"), "{err}");
+    std::os::unix::fs::symlink(d.join("elsewhere.json"), d.join("link.json")).unwrap();
+    let (code, err) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &d.join("link.json"),
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 3, "{err}");
+    assert!(!d.join("elsewhere.json").exists());
+    std::fs::remove_file(d.join("link.json")).unwrap();
+    // OUT cannot be staged (its "folder" is a file, which holds for root
+    // too): LOG is not written either, nor left staged.
+    let not_dir = d.join("not-a-folder");
+    std::fs::write(&not_dir, b"").unwrap();
     let (code, _) = mae_verify(&[
         &d.join("map.json"),
         &d.join("claims.json"),
-        &d.join("no-such-dir").join("out.json"),
+        &not_dir.join("out.json"),
         &log,
         &store,
     ]);
@@ -257,6 +305,12 @@ fn a_kind_declared_complete_but_left_open_is_status_2() {
             &store,
         ]);
         assert_eq!(got, code, "{at}: {err}");
+        // The log names the snapshot written with it.
+        assert_eq!(
+            read(&log)["snapshot_sha256"],
+            mae_verify::assemble::sha256_hex(&std::fs::read(&out).unwrap()),
+            "{at}"
+        );
         let closed = read(&out)["closed"].as_array().unwrap().len();
         assert_eq!(closed, usize::from(code == 0), "{at}");
         assert_eq!(

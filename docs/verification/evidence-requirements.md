@@ -69,23 +69,29 @@ mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--sour
 It reads a snapshot (typically a system map's projection) and one or more stores of captures. It
 writes the same snapshot with evidence added, and a log of every record (`maeverify-assembly/1`).
 Exit status: 0 when every record became verified evidence and every kind declared complete was
-closed; 2 when any record was refused, unresolved or unverified, or a declared kind was left open; 3
-when nothing could be assembled, and then nothing is written. The two files are written to new files
-beside them and renamed into place, the log first, so a reader never sees half of either. An error
-that would quote something looking like a credential is withheld.
+closed; 2 when any record was refused, unresolved or unverified, something in the store is `unread`,
+or a declared kind was left open; 3
+when nothing could be assembled, and then nothing is written. SNAPSHOT, OUT and LOG must be three
+different files however spelled, and OUT and LOG must not be links. Each output is written to a new
+file beside it and renamed into place, the log first, so a reader never sees half of either; the log
+carries the snapshot's SHA-256 (`snapshot_sha256`), so a log beside a snapshot it does not describe
+shows itself. An error that would quote something looking like a credential is withheld.
 
 **A store** is one or more folder trees, none inside another. Any folder holding a regular
 `manifest.json` is a **capture**, labelled by the store's folder name and its path
 (`store/2026-12-07-read`). A **manifest** is a regular file in `sha256sum` format, its paths relative
-to its own folder. Inside a capture's folder only a file named exactly `SHA256SUMS` is one: a raw
-output named `*.sha256` is data, and must not vouch for its neighbours. Outside every capture,
+to its own folder. Inside a capture's folder tree only a file named exactly `SHA256SUMS` in a
+capture's own folder is one: a raw output named `SHA256SUMS` or `*.sha256` (a host's own, copied with
+the rest) is data, and must not vouch for its neighbours. Outside every capture,
 `SHA256SUMS` and `*.sha256` both are. A file listed with two different hashes is a conflict and never
 verifies. A manifest whose name contains `.before-` holds the hashes from before a redaction, and is
 not read. Links, to files or folders, are never followed: a record whose file is reached through one
 does not verify. Nor does a record whose file lies in another capture's folder nested inside its
 own: a capture cites its own outputs. A manifest that cannot be read (a malformed line, a path
 leaving its folder) makes every file under its folder **unreadable**: none of them verifies, and no
-capture there is clean. The rest of the store is assembled.
+capture there is clean. The rest of the store is assembled. What may be a capture but cannot be read
+as one (a `manifest.json` that is not a regular file, a link to a folder or to nothing) is counted in
+the log's `unread`; any makes the run unclean and voids every closure.
 
 **A capture's `manifest.json`** (`maeverify-capture/1`) states what each raw file says:
 
@@ -171,6 +177,7 @@ A declared pair is closed, as of the end of the newest declaring capture's readi
   unresolved, ids it could not parse, a refused declaration) unless every such part is dated no later
   than that time. What could not be read may be a later record of the pair; a part with no date that
   can be read voids every closure;
+- nothing in the store is `unread`;
 - the time is not after the snapshot's instant, nor older than the claim's `max_age`. An absence ages
   like a reading. The catalogue's `max_closure_age` still bounds every closure.
 

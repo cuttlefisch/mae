@@ -59,6 +59,7 @@ struct Store<'a> {
     bad: Vec<&'a str>,
     unlisted: BTreeMap<&'a str, usize>,
     changed: Vec<(&'a str, &'a str)>,
+    unread: usize,
 }
 
 impl<'a> Store<'a> {
@@ -68,6 +69,7 @@ impl<'a> Store<'a> {
             bad: Vec::new(),
             unlisted: BTreeMap::new(),
             changed: Vec::new(),
+            unread: 0,
         }
     }
 }
@@ -75,6 +77,9 @@ impl<'a> Store<'a> {
 impl Files for Store<'_> {
     fn problems(&self, capture: &str) -> usize {
         self.unlisted.get(capture).copied().unwrap_or(0)
+    }
+    fn unread(&self) -> usize {
+        self.unread
     }
     fn state(&self, capture: &str, file: &str) -> FileState {
         let listed = match file {
@@ -279,6 +284,12 @@ fn each_reason_leaves_the_pair_open_and_says_why() {
             Box::new(|_| {}),
             "after the snapshot's instant",
         ),
+        (
+            "unread",
+            vec![("s/full", &full_t)],
+            Box::new(|s| s.unread = 1),
+            "may be a capture but could not be read",
+        ),
     ];
     for (name, caps, setup, why) in cases {
         let mut store = Store::of(&caps);
@@ -457,11 +468,6 @@ fn trouble_cases() -> Vec<(&'static str, Vec<u8>, bool)> {
             ),
             false,
         ),
-        (
-            "an unverified record, earlier",
-            beside(T - 60, json!([version("vm-1", "8")]), none),
-            false,
-        ),
     ];
     cases
 }
@@ -471,6 +477,19 @@ fn trouble_cases() -> Vec<(&'static str, Vec<u8>, bool)> {
 #[test]
 fn a_part_that_could_not_be_read_voids_what_it_may_postdate() {
     let full_t = full(T);
+    // An unverified record was read: it is a reading, not a hidden part.
+    // Later and of another claim, it voids nothing.
+    let other_claim = beside(
+        T + 60,
+        json!([rec("n.txt", "vm-1", "vlan", json!({"value": "30"}))]),
+        json!({}),
+    );
+    let caps: Caps = vec![("s/full", &full_t), ("s/other", &other_claim)];
+    let mut store = Store::of(&caps);
+    store.changed.push(("s/other", "n.txt"));
+    let (snap, log) = assemble_all(&map(), &claims(), &caps, &store);
+    assert_eq!(log.unverified.len(), 1, "{log:?}");
+    assert_eq!(closed_kinds(&snap), ["evidence-vm/version"], "{log:?}");
     for (name, other, voids) in &trouble_cases() {
         let caps: Caps = vec![("s/full", &full_t), ("s/other", other)];
         let (snap, log) = simple(&caps);

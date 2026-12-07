@@ -232,16 +232,50 @@ fn commit(staged: &[(std::path::PathBuf, &str)]) -> Result<(), String> {
     Ok(())
 }
 
-/// Write the snapshot and the log, both or neither. The log is renamed
-/// into place first: a snapshot is never left without the log that says
-/// what it holds.
+/// Where `path` will be written: its folder, resolved, and its name. A
+/// destination that is a link is refused: the rename would replace the
+/// link, not write where it points.
+fn destination(path: &str) -> Result<std::path::PathBuf, String> {
+    let p = std::path::Path::new(path);
+    if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("{path} is a link"));
+    }
+    let name = p
+        .file_name()
+        .ok_or_else(|| format!("{path} names no file"))?;
+    let parent = match p.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => std::path::Path::new("."),
+    };
+    let dir = std::fs::canonicalize(parent).map_err(|e| format!("{path}: {e}"))?;
+    Ok(dir.join(name))
+}
+
+/// SNAPSHOT, OUT and LOG are three different files, however spelled.
+fn distinct(snap: &str, out: &str, log: &str) -> Result<(), String> {
+    let snap = std::fs::canonicalize(snap).map_err(|e| format!("{snap}: {e}"))?;
+    let (out, log) = (destination(out)?, destination(log)?);
+    if out == log || out == snap || log == snap {
+        return Err("SNAPSHOT, OUT and LOG must be three different files".to_string());
+    }
+    Ok(())
+}
+
+/// Write the snapshot and then the log, each whole: each is staged beside
+/// its destination and renamed into place. The log is renamed first and
+/// carries the snapshot's SHA-256, so a log beside an older snapshot (a
+/// failure between the two renames) shows itself. Nothing is renamed
+/// unless both were staged.
 fn write_both(
     out: &str,
     snapshot: &serde_json::Value,
     log: &str,
-    report: &mae_verify::assemble::Log,
+    report: &mut mae_verify::assemble::Log,
 ) -> Result<(), String> {
     let snap_text = serde_json::to_string_pretty(snapshot).map_err(|e| e.to_string())?;
+    report.snapshot_sha256 = Some(mae_verify::assemble::sha256_hex(
+        format!("{snap_text}\n").as_bytes(),
+    ));
     let log_text = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
     let log_tmp = stage(log, &log_text)?;
     let out_tmp = match stage(out, &snap_text) {
@@ -271,9 +305,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
     if stores.is_empty() {
         return Err(USAGE.to_string());
     }
-    if out == log || out == snap || log == snap {
-        return Err("SNAPSHOT, OUT and LOG must be three different files".to_string());
-    }
+    distinct(snap, out, log)?;
     let map_text = read(snap)?;
     let map_sha256 = mae_verify::assemble::sha256_hex(map_text.as_bytes());
     let map = mae_verify::model::strict_json(&map_text).map_err(|e| format!("{snap}: {e}"))?;
@@ -282,11 +314,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
     let store = mae_verify::assemble_fs::Store::scan(&roots)?;
     let manifests: Vec<(String, Vec<u8>)> = store
         .captures()
-        .map(|(label, dir)| {
-            std::fs::read(dir.join("manifest.json"))
-                .map(|b| (label.to_string(), b))
-                .map_err(|e| format!("{label}/manifest.json: {e}"))
-        })
+        .map(|(label, _)| store.manifest(label).map(|b| (label.to_string(), b)))
         .collect::<Result<_, _>>()?;
     let captures: Vec<mae_verify::assemble::Capture> = manifests
         .iter()
@@ -295,7 +323,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
             manifest: bytes,
         })
         .collect();
-    let (snapshot, report) = mae_verify::assemble::assemble(
+    let (snapshot, mut report) = mae_verify::assemble::assemble(
         &map,
         &claims,
         &source_kind,
@@ -306,7 +334,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
     // The assembled snapshot must load, or nothing is written.
     Snapshot::from_value(&snapshot)
         .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
-    write_both(out, &snapshot, log, &report)?;
+    write_both(out, &snapshot, log, &mut report)?;
     println!(
         "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved; {} kind(s) closed, {} left open",
         report.captures,
@@ -322,6 +350,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
         && report.unresolved.is_empty()
         && report.unverified.is_empty()
         && report.capture_unresolved.is_empty()
+        && report.unread == 0
         && report.not_closed.is_empty();
     Ok(if clean { 0 } else { 2 })
 }

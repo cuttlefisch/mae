@@ -195,6 +195,11 @@ pub trait Files {
     /// manifests disagree on, an unreadable manifest over or in it. Its
     /// manifests are not themselves counted.
     fn problems(&self, capture: &str) -> usize;
+    /// How many things in the store may be a capture but cannot be read as
+    /// one: a `manifest.json` that is not a regular file, a link to a folder
+    /// (or to nothing that can be read). What it holds may be a later record
+    /// of any pair.
+    fn unread(&self) -> usize;
 }
 
 /// One capture to assemble: its label (unique in the store) and the bytes of
@@ -248,9 +253,16 @@ pub struct Log {
     pub unresolved: Vec<Unresolved>,
     /// Entries of the captures' own `unresolved` lists.
     pub capture_unresolved: Vec<Unresolved>,
+    /// What the store holds that may be a capture but could not be read
+    /// as one (see [`Files::unread`]). Any voids every closure.
+    pub unread: usize,
     /// Evidence kinds closed, and the declared ones left open with why.
     pub closed: Vec<Closed>,
     pub not_closed: Vec<NotClosed>,
+    /// The SHA-256 of the snapshot written with this log, set by whoever
+    /// writes the pair, so a reader can tell the two belong together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot_sha256: Option<String>,
 }
 
 /// The attributes of every evidence kind, and their types.
@@ -790,8 +802,10 @@ pub fn assemble(
             refused: Vec::new(),
             unresolved: Vec::new(),
             capture_unresolved: Vec::new(),
+            unread: files.unread(),
             closed: Vec::new(),
             not_closed: Vec::new(),
+            snapshot_sha256: None,
         },
         added: Vec::new(),
         facts: Vec::new(),
@@ -818,6 +832,7 @@ pub fn assemble(
         map_sha256,
         in_scope: &in_scope,
         max_age: &max_age,
+        unread: a.log.unread,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
     let snapshot = with_evidence(snapshot, source_kind, a.added, &a.readings, &closing)?;

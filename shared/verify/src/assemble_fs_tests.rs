@@ -161,3 +161,70 @@ fn a_file_in_a_nested_capture_is_not_the_outer_captures() {
     assert_eq!((s.problems("r/cap"), s.problems("r/cap/inner")), (0, 0));
     cleanup(&root);
 }
+
+#[test]
+fn a_manifest_below_a_captures_own_folder_is_a_raw_output() {
+    let (root, cap) = store("deep");
+    let raw = cap.join("raw");
+    std::fs::create_dir_all(&raw).unwrap();
+    std::fs::write(raw.join("c.txt"), b"c").unwrap();
+    // A host's own sums, copied with the rest, and a historical one.
+    std::fs::write(
+        raw.join("SHA256SUMS"),
+        format!("{}  c.txt\n", sha256_hex(b"c")),
+    )
+    .unwrap();
+    std::fs::write(raw.join("x.before-1.sha256"), "").unwrap();
+    let s = scan(&root);
+    assert_eq!(s.state("r/cap", "raw/c.txt").listed, Listed::No);
+    assert_eq!(
+        s.problems("r/cap"),
+        3,
+        "c.txt and both raw sums are unlisted"
+    );
+    cleanup(&root);
+}
+
+#[test]
+fn what_may_be_a_capture_but_cannot_be_read_is_counted() {
+    let (root, cap) = store("unread");
+    let base = root.parent().unwrap().to_path_buf();
+    assert_eq!(scan(&root).unread(), 0);
+    // A link to a file is a raw output that never verifies, not a hidden capture.
+    std::os::unix::fs::symlink(cap.join("a.txt"), cap.join("to-file")).unwrap();
+    assert_eq!(scan(&root).unread(), 0);
+    let elsewhere = base.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.join("to-folder")).unwrap();
+    assert_eq!(scan(&root).unread(), 1, "a link to a folder");
+    std::os::unix::fs::symlink(base.join("nothing"), root.join("dangling")).unwrap();
+    assert_eq!(scan(&root).unread(), 2, "and a link to nothing");
+    let other = root.join("other");
+    std::fs::create_dir_all(other.join("manifest.json")).unwrap();
+    assert_eq!(
+        scan(&root).unread(),
+        3,
+        "and a manifest.json that is a folder"
+    );
+    let third = root.join("third");
+    std::fs::create_dir_all(&third).unwrap();
+    std::os::unix::fs::symlink(cap.join("manifest.json"), third.join("manifest.json")).unwrap();
+    let s = scan(&root);
+    assert_eq!(s.unread(), 4, "and one that is a link");
+    assert_eq!(s.captures().count(), 1);
+    cleanup(&root);
+}
+
+#[test]
+fn a_manifest_json_swapped_for_a_link_after_the_scan_is_not_read() {
+    let (root, cap) = store("swap");
+    let s = scan(&root);
+    assert_eq!(s.manifest("r/cap").unwrap(), b"{}");
+    let decoy = root.parent().unwrap().join("decoy.json");
+    std::fs::write(&decoy, b"{\"format\": \"other\"}").unwrap();
+    std::fs::remove_file(cap.join("manifest.json")).unwrap();
+    std::os::unix::fs::symlink(&decoy, cap.join("manifest.json")).unwrap();
+    assert!(s.manifest("r/cap").is_err());
+    assert!(s.manifest("r/no-such").is_err());
+    cleanup(&root);
+}

@@ -63,6 +63,9 @@ impl Files for Good {
     fn problems(&self, _: &str) -> usize {
         0
     }
+    fn unread(&self) -> usize {
+        0
+    }
     fn state(&self, _: &str, _: &str) -> FileState {
         FileState {
             listed: Listed::Once(H.into()),
@@ -75,6 +78,9 @@ impl Files for Good {
 pub(crate) struct Table(pub(crate) BTreeMap<String, FileState>);
 impl Files for Table {
     fn problems(&self, _: &str) -> usize {
+        0
+    }
+    fn unread(&self) -> usize {
         0
     }
     fn state(&self, _: &str, file: &str) -> FileState {
@@ -94,6 +100,9 @@ pub(crate) struct Listing<'a> {
 impl Files for Listing<'_> {
     fn problems(&self, capture: &str) -> usize {
         self.files.problems(capture)
+    }
+    fn unread(&self) -> usize {
+        self.files.unread()
     }
     fn state(&self, capture: &str, file: &str) -> FileState {
         let mut st = self.files.state(capture, file);

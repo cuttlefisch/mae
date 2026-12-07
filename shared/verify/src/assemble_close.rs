@@ -24,6 +24,8 @@
 //!   whole, a record refused or unresolved, ids it could not parse, a
 //!   refused declaration) unless every such part is dated no later than
 //!   that time: what could not be read may be a later record of the pair;
+//! - nothing in the store may be a capture that could not be read as one (a
+//!   `manifest.json` that is not a regular file, a link to a folder);
 //! - that time is not after the snapshot's instant, nor older than the
 //!   claim's `max_age` when the registry gives one (an absence ages like a
 //!   reading; the catalogue's `max_closure_age` still bounds every closure).
@@ -159,6 +161,8 @@ pub(crate) struct Scope<'a> {
     pub in_scope: &'a BTreeMap<String, usize>,
     /// Each claim's `max_age`, where the registry gives one.
     pub max_age: &'a BTreeMap<String, i64>,
+    /// How many things in the store may be a capture but could not be read.
+    pub unread: usize,
 }
 
 pub(crate) fn closures(scope: &Scope, captures: &[CaptureFacts], readings: &[Reading]) -> Closures {
@@ -223,6 +227,12 @@ fn close(
         return Err(format!(
             "voided by a newer record in capture {}, collected after the complete reading of {}",
             r.capture, newest[0].label
+        ));
+    }
+    if scope.unread > 0 {
+        return Err(format!(
+            "voided: {} thing(s) in the store may be a capture but could not be read as one",
+            scope.unread
         ));
     }
     if let Some(c) = captures.iter().find(|c| c.trouble.after(as_of)) {
