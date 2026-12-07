@@ -1,0 +1,38 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/query.titles",
+  "description": "A link to a deleted node resolves as deleted (ADR-125 D6, requirement D6): titles gains deleted, the binned nodes matching the prefix with the title they had (empty on an E2E KB). An id in pairs is live, one in deleted is in the bin, any other is missing. mae-org's resolver gains a deleted state for an id: link (B3). A reader in the published view gets no deleted list.",
+  "cases": [
+    {
+      "case": "a member",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 80,
+        "method": "kb/query.titles",
+        "params": {
+          "kb_id": "kb-hv"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "encryption": "none",
+          "pairs": [
+            [
+              "2d9a7c11-5e3b-4b8f-9c02-7f1e6a4d3b85",
+              "Network map"
+            ]
+          ],
+          "deleted": [
+            [
+              "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+              "Backup procedure"
+            ]
+          ],
+          "unavailable": [],
+          "truncated": false
+        }
+      }
+    }
+  ]
+}
