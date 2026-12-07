@@ -243,9 +243,13 @@ button.mae-floors3d-region[data-lit="selected"] {
   outline: 2px solid var(--floors-accent);
   outline-offset: 1px;
 }
-/* A layer label, beside its slab (B2): it focuses its floor. */
+/*
+ * A layer label, written on its slab along the front edge and turned to it
+ * about its top-left corner, as a region's is: it focuses its floor.
+ */
 .mae-floors3d-layer {
   position: absolute;
+  transform-origin: 0 0;
   margin: 0;
   padding: 0 8px;
   border: 1px solid var(--floors-rim);

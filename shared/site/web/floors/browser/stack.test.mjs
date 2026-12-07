@@ -5,7 +5,7 @@
 //   - left-drag orbits, right-drag pans, the wheel zooms;
 //   - a drag does not select, a click does, and with one node selected one
 //     click on another selects it (one onSelect, no clear first);
-//   - the layer labels sit beside their slabs and focus a floor on click;
+//   - the layer labels are on their slabs and focus a floor on click;
 //   - a rack is drawn as an elevation, its items top-down (B9);
 //   - a click anywhere on what is drawn takes it, at any yaw and tilt and
 //     zoomed out, where by default nothing collapses;
@@ -399,15 +399,16 @@ for (const engine of ENGINES) {
       const shown = layers.filter((x) => !x.hidden);
       assert.ok(shown.length >= 2, `only ${shown.length} layer labels at Home`);
       for (const x of shown) assert.ok(x.inside, `${x.floor}'s label is outside the stage`);
-      // a higher floor's label is higher on screen at the Home view
-      for (let i = 1; i < shown.length; i++)
-        assert.ok(
-          shown[i].y < shown[i - 1].y,
-          `${shown[i].floor}'s label is below the floor under it`,
-        );
+      // the top floor's label is higher on screen than the bottom floor's at
+      // Home (each is on its own slab's front edge, at either end of it, so
+      // neighbours need not be in order: the unit suite pins the edge)
+      assert.ok(
+        shown.at(-1).y < shown[0].y,
+        `${shown.at(-1).floor}'s label is below ${shown[0].floor}'s`,
+      );
       // Home frames the stack (a): no empty band above it (the sphere fit put
       // the top floor's label at 31% of the stage's height), and every floor's
-      // label stands left of its slab, not over it
+      // label is written on its slab, along the front edge
       const stageBox = await p.evaluate(() => {
         const r = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
         return { top: r.top, height: r.height };
@@ -422,7 +423,7 @@ for (const engine of ENGINES) {
           .map((e) => [e.dataset.floor, e.dataset.side]),
       );
       for (const [floor, side] of sides)
-        assert.equal(side, "outside", `${floor}'s label is over its slab at Home`);
+        assert.equal(side, "edge", `${floor}'s label is not on its slab's edge at Home`);
       await p.screenshot({ path: resolve(out, `stack-${engine.name}-home.png`) });
 
       // ---- a click at any visible node's target lands on that node ---------------------

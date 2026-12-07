@@ -17,10 +17,8 @@ import {
   type StackCamera,
 } from "../src/stack/contract";
 import {
-  HOME_LABEL_SHARE,
   PRIORITY,
   clickSelects,
-  homeLabelRoom,
   mount,
   nodePriority,
   regionPriority,
@@ -30,8 +28,9 @@ import {
 } from "../src/stack/mount";
 import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
-import { cameraPose, stackBounds } from "../src/stack/batches";
-import { homeCamera } from "../src/stack/camera-step";
+import { cameraPose } from "../src/stack/batches";
+
+type XY = { x: number; y: number };
 import { groupTree } from "../src/stack/group-tree";
 import { FOLD_ALIKE } from "../src/stack/collapse";
 import { turnedBox } from "../src/stack/edge-label";
@@ -382,7 +381,7 @@ describe("the solid view's overlay", () => {
     }
   });
 
-  it("draws a layer label beside each slab, under either controls; a click focuses its floor", async () => {
+  it("writes a layer label on each slab along its edge, under either controls; a click focuses its floor", async () => {
     for (const controls of ["own", "host"] as const) {
       const onFocus = vi.fn();
       const { r } = open({ controls, onFocus }, inventoryDoc(), true);
@@ -390,43 +389,50 @@ describe("the solid view's overlay", () => {
       const scene = r.scenes[0]!;
       const layers = [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-layer")];
       expect(layers.map((b) => b.dataset.floor)).toEqual(scene.floors.map((f) => f.id));
-      let beside = 0;
-      let inside = 0;
-      let outside = 0;
+      let on = 0;
       for (const f of scene.floors) {
         const b = layers.find((x) => x.dataset.floor === f.id)!;
         expect(b.textContent).toBe(f.label);
-        // beside the slab: it ends left of the slab's leftmost projected corner,
-        // level with it; a slab whose corner is off screen has no label at an edge
-        const corner = (
+        if (b.hidden) continue;
+        on++;
+        // on its slab's edge, not beside the stack ("way detached", the
+        // owner, 2026-12-07): the label runs along one edge of the slab's
+        // projected top face, within its ends, and either sits on the face
+        // (its bottom-left corner inside, a few px from the edge) or hangs
+        // from the edge (its top-left corner on it)
+        const face = (
           [
             [-1, -1],
             [1, -1],
             [1, 1],
             [-1, 1],
           ] as const
-        )
-          .map(([sx, sz]) => r.project([(sx * f.width) / 2, f.y + 0.35, (sz * f.depth) / 2])!)
-          .reduce((a, c) => (c.x < a.x ? c : a));
-        // the label sits at least 10 px (LAYER_GAP) right of an off-screen corner
-        const onScreen = corner.y - 8 >= 0 && corner.y + 8 <= H && corner.x + 10 >= 0;
-        expect(b.hidden).toBe(!onScreen);
-        if (!onScreen) continue;
-        beside++;
-        const box = boxOf(b);
-        // left of the corner when it fits, else just inside it
-        if (corner.x - 10 - box.w >= 0) {
-          expect(box.x + box.w).toBeLessThanOrEqual(corner.x);
-          outside++;
-        } else {
-          expect(box.x).toBeGreaterThanOrEqual(corner.x);
-          inside++;
-        }
-        expect(box.y + box.h / 2).toBeCloseTo(corner.y, 6);
+        ).map(([sx, sz]) => r.project([(sx * f.width) / 2, f.y + 0.35, (sz * f.depth) / 2])!);
+        const angle = Number(/rotate\((-?[\d.e-]+)rad\)/.exec(b.style.transform)?.[1] ?? 0);
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        const top = { x: parseFloat(b.style.left), y: parseFloat(b.style.top) };
+        const bottom = { x: top.x - 16 * sin, y: top.y + 16 * cos };
+        const cross = (a: XY, c: XY, p: XY) =>
+          (c.x - a.x) * (p.y - a.y) - (c.y - a.y) * (p.x - a.x);
+        const onFace = (p: XY) => {
+          const sides = face.map((a, k) => cross(a, face[(k + 1) % 4]!, p));
+          return sides.every((v) => v > 0) || sides.every((v) => v < 0);
+        };
+        const fromEdge = (p: XY) =>
+          Math.min(
+            ...face.map((a, k) => {
+              const c = face[(k + 1) % 4]!;
+              const len = Math.hypot(c.x - a.x, c.y - a.y);
+              const along = Math.abs(((c.x - a.x) * sin - (c.y - a.y) * cos) / len) < 1e-6;
+              const t = ((p.x - a.x) * (c.x - a.x) + (p.y - a.y) * (c.y - a.y)) / len ** 2;
+              return along && t >= 0 && t <= 1 ? Math.abs(cross(a, c, p)) / len : Infinity;
+            }),
+          );
+        const sits = onFace(bottom) && fromEdge(bottom) <= 5;
+        const hangs = !onFace(bottom) && fromEdge(top) < 1e-6;
+        expect(sits || hangs, `${f.id}'s label is not on its slab's edge`).toBe(true);
       }
-      expect(beside).toBeGreaterThanOrEqual(2);
-      expect(inside, "the inventory's wide slabs exercise the inside case").toBeGreaterThan(0);
-      expect(outside, "and its narrow ones the beside case").toBeGreaterThan(0);
+      expect(on).toBeGreaterThanOrEqual(2);
       const second = layers.find((x) => !x.hidden && x !== layers.find((y) => !y.hidden))!;
       second.click();
       expect(onFocus).toHaveBeenLastCalledWith(second.dataset.floor);
@@ -760,7 +766,12 @@ describe("the camera (B6)", () => {
     views.forEach((x) => x.destroy());
     views = [];
     const again = open({ camera: kept });
-    expect(again.r.cameras.at(-1)).toEqual(kept);
+    // the same picture: settling the target onto the stack's plane again is
+    // not bitwise idempotent (a last-digit difference), so to 9 digits
+    const back = again.r.cameras.at(-1)!;
+    const k = kept as typeof back;
+    expect({ ...back, target: [] }).toEqual({ ...k, target: [] });
+    back.target.forEach((t, i) => expect(t).toBeCloseTo(k.target[i]!, 9));
   });
 
   it("Reset view and 0 go Home; double-click centres without toggling the selection", async () => {
@@ -1071,39 +1082,6 @@ describe("region labels run one way (Amendment 5)", () => {
       expect(turns.length, `yaw ${yaw}`).toBeGreaterThan(1);
       expect(new Set(turns).size, `yaw ${yaw}: ${[...new Set(turns)].join(" | ")}`).toBe(1);
     }
-  });
-});
-
-describe("Home's room for the floor labels", () => {
-  // The inventory's stack, framed at Home as the mount frames it.
-  const bounds = stackBounds(sceneFor(parseModel(inventoryDoc())));
-  const zoomAt = (width: number, height: number, left: number) =>
-    homeCamera(bounds, { width, height, inset: { left, right: 0, top: 0, bottom: 0 } }).zoom;
-
-  it("keeps a label's whole room when it fits, and never more than its share of the stage", () => {
-    for (const width of [320, 600, 1366])
-      for (const label of [0, 40, 120, 250, 600]) {
-        const room = homeLabelRoom(label, width);
-        expect(room).toBeLessThanOrEqual(HOME_LABEL_SHARE * width + 1e-9);
-        // 2 × the label's padding + the gap to the slab
-        if (label + 26 <= HOME_LABEL_SHARE * width) expect(room).toBe(label + 26);
-        else expect(room).toBeCloseTo(HOME_LABEL_SHARE * width, 9);
-      }
-  });
-
-  it("never costs a narrow stage's Home more than a sixth of its size, however long the name", () => {
-    for (const [width, height] of [
-      [400, 500],
-      [600, 500],
-      [1000, 600],
-      [1366, 700],
-    ] as const) {
-      const bare = zoomAt(width, height, 0);
-      for (const label of [60, 120, 250, 400])
-        expect(zoomAt(width, height, homeLabelRoom(label, width)) / bare).toBeGreaterThan(0.82);
-    }
-    // what the share is for: uncapped, a 250 px name on a 600 px stage costs Home over a third
-    expect(zoomAt(600, 500, 250 + 26) / zoomAt(600, 500, 0)).toBeLessThan(0.67);
   });
 });
 

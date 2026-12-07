@@ -42,7 +42,6 @@ import {
   type Collapse,
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
-import { convexHull, placeLayerLabel, separateLayerLabels, type LayerBox } from "./layer-place";
 import { edgeAlong, labelAxis, turnedBox, type EdgeAnchor } from "./edge-label";
 import {
   clampCamera,
@@ -368,28 +367,11 @@ const LABEL_MIN_W = 96;
 const HIT = 22;
 /** Opening a collapsed region (B11) zooms in by this factor until it opens. */
 const OPEN_STEP = 1.25;
-/** Between a slab's leftmost corner and its layer label, in CSS px. */
-const LAYER_GAP = 10;
 /** How far in from its block's corner a region's label starts along the edge, in CSS px. */
 const EDGE_INSET = 4;
-/** Between two floor labels moved apart, in CSS px. */
-const LAYER_STACK_GAP = 4;
-/**
- * The most of the stage's width Home keeps clear for the floor labels. Past
- * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
- * so a long floor name never shrinks a narrow stage's Home by more than about
- * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
- */
-export const HOME_LABEL_SHARE = 0.15;
-
-/**
- * The room Home leaves at the stage's left for the floor labels: the widest
- * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
- */
-export function homeLabelRoom(widestLabel: number, stageWidth: number): number {
-  const room = Math.max(0, widestLabel) + 2 * LABEL_PAD + LAYER_GAP;
-  return Math.min(room, HOME_LABEL_SHARE * Math.max(0, stageWidth));
-}
+/** A floor's label: how far in from its slab's front-left corner, and above its front edge, in px. */
+const LAYER_EDGE_INSET = 10;
+const LAYER_EDGE_GAP = 4;
 /**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
@@ -748,7 +730,6 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // Home keeps the floor labels' room clear at the left, up to a share of the
   // stage: each stands left of its slab's leftmost corner, and the lowest
   // slab's is the hull's (a); one that does not fit stands inside its rim.
-  const widestLayer = Math.max(0, ...scene.floors.map((f) => measure.layer(f.label)));
   /** What Home frames: the focused floor's slab, else every slab (the stack's hull). */
   const framed = (): Bounds => {
     const f = focused === null ? undefined : floorById.get(focused);
@@ -758,7 +739,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     width: stage.clientWidth,
     height: stage.clientHeight,
     bounds: framed(),
-    inset: { left: homeLabelRoom(widestLayer, stage.clientWidth), right: 0, top: 0, bottom: 0 },
+    // the floors' labels are on their slabs: Home keeps no room beside the stack
+    inset: { left: 0, right: 0, top: 0, bottom: 0 },
   });
   // Home, framed, once the stage has a size; until the reader moves the
   // camera, a resize (a host's panel opening) frames it again.
@@ -1002,7 +984,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     }
   };
   buildCounts();
-  // A layer label per floor, beside its slab (B2): it focuses that floor.
+  // A layer label per floor, on its slab's front edge: it focuses that floor.
   const layerLabels = new Map<string, HTMLButtonElement>();
   for (const f of scene.floors) {
     const b = h("button", "mae-floors3d-layer", f.label);
@@ -1098,55 +1080,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
-    // layer labels: on the row of the slab's leftmost projected top corner,
-    // clear of every floor's outline (layer-place.ts)
-    const outlines = scene.floors.map((f) =>
-      convexHull(
-        slabCorners(f)
-          .map((p) => renderer.project(p))
-          .filter((p): p is { x: number; y: number } => p !== null),
-      ),
-    );
-    const layerBoxes: (LayerBox & { e: HTMLElement })[] = [];
-    for (const f of scene.floors) {
-      const b = layerLabels.get(f.id)!;
-      b.dataset.focused = String(focused === f.id);
-      const top = slabTop(f.y);
-      const corners = [
-        [-f.width / 2, -f.depth / 2],
-        [f.width / 2, -f.depth / 2],
-        [f.width / 2, f.depth / 2],
-        [-f.width / 2, f.depth / 2],
-      ]
-        .map(([x, z]) => renderer.project([x!, top, z!]))
-        .filter((p): p is { x: number; y: number } => p !== null);
-      if (corners.length === 0) {
-        b.hidden = true;
-        continue;
-      }
-      const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
-      const lw = measure.layer(f.label) + 2 * LABEL_PAD;
-      // Clear of every slab when there is room, else just inside its own
-      // slab's rim. A slab whose corner is off screen has its label off
-      // screen too, so the label pass drops it rather than pinning it to an
-      // edge. Which side it took is on the label: a host may style on it, and
-      // Home leaves room for "outside" (a).
-      const { x, y, side } = placeLayerLabel(left, lw, LABEL_H, outlines, LAYER_GAP);
-      b.dataset.side = side;
-      layerBoxes.push({ id: `layer\u0000${f.id}`, x, y, w: lw, h: LABEL_H, e: b });
-    }
-    // forced, so two at one spot would both be drawn: moved apart instead
-    const apart = separateLayerLabels(layerBoxes, LAYER_STACK_GAP);
-    apart.forEach(({ id, x, y, w }, i) => {
-      candidates.push({ id, x, y, w, h: LABEL_H, priority: PRIORITY.layer, force: true });
-      where.set(id, { e: layerBoxes[i]!.e, x, y });
-    });
-
-    // region labels: inside the region's header, cut to its width; a region
-    // collapsed to a count (B11) is one target at its centre, "Label · N",
-    // lit by what it hides
-    const lit = litCollapsed(collapse, paint.roles);
-    // one way for every region's label this frame (edge-label.ts)
+    // one way for every region's and floor's label this frame (edge-label.ts)
     const [ox, oy, oz] = bounds.centre;
     const axis = labelAxis(
       (
@@ -1158,6 +1092,70 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         ] as const
       ).map(([x, z]) => renderer.project([ox + x, oy, oz + z])),
     );
+
+    // Floor labels: written on the slab, along its front edge from the left
+    // end, as a region's is on its block (Amendment 5). Set beside the stack
+    // and moved apart, they drifted away from the slab they name ("way
+    // detached", the owner, 2026-12-07).
+    for (const f of scene.floors) {
+      const b = layerLabels.get(f.id)!;
+      b.dataset.focused = String(focused === f.id);
+      const top = slabTop(f.y);
+      const edge =
+        axis === undefined
+          ? undefined
+          : edgeAlong(
+              (
+                [
+                  [-f.width / 2, -f.depth / 2],
+                  [f.width / 2, -f.depth / 2],
+                  [f.width / 2, f.depth / 2],
+                  [-f.width / 2, f.depth / 2],
+                ] as const
+              ).map(([x, z]) => renderer.project([x, top, z])),
+              axis,
+            );
+      if (!edge) {
+        b.hidden = true;
+        continue;
+      }
+      const lw = measure.layer(f.label) + 2 * LABEL_PAD;
+      const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
+      // On the front edge, never over a node's target: inside the rim (its
+      // bottom LAYER_EDGE_GAP above the edge) at the left end, then the
+      // right, then hanging from the edge (its top on it) at either end.
+      const at = (inside: boolean, end: boolean) => {
+        const up = inside ? LABEL_H + LAYER_EDGE_GAP : 0;
+        const from = end
+          ? Math.max(LAYER_EDGE_INSET, edge.length - LAYER_EDGE_INSET - lw)
+          : LAYER_EDGE_INSET;
+        const x = edge.x + from * cos + up * sin;
+        const y = edge.y + from * sin - up * cos;
+        return { x, y, angle: edge.angle, box: turnedBox(x, y, lw, LABEL_H, edge.angle) };
+      };
+      const [own, ...alts] = [at(true, false), at(true, true), at(false, false), at(false, true)];
+      b.dataset.side = "edge";
+      const id = `layer\u0000${f.id}`;
+      candidates.push({
+        id,
+        ...own!.box,
+        priority: PRIORITY.layer,
+        clickable: true,
+        alts: alts.map((a) => a.box),
+      });
+      where.set(id, {
+        e: b,
+        x: own!.x,
+        y: own!.y,
+        angle: edge.angle,
+        alts: alts.map(({ x, y, angle }) => ({ x, y, angle })),
+      });
+    }
+
+    // region labels: inside the region's header, cut to its width; a region
+    // collapsed to a count (B11) is one target at its centre, "Label · N",
+    // lit by what it hides
+    const lit = litCollapsed(collapse, paint.roles);
     for (const r of scene.regions) {
       const key = `${r.floor}\u0000${r.key}`;
       const label = regionLabels.get(key)!;
