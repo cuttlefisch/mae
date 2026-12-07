@@ -241,3 +241,24 @@ async fn the_read_answers_in_its_fixtures_shape() {
     let expected = refusal(&f, "not a member, or no such KB");
     assert_refusal("policy", &expected, &stranger);
 }
+
+/// An entry with no label the daemon holds has no `label` at all, so the
+/// client words it in its own language (mae-web, 2026-12-07): a group the
+/// owner gave no label, and a named member whose stored label is its own
+/// key. The key is still never shown. Kills a daemon-written fallback text.
+#[tokio::test]
+async fn an_entry_with_no_label_has_none() {
+    let env = estate().await;
+    named(&env).await;
+    super::in_force_tests::relabel(&env, &env.viewer, &env.viewer, mae_sync::kb::Role::Viewer)
+        .await;
+    let r = read(&env, &person(&env.editor)).await.unwrap();
+    assert_eq!(r["policy"]["approvers"], json!([{"group": null}]));
+    assert_eq!(r["policy"]["draft_readers"], json!([{"member": null}]));
+    assert!(!r.to_string().contains(env.viewer.as_str()));
+    let own = read(&env, &person(&env.owner)).await.unwrap();
+    assert_eq!(
+        own["policy"]["draft_readers"],
+        json!([{"member": env.viewer}])
+    );
+}

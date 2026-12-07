@@ -649,18 +649,16 @@ pub(super) async fn revision_reply(
     Ok(Value::Object(out))
 }
 
-/// What a member who is not the owner sees for a named member with no label
-/// it may show (one no longer in the KB, or whose stored label is a key):
-/// never the key.
-const UNLABELLED_MEMBER: &str = "a named person";
-
 /// `kb/review.policy {kb_id}`: the KB's review policy, for any member, and
 /// what the caller itself may do under it. A plain read: it records nothing,
 /// and a non-member or an unknown KB gets the gate's one refusal.
 ///
 /// Who is on a list is the owner's to see (ADR-117 D1): a member who is not
 /// the owner gets each entry's label in place of its id (`member: null`,
-/// `group: null`). `you` is decided by the functions the gates themselves
+/// `group: null`). An entry with no label the daemon holds (a group the owner
+/// gave no `group_labels` entry, a member no longer in the KB or whose stored
+/// label is a key) has no `label`: the client supplies its own words, in its
+/// own language. `you` is decided by the functions the gates themselves
 /// use, from the same sign-in, so it never claims what an act would refuse.
 pub(super) async fn policy(
     store: &DocStore,
@@ -682,10 +680,13 @@ pub(super) async fn policy(
             }
             e
         }
-        store::Performer::Member(m) => json!({
-            "member": owner.then_some(m),
-            "label": labels.label(m).unwrap_or_else(|| UNLABELLED_MEMBER.into()),
-        }),
+        store::Performer::Member(m) => {
+            let mut e = json!({ "member": owner.then_some(m) });
+            if let Some(l) = labels.label(m) {
+                e["label"] = json!(l);
+            }
+            e
+        }
     };
     let list = |l: &[store::Performer]| l.iter().map(entry).collect::<Vec<_>>();
     let mut policy = json!({

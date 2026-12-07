@@ -1119,7 +1119,7 @@ wire (storage column names are the build's to choose):
 | `kb/review.in_force` (read) | `kb_id, cursor?, limit?` | `{kb_id, rows:[{code, title, rev, state, since, approver, publisher, type, marking, node_id, revision_id, imported}], next_cursor}` | a reader of the KB |
 | `kb/review.events` (read) | `kb_id, cursor?, limit?` | `{kb_id, header, events, head, next_cursor}` (E10) | the owner and ADR-117 D9's auditor |
 | `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, draft_readers` (Amendment 6), `group_labels` (a group id's display name; the whole map), `approval_requires_mfa, approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
-| `kb/review.policy` (read) | `kb_id` | `{kb_id, owner_kind, policy, you:{owner, may_set_policy, capacities}}`: the policy as `set_policy` answers it, except that a member who is not the owner reads each entry's `label` with `group: null` / `member: null` and no `group_labels` (ADR-117 D1). `owner_kind` is `daemon` or `person`; `capacities` (`reviewer`, `approver`, `draft_reader`, `document_control`) are decided by the gates' own tests. Served with review off; records nothing. Clients ignore keys they do not know | any member |
+| `kb/review.policy` (read) | `kb_id` | `{kb_id, owner_kind, policy, you:{owner, may_set_policy, capacities}}`: the policy as `set_policy` answers it, except that a member who is not the owner reads each entry's `label` with `group: null` / `member: null` and no `group_labels` (ADR-117 D1); an entry with no label the daemon holds has no `label`, for the client to word. `owner_kind` is `daemon` or `person`; `capacities` (`reviewer`, `approver`, `draft_reader`, `document_control`) are decided by the gates' own tests. Served with review off; records nothing. Clients ignore keys they do not know | any member |
 | `kb/review.set_code` | `kb_id, node_id, doc_code` | `{event_id, doc_code}` | the owner |
 
 Field notes:
@@ -1500,7 +1500,9 @@ alternatives were rejected:
   - **Acts still need a person.** Review and approval refuse anything but a person
     (`agent_forbidden`), whatever groups it holds: an approval needs an accountable human.
   - **A service that serves on what it reads must not read drafts**: a search index or export that
-    readers query would show them drafts. The static export takes approved revisions only (ADR-119).
+    readers query would show them drafts. A publication or sync account, which copies a KB to a
+    site every reader sees, is never in a draft-reader group: if it were, drafts would publish. The
+    static export takes approved revisions only (ADR-119).
   - **An AI agent acting for a person** (ADR-118, `agent:<id>`) holds no sign-in groups and is on no
     list; it reads what that person may, through ADR-118's grant, and nothing more.
 - **G5. One place.** The rule is decided where P1 already is: `published_view::is_reader` for collab,
