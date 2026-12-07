@@ -24,6 +24,14 @@ use crate::oauth::{
     TokenValidationError, ValidatedPrincipal,
 };
 
+/// The actor these tests change bindings as.
+fn op() -> mae_daemon::identity_binding::Actor {
+    mae_daemon::identity_binding::Actor::Cli {
+        os_user: "test".into(),
+        command: "test".into(),
+    }
+}
+
 const KID: &str = "idp-key";
 const ISS: &str = "https://idp.example.com";
 const AUD: &str = "https://mae.example.com/mcp";
@@ -185,7 +193,7 @@ async fn an_idp_subject_spelling_a_member_fingerprint_reads_nothing_until_bound(
     );
 
     bindings
-        .bind(ISS, &member, &member, BoundBy::Admin, 1)
+        .bind(ISS, &member, &member, BoundBy::Admin, &op(), 1)
         .unwrap();
     let token = idp_token(&pem, &member, Value::Null);
     let bound = resolve(
@@ -238,7 +246,7 @@ async fn after_an_unbind_the_same_token_reads_nothing() {
     let listener_side = BindingStore::open(&dir.path().join(BINDINGS_FILE)).unwrap();
     let cli_side = BindingStore::open(&dir.path().join(BINDINGS_FILE)).unwrap();
     cli_side
-        .bind(ISS, "alice", &member, BoundBy::Admin, 1)
+        .bind(ISS, "alice", &member, BoundBy::Admin, &op(), 1)
         .unwrap();
     let (pem, jwk) = idp_key();
     let token = idp_token(&pem, "alice", Value::Null);
@@ -253,7 +261,9 @@ async fn after_an_unbind_the_same_token_reads_nothing() {
         kb_ids(&call(&store, &request(&listener_side), "kb/query.my_kbs", "").await),
         vec!["kb-a"]
     );
-    cli_side.unbind(&Selector::Fingerprint(member)).unwrap();
+    cli_side
+        .unbind(&Selector::Fingerprint(member), &op(), 1)
+        .unwrap();
     let after = request(&listener_side);
     assert_eq!(
         (after.credential, after.kind),
