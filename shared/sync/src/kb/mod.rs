@@ -19,6 +19,7 @@ mod collection_core;
 mod collection_crypto;
 mod collection_format;
 mod collection_lease;
+mod collection_name;
 mod collection_oplog;
 mod collection_roles;
 mod collection_watch;
@@ -26,6 +27,9 @@ pub mod history;
 mod node;
 
 pub use collection_format::BODY_FORMAT_ORG_LITERAL_V1;
+pub use collection_name::{
+    check_kb_name, KbNameError, KbNameRecord, SignedKbName, MAX_KB_NAME_BYTES,
+};
 pub use collection_watch::EncryptionInputsWatch;
 pub use node::{
     body_bytes, validate_attachment_name, AttachmentError, AttachmentProblem, AttachmentRef,
@@ -202,6 +206,9 @@ const COLL_BODY_FORMAT_KEY: &str = "body_format";
 /// verdict. This is the v3 source of truth; the v2 `member_roles` LWW map remains
 /// as a migration read-path until the daemon switches the gate over (Phase 2b-6).
 const COLL_OPLOG_KEY: &str = "membership_oplog";
+/// #1118: owner-signed renames, `YMap<record key -> record>`, outside the op-log
+/// (see `collection_name.rs`). Absent until the first rename.
+const COLL_SIGNED_NAMES_KEY: &str = "signed_names";
 // Sub-keys of one op record (a YMap value under COLL_OPLOG_KEY, keyed by chain_hash).
 const OP_KBID_KEY: &str = "kb_id"; // signed kb_id (self-contained verification)
 const OP_ACTION_KEY: &str = "action"; // admit|remove|set_role|revoke

@@ -576,7 +576,8 @@ async fn my_kbs(doc_store: &DocStore, principal: Option<&str>) -> Result<Value, 
             }
             None => None,
         };
-        let name = coll.name();
+        // #1118: the newest name the owner signed, else the one it was created with.
+        let name = collab_handler::listed_kb_name(doc_store, &kb_id, &coll).await;
         let encryption = trusted_encryption(doc_store, &kb_id, &coll).await;
         let review = encryption != Encryption::E2e && review_enabled(doc_store, &kb_id).await;
         kbs.push(json!({

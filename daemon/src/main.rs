@@ -42,6 +42,7 @@ mod oauth_config;
 mod oauth_tls;
 mod p2p;
 mod projection_stores;
+mod rename_cli;
 mod review_cli;
 mod scheduler;
 mod seed_apply_cli;
