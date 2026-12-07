@@ -2,7 +2,14 @@
 //!
 //! Computes the mechanical half of `/mae-audit` — file sizes, function lengths,
 //! match-arm counts, struct field counts, nesting depth, test density, and the
-//! `@ai-caution`/`@stability` marker cross-reference — and gates it in CI.
+//! `@ai-caution`/`@stability` marker cross-reference — and flags it in CI.
+//!
+//! A function over the length ceiling, or code nested past the nesting
+//! ceiling, is a FLAG for review, never a failure: `--check` exits 0 and, in
+//! GitHub Actions, raises one warning per flagged file plus a job summary. A
+//! few lines over in a well-structured function is fine; one that needs
+//! structural recomposition is restructured. See CLAUDE.md's "Debt/Invariant
+//! Tagging" amendment of 2026-12-07 for why.
 //!
 //! Why this exists: those numbers used to live as prose in
 //! `.claude/commands/mae-audit.md` and `ROADMAP.md`, hand-maintained. By
@@ -176,10 +183,10 @@ fn do_bless(root: &Path, json: &str, metrics: &[scan::FileMetrics]) -> ExitCode 
     }
     let baseline = report::bless(
         metrics,
-        "Accepted pre-existing ceiling exceptions, recorded at the size they were \
-         accepted. The gate fails on NEW violations and on accepted files that grow \
-         past the tolerance; it never fails a file for shrinking. Regenerate with \
-         `make audit-metrics-bless` ONLY when deliberately accepting new debt.",
+        "Accepted ceiling exceptions, recorded at the size they were accepted. CI \
+         flags (never fails) a NEW breach, or an accepted function or nesting that \
+         grows, for review. Regenerate with `make audit-metrics-bless` when a review \
+         judges a flagged function fine as it is.",
     );
     let mut s = match serde_json::to_string_pretty(&baseline) {
         Ok(s) => s,
@@ -215,8 +222,8 @@ fn do_check(
     marker_report: &markers::MarkerReport,
 ) -> ExitCode {
     let verdicts = report::compare(metrics, &load_baseline(root));
-    let failures: Vec<&report::Verdict> = verdicts.iter().filter(|v| v.is_failure()).collect();
-    let resolved: Vec<&report::Verdict> = verdicts.iter().filter(|v| !v.is_failure()).collect();
+    let flags: Vec<&report::Verdict> = verdicts.iter().filter(|v| v.is_flag()).collect();
+    let resolved: Vec<&report::Verdict> = verdicts.iter().filter(|v| !v.is_flag()).collect();
 
     if !resolved.is_empty() {
         println!("{} baseline entr(ies) now under ceiling:", resolved.len());
@@ -226,26 +233,52 @@ fn do_check(
         println!("  (run `make audit-metrics-bless` to drop them)");
     }
 
-    if failures.is_empty() {
-        println!("Audit metrics up to date; no new or growing ceiling violations.");
-        print_marker_summary(marker_report);
+    print_marker_summary(marker_report);
+    if flags.is_empty() {
+        println!("Audit metrics up to date; nothing new or grown past a ceiling.");
         return ExitCode::SUCCESS;
     }
-
-    eprintln!("\n{} ceiling violation(s):", failures.len());
-    for v in failures {
-        eprintln!("  {}", v.describe());
+    // Each flag with its file's longest function: the one to look at first.
+    let flags: Vec<(&report::Verdict, &str)> = flags
+        .into_iter()
+        .map(|v| {
+            let longest = metrics.iter().find(|m| m.path == v.path());
+            (v, longest.map_or("", |m| m.max_fn_name.as_str()))
+        })
+        .collect();
+    println!("\n{} file(s) flagged for review:", flags.len());
+    for (v, longest) in &flags {
+        println!("  {}", report::flag_line(v, longest));
     }
-    eprintln!(
-        "\nShorten the function, or reduce the nesting -- both are local, per-item \
-         changes, not a file split. If the debt is deliberate, run \
-         `make audit-metrics-bless`, add an `@ai-caution: [architecture-debt]` marker, \
-         and cross-link it from ROADMAP.md per CLAUDE.md's tagging convention.\n\
-         \nNote: file SIZE is measured and reported but no longer gated -- it \
-         grandfathered the debt it existed to prevent and failed unrelated PRs. \
-         See tools/audit-metrics/src/report.rs for the evidence."
-    );
-    ExitCode::FAILURE
+    println!("\n{REVIEW}");
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        for (v, longest) in &flags {
+            println!("{}", report::annotation(v, longest));
+        }
+        if let Some(summary) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+            let text = report::step_summary(&flags);
+            if let Err(e) = append(Path::new(&summary), &text) {
+                eprintln!("Cannot write the job summary: {e}");
+            }
+        }
+    }
+    // A flag asks for review; it never fails the run.
+    ExitCode::SUCCESS
+}
+
+/// What a flag asks of its reviewer.
+const REVIEW: &str = "Review each flagged function. A few lines over in a well-structured \
+function is fine: record it with `make audit-metrics-bless` so it stops flagging. One that \
+needs structural recomposition is restructured, not trimmed to fit. File SIZE is measured \
+and reported but never flagged; see tools/audit-metrics/src/report.rs for the evidence.";
+
+fn append(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 fn print_marker_summary(m: &markers::MarkerReport) {

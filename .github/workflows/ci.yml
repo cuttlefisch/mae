@@ -1689,7 +1689,7 @@ jobs:
           fi
 
   audit-metrics:
-    name: structural ceilings (ratchet)
+    name: structural flags (review)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1697,13 +1697,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-rust
-      # Ratchets against docs/AUDIT_BASELINE.json: pre-existing debt passes at
-      # its accepted size, a NEW over-ceiling file fails, an accepted file that
-      # grows past tolerance fails, and a file that shrinks never fails.
-      # Deliberately does not diff a committed metrics file — per-file line
-      # counts change on nearly every commit, so that would churn every PR.
-      - name: Check structural ceilings
+      # Compares against docs/AUDIT_BASELINE.json. A NEW function-length or
+      # nesting breach, or an accepted one that grows, is a FLAG: a warning on
+      # the PR naming the file and its longest function, plus a job summary. It
+      # never fails this job -- a few lines over in a well-structured function
+      # is fine, and one that needs recomposition is restructured; the reviewer
+      # decides (CLAUDE.md, "Debt/Invariant Tagging"). Deliberately does not
+      # diff a committed metrics file -- per-file line counts change on nearly
+      # every commit, so that would churn every PR.
+      - name: Flag structural ceilings for review
         run: make audit-metrics-check
+      # The tool's own tests (annotation escaping, verdicts). Without them a
+      # regression in the tool would pass unnoticed: it no longer fails a run.
+      - name: Test the structural-metrics tool
+        run: make audit-metrics-test
       # A test binary that spawns a real `mae --headless` must appear in all
       # three heavy-subprocess filters (.config/nextest.toml, ci.yml,
       # badges.yml). Omitting one does not fail loudly here -- it surfaces
