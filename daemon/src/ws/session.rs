@@ -120,7 +120,10 @@ pub(super) async fn run(
     };
     tracing::info!(principal = %principal, "ws: session opened");
     // B2: the first frame the daemon sends, before the session can write.
-    if let Flow::Continue = driver.send_json(hello(&driver.auth, &settings)).await {
+    if let Flow::Continue = driver
+        .send_json(hello(&driver.auth, &settings, &state.deps.doc_store))
+        .await
+    {
         let (r, w) = tokio::io::split(session_end);
         let mut session = tokio::spawn(mae_daemon::collab_handler::handle_client_governed(
             BufReader::new(r),
@@ -188,7 +191,19 @@ fn rfc3339(unix: u64) -> String {
     humantime::format_rfc3339_seconds(UNIX_EPOCH + Duration::from_secs(unix)).to_string()
 }
 
-fn hello(auth: &SessionAuth, settings: &WsSettings) -> Value {
+/// B2's first frame. `content_ops.signed` is the policy this session's
+/// writes meet, asked of the one policy every write path asks: `required`
+/// when an unsigned content op is refused (`signature_required`), else
+/// `optional`. Fixed at startup, so a client reads it once per session
+/// instead of keeping its own list of KBs that need signing.
+fn hello(
+    auth: &SessionAuth,
+    settings: &WsSettings,
+    store: &mae_daemon::doc_store::DocStore,
+) -> Value {
+    let signed = store
+        .content_op_policy()
+        .require_signed(mae_sync::kb::Transport::Hub);
     json!({
         "jsonrpc": "2.0",
         "method": "session/hello",
@@ -201,6 +216,7 @@ fn hello(auth: &SessionAuth, settings: &WsSettings) -> Value {
                 "max_outbound_bytes": settings.max_outbound_bytes,
                 "max_open_docs": settings.max_open_docs,
             },
+            "content_ops": { "signed": if signed { "required" } else { "optional" } },
         },
     })
 }
