@@ -24,10 +24,15 @@
 //! snapshot (each edge's ends as object indices), its closure claims, the
 //! policy, the formula, the claim and the certificate, as one JSON line. The
 //! checker answers `accept`, `reject` or `error: …` to each.
+//!
+//! A caller that cannot wait indefinitely (the daemon's periodic checks,
+//! D11) gives the checker a time limit. A checker still running at the limit
+//! is stopped, with every process it started, and gives no answers.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
@@ -98,6 +103,7 @@ pub enum Answer {
 pub struct LeanChecker {
     exe: PathBuf,
     sha256: String,
+    timeout: Option<Duration>,
 }
 
 impl LeanChecker {
@@ -112,7 +118,17 @@ impl LeanChecker {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        Ok(Self { exe, sha256 })
+        Ok(Self {
+            exe,
+            sha256,
+            timeout: None,
+        })
+    }
+
+    /// Stop the checker, and answer nothing, once it has run for `limit`.
+    pub fn with_timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
+        self
     }
 
     /// The absolute, canonical path that is hashed and run.
@@ -130,12 +146,7 @@ impl LeanChecker {
     /// protocol.
     pub fn answers(&self, cases: &[String]) -> Result<Vec<Answer>, String> {
         let who = format!("the Lean checker {}", self.exe.display());
-        let mut child = Command::new(&self.exe)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("{who}: {e}"))?;
+        let mut child = self.spawn().map_err(|e| format!("{who}: {e}"))?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -153,11 +164,19 @@ impl LeanChecker {
             let _ = stderr.read_to_string(&mut s);
             s
         });
-        let read: Result<Vec<String>, _> = BufReader::new(stdout).lines().collect();
+        let reader = std::thread::spawn(move || -> std::io::Result<Vec<String>> {
+            BufReader::new(stdout).lines().collect()
+        });
+        let waited = match self.timeout {
+            None => child.wait().map(Some),
+            Some(limit) => wait_within(&mut child, limit),
+        };
+        let read = reader
+            .join()
+            .map_err(|_| format!("{who}: the reader panicked"))?;
         let wrote = writer
             .join()
             .map_err(|_| format!("{who}: the writer panicked"))?;
-        let status = child.wait().map_err(|e| format!("{who}: {e}"))?;
         let errors = errors.join().unwrap_or_default();
         let detail = |what: String| {
             let e = errors.trim();
@@ -166,6 +185,16 @@ impl LeanChecker {
             } else {
                 format!("{who}: {what}; it wrote: {e}")
             }
+        };
+        let status = match waited {
+            Ok(Some(status)) => status,
+            Ok(None) => {
+                return Err(detail(format!(
+                    "did not finish within {} s and was stopped",
+                    self.timeout.unwrap_or_default().as_secs_f64()
+                )))
+            }
+            Err(e) => return Err(detail(e.to_string())),
         };
         if !status.success() {
             return Err(detail(format!("exited with {status}")));
@@ -180,14 +209,68 @@ impl LeanChecker {
             )));
         }
         read.into_iter()
-            .map(|l| match l.as_str() {
-                "accept" => Ok(Answer::Accept),
-                "reject" => Ok(Answer::Refuse(l)),
-                _ if l.starts_with("error: ") => Ok(Answer::Refuse(l)),
-                _ => Err(detail(format!(
-                    "answered {l:?}, which is not in its protocol"
-                ))),
-            })
+            .map(|l| answer(l).map_err(&detail))
             .collect()
+    }
+
+    /// The checker, started with every stream piped. With a time limit, in
+    /// its own process group, so a stop reaches whatever it started too: a
+    /// process left holding its output would keep the reads open.
+    fn spawn(&self) -> std::io::Result<Child> {
+        let mut command = Command::new(&self.exe);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        if self.timeout.is_some() {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command.spawn()
+    }
+}
+
+/// `child`'s exit status, or `None` once `limit` has passed, when it has
+/// been stopped with its whole process group and reaped.
+fn wait_within(child: &mut Child, limit: Duration) -> std::io::Result<Option<ExitStatus>> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            stop(child);
+            child.wait()?;
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Stop `child` and everything in its process group (unix), or `child`
+/// alone elsewhere.
+fn stop(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(pgid) = i32::try_from(child.id()) {
+        // SAFETY: kill(2) with a negative pid signals that process group; the
+        // group is the child's own (`process_group(0)` above), so nothing
+        // outside it is reached. The result is ignored: the group may be gone.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+        return;
+    }
+    let _ = child.kill();
+}
+
+/// One line of the checker's output as an answer, or why it is outside the
+/// protocol.
+fn answer(l: String) -> Result<Answer, String> {
+    match l.as_str() {
+        "accept" => Ok(Answer::Accept),
+        "reject" => Ok(Answer::Refuse(l)),
+        _ if l.starts_with("error: ") => Ok(Answer::Refuse(l)),
+        _ => Err(format!("answered {l:?}, which is not in its protocol")),
     }
 }

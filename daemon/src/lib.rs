@@ -36,6 +36,7 @@ pub mod site_components;
 pub mod site_highlight;
 pub mod storage;
 pub mod store_lock;
+pub mod verify_checks;
 
 /// Short git SHA of this build (`-dirty` if the tree had uncommitted changes,
 /// "unknown" if built outside a git checkout). Set by `build.rs`. Reported in

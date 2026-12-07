@@ -1653,7 +1653,9 @@
     },
     "mae-verify": {
       "path": "shared/verify/src/lib.rs",
-      "dependencies": [],
+      "dependencies": [
+        "mae-kb"
+      ],
       "public_items": [
         {
           "name": "api",
@@ -1669,6 +1671,10 @@
         },
         {
           "name": "formula",
+          "kind": "mod"
+        },
+        {
+          "name": "kb",
           "kind": "mod"
         },
         {

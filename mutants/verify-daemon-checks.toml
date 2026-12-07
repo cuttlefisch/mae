@@ -1,0 +1,104 @@
+# Periodic checks in the daemon (ADR-123 D11), and the time limit on the Lean
+# checker they rely on. One mutant per property the tests pin, each named for
+# the test that must catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "verify-daemon-checks/timeout-kills-only-the-child"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_past_its_time_limit)"
+ref = "a stop reaches every process the checker started"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''    if let Ok(pgid) = i32::try_from(child.id()) {'''
+replace = '''    if let (Ok(pgid), false) = (i32::try_from(child.id()), true) {'''
+
+[[mutant]]
+id = "verify-daemon-checks/timeout-ignored"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_past_its_time_limit)"
+ref = "a checker past its limit gives no answers"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''            Some(limit) => wait_within(&mut child, limit),'''
+replace = '''            Some(_) => child.wait().map(Some),'''
+
+[[mutant]]
+id = "verify-daemon-checks/rust-only-fallback"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_verdict_lean_refuses_is_not_decided)"
+ref = "ADR-123 D11: a run decides through Lean or not at all"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''mae_verify::api::oscal(&snapshot, &catalogue, check.level.as_deref(), Some(&lean))?;'''
+replace = '''mae_verify::api::oscal(&snapshot, &catalogue, check.level.as_deref(), None)?;'''
+
+[[mutant]]
+id = "verify-daemon-checks/pin-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_pinned_checker_runs_only_as_the_build_pinned)"
+ref = "a pinned checker runs only as the build pinned"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''        if lean.sha256() != pin {'''
+replace = '''        if false && lean.sha256() != pin {'''
+
+[[mutant]]
+id = "verify-daemon-checks/attached-read-as-whole"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_attached_kb_keeps_every_kind_open)"
+ref = "ADR-110: an attached KB's store may lag its files"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    let incomplete = if attached {'''
+replace = '''    let incomplete = if false && attached {'''
+
+[[mutant]]
+id = "verify-daemon-checks/run-overwritten"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(runs_accumulate_and_none_is_overwritten)"
+ref = "a run is never overwritten"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    if dir.exists() {
+        return Err(format!("{} already exists", dir.display()));'''
+replace = '''    if dir.exists() {
+        std::fs::remove_dir_all(&dir).ok();'''
+
+[[mutant]]
+id = "verify-daemon-checks/results-not-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_decided_run_writes_what_it_decided_through_lean)"
+ref = "a run holds the KB's facts: owner-only"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''        b.mode(0o700);'''
+replace = '''        b.mode(0o755);'''
+
+[[mutant]]
+id = "verify-daemon-checks/e2e-read"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_kb_is_read_only_when_its_content_is_readable)"
+ref = "the daemon holds no key to an E2E KB's content"
+[[mutant.edit]]
+file = "daemon/src/verify_tick.rs"
+find = '''        if docs.collection_is_e2e(&id, &coll).await {'''
+replace = '''        if false && docs.collection_is_e2e(&id, &coll).await {'''
+
+[[mutant]]
+id = "verify-daemon-checks/started-twice"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_check_starts_when_due_and_never_twice_at_once)"
+ref = "a check still running is not started again"
+[[mutant.edit]]
+file = "daemon/src/verify_tick.rs"
+find = '''                if d.running || now < d.next {'''
+replace = '''                if now < d.next {'''

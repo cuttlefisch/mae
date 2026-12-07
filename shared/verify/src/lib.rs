@@ -11,12 +11,16 @@
 //!
 //! The kernel's twin in Lean (`lean/`) checks the same JSON and is proved
 //! sound; the two are held together by shared fixtures and differential
-//! tests. Pure: no I/O outside the command-line front end (`main.rs`).
+//! tests. Pure: no I/O outside the command-line front end (`main.rs`), the
+//! Lean checker it runs ([`lean`]) and, behind the `kb` feature, the read of
+//! a KB's store (`kb`).
 
 pub mod api;
 pub mod cert;
 pub mod define;
 pub mod formula;
+#[cfg(feature = "kb")]
+pub mod kb;
 pub mod kernel;
 pub mod lean;
 pub mod model;

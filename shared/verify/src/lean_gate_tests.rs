@@ -7,7 +7,7 @@
 //! that refuses only the k-th case for every k (each answer reaches its own
 //! verdict), one that records what it is sent (each case carries its
 //! verdict's own claim and certificate), and one for each way out of the
-//! protocol (no report at all). The real checker is run against the same
+//! protocol (no report at all), including one past its time limit. The real checker is run against the same
 //! reports by `lean_twin_tests`.
 
 use std::os::unix::fs::PermissionsExt;
@@ -85,6 +85,10 @@ fn stubs_dir() -> &'static PathBuf {
             ("extra", format!("{}; echo accept", each("echo accept"))),
             ("garbage", each("echo yes")),
             ("fails", format!("{}; exit 1", each("echo accept"))),
+            // Past any limit: one reads nothing, one answers every case and then
+            // stays, and both leave a process holding their output.
+            ("hangs", "sleep 30 & wait".to_string()),
+            ("lingers", format!("{}; sleep 30 & wait", each("echo accept"))),
             (
                 "record",
                 "cat > \"$0.cases\"; while IFS= read -r l; do echo accept; done < \"$0.cases\"".to_string(),
@@ -316,4 +320,36 @@ fn lean_twin_gates_every_report_as_the_rust_kernel_decided_it() {
         decided_total >= 500,
         "only {decided_total} decided verdicts"
     );
+}
+
+/// A checker past its limit is stopped, with the process it left holding its
+/// output, and gives no report: whether it read nothing or answered every
+/// case first. Each stub sleeps 30 s, so finishing well inside that shows
+/// it was stopped, not waited out. A checker inside its limit gates exactly
+/// as it does without one.
+#[test]
+fn a_checker_past_its_time_limit_is_stopped_with_what_it_started() {
+    use std::time::{Duration, Instant};
+    for name in ["hangs", "lingers"] {
+        let lean = LeanChecker::open(&stub(name))
+            .unwrap()
+            .with_timeout(Duration::from_millis(500));
+        let started = Instant::now();
+        let e = run_gated(&snapshot(), &catalogue(), None, Some(&lean)).expect_err(name);
+        assert!(e.contains("did not finish within 0.5 s"), "{name}: {e}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{name}: waited {:?}",
+            started.elapsed()
+        );
+    }
+    let lean = LeanChecker::open(&stub("accept"))
+        .unwrap()
+        .with_timeout(Duration::from_secs(600));
+    let (a, b) = (
+        gated("accept").expect("gated"),
+        run_gated(&snapshot(), &catalogue(), None, Some(&lean)).expect("gated in time"),
+    );
+    assert_eq!(a.results, b.results);
+    assert_eq!(a.counts, b.counts);
 }

@@ -68,5 +68,7 @@ holds the twin to the same marks. Each refusal must be a plain `reject`, never a
 - Whether a requirement's formula says what the framework's text means (ADR-123 D7).
 - That a report was gated by this build. `mae-verify run|oscal --lean EXE` sends every pass and fail
   to the checker and keeps only what it accepts (ADR-123 D1, D9); the report records the
-  executable's SHA-256, which a reader compares with a build of this tree. The editor's surfaces
-  (`kb_verify`, `verify_run`, `(mae verify)`) do not run it yet, and their reports say `rust` alone.
+  executable's SHA-256, which a reader compares with a build of this tree. The daemon's periodic
+  checks run it on every report too (D11), and can pin the build they accept by its SHA-256. The
+  editor's surfaces (`kb_verify`, `verify_run`, `(mae verify)`) do not run it, and their reports say
+  `rust` alone.
