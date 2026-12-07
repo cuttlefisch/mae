@@ -1674,6 +1674,10 @@
           "kind": "mod"
         },
         {
+          "name": "basis",
+          "kind": "mod"
+        },
+        {
           "name": "cert",
           "kind": "mod"
         },
