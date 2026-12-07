@@ -1,0 +1,300 @@
+{
+  "$comment": "Fixture for mae-web, ahead of the daemon. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, as kb/review.* is. Clients branch on result.view and on error.data.kind only; error.code is informative. Identifiers, hashes and times are examples; field names, views and kinds are normative.",
+  "method": "kb/review.by_code",
+  "description": "Open a document by its code (ADR-113 D2). The code resolves to its node, then to: the revision in force (view \"in_force\"); else, for a caller who may read drafts (an editor or above, a named or group reviewer/approver, or a draft reader), the node's working copy (view \"draft\", with `revision` the open revision if there is one, else null); else the last derogated revision (view \"derogated\"); else unknown_code. A code nobody may see and a code that names nothing get the same unknown_code, byte for byte. With `rev`, the node's revision of that number (view \"revision\"; a revision is numbered when approved, so one in review has no number yet); a reader is given published revisions only, and any other number is unknown_revision. A code is never freed: an old code of a renumbered node still resolves, and `current_code` is the node's code now. Read access as kb/review.in_force; an unknown KB and a non-member get the gate's one refusal. A KB with review off is refused review_not_enabled, after the membership check, so it tells a non-member nothing. Records nothing.",
+  "transport": {
+    "http": "POST /",
+    "headers": {
+      "Authorization": "Bearer <the person's IdP access token for this daemon's audience>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "name": "in force",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 81,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 81,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-1",
+          "current_code": "PRO-1",
+          "node_id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+          "view": "in_force",
+          "title": "Purchasing",
+          "revision": {
+            "revision_id": "rv-01a7c2-1",
+            "rev": 1,
+            "state": "in_force",
+            "since": "2000-01-06T11:00:00.000Z",
+            "title": "Purchasing",
+            "approval_record": "signed_pdf",
+            "signed_pdf_sha256": "f7c6988ef6a00e55746c4e675557f9bc0690b0f87e613103a618a6b0c348e486",
+            "rendered_pdf_sha256": "8f2e4d6c8a0b2d4f6e8a0c2e4f6a8b0d2f4e6a8c0b2d4f6e8a0c2e4f6a8b0d2f"
+          }
+        }
+      }
+    },
+    {
+      "name": "no revision in force; the caller reads drafts",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-7"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 82,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-7",
+          "current_code": "IT-7",
+          "node_id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+          "view": "draft",
+          "title": "Returns (draft title)",
+          "revision": {
+            "revision_id": "rv-02b8d3-1",
+            "rev": null,
+            "state": "in_review",
+            "since": null,
+            "title": "Returns",
+            "approval_record": "act",
+            "signed_pdf_sha256": null,
+            "rendered_pdf_sha256": null
+          }
+        }
+      }
+    },
+    {
+      "name": "a draft with no open revision",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-8"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 83,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-8",
+          "current_code": "IT-8",
+          "node_id": "8b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
+          "view": "draft",
+          "title": "Loading dock",
+          "revision": null
+        }
+      }
+    },
+    {
+      "name": "revision-pinned",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 84,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-1",
+          "rev": 0
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 84,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-1",
+          "current_code": "PRO-1",
+          "node_id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+          "view": "revision",
+          "title": "Purchasing",
+          "revision": {
+            "revision_id": "rv-00a001-1",
+            "rev": 0,
+            "state": "superseded",
+            "since": "2000-01-01T00:00:00.000Z",
+            "title": "Purchasing",
+            "approval_record": "signed_pdf",
+            "signed_pdf_sha256": "0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
+            "rendered_pdf_sha256": null
+          }
+        }
+      }
+    },
+    {
+      "name": "an old code of a renumbered node",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-9"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 85,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-9",
+          "current_code": "PRO-1",
+          "node_id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+          "view": "in_force",
+          "title": "Purchasing",
+          "revision": {
+            "revision_id": "rv-01a7c2-1",
+            "rev": 1,
+            "state": "in_force",
+            "since": "2000-01-06T11:00:00.000Z",
+            "title": "Purchasing",
+            "approval_record": "signed_pdf",
+            "signed_pdf_sha256": "f7c6988ef6a00e55746c4e675557f9bc0690b0f87e613103a618a6b0c348e486",
+            "rendered_pdf_sha256": "8f2e4d6c8a0b2d4f6e8a0c2e4f6a8b0d2f4e6a8c0b2d4f6e8a0c2e4f6a8b0d2f"
+          }
+        }
+      }
+    }
+  ],
+  "fields": {
+    "view": "in_force | draft | derogated | revision. Only \"draft\" shows content that is not published; the band marks it as a draft.",
+    "title": "The title of what the view shows: the frozen revision's, or for \"draft\" the working copy's.",
+    "revision": "null only for a draft with no open revision. `rev` is the number approval gave it, null while it is in review. `since` is when it entered into force, null if it never did. `signed_pdf_sha256` and `rendered_pdf_sha256` are the current, unannulled attachments of that revision, for the …/pdf route (signed, else rendered); fetch the bytes from /kb/<kb_id>/blobs/<sha256>."
+  },
+  "refusals": [
+    {
+      "case": "no such code, or one the caller may not see (a reader asking for a draft-only code)",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 90,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-7"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 90,
+        "error": {
+          "code": -32603,
+          "message": "no such document code in this KB",
+          "data": {
+            "kind": "unknown_code"
+          }
+        }
+      }
+    },
+    {
+      "case": "a revision number the node lacks, or a draft's revision asked by a reader",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "PRO-1",
+          "rev": 7
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "error": {
+          "code": -32603,
+          "message": "no such revision in this KB",
+          "data": {
+            "kind": "unknown_revision"
+          }
+        }
+      }
+    },
+    {
+      "case": "not a code",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "pro 1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "error": {
+          "code": -32602,
+          "message": "code is a KB prefix, a dash and a number (PRO-1)",
+          "data": {
+            "kind": "invalid_params",
+            "param": "code"
+          }
+        }
+      }
+    },
+    {
+      "case": "unknown KB or non-member: the gate's one refusal",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 93,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          "code": "PRO-1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 93,
+        "error": {
+          "code": -32603,
+          "message": "not a member of this KB",
+          "data": {
+            "kind": "not_member"
+          }
+        }
+      }
+    },
+    {
+      "case": "review is off for the KB",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 94,
+        "method": "kb/review.by_code",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "code": "IT-4"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 94,
+        "error": {
+          "code": -32603,
+          "message": "publication review is not enabled for this KB",
+          "data": {
+            "kind": "review_not_enabled"
+          }
+        }
+      }
+    }
+  ]
+}
