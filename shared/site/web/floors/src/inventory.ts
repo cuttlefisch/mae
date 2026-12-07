@@ -310,14 +310,19 @@ export interface InventoryRefs extends Inventory {
  * The inventory's references: stacks, members, panels, subnets and every end
  * are map nodes; every cited source is listed in `sources`. An error may name
  * any node (a model, a source), so its node is not checked.
+ *
+ * `sourcesListed` false: the model has no `sources` table, or an empty one,
+ * as a producer before E11 wrote it. Its citations are then not checked, so
+ * that model still draws, with no source shown for any row (inspect's
+ * `cite`); a table that lists sources and lacks a cited one is still refused.
  */
-export function checkInventory(m: InventoryRefs): void {
+export function checkInventory(m: InventoryRefs, sourcesListed = true): void {
   const nodes = new Set(m.nodes.map((n) => n.id));
   const node = (id: string, where: string) => {
     if (!nodes.has(id)) throw new ModelError(`${where}: no map node "${id}" in the model`);
   };
   const cited = (id: string | undefined, where: string) => {
-    if (id !== undefined && !(id in m.sources))
+    if (sourcesListed && id !== undefined && !(id in m.sources))
       throw new ModelError(`${where}: the source "${id}" is not in "sources"`);
   };
   m.nodes.forEach((n, i) => cited(n.source, `nodes[${i}].source`));

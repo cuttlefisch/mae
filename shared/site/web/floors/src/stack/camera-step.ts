@@ -82,6 +82,14 @@ export const TILT_MAX = 90;
 /** Half the fitted view to an eighth of it; as the existing mount. */
 export const ZOOM_MIN = 0.5;
 export const ZOOM_MAX = 8;
+/**
+ * SPIKE: the narrowest span, in world units, the canvas's shorter side may show.
+ * A stack's zoom is relative to its radius, so a fixed ZOOM_MAX stops a large
+ * stack short of its detail; past ZOOM_MAX, the limit is this span instead.
+ */
+export const MIN_VIEW_SPAN = 8;
+/** The zoom limit for a stack: ZOOM_MAX, or MIN_VIEW_SPAN across the shorter side if that is closer. */
+export const zoomMax = (bounds: Bounds) => Math.max(ZOOM_MAX, (2 * bounds.radius) / MIN_VIEW_SPAN);
 /** One step of + / − or of one wheel notch, as the graph views use. */
 export const ZOOM_STEP = 1.25;
 /** The wheel delta, in px, of one notch in the main browsers (Chrome and Firefox report 100). */
@@ -131,7 +139,7 @@ export function homeCamera(bounds: Bounds, view?: Omit<CameraView, "bounds">): S
   if (!(w > 0 && h > 0 && u1 > u0 && v1 > v0)) return sphere;
   // px per unit to fit; as a zoom, through pixelsPerUnit's own scale
   const fit = Math.min(w / (u1 - u0), h / (v1 - v0));
-  const zoom = clamp(fit / pixelsPerUnit(1, { ...view, bounds }), ZOOM_MIN, ZOOM_MAX);
+  const zoom = clamp(fit / pixelsPerUnit(1, { ...view, bounds }), ZOOM_MIN, zoomMax(bounds));
   const s = pixelsPerUnit(zoom, { ...view, bounds });
   // the inner rectangle's centre, from the canvas's, in px (y down)
   const dx = (i.left - i.right) / 2;
@@ -173,7 +181,7 @@ function settleTarget(t: P3, cam: Pick<StackCamera, "yaw" | "tilt">, bounds: Bou
 function settle(cam: StackCamera, bounds: Bounds): StackCamera {
   const yaw = ((cam.yaw % 360) + 360) % 360;
   const tilt = clamp(cam.tilt, TILT_MIN, TILT_MAX);
-  const zoom = clamp(cam.zoom, ZOOM_MIN, ZOOM_MAX);
+  const zoom = clamp(cam.zoom, ZOOM_MIN, zoomMax(bounds));
   return { yaw, tilt, zoom, target: settleTarget(cam.target, { yaw, tilt }, bounds) };
 }
 
@@ -219,7 +227,7 @@ function pan(cam: StackCamera, dx: number, dy: number, view: CameraView): StackC
 
 /** Zoom by `factor` about the pixel (x, y): the world point there stays there. */
 function zoomAt(cam: StackCamera, factor: number, x: number, y: number, view: CameraView) {
-  const zoom = clamp(cam.zoom * factor, ZOOM_MIN, ZOOM_MAX);
+  const zoom = clamp(cam.zoom * factor, ZOOM_MIN, zoomMax(view.bounds));
   const k = 1 / pixelsPerUnit(cam.zoom, view) - 1 / pixelsPerUnit(zoom, view);
   const pose = axes(cam, view.bounds);
   const ox = x - view.width / 2;

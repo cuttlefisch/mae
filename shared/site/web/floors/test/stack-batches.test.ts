@@ -342,7 +342,8 @@ describe("links", () => {
       }
       const bt = buildBatches(sc, paint(links));
       expect(bt.shapes.size).toBe(SHAPES.length);
-      expect(Object.keys(bt.lines).sort()).toEqual(["rest", "selected"]);
+      // "away": rest links on no focused floor, drawn fainter (the floor focus)
+      expect(Object.keys(bt.lines).sort()).toEqual(["away", "rest", "selected"]);
       expect(bt.lines.selected).toBeInstanceOf(Float32Array);
     }
   });

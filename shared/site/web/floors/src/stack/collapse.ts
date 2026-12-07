@@ -254,14 +254,35 @@ function collapseFloor(
     const s = size(t.floor, r.key);
     return s !== undefined && holdsTarget(s, screen, hit);
   };
+  // SPIKE: a child that does not open stands as one chip at its centre; the
+  // parent stays open while those chips are apart (aggregation, not culling).
+  const centreOf = (r: TreeRegion): ScreenVec | undefined => {
+    const s = size(t.floor, r.key) as { x?: number; z?: number } | undefined;
+    if (s?.x === undefined || s.z === undefined) return undefined;
+    return screen([s.x, 0, s.z]);
+  };
+  const chipsApart = (cs: readonly TreeRegion[]): boolean => {
+    const at = cs.map(centreOf);
+    for (let i = 0; i < at.length; i++) {
+      const a = at[i];
+      if (!a) return false;
+      for (let j = i + 1; j < at.length; j++) {
+        const b = at[j];
+        if (!b || !apart({ x: a.x - b.x, y: a.y - b.y }, hit, clear)) return false;
+      }
+    }
+    return true;
+  };
+  const glyph = (r: TreeRegion) => r.elevation !== undefined && !holds(r);
   const memo = new Map<string, boolean>();
   const open = (r: TreeRegion): boolean => {
     const known = memo.get(r.key);
     if (known !== undefined) return known;
+    const shut = r.children.filter((c) => (c.elevation ? glyph(c) : !(open(c) || holds(c))));
     const ok =
       !forced.has(r.key) &&
       (r.elevation !== undefined || leavesClickable(screen, hit, r.members.length, clear)) &&
-      r.children.every((c) => (c.elevation ? holds(c) : open(c) || holds(c)));
+      chipsApart(shut);
     memo.set(r.key, ok);
     return ok;
   };
@@ -280,7 +301,7 @@ function collapseFloor(
     return n;
   };
   const walk = (r: TreeRegion) => {
-    if (r.elevation === undefined && !open(r)) {
+    if (r.elevation === undefined ? !open(r) : glyph(r)) {
       const end = collapsedEnd(t.floor, r.key);
       const count = hide(r, end);
       regions.set(end, { floor: t.floor, key: r.key, id: r.id, role: r.role, end, count });

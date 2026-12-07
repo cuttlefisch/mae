@@ -31,6 +31,7 @@ import type { FocusGraph } from "../src/stack/focus-graph";
 import { cameraPose, stackBounds } from "../src/stack/batches";
 import { homeCamera } from "../src/stack/camera-step";
 import { groupTree } from "../src/stack/group-tree";
+import { FOLD_ALIKE } from "../src/stack/collapse";
 import { parseModel } from "../src/model";
 import { portPath } from "../src/faceplate";
 import { exampleDoc } from "./fixture";
@@ -972,17 +973,17 @@ describe("Home's room for the floor labels", () => {
   });
 });
 
-describe("crowded rooms fold at Home", () => {
+describe("crowded rooms fold at Home when the host asks", () => {
   const press = (k: string) =>
     canvasOf().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
   const [floor, room] = ["layer:physical", "r:room:open-plan"];
 
   it("folds the room of desks at Home and further out, and opens it zoomed in past Home", async () => {
-    // the shipped default, mounted directly: `open` turns the fold off
+    // a host asking for the fold (the default folds nothing so: see below)
     root = document.createElement("div");
     document.body.append(root);
     const r = fake(true, true);
-    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es", foldAlike: FOLD_ALIKE });
     views.push(v);
     await frame();
     expect(v.regionFolded(floor, room)).toBe("self");
@@ -1018,9 +1019,20 @@ describe("crowded rooms fold at Home", () => {
     expect(await at(0)).toBe(false);
     expect(await at(4)).toBe("self");
     expect(await at(5)).toBe(false);
-    // a count that is not a whole number from 0 up is the default
-    expect(await at(4.5)).toBe("self");
-    expect(await at(-1)).toBe("self");
+    // a count that is not a whole number from 0 up folds nothing, as no count does
+    expect(await at(4.5)).toBe(false);
+    expect(await at(-1)).toBe(false);
+  });
+
+  it("folds no crowded room unless the host asks: what is clickable stays drawn at Home", async () => {
+    // the shipped default, mounted directly: `open` passes foldAlike itself
+    root = document.createElement("div");
+    document.body.append(root);
+    const r = fake(true, true);
+    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    views.push(v);
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe(false);
   });
 });
 
@@ -1160,7 +1172,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("lights a collapsed region when what it hides is selected", async () => {
-    const { v, r } = await zoomedOut();
+    const { v, r, home } = await zoomedOut();
     const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
     const member = nodeButtons().find((b) => !drawn.has(b.dataset.id!))!.dataset.id!;
     expect(collapsedLabels().some((e) => e.dataset.lit)).toBe(false);
@@ -1178,6 +1190,9 @@ describe("regions too small to click collapse to a count (B11)", () => {
       .map((e) => e.dataset.floor!)
       .find((f) => f !== floor)!;
     v.focus(other);
+    await frame();
+    // focusing frames the floor (a new zoom); back out to where the chip is one
+    v.setCamera({ zoom: home / 3 });
     await frame();
     expect(lit[0]!.hidden).toBe(false);
     const unlit = collapsedLabels().filter((e) => e.dataset.floor === floor && !e.dataset.lit);

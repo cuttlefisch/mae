@@ -84,14 +84,23 @@ const INITIAL_THEME: StackTheme = {
   slab: "#e9ebef",
   rim: "#9aa3b0",
   linkRest: "#56606e",
-  linkRestOpacity: "0.35",
+  linkRestOpacity: "0.1",
   linkSelected: "#d9480f",
   conflict: "#c2255c",
 };
 
-/** Opacities of a focused floor and of a context floor (one out of focus). */
-const SLAB_OPACITY = { focused: 0.72, context: 0.3 };
-const LINE_OPACITY = { focused: 0.9, context: 0.3 };
+/**
+ * Opacities of a focused floor and of a context floor (one out of focus). A
+ * context floor is a ghost: at 0.3 the floors above a focused one still
+ * veiled it (seen on the real map), so its slab, rims and solids keep only
+ * enough to say where it is.
+ */
+const SLAB_OPACITY = { focused: 0.72, context: 0.06 };
+const LINE_OPACITY = { focused: 0.9, context: 0.12 };
+/** A context floor's solids: see-through, and drawn without hiding what is behind them. */
+const CONTEXT_SOLID_OPACITY = 0.1;
+/** The links away from a focused floor, as a share of the rest links' opacity. */
+const AWAY_LINK_SHARE = 0.3;
 /** Link widths in CSS px. */
 const SELECTED_WIDTH = 3;
 const REST_WIDTH = 1.3;
@@ -162,6 +171,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       }),
     ]),
   );
+  // a context floor's solids: the same shapes, see-through
+  const ghostMaterial = new MeshStandardMaterial({
+    roughness: 0.55,
+    metalness: 0.05,
+    transparent: true,
+    opacity: CONTEXT_SOLID_OPACITY,
+    depthWrite: false,
+  });
   // rack elevations (B9): one unit box, scaled per instance to a block or a mark
   const unitBox = new BoxGeometry(1, 1, 1);
   const blockMaterial = new MeshStandardMaterial({
@@ -204,9 +221,16 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     transparent: true,
     opacity: restOpacity(""),
   });
+  const awayMaterial = new LineMaterial({
+    linewidth: REST_WIDTH,
+    worldUnits: false,
+    transparent: true,
+    opacity: restOpacity("") * AWAY_LINK_SHARE,
+  });
   const selectedLine = new LineSegments2(new LineSegmentsGeometry(), selectedMaterial);
   const restLine = new LineSegments2(new LineSegmentsGeometry(), restMaterial);
-  for (const l of [selectedLine, restLine]) {
+  const awayLine = new LineSegments2(new LineSegmentsGeometry(), awayMaterial);
+  for (const l of [selectedLine, restLine, awayLine]) {
     l.renderOrder = 3;
     l.visible = false;
     l.frustumCulled = false;
@@ -218,7 +242,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   let bounds: Bounds = { centre: [0, 0, 0], radius: 6 };
   let floors: FloorObjects[] = [];
   let meshes = new Map<ShapeName, InstancedMesh>();
+  /** Per shape, the same instances see-through: each drawn in one of the two. */
+  let ghosts = new Map<ShapeName, InstancedMesh>();
   let blockMesh: InstancedMesh | null = null;
+  let blockGhost: InstancedMesh | null = null;
+  /** Each instance's own matrix, by shape, and the blocks', to move between a mesh and its ghost. */
+  let matrices = new Map<ShapeName, Matrix4[]>();
+  let blockMatrices: Matrix4[] = [];
+  let floorOfNode = new Map<string, string>();
   let markMeshes: InstancedMesh[] = [];
   let current: Paint | null = null;
   let theme = INITIAL_THEME;
@@ -257,6 +288,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     selectedMaterial.color.set(toHex(theme.linkSelected));
     restMaterial.color.set(toHex(theme.linkRest));
     restMaterial.opacity = restOpacity(theme.linkRestOpacity);
+    awayMaterial.color.set(toHex(theme.linkRest));
+    awayMaterial.opacity = restMaterial.opacity * AWAY_LINK_SHARE;
   }
 
   function clearScene(): void {
@@ -266,39 +299,64 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       f.lines.geometry.dispose();
     }
     floors = [];
-    for (const m of meshes.values()) {
+    for (const m of [...meshes.values(), ...ghosts.values()]) {
       root.remove(m);
       m.dispose(); // the instance buffers; the shared geometry stays
     }
     meshes = new Map();
-    for (const m of [blockMesh, ...markMeshes]) {
+    ghosts = new Map();
+    matrices = new Map();
+    for (const m of [blockMesh, blockGhost, ...markMeshes]) {
       if (m === null) continue;
       root.remove(m);
       m.dispose();
     }
     blockMesh = null;
+    blockGhost = null;
+    blockMatrices = [];
     markMeshes = [];
   }
 
   function applyRoles(): void {
     if (placement === null) return;
-    for (const [shape, list] of placement.shapes) {
-      const mesh = meshes.get(shape);
-      if (mesh === undefined) continue;
+    const colour = (list: readonly { id: string }[], ms: (InstancedMesh | null | undefined)[]) => {
+      for (const mesh of ms) {
+        if (!mesh) continue;
+        list.forEach((inst, i) => {
+          const role = current === null ? "rest" : roleOf(current, inst.id);
+          mesh.setColorAt(i, roleColours.get(role) as Color);
+        });
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    };
+    for (const [shape, list] of placement.shapes)
+      colour(list, [meshes.get(shape), ghosts.get(shape)]);
+    colour(placement.blocks, [blockMesh, blockGhost]);
+  }
+
+  /** Each instance in its mesh when its floor is in focus, else in the ghost; the other holds it at scale 0. */
+  function applyFocus(): void {
+    if (placement === null) return;
+    const focus = current?.focus ?? null;
+    const none = new Matrix4().makeScale(0, 0, 0);
+    const split = (
+      list: readonly { id: string }[],
+      own: Matrix4[],
+      mesh: InstancedMesh | null | undefined,
+      ghost: InstancedMesh | null | undefined,
+    ) => {
+      if (!mesh || !ghost) return;
       list.forEach((inst, i) => {
-        const role = current === null ? "rest" : roleOf(current, inst.id);
-        mesh.setColorAt(i, roleColours.get(role) as Color);
+        const near = focus === null || floorOfNode.get(inst.id) === focus;
+        mesh.setMatrixAt(i, near ? own[i]! : none);
+        ghost.setMatrixAt(i, near ? none : own[i]!);
       });
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
-    if (blockMesh !== null) {
-      const mesh = blockMesh;
-      placement.blocks.forEach((b, i) => {
-        const role = current === null ? "rest" : roleOf(current, b.id);
-        mesh.setColorAt(i, roleColours.get(role) as Color);
-      });
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+      mesh.instanceMatrix.needsUpdate = true;
+      ghost.instanceMatrix.needsUpdate = true;
+    };
+    for (const [shape, list] of placement.shapes)
+      split(list, matrices.get(shape) ?? [], meshes.get(shape), ghosts.get(shape));
+    split(placement.blocks, blockMatrices, blockMesh, blockGhost);
   }
 
   /** An instanced mesh of unit boxes, each scaled to its own size. */
@@ -330,6 +388,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
   function applyPaint(): void {
     applyRoles();
+    applyFocus();
     const focus = current?.focus ?? null;
     for (const f of floors) {
       const k = focus === null || f.id === focus ? "focused" : "context";
@@ -337,13 +396,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       f.lines.material = lineMats[k];
     }
     if (data === null || placement === null || current === null) {
-      setLine(selectedLine, new Float32Array(0));
-      setLine(restLine, new Float32Array(0));
+      for (const l of [selectedLine, restLine, awayLine]) setLine(l, new Float32Array(0));
       return;
     }
     const lines = lineBatches(data, current, placement);
     setLine(selectedLine, lines.selected);
     setLine(restLine, lines.rest);
+    setLine(awayLine, lines.away);
   }
 
   applyTheme();
@@ -354,6 +413,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       clearScene();
       data = scene;
       placement = placeInstances(scene);
+      floorOfNode = new Map(scene.nodes.map((n) => [n.id, n.floor]));
       for (const f of scene.floors) {
         const slab = new Mesh(slabGeometryFor(f.width, f.depth), slabMats.focused);
         slab.position.y = f.y;
@@ -379,16 +439,33 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
           solidMaterials.get(shape) as MeshStandardMaterial,
           list.length,
         );
-        list.forEach((inst, i) => {
-          m4.compose(p.set(...inst.position), q, s.set(inst.scale, inst.scale, inst.scale));
-          mesh.setMatrixAt(i, m4);
-        });
+        const own = list.map((inst) =>
+          m4.compose(p.set(...inst.position), q, s.set(inst.scale, inst.scale, inst.scale)).clone(),
+        );
+        own.forEach((m, i) => mesh.setMatrixAt(i, m));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
+        const ghost = new InstancedMesh(
+          geometries.get(shape) as BufferGeometry,
+          ghostMaterial,
+          list.length,
+        );
+        own.forEach((m, i) => ghost.setMatrixAt(i, m));
+        ghost.computeBoundingSphere();
+        ghost.renderOrder = 2;
+        matrices.set(shape, own);
         meshes.set(shape, mesh);
-        root.add(mesh);
+        ghosts.set(shape, ghost);
+        root.add(mesh, ghost);
       }
-      if (placement.blocks.length > 0) blockMesh = boxes(placement.blocks, blockMaterial);
+      if (placement.blocks.length > 0) {
+        blockMesh = boxes(placement.blocks, blockMaterial);
+        blockGhost = boxes(placement.blocks, ghostMaterial);
+        blockGhost.renderOrder = 2;
+        blockMatrices = placement.blocks.map((b) =>
+          m4.compose(p.set(...b.position), q, s.set(...b.size)).clone(),
+        );
+      }
       for (const kind of ["ghost", "conflict"] as const) {
         const list = placement.marks[kind];
         if (list.length === 0) continue;
@@ -424,6 +501,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       gl.setSize(width, height, false);
       selectedMaterial.resolution.set(width, height);
       restMaterial.resolution.set(width, height);
+      awayMaterial.resolution.set(width, height);
       applyCamera();
     },
 
@@ -441,18 +519,20 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
     destroy(): void {
       clearScene();
-      for (const l of [selectedLine, restLine]) {
+      for (const l of [selectedLine, restLine, awayLine]) {
         root.remove(l);
         l.geometry.dispose();
       }
       for (const g of geometries.values()) g.dispose();
       unitBox.dispose();
       blockMaterial.dispose();
+      ghostMaterial.dispose();
       for (const m of Object.values(markMaterials)) m.dispose();
       for (const m of solidMaterials.values()) m.dispose();
       for (const group of [slabMats, lineMats]) for (const m of Object.values(group)) m.dispose();
       selectedMaterial.dispose();
       restMaterial.dispose();
+      awayMaterial.dispose();
       gl.dispose();
       try {
         gl.forceContextLoss();

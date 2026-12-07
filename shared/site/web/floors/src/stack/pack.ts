@@ -124,11 +124,23 @@ function leafGrid(ids: readonly string[]): Box {
   };
 }
 
-/** Boxes in shelves of REGIONS_PER_SHELF, each shelf as deep as its deepest box. */
+/**
+ * SPIKE: boxes per shelf for `n` siblings: REGIONS_PER_SHELF doubled until it
+ * is at least sqrt(n), so the shelves stay near square. It depends on the
+ * count alone and changes only when the count crosses 16, 64, 256, ...: within
+ * a step, an appended sibling still moves nothing before it.
+ */
+export function shelfWidth(n: number): number {
+  let w = REGIONS_PER_SHELF;
+  while (w * w < n) w *= 2;
+  return w;
+}
+
+/** Boxes in shelves of shelfWidth(count), each shelf as deep as its deepest box. */
 function shelves(boxes: readonly Box[]): Box {
   const rows: Box[][] = [];
-  for (let i = 0; i < boxes.length; i += REGIONS_PER_SHELF)
-    rows.push(boxes.slice(i, i + REGIONS_PER_SHELF));
+  const per = shelfWidth(boxes.length);
+  for (let i = 0; i < boxes.length; i += per) rows.push(boxes.slice(i, i + per));
   const rowW = (r: Box[]) => r.reduce((s, b) => s + b.w, 0) + REGION_GAP * (r.length - 1);
   const rowD = (r: Box[]) => Math.max(...r.map((b) => b.d));
   return {

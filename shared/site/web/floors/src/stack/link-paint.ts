@@ -26,7 +26,7 @@ export const LINK_PAINT_VARS: Readonly<Record<LinkPaint, string>> = {
 export const LINK_REST_OPACITY_VAR = "--floors-link-rest-opacity";
 
 /** The rest links' opacity when the theme's variable is not a number in 0..1. */
-export const REST_OPACITY_FALLBACK = 0.35;
+export const REST_OPACITY_FALLBACK = 0.1;
 
 /**
  * The rest links' opacity from the theme's variable: a number in 0..1, else

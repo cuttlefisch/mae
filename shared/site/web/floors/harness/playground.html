@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floors playground</title>
+    <style>
+      /*@floors-css@*/
+    </style>
+    <style>
+      html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
+      :root[data-mode="dark"] body { background: #1e1e1e; color: #e6e6e6; }
+      body { display: flex; flex-direction: column; }
+      form { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 10px 16px; align-items: center; }
+      label { display: flex; gap: 6px; align-items: center; }
+      #stage { flex: 1 1 auto; min-height: 0; }
+      /* the label halo variants under comparison */
+      #stage[data-halo="slab"] .mae-floors3d-label,
+      #stage[data-halo="slab"] .mae-floors3d-region {
+        text-shadow: 0 0 2px var(--floors-slab), 0 0 1px var(--floors-slab);
+      }
+      #stage[data-halo="outline"] .mae-floors3d-label,
+      #stage[data-halo="outline"] .mae-floors3d-region {
+        text-shadow:
+          -1px 0 var(--floors-slab), 1px 0 var(--floors-slab),
+          0 -1px var(--floors-slab), 0 1px var(--floors-slab);
+      }
+      #stage[data-halo="none"] .mae-floors3d-label,
+      #stage[data-halo="none"] .mae-floors3d-region {
+        text-shadow: none;
+      }
+    </style>
+  </head>
+  <body>
+    <form onsubmit="return false">
+      <strong>Floors playground</strong>
+      <label>Rooms
+        <select id="rooms"><option>4</option><option>8</option><option selected>16</option><option>32</option></select>
+      </label>
+      <label>Racks per room
+        <select id="racks"><option selected>6</option><option>12</option></select>
+      </label>
+      <label>Opens on
+        <select id="fit">
+          <option value="stack" selected>A: the whole stack (today)</option>
+          <option value="floor">B: one floor, focused</option>
+        </select>
+      </label>
+      <label>Floor
+        <select id="floor"></select>
+      </label>
+      <label>Links
+        <input id="links" type="range" min="0.02" max="0.5" step="0.01" value="0.1" />
+        <output id="links-value">0.10</output>
+      </label>
+      <label>Theme
+        <select id="theme"><option value="light" selected>light</option><option value="dark">dark</option></select>
+      </label>
+      <label>Label halo
+        <select id="halo">
+          <option value="current" selected>1: today (page colour, blurred)</option>
+          <option value="slab">2: slab colour, light blur</option>
+          <option value="outline">3: slab colour, crisp 1 px</option>
+          <option value="none">4: none</option>
+        </select>
+      </label>
+    </form>
+    <div id="stage"></div>
+    <script>
+      /*@playground-js@*/
+    </script>
+  </body>
+</html>

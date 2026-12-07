@@ -5,7 +5,9 @@
    Links (Amendment 2, B7): every link is drawn in --floors-link-rest at
    --floors-link-rest-opacity (decoration); the selection's links are opaque in
    --floors-link-selected, which keeps 3:1 against --floors-slab (WCAG 1.4.11,
-   test/stack-link-paint.test.ts). A rack elevation's conflict mark
+   test/stack-link-paint.test.ts). The rest opacity is 0.1 in light and 0.15
+   in dark, chosen by eye on the real map (2026-12-07): at 0.35 the rest links
+   veiled the floors read through them; dark needs more to show at all. A rack elevation's conflict mark
    (Amendment 3, B9) is --floors-conflict, also 3:1 against the slab and never
    the accent, which means the selection. */
 .mae-floors3d {
@@ -18,7 +20,7 @@
   --floors-text: #2b2f36;
   --floors-panel: #ffffff;
   --floors-link-rest: var(--floors-ink);
-  --floors-link-rest-opacity: 0.35;
+  --floors-link-rest-opacity: 0.1;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #c2255c;
   position: relative;
@@ -40,7 +42,7 @@
   --floors-text: #e6e6e6;
   --floors-panel: #2b2b2b;
   --floors-link-rest: var(--floors-ink);
-  --floors-link-rest-opacity: 0.35;
+  --floors-link-rest-opacity: 0.15;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #f06595;
 }
@@ -55,7 +57,7 @@
     --floors-text: #e6e6e6;
     --floors-panel: #2b2b2b;
     --floors-link-rest: var(--floors-ink);
-    --floors-link-rest-opacity: 0.35;
+    --floors-link-rest-opacity: 0.15;
     --floors-link-selected: var(--floors-accent);
     --floors-conflict: #f06595;
   }

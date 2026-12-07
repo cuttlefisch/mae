@@ -31,7 +31,6 @@ import {
   collapsedLinks,
   collapsedScene,
   crowdedRegions,
-  FOLD_ALIKE,
   foldSeen,
   hiddenRegion,
   isFolded,
@@ -50,7 +49,7 @@ import {
   isDrag,
   pixelsPerUnit,
   step,
-  ZOOM_MAX,
+  zoomMax,
   type CameraView,
   type Gesture,
 } from "./camera-step";
@@ -182,6 +181,12 @@ export interface StackOptions {
   onCamera?: (camera: StackCamera) => void;
   onSelect?: (id: string | null) => void;
   onFocus?: (floor: string | null) => void;
+  /**
+   * The floor to open focused on (a floor id), framed at Home; the others are
+   * drawn as faint context. An id the model does not hold is ignored. Default:
+   * no floor focused, Home framing the whole stack.
+   */
+  focus?: string;
   /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
   anchorFor?: (id: string) => DOMRect | null;
   /**
@@ -211,8 +216,10 @@ export interface StackOptions {
   /**
    * At Home and further out, a room holding this many leaves of one kind or
    * more is folded into its count (`crowdedRegions`); zooming in past Home
-   * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
-   * is not a whole number from 0 up is the default.
+   * opens it. Default 0: nothing folds this way, and a region folds only when
+   * what it holds is too small on screen to click (the owner's decision,
+   * 2026-12-07: folding hid too much at Home). FOLD_ALIKE (4) is the value
+   * that was the default. A value that is not a whole number from 0 up is 0.
    */
   foldAlike?: number;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
@@ -296,7 +303,7 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   slab: ["--floors-slab", "#e9ebef"],
   rim: ["--floors-rim", "#9aa3b0"],
   linkRest: ["--floors-link-rest", "#56606e"],
-  linkRestOpacity: ["--floors-link-rest-opacity", "0.35"],
+  linkRestOpacity: ["--floors-link-rest-opacity", "0.1"],
   linkSelected: ["--floors-link-selected", "#d9480f"],
   conflict: ["--floors-conflict", "#c2255c"],
 };
@@ -625,14 +632,17 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const scene = sceneFor(model, trees);
   const bounds: Bounds = stackBounds(scene);
   let selected: string | null = null;
-  let focused: string | null = null;
+  let focused: string | null =
+    options.focus !== undefined && model.floors.some((f) => f.id === options.focus)
+      ? options.focus
+      : null;
   let camera: StackCamera = clampCamera(options.camera, bounds);
   let highlighted = new Set<string>();
   /** The nodes on the path of the port picked in the view's faceplate panel. */
   let onPath = new Set<string>();
   let here: string[] = options.here ?? [];
   let hereOn = options.showHere ?? (own ? loadHere(true) : true);
-  let paint: Paint = paintFor(model, trees, null, null, options.filters);
+  let paint: Paint = paintFor(model, trees, null, focused, options.filters);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
   /** The nodes with a faceplate (B12): a port table with a cell or a logical row. */
@@ -663,17 +673,22 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // stage: each stands left of its slab's leftmost corner, and the lowest
   // slab's is the hull's (a); one that does not fit stands inside its rim.
   const widestLayer = Math.max(0, ...scene.floors.map((f) => measure.layer(f.label)));
+  /** What Home frames: the focused floor's slab, else every slab (the stack's hull). */
+  const framed = (): Bounds => {
+    const f = focused === null ? undefined : floorById.get(focused);
+    return f ? { ...bounds, hull: slabCorners(f) } : bounds;
+  };
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
-    bounds,
+    bounds: framed(),
     inset: { left: homeLabelRoom(widestLayer, stage.clientWidth), right: 0, top: 0, bottom: 0 },
   });
   // Home, framed, once the stage has a size; until the reader moves the
   // camera, a resize (a host's panel opening) frames it again.
   let atHome = options.camera === undefined;
   if (stage.clientWidth > 0 && stage.clientHeight > 0)
-    camera = clampCamera(options.camera, bounds, cameraView());
+    camera = clampCamera(options.camera, framed(), cameraView());
   /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
   const standsAt = (id: string): P3 | undefined =>
     sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
@@ -697,26 +712,28 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const clearanceOf = (k: unknown) =>
     (typeof k === "number" && Number.isFinite(k) && k > 0 ? k : DEFAULT_CLEARANCE) * HIT + SNAP_PX;
   let clear = clearanceOf(options.collapseClearance);
-  /** The rooms folded at Home and further out: FOLD_ALIKE leaves or more of one kind. */
+  /** The rooms folded at Home and further out: `foldAlike` leaves or more of one kind (none by default). */
   const alike = options.foldAlike;
   const crowded =
-    alike === 0
-      ? new Set<string>()
-      : crowdedRegions(
-          trees,
-          (id) => byId.get(id)?.kind,
-          typeof alike === "number" && Number.isInteger(alike) && alike > 0 ? alike : FOLD_ALIKE,
-        );
+    typeof alike === "number" && Number.isInteger(alike) && alike > 0
+      ? crowdedRegions(trees, (id) => byId.get(id)?.kind, alike)
+      : new Set<string>();
   /**
-   * What a camera at `zoom`, at the current angles, collapses; nothing before
-   * the stage has a size. At Home's zoom or below, the crowded rooms fold too.
+   * What a camera at `zoom` collapses; nothing before the stage has a size. At
+   * Home's zoom or below, the crowded rooms fold too.
+   *
+   * Sizes are measured at the camera's yaw but never at a tilt past Home's:
+   * tilting toward side-on squashes a slab's depth toward nothing, and
+   * measured there every floor folded to its chips at any zoom (seen on the
+   * real map). Toward top-down, sizes only grow, so less folds.
    */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
     if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
     const home = homeCamera(bounds, v).zoom;
     const k = pixelsPerUnit(zoom, v);
-    const { right, up } = cameraPose(camera, bounds);
+    const measured = { ...camera, tilt: Math.min(camera.tilt, HOME_ANGLES.tilt) };
+    const { right, up } = cameraPose(measured, bounds);
     return collapseFloors(
       trees,
       (f, key) => regionRect.get(`${f}\u0000${key}`),
@@ -732,7 +749,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (!folded(collapseAt(from))) return undefined;
     // zooming in only ever shows more (a test holds it), so the first open step is the least
     let z = from;
-    while (z < ZOOM_MAX && folded(collapseAt(z))) z = Math.min(ZOOM_MAX, z * OPEN_STEP);
+    while (z < zoomMax(bounds) && folded(collapseAt(z)))
+      z = Math.min(zoomMax(bounds), z * OPEN_STEP);
     return z;
   };
   const floorOf = (id: string) => sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
@@ -1260,7 +1278,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const resize = () => {
     renderer.resize(stage.clientWidth, stage.clientHeight);
     if (atHome && stage.clientWidth > 0 && stage.clientHeight > 0) {
-      camera = homeCamera(bounds, cameraView());
+      camera = homeCamera(framed(), cameraView());
       renderer.setCamera(camera);
     }
     schedule();
@@ -1548,6 +1566,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       openFocus();
       repaint();
       resize();
+      // picking a floor frames it (and clearing the focus frames the stack)
+      gesture({ kind: "reset" }, true);
       options.onFocus?.(focused);
     },
     setTheme(vars) {
@@ -1584,7 +1604,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       if (!point) return;
       const t = thinnest(id);
       // finite: the camera drops a gesture holding Infinity, centring and all
-      const thin = t < MIN_BLOCK_HIT ? Math.min(ZOOM_MAX, zoomToClick(t, camera.zoom)) : undefined;
+      const thin =
+        t < MIN_BLOCK_HIT ? Math.min(zoomMax(bounds), zoomToClick(t, camera.zoom)) : undefined;
       const open = zoomUntilOpen((c) => isFolded(c, id), thin ?? camera.zoom);
       const zoom = open ?? thin;
       gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
@@ -1636,6 +1657,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   applyTheme(options.theme);
   renderer.setCamera(camera);
   renderer.resize(stage.clientWidth, stage.clientHeight);
+  if (focused !== null) openFocus();
   repaint();
   return handle;
 }

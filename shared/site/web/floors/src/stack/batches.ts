@@ -232,6 +232,12 @@ export function stairCurve(upperBase: P3, lowerTop: P3): P3[] {
 export interface LineBatches {
   selected: Float32Array;
   rest: Float32Array;
+  /**
+   * With a focused floor, the rest links with neither end on it: drawn
+   * fainter than `rest`, so they do not veil the floor read through them.
+   * Empty when no floor is focused.
+   */
+  away: Float32Array;
 }
 
 /**
@@ -289,21 +295,31 @@ export function lineBatches(scene: Scene, paint: Paint, placement: Placement): L
     const y = floorY.get(r.floor);
     if (y !== undefined) pushRect(outline, r, slabTop(y) + CURVE_LIFT);
   }
+  const floorOf = new Map<string, string>(scene.nodes.map((n) => [n.id, n.floor]));
+  for (const [id, e] of scene.regionEnds) if (!floorOf.has(id)) floorOf.set(id, e.floor);
+  const focus = paint.focus;
+  const batchOf = (l: DrawnLink): keyof LineBatches =>
+    l.style === "selected"
+      ? "selected"
+      : focus !== null && floorOf.get(l.from) !== focus && floorOf.get(l.to) !== focus
+        ? "away"
+        : "rest";
   // sized up front: a fixed number of floats per link, half for a dashed one
-  const floats = (style: DrawnLink["style"]) =>
-    drawn.reduce((k, l) => k + (l.style === style ? segmentsOf(l) * 6 : 0), 0);
-  const selected = new Float32Array(floats("selected") + outline.length);
-  const rest = new Float32Array(floats("rest"));
-  let oSel = 0;
-  let oRest = 0;
+  const floats = (batch: keyof LineBatches) =>
+    drawn.reduce((k, l) => k + (batchOf(l) === batch ? segmentsOf(l) * 6 : 0), 0);
+  const out: LineBatches = {
+    selected: new Float32Array(floats("selected") + outline.length),
+    rest: new Float32Array(floats("rest")),
+    away: new Float32Array(floats("away")),
+  };
+  const at = { selected: 0, rest: 0, away: 0 };
   for (const l of drawn) {
     const pts = linkCurve(placement.ends.get(l.from) as End, placement.ends.get(l.to) as End);
-    const step = l.logical === true ? 2 : 1;
-    if (l.style === "selected") oSel = writeSegments(selected, oSel, pts, step);
-    else oRest = writeSegments(rest, oRest, pts, step);
+    const b = batchOf(l);
+    at[b] = writeSegments(out[b], at[b], pts, l.logical === true ? 2 : 1);
   }
-  selected.set(outline, oSel);
-  return { selected, rest };
+  out.selected.set(outline, at.selected);
+  return out;
 }
 
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */

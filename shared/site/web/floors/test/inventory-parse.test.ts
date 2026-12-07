@@ -67,6 +67,30 @@ describe("parseModel: the inventory's fields (ADR-121 Amendment 3)", () => {
     expect([m.address_conflicts, m.inventory_errors]).toEqual([[], []]);
   });
 
+  it("draws a model from before E11, whose citations have no sources table", () => {
+    // A producer before E11 wrote each node's and row's source id but no
+    // `sources`: refusing it would refuse a whole real map for one missing
+    // table. Its citations go unchecked and cite nothing.
+    const d = edited((x) => {
+      delete x.sources;
+    });
+    const cites = JSON.stringify(d).includes('"source":');
+    expect(cites).toBe(true);
+    const m = parseModel(d);
+    expect(m.sources).toEqual({});
+    expect(m.nodes.length).toBe(inventoryDoc().nodes.length);
+    // a host may hand mount() the parsed model, which parses it again
+    expect(parseModel(JSON.parse(JSON.stringify(m)))).toEqual(m);
+  });
+
+  it("still refuses a citation the given sources table lacks", () => {
+    const d = edited((x) => {
+      expect(Object.keys(x.sources).length).toBeGreaterThan(0);
+      x.nodes[0].source = "src:unlisted";
+    });
+    expect(() => parseModel(d)).toThrow(/the source "src:unlisted" is not in "sources"/);
+  });
+
   it("admits an error naming a node outside the map (a model, a source)", () => {
     const m = parseModel(
       edited((d) => d.inventory_errors.push({ node: "hw:nowhere", reason: "two-models" })),
