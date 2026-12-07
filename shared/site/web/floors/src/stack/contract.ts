@@ -166,6 +166,12 @@ export interface SceneRegion {
   d: number;
 }
 
+/** What a click meets: a node's solid or rack item, or a region's block (its region's id). */
+export interface Picked {
+  id: string;
+  on: "node" | "region";
+}
+
 /** Everything the renderer draws that does not change with the selection. */
 export interface Scene {
   floors: SceneFloor[];
@@ -233,6 +239,14 @@ export interface Renderer {
   project(p: P3): { x: number; y: number } | null;
   /** The height of a node's solid in world units (for placing its label above it). */
   solidHeight(shape: ShapeName, scale: number): number;
+  /**
+   * What is drawn at a canvas point (CSS px), for a click (Amendment 5): the
+   * nearest node solid or rack item the ray from the camera meets, else the
+   * nearest region block (its region's id), else null. With a floor in
+   * focus, only that floor's are asked: the others are ghosts the reader
+   * looks through. What is seen is what is clicked, at any yaw and tilt.
+   */
+  pick(x: number, y: number): Picked | null;
   render(): void;
   destroy(): void;
 }

@@ -6,8 +6,10 @@
 // stack-batches, the camera's arithmetic in stack-camera-step.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  BLOCK_HEIGHT,
   FloorsWebGLUnavailable,
   type P3,
+  type Picked,
   type Renderer,
   type Scene,
   type Paint,
@@ -57,6 +59,9 @@ interface Fake extends Renderer {
   cameras: StackCamera[];
   renders: number;
   destroys: number;
+  /** What `pick` answers, per point; null everywhere when unset. */
+  picks?: (x: number, y: number) => Picked | null;
+  picked: Array<[number, number]>;
 }
 
 /**
@@ -73,6 +78,11 @@ function fake(fit = false, zooms = false): Fake {
     cameras: [],
     renders: 0,
     destroys: 0,
+    picked: [],
+    pick: (x, y) => {
+      f.picked.push([x, y]);
+      return f.picks?.(x, y) ?? null;
+    },
     setScene: (s) => {
       f.scenes.push(s);
       if (fit) px = (W / 2 - 5) / Math.max(...s.floors.map((x) => x.width / 2));
@@ -273,6 +283,42 @@ describe("the solid view's overlay", () => {
     button(a!).click();
     canvasOf().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onSelect.mock.calls).toEqual([[null], [a], [null]]);
+  });
+
+  it("a click on the canvas selects what the renderer picks there, wherever on the solid", async () => {
+    const onSelect = vi.fn();
+    const { v, r } = open({ onSelect });
+    await frame();
+    const [a, b] = nodeButtons().map((x) => x.dataset.id!);
+    // a point far from any target's circle: the renderer says B is drawn there
+    r.picks = (x, y) => (x === 7 && y === 9 ? { id: b!, on: "node" } : null);
+    const at = (x: number, y: number, more: MouseEventInit = {}) =>
+      canvasOf().dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: y, ...more }),
+      );
+    at(7, 9);
+    expect(r.picked.at(-1)).toEqual([7, 9]);
+    expect(onSelect.mock.calls).toEqual([[b]]);
+    // the selection again clears it, as a target's click does
+    at(7, 9);
+    expect(onSelect.mock.calls).toEqual([[b], [null]]);
+    // a double click's second click selects nothing, and centres on what it hits
+    const centred = vi.spyOn(v, "centreOn");
+    v.select(a!);
+    onSelect.mockClear();
+    at(7, 9, { detail: 2 });
+    canvasOf().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 7, clientY: 9 }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(centred).toHaveBeenCalledWith(b);
+    // nothing drawn there: the selection clears
+    at(400, 400);
+    expect(onSelect.mock.calls).toEqual([[null]]);
+  });
+
+  it("leaves the pointer to the canvas: the node targets are for the keyboard", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/stack/floors3d.css"), "utf8");
+    const rule = /\.mae-floors3d-node \{([^}]*)\}/.exec(css)![1]!;
+    expect(rule).toMatch(/pointer-events:\s*none/);
   });
 
   it("colours the selection's links, keeps the rest drawn, and never draws containment", async () => {
@@ -858,6 +904,16 @@ describe("a rack whose devices are too small to click (B9)", () => {
     )!;
   const s1 = ["dev:s1-1", "dev:s1-2", "ups:s1"];
 
+  it("puts a rack item's target on its top face, the part a reader sees", async () => {
+    const { r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    const sn = r.scenes.at(-1)!.nodes.find((n) => n.id === "dev:s1-1")!;
+    const top = r.project([sn.base[0], sn.base[1] + BLOCK_HEIGHT, sn.base[2]])!;
+    const b = button("dev:s1-1");
+    expect(parseFloat(b.style.left)).toBeCloseTo(top.x, 6);
+    expect(parseFloat(b.style.top)).toBeCloseTo(top.y, 6);
+  });
+
   it("says so, and centring on it zooms in until they are clickable", async () => {
     const { v, r } = open({}, inventoryDoc(), true, true);
     await frame();
@@ -907,6 +963,30 @@ describe("a rack whose devices are too small to click (B9)", () => {
     await frame();
     expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
     expect(v.thinIn("rack:s2")).toBe(false);
+  });
+
+  it("a pointer's click on a label takes a node drawn under it; the keyboard's takes the region", async () => {
+    const picked: (string | null)[] = [];
+    const { r } = open({ onSelect: (id) => picked.push(id) }, inventoryDoc(), true, true);
+    await frame();
+    const label = rackLabel("rack:s2");
+    const click = (detail: number) =>
+      label.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail, clientX: 20, clientY: 30 }),
+      );
+    r.picks = () => ({ id: "dev:s2-1", on: "node" });
+    click(1);
+    expect(picked).toEqual(["dev:s2-1"]);
+    // its own block under it: the region
+    r.picks = () => ({ id: "rack:s2", on: "region" });
+    click(1);
+    expect(picked).toEqual(["dev:s2-1", "rack:s2"]);
+    // the keyboard's click asks nothing of the renderer
+    const asked = r.picked.length;
+    r.picks = () => ({ id: "dev:s2-1", on: "node" });
+    click(0);
+    expect(picked).toEqual(["dev:s2-1", "rack:s2", null]);
+    expect(r.picked.length).toBe(asked);
   });
 });
 
@@ -1145,7 +1225,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
   ];
   /** Out to a third of Home, where the estate's hosts close up (stack-collapse). */
   async function zoomedOut() {
-    const opened = open({}, inventoryDoc(), true, true);
+    const opened = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     const home = opened.r.cameras.at(-1)!.zoom;
     opened.v.setCamera({ zoom: home / 3 });
@@ -1153,8 +1233,23 @@ describe("regions too small to click collapse to a count (B11)", () => {
     return { ...opened, home };
   }
 
-  it("draws nothing collapsed at Home", async () => {
+  it("by default never collapses: every element and region is drawn at any zoom", async () => {
     const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    const drawn = (sc: Scene) => [sc.nodes.map((n) => n.id), sc.regions.map((x) => x.key)];
+    const atHome = drawn(r.scenes.at(-1)!);
+    for (const z of [home / 3, home / 8]) {
+      v.setCamera({ zoom: z });
+      await frame();
+      expect(collapsedLabels()).toEqual([]);
+      expect(drawn(r.scenes.at(-1)!)).toEqual(atHome);
+      expect(nodeButtons().filter((b) => b.hidden)).toEqual([]);
+    }
+  });
+
+  it("draws nothing collapsed at Home", async () => {
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     expect(collapsedLabels()).toEqual([]);
     expect(r.scenes).toHaveLength(1);
@@ -1274,7 +1369,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
 
   it("a collapsed group opens where it stands, not at the parent it is named after", async () => {
     // at 0.6 of Home the server room collapses, and so does its group on another floor
-    const a = open({}, inventoryDoc(), true, true);
+    const a = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     const home = a.r.cameras.at(-1)!.zoom;
     a.v.setCamera({ zoom: home * 0.6 });
@@ -1286,7 +1381,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(group.dataset.collapsed).toBe("false");
     const mine = a.r.cameras.at(-1)!.target;
     // the parent's own centring, from the same camera, lands elsewhere
-    const b = open({}, inventoryDoc(), true, true);
+    const b = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     b.v.setCamera({ zoom: home * 0.6 });
     await frame();
@@ -1339,7 +1434,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
 
   it("answers for what the reader sees of an id drawn on two floors", async () => {
     // a rack's node inside a collapsed room, its group (B3) open on another floor
-    const { v, r } = open({}, inventoryDoc(), true, true);
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     const home = r.cameras.at(-1)!.zoom;
     const floorOf = new Map(r.scenes[0]!.nodes.map((n) => [n.id, n.floor]));
@@ -1425,7 +1520,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(v.regionFolded(floor, region)).toBe(false);
     const byHandle = r.cameras.at(-1)!;
     // (open() points `root` at the new view)
-    const other = open({}, inventoryDoc(), true, true);
+    const other = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     other.v.setCamera({ zoom: home / 3 });
     await frame();
@@ -1479,7 +1574,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("keeps a hidden element's state current: selected, tied, highlighted", async () => {
-    const opened = open({}, inventoryDoc(), true, true);
+    const opened = open({ collapseSmall: true }, inventoryDoc(), true, true);
     const { v, r } = opened;
     await frame();
     const home = r.cameras.at(-1)!.zoom;
@@ -1549,14 +1644,14 @@ describe("regions too small to click collapse to a count (B11)", () => {
     const base = await zoomedOut();
     const baseScene = base.r.scenes.at(-1)!;
     for (const k of [0.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const o = open({ collapseClearance: k }, inventoryDoc(), true, true);
+      const o = open({ collapseSmall: true, collapseClearance: k }, inventoryDoc(), true, true);
       await frame();
       o.v.setCamera({ zoom: base.home / 3 });
       await frame();
       expect(o.r.scenes.at(-1), String(k)).toEqual(baseScene);
     }
     // one view, switched live: at Home nothing collapses until the clearance grows
-    const { v, r } = open({}, inventoryDoc(), true, true);
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     expect(collapsedLabels()).toEqual([]);
     const scenes = r.scenes.length;

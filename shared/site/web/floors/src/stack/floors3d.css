@@ -153,13 +153,13 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  pointer-events: auto;
-  cursor: pointer;
   /*
-   * Above every label: a region's label may lie over a node's target (only
-   * its centre is kept clear, Amendment 5), and the target keeps its click
-   * where they overlap.
+   * The keyboard's way in only: a pointer's click goes through to the canvas,
+   * which picks what is drawn under it (Amendment 5). A 22 px circle at a
+   * solid's middle missed most of the solid, and stood in the wrong place for
+   * a floor seen from below or edge on.
    */
+  pointer-events: none;
   z-index: 1;
 }
 /* A rack item's target: a 1 px square stretched onto its block by a transform (B9). */

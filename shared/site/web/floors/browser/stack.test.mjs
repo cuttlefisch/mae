@@ -7,8 +7,8 @@
 //     click on another selects it (one onSelect, no clear first);
 //   - the layer labels sit beside their slabs and focus a floor on click;
 //   - a rack is drawn as an elevation, its items top-down (B9);
-//   - a click at any visible node's target lands on it: no region label and no
-//     neighbouring rack item covers it;
+//   - a click anywhere on what is drawn takes it, at any yaw and tilt and
+//     zoomed out, where by default nothing collapses;
 //   - there is no floor list and no layout switch;
 //   - a device's faceplate (B12) opens on double-click, a click at any cell
 //     lands on it, keyboard focus is drawn, a host's button rule resizes no
@@ -87,62 +87,103 @@ const emptyPoint = (p) =>
   });
 
 /**
- * Every visible node a click at its target's centre does not reach, and what
- * it reaches instead. A click there must hit the node's own target, or a node
- * target on a higher floor: along the view ray, which descends, a higher
- * floor's object is nearer, and the overlay stacks floors bottom-up, so it is
- * the one drawn in front (a slab projects over the back of the floor below).
- * Never a region label, nothing, or a target on the same or a lower floor.
+ * Every visible node whose middle a click does not reach the canvas at: a
+ * floor's label lies over it. The node targets take no pointer (the canvas
+ * picks what is drawn, Amendment 5), and a region's label or chip passes its
+ * click to what is drawn under it, so nothing else may.
  */
 const covered = (p) =>
-  p.evaluate(() => {
-    const order = new Map(
-      [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i]),
-    );
-    return (
-      [...document.querySelectorAll(".mae-floors3d-node")]
-        // a rack item too thin to click takes no pointer events (hit-box.ts)
-        .filter((b) => !b.hidden && b.dataset.thin !== "true")
-        .flatMap((b) => {
-          const r = b.getBoundingClientRect();
-          const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-          // off the stage, so nothing can be clicked there
-          const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
-          if (x < s.left || x > s.right || y < s.top || y > s.bottom) return [];
-          const top = document.elementFromPoint(x, y);
-          if (top === b || b.contains(top)) return [];
-          const nearer =
-            top?.classList.contains("mae-floors3d-node") &&
-            order.get(top.dataset.floor) > order.get(b.dataset.floor);
-          if (nearer) return [];
-          return [`${b.dataset.id} under ${top?.className} ${top?.dataset?.id ?? ""}`];
-        })
-    );
-  });
+  p.evaluate(() =>
+    [...document.querySelectorAll(".mae-floors3d-node")]
+      .filter((b) => !b.hidden)
+      .flatMap((b) => {
+        const r = b.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        // off the stage, so nothing can be clicked there
+        const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+        if (x < s.left || x > s.right || y < s.top || y > s.bottom) return [];
+        const top = document.elementFromPoint(x, y);
+        if (top?.tagName === "CANVAS") return [];
+        // a region's label or chip passes a pointer's click to what is drawn under it
+        if (top?.matches(".mae-floors3d-region")) return [];
+        return [`${b.dataset.id} under ${top?.className} ${top?.dataset?.id ?? ""}`];
+      }),
+  );
 
 /**
- * Across floors, what a click at each visible target's centre reaches when it
- * is another floor's target: how many reach a higher (nearer) floor's, and
- * which reach a lower floor's, which the bottom-up overlay must never allow.
+ * Every visible node's target centre (a solid's middle, a rack item's top
+ * face), in page px, with its floor. Not a rack item too thin to click
+ * (hit-box.ts: a click lands on whole pixels, and a face a pixel or two deep
+ * can be missed; zooming in makes it clickable), and not one a floor's label
+ * lies over (`covered` reports those).
  */
-const acrossFloors = (p) =>
+const middles = (p) =>
   p.evaluate(() => {
-    const order = new Map(
-      [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f, i) => [f.id, i]),
-    );
-    let nearer = 0;
-    const lower = [];
-    for (const b of document.querySelectorAll(".mae-floors3d-node")) {
-      if (b.hidden || b.dataset.thin === "true") continue;
-      const r = b.getBoundingClientRect();
-      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (top === b || !top?.classList.contains("mae-floors3d-node")) continue;
-      const [mine, theirs] = [order.get(b.dataset.floor), order.get(top.dataset.floor)];
-      if (theirs > mine) nearer++;
-      else if (theirs < mine) lower.push(`${b.dataset.id} under ${top.dataset.id}`);
-    }
-    return { nearer, lower };
+    const s = document.querySelector(".mae-floors3d-stage").getBoundingClientRect();
+    return [...document.querySelectorAll(".mae-floors3d-node")]
+      .filter((b) => !b.hidden && b.dataset.thin !== "true")
+      .map((b) => {
+        const r = b.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        return { id: b.dataset.id, floor: b.dataset.floor, x, y };
+      })
+      .filter((m) => m.x > s.left && m.x < s.right && m.y > s.top && m.y < s.bottom)
+      .filter((m) => {
+        const top = document.elementFromPoint(m.x, m.y);
+        return top?.tagName === "CANVAS" || top?.matches(".mae-floors3d-region");
+      });
   });
+
+/** What one click at (x, y) selects (null: it cleared or took nothing), the selection cleared after. */
+async function clickTakes(p, x, y) {
+  await p.evaluate(() => {
+    window.view.select(null);
+    window.log.select = [];
+  });
+  // a click far away first, so the browser never counts this one as the
+  // second of a double click (Firefox does, for two quick clicks close by)
+  await p.mouse.click(1, 1);
+  await p.evaluate(() => (window.log.select = []));
+  await p.mouse.click(x, y);
+  await frames(p);
+  const got = await p.evaluate(() => window.log.select.at(-1) ?? null);
+  await p.evaluate(() => window.view.select(null));
+  return got;
+}
+
+/**
+ * Every visible node a click at its solid's middle does not select, and what
+ * it selected instead. What is drawn there is the node itself or something in
+ * front of it: along the view ray, which descends, that is a node on a higher
+ * floor, or on its own floor one nearer the camera, so lower on screen. Never
+ * nothing (the ray meets its solid), and never something behind it.
+ */
+async function wrongPicks(p) {
+  const order = new Map(
+    (
+      await p.evaluate(() =>
+        [...window.DOC.floors].sort((a, b) => a.order - b.order).map((f) => f.id),
+      )
+    ).map((f, i) => [f, i]),
+  );
+  const all = await middles(p);
+  const at = new Map(all.map((m) => [m.id, m]));
+  const wrong = [];
+  let own = 0;
+  for (const m of all) {
+    const got = await clickTakes(p, m.x, m.y);
+    if (got === m.id) {
+      own++;
+      continue;
+    }
+    const o = got === null ? undefined : at.get(got);
+    const front =
+      o !== undefined &&
+      (order.get(o.floor) > order.get(m.floor) || (o.floor === m.floor && o.y >= m.y - 1));
+    if (!front) wrong.push(`${m.id} took ${got}`);
+  }
+  return { wrong, own, of: all.length };
+}
 
 const url = await page();
 
@@ -155,15 +196,20 @@ for (const engine of ENGINES) {
       await p.setViewport({ width: 1280, height: 900 });
       p.on("pageerror", (e) => errors.push(String(e)));
       await p.goto(url, { waitUntil: "load" });
-      await p.evaluate(() => {
-        window.log = { select: [], camera: [], focus: [], faceplate: [] };
-        window.view = window.MaeStack.mount(document.getElementById("root"), window.DOC, {
-          onFaceplate: (id) => window.log.faceplate.push(id),
-          onSelect: (id) => window.log.select.push(id),
-          onCamera: (c) => window.log.camera.push(c),
-          onFocus: (f) => window.log.focus.push(f),
-        });
-      });
+      // (re)mounts the view with these options, logging what it says
+      const remount = (more = {}) =>
+        p.evaluate((more) => {
+          window.view?.destroy();
+          window.log = { select: [], camera: [], focus: [], faceplate: [] };
+          window.view = window.MaeStack.mount(document.getElementById("root"), window.DOC, {
+            onFaceplate: (id) => window.log.faceplate.push(id),
+            onSelect: (id) => window.log.select.push(id),
+            onCamera: (c) => window.log.camera.push(c),
+            onFocus: (f) => window.log.focus.push(f),
+            ...more,
+          });
+        }, more);
+      await remount();
       await frames(p);
       const log = () => p.evaluate(() => window.log);
       const reset = () =>
@@ -231,18 +277,11 @@ for (const engine of ENGINES) {
       assert.equal(extras, 0, "a layout switch or a floor list is drawn");
 
       // ---- one click selects ---------------------------------------------------
-      const targets = await p.evaluate(() =>
-        [...document.querySelectorAll(".mae-floors3d-node")]
-          // a rack item too thin to click at this zoom takes no clicks
-          // (hit-box.ts), and one behind a nearer floor's target gives it the click
-          .filter((b) => {
-            if (b.hidden || b.dataset.thin === "true") return false;
-            const r = b.getBoundingClientRect();
-            const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            return top === b;
-          })
-          .map((b) => b.dataset.id),
-      );
+      // the nodes a click at the middle of takes, at Home
+      const targets = [];
+      for (const m of await middles(p))
+        if ((await clickTakes(p, m.x, m.y)) === m.id) targets.push(m.id);
+      await reset();
       assert.ok(targets.length >= 2, `only ${targets.length} visible hit targets`);
       const [a, b] = [targets[0], targets[Math.floor(targets.length / 2)]];
       const clickNode = async (id) => {
@@ -390,6 +429,27 @@ for (const engine of ENGINES) {
       // Neither a region's label nor a neighbouring rack item's target covers it,
       // at this size and at a wide one (the host's 1920 px).
       assert.deepEqual(await covered(p), [], "a node's hit target is covered at 1200 px");
+      // a click at a node's middle takes it or what is drawn in front of it, at
+      // any yaw and tilt: from behind, from the side, from nearly straight down
+      // and nearly edge on (the DOM targets' order failed at some of these)
+      for (const pose of [{}, { yaw: 212 }, { yaw: 122, tilt: 40 }, { yaw: 300, tilt: 84 }]) {
+        await p.evaluate((c) => window.view.setCamera(c), pose);
+        await frames(p);
+        await frames(p);
+        const got = await wrongPicks(p);
+        assert.deepEqual(
+          got.wrong,
+          [],
+          `a click took what is behind a node at ${JSON.stringify(pose)}`,
+        );
+        assert.ok(
+          got.own > got.of / 2,
+          `${got.own} of ${got.of} nodes take their own click at ${JSON.stringify(pose)}`,
+        );
+      }
+      await p.evaluate(() => window.view.resetView());
+      await frames(p);
+      await frames(p);
       // Looking nearly straight down (tilt 20) the floors project almost onto
       // one another, so the nearer-floor case is exercised there whatever
       // Home's packing does: a click must reach the higher floor's target,
@@ -397,9 +457,13 @@ for (const engine of ENGINES) {
       await p.evaluate(() => window.view.setCamera({ tilt: 20 }));
       await frames(p);
       await frames(p);
-      const down = await acrossFloors(p);
-      assert.deepEqual(down.lower, [], "a lower floor's target is in front at tilt 20");
-      assert.ok(down.nearer > 0, "no target is behind a nearer floor's at tilt 20");
+      const down = await wrongPicks(p);
+      assert.deepEqual(
+        down.wrong,
+        [],
+        "a click at a node's middle took what is behind it at tilt 20",
+      );
+      assert.ok(down.own < down.of, "no node is behind a nearer one at tilt 20");
       // and a floor's label covers no node there (b): it stands clear of every
       // slab, not only its own
       assert.deepEqual(await covered(p), [], "a node's hit target is covered at tilt 20");
@@ -476,7 +540,25 @@ for (const engine of ENGINES) {
       await frames(p);
       await frames(p);
 
-      // ---- zoomed out, a region too small to click is one target with a count (B11) ----
+      // ---- zoomed out, every element is still drawn and takes its click ---------------
+      {
+        const home = await p.evaluate(() => window.log.camera.at(-1).zoom);
+        await p.evaluate((z) => window.view.setCamera({ zoom: z / 3 }), home);
+        await frames(p);
+        await frames(p);
+        const n = await p.evaluate(
+          () =>
+            document.querySelectorAll('button.mae-floors3d-region[data-collapsed="true"]').length,
+        );
+        assert.equal(n, 0, "a region collapses by default zoomed out");
+        const out = await wrongPicks(p);
+        assert.deepEqual(out.wrong, [], "a click took what is behind a node zoomed out");
+        assert.ok(out.of > 0, "no node is clickable zoomed out");
+      }
+
+      // ---- with collapseSmall, a region too small to click is one target with a count (B11) ----
+      await remount({ collapseSmall: true });
+      await settle();
       // Nothing is collapsed at Home. At a third of its zoom the hosts close up:
       // each collapsed region is a chip reading "Label · N", a click at its
       // centre lands on it, no node target is covered, and double-clicking it
@@ -563,6 +645,8 @@ for (const engine of ENGINES) {
       await frames(p);
       await frames(p);
       assert.deepEqual(await collapsedChips(), [], "a region stays collapsed back at Home");
+      await remount();
+      await frames(p);
 
       // ---- a device's faceplate (B12) ---------------------------------------------
       const device = await p.evaluate(() =>
@@ -571,7 +655,10 @@ for (const engine of ENGINES) {
             if (b.hidden || b.dataset.thin === "true") return false;
             if (!(window.DOC.ports[b.dataset.id]?.length > 0)) return false;
             const r = b.getBoundingClientRect();
-            return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b;
+            return (
+              document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.tagName ===
+              "CANVAS"
+            );
           })
           .map((b) => b.dataset.id)
           .at(0),

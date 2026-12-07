@@ -203,6 +203,14 @@ export interface StackOptions {
   /** Words for the view's own faceplate panel, instead of the locale's. */
   faceplateStrings?: Partial<FaceplateStrings>;
   /**
+   * Whether a region whose contents are too small on screen to click
+   * collapses into a chip with their count, hiding them (B11). Default false:
+   * every element is drawn at every zoom, and only names drop out where they
+   * would overlap (the owner's decision, 2026-12-07: elements and colours that
+   * vanish on zooming out were distracting). True restores B11.
+   */
+  collapseSmall?: boolean;
+  /**
    * Experimental (B13): how far apart, as a multiple of a target's size, two
    * targets' centres must be on screen before a region stays open; plus a
    * pixel a browser may snap. Default 0.5, today's rule. Larger collapses
@@ -729,8 +737,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       ? crowdedRegions(trees, (id) => byId.get(id)?.kind, alike)
       : new Set<string>();
   /**
-   * What a camera at `zoom` collapses; nothing before the stage has a size. At
-   * Home's zoom or below, the crowded rooms fold too.
+   * What a camera at `zoom` collapses: what is too small to click with
+   * `collapseSmall`, and at Home's zoom or below the crowded rooms
+   * (`foldAlike`); nothing before the stage has a size.
    *
    * Sizes are measured at the camera's yaw but never at a tilt past Home's:
    * tilting toward side-on squashes a slab's depth toward nothing, and
@@ -739,7 +748,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
    */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
-    if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
+    const small = options.collapseSmall === true;
+    if ((!small && crowded.size === 0) || v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
     const home = homeCamera(bounds, v).zoom;
     const k = pixelsPerUnit(zoom, v);
     const measured = { ...camera, tilt: Math.min(camera.tilt, HOME_ANGLES.tilt) };
@@ -748,9 +758,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       trees,
       (f, key) => regionRect.get(`${f}\u0000${key}`),
       (p) => ({ x: k * dot(p, right), y: -k * dot(p, up) }),
-      HIT,
+      // without collapseSmall, no size is too small: only the crowded fold
+      small ? HIT : 0,
       targetCentre,
-      clear,
+      small ? clear : 0,
       crowded.size > 0 && zoom <= home * (1 + 1e-9) ? crowded : undefined,
     );
   };
@@ -865,16 +876,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (e instanceof HTMLButtonElement) {
       e.type = "button";
       e.setAttribute("aria-label", r.label);
+      // A pointer's click on the label or chip takes a node drawn under it: it
+      // may lie over a node (only its centre is kept clear, Amendment 5), and
+      // what is seen there is the node. The keyboard's (detail 0) takes the region.
+      const under = (ev: MouseEvent) => {
+        if (ev.detail === 0) return r.id;
+        const hit = pickAt(ev);
+        return hit?.on === "node" ? hit.id : r.id;
+      };
       e.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const next = clickSelects(r.id, selected, ev.detail);
+        const next = clickSelects(under(ev), selected, ev.detail);
         if (next !== undefined) handle.select(next);
       });
       e.addEventListener("dblclick", (ev) => {
         ev.stopPropagation();
         // collapsed, it opens where it stands (a group's parent is elsewhere)
         if (collapse.regions.has(collapsedEnd(r.floor, r.key))) openRegion(r);
-        else handle.centreOn(r.id);
+        else handle.centreOn(under(ev));
       });
     } else {
       e.setAttribute("aria-hidden", "true");
@@ -978,12 +997,12 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   }
 
   /**
-   * A rack item's hit target (B9): its top block's section at mid-height, on
-   * screen, so it never covers a neighbour's (hit-box.ts).
+   * A rack item's target (B9): its top block's top face on screen, the part
+   * a reader sees, so it never covers a neighbour's (hit-box.ts).
    */
   function blockHit(sn: SceneNode): Parallelogram | null {
     const [cx, , cz] = sn.base;
-    const y = sn.base[1] + BLOCK_HEIGHT / 2;
+    const y = sn.base[1] + BLOCK_HEIGHT;
     const b0 = sn.blocks![0]!;
     const c = renderer.project([cx, y, cz]);
     const a = renderer.project([cx, y, cz + b0.d / 2]);
@@ -1216,8 +1235,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         const thin = !block || block.thickness < MIN_BLOCK_HIT;
         b.dataset.thin = String(thin);
         if (block) b.style.setProperty("transform", block.transform);
-        place(b, cx, cy);
-        if (block && !thin) targets.set(sn.id, { x: cx, y: cy, hx: block.hx, hy: block.hy });
+        // on its top face, the part a reader sees (hit-box.ts)
+        place(b, tip.x, tip.y);
+        if (block && !thin) targets.set(sn.id, { x: tip.x, y: tip.y, hx: block.hx, hy: block.hy });
       } else {
         place(b, cx - HIT / 2, cy - HIT / 2);
         targets.set(sn.id, { x: cx, y: cy, hx: HIT / 2, hy: HIT / 2 });
@@ -1535,12 +1555,43 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  canvas.addEventListener("click", () => {
+  // A click picks what is drawn under it (Amendment 5): a solid, a rack item
+  // or a region's block, at any yaw and tilt, with a floor in focus asking
+  // that floor only. The nodes' DOM targets stay for the keyboard.
+  const pickAt = (e: MouseEvent) => {
+    const at = local(e.clientX, e.clientY);
+    return renderer.pick(at.x, at.y);
+  };
+  canvas.addEventListener("click", (e) => {
     if (dragged) {
       dragged = false;
       return;
     }
-    handle.select(null);
+    const id = pickAt(e)?.id ?? null;
+    if (id === null) return handle.select(null);
+    const next = clickSelects(id, selected, e.detail);
+    if (next !== undefined) handle.select(next);
+  });
+  canvas.addEventListener("dblclick", (e) => {
+    const id = pickAt(e)?.id;
+    if (id !== undefined) handle.centreOn(id);
+  });
+  // the pointer says what a click would take: at most one pick a frame
+  let hoverAt: MouseEvent | null = null;
+  canvas.addEventListener("pointermove", (e) => {
+    if (pointers.size > 0 || hoverAt !== null) {
+      hoverAt = pointers.size > 0 ? null : e;
+      return;
+    }
+    hoverAt = e;
+    requestAnimationFrame(() => {
+      const ev = hoverAt;
+      hoverAt = null;
+      if (ev === null) return;
+      const id = pickAt(ev)?.id ?? null;
+      canvas.style.cursor = id === null ? "" : "pointer";
+      canvas.title = id === null ? "" : byId.get(id) ? nameOf(byId.get(id)!) : "";
+    });
   });
   stage.addEventListener(
     "wheel",

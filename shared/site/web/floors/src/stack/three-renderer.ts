@@ -31,6 +31,8 @@ import {
   MeshStandardMaterial,
   OrthographicCamera,
   Quaternion,
+  Raycaster,
+  Vector2,
   Scene as ThreeScene,
   Shape,
   SphereGeometry,
@@ -69,6 +71,7 @@ import {
   SHAPES,
   SLAB_THICKNESS,
   type P3,
+  type Picked,
   type Paint,
   type Renderer,
   type Role,
@@ -286,6 +289,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   let matrices = new Map<ShapeName, Matrix4[]>();
   let blockMatrices: Matrix4[] = [];
   let floorOfNode = new Map<string, string>();
+  /** Each floor's region blocks' region ids, index for index, for picking. */
+  let blockIds = new Map<string, string[]>();
+  const raycaster = new Raycaster();
+  const ndc = new Vector2();
   let markMeshes: InstancedMesh[] = [];
   let current: Paint | null = null;
   let theme = INITIAL_THEME;
@@ -417,6 +424,9 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       });
       mesh.instanceMatrix.needsUpdate = true;
       ghost.instanceMatrix.needsUpdate = true;
+      // three caches the union's sphere for culling and picking: moved instances make it stale
+      mesh.boundingSphere = null;
+      ghost.boundingSphere = null;
     };
     for (const [shape, list] of placement.shapes)
       split(list, matrices.get(shape) ?? [], meshes.get(shape), ghosts.get(shape));
@@ -482,6 +492,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       floorOfNode = new Map(scene.nodes.map((n) => [n.id, n.floor]));
       const allBlocks = regionBlocks(scene.regions);
       blockTints = new Map();
+      blockIds = new Map();
+      const regionId = new Map(scene.regions.map((r) => [`${r.floor}\u0000${r.key}`, r.id]));
       const flat = [...scene.regions.filter((r) => r.role === "unplaced"), ...scene.rackColumns];
       const bm = new Matrix4();
       for (const f of scene.floors) {
@@ -510,6 +522,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
           blockTints.set(
             f.id,
             mine.map((b) => b.tint),
+          );
+          blockIds.set(
+            f.id,
+            mine.map((b) => regionId.get(`${f.id}\u0000${b.key}`) ?? ""),
           );
           blocks.renderOrder = 1;
           root.add(blocks);
@@ -600,6 +616,38 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
 
     solidHeight(shape: ShapeName, scale: number): number {
       return solidHeight(shape, scale);
+    },
+
+    pick(x: number, y: number): Picked | null {
+      if (placement === null || width <= 0 || height <= 0) return null;
+      const focus = current?.focus ?? null;
+      const asked = (floor: string | undefined) => focus === null || floor === focus;
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(ndc.set((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
+      // the solids and rack items, in focus (a ghost's instances are the same, by index)
+      let best: { id: string; d: number } | null = null;
+      const ask = (mesh: InstancedMesh | null | undefined, ids: readonly { id: string }[]) => {
+        if (!mesh) return;
+        for (const hit of raycaster.intersectObject(mesh, false)) {
+          const id = hit.instanceId === undefined ? undefined : ids[hit.instanceId]?.id;
+          if (id === undefined || !asked(floorOfNode.get(id))) continue;
+          if (!best || hit.distance < best.d) best = { id, d: hit.distance };
+          break; // sorted nearest first
+        }
+      };
+      for (const [shape, list] of placement.shapes) ask(meshes.get(shape), list);
+      ask(blockMesh, placement.blocks);
+      if (best) return { id: (best as { id: string }).id, on: "node" };
+      // else the region block under it
+      let region: { id: string; d: number } | null = null;
+      for (const f of floors) {
+        if (!f.blocks || !asked(f.id)) continue;
+        const ids = blockIds.get(f.id) ?? [];
+        const hit = raycaster.intersectObject(f.blocks, false)[0];
+        const id = hit?.instanceId === undefined ? undefined : ids[hit.instanceId];
+        if (hit && id && (!region || hit.distance < region.d)) region = { id, d: hit.distance };
+      }
+      return region ? { id: (region as { id: string }).id, on: "region" } : null;
     },
 
     render(): void {
