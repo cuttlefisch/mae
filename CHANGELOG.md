@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.269] - 2026-12-07
+
+
+
+
+### Features
+
+- *(review)* Kb/review.in_force, requester labels, requests end on entry into force ([a9bf3a8](https://github.com/cuttlefisch/mae/commit/a9bf3a80d327e91914001006de80b8cfd0297f93))
+
 ## [0.14.268] - 2026-12-07
 
 
@@ -17,6 +26,10 @@ All notable changes to this project will be documented in this file.
 - *(mutants)* Retire the equivalent set-moves-per-member mutant (#1143) ([d1fee29](https://github.com/cuttlefisch/mae/commit/d1fee2914238df559e39534597962e2f3b715c66))
 - *(mae-mcp)* Lift the Windows quarantine on the dead-PID lock test (#1128) ([b7ca75d](https://github.com/cuttlefisch/mae/commit/b7ca75d520ff1a1fc8261008a86ce997703d3069))
 - *(scheme)* Keep the strings alive in the char-index identity test ([861ee93](https://github.com/cuttlefisch/mae/commit/861ee937e5f29643f353a2ae51ed5cde37b8f7fb))
+
+### Miscellaneous
+
+- Bump version to 0.14.268 ([379e303](https://github.com/cuttlefisch/mae/commit/379e30308b0ec9ee4419bbcb96682228bfa2800e))
 
 ## [0.14.267] - 2026-12-07
 
