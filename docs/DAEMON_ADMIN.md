@@ -502,10 +502,37 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
   mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
   mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
+- **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
+  `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
+  entry records:
+  - when (Unix seconds), the action, the issuer, subject and fingerprint, and the kind before and
+    after;
+  - who: `cli` with the OS user that ran the command (the effective uid's name) and the command as
+    parsed, or `proof` with the key that proved itself on `POST /identity/bind`. The OS user is the
+    effective user: under `sudo` it is `root`, and under `sudo -u <daemon account>` it is that account,
+    so run `binding` as yourself where the file's permissions allow it.
+
+  A refused change logs nothing. Entries are hash-chained and the table refuses `UPDATE` and
+  `DELETE`. `binding log` exits `1` when either check fails, and says where:
+  - the chain: an entry edited, removed or re-hashed in the middle of the log;
+  - the table: replaying the log must give exactly the bindings in the table, so a binding
+    added, removed or changed in the table with no entry shows (a direct edit of the file, or an
+    older daemon or CLI still writing it). `bound_at` is not compared.
+
+  Fields are printed with control characters, the bidirectional overrides and `\` escaped, so
+  a subject cannot forge or hide a row. Two limits:
+  - **No history before it.** The log starts the first time a daemon with it opens the file. That
+    open writes one `baseline` entry (actor `daemon`) per binding then present. Changes made before
+    it are not recoverable.
+  - **Tamper-evident, not tamper-proof.** Whoever can write the file can drop the triggers and
+    rewrite the whole chain, and the table with it, consistently. That stays undetectable until the chain's head is signed
+    into the daemon's own chain (ADR-117 D7's last step, not built yet). Until then, keep a copy of
+    the printed head somewhere the daemon's account cannot write.
 
 #### Error kinds
 

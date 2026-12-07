@@ -33,7 +33,7 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
-use mae_daemon::identity_binding::{is_fingerprint, BindingError, BindingStore, BoundBy};
+use mae_daemon::identity_binding::{is_fingerprint, Actor, BindingError, BindingStore, BoundBy};
 use mae_daemon::oauth_self_issue::{Credential, ValidatedPrincipal};
 use mae_mcp::identity::PublicKey;
 use mae_mcp::identity_challenge::challenge_text;
@@ -305,7 +305,12 @@ fn record_binding(store: &BindingStore, vp: &ValidatedPrincipal, fp: &str) -> Ht
         )
     };
     let now = i64::try_from(unix_now()).unwrap_or(i64::MAX);
-    match store.bind(&vp.issuer, &vp.subject, fp, BoundBy::Proof, now) {
+    // The log's actor: the key whose signature over the challenge was just
+    // verified, for the token's own subject (which the entry also names).
+    let actor = Actor::Proof {
+        principal: fp.to_string(),
+    };
+    match store.bind(&vp.issuer, &vp.subject, fp, BoundBy::Proof, &actor, now) {
         Ok(()) => oauth::json_response(
             StatusCode::OK,
             json!({"principal": fp, "kind": "agent", "bound_by": BoundBy::Proof.as_str()}),
