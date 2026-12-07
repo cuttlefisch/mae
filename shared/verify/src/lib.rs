@@ -18,9 +18,11 @@
 pub mod api;
 pub mod assemble;
 pub mod assemble_close;
+pub mod assemble_domain;
 pub mod assemble_fs;
 pub mod cert;
 pub mod define;
+pub mod family;
 pub mod formula;
 #[cfg(feature = "kb")]
 pub mod kb;
@@ -41,6 +43,8 @@ pub use prove::{prove, Outcome};
 #[cfg(test)]
 mod assemble_close_tests;
 #[cfg(test)]
+mod assemble_domain_tests;
+#[cfg(test)]
 mod assemble_fs_tests;
 #[cfg(test)]
 mod assemble_tests;
@@ -48,6 +52,8 @@ mod assemble_tests;
 mod catalogue_tests;
 #[cfg(test)]
 mod evidence_example_tests;
+#[cfg(test)]
+mod family_tests;
 #[cfg(test)]
 mod forge;
 #[cfg(test)]

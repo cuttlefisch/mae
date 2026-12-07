@@ -335,6 +335,7 @@ impl<'c> Checked<'c> {
     /// The requirement's formula, expanded, parsed and type-checked.
     fn formula(&self, snap: &Snapshot, text: &str) -> Result<Formula, String> {
         let sx = self.lib.expand_text(text).map_err(|e| e.to_string())?;
+        let sx = crate::family::expand(&sx, &snap.kinds).map_err(|e| e.to_string())?;
         let f = parse_sx(&sx).map_err(|e| e.to_string())?;
         typecheck(&snap.kinds, &f).map_err(|e| e.to_string())?;
         Ok(f)
