@@ -42,7 +42,7 @@ import {
   type Collapse,
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
-import { convexHull, placeLayerLabel } from "./layer-place";
+import { convexHull, placeLayerLabel, separateLayerLabels, type LayerBox } from "./layer-place";
 import {
   clampCamera,
   dragMode,
@@ -344,6 +344,8 @@ const HIT = 22;
 const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
+/** Between two floor labels moved apart, in CSS px. */
+const LAYER_STACK_GAP = 4;
 /**
  * The most of the stage's width Home keeps clear for the floor labels. Past
  * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
@@ -1018,6 +1020,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
           .filter((p): p is { x: number; y: number } => p !== null),
       ),
     );
+    const layerBoxes: (LayerBox & { e: HTMLElement })[] = [];
     for (const f of scene.floors) {
       const b = layerLabels.get(f.id)!;
       b.dataset.focused = String(focused === f.id);
@@ -1043,10 +1046,14 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       // Home leaves room for "outside" (a).
       const { x, y, side } = placeLayerLabel(left, lw, LABEL_H, outlines, LAYER_GAP);
       b.dataset.side = side;
-      const id = `layer\u0000${f.id}`;
-      candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
-      where.set(id, { e: b, x, y });
+      layerBoxes.push({ id: `layer\u0000${f.id}`, x, y, w: lw, h: LABEL_H, e: b });
     }
+    // forced, so two at one spot would both be drawn: moved apart instead
+    const apart = separateLayerLabels(layerBoxes, LAYER_STACK_GAP);
+    apart.forEach(({ id, x, y, w }, i) => {
+      candidates.push({ id, x, y, w, h: LABEL_H, priority: PRIORITY.layer, force: true });
+      where.set(id, { e: layerBoxes[i]!.e, x, y });
+    });
 
     // region labels: inside the region's header, cut to its width; a region
     // collapsed to a count (B11) is one target at its centre, "Label · N",

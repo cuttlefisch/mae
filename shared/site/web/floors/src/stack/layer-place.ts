@@ -81,3 +81,39 @@ export function placeLayerLabel(
   const x = right - gap - w;
   return x >= 0 ? { x, y, side: "outside" } : { x: corner.x + gap, y, side: "inside" };
 }
+
+/** A floor label's box on screen, in CSS px (x, y = top-left). */
+export interface LayerBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Floor labels moved apart where they overlap. Each is forced (the way to
+ * focus a floor), so the label pass draws two at one spot on top of each
+ * other: seen with one floor focused, where the framed floor's corner and
+ * another's projected to the same row. In order of their rows (then their
+ * input order), a label that overlaps one already set moves down to just
+ * below it, `gap` px clear, keeping its x. Returns the boxes in input order.
+ */
+export function separateLayerLabels(boxes: readonly LayerBox[], gap: number): LayerBox[] {
+  const order = boxes.map((_, i) => i).sort((i, j) => boxes[i]!.y - boxes[j]!.y || i - j);
+  const set: LayerBox[] = [];
+  const out = boxes.map((b) => ({ ...b }));
+  for (const i of order) {
+    const b = out[i]!;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const s of set)
+        if (b.x < s.x + s.w && s.x < b.x + b.w && b.y < s.y + s.h + gap && s.y < b.y + b.h + gap) {
+          b.y = s.y + s.h + gap;
+          moved = true;
+        }
+    }
+    set.push(b);
+  }
+  return out;
+}

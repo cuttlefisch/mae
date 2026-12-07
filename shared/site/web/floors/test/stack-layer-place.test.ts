@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where a floor's label stands (B2, (b)): clear of every slab on its row.
 import { describe, expect, it } from "vitest";
-import { convexHull, leftInBand, placeLayerLabel, type Pt } from "../src/stack/layer-place";
+import {
+  convexHull,
+  leftInBand,
+  placeLayerLabel,
+  separateLayerLabels,
+  type LayerBox,
+  type Pt,
+} from "../src/stack/layer-place";
 import { rng } from "./inventory";
 
 /** Whether p is strictly inside a counter-clockwise convex polygon (screen y down). */
@@ -148,5 +155,40 @@ describe("placeLayerLabel", () => {
       y: 89,
       side: "inside",
     });
+  });
+});
+
+describe("separateLayerLabels", () => {
+  const box = (id: string, x: number, y: number, w = 80, h = 16) => ({ id, x, y, w, h });
+  const overlap = (a: LayerBox, b: LayerBox, gap: number) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+  it("moves a label on top of another to just below it, keeping its x", () => {
+    const out = separateLayerLabels([box("physical", 20, 560), box("datalink", 16, 562)], 4);
+    expect(out.map((b) => b.id)).toEqual(["physical", "datalink"]);
+    expect(out[0]).toEqual(box("physical", 20, 560));
+    expect(out[1]).toEqual(box("datalink", 16, 560 + 16 + 4));
+  });
+
+  it("leaves labels that do not overlap where they are", () => {
+    const given = [box("a", 0, 0), box("b", 200, 0), box("c", 0, 100)];
+    expect(separateLayerLabels(given, 4)).toEqual(given);
+  });
+
+  it("leaves no two labels overlapping, whatever was given, and moves only down", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = rng(seed);
+      const given = Array.from({ length: 2 + Math.floor(r() * 8) }, (_, i) =>
+        box(`f${i}`, r() * 120, r() * 80, 40 + r() * 60, 16),
+      );
+      const out = separateLayerLabels(given, 4);
+      out.forEach((b, i) => {
+        expect(b.x).toBe(given[i]!.x);
+        expect(b.y).toBeGreaterThanOrEqual(given[i]!.y);
+      });
+      for (let i = 0; i < out.length; i++)
+        for (let j = i + 1; j < out.length; j++)
+          expect(overlap(out[i]!, out[j]!, 4 - 1e-9), `${seed}: ${i} ${j}`).toBe(false);
+    }
   });
 });
