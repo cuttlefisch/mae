@@ -62,6 +62,8 @@ export interface MapNode {
   state?: State;
   people?: string[];
   proposed?: boolean;
+  /** Outside the estate: its kind declares `:EXTERNAL: true` (ADR-122 Amendment 5). */
+  external?: boolean;
   page?: Page;
   /** Where it sits in the rack it rests on (ADR-121 Amendment 2, E6). */
   position?: Position;
@@ -262,6 +264,7 @@ function nodeOf(v: unknown, i: number): MapNode {
   Object.assign(n, opt("state", state(v.state, w)));
   if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
   if (v.proposed !== undefined) n.proposed = v.proposed === true;
+  if (v.external === true) n.external = true;
   Object.assign(n, opt("page", page(v.page, w)), nodeInventory(v, w));
   if (v.position !== undefined) n.position = positionOf(v.position, `${w}.position`);
   if (v.elevation !== undefined) {

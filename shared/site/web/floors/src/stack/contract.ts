@@ -144,6 +144,11 @@ export interface SceneFloor {
   y: number;
   width: number;
   depth: number;
+  /**
+   * Where what lies outside the estate stands (Amendment 5): a pad beside the
+   * slab, drawn as an outline, never a slab. Absent when nothing is external.
+   */
+  away?: { x: number; z: number; w: number; d: number };
 }
 
 /**
@@ -160,6 +165,8 @@ export interface SceneRegion {
   label: string;
   /** The kind of the node it is named after (a room, a rack, a host…), when the model has it. */
   kind?: string;
+  /** On its floor's away pad, outside the estate (Amendment 5). */
+  external?: true;
   x: number;
   z: number;
   w: number;

@@ -415,6 +415,8 @@ export function floorLines(
   pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);
   pushPolygon(out, rim, floor.y - SLAB_THICKNESS / 2);
   const top = slabTop(floor.y) + CURVE_LIFT / 2;
+  // the away pad: an outline where a slab would be, for what is not the estate
+  if (floor.away) pushRect(out, floor.away, slabTop(floor.y));
   for (const r of regions) if (r.floor === floor.id) pushRect(out, r, top);
   for (const b of blocks) {
     if (b.floor !== floor.id) continue;
@@ -608,9 +610,14 @@ const TALLEST = Math.max(...SHAPES.map((s) => SHAPE_DIMS[s].height));
  * solid that can stand on it. What Home frames, and what a floor's label
  * keeps clear of.
  */
-export function slabCorners(f: { y: number; width: number; depth: number }): P3[] {
+export function slabCorners(f: {
+  y: number;
+  width: number;
+  depth: number;
+  away?: { x: number; z: number; w: number; d: number } | undefined;
+}): P3[] {
   const out: P3[] = [];
-  for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST])
+  for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST]) {
     for (const [x, z] of [
       [-1, -1],
       [1, -1],
@@ -618,6 +625,17 @@ export function slabCorners(f: { y: number; width: number; depth: number }): P3[
       [-1, 1],
     ] as const)
       out.push([(x * f.width) / 2, y, (z * f.depth) / 2]);
+    // the away pad (Amendment 5) is framed with its floor
+    const a = f.away;
+    if (a)
+      for (const [x, z] of [
+        [a.x, a.z],
+        [a.x + a.w, a.z],
+        [a.x + a.w, a.z + a.d],
+        [a.x, a.z + a.d],
+      ] as const)
+        out.push([x, y, z]);
+  }
   return out;
 }
 
@@ -639,8 +657,9 @@ export function stackBounds(scene: Scene): Bounds {
   for (const f of scene.floors) {
     lo = Math.min(lo, f.y - SLAB_THICKNESS / 2);
     hi = Math.max(hi, f.y + SLAB_THICKNESS / 2 + TALLEST);
-    half = Math.max(half, Math.hypot(f.width / 2, f.depth / 2));
-    hull.push(...slabCorners(f));
+    const corners = slabCorners(f);
+    for (const [x, , z] of corners) half = Math.max(half, Math.hypot(x, z));
+    hull.push(...corners);
   }
   return {
     centre: [0, (lo + hi) / 2, 0],

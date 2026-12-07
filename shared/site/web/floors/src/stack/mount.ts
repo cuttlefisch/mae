@@ -77,7 +77,16 @@ import { cutLabel } from "./label-cut";
 import { placeLabels, type LabelCandidate } from "./labels-grid";
 import { MIN_BLOCK_HIT, parallelogram, zoomToClick, type Parallelogram } from "./hit-box";
 import { paintFor } from "./lit";
-import { LEAF_PITCH, packFloors, REGION_PADDING, SLAB_MARGIN, type Rect } from "./pack";
+import {
+  LEAF_PITCH,
+  packFloor,
+  packFloors,
+  REGION_PADDING,
+  SLAB_MARGIN,
+  type FloorPack,
+  type Rect,
+} from "./pack";
+import { splitAway } from "./away";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -423,8 +432,14 @@ function regionsOf(t: FloorTree): TreeRegion[] {
  * an outline, not a solid; a link to it ends at the centre of its rectangle.
  */
 export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupTree(model)): Scene {
-  const packs = packFloors(trees);
-  const treeOf = new Map(trees.map((t) => [t.floor, t]));
+  const ext = new Set(model.nodes.filter((n) => n.external === true).map((n) => n.id));
+  const split = new Map(trees.map((t) => [t.floor, splitAway(t, (id) => ext.has(id))]));
+  const packs = packFloors([...split.values()].map((s) => s.estate));
+  const awayPacks = new Map(
+    [...split.values()].flatMap((s) =>
+      s.away ? [[s.away.floor, packFloor(s.away)] as const] : [],
+    ),
+  );
   const floors = [...model.floors].sort((a, b) => a.order - b.order);
   const y = new Map(floors.map((f, i) => [f.id, (i - (floors.length - 1) / 2) * FLOOR_GAP]));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
@@ -441,11 +456,41 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
     const pack = packs.get(f.id);
     const width = pack?.width ?? 2 * SLAB_MARGIN;
     const depth = pack?.depth ?? 2 * SLAB_MARGIN;
-    scene.floors.push({ id: f.id, label: f.label, y: fy, width, depth });
-    const tree = treeOf.get(f.id);
-    if (!pack || !tree) continue;
-    const ox = -width / 2;
-    const oz = -depth / 2;
+    const awayPack = awayPacks.get(f.id);
+    // beside the slab's right edge, centred on its depth
+    const away = awayPack && {
+      x: width / 2 + AWAY_GAP,
+      z: -awayPack.depth / 2,
+      w: awayPack.width,
+      d: awayPack.depth,
+    };
+    scene.floors.push({ id: f.id, label: f.label, y: fy, width, depth, ...(away ? { away } : {}) });
+    const parts = split.get(f.id);
+    if (pack && parts)
+      addPack(scene, f.id, fy, pack, parts.estate, -width / 2, -depth / 2, byId, false);
+    if (awayPack && away && parts?.away)
+      addPack(scene, f.id, fy, awayPack, parts.away, away.x, away.z, byId, true);
+  }
+  return scene;
+}
+
+/** How far the away pad stands from its slab's edge, in world units. */
+export const AWAY_GAP = 3 * SLAB_MARGIN;
+
+/** One pack's regions and leaves into the scene, its min corner at (ox, oz). */
+function addPack(
+  scene: Scene,
+  floor: string,
+  fy: number,
+  pack: FloorPack,
+  tree: FloorTree,
+  ox: number,
+  oz: number,
+  byId: ReadonlyMap<string, FloorModel["nodes"][number]>,
+  external: boolean,
+): void {
+  const f = { id: floor };
+  {
     const top = slabTop(fy);
     for (const r of regionsOf(tree)) {
       const rect = pack.regions.get(r.key);
@@ -461,6 +506,7 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
         z: rect.z + oz,
         w: rect.w,
         d: rect.d,
+        ...(external ? { external: true as const } : {}),
       };
       scene.regions.push(region);
       if (r.role === "region" && !scene.regionEnds.has(r.id))
@@ -493,7 +539,6 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
     for (const r of pack.rackRows)
       scene.rackRows.push({ ...onSlab(r.rect), kind: r.kind, u: r.u, ids: r.ids });
   }
-  return scene;
 }
 
 /**
