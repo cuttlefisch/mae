@@ -56,7 +56,9 @@ fn cli(d: &Daemon, args: &[&str]) -> (bool, String, String) {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root)
-        .env("USER", "ops-e2e")
+        // The operator as `sudo -u <daemon account>` reports them (and never
+        // the ambient SUDO_USER of whoever runs the tests).
+        .env("SUDO_USER", "ops-e2e")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
