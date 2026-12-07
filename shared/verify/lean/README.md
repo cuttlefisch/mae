@@ -51,6 +51,13 @@ disagreements. A twin without at-least's distinctness check disagrees on 24 case
 whose closure age test is `<` instead of `<=` disagrees on 58. One that accepts an empty closure
 basis disagrees on 32.
 
+Golden fixtures (`shared/verify/fixtures/golden/`, ADR-123 D6) are fixed cases with known answers. Each
+is a snapshot, a policy and a formula, the verdict ADR-123's semantics give it, and certificates
+marked accepted or not. The verdicts and marks were stated from the ADR rather than read off either
+kernel. They cover the ADR's adversarial tests and the closure age's inclusive bound.
+`golden_tests.rs` holds the prover and the Rust kernel to them, and `lean_twin_meets_every_golden_fixture`
+holds the twin to the same marks. Each refusal must be a plain `reject`, never an `error: …`.
+
 ## What is not proved
 
 - The Rust kernel itself. It is covered only through the differential test: agreement on sampled
