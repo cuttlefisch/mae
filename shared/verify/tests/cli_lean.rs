@@ -61,7 +61,7 @@ fn the_lean_flag_gates_the_report_or_writes_nothing() {
         "the example has a requirement that is not machine-checkable"
     );
     let r = report(&out);
-    assert_eq!(r["format"], "maeverify-report/2");
+    assert_eq!(r["format"], "maeverify-report/3");
     assert_eq!(r["gate"]["kernels"], serde_json::json!(["rust"]));
     assert_eq!(r["gate"]["lean_checker_sha256"], Json::Null);
     let passes = r["counts"]["pass"].as_u64().unwrap();

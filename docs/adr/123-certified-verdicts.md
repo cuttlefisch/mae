@@ -184,6 +184,12 @@ them are formulas, so they are inside the proof rather than in glue code:
 - **Requirements** form a catalogue: an id, the level from which it applies, the formula, a quote of
   the framework text it implements, and who approved it. A requirement that replaces another for
   named subjects (a compensating measure) names what it replaces, and both appear in the report.
+  A requirement the framework lets be met by **any one of several alternatives** is an `any_of`
+  group naming them. It states no formula: its formula is the disjunction of theirs, decided and
+  certified like any other, so the kernels check its pass or fail. Each alternative is also
+  decided and reported as an alternative of the group, and an alternative's fail is not the
+  requirement failing. An alternative with no formula may still be met, so the others failing
+  makes the group unknown, never a fail.
   The catalogue is checked for **level monotonicity**: what applies at a level also applies at every
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's

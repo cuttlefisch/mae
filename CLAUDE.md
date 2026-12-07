@@ -1001,6 +1001,20 @@ small kernel re-checks.
 - **Tests:** a random-completion oracle checks every verdict the kernel accepts, both from the
   prover and from a certificate forger, against sampled completions.
 
+**ADR-124** (*proposed, design; phased A1–A5*): **who made a change: an agent, an attested
+person, or unattested.** The signing key is a software seed any process on the account can read, so
+no label on an op it signs can tell a person from an agent.
+- **Three classes**, computed by verification and carried in signed or chained records only:
+  - `agent`: an op signed by the agent's own key under a person-signed `maedelegation/v1` delegation
+    (`maecontent/v2`);
+  - `attested`: a WebAuthn assertion, UP and UV, whose challenge is the hash of a `maeattest/v1`
+    payload naming the node, the revision, both predecessors and the agents' share;
+  - `unattested`: everything else, the default, meaning "possibly an agent".
+- **Policy:** per-kind `require-attested`, and a hard `forbid-self-approval` over resolved persons
+  (ADR-098 members; an agent op resolves to its delegator).
+- **Not proved, and stated:** the absence of `agent` proves nothing; only the authenticator gesture
+  stops an agent reaching `attested`; collusion between two people is out of scope.
+
 > **This index goes stale silently and has done so before** — ADR-068 through 091 were missing
 > from it entirely until 2026-08-04, i.e. every ADR from the KB-visualization arc and the whole
 > pre-v0.15 audit set, so agents rediscovered decisions that already existed. `docs/adr/` is the
