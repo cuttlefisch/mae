@@ -307,6 +307,20 @@ async fn a_running_daemon_takes_it_on_the_operator_socket() {
         .await
         .unwrap_err();
     assert!(e.contains("os_user is required"), "{e}");
+    // A name no login name can be (it would forge or spoof the record) is
+    // refused like a missing one: the socket checks what the CLI sends.
+    for forged in [
+        "bob smith",
+        "bob\u{202E}x",
+        "operator:local",
+        "bob\nkind=person",
+    ] {
+        let req = json!({"kb_id": OP_KB, "os_user": forged, "policy": {"review_enabled": false}});
+        let e = crate::operator_socket::request(&path, "review.set_policy", req)
+            .await
+            .unwrap_err();
+        assert!(e.contains("as a login name"), "{forged:?}: {e}");
+    }
     assert_eq!(policy_events(&env, OP_KB).await.len(), 1, "nothing written");
     server.abort();
     let _ = server.await;

@@ -62,26 +62,46 @@ fn effective_account() -> String {
         if rc == 0 && !out.is_null() && !pw.pw_name.is_null() {
             // SAFETY: pw_name is a NUL-terminated string inside `buf`.
             let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) };
-            if let Ok(n) = name.to_str() {
-                return n.to_string();
-            }
+            return shown(name.to_str().ok(), &format!("uid{uid}"));
         }
         format!("uid{uid}")
     }
     #[cfg(not(unix))]
     {
-        std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into())
+        shown(std::env::var("USERNAME").ok().as_deref(), "unknown")
     }
+}
+
+/// An account name as a record may show it: `name` when it is
+/// [`plausible`], else `placeholder` (`uid<n>`), so every name this module
+/// returns passes the check the operator socket applies to it.
+fn shown(name: Option<&str>, placeholder: &str) -> String {
+    name.filter(|n| plausible(n))
+        .map_or_else(|| placeholder.to_string(), str::to_string)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::pick;
+    use super::{pick, plausible, shown};
 
     const ACCOUNT: &str = "mae-daemon-svc";
 
     fn account() -> String {
         ACCOUNT.into()
+    }
+
+    /// The account fallback passes the socket's check too: a passwd name no
+    /// login-name check accepts (a space, a non-ASCII letter) is recorded as
+    /// its uid, never sent to be refused. Kills the fallback unchecked.
+    #[test]
+    fn an_account_name_the_socket_would_refuse_becomes_its_uid() {
+        assert_eq!(shown(Some("svc-mae"), "uid997"), "svc-mae");
+        for odd in ["svc daemon", "Jos\u{e9}", "a:b"] {
+            let got = shown(Some(odd), "uid997");
+            assert_eq!(got, "uid997", "{odd:?}");
+            assert!(plausible(&got));
+        }
+        assert_eq!(shown(None, "uid997"), "uid997");
     }
 
     /// `sudo -u <account>` by a named admin records the admin; no `sudo`
