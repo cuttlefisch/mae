@@ -29,6 +29,13 @@ export interface LabelCandidate {
    * targets, so they keep their clicks where it overlaps them).
    */
   clickable?: boolean | "centre";
+  /**
+   * Other places it may stand, tried in order when its own box is not free
+   * (the cartographer's preferred positions: a region's label inside its
+   * block's edge, then outside it, then along the other edge). A forced
+   * label takes its own box only.
+   */
+  alts?: readonly { x: number; y: number; w: number; h: number }[];
 }
 
 /** A placed label's box. */
@@ -38,6 +45,8 @@ export interface PlacedLabel {
   y: number;
   w: number;
   h: number;
+  /** Which of its `alts` it took, from 1; absent when it took its own box. */
+  at?: number;
 }
 
 /** The grid's cell side in CSS px: about one short label wide. */
@@ -62,7 +71,11 @@ function order(cands: readonly LabelCandidate[]): number[] {
 }
 
 /** Whether a box lies wholly inside the viewport, with finite, non-negative sides. */
-function inside(c: LabelCandidate, width: number, height: number): boolean {
+function inside(
+  c: { x: number; y: number; w: number; h: number },
+  width: number,
+  height: number,
+): boolean {
   return (
     Number.isFinite(c.x) &&
     Number.isFinite(c.y) &&
@@ -92,6 +105,13 @@ export function overlaps(a: PlacedLabel, b: PlacedLabel): boolean {
 
 function box(c: LabelCandidate): PlacedLabel {
   return { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h };
+}
+
+/** A candidate's places in the order they are tried: its own box, then its alternatives. */
+function places(c: LabelCandidate): PlacedLabel[] {
+  const own = box(c);
+  if (c.force === true || !c.alts) return [own];
+  return [own, ...c.alts.map((a, i) => ({ id: c.id, x: a.x, y: a.y, w: a.w, h: a.h, at: i + 1 }))];
 }
 
 /** A uniform grid of boxes: what overlaps a box, testing each stored box once. */
@@ -158,13 +178,15 @@ export function placeLabels(
   const placed: PlacedLabel[] = [];
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
-    if (!inside(c, width, height)) continue;
-    const b = box(c);
-    if (c.force !== true) {
-      if (labels.hits(b)) continue;
-      if (c.clickable === true && hitTargets.hits(b)) continue;
-      if (c.clickable === "centre" && hitTargets.hits(centreOf(b))) continue;
-    }
+    const b = places(c).find(
+      (b) =>
+        inside(b, width, height) &&
+        (c.force === true ||
+          (!labels.hits(b) &&
+            !(c.clickable === true && hitTargets.hits(b)) &&
+            !(c.clickable === "centre" && hitTargets.hits(centreOf(b))))),
+    );
+    if (!b) continue;
     placed.push(b);
     labels.add(b);
   }
@@ -182,13 +204,17 @@ export function placeLabelsBrute(
   const ts = targets.filter(finite);
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
-    if (!inside(c, width, height)) continue;
-    const b = box(c);
-    const free =
-      !placed.some((p) => overlaps(b, p)) &&
-      !(c.clickable === true && ts.some((t) => overlaps(b, t))) &&
-      !(c.clickable === "centre" && ts.some((t) => overlaps(centreOf(b), t)));
-    if (c.force === true || free) placed.push(b);
+    for (const b of places(c)) {
+      if (!inside(b, width, height)) continue;
+      const free =
+        !placed.some((p) => overlaps(b, p)) &&
+        !(c.clickable === true && ts.some((t) => overlaps(b, t))) &&
+        !(c.clickable === "centre" && ts.some((t) => overlaps(centreOf(b), t)));
+      if (c.force === true || free) {
+        placed.push(b);
+        break;
+      }
+    }
   }
   return placed;
 }

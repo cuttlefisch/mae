@@ -29,7 +29,17 @@ export interface EdgeAnchor {
  * corner is not on screen or the rectangle projects to nothing.
  */
 export function frontEdge(corners: readonly (ScreenPt | null)[]): EdgeAnchor | undefined {
-  if (corners.length !== 4 || corners.some((c) => c === null)) return undefined;
+  return nearEdges(corners)[0];
+}
+
+/**
+ * Both edges meeting at the corner lowest on screen, the more level first
+ * (`frontEdge` is the first): a label's places, in order. The rectangle lies
+ * above both on screen. Empty when a corner is not on screen; an edge of no
+ * length is left out.
+ */
+export function nearEdges(corners: readonly (ScreenPt | null)[]): EdgeAnchor[] {
+  if (corners.length !== 4 || corners.some((c) => c === null)) return [];
   const c = corners as ScreenPt[];
   let near = 0;
   for (let i = 1; i < 4; i++) if (c[i]!.y > c[near]!.y) near = i;
@@ -42,9 +52,7 @@ export function frontEdge(corners: readonly (ScreenPt | null)[]): EdgeAnchor | u
     const angle = Math.atan2(r.y - l.y, r.x - l.x);
     return { x: l.x, y: l.y, angle, length: Math.hypot(r.x - l.x, r.y - l.y) };
   });
-  const level = edges.filter((e) => e.length > 0);
-  if (level.length === 0) return undefined;
-  return level.reduce((a, b) => (Math.abs(b.angle) < Math.abs(a.angle) ? b : a));
+  return edges.filter((e) => e.length > 0).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle));
 }
 
 /**

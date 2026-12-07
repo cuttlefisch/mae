@@ -32,6 +32,7 @@ import { cameraPose, stackBounds } from "../src/stack/batches";
 import { homeCamera } from "../src/stack/camera-step";
 import { groupTree } from "../src/stack/group-tree";
 import { FOLD_ALIKE } from "../src/stack/collapse";
+import { turnedBox } from "../src/stack/edge-label";
 import { parseModel } from "../src/model";
 import { portPath } from "../src/faceplate";
 import { exampleDoc } from "./fixture";
@@ -143,12 +144,17 @@ const shiftEnter = (e: Element, more: KeyboardEventInit = {}) =>
   );
 const viewOf = () => root.querySelector(".mae-floors3d")!;
 /** A label's box as the mount sizes it in happy-dom (no canvas text metrics: 6.8 px a character). */
-const boxOf = (e: HTMLElement) => ({
-  x: parseFloat(e.style.left),
-  y: parseFloat(e.style.top),
-  w: (e.textContent ?? "").length * 6.8 + 16,
-  h: 16,
-});
+/** A label's box on screen: a region's label turned along its block's edge covers its turned box. */
+const boxOf = (e: HTMLElement) => {
+  const turn = /rotate\((-?[\d.e+-]+)rad\)/.exec(e.style.transform)?.[1];
+  return turnedBox(
+    parseFloat(e.style.left),
+    parseFloat(e.style.top),
+    (e.textContent ?? "").length * 6.8 + 16,
+    16,
+    turn === undefined ? 0 : Number(turn),
+  );
+};
 const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 

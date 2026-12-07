@@ -43,7 +43,7 @@ import {
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
 import { convexHull, placeLayerLabel, separateLayerLabels, type LayerBox } from "./layer-place";
-import { frontEdge, turnedBox } from "./edge-label";
+import { nearEdges, turnedBox, type EdgeAnchor } from "./edge-label";
 import {
   clampCamera,
   dragMode,
@@ -1009,8 +1009,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const hgt = stage.clientHeight;
     const scale = pixelsPerUnit(camera.zoom, cameraView());
     const candidates: LabelCandidate[] = [];
-    /** Where each label goes; a region's runs along its block's edge, turned by `angle`. */
-    const where = new Map<string, { e: HTMLElement; x: number; y: number; angle?: number }>();
+    /**
+     * Where each label goes; a region's runs along its block's edge, turned
+     * by `angle`, at its own place or one of `alts` (the label pass says which).
+     */
+    type At = { x: number; y: number; angle?: number | undefined };
+    const where = new Map<
+      string,
+      { e: HTMLElement; x: number; y: number; angle?: number; alts?: At[] }
+    >();
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
@@ -1103,9 +1110,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       // front edge of its block's top, inside it (Amendment 5)
       const p =
         seen && folded ? renderer.project([rectCentre(r)[0], top!, rectCentre(r)[1]]) : null;
-      const edge =
+      const edges =
         seen && !folded
-          ? frontEdge(
+          ? nearEdges(
               (
                 [
                   [r.x, r.z],
@@ -1115,7 +1122,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
                 ] as const
               ).map(([x, z]) => renderer.project([x, top!, z])),
             )
-          : undefined;
+          : [];
+      const edge = edges[0];
       if (!p && !edge) {
         e.hidden = true;
         continue;
@@ -1131,13 +1139,26 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const id = `region\u0000${key}`;
       let x: number, y: number, angle: number | undefined;
       let bx: { x: number; y: number; w: number; h: number };
+      const alts: (At & { box: { x: number; y: number; w: number; h: number } })[] = [];
       if (edge) {
-        // the label's bottom on the edge, EDGE_INSET in from its left end
-        const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
-        angle = edge.angle;
-        x = edge.x + EDGE_INSET * cos + LABEL_H * sin;
-        y = edge.y + EDGE_INSET * sin - LABEL_H * cos;
-        bx = turnedBox(x, y, lw, LABEL_H, angle);
+        // EDGE_INSET in from the edge's left end: inside the block (its bottom
+        // on the edge), else outside it (its top on the edge); along the front
+        // edge first, then the other near edge
+        const along = (e: EdgeAnchor, inside: boolean) => {
+          const [cos, sin] = [Math.cos(e.angle), Math.sin(e.angle)];
+          const up = inside ? LABEL_H : 0;
+          const at = {
+            x: e.x + EDGE_INSET * cos + up * sin,
+            y: e.y + EDGE_INSET * sin - up * cos,
+            angle: e.angle,
+          };
+          return { ...at, box: turnedBox(at.x, at.y, lw, LABEL_H, e.angle) };
+        };
+        const tries = edges.flatMap((e) => [along(e, true), along(e, false)]);
+        const own = tries[0]!;
+        ({ x, y, angle } = own);
+        bx = own.box;
+        alts.push(...tries.slice(1));
       } else {
         x = p!.x - lw / 2;
         y = p!.y - LABEL_H / 2;
@@ -1146,6 +1167,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       candidates.push({
         id,
         ...bx,
+        ...(alts.length > 0 ? { alts: alts.map((a) => a.box) } : {}),
         ...rank,
         // a region's label is a button drawn under the nodes' targets: they
         // keep their clicks where it overlaps them, and its centre is kept
@@ -1154,7 +1176,12 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         // physical floor, 2026-12-07: 0 of 9 shown at Home).
         clickable: e instanceof HTMLButtonElement ? ("centre" as const) : false,
       });
-      where.set(id, angle === undefined ? { e, x, y } : { e, x, y, angle });
+      where.set(
+        id,
+        angle === undefined
+          ? { e, x, y }
+          : { e, x, y, angle, alts: alts.map(({ x, y, angle }) => ({ x, y, angle })) },
+      );
     }
 
     // node hit targets and labels
@@ -1238,14 +1265,16 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       h: 2 * t.hy,
     }));
     const placed = placeLabels(candidates, w, hgt, hitBoxes);
-    const shown = new Set(placed.map((p) => p.id));
+    const shown = new Map(placed.map((p) => [p.id, p.at]));
     for (const c of candidates) {
-      const at = where.get(c.id)!;
-      at.e.hidden = !shown.has(c.id);
-      if (at.e.hidden) continue;
-      place(at.e, at.x, at.y);
-      if (at.angle) at.e.style.setProperty("transform", `rotate(${at.angle}rad)`);
-      else at.e.style.removeProperty("transform");
+      const w0 = where.get(c.id)!;
+      w0.e.hidden = !shown.has(c.id);
+      if (w0.e.hidden) continue;
+      const k = shown.get(c.id);
+      const at: At = k === undefined ? w0 : (w0.alts?.[k - 1] ?? w0);
+      place(w0.e, at.x, at.y);
+      if (at.angle) w0.e.style.setProperty("transform", `rotate(${at.angle}rad)`);
+      else w0.e.style.removeProperty("transform");
     }
 
     // «Estás aquí»: a pin per here element, clear of the labels and hit targets.
