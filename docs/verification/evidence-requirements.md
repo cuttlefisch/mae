@@ -174,12 +174,13 @@ distinct key: `(at-least 2 (e K) BODY asserted_by)` asks for two asserters, `…
 for two accounts, and a requirement may ask for both with `and`. Records by one asserter through two
 accounts are one asserter; records by two asserters through one account are one account.
 
-**Contradictions.** The log's `contradictions` lists every asset and claim whose records disagree,
-on `holds` or on the value, with each record's id, method, asserter, `verified` and `collected_at`,
-oldest first. Stated records are listed with measured ones: a document saying one thing and a probe
-another is the case a reviewer most needs to see. Dates are shown, never used to dismiss a side: a
-value that changed between two readings is listed too. The list decides nothing; a catalogue's own
-consistency requirement does.
+**Contradictions.** The log's `contradictions` lists every asset and claim whose records disagree
+(one value said to hold and not to hold, or two values said to hold), with each record's id, method,
+asserter, `verified` and `collected_at`, oldest first. "Is 8.0" and "is not 7.0" agree. Stated
+records are listed with measured ones: a document saying one thing and a probe another is the case a
+reviewer most needs to see. Dates are shown, never used to dismiss a side: a value that changed
+between two readings is listed too, as is a claim that may rightly hold two values (a machine on two
+networks). The list decides nothing; a catalogue's own consistency requirement does.
 
 **Closing evidence.** "No record shows X" is a fail only if someone looked for X: a complete log of
 captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed

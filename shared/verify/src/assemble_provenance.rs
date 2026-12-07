@@ -22,10 +22,13 @@
 //! and a requirement may ask for both counts.
 //!
 //! **Contradictions.** The log lists every asset and claim whose records
-//! disagree (on `holds`, or on the value), with each record's method,
-//! asserter, verification and date: a stated record against a measured one
-//! is the case a review most needs. Dates are shown, never used to dismiss
-//! one side: a value that changed between two readings is listed too.
+//! disagree (one value said to hold and not to hold, or two values said to
+//! hold), with each record's method, asserter, verification and date: a
+//! stated record against a measured one is the case a review most needs.
+//! Dates are shown, never used to dismiss one side: a value that changed
+//! between two readings is listed too. So is a claim that may rightly hold
+//! two values (a machine on two networks): the list is for review, and
+//! decides nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,11 +86,7 @@ pub(crate) fn contradictions(evidence: &[Json]) -> Vec<Contradiction> {
     }
     by_pair
         .into_iter()
-        .filter(|(_, rs)| {
-            let said: BTreeSet<(bool, &Option<String>)> =
-                rs.iter().map(|r| (r.holds, &r.value)).collect();
-            said.len() > 1
-        })
+        .filter(|(_, rs)| disagree(rs))
         .map(|((asset, claim), mut records)| {
             records.sort_by(|x, y| (x.collected_at, &x.id).cmp(&(y.collected_at, &y.id)));
             Contradiction {
@@ -97,6 +96,15 @@ pub(crate) fn contradictions(evidence: &[Json]) -> Vec<Contradiction> {
             }
         })
         .collect()
+}
+
+/// Whether records of one asset and claim disagree: one value said to
+/// hold and not to hold, or two values said to hold. "Is 8.0" and "is not
+/// 7.0" agree, as do "is not 10" and "is not 20".
+fn disagree(rs: &[Said]) -> bool {
+    let holding: BTreeSet<&Option<String>> =
+        rs.iter().filter(|r| r.holds).map(|r| &r.value).collect();
+    holding.len() > 1 || rs.iter().any(|r| !r.holds && holding.contains(&r.value))
 }
 
 fn s_of(e: &Json, k: &str) -> String {

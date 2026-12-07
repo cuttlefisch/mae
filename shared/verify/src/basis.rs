@@ -451,7 +451,8 @@ fn record(snap: &Snapshot, names: &BasisNames, i: usize) -> Record {
     let modelled = |a: &&String| snap.kinds[o.kind.as_str()].attrs.contains_key(*a);
     let (asserted_by, anonymous) = match names.asserted_by.as_ref().filter(modelled) {
         Some(a) => match o.cell(a) {
-            Cell::Known(Val::Sym(s)) => (Some(s), false),
+            // Spelt out, as a hand-written snapshot may, it is unknown too.
+            Cell::Known(Val::Sym(s)) => (Some(s.clone()), s == UNKNOWN),
             Cell::Unknown => (Some(UNKNOWN.to_string()), true),
             _ => (None, false),
         },

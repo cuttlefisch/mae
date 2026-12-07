@@ -281,7 +281,22 @@ fn records_that_disagree_are_listed_with_their_provenance() {
                 json!({"value": "30", "asserted_by": "person:p2"})
             ),
             rec("81-hw.txt", "host-1", "powered_on", json!({})),
-            rec("81-hw.txt", "host-1", "powered_on", json!({"holds": false}))
+            rec("81-hw.txt", "host-1", "powered_on", json!({"holds": false})),
+            // Consistent: "is 7.0" and "is not 6.5"; "not 10" and "not 20".
+            version("vm-2", "7.0", json!({})),
+            version("vm-2", "6.5", json!({"holds": false})),
+            rec(
+                "83-net.txt",
+                "vm-2",
+                "vlan",
+                json!({"value": "10", "holds": false})
+            ),
+            rec(
+                "83-net.txt",
+                "vm-2",
+                "vlan",
+                json!({"value": "20", "holds": false})
+            )
         ]),
         &Good,
     );
@@ -445,4 +460,26 @@ fn an_asserter_attribute_of_another_type_is_refused() {
     let (s, report) = decide(&snap, &[("r", "(exists (e evidence-vm/version) #t)")]);
     let e = basis(&s, &report, &BasisNames::default()).unwrap_err();
     assert!(e.contains("asserted_by"), "{e}");
+}
+
+/// A hand-written snapshot that spells the unknown asserter out is read as
+/// the assembler's missing attribute: never weighed above stated.
+#[test]
+fn a_spelt_out_unknown_asserter_weighs_stated_too() {
+    let (mut snap, _) = go(
+        json!({}),
+        json!([version("vm-1", "8.0", json!({"asserted_by": "person:p1"}))]),
+        &Good,
+    );
+    let f = [(
+        "r",
+        "(exists (e evidence-vm/version) (= (attr e value) \"8.0\"))",
+    )];
+    assert_eq!(rows(&snap, &f)[0].class, Class::Measured);
+    for o in snap["objects"].as_array_mut().unwrap() {
+        if o["attrs"]["asserted_by"] == "person:p1" {
+            o["attrs"]["asserted_by"] = json!("unknown");
+        }
+    }
+    assert_eq!(rows(&snap, &f)[0].class, Class::Stated);
 }
