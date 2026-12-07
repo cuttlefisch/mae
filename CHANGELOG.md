@@ -2,6 +2,98 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.276] - 2026-12-07
+
+
+
+
+### CI
+
+- Make the function-length and nesting check a review flag ([5a9efe3](https://github.com/cuttlefisch/mae/commit/5a9efe3bdc47f627b668249c3217f9ef96b3bbfa))
+
+### Verify
+
+- "any of" groups in the requirements catalogue ([0a38af5](https://github.com/cuttlefisch/mae/commit/0a38af59b7c072eef956c2a8fc312c1127dbe156))
+
+## [0.14.275] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* Periodic checks in the daemon, gated by Lean (ADR-123 D11) ([80e9ccf](https://github.com/cuttlefisch/mae/commit/80e9ccfaba05b872e9468bfc17725932edebc458))
+
+### Bug Fixes
+
+- *(verify)* Bound every wait on the checker; keep run reasons out of the log ([9e16c71](https://github.com/cuttlefisch/mae/commit/9e16c71de88508db18e5bba584e80a7df7c02d12))
+- *(verify)* Pass the error closure by reference, as newer clippy asks ([381f84e](https://github.com/cuttlefisch/mae/commit/381f84e246c23de18734efb093cc7b9f20f83931))
+
+### Refactor
+
+- *(verify)* The checker's streams as one type ([df066ab](https://github.com/cuttlefisch/mae/commit/df066abcbea6f3ff76ce5ceebc421820a40bcea9))
+
+### Testing
+
+- *(kb)* A lease read back within its TTL, not across a second boundary ([1c37f55](https://github.com/cuttlefisch/mae/commit/1c37f55b924d274f61642abff9e9c2eb97d34273))
+- *(kb)* Keep the lease test under the function-length ceiling ([553a94f](https://github.com/cuttlefisch/mae/commit/553a94fb2491cc6150b98d0644f14e78aa50992b))
+
+### Miscellaneous
+
+- Bump version to 0.14.275 ([84f1b43](https://github.com/cuttlefisch/mae/commit/84f1b43677d67b75272a47306b7955fbff5d82b9))
+
+## [0.14.274] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* `kb member list` prints the owner once ([3c2c35b](https://github.com/cuttlefisch/mae/commit/3c2c35b56d826bec5d721a0a5025a6ad5c833981))
+
+### Miscellaneous
+
+- Bump version to 0.14.274 ([0491208](https://github.com/cuttlefisch/mae/commit/04912080e6d8adcf9779040304f29c86565137c2))
+
+## [0.14.273] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* A member's stored label never holds a key ([634a35b](https://github.com/cuttlefisch/mae/commit/634a35b08a832c4fe6dadf9ca71f9e615d0934de))
+
+### Miscellaneous
+
+- Bump version to 0.14.273 ([6f86ecf](https://github.com/cuttlefisch/mae/commit/6f86ecfe375bf0ed346e29facc074daf959a0ce5))
+
+## [0.14.272] - 2026-12-07
+
+
+
+
+### Testing
+
+- *(verify)* Golden fixtures both kernels are held to (ADR-123 D6) ([c9d7d89](https://github.com/cuttlefisch/mae/commit/c9d7d8917cd96a4cbed6c55047122c43a128b528))
+
+### Miscellaneous
+
+- Bump version to 0.14.272 ([1595c74](https://github.com/cuttlefisch/mae/commit/1595c74864e67ca68c171390506b79b8095d0228))
+
+## [0.14.271] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* The Lean checker gates the report (ADR-123 D1) ([2f9cfbc](https://github.com/cuttlefisch/mae/commit/2f9cfbccbe762e25657f83b50f4313be7bf9627a))
+
+### Miscellaneous
+
+- Bump version to 0.14.271 ([333622f](https://github.com/cuttlefisch/mae/commit/333622fcc687912f529e888446271ae0647cbca1))
+
 ## [0.14.270] - 2026-12-07
 
 
@@ -19,6 +111,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.269 ([7db2f9c](https://github.com/cuttlefisch/mae/commit/7db2f9ca7e1f4501e69a2ecb348bec91f92eb465))
+- Bump version to 0.14.270 ([1c2ba98](https://github.com/cuttlefisch/mae/commit/1c2ba98f8cfbbdc9958333b3b06a60a13e735847))
 
 ## [0.14.268] - 2026-12-07
 

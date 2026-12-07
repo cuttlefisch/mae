@@ -212,6 +212,16 @@ async fn owner_self_rebind_is_mirrored_into_the_roster_no_lockout() {
                 && op.op.subject == o2.2),
         "the owner's Rebind is durably in the op-log"
     );
+    // The same person under a new key: the successor keeps their label and
+    // is never labelled with either key (member_label).
+    let label_of = |fp: &str| {
+        stored
+            .member_roles()
+            .into_iter()
+            .find(|m| m.fingerprint == fp)
+            .map(|m| m.label)
+    };
+    assert_eq!(label_of(&o2.2).as_deref(), Some("owner"));
 }
 
 #[tokio::test]

@@ -15,65 +15,15 @@
 //!   cargo test -p mae-verify lean_twin -- --ignored
 //! ```
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
-
-use serde_json::{json, Value as Json};
-
 use crate::cert::Cert;
 use crate::forge::Forger;
 use crate::formula::{parse, Formula};
 use crate::kernel::{check, Policy};
-use crate::model::{Snapshot, Val};
+use crate::lean::{case, Answer, LeanChecker};
+use crate::model::Snapshot;
 use crate::oracle::Rng;
 use crate::prove::{prove, Outcome};
 use crate::tests::{mutate, random_formula, random_snapshot, POLICY};
-
-fn val(v: &Val) -> Json {
-    match v {
-        Val::Int(n) => json!({ "int": n }),
-        Val::Bool(b) => json!({ "bool": b }),
-        Val::Sym(s) => json!({ "sym": s }),
-    }
-}
-
-/// One kernel-level case (`maeverify-kernel-case/1`): the loaded snapshot,
-/// with each edge's ends as object indices, its closure claims, the policy,
-/// the formula, the claim and the certificate.
-fn case(s: &Snapshot, policy: Policy, f: &Formula, claim: bool, c: &Cert) -> String {
-    let objects: Vec<Json> = s
-        .objects
-        .iter()
-        .map(|o| {
-            let attrs: Vec<Json> = o
-                .attrs
-                .iter()
-                .map(|(k, v)| json!([k, v.as_ref().map(val)]))
-                .collect();
-            json!({
-                "id": o.id,
-                "kind": o.kind,
-                "attrs": attrs,
-                "ends": o.ends.map(|(a, b)| json!([a, b])),
-            })
-        })
-        .collect();
-    let closed: Vec<Json> = s
-        .closed
-        .iter()
-        .map(|(k, c)| json!({ "kind": k, "basis": c.basis, "as_of": c.as_of }))
-        .collect();
-    json!({
-        "instant": s.instant,
-        "max_closure_age": policy.max_closure_age,
-        "objects": objects,
-        "closed": closed,
-        "formula": f,
-        "claim": claim,
-        "cert": c,
-    })
-    .to_string()
-}
 
 /// The certificates to try on one formula: the prover's, its mutants, and
 /// forgeries for either claim.
@@ -154,45 +104,29 @@ fn cases() -> Vec<(String, bool)> {
     out
 }
 
-/// The twin's answer to each line: `accept`, `reject` or `error: …`.
-fn twin(exe: &str, lines: Vec<String>) -> Vec<String> {
-    let mut child = Command::new(exe)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|e| panic!("{exe}: {e}"));
-    let mut stdin = child.stdin.take().expect("piped stdin");
-    // Write from another thread, so neither side blocks on a full pipe.
-    let writer = std::thread::spawn(move || {
-        for l in lines {
-            writeln!(stdin, "{l}").expect("the twin reads its input");
-        }
-    });
-    let stdout = child.stdout.take().expect("piped stdout");
-    let answers: Vec<String> = BufReader::new(stdout)
-        .lines()
-        .map(|l| l.expect("the twin's output is text"))
-        .collect();
-    writer.join().expect("the writer finishes");
-    assert!(child.wait().expect("the twin exits").success());
-    answers
-}
-
 #[test]
 #[ignore = "needs the Lean twin: MAE_VERIFY_LEAN=lean/.lake/build/bin/maeverify-check"]
 fn the_lean_twin_accepts_exactly_what_the_kernel_accepts() {
     let exe =
         std::env::var("MAE_VERIFY_LEAN").expect("MAE_VERIFY_LEAN names the Lean twin's executable");
     let cases = cases();
-    let answers = twin(&exe, cases.iter().map(|(l, _)| l.clone()).collect());
+    let lines: Vec<String> = cases.iter().map(|(l, _)| l.clone()).collect();
+    let answers = LeanChecker::open(std::path::Path::new(&exe))
+        .and_then(|l| l.answers(&lines))
+        .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(answers.len(), cases.len(), "one answer per case");
 
     let mut disagree = Vec::new();
     let (mut accepted, mut refused) = (0usize, 0usize);
     for ((line, rust), lean) in cases.iter().zip(&answers) {
-        let same = matches!((rust, lean.as_str()), (true, "accept") | (false, "reject"));
+        // A refusal must be a plain `reject`: an `error: …` on a case this
+        // kernel loaded means the twin read it differently.
+        let same = matches!(
+            (rust, lean),
+            (true, Answer::Accept) | (false, Answer::Refuse(_))
+        ) && !matches!(lean, Answer::Refuse(l) if l != "reject");
         if !same {
-            disagree.push(format!("rust {rust}, lean {lean}: {line}"));
+            disagree.push(format!("rust {rust}, lean {lean:?}: {line}"));
         }
         if *rust {
             accepted += 1;

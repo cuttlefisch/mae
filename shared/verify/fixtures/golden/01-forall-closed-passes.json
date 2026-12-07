@@ -1,0 +1,129 @@
+{
+ "format": "maeverify-golden/1",
+ "about": "Every host has MFA and the host inventory is closed: a pass.",
+ "snapshot": {
+  "format": "maeverify/1",
+  "instant": 100,
+  "schema": {
+   "kinds": {
+    "host": {
+     "attrs": {
+      "level": "int",
+      "mfa": "bool",
+      "zone": "sym"
+     }
+    },
+    "flow": {
+     "attrs": {
+      "crosses": "bool",
+      "port": "int"
+     },
+     "from": "host",
+     "to": "host"
+    },
+    "ev": {
+     "attrs": {
+      "src": "sym",
+      "at": "int",
+      "ok": "bool"
+     }
+    }
+   }
+  },
+  "closed": [
+   {
+    "kind": "host",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "flow",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "ev",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   }
+  ],
+  "objects": [
+   {
+    "id": "a",
+    "kind": "host",
+    "attrs": {
+     "mfa": true
+    }
+   },
+   {
+    "id": "r",
+    "kind": "ev"
+   }
+  ]
+ },
+ "max_closure_age": 1000,
+ "formula": "(forall (h host) (= (attr h mfa) #t))",
+ "verdict": "pass",
+ "certificates": [
+  {
+   "name": "prover",
+   "claim": true,
+   "cert": {
+    "c": "each",
+    "items": [
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": true
+  },
+  {
+   "name": "prover-for-false",
+   "claim": false,
+   "cert": {
+    "c": "each",
+    "items": [
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  },
+  {
+   "name": "an-object-twice",
+   "claim": true,
+   "cert": {
+    "c": "each",
+    "items": [
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     },
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  }
+ ]
+}

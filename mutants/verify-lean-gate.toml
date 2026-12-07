@@ -1,0 +1,96 @@
+# The Lean checker as the report's gate (ADR-123 D1): a pass or a fail stands
+# only when the Lean checker accepts its certificate. One mutant per thing
+# lean_gate_tests pins, each named for the test that must catch it.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "verify-lean-gate/refusal-not-demoted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_that_refuses_everything)"
+ref = "ADR-123 D1: a verdict the Lean checker refuses is not decided"
+[[mutant.edit]]
+file = "shared/verify/src/report.rs"
+find = '''        if let Answer::Refuse(why) = a {'''
+replace = '''        if let (Answer::Refuse(why), false) = (a, true) {'''
+
+[[mutant]]
+id = "verify-lean-gate/error-answer-accepted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_that_refuses_everything)"
+ref = "an error: answer is a refusal"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''_ if l.starts_with("error: ") => Ok(Answer::Refuse(l)),'''
+replace = '''_ if l.starts_with("error: ") => Ok(Answer::Accept),'''
+
+[[mutant]]
+id = "verify-lean-gate/answers-misaligned"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(each_answer_reaches)"
+ref = "each answer reaches its own verdict"
+[[mutant.edit]]
+file = "shared/verify/src/report.rs"
+find = '''decided.into_iter().zip(answers)'''
+replace = '''decided.into_iter().rev().zip(answers)'''
+
+[[mutant]]
+id = "verify-lean-gate/claim-swapped"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(the_checker_is_sent)"
+ref = "the checker is asked about the verdict reported"
+[[mutant.edit]]
+file = "shared/verify/src/report.rs"
+find = '''            Verdict::Pass => true,
+            Verdict::Fail => false,'''
+replace = '''            Verdict::Pass => false,
+            Verdict::Fail => true,'''
+
+[[mutant]]
+id = "verify-lean-gate/short-answers-accepted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_outside)"
+ref = "too few answers is no report, never a partial gate"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''if read.len() != cases.len() {'''
+replace = '''if read.len() > cases.len() {'''
+
+[[mutant]]
+id = "verify-lean-gate/exit-status-ignored"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_outside)"
+ref = "a checker that fails is no report"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''if !status.success() {'''
+replace = '''if !status.success() && false {'''
+
+[[mutant]]
+id = "verify-lean-gate/gate-not-recorded"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_checker_that_accepts)"
+ref = "the report says which kernels checked it"
+[[mutant.edit]]
+file = "shared/verify/src/report.rs"
+find = '''Some(_) => vec!["rust".to_string(), "lean".to_string()],'''
+replace = '''Some(_) => vec!["rust".to_string()],'''
+
+[[mutant]]
+id = "verify-lean-gate/path-not-canonical"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(the_path_hashed_is_the_path_run)"
+ref = "the path hashed is the path run"
+[[mutant.edit]]
+file = "shared/verify/src/lean.rs"
+find = '''        let exe = std::fs::canonicalize(path)
+'''
+replace = '''        let exe = std::fs::canonicalize(path).map(|_| path.to_path_buf())
+'''

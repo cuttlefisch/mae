@@ -11,13 +11,19 @@
 //!
 //! The kernel's twin in Lean (`lean/`) checks the same JSON and is proved
 //! sound; the two are held together by shared fixtures and differential
-//! tests. Pure: no I/O outside the command-line front end (`main.rs`).
+//! tests. Pure: no I/O outside the command-line front end (`main.rs`), the
+//! Lean checker it runs ([`lean`]) and, behind the `kb` feature, the read of
+//! a KB's store (`kb`).
 
 pub mod api;
+pub mod basis;
 pub mod cert;
 pub mod define;
 pub mod formula;
+#[cfg(feature = "kb")]
+pub mod kb;
 pub mod kernel;
+pub mod lean;
 pub mod model;
 pub mod oscal;
 pub mod project;
@@ -31,11 +37,17 @@ pub use model::Snapshot;
 pub use prove::{prove, Outcome};
 
 #[cfg(test)]
+mod basis_tests;
+#[cfg(test)]
 mod catalogue_tests;
 #[cfg(test)]
 mod evidence_example_tests;
 #[cfg(test)]
 mod forge;
+#[cfg(test)]
+mod golden_tests;
+#[cfg(all(test, unix))]
+mod lean_gate_tests;
 #[cfg(test)]
 mod lean_twin_tests;
 #[cfg(test)]

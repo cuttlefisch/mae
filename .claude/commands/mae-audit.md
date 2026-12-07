@@ -86,7 +86,7 @@ Run this first; it is the input to several phases below:
 
 ```
 make audit-metrics        # writes docs/AUDIT_METRICS.json (gitignored, local artifact)
-make audit-metrics-check  # what CI runs: fails on NEW or growing ceiling violations
+make audit-metrics-check  # what CI runs: flags NEW or growing breaches for review (never fails)
 ```
 
 `docs/AUDIT_METRICS.json` carries, per file: `lines`, `code_lines`/`test_lines`, `is_test_file`,

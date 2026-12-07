@@ -1097,7 +1097,8 @@ async fn establish_p2p_share(
                 Vec::new(),
             )
         });
-        coll.set_owner(&owner_fp, owner.label());
+        let label = mae_daemon::member_label::stored(Some(owner.label()), &[&owner_fp]);
+        coll.set_owner(&owner_fp, label);
         coll.set_transport_policy(transport);
         if let Some(p) = policy {
             coll.set_join_policy(p);

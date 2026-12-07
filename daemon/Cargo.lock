@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "mae-daemon"
-version = "0.14.270"
+version = "0.14.276"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2912,6 +2912,7 @@ dependencies = [
  "mae-site",
  "mae-sync",
  "mae-syntax",
+ "mae-verify",
  "proptest",
  "rand 0.10.3",
  "rcgen",
@@ -2938,11 +2939,11 @@ dependencies = [
 
 [[package]]
 name = "mae-effect-sandbox"
-version = "0.14.270"
+version = "0.14.276"
 
 [[package]]
 name = "mae-kb"
-version = "0.14.270"
+version = "0.14.276"
 dependencies = [
  "cozo",
  "hex",
@@ -2974,7 +2975,7 @@ dependencies = [
 
 [[package]]
 name = "mae-mcp"
-version = "0.14.270"
+version = "0.14.276"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3030,7 +3031,7 @@ dependencies = [
 
 [[package]]
 name = "mae-sync"
-version = "0.14.270"
+version = "0.14.276"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek 2.2.0",
@@ -3074,6 +3075,19 @@ dependencies = [
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
  "tree-sitter-yaml",
+]
+
+[[package]]
+name = "mae-verify"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mae-kb",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.11.0",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -5205,6 +5219,17 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct 1.0.0",
  "serde",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.0",
+ "digest 0.11.3",
 ]
 
 [[package]]

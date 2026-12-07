@@ -5,6 +5,7 @@
 //! doc comment).
 
 use super::*;
+use crate::member_label;
 
 /// `kb/share`'s `collection_state`: required, and base64.
 fn collection_state_param(params: &serde_json::Value) -> Result<Vec<u8>, McpError> {
@@ -74,7 +75,7 @@ pub(super) async fn handle_kb_share(
     // cert principal (key fingerprint) and ignores any claimed identity, so
     // there is no "creator mismatch" failure (the old I-7 reject is gone).
     let creator_hint = params["creator"].as_str().unwrap_or("").to_string();
-    let owner_label = auth_label.unwrap_or(creator_hint.as_str()).to_string();
+    let owner_label = owner_label(auth_label, &creator_hint, auth_principal);
     info!(
         session = session_id, kb_id = %kb_id, name = %name,
         owner = ?auth_principal, owner_label = %owner_label, "kb/share"
@@ -879,7 +880,8 @@ pub(super) async fn handle_kb_collection_op(
                 if let Ok(mut coll) = load_collection(doc_store, &kb_id).await {
                     for (successor, predecessor) in &rebind_pairs {
                         let role = coll.role_of(predecessor).unwrap_or(SyncRole::Editor);
-                        let u = coll.upsert_member(successor, successor, role);
+                        let label = successor_label(&coll, successor, predecessor);
+                        let u = coll.upsert_member(successor, &label, role);
                         if let Err(e) = persist_and_broadcast_collection(
                             doc_store,
                             broadcaster,
@@ -1012,4 +1014,36 @@ pub(super) async fn handle_kb_collection_node_add_remove(
         }
         Err(e) => JsonRpcResponse::error(id, super::storage_error(e)),
     }
+}
+
+/// The owner's label on `kb/share`: the session's label, or the client's
+/// `creator` hint only for a session with no principal (the hint is
+/// self-asserted, and review reads show the publisher's label). Never a key
+/// ([`member_label::stored`]).
+fn owner_label(auth_label: Option<&str>, creator_hint: &str, principal: Option<&str>) -> String {
+    let label = auth_label.or(Some(creator_hint));
+    member_label::stored(label, &[principal.unwrap_or_default()]).to_string()
+}
+
+/// A rebind successor's label: its own when it already has one (an owner may
+/// have added the new key by name), else the predecessor's, since it is the
+/// same person under a new key. Never either key.
+pub(super) fn successor_label(
+    coll: &KbCollectionDoc,
+    successor: &str,
+    predecessor: &str,
+) -> String {
+    let keys = [successor, predecessor];
+    let label_of = |fp: &str| {
+        coll.member_roles()
+            .into_iter()
+            .find(|m| m.fingerprint == fp)
+            .map(|m| m.label)
+    };
+    let own = label_of(successor);
+    let own = member_label::stored(own.as_deref(), &keys);
+    if !own.is_empty() {
+        return own.to_string();
+    }
+    member_label::stored(label_of(predecessor).as_deref(), &keys).to_string()
 }

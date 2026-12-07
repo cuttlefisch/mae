@@ -51,6 +51,13 @@ disagreements. A twin without at-least's distinctness check disagrees on 24 case
 whose closure age test is `<` instead of `<=` disagrees on 58. One that accepts an empty closure
 basis disagrees on 32.
 
+Golden fixtures (`shared/verify/fixtures/golden/`, ADR-123 D6) are fixed cases with known answers. Each
+is a snapshot, a policy and a formula, the verdict ADR-123's semantics give it, and certificates
+marked accepted or not. The verdicts and marks were stated from the ADR rather than read off either
+kernel. They cover the ADR's adversarial tests and the closure age's inclusive bound.
+`golden_tests.rs` holds the prover and the Rust kernel to them, and `lean_twin_meets_every_golden_fixture`
+holds the twin to the same marks. Each refusal must be a plain `reject`, never an `error: …`.
+
 ## What is not proved
 
 - The Rust kernel itself. It is covered only through the differential test: agreement on sampled
@@ -59,5 +66,9 @@ basis disagrees on 32.
   it, and the differential test uses well-typed formulas only), and the prover.
 - `closure_ok`'s policy, and whether the evidence behind a closure claim is true.
 - Whether a requirement's formula says what the framework's text means (ADR-123 D7).
-- The product does not run the Lean checker yet. `kb_verify` and the `mae-verify` command use the
-  Rust kernel. ADR-123 D1 makes the Lean checker the authoritative gate. Wiring it in is not done.
+- That a report was gated by this build. `mae-verify run|oscal --lean EXE` sends every pass and fail
+  to the checker and keeps only what it accepts (ADR-123 D1, D9); the report records the
+  executable's SHA-256, which a reader compares with a build of this tree. The daemon's periodic
+  checks run it on every report too (D11), and can pin the build they accept by its SHA-256. The
+  editor's surfaces (`kb_verify`, `verify_run`, `(mae verify)`) do not run it, and their reports say
+  `rust` alone.

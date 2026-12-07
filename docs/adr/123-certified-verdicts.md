@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06, and the daemon's periodic checks (D11) on 2026-12-07.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -184,6 +184,12 @@ them are formulas, so they are inside the proof rather than in glue code:
 - **Requirements** form a catalogue: an id, the level from which it applies, the formula, a quote of
   the framework text it implements, and who approved it. A requirement that replaces another for
   named subjects (a compensating measure) names what it replaces, and both appear in the report.
+  A requirement the framework lets be met by **any one of several alternatives** is an `any_of`
+  group naming them. It states no formula: its formula is the disjunction of theirs, decided and
+  certified like any other, so the kernels check its pass or fail. Each alternative is also
+  decided and reported as an alternative of the group, and an alternative's fail is not the
+  requirement failing. An alternative with no formula may still be met, so the others failing
+  makes the group unknown, never a fail.
   The catalogue is checked for **level monotonicity**: what applies at a level also applies at every
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
@@ -248,8 +254,19 @@ The same core (`mae_verify::api`, JSON text in and out) serves:
 - **The MCP tool `kb_verify`**, read-only: projects a registered KB through a mapping (D10) and
   decides a catalogue against the result. `verify-project` is the same projection from Scheme, over
   nodes the caller supplies.
+- **The daemon's periodic checks** (D11): the same projection and decision on a schedule, through
+  the Lean checker.
 
 None of them evaluates a formula any other way.
+
+**Which kernels checked a report.** Every report names them (`gate.kernels`, report format `/2`). The
+Lean checker gates a report through `mae-verify run|oscal --lean EXE`: each pass and fail is sent to
+it as well, one it does not accept becomes unknown and is counted as a kernel disagreement, the report
+records the checker's SHA-256, and a checker that cannot be run or does not answer every case gives
+exit status 3 and no report. The editor's surfaces report `rust` alone: an editor option naming a
+program would let an agent choose what runs (principle #16). Lean gates reports where the operator
+names the program: the command line, and the daemon's periodic checks (D11), whose configuration no
+client or agent can write.
 
 ### D10. Projecting a KB into a snapshot
 
@@ -329,6 +346,38 @@ snapshot too.
 **Residency (ADR-048).** `kb_verify` reads the one KB it names and is gated on it. For a
 `local_models_only` KB and a requester that is not local, it refuses outright and never projects
 part of the KB: a KB with nodes withheld is an incomplete read.
+
+### D11. Periodic checks in the daemon
+
+A requirement holds or fails as its evidence changes and ages, so a verdict computed once goes stale.
+The daemon therefore decides catalogues against KBs on a schedule, and the Lean checker is the gate
+for every run.
+
+- **The operator names everything a check runs**, in `daemon.toml`'s `[verify]`: the Lean checker's
+  path (optionally pinned by SHA-256), its time limit, a results directory, and for each check the KB,
+  the mapping, the catalogue, the level and the interval. No KB, client or agent can name a program
+  for the daemon to run, or change what a check decides (principle #16). This is why Lean runs here
+  rather than behind an editor option. The time limit and the interval have no defaults: one is a
+  measurement of the host, the other the requirement owner's decision. An interval is at least
+  60 seconds, how often the scheduler looks for due checks.
+- **A run decides through Lean, or records why it did not.** A checker that is missing, is not the
+  pinned build, does not finish within its limit, or answers out of protocol gives an error record
+  and no report. A run never falls back to the Rust kernel alone. A checker past its limit is stopped
+  with every process it started.
+- **The read is D10's.** The store is read whole by the same code `kb_verify` uses
+  (`mae_verify::kb`, a feature of this crate, not a copy). A KB attached to its org files is read as
+  incomplete. The run is decided at the time of the read, and its time is recorded.
+- **What the daemon cannot read, it does not judge.** A KB that is end-to-end encrypted, by its signed
+  op-log or its collection's own flag, gives an error record, and so does a shared KB whose collection
+  cannot be loaded. The daemon holds no key to such content, and a projection of ciphertext would be
+  a snapshot of nothing that still looks like an answer.
+- **Each run is a record.** It is a directory written under a temporary name and renamed into place
+  once complete, never overwritten, never deleted by the daemon, and owner-only. It holds the run
+  record (every input's SHA-256, the kernels, the checker's SHA-256, the counts, or the error), the
+  snapshot exactly as hashed, the report, its OSCAL export, and the projection's diagnostics.
+
+**Not decided here:** publishing results into a KB, or exposing them over the daemon's API. Both are
+later surfaces over the same records.
 
 ## Prior art
 

@@ -230,8 +230,8 @@ exception in one place, add an `@ai-caution: [architecture-debt]` marker at the 
 pointer in the other two, so a reader landing in any one of the three finds the others.
 
 **Never write a line count (or any other measured number) into that prose.** Structural debt is
-measured by `tools/audit-metrics` and ratcheted in CI (`make audit-metrics-check`). The baseline
-holds the numbers; `make audit-metrics-bless` re-accepts them deliberately. This replaced a
+measured by `tools/audit-metrics` and flagged in CI for review (`make audit-metrics-check`). The
+baseline holds the numbers; `make audit-metrics-bless` re-accepts them deliberately. This replaced a
 hand-maintained list in `.claude/commands/mae-audit.md` that had drifted badly by 2026-08 — 14 of 15
 tracked sizes stale, one file +96% past its recorded figure, and an untracked backlog roughly twice
 what the prose claimed. The cross-reference *placement* discipline held; the *number-freshness*
@@ -273,6 +273,25 @@ the field does.
 structural debt, the worst being a 1,892-line function. It prevents *worsening*; it does not pay down
 what is there. What genuinely improved is that innocent PRs stop failing, and that the remaining
 failures name something a developer can actually act on.
+
+**Amendment 2026-12-07 (principle #17): a length or nesting breach is a flag for review, not a
+failure.** `make audit-metrics-check` exits 0 on a breach; in CI it raises a warning on the PR naming
+the file and its longest function, plus a job summary. The action is a judgement, made by whoever
+reviews the change:
+
+- **A few lines over, in a function that is well structured: fine as it is.** Record it with
+  `make audit-metrics-bless` so it stops flagging.
+- **A function that needs structural recomposition** (it does several jobs, its nesting hides the
+  logic, a piece of it wants a name): restructure it. Deferring that is tracked debt — bless it with
+  an `@ai-caution: [architecture-debt]` marker and a ROADMAP.md pointer, as above.
+- **Never trim to fit.** Deleting a comment or joining lines to get under the number makes nothing
+  better, and is exactly what a hard gate invites.
+
+The case: PR #1204's test of a lease fence gained an explanatory comment, went one line over the
+ceiling, failed this job, and the response was to shorten the comment — worse code to satisfy a
+number, on a job that was never a required check anyway. The ceiling still does its real work, which
+is making a runaway function visible on the PR that grows it. The tool's own tests run in the same CI
+job (`make audit-metrics-test`), since a broken check can no longer show itself by failing.
 
 Principle #5 (module boundaries) is what file size was a poor proxy for. The better instruments for it
 are dependency-direction enforcement and churn×complexity hotspots — neither built here, both noted so
@@ -981,6 +1000,20 @@ small kernel re-checks.
   reconciliation node stating its date and its count.
 - **Tests:** a random-completion oracle checks every verdict the kernel accepts, both from the
   prover and from a certificate forger, against sampled completions.
+
+**ADR-124** (*proposed, design; phased A1–A5*): **who made a change: an agent, an attested
+person, or unattested.** The signing key is a software seed any process on the account can read, so
+no label on an op it signs can tell a person from an agent.
+- **Three classes**, computed by verification and carried in signed or chained records only:
+  - `agent`: an op signed by the agent's own key under a person-signed `maedelegation/v1` delegation
+    (`maecontent/v2`);
+  - `attested`: a WebAuthn assertion, UP and UV, whose challenge is the hash of a `maeattest/v1`
+    payload naming the node, the revision, both predecessors and the agents' share;
+  - `unattested`: everything else, the default, meaning "possibly an agent".
+- **Policy:** per-kind `require-attested`, and a hard `forbid-self-approval` over resolved persons
+  (ADR-098 members; an agent op resolves to its delegator).
+- **Not proved, and stated:** the absence of `agent` proves nothing; only the authenticator gesture
+  stops an agent reaching `attested`; collusion between two people is out of scope.
 
 > **This index goes stale silently and has done so before** — ADR-068 through 091 were missing
 > from it entirely until 2026-08-04, i.e. every ADR from the KB-visualization arc and the whole

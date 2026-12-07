@@ -66,5 +66,5 @@ filter = "test(a_label_that_is_or_holds_a_key_is_never_shown)"
 ref = "ADR-117 D1/D8: a label that is or holds a key is never shown (review finding)"
 [[mutant.edit]]
 file = "daemon/src/review/in_force.rs"
-find = '''        m.retain(|_, l| shows_no_principal(l, &keys));'''
+find = '''        m.retain(|_, l| crate::member_label::shows_no_principal(l, &keys));'''
 replace = '''        m.retain(|_, l| { let _ = &keys; !l.trim().is_empty() });'''

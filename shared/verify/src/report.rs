@@ -7,6 +7,11 @@
 //! verdict is reported. A certificate the kernel refuses makes the verdict
 //! unknown and is reported as a prover defect: never a pass.
 //!
+//! With a Lean checker, every pass and fail is then sent to it as well, and
+//! stands only if it accepts the same certificate (ADR-123 D1: the Lean
+//! checker is the authoritative gate). The report records which kernels
+//! checked it.
+//!
 //! The report never says "compliant": it counts pass, fail, unknown,
 //! refused and not machine-checkable.
 
@@ -18,13 +23,18 @@ use crate::cert::Cert;
 use crate::define::{Definition, Library};
 use crate::formula::{parse_sx, typecheck, Formula};
 use crate::kernel::{check, Policy};
+use crate::lean::{case, Answer, LeanChecker};
 use crate::model::Snapshot;
 use crate::prove::{prove, Outcome};
 
 /// The format tag a catalogue must carry.
 pub const CATALOGUE_FORMAT: &str = "maeverify-catalogue/1";
 /// The format tag of a report.
-pub const REPORT_FORMAT: &str = "maeverify-report/1";
+/// `/2` added `gate` and `kernel_disagreements`: a `/1` report was checked by
+/// the Rust kernel alone. `/3` added "any of" groups (`any_of`,
+/// `alternative_of`, `counts.alternatives`): a reader of `/2` would count an
+/// alternative's fail as a requirement failing.
+pub const REPORT_FORMAT: &str = "maeverify-report/3";
 
 /// One requirement.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +65,12 @@ pub struct Requirement {
     /// Who approved the formula as meaning the quoted text.
     #[serde(default)]
     pub approved_by: Option<String>,
+    /// An "any of" group: met when at least one of these requirements is.
+    /// A group states no formula; its formula is the disjunction of theirs,
+    /// decided like any other, so a pass or fail still carries a certificate
+    /// the kernels check. Each alternative is also decided and reported.
+    #[serde(default)]
+    pub any_of: Vec<String>,
 }
 
 /// A catalogue: requirements, the definitions they use, their levels, and
@@ -106,6 +122,13 @@ pub struct Result1 {
     pub replaces: Option<String>,
     /// The applicable requirement that stands in for this one.
     pub replaced_by: Option<String>,
+    /// For an "any of" group: its alternatives.
+    #[serde(default)]
+    pub any_of: Vec<String>,
+    /// The applicable "any of" group this requirement is one alternative of.
+    /// Its fail alone is not the requirement failing: the group's verdict is.
+    #[serde(default)]
+    pub alternative_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +143,23 @@ pub struct Counts {
     /// Results that an applicable replacement stands in for (each is also
     /// counted under its own verdict).
     pub replaced: usize,
+    /// Results that are one alternative of an applicable "any of" group (each
+    /// is also counted under its own verdict).
+    #[serde(default)]
+    pub alternatives: usize,
+    /// Verdicts the Rust kernel accepted and the Lean checker did not: each
+    /// is reported unknown, and each is a defect in one of the kernels.
+    pub kernel_disagreements: usize,
+}
+
+/// Which kernels checked the report's certificates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gate {
+    /// `["rust"]`, or `["rust", "lean"]` when every pass and fail was also
+    /// checked by the Lean checker (ADR-123 D1's authoritative gate).
+    pub kernels: Vec<String>,
+    /// The SHA-256 of the Lean checker's executable, when it checked.
+    pub lean_checker_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +168,7 @@ pub struct Report {
     pub instant: i64,
     /// The level decided; absent, every requirement.
     pub level: Option<String>,
+    pub gate: Gate,
     pub counts: Counts,
     pub results: Vec<Result1>,
 }
@@ -184,10 +225,61 @@ impl<'c> Checked<'c> {
             rank,
         };
         let mut replaced = BTreeSet::new();
+        let mut grouped = BTreeSet::new();
         for r in &cat.requirements {
             checked.links(r, &by_id, &mut replaced)?;
+            checked.group(r, &by_id, &mut grouped)?;
         }
         Ok(checked)
+    }
+
+    /// An "any of" group names at least two other requirements, each in no
+    /// other group and applying wherever the group does; it states no
+    /// formula of its own.
+    fn group(
+        &self,
+        r: &Requirement,
+        by_id: &BTreeMap<&str, &'c Requirement>,
+        grouped: &mut BTreeSet<&'c str>,
+    ) -> Result<(), String> {
+        let id = &r.id;
+        if r.any_of.is_empty() {
+            return Ok(());
+        }
+        if r.any_of.len() < 2 {
+            return Err(format!("{id:?} is an any-of group of fewer than two"));
+        }
+        if r.formula.is_some() || r.refines.is_some() {
+            return Err(format!(
+                "{id:?} is an any-of group: its formula is its alternatives' \
+                 disjunction, so it states none and refines nothing"
+            ));
+        }
+        for m in &r.any_of {
+            let t = by_id
+                .get(m.as_str())
+                .filter(|t| t.id != *id)
+                .ok_or(format!(
+                    "{id:?} lists {m:?}, which is not another requirement"
+                ))?;
+            if !t.any_of.is_empty() {
+                return Err(format!("{id:?} lists {m:?}, which is itself a group"));
+            }
+            if !grouped.insert(t.id.as_str()) {
+                return Err(format!("{m:?} is listed in a group twice"));
+            }
+            let fewer = match (self.level(r), self.level(t)) {
+                (_, None) => false,
+                (Some(g), Some(l)) => l > g,
+                (None, Some(_)) => true,
+            };
+            if fewer {
+                return Err(format!(
+                    "{m:?} applies at fewer levels than its group {id:?}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// What `r` refines or replaces exists and is consistent with it.
@@ -283,6 +375,8 @@ fn result(r: &Requirement) -> Result1 {
         refines: r.refines.clone(),
         replaces: r.replaces.clone(),
         replaced_by: None,
+        any_of: r.any_of.clone(),
+        alternative_of: None,
     }
 }
 
@@ -319,27 +413,138 @@ pub fn decide_formula(snap: &Snapshot, policy: Policy, f: Formula, r: &mut Resul
 
 fn decide(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement) -> Result1 {
     let mut r = result(req);
+    if !req.any_of.is_empty() {
+        decide_group(c, snap, policy, req, &mut r);
+        return r;
+    }
     let Some(text) = &req.formula else {
         r.verdict = Verdict::NotCheckable;
         return r;
     };
-    let f = match c
-        .formula(snap, text)
-        .and_then(|f| c.refinement_ok(snap, req, &f).map(|()| f))
-    {
-        Ok(f) => f,
-        Err(e) => {
-            r.blockers.push(e);
-            return r;
-        }
-    };
-    decide_formula(snap, policy, f, &mut r);
+    match requirement_formula(c, snap, req, text) {
+        Ok(f) => decide_formula(snap, policy, f, &mut r),
+        Err(e) => r.blockers.push(e),
+    }
     r
 }
 
+/// A requirement's own formula, checked as its refinement requires.
+fn requirement_formula(
+    c: &Checked,
+    snap: &Snapshot,
+    req: &Requirement,
+    text: &str,
+) -> Result<Formula, String> {
+    c.formula(snap, text)
+        .and_then(|f| c.refinement_ok(snap, req, &f).map(|()| f))
+}
+
+/// An "any of" group: `(or …)` over its alternatives' formulas, decided like
+/// any formula. An alternative with no formula could still be met, so the
+/// others failing is reported unknown, never a fail; and a refused
+/// alternative refuses the group.
+fn decide_group(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement, r: &mut Result1) {
+    let mut ps = Vec::new();
+    let mut unchecked = Vec::new();
+    for id in &req.any_of {
+        let m = c
+            .cat
+            .requirements
+            .iter()
+            .find(|x| &x.id == id)
+            .expect("checked in group");
+        let Some(text) = &m.formula else {
+            unchecked.push(id.as_str());
+            continue;
+        };
+        match requirement_formula(c, snap, m, text) {
+            Ok(f) => ps.push(f),
+            Err(e) => {
+                r.blockers
+                    .push(format!("its alternative {id:?} is refused: {e}"));
+                return;
+            }
+        }
+    }
+    if ps.is_empty() {
+        r.verdict = Verdict::NotCheckable;
+        return;
+    }
+    decide_formula(snap, policy, Formula::Or { ps }, r);
+    if r.verdict == Verdict::Fail && !unchecked.is_empty() {
+        r.verdict = Verdict::Unknown;
+        r.certificate = None;
+        r.closures.clear();
+        r.blockers.push(format!(
+            "every alternative with a formula fails, and {unchecked:?} has none to \
+             decide, so the group may still be met"
+        ));
+    }
+}
+
+/// Have the Lean checker check every pass and fail in `results`; demote each
+/// it does not accept to unknown. Returns how many it demoted.
+fn lean_gate(
+    snap: &Snapshot,
+    policy: Policy,
+    results: &mut [Result1],
+    lean: &LeanChecker,
+) -> Result<usize, String> {
+    let mut decided = Vec::new();
+    let mut cases = Vec::new();
+    for (i, r) in results.iter().enumerate() {
+        let claim = match r.verdict {
+            Verdict::Pass => true,
+            Verdict::Fail => false,
+            _ => continue,
+        };
+        let (Some(f), Some(c)) = (&r.formula, &r.certificate) else {
+            return Err(format!(
+                "{}: a decided verdict without its formula and certificate",
+                r.id
+            ));
+        };
+        decided.push(i);
+        cases.push(case(snap, policy, f, claim, c));
+    }
+    let answers = lean.answers(&cases)?;
+    let mut demoted = 0;
+    for (i, a) in decided.into_iter().zip(answers) {
+        if let Answer::Refuse(why) = a {
+            let r = &mut results[i];
+            let cert = r
+                .certificate
+                .take()
+                .and_then(|c| serde_json::to_string(&c).ok())
+                .unwrap_or_default();
+            r.blockers.push(format!(
+                "the kernels disagree: the Rust kernel accepted this certificate for {:?} and the Lean checker answered {why:?}, so one of them has a defect and nothing is decided; the certificate: {cert}",
+                r.verdict
+            ));
+            r.verdict = Verdict::Unknown;
+            r.closures.clear();
+            r.vacuous = false;
+            demoted += 1;
+        }
+    }
+    Ok(demoted)
+}
+
 /// Decide every requirement of a catalogue that applies at `level` (every
-/// requirement when `level` is `None`).
+/// requirement when `level` is `None`), with the Rust kernel alone.
 pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Report, String> {
+    run_gated(snap, cat, level, None)
+}
+
+/// As [`run`], and with `lean`, have the Lean checker check every pass and
+/// fail as well (ADR-123 D1). An error, and no report, when the checker
+/// cannot answer every case.
+pub fn run_gated(
+    snap: &Snapshot,
+    cat: &Catalogue,
+    level: Option<&str>,
+    lean: Option<&LeanChecker>,
+) -> Result<Report, String> {
     let c = Checked::new(cat)?;
     let target = match level {
         None => None,
@@ -361,13 +566,22 @@ pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Repo
             counts.not_applicable += 1;
         }
     }
+    if let Some(l) = lean {
+        counts.kernel_disagreements = lean_gate(snap, policy, &mut results, l)?;
+    }
     let by: BTreeMap<String, String> = results
         .iter()
         .filter_map(|r| r.replaces.clone().map(|t| (t, r.id.clone())))
         .collect();
+    let group_of: BTreeMap<String, String> = results
+        .iter()
+        .flat_map(|g| g.any_of.iter().map(|m| (m.clone(), g.id.clone())))
+        .collect();
     for r in &mut results {
         r.replaced_by = by.get(&r.id).cloned();
         counts.replaced += usize::from(r.replaced_by.is_some());
+        r.alternative_of = group_of.get(&r.id).cloned();
+        counts.alternatives += usize::from(r.alternative_of.is_some());
         match r.verdict {
             Verdict::Pass => counts.pass += 1,
             Verdict::Fail => counts.fail += 1,
@@ -380,6 +594,13 @@ pub fn run(snap: &Snapshot, cat: &Catalogue, level: Option<&str>) -> Result<Repo
         format: REPORT_FORMAT.to_string(),
         instant: snap.instant,
         level: level.map(str::to_string),
+        gate: Gate {
+            kernels: match lean {
+                None => vec!["rust".to_string()],
+                Some(_) => vec!["rust".to_string(), "lean".to_string()],
+            },
+            lean_checker_sha256: lean.map(|l| l.sha256().to_string()),
+        },
         counts,
         results,
     })

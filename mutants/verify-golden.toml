@@ -1,0 +1,14 @@
+# Golden fixtures both kernels are held to (ADR-123 D6). The Lean side of each
+# fixture runs only with the Lean toolchain (the CI job `verify-lean`); this
+# list holds the Rust side. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "verify-golden/closure-age-exclusive"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(the_rust_kernel_and_prover_meet_every_golden_fixture)"
+ref = "a closure claim exactly the maximum age old is accepted (fixture 11)"
+[[mutant.edit]]
+file = "shared/verify/src/kernel.rs"
+find = '''Some(age) if age <= policy.max_closure_age'''
+replace = '''Some(age) if age < policy.max_closure_age'''

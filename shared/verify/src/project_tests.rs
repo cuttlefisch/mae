@@ -63,7 +63,7 @@ fn recon_of(list: &[Json]) -> Json {
         .filter(|(_, l)| l["rel"] == "covers")
         .map(|(src, l)| (src, l["dst"].clone()))
         .collect();
-    covers.sort_by_key(|p| p.0.to_string() + &p.1.to_string());
+    covers.sort_by_key(|p| format!("{}{}", p.0, p.1));
     covers.dedup();
     json!({"id": "recon", "tags": ["recon"], "properties": {
         "AS_OF": "90",
