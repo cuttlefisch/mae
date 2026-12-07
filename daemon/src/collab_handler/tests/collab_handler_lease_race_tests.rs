@@ -275,11 +275,9 @@ async fn generation_fence_rejects_a_stale_generation_after_a_new_grant() {
     )
     .await;
 
-    // Alice claims and captures her generation. Her TTL must outlast the
-    // read-back below: the claim is stamped with the server's whole second
-    // and `is_expired` is `now >= claimed_at + ttl`, so with a 1 s TTL a
-    // read that crossed into the next second found no lease (a CI flake).
-    // Her lapse is simulated with an explicit later instant instead.
+    // Alice claims and captures her generation. A 1 s TTL lapsed whenever the
+    // read-back crossed a second boundary (a CI flake); her lapse is simulated
+    // with an explicit later instant below instead.
     dispatch_as(
         &store,
         &bc,
