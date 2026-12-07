@@ -19,6 +19,7 @@ pub mod kb_doc_migration;
 pub mod kb_floor_model;
 pub mod kb_query;
 pub mod lease_fence;
+pub mod member_label;
 pub mod message_limits;
 pub mod node_anchors;
 pub mod oauth_self_issue;

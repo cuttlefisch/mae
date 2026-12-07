@@ -9,8 +9,8 @@ targets = ["--lib"]
 filter = "test(a_seeded_kb_lists_under_its_title_and_keeps_its_id)"
 [[mutant.edit]]
 file = "daemon/src/seed/apply.rs"
-find = '''    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, t.owner.label());'''
-replace = '''    let mut coll = KbCollectionDoc::new_owned(t.kb_id, &fp, t.owner.label());'''
+find = '''    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, label);'''
+replace = '''    let mut coll = KbCollectionDoc::new_owned(t.kb_id, &fp, label);'''
 
 # A resumed seed with another title must keep the collection it already wrote
 # (the review of #1118 found the first test could not see this).

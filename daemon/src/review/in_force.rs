@@ -114,15 +114,6 @@ fn row(r: &Row, labels: &Labels) -> Value {
     })
 }
 
-/// Whether `label` may be shown: not blank, not shaped like a key, and
-/// holding no member's principal.
-fn shows_no_principal(label: &str, keys: &[String]) -> bool {
-    let l = label.trim();
-    !l.is_empty()
-        && !l.contains("SHA256:")
-        && !keys.iter().any(|k| !k.is_empty() && l.contains(k.as_str()))
-}
-
 /// Members' labels by fingerprint (ADR-117 D8): what a reader may see of who
 /// approved and who published.
 pub(super) struct Labels(HashMap<String, String>);
@@ -138,10 +129,10 @@ impl Labels {
         if !owner.is_empty() {
             m.entry(owner).or_insert_with(|| coll.owner_label());
         }
-        // A member added without a label is stored with its fingerprint as
-        // the label: never show a principal (or any key) in its place.
+        // A label stored before `member_label::stored` may be a fingerprint:
+        // never show a principal (or any key) in its place.
         let keys: Vec<String> = m.keys().cloned().collect();
-        m.retain(|_, l| shows_no_principal(l, &keys));
+        m.retain(|_, l| crate::member_label::shows_no_principal(l, &keys));
         Self(m)
     }
 

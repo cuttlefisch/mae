@@ -462,7 +462,8 @@ async fn write_collection(
 /// and every planned node in its manifest.
 pub fn build_collection(plan: &SeedPlan, t: &ApplyTarget<'_>) -> KbCollectionDoc {
     let fp = t.owner.fingerprint();
-    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, t.owner.label());
+    let label = crate::member_label::stored(Some(t.owner.label()), &[&fp]);
+    let mut coll = KbCollectionDoc::new_owned(t.title.unwrap_or(t.kb_id), &fp, label);
     let _ = coll.set_transport_policy(TransportPolicy::Hub);
     let _ = coll.set_body_format(BODY_FORMAT_ORG_LITERAL_V1);
     for n in &plan.nodes {

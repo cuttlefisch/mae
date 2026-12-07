@@ -5,6 +5,7 @@
 //! motion — see that module's doc comment).
 
 use super::*;
+use crate::member_label;
 
 // --- KB protocol methods ---
 
@@ -218,7 +219,7 @@ pub(super) async fn handle_kb_join(
             {
                 let update = coll.add_pending(
                     principal,
-                    auth_label.unwrap_or(principal),
+                    member_label::stored(auth_label, &[principal]),
                     &now_stamp(),
                     auth_pubkey,
                     join_wrap_pubkey.as_ref(),
@@ -353,7 +354,8 @@ async fn auto_join(
     // An auto-admit never signs: on a log-governed KB it would admit nobody
     // while the join reported success.
     refuse_roster_only_change(doc_store, kb_id, &coll, false).await?;
-    let update = coll.upsert_member(principal, label.unwrap_or(principal), SyncRole::Viewer);
+    let label = member_label::stored(label, &[principal]);
+    let update = coll.upsert_member(principal, label, SyncRole::Viewer);
     if let Err(e) =
         persist_and_broadcast_collection(doc_store, broadcaster, who, kb_id, &update).await
     {
@@ -610,7 +612,7 @@ async fn record_forwarded_pending(
                 };
                 let wrap = hex32(&pm["wrap_pubkey"]);
                 let pk = hex32(&pm["pubkey"]);
-                let label = pm["label"].as_str().unwrap_or(fp);
+                let label = member_label::stored(pm["label"].as_str(), &[fp]);
                 let update = coll.add_pending(fp, label, &now_stamp(), pk.as_ref(), wrap.as_ref());
                 match persist_and_broadcast_collection(doc_store, broadcaster, who, &kb_id, &update)
                     .await
@@ -716,7 +718,8 @@ async fn apply_membership_change(
         )));
     }
     let update = if ch.add {
-        coll.upsert_member(ch.member, ch.label, ch.role)
+        let label = member_label::stored(Some(ch.label), &[ch.member]);
+        coll.upsert_member(ch.member, label, ch.role)
     } else {
         coll.remove_principal(ch.member)
     };
