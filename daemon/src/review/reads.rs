@@ -718,11 +718,17 @@ pub(super) async fn policy(
     }))
 }
 
-/// What `who` may do on this KB, by the gates' own tests: `reviewer` and
+/// What `who` may do on this KB, by the gates' own tests. Nothing while review
+/// is off: every act and every document-control method refuses
+/// `review_not_enabled` then (only `set_policy` is served, `may_set_policy`).
+/// With it on: `reviewer` and
 /// `approver` as `act` and `approve` decide them (a person, on the list),
 /// `draft_reader` as every read surface does, and `document_control` (codes,
 /// attachments, the event chain) as the owner.
 fn capacities(g: &super::Gated, who: &ValidatedPrincipal, owner: bool) -> Vec<&'static str> {
+    if !g.policy.review_enabled {
+        return Vec::new();
+    }
     let person = super::acts::person(who).is_ok();
     let mut out = Vec::new();
     if person && super::acts::listed(&g.policy.reviewers, who) {

@@ -223,8 +223,8 @@ mod unix {
             // `kb/review.set_policy` takes, validated the same way.
             "review.set_policy" => {
                 let os_user = text("os_user")
-                    .filter(|u| !u.trim().is_empty())
-                    .ok_or("os_user is required")?;
+                    .filter(|u| crate::operator_user::plausible(u))
+                    .ok_or("os_user is required, as a login name")?;
                 let mut params = p["policy"].clone();
                 let Some(obj) = params.as_object_mut() else {
                     return Err("policy must be a JSON object".into());

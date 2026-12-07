@@ -135,7 +135,7 @@ async fn apply(config: &DaemonConfig, args: &SeedArgs) -> Result<ApplyOutcome, S
         owner: &identity,
         now: now(),
         author: args.author.as_deref(),
-        operator: &crate::operator_user::name(),
+        operator: &mae_daemon::operator_user::name(),
         attach: Some(seed_attachments(config, &plan)?),
     };
     seed::apply(&store.doc_store, &plan, &target)
@@ -228,7 +228,7 @@ async fn update(config: &DaemonConfig, args: &SeedArgs) -> Result<UpdateOutcome,
         owner: &identity,
         now: now(),
         author: args.author.as_deref(),
-        operator: &crate::operator_user::name(),
+        operator: &mae_daemon::operator_user::name(),
         attach: Some(seed_attachments(config, &plan)?),
     };
     seed::update(

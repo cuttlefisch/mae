@@ -19,17 +19,14 @@ const MAX_NAME_BYTES: usize = 64;
 
 /// The operator's name: `SUDO_USER` when `sudo` set one, else the effective
 /// account's.
-pub(crate) fn name() -> String {
+pub fn name() -> String {
     pick(
         std::env::var("SUDO_USER").ok().as_deref(),
         effective_account,
     )
 }
 
-/// `sudo_user` when it is a plausible login name, else `account()`. A value
-/// with a control character, a space or a colon, or over the length, is no
-/// login name and is not recorded (it would forge structure in a log line or
-/// an `operator:<name>` id).
+/// `sudo_user` when it is a plausible login name, else `account()`.
 fn pick(sudo_user: Option<&str>, account: impl FnOnce() -> String) -> String {
     match sudo_user {
         Some(s) if plausible(s) => s.to_string(),
@@ -37,12 +34,18 @@ fn pick(sudo_user: Option<&str>, account: impl FnOnce() -> String) -> String {
     }
 }
 
-fn plausible(s: &str) -> bool {
+/// Whether `s` can be a login name as an operator record shows it: ASCII
+/// letters, digits and `. _ @ $ - \` (local, `user@domain` and
+/// `DOMAIN\user` directory names), at most [`MAX_NAME_BYTES`]. Anything else
+/// (a space, a colon, quotes, a control or invisible character) could forge
+/// structure in a log line or an `operator:<name>` id, or spoof one on a
+/// screen, and is not recorded. The operator socket checks the name the CLI
+/// sends it the same way.
+pub fn plausible(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_NAME_BYTES
-        && !s
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || c == ':')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._@$-\\".contains(c))
 }
 
 /// The name of the effective uid, or `uid<n>`.
@@ -95,15 +98,32 @@ mod tests {
     /// line or an `operator:` id. Kills dropping any one of the checks.
     #[test]
     fn a_value_that_is_no_login_name_falls_back_to_the_account() {
-        for forged in [
+        let long = "a".repeat(65);
+        let forged = [
             "adm-lucia\nkind=person",
             "adm lucia",
             "operator:local",
             "\tadm",
-            &"a".repeat(65),
-        ] {
-            assert_eq!(pick(Some(forged), account), ACCOUNT, "{forged:?}");
+            "adm\"lucia",
+            "adm=lucia",
+            "adm\u{202E}aicul",
+            "adm\u{200B}lucia",
+            "admluc\u{ed}a",
+            long.as_str(),
+        ];
+        for f in forged {
+            assert_eq!(pick(Some(f), account), ACCOUNT, "{f:?}");
         }
-        assert_eq!(pick(Some(&"a".repeat(64)), account), "a".repeat(64));
+        let longest = "a".repeat(64);
+        let names = [
+            "lucia.garcia@corp.example",
+            "CORP\\lucia",
+            "svc_backup$",
+            "adm-lucia",
+            longest.as_str(),
+        ];
+        for n in names {
+            assert_eq!(pick(Some(n), account), n);
+        }
     }
 }

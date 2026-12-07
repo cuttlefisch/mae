@@ -278,7 +278,7 @@ fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
         return 1;
     }
     let mut ev = Event::new(EventKind::Read, act::now_us(), Transport::Cli);
-    ev.principal = Principal::operator(&crate::operator_user::name());
+    ev.principal = Principal::operator(&mae_daemon::operator_user::name());
     ev.session = Some(session::random_id());
     ev.route = Some("activity export".into());
     ev.detail = json!({"filter": filter.to_value(), "no_proof": no_proof});

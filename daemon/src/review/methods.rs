@@ -505,7 +505,7 @@ fn group_labels(params: &Value) -> Result<Option<BTreeMap<String, String>>, McpE
     let mut out = BTreeMap::new();
     for (g, l) in o {
         let l = l.as_str().ok_or_else(bad)?;
-        if g.trim().is_empty() || l.trim().is_empty() || l.chars().any(char::is_control) {
+        if !shown_text(g) || !shown_text(l) {
             return Err(bad());
         }
         within_bytes("group_labels", g, MAX_PERFORMER_BYTES)?;
@@ -513,6 +513,23 @@ fn group_labels(params: &Value) -> Result<Option<BTreeMap<String, String>>, McpE
         out.insert(g.clone(), l.to_string());
     }
     Ok(Some(out))
+}
+
+/// Whether `s` may be shown to members as an id or a name: not blank, and
+/// without control or invisible formatting characters (bidirectional
+/// overrides, zero-width marks) that could make it read as another.
+fn shown_text(s: &str) -> bool {
+    !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || invisible_format(c))
+}
+
+/// The Unicode format characters (`Cf`) a label could hide or reorder text
+/// with: the soft hyphen, the Arabic letter mark, the Mongolian vowel
+/// separator, zero-width and directional marks, embeddings and isolates,
+/// invisible operators, and the byte-order mark.
+fn invisible_format(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}')
 }
 
 /// E8: a KB's window may only shorten the operator's `op_max`, and never go
@@ -688,7 +705,7 @@ pub(super) async fn set_policy(
 }
 
 /// Who changes a review policy.
-enum PolicyActor {
+pub(super) enum PolicyActor {
     /// The KB's owner, signed in through the OAuth listener: E8 applies.
     Person(ValidatedPrincipal),
     /// The local operator through `mae-daemon kb review set-policy`, on a KB
@@ -750,7 +767,8 @@ async fn change_policy(
     // writer, so a concurrent change is never silently overwritten.
     let op = store.step_up_rule();
     let (proposed, _) = proposed_policy(&g.policy, params, op.max_age_secs)?;
-    if g.coll.owner() == signer(store)?.fingerprint() {
+    let org = g.coll.owner() == signer(store)?.fingerprint();
+    if org {
         groups_only(&proposed)?;
     }
     named_members_are_persons(store, &proposed)?;
@@ -758,7 +776,7 @@ async fn change_policy(
     let (kb, params) = (kb_id.to_string(), params.clone());
     let at = store.now_ms() as i64;
     let written = store
-        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &actor, &op), at))
+        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &actor, &op), (org, at)))
         .await;
     // Visible now: who is a reader (ADR-113 Amendment 5) may have changed, so
     // every cached access decision for the KB is decided again.
@@ -768,17 +786,25 @@ async fn change_policy(
 
 /// `set_policy`'s write: the change against the stored row, E8 on it, the
 /// row and its `policy_changed` event (or nothing, for no change).
-fn write_policy(
+pub(super) fn write_policy(
     c: &sqlite::Connection,
     signer: &mae_mcp::identity::Identity,
     (kb, params, actor, op): (&str, &Value, &PolicyActor, &crate::sign_in::StepUpRule),
-    at: i64,
+    (org, at): (bool, i64),
 ) -> TxnResult<Value> {
     let current = store::policy(c, kb)?;
     let (next, reason) = match proposed_policy(&current, params, op.max_age_secs) {
         Ok(p) => p,
         Err(e) => return Ok(Err(e)),
     };
+    // An organisation's KB names groups only, judged again on the row the
+    // writer holds: a list another change wrote since the gate's read is
+    // judged too, not inherited.
+    if org {
+        if let Err(e) = groups_only(&next) {
+            return Ok(Err(e));
+        }
+    }
     // E8 on the owner's administration, judged on the stored row: switching
     // the requirement off needs it, and so does switching it on (the owner
     // shows they can meet it before it binds them).

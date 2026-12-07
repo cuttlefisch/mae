@@ -311,3 +311,54 @@ async fn a_running_daemon_takes_it_on_the_operator_socket() {
     server.abort();
     let _ = server.await;
 }
+
+/// The writer judges an organisation's lists again on the row it holds, not
+/// only on the gate's earlier read: a row another change left holding a named
+/// member (here put there directly, as a concurrent write would) refuses a
+/// change that does not touch the lists, rather than carrying the member
+/// forward. On a person's KB the same row is no refusal. Kills the writer
+/// trusting the gate's snapshot.
+#[tokio::test]
+async fn the_writer_judges_an_organisations_lists_on_the_row_it_holds() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let row = crate::review::store::Policy {
+        approvers: vec![crate::review::store::Performer::Member(fp("someone"))],
+        ..Default::default()
+    };
+    let kb = OP_KB.to_string();
+    env.store
+        .review_write(move |c| {
+            crate::review::store::put_policy(c, &kb, &row).map(Ok::<(), McpError>)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    for (org, refused) in [(true, true), (false, false)] {
+        let (signer, op) = (Arc::clone(&env.daemon), env.store.step_up_rule());
+        let params = json!({"kb_id": OP_KB, "review_enabled": true});
+        let actor = crate::review::methods::PolicyActor::Operator {
+            os_user: "alice".into(),
+        };
+        let kb = OP_KB.to_string();
+        let r = env
+            .store
+            .review_write(move |c| {
+                crate::review::methods::write_policy(
+                    c,
+                    &signer,
+                    (&kb, &params, &actor, &op),
+                    (org, 1),
+                )
+            })
+            .await
+            .unwrap();
+        match r {
+            Err(e) => assert!(
+                refused && kind(&e) == "group_performer_required",
+                "{org}: {e:?}"
+            ),
+            Ok(v) => assert!(!refused, "{org}: written {v}"),
+        }
+    }
+}

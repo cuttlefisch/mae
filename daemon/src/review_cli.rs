@@ -161,7 +161,7 @@ fn policy_object(
 async fn set_policy(config: &DaemonConfig, a: &Args) -> Result<String, String> {
     let kb_id = a.kb_id.as_deref().unwrap_or_default();
     let policy = policy_object(a, kb_id)?;
-    let os_user = crate::operator_user::name();
+    let os_user = mae_daemon::operator_user::name();
     let path = mae_daemon::operator_socket::path(&config.effective_data_dir());
     let live = serde_json::json!({"kb_id": kb_id, "policy": policy, "os_user": os_user});
     if let Some(result) =

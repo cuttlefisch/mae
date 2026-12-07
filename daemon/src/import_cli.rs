@@ -92,7 +92,7 @@ pub(crate) async fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
         let hash = plan.checked.import_hash.clone();
         let input = ApplyInput {
             import_hash: args.import_hash.as_deref().unwrap_or_default(),
-            os_user: &crate::operator_user::name(),
+            os_user: &mae_daemon::operator_user::name(),
             limits,
             quota: Some(mae_daemon::blob_store::StorageQuota::unassigned(
                 config.oauth.default_storage_bytes,

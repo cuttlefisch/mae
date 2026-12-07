@@ -262,3 +262,53 @@ async fn an_entry_with_no_label_has_none() {
         json!([{"member": env.viewer}])
     );
 }
+
+/// With review off no act or document-control method is served, so `you`
+/// claims none, for the owner and for a listed approver alike; the owner may
+/// still set the policy (how review is turned on). Kills capacities read
+/// from the lists without the switch.
+#[tokio::test]
+async fn with_review_off_you_claims_no_capacity() {
+    let env = env().await;
+    call(
+        &env,
+        &env.owner,
+        "kb/review.set_policy",
+        json!({"kb_id": KB, "review_enabled": false,
+            "approvers": [{"group": APPROVERS}], "reviewers": [{"group": REVIEWERS}]}),
+    )
+    .await
+    .unwrap();
+    let own = read(&env, &person(&env.owner)).await.unwrap()["you"].clone();
+    assert_eq!(own["capacities"], json!([]));
+    assert_eq!(own["may_set_policy"], true);
+    let listed = signed_in(&env.editor, &[APPROVERS, REVIEWERS], PrincipalKind::Person);
+    assert_eq!(
+        read(&env, &listed).await.unwrap()["you"]["capacities"],
+        json!([])
+    );
+}
+
+/// A group id or label shown to members carries no control or invisible
+/// formatting character (a right-to-left override, a zero-width space) that
+/// could make it read as another. Kills checking only the label, and only
+/// control characters.
+#[tokio::test]
+async fn a_group_label_hides_nothing() {
+    let env = env().await;
+    for labels in [
+        json!({REVIEWERS: "Quality\u{202E}sreweiver"}),
+        json!({REVIEWERS: "Quality\u{200B}reviewers"}),
+        json!({REVIEWERS: "Quality\nreviewers"}),
+        json!({"grp\u{200B}x": "Quality reviewers"}),
+        json!({"grp\u{7}x": "Quality reviewers"}),
+    ] {
+        let p = json!({"kb_id": KB, "group_labels": labels});
+        let r = call(&env, &env.owner, "kb/review.set_policy", p).await;
+        assert_eq!(err_kind(r), "invalid_params", "{labels}");
+    }
+    let fine = json!({"kb_id": KB, "group_labels": {REVIEWERS: "Revisores de calidad (ES)"}});
+    call(&env, &env.owner, "kb/review.set_policy", fine)
+        .await
+        .unwrap();
+}
