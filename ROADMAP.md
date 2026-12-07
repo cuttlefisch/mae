@@ -478,7 +478,7 @@ All MAE-specific functionality lives in `(mae ...)` libraries:
   delete both when `html_graph` reads `mae-org`.
 - [ ] **Files accepted over ceiling by the pre-v0.15 security/audit branch** (2026-08). Each carries an
   `@ai-caution: [architecture-debt]` marker naming its reason; all are recorded in
-  `docs/AUDIT_BASELINE.json`, so `make audit-metrics-check` fails if any grows further:
+  `docs/AUDIT_BASELINE.json`, so `make audit-metrics-check` flags any that grows further:
   - `crates/scheme/src/parity_tests.rs` (896) and `crates/scheme/src/permission_tests.rs` (571) —
     over the 500-line *test* ceiling. **Genuine split candidates**: independent test groups sharing
     fixtures. The most likely of these five to be worth acting on.
@@ -573,7 +573,8 @@ All MAE-specific functionality lives in `(mae ...)` libraries:
   A mechanical count found **138** — more than twice the estimate, and the entry's own hedge (that it
   might be stale "in the other direction") was wrong about the direction. All 138 are now recorded in
   `docs/AUDIT_BASELINE.json` and held by `make audit-metrics-check`, so the backlog can no longer grow
-  silently: a new over-ceiling file fails CI, and an accepted one that grows past 10% fails too.
+  silently. (Since superseded twice: file size stopped being checked on 2026-08-25, and since
+  2026-12-07 a function-length or nesting breach is flagged for review rather than failing CI.)
   What remains open is *paying it down*, which is design work per file, not an ad-hoc sweep.
   Beyond file size, the same pass surfaced ceiling breaches nothing had ever reported: **257 functions
   over 80 lines** (worst: `set_option()` at 1,327 and `execute_command()` at 1,219), **93 files nested

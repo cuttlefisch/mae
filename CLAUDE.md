@@ -230,8 +230,8 @@ exception in one place, add an `@ai-caution: [architecture-debt]` marker at the 
 pointer in the other two, so a reader landing in any one of the three finds the others.
 
 **Never write a line count (or any other measured number) into that prose.** Structural debt is
-measured by `tools/audit-metrics` and ratcheted in CI (`make audit-metrics-check`). The baseline
-holds the numbers; `make audit-metrics-bless` re-accepts them deliberately. This replaced a
+measured by `tools/audit-metrics` and flagged in CI for review (`make audit-metrics-check`). The
+baseline holds the numbers; `make audit-metrics-bless` re-accepts them deliberately. This replaced a
 hand-maintained list in `.claude/commands/mae-audit.md` that had drifted badly by 2026-08 — 14 of 15
 tracked sizes stale, one file +96% past its recorded figure, and an untracked backlog roughly twice
 what the prose claimed. The cross-reference *placement* discipline held; the *number-freshness*
@@ -273,6 +273,25 @@ the field does.
 structural debt, the worst being a 1,892-line function. It prevents *worsening*; it does not pay down
 what is there. What genuinely improved is that innocent PRs stop failing, and that the remaining
 failures name something a developer can actually act on.
+
+**Amendment 2026-12-07 (principle #17): a length or nesting breach is a flag for review, not a
+failure.** `make audit-metrics-check` exits 0 on a breach; in CI it raises a warning on the PR naming
+the file and its longest function, plus a job summary. The action is a judgement, made by whoever
+reviews the change:
+
+- **A few lines over, in a function that is well structured: fine as it is.** Record it with
+  `make audit-metrics-bless` so it stops flagging.
+- **A function that needs structural recomposition** (it does several jobs, its nesting hides the
+  logic, a piece of it wants a name): restructure it. Deferring that is tracked debt — bless it with
+  an `@ai-caution: [architecture-debt]` marker and a ROADMAP.md pointer, as above.
+- **Never trim to fit.** Deleting a comment or joining lines to get under the number makes nothing
+  better, and is exactly what a hard gate invites.
+
+The case: PR #1204's test of a lease fence gained an explanatory comment, went one line over the
+ceiling, failed this job, and the response was to shorten the comment — worse code to satisfy a
+number, on a job that was never a required check anyway. The ceiling still does its real work, which
+is making a runaway function visible on the PR that grows it. The tool's own tests run in the same CI
+job (`make audit-metrics-test`), since a broken check can no longer show itself by failing.
 
 Principle #5 (module boundaries) is what file size was a poor proxy for. The better instruments for it
 are dependency-direction enforcement and churn×complexity hotspots — neither built here, both noted so
