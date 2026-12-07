@@ -123,11 +123,10 @@ async fn execute(config: &DaemonConfig, action: &str, a: &Args) -> Result<String
         }
         None => {
             let (owner, members) = operator_list_members(&store.doc_store, &a.kb_id).await?;
-            let mut out = format!("owner  {owner}");
-            for (fp, role) in members {
-                out.push_str(&format!("\n{role:<6} {fp}"));
-            }
-            Ok(out)
+            let rows = members
+                .iter()
+                .map(|(fp, role)| (fp.as_str(), role.as_str()));
+            Ok(listing(&owner, rows))
         }
     }
 }
@@ -151,15 +150,26 @@ async fn live(config: &DaemonConfig, action: &str, a: &Args) -> Result<Option<St
     if action != "list" {
         return Ok(Some(result.to_string()));
     }
-    let mut out = format!("owner  {}", result["owner"].as_str().unwrap_or_default());
-    for m in result["members"].as_array().into_iter().flatten() {
-        let (fp, role) = (
+    let rows = result["members"].as_array().into_iter().flatten().map(|m| {
+        (
             m["member"].as_str().unwrap_or_default(),
             m["role"].as_str().unwrap_or_default(),
-        );
+        )
+    });
+    let owner = result["owner"].as_str().unwrap_or_default();
+    Ok(Some(listing(owner, rows)))
+}
+
+/// The list as printed: the owner first, then every other member with its
+/// role. The roster holds the owner too, as `owner`; printed again it read as
+/// a second owner. An owner row with any other role is a state worth seeing,
+/// so only the exact repeat is dropped.
+fn listing<'a>(owner: &str, rows: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    let mut out = format!("owner  {owner}");
+    for (fp, role) in rows.filter(|&(fp, role)| !(fp == owner && role == "owner")) {
         out.push_str(&format!("\n{role:<6} {fp}"));
     }
-    Ok(Some(out))
+    out
 }
 
 #[cfg(test)]
@@ -168,6 +178,32 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_owner_is_listed_once() {
+        let owner = "SHA256:ownerKey";
+        let rows = [
+            ("SHA256:editorKey", "editor"),
+            (owner, "owner"),
+            ("SHA256:viewerKey", "viewer"),
+        ];
+        assert_eq!(
+            listing(owner, rows.into_iter()),
+            "owner  SHA256:ownerKey\neditor SHA256:editorKey\nviewer SHA256:viewerKey"
+        );
+        // the owner's key under another role is not the repeat: it is shown
+        let odd = [(owner, "editor")];
+        assert_eq!(
+            listing(owner, odd.into_iter()),
+            "owner  SHA256:ownerKey\neditor SHA256:ownerKey"
+        );
+        // another member with the owner role is shown too
+        let two = [("SHA256:otherKey", "owner")];
+        assert_eq!(
+            listing(owner, two.into_iter()),
+            "owner  SHA256:ownerKey\nowner  SHA256:otherKey"
+        );
     }
 
     #[test]

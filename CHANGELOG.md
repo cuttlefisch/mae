@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.274] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* `kb member list` prints the owner once ([3c2c35b](https://github.com/cuttlefisch/mae/commit/3c2c35b56d826bec5d721a0a5025a6ad5c833981))
+
 ## [0.14.273] - 2026-12-07
 
 
@@ -10,6 +19,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(daemon)* A member's stored label never holds a key ([634a35b](https://github.com/cuttlefisch/mae/commit/634a35b08a832c4fe6dadf9ca71f9e615d0934de))
+
+### Miscellaneous
+
+- Bump version to 0.14.273 ([6f86ecf](https://github.com/cuttlefisch/mae/commit/6f86ecfe375bf0ed346e29facc074daf959a0ce5))
 
 ## [0.14.272] - 2026-12-07
 
