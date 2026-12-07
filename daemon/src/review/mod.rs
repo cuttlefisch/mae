@@ -28,6 +28,7 @@ pub(crate) mod attach_store;
 pub mod chain;
 pub mod import;
 mod import_check;
+mod in_force;
 mod methods;
 pub mod published;
 pub(crate) mod published_anchors;
@@ -68,6 +69,7 @@ pub const METHODS: &[&str] = &[
     "kb/review.status",
     "kb/review.pending",
     "kb/review.events",
+    "kb/review.in_force",
 ];
 
 /// The principal an operator act (`kb import`, `kb review set-policy`) is
@@ -166,6 +168,7 @@ pub async fn dispatch(
         "kb/review.status" => reads::status(store, &kb_id, who, params).await,
         "kb/review.pending" => reads::pending(store, &kb_id, who, params, limits).await,
         "kb/review.events" => reads::events(store, &kb_id, who, params, limits).await,
+        "kb/review.in_force" => in_force::in_force(store, &kb_id, who, params, limits).await,
         other => Err(McpError::method_not_found(format!(
             "unknown kb/review method '{other}'"
         ))),

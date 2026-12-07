@@ -4,8 +4,8 @@
 //!
 //! No principal of anyone but the caller is ever returned by `status` or
 //! `pending`: they are readable by every reader of the KB, and who is a member
-//! is not (ADR-117 D1). `requested_by` carries a label, which ADR-117 D8 will
-//! fill; the chain itself, which names principals, is `events`, owner only.
+//! is not (ADR-117 D1). `requested_by` carries the requester's label as a
+//! member of the KB (ADR-117 D8), `null` for anyone else; the chain itself, which names principals, is `events`, owner only.
 
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::history::decode_content;
@@ -320,6 +320,7 @@ pub(super) async fn pending(
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
     let (g, _) = reader_gate(store, kb_id, who).await?;
+    let labels = super::in_force::Labels::of(&g.coll);
     let after = cursor_position(params)?;
     let limit = page_limit(params, limits)?;
     let kb = kb_id.to_string();
@@ -362,7 +363,7 @@ pub(super) async fn pending(
                 "request_id": q.request_id,
                 "set_name": q.set_name,
                 "state": state,
-                "requested_by": { "label": null },
+                "requested_by": { "label": labels.label(&q.requester) },
                 "requested_at": time(q.created_at),
                 "reason": q.reason,
                 "in_force_on_approval": q.in_force_on_approval,

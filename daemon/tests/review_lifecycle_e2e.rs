@@ -255,6 +255,20 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     let s = c.status(ana, 5).await;
     assert_eq!(s["in_force"]["rev"], json!(1), "{s}");
     assert_eq!(s["in_force"]["approval_record"], json!("signed_pdf"), "{s}");
+    // Every request above has ended (in force, rejected or withdrawn), and
+    // the master list carries the documents in force, the imported one too.
+    let p = c.ok(luis, "kb/review.pending", json!({"kb_id": KB})).await;
+    assert_eq!(p["requests"], json!([]), "{p}");
+    let l = c.ok(ana, "kb/review.in_force", json!({"kb_id": KB})).await;
+    let rows = l["rows"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["state"] == json!("in_force")), "{l}");
+    let imported = rows.iter().find(|r| r["node_id"] == json!(DOCS[5].0));
+    assert_eq!(
+        imported.map(|r| r["imported"].clone()),
+        Some(json!(true)),
+        "{l}"
+    );
+    assert!(rows.len() >= 2, "{l}");
     // The chain names principals: on a KB the daemon owns, no person reads
     // it over the network.
     for who in [ana, luis] {

@@ -29,6 +29,7 @@ fn methods() -> Vec<(&'static str, Value)> {
             json!({"node_id": "n1", "doc_code": "PRO-1"}),
         ),
         ("kb/review.events", json!({})),
+        ("kb/review.in_force", json!({})),
         ("kb/query.revisions", json!({"node_id": "n1"})),
         ("kb/query.get", json!({"node_id": "n1", "revision": "rv-x"})),
     ]
@@ -96,7 +97,7 @@ async fn with_review_off_every_review_method_but_set_policy_is_refused() {
         .into_iter()
         .filter(|(m, _)| m.starts_with("kb/review.") && *m != "kb/review.set_policy")
         .collect();
-    assert_eq!(gated.len(), 6);
+    assert_eq!(gated.len(), 7);
     for (m, p) in gated {
         let r = call(&env, &env.owner, m, with_kb(KB, p)).await;
         assert_eq!(err_kind(r), "review_not_enabled", "{m}");

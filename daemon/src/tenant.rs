@@ -132,7 +132,7 @@ pub fn collab_method_cost(method: &str) -> RequestCost {
         | "kb/review.set_policy"
         | "kb/review.set_code" => RequestCost::Mutation,
         // ADR-113: pages over a KB's requests and its event chain.
-        "kb/review.pending" | "kb/review.events" => RequestCost::Scan,
+        "kb/review.pending" | "kb/review.events" | "kb/review.in_force" => RequestCost::Scan,
 
         // Everything else — bounded lookups (`sync/state_vector`, `sync/diff`,
         // `kb/node_fetch`, `docs/metadata`, `docs/stats`, `kb/list_pending`,

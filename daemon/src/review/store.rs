@@ -70,6 +70,8 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
  );
  CREATE INDEX IF NOT EXISTS idx_review_revisions_node ON kb_review_revisions(kb_id, node_id, ord);
  CREATE INDEX IF NOT EXISTS idx_review_revisions_request ON kb_review_revisions(request_id);
+ CREATE INDEX IF NOT EXISTS idx_review_revisions_in_force
+     ON kb_review_revisions(kb_id, node_id) WHERE state = 'in_force';
  CREATE TABLE IF NOT EXISTS kb_review_sources (
      kb_id TEXT NOT NULL,
      source_sha256 TEXT NOT NULL,
@@ -122,6 +124,7 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
  BEGIN SELECT RAISE(ABORT, 'the seed write log is append-only'); END;
  CREATE TRIGGER IF NOT EXISTS kb_review_seed_writes_no_delete BEFORE DELETE ON kb_review_seed_writes
  BEGIN SELECT RAISE(ABORT, 'the seed write log is append-only'); END;
+ CREATE INDEX IF NOT EXISTS idx_review_events_kind ON kb_review_events(kb_id, kind, seq);
  CREATE TRIGGER IF NOT EXISTS kb_review_events_no_update BEFORE UPDATE ON kb_review_events
  BEGIN SELECT RAISE(ABORT, 'the review event log is append-only'); END;
  CREATE TRIGGER IF NOT EXISTS kb_review_events_no_delete BEFORE DELETE ON kb_review_events
@@ -800,6 +803,9 @@ pub(crate) fn request_ord_exists(
 }
 
 /// Up to `limit` open requests of `kb_id` after `after` (ord), oldest first.
+/// Open: not ended, and some member still in review or approved. The second
+/// test covers a request whose set entered force before entering force ended
+/// it (#1118 review gap), with no migration of those rows.
 pub(crate) fn open_requests(
     conn: &sqlite::Connection,
     kb_id: &str,
@@ -808,7 +814,11 @@ pub(crate) fn open_requests(
 ) -> Result<Vec<Request>, StorageError> {
     let mut stmt = conn.prepare(format!(
         "SELECT {REQ_COLUMNS} FROM kb_review_requests
-         WHERE kb_id = ?1 AND ended_at IS NULL AND ord > ?2 ORDER BY ord LIMIT ?3"
+         WHERE kb_id = ?1 AND ended_at IS NULL AND ord > ?2
+           AND EXISTS (SELECT 1 FROM kb_review_revisions r
+                       WHERE r.request_id = kb_review_requests.request_id
+                         AND r.state IN ('in_review', 'approved'))
+         ORDER BY ord LIMIT ?3"
     ))?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, after))?;
@@ -816,6 +826,32 @@ pub(crate) fn open_requests(
     let mut out = Vec::new();
     while let sqlite::State::Row = stmt.next()? {
         out.push(read_request(&stmt)?);
+    }
+    Ok(out)
+}
+
+/// Who put each request's set in force, by request id, from the chain's
+/// `enter_into_force` events (C2: the chain is the record of who published),
+/// the first event per request. One pass over those events by
+/// `idx_review_events_kind`; a row that does not parse is skipped, never fatal.
+pub(crate) fn force_principals(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<std::collections::HashMap<String, String>, StorageError> {
+    let mut st = conn.prepare(
+        "SELECT actor, payload FROM kb_review_events
+         WHERE kb_id = ?1 AND kind = 'enter_into_force' ORDER BY seq",
+    )?;
+    st.bind((1, kb_id))?;
+    let mut out = std::collections::HashMap::new();
+    while st.next()? == sqlite::State::Row {
+        let json = |c: &str| -> Result<Value, StorageError> {
+            Ok(serde_json::from_str(&st.read::<String, _>(c)?).unwrap_or(Value::Null))
+        };
+        let (actor, payload) = (json("actor")?, json("payload")?);
+        if let (Some(rq), Some(p)) = (payload["request_id"].as_str(), actor["principal"].as_str()) {
+            out.entry(rq.to_string()).or_insert_with(|| p.to_string());
+        }
     }
     Ok(out)
 }
