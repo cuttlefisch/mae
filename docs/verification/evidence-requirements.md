@@ -143,6 +143,13 @@ collector read claim C for every object of map kind K at its source, not only th
 The declaration needs the capture's own `collected_at`; one naming an unregistered claim or something
 that is not an entity kind of the map is refused whole, and that capture closes nothing.
 
+**Declare it only when the source enumerates the whole map kind.** The assembler cannot know a
+source's domain. If a map kind mixes objects one source manages with objects it cannot see (hosts of two
+platforms under one `hypervisor` kind, say), a complete reading from that source would close
+the kind for all of them, and every object it cannot see would fail "has a record". Until domains
+within a kind exist (a declared selector over a map attribute, with evidence partitioned by it),
+such a capture declares nothing, and its records are spot evidence.
+
 A declared pair is closed, as of the end of the newest declaring capture's reading (its
 `collected_at`, or its own last record of the pair if later), only when:
 - that capture is **clean**: its `manifest.json` verifies, no file in its folder is outside every
