@@ -293,13 +293,22 @@ fn lean_twin_gates_every_report_as_the_rust_kernel_decided_it() {
     for seed in 0..300u64 {
         let mut rng = Rng::new(seed ^ 0x6a7e);
         let s = random_snapshot(&mut rng);
-        let requirements = (0..6)
+        let mut requirements: Vec<Requirement> = (0..6)
             .map(|i| Requirement {
                 id: format!("r{i}"),
                 formula: Some(random_formula(&mut rng, 3)),
                 ..Requirement::default()
             })
             .collect();
+        // "Any of" groups: each is decided as the disjunction of its
+        // alternatives, and that pass or fail goes through the twin too.
+        for (g, alternatives) in [("g0", &["r0", "r1", "r2"][..]), ("g1", &["r3", "r4"][..])] {
+            requirements.push(Requirement {
+                id: g.to_string(),
+                any_of: alternatives.iter().map(|a| a.to_string()).collect(),
+                ..Requirement::default()
+            });
+        }
         let c = Catalogue {
             format: crate::report::CATALOGUE_FORMAT.to_string(),
             max_closure_age: POLICY.max_closure_age,

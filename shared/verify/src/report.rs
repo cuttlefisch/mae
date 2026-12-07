@@ -31,8 +31,10 @@ use crate::prove::{prove, Outcome};
 pub const CATALOGUE_FORMAT: &str = "maeverify-catalogue/1";
 /// The format tag of a report.
 /// `/2` added `gate` and `kernel_disagreements`: a `/1` report was checked by
-/// the Rust kernel alone.
-pub const REPORT_FORMAT: &str = "maeverify-report/2";
+/// the Rust kernel alone. `/3` added "any of" groups (`any_of`,
+/// `alternative_of`, `counts.alternatives`): a reader of `/2` would count an
+/// alternative's fail as a requirement failing.
+pub const REPORT_FORMAT: &str = "maeverify-report/3";
 
 /// One requirement.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +65,12 @@ pub struct Requirement {
     /// Who approved the formula as meaning the quoted text.
     #[serde(default)]
     pub approved_by: Option<String>,
+    /// An "any of" group: met when at least one of these requirements is.
+    /// A group states no formula; its formula is the disjunction of theirs,
+    /// decided like any other, so a pass or fail still carries a certificate
+    /// the kernels check. Each alternative is also decided and reported.
+    #[serde(default)]
+    pub any_of: Vec<String>,
 }
 
 /// A catalogue: requirements, the definitions they use, their levels, and
@@ -114,6 +122,13 @@ pub struct Result1 {
     pub replaces: Option<String>,
     /// The applicable requirement that stands in for this one.
     pub replaced_by: Option<String>,
+    /// For an "any of" group: its alternatives.
+    #[serde(default)]
+    pub any_of: Vec<String>,
+    /// The applicable "any of" group this requirement is one alternative of.
+    /// Its fail alone is not the requirement failing: the group's verdict is.
+    #[serde(default)]
+    pub alternative_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +143,10 @@ pub struct Counts {
     /// Results that an applicable replacement stands in for (each is also
     /// counted under its own verdict).
     pub replaced: usize,
+    /// Results that are one alternative of an applicable "any of" group (each
+    /// is also counted under its own verdict).
+    #[serde(default)]
+    pub alternatives: usize,
     /// Verdicts the Rust kernel accepted and the Lean checker did not: each
     /// is reported unknown, and each is a defect in one of the kernels.
     pub kernel_disagreements: usize,
@@ -206,10 +225,61 @@ impl<'c> Checked<'c> {
             rank,
         };
         let mut replaced = BTreeSet::new();
+        let mut grouped = BTreeSet::new();
         for r in &cat.requirements {
             checked.links(r, &by_id, &mut replaced)?;
+            checked.group(r, &by_id, &mut grouped)?;
         }
         Ok(checked)
+    }
+
+    /// An "any of" group names at least two other requirements, each in no
+    /// other group and applying wherever the group does; it states no
+    /// formula of its own.
+    fn group(
+        &self,
+        r: &Requirement,
+        by_id: &BTreeMap<&str, &'c Requirement>,
+        grouped: &mut BTreeSet<&'c str>,
+    ) -> Result<(), String> {
+        let id = &r.id;
+        if r.any_of.is_empty() {
+            return Ok(());
+        }
+        if r.any_of.len() < 2 {
+            return Err(format!("{id:?} is an any-of group of fewer than two"));
+        }
+        if r.formula.is_some() || r.refines.is_some() {
+            return Err(format!(
+                "{id:?} is an any-of group: its formula is its alternatives' \
+                 disjunction, so it states none and refines nothing"
+            ));
+        }
+        for m in &r.any_of {
+            let t = by_id
+                .get(m.as_str())
+                .filter(|t| t.id != *id)
+                .ok_or(format!(
+                    "{id:?} lists {m:?}, which is not another requirement"
+                ))?;
+            if !t.any_of.is_empty() {
+                return Err(format!("{id:?} lists {m:?}, which is itself a group"));
+            }
+            if !grouped.insert(t.id.as_str()) {
+                return Err(format!("{m:?} is listed in a group twice"));
+            }
+            let fewer = match (self.level(r), self.level(t)) {
+                (_, None) => false,
+                (Some(g), Some(l)) => l > g,
+                (None, Some(_)) => true,
+            };
+            if fewer {
+                return Err(format!(
+                    "{m:?} applies at fewer levels than its group {id:?}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// What `r` refines or replaces exists and is consistent with it.
@@ -305,6 +375,8 @@ fn result(r: &Requirement) -> Result1 {
         refines: r.refines.clone(),
         replaces: r.replaces.clone(),
         replaced_by: None,
+        any_of: r.any_of.clone(),
+        alternative_of: None,
     }
 }
 
@@ -341,22 +413,73 @@ pub fn decide_formula(snap: &Snapshot, policy: Policy, f: Formula, r: &mut Resul
 
 fn decide(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement) -> Result1 {
     let mut r = result(req);
+    if !req.any_of.is_empty() {
+        decide_group(c, snap, policy, req, &mut r);
+        return r;
+    }
     let Some(text) = &req.formula else {
         r.verdict = Verdict::NotCheckable;
         return r;
     };
-    let f = match c
-        .formula(snap, text)
-        .and_then(|f| c.refinement_ok(snap, req, &f).map(|()| f))
-    {
-        Ok(f) => f,
-        Err(e) => {
-            r.blockers.push(e);
-            return r;
-        }
-    };
-    decide_formula(snap, policy, f, &mut r);
+    match requirement_formula(c, snap, req, text) {
+        Ok(f) => decide_formula(snap, policy, f, &mut r),
+        Err(e) => r.blockers.push(e),
+    }
     r
+}
+
+/// A requirement's own formula, checked as its refinement requires.
+fn requirement_formula(
+    c: &Checked,
+    snap: &Snapshot,
+    req: &Requirement,
+    text: &str,
+) -> Result<Formula, String> {
+    c.formula(snap, text)
+        .and_then(|f| c.refinement_ok(snap, req, &f).map(|()| f))
+}
+
+/// An "any of" group: `(or …)` over its alternatives' formulas, decided like
+/// any formula. An alternative with no formula could still be met, so the
+/// others failing is reported unknown, never a fail; and a refused
+/// alternative refuses the group.
+fn decide_group(c: &Checked, snap: &Snapshot, policy: Policy, req: &Requirement, r: &mut Result1) {
+    let mut ps = Vec::new();
+    let mut unchecked = Vec::new();
+    for id in &req.any_of {
+        let m = c
+            .cat
+            .requirements
+            .iter()
+            .find(|x| &x.id == id)
+            .expect("checked in group");
+        let Some(text) = &m.formula else {
+            unchecked.push(id.as_str());
+            continue;
+        };
+        match requirement_formula(c, snap, m, text) {
+            Ok(f) => ps.push(f),
+            Err(e) => {
+                r.blockers
+                    .push(format!("its alternative {id:?} is refused: {e}"));
+                return;
+            }
+        }
+    }
+    if ps.is_empty() {
+        r.verdict = Verdict::NotCheckable;
+        return;
+    }
+    decide_formula(snap, policy, Formula::Or { ps }, r);
+    if r.verdict == Verdict::Fail && !unchecked.is_empty() {
+        r.verdict = Verdict::Unknown;
+        r.certificate = None;
+        r.closures.clear();
+        r.blockers.push(format!(
+            "every alternative with a formula fails, and {unchecked:?} has none to \
+             decide, so the group may still be met"
+        ));
+    }
 }
 
 /// Have the Lean checker check every pass and fail in `results`; demote each
@@ -450,9 +573,15 @@ pub fn run_gated(
         .iter()
         .filter_map(|r| r.replaces.clone().map(|t| (t, r.id.clone())))
         .collect();
+    let group_of: BTreeMap<String, String> = results
+        .iter()
+        .flat_map(|g| g.any_of.iter().map(|m| (m.clone(), g.id.clone())))
+        .collect();
     for r in &mut results {
         r.replaced_by = by.get(&r.id).cloned();
         counts.replaced += usize::from(r.replaced_by.is_some());
+        r.alternative_of = group_of.get(&r.id).cloned();
+        counts.alternatives += usize::from(r.alternative_of.is_some());
         match r.verdict {
             Verdict::Pass => counts.pass += 1,
             Verdict::Fail => counts.fail += 1,
