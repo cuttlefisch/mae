@@ -331,6 +331,31 @@ async fn binding_by_proof_kind_group_gate_and_unbind_over_the_real_wire() {
     // Unbind on the running daemon holds on the next request.
     assert!(d.cli(&["unbind", "--fingerprint", &fp]).0);
     assert_unbound(&d, &alice).await;
+
+    // ADR-117 D7: the three changes, each logged as who made it; the refused
+    // replay and the group gate's refusal logged nothing.
+    let (ok, log) = d.cli(&["log"]);
+    assert!(ok, "{log}");
+    let rows: Vec<Vec<&str>> = log
+        .lines()
+        .skip(1)
+        .filter(|l| !l.starts_with("chain"))
+        .map(|l| l.split('\t').collect())
+        .collect();
+    let summary: Vec<(&str, &str, &str, &str, &str)> = rows
+        .iter()
+        .map(|r| (r[2], r[5], r[6], r[7], r[9]))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("bind", fp.as_str(), "-", "agent", "proof"),
+            ("set_kind", fp.as_str(), "agent", "person", "cli"),
+            ("unbind", fp.as_str(), "person", "-", "cli"),
+        ],
+        "{log}"
+    );
+    assert!(log.contains("chain ok: 3 entries"), "{log}");
 }
 
 /// Two admin bindings made with the local CLI (alice flagged a person).
@@ -431,6 +456,7 @@ async fn no_network_method_changes_a_binding_or_names_another_principals() {
     );
     admin_bindings(&d, &alice_fp, &bob_fp);
     let (_, before) = d.cli(&["list"]);
+    let (_, log_before) = d.cli(&["log"]);
     assert!(
         before.contains("\tadmin\t"),
         "admin bindings are shown as such: {before}"
@@ -448,5 +474,10 @@ async fn no_network_method_changes_a_binding_or_names_another_principals() {
     }
     let (_, after) = d.cli(&["list"]);
     assert_eq!(after, before, "a network request changed the binding table");
+    let (_, log_after) = d.cli(&["log"]);
+    assert_eq!(
+        log_after, log_before,
+        "a network request wrote the binding log"
+    );
     assert_eq!(d.whoami(&bob).await.1["kind"], "agent");
 }

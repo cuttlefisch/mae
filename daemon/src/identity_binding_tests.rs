@@ -10,6 +10,14 @@ use super::*;
 use crate::oauth_self_issue::{unbound_principal, Credential, PrincipalKind, ValidatedPrincipal};
 use mae_mcp::identity::Identity;
 
+/// The actor these tests change bindings as.
+fn op() -> crate::identity_binding::Actor {
+    crate::identity_binding::Actor::Cli {
+        os_user: "test".into(),
+        command: "test".into(),
+    }
+}
+
 const ISS: &str = "https://idp.example.com";
 
 fn fp() -> String {
@@ -46,14 +54,16 @@ fn self_issued(fingerprint: &str) -> ValidatedPrincipal {
 fn one_subject_one_key_in_both_directions() {
     let store = BindingStore::open_memory().unwrap();
     let (a, b) = (fp(), fp());
-    store.bind(ISS, "alice", &a, BoundBy::Proof, 1).unwrap();
+    store
+        .bind(ISS, "alice", &a, BoundBy::Proof, &op(), 1)
+        .unwrap();
     assert_eq!(
-        store.bind(ISS, "mallory", &a, BoundBy::Proof, 2),
+        store.bind(ISS, "mallory", &a, BoundBy::Proof, &op(), 2),
         Err(BindingError::FingerprintBound),
         "a second subject must not bind a fingerprint another subject holds"
     );
     assert_eq!(
-        store.bind(ISS, "alice", &b, BoundBy::Admin, 3),
+        store.bind(ISS, "alice", &b, BoundBy::Admin, &op(), 3),
         Err(BindingError::SubjectBound),
         "a bound subject must not gain a second key"
     );
@@ -64,6 +74,7 @@ fn one_subject_one_key_in_both_directions() {
             "alice",
             &b,
             BoundBy::Admin,
+            &op(),
             4,
         )
         .unwrap();
@@ -85,12 +96,18 @@ fn one_subject_one_key_in_both_directions() {
 fn replacing_a_binding_takes_an_explicit_unbind() {
     let store = BindingStore::open_memory().unwrap();
     let (a, b) = (fp(), fp());
-    store.bind(ISS, "alice", &a, BoundBy::Proof, 1).unwrap();
-    store.unbind(&Selector::Fingerprint(a.clone())).unwrap();
-    store.bind(ISS, "alice", &b, BoundBy::Proof, 2).unwrap();
+    store
+        .bind(ISS, "alice", &a, BoundBy::Proof, &op(), 1)
+        .unwrap();
+    store
+        .unbind(&Selector::Fingerprint(a.clone()), &op(), 1)
+        .unwrap();
+    store
+        .bind(ISS, "alice", &b, BoundBy::Proof, &op(), 2)
+        .unwrap();
     assert_eq!(store.lookup(ISS, "alice").unwrap().unwrap().fingerprint, b);
     assert_eq!(
-        store.unbind(&Selector::Fingerprint(a)),
+        store.unbind(&Selector::Fingerprint(a), &op(), 1),
         Err(BindingError::NotFound)
     );
 }
@@ -101,7 +118,9 @@ fn replacing_a_binding_takes_an_explicit_unbind() {
 fn the_schema_itself_holds_the_one_to_one_rule() {
     let store = BindingStore::open_memory().unwrap();
     let a = fp();
-    store.bind(ISS, "alice", &a, BoundBy::Proof, 1).unwrap();
+    store
+        .bind(ISS, "alice", &a, BoundBy::Proof, &op(), 1)
+        .unwrap();
     let conn = store.lock();
     let raw = |sub: &str, f: &str| {
         conn.execute(format!(
@@ -121,13 +140,13 @@ fn only_a_key_fingerprint_can_be_bound() {
     let store = BindingStore::open_memory().unwrap();
     for bad in ["alice", "SHA256:short", "", &unbound_principal(ISS, "x")] {
         assert_eq!(
-            store.bind(ISS, "alice", bad, BoundBy::Admin, 1),
+            store.bind(ISS, "alice", bad, BoundBy::Admin, &op(), 1),
             Err(BindingError::Malformed),
             "{bad:?} is not a key fingerprint"
         );
     }
     assert_eq!(
-        store.bind(ISS, "", &fp(), BoundBy::Admin, 1),
+        store.bind(ISS, "", &fp(), BoundBy::Admin, &op(), 1),
         Err(BindingError::Malformed)
     );
     assert!(store.list().unwrap().is_empty());
@@ -159,13 +178,17 @@ fn only_an_idp_session_on_a_person_binding_is_a_person() {
     let store = BindingStore::open_memory().unwrap();
     let (flagged, plain) = (fp(), fp());
     store
-        .bind(ISS, "alice", &flagged, BoundBy::Proof, 1)
+        .bind(ISS, "alice", &flagged, BoundBy::Proof, &op(), 1)
         .unwrap();
-    store.bind(ISS, "bob", &plain, BoundBy::Admin, 1).unwrap();
+    store
+        .bind(ISS, "bob", &plain, BoundBy::Admin, &op(), 1)
+        .unwrap();
     store
         .set_kind(
             &Selector::Fingerprint(flagged.clone()),
             PrincipalKind::Person,
+            &op(),
+            1,
         )
         .unwrap();
 
@@ -200,10 +223,15 @@ fn a_self_issued_token_is_never_resolved_through_the_table() {
     let store = BindingStore::open_memory().unwrap();
     let (mine, theirs) = (fp(), fp());
     store
-        .bind("self", &mine, &theirs, BoundBy::Admin, 1)
+        .bind("self", &mine, &theirs, BoundBy::Admin, &op(), 1)
         .unwrap();
     store
-        .set_kind(&Selector::Fingerprint(theirs), PrincipalKind::Person)
+        .set_kind(
+            &Selector::Fingerprint(theirs),
+            PrincipalKind::Person,
+            &op(),
+            1,
+        )
         .unwrap();
     let vp = resolve(self_issued(&mine), Some(&store)).unwrap();
     assert_eq!(
@@ -228,7 +256,9 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
     let listener_side = BindingStore::open(&path).unwrap();
     let cli_side = BindingStore::open(&path).unwrap();
     let a = fp();
-    cli_side.bind(ISS, "alice", &a, BoundBy::Admin, 1).unwrap();
+    cli_side
+        .bind(ISS, "alice", &a, BoundBy::Admin, &op(), 1)
+        .unwrap();
     assert_eq!(
         resolve(idp(ISS, "alice"), Some(&listener_side))
             .unwrap()
@@ -236,7 +266,12 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
         a
     );
     cli_side
-        .set_kind(&Selector::Fingerprint(a.clone()), PrincipalKind::Person)
+        .set_kind(
+            &Selector::Fingerprint(a.clone()),
+            PrincipalKind::Person,
+            &op(),
+            1,
+        )
         .unwrap();
     assert_eq!(
         resolve(idp(ISS, "alice"), Some(&listener_side))
@@ -245,10 +280,14 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
         PrincipalKind::Person
     );
     cli_side
-        .unbind(&Selector::Subject {
-            issuer: ISS.into(),
-            subject: "alice".into(),
-        })
+        .unbind(
+            &Selector::Subject {
+                issuer: ISS.into(),
+                subject: "alice".into(),
+            },
+            &op(),
+            1,
+        )
         .unwrap();
     let after = resolve(idp(ISS, "alice"), Some(&listener_side)).unwrap();
     assert_eq!(after.credential, Credential::IdpUnbound);
@@ -259,7 +298,12 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
 fn set_kind_on_no_binding_is_not_found() {
     let store = BindingStore::open_memory().unwrap();
     assert_eq!(
-        store.set_kind(&Selector::Fingerprint(fp()), PrincipalKind::Person),
+        store.set_kind(
+            &Selector::Fingerprint(fp()),
+            PrincipalKind::Person,
+            &op(),
+            1
+        ),
         Err(BindingError::NotFound)
     );
 }
@@ -285,12 +329,14 @@ fn a_failed_commit_rolls_back_and_the_store_stays_writable() {
         )
         .unwrap();
     let e = store
-        .bind(ISS, "poison", &fp(), BoundBy::Admin, 1)
+        .bind(ISS, "poison", &fp(), BoundBy::Admin, &op(), 1)
         .unwrap_err();
     assert!(matches!(e, BindingError::Storage(_)), "{e:?}");
     assert_eq!(store.lookup(ISS, "poison"), Ok(None), "not rolled back");
     let a = fp();
-    store.bind(ISS, "alice", &a, BoundBy::Admin, 1).unwrap();
+    store
+        .bind(ISS, "alice", &a, BoundBy::Admin, &op(), 1)
+        .unwrap();
     assert_eq!(store.lookup(ISS, "alice").unwrap().unwrap().fingerprint, a);
 }
 
@@ -303,7 +349,9 @@ async fn a_held_store_does_not_stall_the_runtime() {
     const HOLD: std::time::Duration = std::time::Duration::from_secs(2);
     let store = std::sync::Arc::new(BindingStore::open_memory().unwrap());
     let a = fp();
-    store.bind(ISS, "alice", &a, BoundBy::Admin, 1).unwrap();
+    store
+        .bind(ISS, "alice", &a, BoundBy::Admin, &op(), 1)
+        .unwrap();
     let (held_tx, held_rx) = std::sync::mpsc::channel();
     let holder = {
         let s = std::sync::Arc::clone(&store);
