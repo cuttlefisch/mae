@@ -1350,6 +1350,14 @@
       "max_fn_lines": 84,
       "max_nesting": 4
     },
+    "shared/verify/src/assemble_close_tests.rs": {
+      "max_fn_lines": 90,
+      "max_nesting": 2
+    },
+    "shared/verify/src/assemble_tests.rs": {
+      "max_fn_lines": 207,
+      "max_nesting": 1
+    },
     "tools/code-map/src/main.rs": {
       "max_fn_lines": 109,
       "max_nesting": 3
