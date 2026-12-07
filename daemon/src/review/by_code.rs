@@ -70,7 +70,8 @@ pub(super) async fn by_code(
         )
     })?;
     let rev = rev_param(params)?;
-    let drafts = !g.reader(Caller::signed_in(who)) || super::reads::performs(&g, who);
+    let caller = Caller::signed_in(who);
+    let drafts = !g.reader(caller) || g.lists_performer(caller);
     let (kb, prefix) = (kb_id.to_string(), prefix.to_string());
     let found = store
         .review_read(move |c| {

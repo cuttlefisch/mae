@@ -308,7 +308,7 @@ async fn reader_gate(
 }
 
 /// A reader who is a reviewer or approver of the KB (by member or group).
-pub(super) fn performs(g: &super::Gated, who: &ValidatedPrincipal) -> bool {
+fn performs(g: &super::Gated, who: &ValidatedPrincipal) -> bool {
     super::acts::listed(&g.policy.reviewers, who) || super::acts::listed(&g.policy.approvers, who)
 }
 
