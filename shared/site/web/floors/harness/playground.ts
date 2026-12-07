@@ -17,7 +17,7 @@ import type { Scene } from "../src/stack/contract";
  */
 const SLIDERS = {
   links: { cssVar: "--floors-link-rest-opacity", defaults: { light: "0.1", dark: "0.15" } },
-  blocks: { cssVar: "--floors-region-opacity", defaults: { light: "0.3", dark: "0.35" } },
+  blocks: { cssVar: "--floors-region-opacity", defaults: { light: "0.8", dark: "0.8" } },
 } as const;
 type Slider = keyof typeof SLIDERS;
 const SLIDER_IDS = Object.keys(SLIDERS) as Slider[];

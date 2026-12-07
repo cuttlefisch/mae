@@ -26,7 +26,7 @@
   --floors-link-rest-opacity: 0.1;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #c2255c;
-  --floors-region-opacity: 0.3;
+  --floors-region-opacity: 0.8;
   --floors-region-place: #7f93a8;
   --floors-region-room: #2f9e94;
   --floors-region-rack: #a88c5c;
@@ -53,7 +53,7 @@
   --floors-link-rest-opacity: 0.15;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #f06595;
-  --floors-region-opacity: 0.35;
+  --floors-region-opacity: 0.8;
   --floors-region-place: #8da2b8;
   --floors-region-room: #3fb5aa;
   --floors-region-rack: #b99d6c;
@@ -73,7 +73,7 @@
     --floors-link-rest-opacity: 0.15;
     --floors-link-selected: var(--floors-accent);
     --floors-conflict: #f06595;
-    --floors-region-opacity: 0.35;
+    --floors-region-opacity: 0.8;
     --floors-region-place: #8da2b8;
     --floors-region-room: #3fb5aa;
     --floors-region-rack: #b99d6c;
@@ -323,6 +323,10 @@ button.mae-floors3d-region[data-lit="selected"] {
 }
 .mae-floors3d-count[hidden] {
   display: none;
+}
+/* A name whose element is faded (by the selection, or out of focus) fades with it. */
+.mae-floors3d-label[data-faded="true"] {
+  opacity: 0.4;
 }
 .mae-floors3d-label {
   position: absolute;

@@ -94,7 +94,7 @@ const INITIAL_THEME: StackTheme = {
   linkRestOpacity: "0.1",
   linkSelected: "#d9480f",
   conflict: "#c2255c",
-  regionOpacity: "0.3",
+  regionOpacity: "0.8",
   regionPlace: "#7f93a8",
   regionRoom: "#2f9e94",
   regionRack: "#a88c5c",
@@ -107,23 +107,58 @@ const INITIAL_THEME: StackTheme = {
  * veiled it (seen on the real map), so its slab, rims and solids keep only
  * enough to say where it is.
  */
-const SLAB_OPACITY = { focused: 0.72, context: 0.06 };
+export const SLAB_OPACITY = { focused: 0.72, context: 0.06 };
 /**
  * A slab's sides, denser than its top so it reads as one plate rather than
  * two outlines a gap apart (the owner's check on the real map, 2026-12-07).
  */
-const SLAB_SIDE_OPACITY = { focused: 0.92, context: 0.08 };
+export const SLAB_SIDE_OPACITY = { focused: 0.92, context: 0.08 };
 /**
  * A region's block: a tint that says "inside", light enough to see what it
  * holds. Its opacity is the theme's (`--floors-region-opacity`); a context
- * floor's blocks keep this share of it. At 0.16 the owner found the blocks
- * too faint on the real map (2026-12-07), so the default is 0.3, with the
- * variable to tune it.
+ * floor's blocks keep this share of it, fading with their floor. The owner
+ * found 0.16 and then 0.3 too faint on the real map, and asked for 0.8, the
+ * slider's top (2026-12-07).
  */
-const BLOCK_CONTEXT_SHARE = 0.2;
+export const BLOCK_CONTEXT_SHARE = 0.2;
 /** The block opacity when the theme's is not a number in 0..1. */
-const BLOCK_OPACITY_FALLBACK = 0.3;
-const LINE_OPACITY = { focused: 0.9, context: 0.12 };
+export const BLOCK_OPACITY_FALLBACK = 0.8;
+export const LINE_OPACITY = { focused: 0.9, context: 0.12 };
+/**
+ * How long a floor takes to fade into or out of focus, in ms. Changed at
+ * once, its blocks' colours appeared and vanished abruptly (the owner,
+ * 2026-12-07); eased, the slab, its rims and its blocks fade together.
+ */
+export const FADE_MS = 240;
+
+/** A floor's opacities at a focus level from 0 (context) to 1 (focused); its blocks follow it. */
+export function floorOpacities(
+  level: number,
+  blockOpacity: number,
+): { slab: number; side: number; lines: number; blocks: number } {
+  const t = Math.min(1, Math.max(0, level));
+  const mix = (o: { focused: number; context: number }) => o.context + (o.focused - o.context) * t;
+  return {
+    slab: mix(SLAB_OPACITY),
+    side: mix(SLAB_SIDE_OPACITY),
+    lines: mix(LINE_OPACITY),
+    blocks: blockOpacity * (BLOCK_CONTEXT_SHARE + (1 - BLOCK_CONTEXT_SHARE) * t),
+  };
+}
+
+/**
+ * Whether an element is drawn solid rather than see-through: on a floor in
+ * focus (or none is), and neither faded by a selection nor filtered out.
+ */
+export function drawnSolid(role: Role, floor: string | undefined, focus: string | null): boolean {
+  return (focus === null || floor === focus) && role !== "faded" && role !== "filtered";
+}
+
+/** A focus level moved toward its target by `dt` ms of a FADE_MS fade; never past it. */
+export function stepLevel(level: number, target: number, dt: number): number {
+  const step = Math.max(0, dt) / FADE_MS;
+  return level < target ? Math.min(target, level + step) : Math.max(target, level - step);
+}
 /** A context floor's solids: see-through, and drawn without hiding what is behind them. */
 const CONTEXT_SOLID_OPACITY = 0.1;
 /** The links away from a focused floor, as a share of the rest links' opacity. */
@@ -169,6 +204,16 @@ interface FloorObjects {
   lines: LineSegments;
   /** Its regions as blocks (Amendment 5), or null when it has none. */
   blocks: InstancedMesh | null;
+  /** Its own materials, so it fades on its own (FADE_MS). */
+  mats: {
+    slab: MeshStandardMaterial;
+    side: MeshStandardMaterial;
+    lines: LineBasicMaterial;
+    blocks: MeshStandardMaterial;
+  };
+  /** Its focus level now and the one it is fading to: 1 focused, 0 context. */
+  level: number;
+  target: number;
 }
 
 /** The three.js renderer. Throws FloorsWebGLUnavailable when the browser gives no WebGL. */
@@ -221,25 +266,28 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   };
   const slabMat = (opacity: number) =>
     new MeshStandardMaterial({ transparent: true, opacity, roughness: 0.9, depthWrite: false });
-  const slabMats = {
-    focused: slabMat(SLAB_OPACITY.focused),
-    context: slabMat(SLAB_OPACITY.context),
+  /** A floor's own materials, in the theme's colours. */
+  const floorMats = (): FloorObjects["mats"] => {
+    const rim = toHex(theme.rim);
+    const m = {
+      slab: slabMat(SLAB_OPACITY.focused),
+      side: slabMat(SLAB_SIDE_OPACITY.focused),
+      lines: new LineBasicMaterial({ transparent: true, opacity: LINE_OPACITY.focused }),
+      // a block's colour is its instance's tint (the material's white multiplies it)
+      blocks: slabMat(blockOpacity),
+    };
+    m.slab.color.set(toHex(theme.slab));
+    // the sides in the rim's ink, so the plate's edge reads in either theme
+    m.side.color.set(rim);
+    m.lines.color.set(rim);
+    m.blocks.color.set(0xffffff);
+    return m;
   };
-  const sideMats = {
-    focused: slabMat(SLAB_SIDE_OPACITY.focused),
-    context: slabMat(SLAB_SIDE_OPACITY.context),
-  };
-  const regionMats = {
-    focused: slabMat(BLOCK_OPACITY_FALLBACK),
-    context: slabMat(BLOCK_OPACITY_FALLBACK * BLOCK_CONTEXT_SHARE),
-  };
+  let blockOpacity = BLOCK_OPACITY_FALLBACK;
+  /** When the fades last moved, for the next step; null when none is running. */
+  let lastFade: number | null = null;
   /** Each floor's blocks' tints, index for index, so a theme change recolours them. */
   let blockTints = new Map<string, RegionTint[]>();
-  const lineMat = (opacity: number) => new LineBasicMaterial({ transparent: true, opacity });
-  const lineMats = {
-    focused: lineMat(LINE_OPACITY.focused),
-    context: lineMat(LINE_OPACITY.context),
-  };
 
   // The selection's links are drawn last and over everything: three.js renders
   // every opaque object before the transparent ones, whatever their
@@ -321,17 +369,15 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   function applyTheme(): void {
     roleColours = new Map(ROLES.map((r) => [r, new Color(roleColour(r, theme))]));
     gl.setClearColor(new Color(toHex(theme.background)), 1);
-    for (const m of Object.values(slabMats)) m.color.set(toHex(theme.slab));
     const rim = toHex(theme.rim);
-    // the sides in the rim's ink, so the plate's edge reads in either theme
-    for (const m of Object.values(sideMats)) m.color.set(rim);
-    // a block's colour is its instance's tint (the material's white multiplies it)
-    const blockOpacity = unitOpacity(theme.regionOpacity, BLOCK_OPACITY_FALLBACK);
-    regionMats.focused.opacity = blockOpacity;
-    regionMats.context.opacity = blockOpacity * BLOCK_CONTEXT_SHARE;
-    for (const m of Object.values(regionMats)) m.color.set(0xffffff);
+    blockOpacity = unitOpacity(theme.regionOpacity, BLOCK_OPACITY_FALLBACK);
+    for (const f of floors) {
+      f.mats.slab.color.set(toHex(theme.slab));
+      f.mats.side.color.set(rim);
+      f.mats.lines.color.set(rim);
+    }
+    applyLevels();
     paintBlocks();
-    for (const m of Object.values(lineMats)) m.color.set(rim);
     hemi.groundColor.set(rim);
     markMaterials.ghost.color.set(rim);
     markMaterials.conflict.color.set(toHex(theme.conflict));
@@ -341,6 +387,31 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     restMaterial.opacity = restOpacity(theme.linkRestOpacity);
     awayMaterial.color.set(toHex(theme.linkRest));
     awayMaterial.opacity = restMaterial.opacity * AWAY_LINK_SHARE;
+  }
+
+  /** Every floor's opacities at its level. */
+  function applyLevels(): void {
+    for (const f of floors) {
+      const o = floorOpacities(Number.isNaN(f.level) ? f.target : f.level, blockOpacity);
+      f.mats.slab.opacity = o.slab;
+      f.mats.side.opacity = o.side;
+      f.mats.lines.opacity = o.lines;
+      f.mats.blocks.opacity = o.blocks;
+    }
+  }
+
+  /** Moves the fades on to `now`; true while one is still running. */
+  function stepFades(now: number): boolean {
+    const moving = floors.some((f) => f.level !== f.target);
+    if (!moving) {
+      lastFade = null;
+      return false;
+    }
+    const dt = lastFade === null ? 1000 / 60 : now - lastFade;
+    lastFade = now;
+    for (const f of floors) f.level = stepLevel(f.level, f.target, dt);
+    applyLevels();
+    return floors.some((f) => f.level !== f.target);
   }
 
   /** Colour every block by its tint, from the theme. */
@@ -368,6 +439,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         root.remove(f.blocks);
         f.blocks.dispose(); // the instance buffers; the unit box stays
       }
+      for (const m of Object.values(f.mats)) m.dispose();
     }
     floors = [];
     for (const m of [...meshes.values(), ...ghosts.values()]) {
@@ -405,7 +477,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     colour(placement.blocks, [blockMesh, blockGhost]);
   }
 
-  /** Each instance in its mesh when its floor is in focus, else in the ghost; the other holds it at scale 0. */
+  /**
+   * Each instance in its mesh when it is drawn solid, else in the ghost; the
+   * other holds it at scale 0. Solid: on a floor in focus, and not faded by
+   * a selection or filtered out. With one element selected, everything it is
+   * not tied to is see-through, so the selection and its ties stand out
+   * (the owner, 2026-12-07: "the others should fade").
+   */
   function applyFocus(): void {
     if (placement === null) return;
     const focus = current?.focus ?? null;
@@ -418,7 +496,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     ) => {
       if (!mesh || !ghost) return;
       list.forEach((inst, i) => {
-        const near = focus === null || floorOfNode.get(inst.id) === focus;
+        const role = current === null ? "rest" : roleOf(current, inst.id);
+        const near = drawnSolid(role, floorOfNode.get(inst.id), focus);
         mesh.setMatrixAt(i, near ? own[i]! : none);
         ghost.setMatrixAt(i, near ? none : own[i]!);
       });
@@ -465,12 +544,11 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     applyFocus();
     const focus = current?.focus ?? null;
     for (const f of floors) {
-      const k = focus === null || f.id === focus ? "focused" : "context";
-      // an extruded shape's groups: 0 its top and bottom, 1 its sides
-      f.slab.material = [slabMats[k], sideMats[k]];
-      f.lines.material = lineMats[k];
-      if (f.blocks) f.blocks.material = regionMats[k];
+      f.target = focus === null || f.id === focus ? 1 : 0;
+      // a new scene starts where its paint puts it; after that, floors fade
+      if (Number.isNaN(f.level)) f.level = f.target;
     }
+    applyLevels();
     if (data === null || placement === null || current === null) {
       for (const l of [selectedLine, restLine, awayLine]) setLine(l, new Float32Array(0));
       return;
@@ -497,21 +575,20 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       const flat = [...scene.regions.filter((r) => r.role === "unplaced"), ...scene.rackColumns];
       const bm = new Matrix4();
       for (const f of scene.floors) {
-        const slab = new Mesh(slabGeometryFor(f.width, f.depth), [
-          slabMats.focused,
-          sideMats.focused,
-        ]);
+        const mats = floorMats();
+        // an extruded shape's groups: 0 its top and bottom, 1 its sides
+        const slab = new Mesh(slabGeometryFor(f.width, f.depth), [mats.slab, mats.side]);
         slab.position.y = f.y;
         slab.renderOrder = 1;
         const mine = allBlocks.filter((b) => b.floor === f.id);
         const lg = new BufferGeometry();
         lg.setAttribute("position", new Float32BufferAttribute(floorLines(f, flat, mine), 3));
-        const lines = new LineSegments(lg, lineMats.focused);
+        const lines = new LineSegments(lg, mats.lines);
         lines.renderOrder = 2;
         root.add(slab, lines);
         let blocks: InstancedMesh | null = null;
         if (mine.length > 0) {
-          blocks = new InstancedMesh(unitBox, regionMats.focused, mine.length);
+          blocks = new InstancedMesh(unitBox, mats.blocks, mine.length);
           const top = slabTop(f.y);
           mine.forEach((b, i) => {
             bm.makeScale(b.w, b.h, b.d);
@@ -530,7 +607,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
           blocks.renderOrder = 1;
           root.add(blocks);
         }
-        floors.push({ id: f.id, slab, lines, blocks });
+        floors.push({ id: f.id, slab, lines, blocks, mats, level: NaN, target: 1 });
       }
       paintBlocks();
       const m4 = new Matrix4();
@@ -624,7 +701,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       const asked = (floor: string | undefined) => focus === null || floor === focus;
       camera.updateMatrixWorld();
       raycaster.setFromCamera(ndc.set((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
-      // the solids and rack items, in focus (a ghost's instances are the same, by index)
+      // the solids and rack items on the floors asked (a ghost's instances are
+      // the same, by index; each is drawn in one of the two, scale 0 in the other)
       let best: { id: string; d: number } | null = null;
       const ask = (mesh: InstancedMesh | null | undefined, ids: readonly { id: string }[]) => {
         if (!mesh) return;
@@ -635,8 +713,13 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
           break; // sorted nearest first
         }
       };
-      for (const [shape, list] of placement.shapes) ask(meshes.get(shape), list);
+      // a faded element is in its ghost and still takes its click
+      for (const [shape, list] of placement.shapes) {
+        ask(meshes.get(shape), list);
+        ask(ghosts.get(shape), list);
+      }
       ask(blockMesh, placement.blocks);
+      ask(blockGhost, placement.blocks);
       if (best) return { id: (best as { id: string }).id, on: "node" };
       // else the region block under it
       let region: { id: string; d: number } | null = null;
@@ -650,8 +733,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       return region ? { id: (region as { id: string }).id, on: "region" } : null;
     },
 
-    render(): void {
+    render(): boolean {
+      const more = stepFades(performance.now());
       gl.render(root, camera);
+      return more;
     },
 
     destroy(): void {
@@ -666,8 +751,6 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       ghostMaterial.dispose();
       for (const m of Object.values(markMaterials)) m.dispose();
       for (const m of solidMaterials.values()) m.dispose();
-      for (const group of [slabMats, sideMats, regionMats, lineMats])
-        for (const m of Object.values(group)) m.dispose();
       selectedMaterial.dispose();
       restMaterial.dispose();
       awayMaterial.dispose();

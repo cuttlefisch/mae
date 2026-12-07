@@ -319,7 +319,7 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   linkRestOpacity: ["--floors-link-rest-opacity", "0.1"],
   linkSelected: ["--floors-link-selected", "#d9480f"],
   conflict: ["--floors-conflict", "#c2255c"],
-  regionOpacity: ["--floors-region-opacity", "0.3"],
+  regionOpacity: ["--floors-region-opacity", "0.8"],
   regionPlace: ["--floors-region-place", "#7f93a8"],
   regionRoom: ["--floors-region-room", "#2f9e94"],
   regionRack: ["--floors-region-rack", "#a88c5c"],
@@ -1277,6 +1277,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const role = paint.roles.get(sn.id) ?? "rest";
       b.dataset.selected = String(role === "selected");
       b.dataset.tied = String(role === "tied");
+      // faded by the selection or out of focus: its name fades with its solid
+      l.dataset.faded = String(role === "faded");
       b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       if (collapse.hidden.has(sn.id)) {
         b.hidden = true;
@@ -1424,8 +1426,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     frame = 0;
     if (dead) return;
     recollapse();
-    renderer.render();
+    const fading = renderer.render() === true;
     layoutOverlay();
+    if (fading) schedule();
   };
   const schedule = () => {
     if (!dead && frame === 0) frame = requestAnimationFrame(draw);

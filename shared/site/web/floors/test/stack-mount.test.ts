@@ -772,6 +772,22 @@ describe("the camera (B6)", () => {
 });
 
 describe("the solid view's lifecycle", () => {
+  it("draws again while the renderer says a fade is running, and stops when it ends", async () => {
+    const { v, r } = open();
+    await frame();
+    let fading = 3;
+    const draw = r.render;
+    r.render = () => {
+      draw();
+      return fading-- > 0;
+    };
+    const before = r.renders;
+    v.focus("f:service");
+    for (let i = 0; i < 8; i++) await frame();
+    // the frame the focus asked for, then one per frame while it fades: 4 in all
+    expect(r.renders - before).toBe(4);
+  });
+
   it("is inert after destroy, and destroys its renderer once", async () => {
     const { v, r } = open();
     await frame();

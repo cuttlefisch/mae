@@ -254,7 +254,8 @@ export interface Renderer {
    * looks through. What is seen is what is clicked, at any yaw and tilt.
    */
   pick(x: number, y: number): Picked | null;
-  render(): void;
+  /** Draws a frame; true while something it draws is still fading, so the view asks for another. */
+  render(): boolean | void;
   destroy(): void;
 }
 
