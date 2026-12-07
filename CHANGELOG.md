@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.273] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* A member's stored label never holds a key ([634a35b](https://github.com/cuttlefisch/mae/commit/634a35b08a832c4fe6dadf9ca71f9e615d0934de))
+
 ## [0.14.272] - 2026-12-07
 
 
@@ -10,6 +19,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(verify)* Golden fixtures both kernels are held to (ADR-123 D6) ([c9d7d89](https://github.com/cuttlefisch/mae/commit/c9d7d8917cd96a4cbed6c55047122c43a128b528))
+
+### Miscellaneous
+
+- Bump version to 0.14.272 ([1595c74](https://github.com/cuttlefisch/mae/commit/1595c74864e67ca68c171390506b79b8095d0228))
 
 ## [0.14.271] - 2026-12-07
 
