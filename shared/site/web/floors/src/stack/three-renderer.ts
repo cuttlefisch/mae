@@ -146,6 +146,30 @@ export function floorOpacities(
   };
 }
 
+/** A floor's parts, in the order they are painted. */
+export type FloorPart = "slab" | "blocks" | "lines";
+const PART_ORDER: Record<FloorPart, number> = { slab: 1, blocks: 2, lines: 3 };
+/** The render order of the see-through things drawn over every floor: ghosts and marks. */
+export const OVER_FLOORS_ORDER = 100_000;
+/** The links', last: over the ghosts as well. */
+export const LINKS_ORDER = OVER_FLOORS_ORDER + 1;
+
+/**
+ * The render order of a floor's part, given its floor's rank from the bottom
+ * (0 the lowest). three.js sorts see-through objects by renderOrder, then by
+ * their distance from the camera, measured to the object's position; a
+ * floor's blocks are one instanced mesh positioned at the origin, mid-stack,
+ * so they sorted on the wrong side of their own slab at some angles, the
+ * slab was blended over them and their colour vanished ("appear and
+ * disappear", the owner's screenshots, 2026-12-07). Tilt never goes below
+ * the horizon (TILT_MIN = 0), so the camera is always above or level with
+ * every floor: painting floors bottom-up, each slab, then its blocks, then
+ * its rims, is back to front at every angle.
+ */
+export function floorRenderOrder(rank: number, part: FloorPart): number {
+  return 10 * (rank + 1) + PART_ORDER[part];
+}
+
 /**
  * Whether an element is drawn solid rather than see-through: on a floor in
  * focus (or none is), and neither faded by a selection nor filtered out.
@@ -318,7 +342,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   const restLine = new LineSegments2(new LineSegmentsGeometry(), restMaterial);
   const awayLine = new LineSegments2(new LineSegmentsGeometry(), awayMaterial);
   for (const l of [selectedLine, restLine, awayLine]) {
-    l.renderOrder = 3;
+    l.renderOrder = LINKS_ORDER;
     l.visible = false;
     l.frustumCulled = false;
     root.add(l);
@@ -574,17 +598,22 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       const regionId = new Map(scene.regions.map((r) => [`${r.floor}\u0000${r.key}`, r.id]));
       const flat = [...scene.regions.filter((r) => r.role === "unplaced"), ...scene.rackColumns];
       const bm = new Matrix4();
+      // each floor's rank from the bottom, for its parts' render order
+      const rank = new Map(
+        [...scene.floors].sort((a, b) => a.y - b.y).map((f, i) => [f.id, i] as const),
+      );
       for (const f of scene.floors) {
+        const order = (part: FloorPart) => floorRenderOrder(rank.get(f.id)!, part);
         const mats = floorMats();
         // an extruded shape's groups: 0 its top and bottom, 1 its sides
         const slab = new Mesh(slabGeometryFor(f.width, f.depth), [mats.slab, mats.side]);
         slab.position.y = f.y;
-        slab.renderOrder = 1;
+        slab.renderOrder = order("slab");
         const mine = allBlocks.filter((b) => b.floor === f.id);
         const lg = new BufferGeometry();
         lg.setAttribute("position", new Float32BufferAttribute(floorLines(f, flat, mine), 3));
         const lines = new LineSegments(lg, mats.lines);
-        lines.renderOrder = 2;
+        lines.renderOrder = order("lines");
         root.add(slab, lines);
         let blocks: InstancedMesh | null = null;
         if (mine.length > 0) {
@@ -604,7 +633,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
             f.id,
             mine.map((b) => regionId.get(`${f.id}\u0000${b.key}`) ?? ""),
           );
-          blocks.renderOrder = 1;
+          blocks.renderOrder = order("blocks");
           root.add(blocks);
         }
         floors.push({ id: f.id, slab, lines, blocks, mats, level: NaN, target: 1 });
@@ -634,7 +663,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         );
         own.forEach((m, i) => ghost.setMatrixAt(i, m));
         ghost.computeBoundingSphere();
-        ghost.renderOrder = 2;
+        ghost.renderOrder = OVER_FLOORS_ORDER;
         matrices.set(shape, own);
         meshes.set(shape, mesh);
         ghosts.set(shape, ghost);
@@ -643,7 +672,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       if (placement.blocks.length > 0) {
         blockMesh = boxes(placement.blocks, blockMaterial);
         blockGhost = boxes(placement.blocks, ghostMaterial);
-        blockGhost.renderOrder = 2;
+        blockGhost.renderOrder = OVER_FLOORS_ORDER;
         blockMatrices = placement.blocks.map((b) =>
           m4.compose(p.set(...b.position), q, s.set(...b.size)).clone(),
         );
@@ -652,7 +681,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
         const list = placement.marks[kind];
         if (list.length === 0) continue;
         const mesh = boxes(list, markMaterials[kind]);
-        mesh.renderOrder = 2;
+        mesh.renderOrder = OVER_FLOORS_ORDER;
         markMeshes.push(mesh);
       }
       // fitted once per scene, from the slabs: orbiting never refits (A3)

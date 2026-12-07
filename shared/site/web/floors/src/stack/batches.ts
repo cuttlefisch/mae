@@ -401,9 +401,11 @@ export function slabTop(y: number): number {
 }
 
 /**
- * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces, every flat region's outline on the top (lifted a hair), and each
- * block's top outline and its four upright edges. One draw call.
+ * One floor's line work, as segment pairs: the rim of the top face, every
+ * flat region's outline on the top (lifted a hair), and each block's top
+ * outline and its four upright edges. One draw call. No rim at the bottom
+ * face: the top's helps a floor read, the bottom's was clutter (the owner,
+ * 2026-12-07).
  */
 export function floorLines(
   floor: SceneFloor,
@@ -413,7 +415,6 @@ export function floorLines(
   const out: number[] = [];
   const rim = slabOutline(floor.width, floor.depth);
   pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);
-  pushPolygon(out, rim, floor.y - SLAB_THICKNESS / 2);
   const top = slabTop(floor.y) + CURVE_LIFT / 2;
   // the away pad: an outline where a slab would be, for what is not the estate
   if (floor.away) pushRect(out, floor.away, slabTop(floor.y));

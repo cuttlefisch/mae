@@ -465,7 +465,7 @@ describe("slabs and regions", () => {
     }
   });
 
-  it("a floor's lines are its rims at both faces and its own regions' outlines, on top", () => {
+  it("a floor's lines are its top face's rim, none at the bottom, and its own regions' outlines, on top", () => {
     const floor = { id: "f1", label: "F1", y: 2 * FLOOR_GAP, width: 14, depth: 9 };
     const reg = (key: string, fl: string): SceneRegion => ({
       key,
@@ -481,10 +481,9 @@ describe("slabs and regions", () => {
     const lines = floorLines(floor, [reg("a", "f1"), reg("b", "f1"), reg("c", "f0")]);
     const n = lines.length / 3;
     const rimPts = 2 * slabOutline(14, 9).length;
-    // each rim is a closed polygon: one segment (two points) per vertex
-    expect(n).toBe(2 * rimPts + 2 * 8);
+    // the top face's rim only, a closed polygon: one segment (two points) per vertex
+    expect(n).toBe(rimPts + 2 * 8);
     const top = floor.y + SLAB_THICKNESS / 2;
-    const bottom = floor.y - SLAB_THICKNESS / 2;
     let above = 0;
     for (let i = 0; i < n; i++) {
       const p = at(lines, i);
@@ -492,7 +491,7 @@ describe("slabs and regions", () => {
         above++;
         expect([-3, 2]).toContain(Math.round(p[0]));
         expect([-2, 2]).toContain(Math.round(p[2]));
-      } else expect([top, bottom].some((y) => Math.abs(p[1] - y) < 1e-4)).toBe(true);
+      } else expect(Math.abs(p[1] - top)).toBeLessThan(1e-4);
     }
     expect(above).toBe(2 * 8);
   });
