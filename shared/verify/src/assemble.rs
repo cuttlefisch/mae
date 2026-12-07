@@ -846,7 +846,23 @@ pub fn assemble(
         unread: a.log.unread,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
-    let snapshot = with_evidence(snapshot, source_kind, a.added, &a.readings, &closing)?;
+    // Every part of a kind that has domains is declared for every claim,
+    // read or not: a family (`crate::family`) reaches the parts the
+    // snapshot declares, and must not skip one nobody read.
+    let parts: Vec<Pair> = map
+        .part
+        .parts()
+        .into_iter()
+        .flat_map(|p| claims.claims.keys().map(move |c| (p.clone(), c.clone())))
+        .collect();
+    let snapshot = with_evidence(
+        snapshot,
+        source_kind,
+        a.added,
+        &a.readings,
+        &closing,
+        &parts,
+    )?;
     a.log.closed = closing.closed;
     a.log.not_closed = closing.not_closed;
     Ok((snapshot, a.log))
@@ -1096,6 +1112,7 @@ fn with_evidence(
     evidence: Vec<Json>,
     readings: &[Reading],
     closing: &Closures,
+    parts: &[Pair],
 ) -> Result<Json, String> {
     let mut out = snapshot.clone();
     let kinds = out
@@ -1116,16 +1133,14 @@ fn with_evidence(
         .iter()
         .map(|r| &r.pair)
         .chain(&closing.declared)
+        .chain(parts)
         .collect();
     let mut new_kinds: Vec<(String, Json)> = pairs
         .into_iter()
         .map(|(part, claim)| {
-            // A part (`kind@domain`) is of its kind; a kind of the map
-            // whose own name holds `@` is its own part.
-            let asset = match part.split_once('@') {
-                Some((k, _)) if !kinds.contains_key(part.as_str()) => k,
-                _ => part.as_str(),
-            };
+            // A part (`kind@domain`) is of its kind; no entity kind's own
+            // name holds `@` (`Partition::new`).
+            let asset = part.split_once('@').map_or(part.as_str(), |(k, _)| k);
             let decl = json!({"from": source_kind, "to": asset, "attrs": attrs(&EVIDENCE_ATTRS)});
             (evidence_kind(part, claim), decl)
         })

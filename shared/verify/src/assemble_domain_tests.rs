@@ -203,6 +203,32 @@ fn a_family_reaches_every_part_and_the_kernel_decides() {
     // Only the vcenter part closed: host:d's absence is unknown, not a fail.
     let (snap, _) = go(vcenter(), over("hypervisor@vcenter"), &all[..3]);
     assert_eq!(decide(&snap, EVERY_HOST), Verdict::Unknown);
+    // Only the vcenter part read and closed, nothing read outside it: the
+    // unread part is still in the family (declared, open), so host:c's
+    // absence is unknown. Were its kind left undeclared, the family would
+    // reach the closed part alone and fabricate a fail.
+    let (snap, _) = go(vcenter(), over("hypervisor@vcenter"), &all[..2]);
+    assert!(snap["schema"]["kinds"]["evidence-hypervisor/version"].is_object());
+    assert_eq!(decide(&snap, EVERY_HOST), Verdict::Unknown);
+    // The hash the API gives a family formula is the report's.
+    let (snap, _) = go(vcenter(), over("hypervisor"), &all);
+    let cat = Catalogue {
+        format: CATALOGUE_FORMAT.into(),
+        max_closure_age: 7_948_800,
+        levels: vec![],
+        definitions: vec![],
+        requirements: vec![Requirement {
+            id: "r".into(),
+            formula: Some(EVERY_HOST.into()),
+            ..Requirement::default()
+        }],
+    };
+    let loaded = Snapshot::from_value(&snap).unwrap();
+    let report = run(&loaded, &cat, None).unwrap();
+    assert_eq!(
+        crate::api::formula_hash(&snap.to_string(), EVERY_HOST).unwrap(),
+        report.results[0].formula_sha256.clone().unwrap()
+    );
     // Naming one part instead of the family misses the hosts outside it.
     let (snap, _) = go(vcenter(), over("hypervisor"), &all);
     let only_vcenter = "(forall (h hypervisor) (exists (e evidence-hypervisor@vcenter/version) \
@@ -269,11 +295,15 @@ fn domains_that_cannot_partition_the_map_are_refused() {
             .unwrap_err();
         assert!(err.contains(why), "{name}: {err}");
     }
-    // A domain whose part would have a map kind's name.
+    // A map kind named with @ would read as a part, whatever the domains.
     let mut m = map();
     m["schema"]["kinds"]["hypervisor@vcenter"] = json!({"attrs": {}});
     let err =
+        crate::assemble::assemble(&m, &claims(json!({})), "source", &[], &Store::of(&[]), "m")
+            .unwrap_err();
+    assert!(err.contains("has @ in its name"), "{err}");
+    let err =
         crate::assemble::assemble(&m, &claims(vcenter()), "source", &[], &Store::of(&[]), "m")
             .unwrap_err();
-    assert!(err.contains("name of a map kind"), "{err}");
+    assert!(err.contains("has @ in its name"), "{err}");
 }

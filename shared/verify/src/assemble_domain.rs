@@ -100,17 +100,18 @@ impl Partition {
         objects: &[Json],
         entity_kinds: &BTreeSet<&str>,
     ) -> Result<Partition, String> {
+        // An entity kind named with `@` would read as a part of another
+        // kind, and a family would reach it.
+        if let Some(k) = entity_kinds.iter().find(|k| k.contains('@')) {
+            return Err(format!(
+                "the map kind {k:?} has @ in its name, which marks a domain's part"
+            ));
+        }
         let mut by_kind: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (name, d) in domains {
             if !entity_kinds.contains(d.kind.as_str()) {
                 return Err(format!(
                     "the domain {name:?} is of {:?}, not an entity kind of the map",
-                    d.kind
-                ));
-            }
-            if entity_kinds.contains(scope_name(&d.kind, name).as_str()) {
-                return Err(format!(
-                    "the domain {name:?} of {:?} has the name of a map kind",
                     d.kind
                 ));
             }
@@ -148,6 +149,17 @@ impl Partition {
             scope_of.insert(id.to_string(), scope);
         }
         Ok(Partition { scope_of, by_kind })
+    }
+
+    /// Every part of every kind that has domains: the kind itself (its
+    /// objects in no domain) and each domain's part.
+    pub(crate) fn parts(&self) -> Vec<String> {
+        self.by_kind
+            .iter()
+            .flat_map(|(k, ds)| {
+                std::iter::once(k.clone()).chain(ds.iter().map(|d| scope_name(k, d)))
+            })
+            .collect()
     }
 
     /// An entity's part.

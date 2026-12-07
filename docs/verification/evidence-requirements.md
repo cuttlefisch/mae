@@ -174,15 +174,18 @@ and its evidence is of the kind `evidence-hypervisor@vcenter/version`; an object
 `evidence-hypervisor/version`. A capture declares `"over": "hypervisor@vcenter"` to close that part
 only; `"over": "hypervisor"` still means the whole kind and closes every part, each with its own
 `assembly-check`. The domains of one kind must not overlap: an object in two refuses the assembly,
-named. A domain name is lower-case letters, digits and `_`; one whose part would have the name of
-a map kind is refused. The log's `domains` lists every part of every kind that has domains, with
+named. A domain name is lower-case letters, digits and `_`, and a map whose entity kind has `@` in
+its name is refused, since it would read as a part. Every part of a kind that has domains is
+declared for every registered claim, read or not: an unread part is an open, empty kind, so its
+objects stay unknown rather than being missed by a family. The log's `domains` lists every part of every kind that has domains, with
 how many map objects it holds, the objects in no domain (`domain` null) included, so an empty or
 partial domain is visible rather than silently closing nothing.
 
 **Kind families.** A requirement about every host must look in every part, and must reach a domain
 added later without being rewritten. So a quantifier's kind may be a family, written with one `@*`:
 `(exists (e evidence-hypervisor@*/version) …)` stands for `evidence-hypervisor/version` and every
-`evidence-hypervisor@<domain>/version` the snapshot declares. Before type checking, an `exists` over
+`evidence-hypervisor@<domain>/version` the snapshot declares (the assembler declares every part,
+so none is skipped for want of a reading). Before type checking, an `exists` over
 a family becomes the `or` of one `exists` per member, a `forall` the `and`, in kind order; the
 formula decided, and hashed in the report, is that expansion, so a verdict names every part it
 looked in. A family with no member is refused, as an undeclared kind is, and `at-least` refuses a
