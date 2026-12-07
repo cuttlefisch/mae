@@ -63,6 +63,7 @@ import {
   type Scene,
   type SceneNode,
   type SceneRegion,
+  type ShapeName,
   type SlabRect,
   type StackCamera,
   type StackTheme,
@@ -326,6 +327,22 @@ const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
 /**
+ * The most of the stage's width Home keeps clear for the floor labels. Past
+ * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
+ * so a long floor name never shrinks a narrow stage's Home by more than about
+ * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
+ */
+export const HOME_LABEL_SHARE = 0.15;
+
+/**
+ * The room Home leaves at the stage's left for the floor labels: the widest
+ * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
+ */
+export function homeLabelRoom(widestLabel: number, stageWidth: number): number {
+  const room = Math.max(0, widestLabel) + 2 * LABEL_PAD + LAYER_GAP;
+  return Math.min(room, HOME_LABEL_SHARE * Math.max(0, stageWidth));
+}
+/**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
  * tie, B11), other regions collapsed to a count (each stands for what it
@@ -463,6 +480,32 @@ export function regionPriority(
   if (selected || lit === "selected") return { priority: PRIORITY.selected, force: true };
   if (folded && lit === "tied") return { priority: PRIORITY.tiedChip, force: false };
   return { priority: folded ? PRIORITY.collapsed : PRIORITY.region, force: false };
+}
+
+/**
+ * A node name's rank within its tier, by its shape: the gear a reader finds
+ * their way by first (network and physical gear, then machines, services and
+ * sites), then components (a desk, a device), then people. Under 1, so it
+ * orders names within the tier and never lifts one past the next tier.
+ */
+export const SHAPE_RANK: Readonly<Record<ShapeName, number>> = {
+  rack: 5 / 6,
+  machine: 4 / 6,
+  service: 3 / 6,
+  site: 2 / 6,
+  component: 1 / 6,
+  person: 0,
+};
+
+/**
+ * A node name's place in the label pass: the selection is forced; a tied
+ * name outranks every other name; within each tier, the shape's rank orders
+ * the names, so when names collide a switch keeps its name before a desk does.
+ */
+export function nodePriority(role: Role, shape: ShapeName): { priority: number; force: boolean } {
+  if (role === "selected") return { priority: PRIORITY.selected, force: true };
+  const tier = role === "tied" ? PRIORITY.tied : PRIORITY.rest;
+  return { priority: tier + SHAPE_RANK[shape], force: false };
 }
 
 /**
@@ -607,15 +650,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     kind: measurer(LABEL_FONTS.kind),
     layer: measurer(LABEL_FONTS.layer),
   };
-  // Home keeps the floor labels' room clear at the left: each stands left of
-  // its slab's leftmost corner, and the lowest slab's is the hull's (a).
-  const layerRoom =
-    Math.max(0, ...scene.floors.map((f) => measure.layer(f.label))) + 2 * LABEL_PAD + LAYER_GAP;
+  // Home keeps the floor labels' room clear at the left, up to a share of the
+  // stage: each stands left of its slab's leftmost corner, and the lowest
+  // slab's is the hull's (a); one that does not fit stands inside its rim.
+  const widestLayer = Math.max(0, ...scene.floors.map((f) => measure.layer(f.label)));
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
     bounds,
-    inset: { left: layerRoom, right: 0, top: 0, bottom: 0 },
+    inset: { left: homeLabelRoom(widestLayer, stage.clientWidth), right: 0, top: 0, bottom: 0 },
   });
   // Home, framed, once the stage has a size; until the reader moves the
   // camera, a resize (a host's panel opening) frames it again.
@@ -1078,9 +1121,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         y,
         w: lw,
         h: LABEL_H,
-        priority:
-          role === "selected" ? PRIORITY.selected : role === "tied" ? PRIORITY.tied : PRIORITY.rest,
-        force: role === "selected",
+        ...nodePriority(role, sn.shape),
       });
       where.set(sn.id, { e: l, x, y });
     }
