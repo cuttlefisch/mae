@@ -325,6 +325,7 @@ async fn under_signed_pdf_the_last_signed_pdf_puts_the_set_in_force() {
         status(&env, "n2").await["in_force"]["signed_pdf_sha256"],
         json!(s2)
     );
+    super::in_force_tests::assert_signed_set_listed(&env, &rq, &s2).await;
 }
 
 async fn annul(

@@ -564,6 +564,12 @@ async fn reader_cases(env: &Env) -> Vec<(&'static str, Value)> {
             n("n1"),
             &[],
         ),
+        (
+            "kb/review.in_force",
+            "kb/review.in_force",
+            json!({"kb_id": KB}),
+            &[],
+        ),
     ];
     let as_v =
         |r: Result<Value, McpError>| r.unwrap_or_else(|e| json!({"error": {"data": e.data}}));

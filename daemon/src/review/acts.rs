@@ -391,6 +391,8 @@ pub(super) fn enter_into_force_now(
         }
         store::put_in_force(c, &m.revision_id, since)?;
     }
+    // The request is done: its whole set is in force, so it leaves `pending`.
+    store::end_request(c, request_id, at, "in_force")?;
     let payload = json!({
         "request_id": request_id,
         "revisions": members.iter().map(|m| m.revision_id.clone()).collect::<Vec<_>>(),

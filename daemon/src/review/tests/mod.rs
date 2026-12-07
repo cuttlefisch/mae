@@ -23,6 +23,7 @@ mod fixture_shape_tests;
 mod freeze_race_tests;
 mod gate_tests;
 mod import_tests;
+mod in_force_tests;
 mod limits_tests;
 mod method_tests;
 mod operator_policy_tests;
