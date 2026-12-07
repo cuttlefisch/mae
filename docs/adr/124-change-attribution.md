@@ -147,6 +147,50 @@ daemon never accepts a hash supplied by the client.
   last one seen. Equal or lower is refused and raises an alert, since it suggests a cloned
   authenticator. A counter of 0 is accepted only from a credential that is backup-eligible (synced).
 
+**The method is the deployment's: a fresh second-factor sign-in at the identity provider, or
+WebAuthn.** Attesting is an approval act (publishing, a review request), never a per-edit step:
+ordinary ops keep their device-key signature (D1). `[attribution] attestation_methods` in
+`daemon.toml` names the methods that make a revision `attested`; it is the operator's, out of the
+agent's reach (principle #16). Every attestation records its method, so a reader, a verifier or a
+later, stricter deployment can tell them apart.
+
+*IdP step-up (`idp-step-up`).* The person signs in again at the deployment's OIDC provider with
+their second factor (for example TOTP), and the provider's **signed ID token** is the attestation:
+- the daemon issues a single-use challenge bound to the payload hash, the person's principal and the
+  session, and the client sends the person to the provider with `prompt=login`, `max_age=0` and
+  `nonce` = base64url(SHA-256(`maeattest-nonce/v1` ‖ payload hash ‖ challenge id));
+- the provider echoes the nonce inside the ID token it signs, so the provider's own signature binds
+  the person, a fresh sign-in and this exact revision. Anyone holding the provider's public key can
+  check it later; it does not rest on the daemon's word;
+- the verifier refuses unless:
+  - the token's signature verifies under the provider's key, which is recorded with the attestation
+    because providers rotate keys;
+  - `iss` and `aud` are the deployment's;
+  - `nonce` equals the expected value exactly;
+  - `sub` is bound to the attesting member (ADR-098's binding);
+  - `amr` contains every value of `[oauth] second_factor_amr`, which must be set for this method:
+    the daemon refuses to start with the method enabled and the list empty or holding only `pwd`;
+  - `auth_time` is at or after the challenge's issue time and not after now. A sign-in from before
+    the request, however recent, is refused;
+  - the challenge is unexpired and unused.
+
+What it gives up against hardware WebAuthn, stated so nobody reads more into it:
+- **The provider is trusted.** It could mint such a token. That is the same trust every sign-in
+  already places in it.
+- **A TOTP code can be relayed or phished, and the provider cannot say where its seed lives.** A
+  seed kept in a password manager on the same workstation as an agent is as weak as a synced
+  passkey (D6). Keeping the seed on a separate device is a policy, recorded, not enforced.
+- **The provider's page does not show the change.** The person sees it only in MAE's page, as with
+  WebAuthn, whose authenticator does not show it either.
+
+Before relying on it, a deployment confirms with a test account that its provider's sign-in flow
+runs the second-factor stage on a forced re-login, and that `amr` then carries the required value.
+For authentik, the source shows `nonce` copied into the ID token, `prompt=login` and `max_age=0`
+forcing a new login event, and `amr` taking `mfa` from that event's validated device.
+
+*WebAuthn (`webauthn`, `webauthn-hardware`).* As specified above. `webauthn-hardware` admits only
+authenticators that registration established as hardware.
+
 **Registration** happens under a fresh second-factor session (ADR-113's checker). That proves the
 person's second factor was present at the session, not that the person drove the page. For kinds
 that require attestation, the authenticator must be **hardware**, which registration can only
@@ -156,8 +200,8 @@ establish from a verified attestation statement:
 - the AAGUID is on the deployment's allowlist;
 - a virtual authenticator, or any authenticator without a verifiable attestation, fails.
 
-A synced platform passkey can attest only for kinds that do not require it. Requiring hardware here
-is an open question for the owner (below).
+Under `webauthn-hardware`, a synced platform passkey can attest only for kinds that do not require
+attestation.
 
 **A revision's class** is the weakest class among the ops since `prev_attested`, computed over the
 signed ADR-116 chain. Attesting a revision raises it to `attested`; its ops keep their own class in
@@ -306,6 +350,13 @@ them.
   member has since been removed; one from a disallowed origin; one of the wrong type; one with
   `crossOrigin` true; a `clientDataJSON` with a duplicate key; one whose algorithm differs from the
   one pinned at registration; a hardware credential whose counter does not increase.
+- **IdP step-up.** Refused: a token whose nonce was derived for another revision, node or KB; a
+  token signed by a key the provider never published, or with another `iss` or `aud`; a token for
+  another `sub`, or for a member since removed; a token whose `amr` lacks a required value, including
+  one that carries only `pwd`; a token whose `auth_time` precedes the challenge (a session reused
+  rather than a fresh sign-in); a challenge used twice, or after it expires. A revision attested by
+  step-up records its method, and a deployment whose `attestation_methods` omits `idp-step-up`
+  refuses it. The daemon refuses to start with `idp-step-up` enabled and no second-factor `amr`.
 - **Registration.** For a `require-attested` kind, a `none` or self attestation, and a virtual
   authenticator, are refused.
 - **The hash.** A client-supplied hash that differs from the daemon's own is refused.
@@ -321,8 +372,8 @@ them.
 
 ## Open questions for the owner
 
-1. Whether attestation for gating kinds requires a hardware authenticator (proposed: yes), or also
-   allows synced platform passkeys.
+1. *Decided 2026-12-07:* attestation uses the IdP step-up (a fresh TOTP sign-in at the provider);
+   WebAuthn, hardware-only or not, stays available per deployment (D3).
 2. *Decided 2026-12-07:* a delegation lasts 30 days by default and at most 90, both set per
    deployment (D2).
 3. *Decided 2026-12-07:* a member may hold 8 live delegations, set per deployment (D2).
