@@ -201,6 +201,7 @@ pub fn kb_nodes(nodes: &[Node], incomplete: Vec<String>) -> KbNodes {
             );
             KbNode {
                 id: n.id.clone(),
+                kind: written_kind(n),
                 tags: n.tags.clone(),
                 properties: n.properties.clone().into_iter().collect::<BTreeMap<_, _>>(),
                 links: links
@@ -217,8 +218,25 @@ pub fn kb_nodes(nodes: &[Node], incomplete: Vec<String>) -> KbNodes {
     }
 }
 
+/// The node's kind as written, only when it is known and still names the
+/// stored kind (as [`Node::kind_str`] trusts it); never the enum's spelling,
+/// which reads a domain kind back as `note` (ADR-114 D1, ADR-123 D10).
+fn written_kind(n: &Node) -> Option<String> {
+    n.kind_written
+        .as_ref()
+        .filter(|w| mae_kb::NodeKind::from_str_lossy(w) == n.kind)
+        .cloned()
+}
+
+/// Objects per declared kind, a kind with none included: a mapping whose
+/// selectors match nothing must not read like a KB that is merely small.
 fn objects_per_kind(snapshot: &serde_json::Value) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
+    let mut counts: BTreeMap<String, usize> = snapshot["schema"]["kinds"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, _)| (k.clone(), 0))
+        .collect();
     for o in snapshot["objects"].as_array().into_iter().flatten() {
         if let Some(k) = o["kind"].as_str() {
             *counts.entry(k.to_string()).or_insert(0) += 1;
@@ -329,6 +347,45 @@ mod tests {
             d.properties.get("COVERS").map(String::as_str),
             Some("[[id:h1]]")
         );
+    }
+
+    /// A file per entity, as a seeded KB is written: the file node's `:KIND:`
+    /// is a field, not a property, so only the written kind can select it.
+    /// It survives the store; a node whose written kind is unknown gets none,
+    /// never the enum's `note`.
+    #[test]
+    fn a_seeded_nodes_kind_as_written_survives_the_store_and_selects_it() {
+        let s = CozoKbStore::open_mem().unwrap();
+        let text = ":PROPERTIES:\n:ID: vm:a\n:KIND: vm\n:STATUS: active\n:END:\n#+title: A\n";
+        let parsed = mae_kb::org_ingest::parse_nodes(text);
+        assert_eq!(parsed.len(), 1);
+        s.insert_node(&parsed[0]).unwrap();
+        s.insert_node(&node("old", &[], &[], "")).unwrap();
+        let (nodes, _) = read_whole(&s).unwrap();
+        let input = kb_nodes(&nodes, Vec::new());
+        let by = |id: &str| input.nodes.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(by("vm:a").kind.as_deref(), Some("vm"));
+        assert!(!by("vm:a")
+            .properties
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("kind")));
+        assert_eq!(by("old").kind, None);
+
+        let text = serde_json::to_string(&input).unwrap();
+        let project = |select: &str| {
+            let map =
+                format!(r#"{{"format":"maeverify-map/1","kinds":{{"vm":{{"select":{select}}}}}}}"#);
+            let p: serde_json::Value =
+                serde_json::from_str(&mae_verify::api::project_json(&text, &map, 0).unwrap())
+                    .unwrap();
+            p
+        };
+        let by_kind = project(r#"{"kind":"vm"}"#);
+        assert_eq!(by_kind["snapshot"]["objects"][0]["id"], "vm:a");
+        let by_property = project(r#"{"property":{"key":"kind","equals":"vm"}}"#);
+        assert_eq!(by_property["snapshot"]["objects"], serde_json::json!([]));
+        let said = by_property["diagnostics"].to_string();
+        assert!(said.contains("chose no node"), "{said}");
     }
 
     /// The bulk load skipped b, c and d: b reads alone, c does not (the read
