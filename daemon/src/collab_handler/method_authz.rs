@@ -77,6 +77,7 @@ pub(super) enum Method {
     KbUnblockPrincipal,
     KbBlocklist,
     KbSetGovernance,
+    KbRename,
     KbRevoke,
     KbListPending,
     KbApproveMember,
@@ -143,6 +144,7 @@ impl Method {
             "kb/unblock_principal" => Self::KbUnblockPrincipal,
             "kb/blocklist" => Self::KbBlocklist,
             "kb/set_governance" => Self::KbSetGovernance,
+            "kb/rename" => Self::KbRename,
             "kb/revoke" => Self::KbRevoke,
             "kb/list_pending" => Self::KbListPending,
             "kb/approve_member" => Self::KbApproveMember,
@@ -242,6 +244,7 @@ impl DocScope {
             | Method::KbUnblockPrincipal
             | Method::KbBlocklist
             | Method::KbSetGovernance
+            | Method::KbRename
             | Method::KbRevoke
             | Method::KbListPending
             | Method::KbApproveMember

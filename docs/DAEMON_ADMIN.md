@@ -328,7 +328,8 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 - **`kb/query.my_kbs` lists the caller's own KBs.** It takes no `kb_id` and answers
   `{"kbs": [{"kb_id", "title", "role", "encryption", "review_enabled"}]}`, sorted by `kb_id`: every KB
   on this daemon the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`,
-  the same strings as membership; `title` is the KB's name, or `null`. `review_enabled` says whether
+  the same strings as membership; `title` is the newest name the KB's owner signed (`kb rename`,
+  `kb/rename`), else the name it was created with, or `null`. `review_enabled` says whether
   publication review (ADR-113) is on, never for an E2E KB, and reads as `true` if the policy cannot
   be read; a client routes on it, but it is not what keeps drafts from a reader. A permissive KB the caller has not
   joined is not listed, and nothing about other members is returned. Unlike the mTLS `kb/list`,
@@ -550,7 +551,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `doc_kb_mismatch` | A KB node document whose address names a different KB from the request's `kb_id`. Every check runs against `kb_id`, so the write is refused. Send the KB the document belongs to. | `sync/update` | — |
 | `doc_not_found` | A document that must already exist does not. | `sync/*`, `docs/*` | — |
 | `cannot_remove_owner` | `kb/remove_member` named the owner. | `kb/remove_member` | — |
-| `signer_unavailable` | This daemon cannot sign the membership op: no signing identity, not the KB's owner, or no signed log. | `kb/set_governance`, `kb/revoke` | — |
+| `signer_unavailable` | This daemon cannot sign the membership op: no signing identity, not the KB's owner, or no signed log. | `kb/set_governance`, `kb/rename`, `kb/revoke` | — |
 | `subject_not_member` | `kb/revoke` named someone who is not a current member. | `kb/revoke` | — |
 | `not_authenticated` | The method needs an authenticated principal. | `kb/query.self_token`, `kb/query.my_wrapped_key` | — |
 | `not_operator` | A daemon-local administrative method called by a principal other than this daemon's operator. | `kb/blocklist`, `kb/block_principal`, `kb/unblock_principal` | — |
@@ -1436,8 +1437,29 @@ as the daemon.
 identity owns (its owner manages it), a role other than `viewer`/`editor` (ownership is not
 transferred here), the owner as the member, and a member that is not a key fingerprint. Like
 `token mint`, it acts as the KB's owner: it is a command for the operator only. The operator socket
-serves these three commands and nothing else; the KB socket the editor uses does not serve them, and
+serves these three commands, `kb rename` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
 no MCP tool or Scheme primitive reaches them (CLAUDE.md principle #16).
+
+### Renaming a seeded KB: `mae-daemon kb rename`
+
+```bash
+mae-daemon kb rename --kb-id notes --title "Mapa de red"
+```
+
+Changes the name a KB **this daemon owns** is listed by (`kb/query.my_kbs`'s `title`). The KB's id,
+its addresses and its content do not change. The name is a record the daemon signs as the KB's owner,
+kept in the collection outside the membership op-log; every peer checks the signature and that the
+signer is the KB's anchored owner, and lists the newest such name. A name nobody but the owner signed
+is never listed, however it reached the collection.
+
+- Like `kb member`, it goes through the operator socket when the daemon runs (connected sessions get
+  the change at once) and writes the store under its lock when it is stopped.
+- It refuses, writing nothing: a KB another identity owns, an empty title, one over 200 bytes, and
+  one with a control character.
+- An editor or daemon older than renames keeps showing the name the KB was created with; it reads
+  everything else, membership included, as before.
+- An owner renames over collab with `kb/rename {kb_id, title}`, refused (`signer_unavailable`) unless
+  this daemon is the KB's owner. Operator-only on the command line, like `kb member`.
 
 ### A KB's content anchor: `mae-daemon kb anchor`
 

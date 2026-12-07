@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.268] - 2026-12-07
+
+
+
+
+### Features
+
+- *(kb)* The owner renames a KB with a signed name record (#1118 A2) ([0d5cb35](https://github.com/cuttlefisch/mae/commit/0d5cb35681096cb8afd81a5c628265cc2cad0d96))
+
+### Testing
+
+- *(mutants)* Name the continuation test for the continuation-guard mutant (#1154) ([bea8a8d](https://github.com/cuttlefisch/mae/commit/bea8a8d4b63930119bb3b1c7161de44dbb63ccf7))
+- *(mutants)* Retire the equivalent set-moves-per-member mutant (#1143) ([d1fee29](https://github.com/cuttlefisch/mae/commit/d1fee2914238df559e39534597962e2f3b715c66))
+- *(mae-mcp)* Lift the Windows quarantine on the dead-PID lock test (#1128) ([b7ca75d](https://github.com/cuttlefisch/mae/commit/b7ca75d520ff1a1fc8261008a86ce997703d3069))
+- *(scheme)* Keep the strings alive in the char-index identity test ([861ee93](https://github.com/cuttlefisch/mae/commit/861ee937e5f29643f353a2ae51ed5cde37b8f7fb))
+
 ## [0.14.267] - 2026-12-07
 
 
@@ -14,6 +30,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(verify)* Select a projected kind by the node's kind as written ([c9d6ab5](https://github.com/cuttlefisch/mae/commit/c9d6ab5861f524e405826c3952aa25825d296d24))
+
+### Miscellaneous
+
+- Bump version to 0.14.267 ([ba99623](https://github.com/cuttlefisch/mae/commit/ba9962304c33c1b7891c662002d265ba9127e7f1))
 
 ### Floors
 
