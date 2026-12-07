@@ -1,5 +1,6 @@
 //! KB governance doc-request handlers (`kb/set_policy`, `kb/set_governance`,
-//! `kb/block_principal`/`kb/unblock_principal`, `kb/blocklist`, `kb/revoke`),
+//! `kb/block_principal`/`kb/unblock_principal`, `kb/blocklist`, `kb/revoke`;
+//! `kb/rename` is dispatched from here to `kb_rename.rs`),
 //! split out of `collab_handler/mod.rs`'s `handle_doc_request_inner` match
 //! (pure code motion — see that module's doc comment).
 
@@ -181,6 +182,33 @@ pub(super) async fn handle_kb_blocklist(
         None => serde_json::json!({ "blocklist": all }),
     };
     JsonRpcResponse::success(id, payload)
+}
+
+/// `kb/set_governance` or `kb/rename`: the owner-only settings the daemon
+/// signs as the KB's owner (one dispatch arm for both).
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn handle_owner_setting(
+    rename: bool,
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    session_id: u64,
+    auth_principal: Option<&str>,
+    transport: Transport,
+    id: serde_json::Value,
+    params: &serde_json::Value,
+) -> JsonRpcResponse {
+    let (d, b, s, p, t) = (
+        doc_store,
+        broadcaster,
+        session_id,
+        auth_principal,
+        transport,
+    );
+    if rename {
+        super::kb_rename::handle_kb_rename(d, b, s, p, t, id, params).await
+    } else {
+        handle_kb_set_governance(d, b, s, p, t, id, params).await
+    }
 }
 
 // ADR-026 §A4: set the KB's governance rule (`single-owner` | `quorum:N`),

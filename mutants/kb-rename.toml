@@ -1,0 +1,118 @@
+# #1118 A2: a KB's owner-signed name (shared/sync/src/kb/collection_name.rs)
+# and kb/rename (daemon/src/collab_handler/kb_rename.rs). Only the anchored
+# owner's newest, verified record for this KB is listed; only the owner renames.
+# Tests: mae-sync collection_name_tests, daemon collab_handler_kb_rename_tests.
+
+[[mutant]]
+id = "kb-rename/any-signer-counts"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_name_not_signed_by_the_owner_never_counts) | test(an_injected_genesis_does_not_make_its_author_the_owner)"
+ref = "#1118: only the owner's signed name is listed"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_name.rs"
+find = '''                    && is_owner_principal(&ops, anchor, &s.record.author)'''
+replace = '''                    && { let _ = (&ops, anchor); true }'''
+
+[[mutant]]
+id = "kb-rename/signature-unchecked"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_name_not_signed_by_the_owner_never_counts)"
+ref = "#1118: a forged or altered record never counts"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_name.rs"
+find = '''                    && s.verifies()
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "kb-rename/other-kb-counts"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(a_name_not_signed_by_the_owner_never_counts)"
+ref = "#1118: a record for another KB is not replayed here"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_name.rs"
+find = '''                s.record.kb_id == kb_id
+                    && check_kb_name'''
+replace = '''                (true || s.record.kb_id == kb_id)
+                    && check_kb_name'''
+
+[[mutant]]
+id = "kb-rename/no-manage-check"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_member_or_a_stranger_cannot_rename)"
+ref = "#1118: only the owner renames"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''    let decision = kb_access(doc_store, &kb_id, auth_principal, KbOp::Manage, transport).await;'''
+replace = '''    let decision = kb_access(doc_store, &kb_id, auth_principal, KbOp::Read, transport).await;'''
+
+[[mutant]]
+id = "kb-rename/not-later-than-the-last"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_renames_and_every_member_sees_it_under_the_same_id)"
+ref = "#1118: a rename lands after every name that counts"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''        issued_at: now_millis().max(after),'''
+replace = '''        issued_at: { let _ = after; now_millis() },'''
+
+[[mutant]]
+id = "kb-rename/listing-ignores-rename"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_renames_and_every_member_sees_it_under_the_same_id)"
+ref = "#1118: my_kbs lists the owner-signed name"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''        .map_or_else(|| coll.name(), |s| s.record.name)'''
+replace = '''        .map_or_else(|| coll.name(), |_s| coll.name())'''
+
+[[mutant]]
+id = "kb-rename/reports-an-unlisted-rename"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rename_no_peer_would_list_is_refused_not_reported_done)"
+ref = "#1118 review: a rename succeeds only when the listing shows it"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''    if listed.map(|s| s.key()) != Some(signed.key()) {'''
+replace = '''    if { let _ = (&listed, &signed); false } {'''
+
+[[mutant]]
+id = "kb-rename/end-of-time-saturates"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rename_after_a_name_at_the_end_of_time_is_refused)"
+ref = "#1118 review: no rename is written behind a name at u64::MAX"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''        Some(s) => s.record.issued_at.checked_add(1).ok_or_else(|| {'''
+replace = '''        Some(s) => Some(s.record.issued_at.saturating_add(1)).ok_or_else(|| {'''
+
+[[mutant]]
+id = "kb-rename/invisible-characters-allowed"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(check_kb_name_takes_names_and_refuses_the_rest)"
+ref = "#1118 review: a name cannot display as another KB's"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_name.rs"
+find = '''    if name.chars().any(is_invisible) {'''
+replace = '''    if name.chars().any(is_invisible) && false {'''
+
+[[mutant]]
+id = "kb-rename/padded-names-allowed"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(check_kb_name_takes_names_and_refuses_the_rest)"
+ref = "#1118 review: a name cannot display as another KB's"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_name.rs"
+find = '''    if name.trim() != name {'''
+replace = '''    if name.trim() != name && false {'''

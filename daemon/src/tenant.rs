@@ -108,6 +108,7 @@ pub fn collab_method_cost(method: &str) -> RequestCost {
         | "kb/approve_member"
         | "kb/set_policy"
         | "kb/set_governance"
+        | "kb/rename"
         | "kb/block_principal"
         | "kb/unblock_principal"
         | "kb/revoke"

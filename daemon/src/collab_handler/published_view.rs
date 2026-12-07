@@ -107,6 +107,7 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         | Method::KbUnblockPrincipal
         | Method::KbBlocklist
         | Method::KbSetGovernance
+        | Method::KbRename
         | Method::KbRevoke
         | Method::KbListPending
         | Method::KbApproveMember => RoleGated,

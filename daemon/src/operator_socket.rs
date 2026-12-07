@@ -60,7 +60,8 @@ mod unix {
     use tokio::net::{UnixListener, UnixStream};
 
     use crate::collab_handler::{
-        operator_change_membership_live, operator_list_members, OperatorMemberOp,
+        operator_change_membership_live, operator_list_members, operator_rename_live,
+        OperatorMemberOp,
     };
     use crate::doc_store::DocStore;
     use mae_sync::kb::Role;
@@ -232,6 +233,12 @@ mod unix {
                 crate::review::operator_set_policy(store, &kb_id, &params, &os_user)
                     .await
                     .map_err(|e| e.message)
+            }
+            // #1118: rename a KB this daemon owns (the owner's signed name).
+            "kb.rename" => {
+                let title = text("title").ok_or("title is required")?;
+                let id: Arc<mae_mcp::identity::Identity> = identity()?;
+                operator_rename_live(store, bc, &id, &kb_id, &title).await
             }
             other => Err(format!("unknown operator method '{other}'")),
         }

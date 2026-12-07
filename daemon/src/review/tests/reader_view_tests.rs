@@ -352,6 +352,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/unblock_principal",
     "kb/blocklist",
     "kb/set_governance",
+    "kb/rename",
     "kb/revoke",
     "kb/list_pending",
     "kb/approve_member",
