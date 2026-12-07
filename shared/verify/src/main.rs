@@ -190,8 +190,71 @@ fn cmd_check(snap: &str, formula: &str, claim: &str, cert: &str, age: &str) -> R
     }
 }
 
-/// `assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]`.
+/// `assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]`. An
+/// error is shown only if it does not look like a credential: a store's
+/// paths and contents are not ours to print.
 fn cmd_assemble(args: &[String]) -> Result<u8, String> {
+    assemble_args(args).map_err(mae_verify::assemble::shown)
+}
+
+/// Write `text` to `path` through a new file beside it, renamed into place
+/// by [`commit`]: a reader never sees half a file.
+fn stage(path: &str, text: &str) -> Result<std::path::PathBuf, String> {
+    use std::io::Write;
+    let tmp = std::path::PathBuf::from(format!("{path}.tmp-{}", std::process::id()));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let written = f
+        .write_all(text.as_bytes())
+        .and_then(|()| f.write_all(b"\n"))
+        .and_then(|()| f.sync_all());
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{path}: {e}"));
+    }
+    Ok(tmp)
+}
+
+/// Rename staged files into place, in order; on an error, remove what is
+/// still staged.
+fn commit(staged: &[(std::path::PathBuf, &str)]) -> Result<(), String> {
+    for (i, (tmp, path)) in staged.iter().enumerate() {
+        if let Err(e) = std::fs::rename(tmp, path) {
+            for (t, _) in &staged[i..] {
+                let _ = std::fs::remove_file(t);
+            }
+            return Err(format!("{path}: {e}"));
+        }
+    }
+    Ok(())
+}
+
+/// Write the snapshot and the log, both or neither. The log is renamed
+/// into place first: a snapshot is never left without the log that says
+/// what it holds.
+fn write_both(
+    out: &str,
+    snapshot: &serde_json::Value,
+    log: &str,
+    report: &mae_verify::assemble::Log,
+) -> Result<(), String> {
+    let snap_text = serde_json::to_string_pretty(snapshot).map_err(|e| e.to_string())?;
+    let log_text = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
+    let log_tmp = stage(log, &log_text)?;
+    let out_tmp = match stage(out, &snap_text) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = std::fs::remove_file(&log_tmp);
+            return Err(e);
+        }
+    };
+    commit(&[(log_tmp, log), (out_tmp, out)])
+}
+
+fn assemble_args(args: &[String]) -> Result<u8, String> {
     let mut args = args.to_vec();
     let source_kind = match args.iter().position(|a| a == "--source-kind") {
         Some(i) if i + 1 < args.len() => {
@@ -207,6 +270,9 @@ fn cmd_assemble(args: &[String]) -> Result<u8, String> {
     };
     if stores.is_empty() {
         return Err(USAGE.to_string());
+    }
+    if out == log || out == snap || log == snap {
+        return Err("SNAPSHOT, OUT and LOG must be three different files".to_string());
     }
     let map_text = read(snap)?;
     let map_sha256 = mae_verify::assemble::sha256_hex(map_text.as_bytes());
@@ -240,10 +306,7 @@ fn cmd_assemble(args: &[String]) -> Result<u8, String> {
     // The assembled snapshot must load, or nothing is written.
     Snapshot::from_value(&snapshot)
         .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
-    let text = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
-    std::fs::write(out, text + "\n").map_err(|e| format!("{out}: {e}"))?;
-    let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-    std::fs::write(log, text + "\n").map_err(|e| format!("{log}: {e}"))?;
+    write_both(out, &snapshot, log, &report)?;
     println!(
         "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved; {} kind(s) closed, {} left open",
         report.captures,

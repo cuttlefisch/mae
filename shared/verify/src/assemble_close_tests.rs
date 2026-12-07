@@ -73,7 +73,7 @@ impl<'a> Store<'a> {
 }
 
 impl Files for Store<'_> {
-    fn unlisted(&self, capture: &str) -> usize {
+    fn problems(&self, capture: &str) -> usize {
         self.unlisted.get(capture).copied().unwrap_or(0)
     }
     fn state(&self, capture: &str, file: &str) -> FileState {
@@ -246,7 +246,7 @@ fn each_reason_leaves_the_pair_open_and_says_why() {
             Box::new(|s| {
                 s.unlisted.insert("s/full", 1);
             }),
-            "listed in no manifest",
+            "do not match its manifests",
         ),
         (
             "unverified",
@@ -356,6 +356,142 @@ fn what_does_not_void_a_closure() {
     let (_, log) = simple(&[("s/old", &full(T - 60)), ("s/new", &older_unclean_at(T))]);
     assert!(log.closed.is_empty(), "{log:?}");
     assert!(log.not_closed[0].reason.contains("s/new"), "{log:?}");
+}
+
+/// A capture beside the complete reading, at `at`, with `records` and
+/// extra top-level fields.
+fn beside(at: i64, records: Json, extra: Json) -> Vec<u8> {
+    let mut m = json!({
+        "format": "maeverify-capture/1", "source": "src:vcenter", "method": "observed",
+        "collected_at": utc(at), "records": records
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        m[k] = v.clone();
+    }
+    serde_json::to_vec(&m).unwrap()
+}
+
+/// Captures beside a complete reading at `T`, and whether each voids it.
+fn trouble_cases() -> Vec<(&'static str, Vec<u8>, bool)> {
+    let unregistered = |at: Json| rec("n.txt", "vm-1", "nope", json!({"collected_at": at}));
+    let none = json!({});
+    let cases: Vec<(&str, Vec<u8>, bool)> = vec![
+        ("refused whole", b"not json".to_vec(), true),
+        (
+            "refused whole, wrong format",
+            serde_json::to_vec(&json!({"format": "other/1"})).unwrap(),
+            true,
+        ),
+        (
+            "an unresolved record, later",
+            beside(T + 60, json!([version("vm-404", "1")]), none.clone()),
+            true,
+        ),
+        (
+            "a refused record, later",
+            beside(T + 60, json!([unregistered(Json::Null)]), none.clone()),
+            true,
+        ),
+        (
+            "a refused record dated after its capture",
+            beside(
+                T - 60,
+                json!([unregistered(json!(utc(T + 60)))]),
+                none.clone(),
+            ),
+            true,
+        ),
+        (
+            "a refused record with an unreadable date",
+            beside(
+                T - 60,
+                json!([unregistered(json!("yesterday"))]),
+                none.clone(),
+            ),
+            true,
+        ),
+        (
+            "a refused record with no date at all",
+            serde_json::to_vec(&json!({
+                "format": "maeverify-capture/1", "source": "src:vcenter", "method": "observed",
+                "records": [unregistered(Json::Null)]
+            }))
+            .unwrap(),
+            true,
+        ),
+        (
+            "unparsed ids, later",
+            beside(T + 60, json!([]), json!({"unresolved": ["x"]})),
+            true,
+        ),
+        (
+            "a refused declaration, later",
+            beside(
+                T + 60,
+                json!([]),
+                json!({"complete_for": [{"claim": "nope", "over": "vm"}]}),
+            ),
+            true,
+        ),
+        (
+            "an unresolved record, earlier",
+            beside(T - 60, json!([version("vm-404", "1")]), none.clone()),
+            false,
+        ),
+        (
+            "a refused record, at the same time",
+            beside(T, json!([unregistered(Json::Null)]), none.clone()),
+            false,
+        ),
+        (
+            "unparsed ids, earlier",
+            beside(T - 60, json!([]), json!({"unresolved": ["x"]})),
+            false,
+        ),
+        (
+            "a refused declaration, earlier",
+            beside(
+                T - 60,
+                json!([]),
+                json!({"complete_for": [{"claim": "nope", "over": "vm"}]}),
+            ),
+            false,
+        ),
+        (
+            "an unverified record, earlier",
+            beside(T - 60, json!([version("vm-1", "8")]), none),
+            false,
+        ),
+    ];
+    cases
+}
+
+/// What could not be read may be a later record of the pair: it voids the
+/// closure unless it is dated no later than the complete reading.
+#[test]
+fn a_part_that_could_not_be_read_voids_what_it_may_postdate() {
+    let full_t = full(T);
+    for (name, other, voids) in &trouble_cases() {
+        let caps: Caps = vec![("s/full", &full_t), ("s/other", other)];
+        let (snap, log) = simple(&caps);
+        if *voids {
+            assert!(closed_kinds(&snap).is_empty(), "{name}: {log:?}");
+            assert_eq!(log.not_closed.len(), 1, "{name}: {log:?}");
+            assert!(
+                log.not_closed[0]
+                    .reason
+                    .contains("voided by capture s/other"),
+                "{name}: {}",
+                log.not_closed[0].reason
+            );
+        } else {
+            assert_eq!(
+                closed_kinds(&snap),
+                ["evidence-vm/version"],
+                "{name}: {log:?}"
+            );
+        }
+    }
 }
 
 fn older_unclean_at(at: i64) -> Vec<u8> {

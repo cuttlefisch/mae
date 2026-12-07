@@ -4,7 +4,7 @@
 //! reaches the output; and the evidence it adds decides requirements.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
 
@@ -60,7 +60,7 @@ pub(crate) fn claims() -> Claims {
 /// Every file listed once, at the hash it has.
 pub(crate) struct Good;
 impl Files for Good {
-    fn unlisted(&self, _: &str) -> usize {
+    fn problems(&self, _: &str) -> usize {
         0
     }
     fn state(&self, _: &str, _: &str) -> FileState {
@@ -74,7 +74,7 @@ impl Files for Good {
 /// Per-file states; anything not named is good.
 pub(crate) struct Table(pub(crate) BTreeMap<String, FileState>);
 impl Files for Table {
-    fn unlisted(&self, _: &str) -> usize {
+    fn problems(&self, _: &str) -> usize {
         0
     }
     fn state(&self, _: &str, file: &str) -> FileState {
@@ -92,8 +92,8 @@ pub(crate) struct Listing<'a> {
     pub(crate) manifest: Listed,
 }
 impl Files for Listing<'_> {
-    fn unlisted(&self, capture: &str) -> usize {
-        self.files.unlisted(capture)
+    fn problems(&self, capture: &str) -> usize {
+        self.files.problems(capture)
     }
     fn state(&self, capture: &str, file: &str) -> FileState {
         let mut st = self.files.state(capture, file);
@@ -329,6 +329,16 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
             st(Listed::Once(H.into()), Actual::Sha256(H2.into())),
             "no longer hashes",
         ),
+        (
+            "unreadable",
+            st(Listed::Unreadable, Actual::Sha256(H.into())),
+            "cannot be read",
+        ),
+        (
+            "nested",
+            st(Listed::Once(H.into()), Actual::InOtherCapture),
+            "another capture's folder",
+        ),
     ];
     for (name, state, why) in cases {
         let files = Table([(format!("{name}.txt"), state)].into());
@@ -348,6 +358,12 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
             log.unverified
         );
         assert_eq!(evidence(&snap)[0]["attrs"]["verified"], false, "{name}");
+        // A hash is recorded only for a file it was checked against.
+        assert_eq!(
+            evidence(&snap)[0]["attrs"]["raw_sha256"],
+            Json::Null,
+            "{name}"
+        );
     }
     // The capture's own metadata unverified makes every record unverified;
     // what is compared is the bytes parsed, whatever the file holds now.
@@ -364,14 +380,20 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
     for (listing, why) in [
         (Listed::No, "listed in no manifest"),
         (Listed::Conflict, "disagree"),
+        (Listed::Unreadable, "cannot be read"),
         (Listed::Once(H.into()), "no longer hashes"),
     ] {
         let files = Listing {
             files: &Good,
             manifest: listing,
         };
-        let (_, log) = assemble(&map(), &claims(), "source", &caps, &files, "m").unwrap();
+        let (snap, log) = assemble(&map(), &claims(), "source", &caps, &files, "m").unwrap();
         assert_eq!((log.evidence, log.verified), (1, 0), "{why}");
+        assert_eq!(
+            evidence(&snap)[0]["attrs"]["raw_sha256"],
+            Json::Null,
+            "{why}"
+        );
         assert!(
             log.unverified[0].reason.contains("manifest.json")
                 && log.unverified[0].reason.contains(why),
@@ -389,6 +411,33 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
             .verified,
         1
     );
+}
+
+/// A map object whose kind is not a string is no asset, and does not stop
+/// the assembly.
+#[test]
+fn an_object_with_no_kind_name_is_never_resolved() {
+    let mut m = map();
+    m["objects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "odd", "kind": 5, "attrs": {"vcenter_moref": "vm-77"}}));
+    let bytes = capture(json!([rec(
+        "ok.txt",
+        "vm-77",
+        "version",
+        json!({"value": "8.0"})
+    )]));
+    let caps = [Capture {
+        label: "s/c",
+        manifest: &bytes,
+    }];
+    let files = Listing {
+        files: &Good,
+        manifest: listed(&bytes),
+    };
+    let (_, log) = assemble(&m, &claims(), "source", &caps, &files, "m").unwrap();
+    assert_eq!((log.evidence, log.unresolved.len()), (0, 1), "{log:?}");
 }
 
 // --- Refusals ------------------------------------------------------------------
@@ -1040,25 +1089,30 @@ fn a_store_on_disk_verifies_what_its_manifests_list() {
             .all(|u| u.reason.contains("not a regular file")),
         "a link, of a file or of a folder on the way, never verifies: {log:?}"
     );
-    // What no manifest lists: the linked folder `via` (a link counts, and is
-    // not walked). Not the manifests themselves, not a nested capture's files.
-    assert_eq!(store.unlisted(labels[0]), 1);
+    // The linked folder `via`, which no manifest lists (a link counts, and
+    // is not walked), and the two listed files that are links. Not the
+    // manifests themselves, not a nested capture's files.
+    assert_eq!(store.problems(labels[0]), 3);
     let nested = cap.join("inner");
     std::fs::create_dir_all(&nested).unwrap();
     std::fs::write(nested.join("manifest.json"), b"{}").unwrap();
     std::fs::write(nested.join("x.txt"), b"x").unwrap();
     std::fs::write(cap.join("notes.sha256"), "").unwrap();
     let store = Store::scan(std::slice::from_ref(&root)).unwrap();
-    assert_eq!(store.unlisted("kept/2026-12-07-read"), 1);
     assert_eq!(
-        store.unlisted("kept/2026-12-07-read/inner"),
+        store.problems("kept/2026-12-07-read"),
+        4,
+        "inside a capture, notes.sha256 is a raw output, not a manifest"
+    );
+    assert_eq!(
+        store.problems("kept/2026-12-07-read/inner"),
         2,
         "its manifest.json and x.txt"
     );
     std::fs::write(cap.join("stray.txt"), b"?").unwrap();
     let store = Store::scan(std::slice::from_ref(&root)).unwrap();
-    assert_eq!(store.unlisted("kept/2026-12-07-read"), 2);
-    assert_eq!(store.unlisted("kept/no-such-capture"), 1);
+    assert_eq!(store.problems("kept/2026-12-07-read"), 5);
+    assert_eq!(store.problems("kept/no-such-capture"), 1);
     std::fs::remove_dir_all(&nested).unwrap();
     std::fs::remove_file(cap.join("stray.txt")).unwrap();
     std::fs::remove_file(cap.join("notes.sha256")).unwrap();
@@ -1081,8 +1135,27 @@ fn a_store_on_disk_verifies_what_its_manifests_list() {
     std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }
 
+/// A store `root` holding a capture `a` (with `x.txt`) under folder `bad`,
+/// and a capture `b` beside it, each listed by its own `SHA256SUMS`.
+fn two_folders(root: &Path) -> (String, String) {
+    for (folder, cap) in [("bad", "a"), ("good", "b")] {
+        let c = root.join(folder).join(cap);
+        std::fs::create_dir_all(&c).unwrap();
+        std::fs::write(c.join("manifest.json"), b"{}").unwrap();
+        std::fs::write(c.join("x.txt"), b"x").unwrap();
+        let sums = format!(
+            "{}  {cap}/manifest.json\n{}  {cap}/x.txt\n",
+            sha256_hex(b"{}"),
+            sha256_hex(b"x")
+        );
+        std::fs::write(root.join(folder).join("SHA256SUMS"), sums).unwrap();
+    }
+    let name = root.file_name().unwrap().to_str().unwrap();
+    (format!("{name}/bad/a"), format!("{name}/good/b"))
+}
+
 #[test]
-fn a_manifest_that_cannot_be_read_stops_the_assembly() {
+fn a_manifest_that_cannot_be_read_makes_its_folder_unreadable() {
     for (name, text) in [
         ("short", "abc  a.txt\n".to_string()),
         ("one space", format!("{H} a.txt\n")),
@@ -1091,8 +1164,27 @@ fn a_manifest_that_cannot_be_read_stops_the_assembly() {
         ("absolute", format!("{H}  /etc/hosts\n")),
     ] {
         let root = dir(&format!("bad-{}", name.replace(' ', "-")));
-        std::fs::write(root.join("SHA256SUMS"), text).unwrap();
-        assert!(Store::scan(std::slice::from_ref(&root)).is_err(), "{name}");
+        let (a, b) = two_folders(&root);
+        let store = Store::scan(std::slice::from_ref(&root)).unwrap();
+        assert_eq!((store.problems(&a), store.problems(&b)), (0, 0), "{name}");
+        // A valid line first, then the bad one: nothing of it is kept.
+        let sums = root.join("bad").join("SHA256SUMS");
+        let mut text_all = std::fs::read_to_string(&sums).unwrap();
+        text_all.push_str(&text);
+        std::fs::write(&sums, text_all).unwrap();
+        let store = Store::scan(std::slice::from_ref(&root)).unwrap();
+        let st = store.state(&a, "x.txt");
+        assert_eq!(st.listed, Listed::Unreadable, "{name}");
+        assert!(store.problems(&a) > 0, "{name}");
+        assert_eq!(
+            store.problems(&b),
+            0,
+            "{name}: the other folder is untouched"
+        );
+        assert_eq!(
+            store.state(&b, "x.txt").listed,
+            Listed::Once(sha256_hex(b"x"))
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
     // A linked folder is not walked: its manifest.json makes no capture.

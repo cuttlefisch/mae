@@ -41,7 +41,7 @@ use serde_json::{json, Map, Value as Json};
 
 use crate::assemble_close::{
     closures, evidence_kind, CaptureFacts, Closed, Closures, NotClosed, Pair, Reading, Scope,
-    CHECK_ATTRS, CHECK_KIND,
+    Trouble, CHECK_ATTRS, CHECK_KIND,
 };
 use crate::model::{nfc, strict_json};
 
@@ -168,6 +168,9 @@ pub enum Listed {
     Once(String),
     /// Two manifests list it with different hashes.
     Conflict,
+    /// A manifest whose folder holds it cannot be read, so what it lists
+    /// there is unknown.
+    Unreadable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +179,9 @@ pub enum Actual {
     Missing,
     /// A symbolic link, a directory or anything but a regular file.
     NotRegular,
+    /// In another capture's folder, nested in this one's: a capture cites
+    /// its own outputs.
+    InOtherCapture,
 }
 
 /// Access to a store's files, by capture label and a file name relative to
@@ -183,9 +189,12 @@ pub enum Actual {
 /// [`safe_name`].
 pub trait Files {
     fn state(&self, capture: &str, file: &str) -> FileState;
-    /// How many files in the capture's folder (other than the manifests
-    /// themselves) no manifest lists. Links count as files.
-    fn unlisted(&self, capture: &str) -> usize;
+    /// How many things in the capture's folder (outside any capture nested
+    /// in it) keep it from being clean: a file (or link) no manifest lists,
+    /// a listed file that is missing, changed or not regular, a file two
+    /// manifests disagree on, an unreadable manifest over or in it. Its
+    /// manifests are not themselves counted.
+    fn problems(&self, capture: &str) -> usize;
 }
 
 /// One capture to assemble: its label (unique in the store) and the bytes of
@@ -325,7 +334,11 @@ impl<'m> MapIndex<'m> {
             .iter()
             .filter(|o| o["attrs"][attr].as_str() == Some(value))
             .filter_map(|o| o["id"].as_str())
-            .filter(|id| !self.relation.contains(self.kind_of[id]))
+            .filter(|id| {
+                self.kind_of
+                    .get(id)
+                    .is_some_and(|k| !self.relation.contains(k))
+            })
             .collect();
         match hits.as_slice() {
             [one] => Ok(one),
@@ -528,7 +541,7 @@ pub const WITHHELD: &str = "(withheld: it looks like a credential)";
 
 /// `text` for the log, or [`WITHHELD`]. Every reason and every looked-up
 /// value passes through here, since a reason may quote what a record said.
-fn shown(text: String) -> String {
+pub fn shown(text: String) -> String {
     if looks_secret(&text) {
         WITHHELD.to_string()
     } else {
@@ -703,14 +716,18 @@ impl Ctx<'_, '_> {
         let why = match (&st.listed, &st.actual) {
             (Listed::No, _) => Some(format!("{file} is listed in no manifest")),
             (Listed::Conflict, _) => Some(format!("manifests disagree on {file}'s hash")),
+            (Listed::Unreadable, _) => Some(format!("a manifest over {file} cannot be read")),
             (_, Actual::Missing) => Some(format!("{file} is missing")),
             (_, Actual::NotRegular) => Some(format!("{file} is not a regular file")),
+            (_, Actual::InOtherCapture) => Some(format!("{file} is in another capture's folder")),
             (Listed::Once(l), Actual::Sha256(a)) if l != a => {
                 Some(format!("{file} no longer hashes to its listed value"))
             }
             _ => None,
         };
         let why = why.or_else(|| self.manifest_problem.clone());
+        // A hash is recorded only for a file it was checked against.
+        let listed = listed.filter(|_| why.is_none());
         (why.is_none(), why, listed)
     }
 }
@@ -733,6 +750,7 @@ fn manifest_problem(files: &dyn Files, label: &str, bytes: &[u8]) -> Option<Stri
         Listed::Once(_) => Some("manifest.json no longer hashes to its listed value".to_string()),
         Listed::Conflict => Some("manifests disagree on manifest.json's hash".to_string()),
         Listed::No => Some("manifest.json is listed in no manifest".to_string()),
+        Listed::Unreadable => Some("a manifest over manifest.json cannot be read".to_string()),
     }
 }
 
@@ -836,6 +854,18 @@ fn check_claims(claims: &Claims) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a record that became evidence is not clean.
+const UNVERIFIED: &str = "is not verified";
+
+/// A record's date, its own or its capture's, if it can be read.
+fn record_time(cap: &CaptureIn, raw: &Json) -> Option<i64> {
+    let text = match raw.get("collected_at") {
+        None | Some(Json::Null) => cap.collected_at.as_deref()?,
+        Some(v) => v.as_str()?,
+    };
+    parse_utc(text).ok()
+}
+
 /// The work of one assembly, capture by capture.
 struct Assembly<'a, 'm> {
     map: &'a MapIndex<'m>,
@@ -881,8 +911,17 @@ impl Assembly<'_, '_> {
 
     fn capture(&mut self, c: &Capture) {
         let Some(cap) = self.parse(c) else {
+            self.facts.push(CaptureFacts {
+                label: c.label.to_string(),
+                at: None,
+                complete_for: BTreeSet::new(),
+                unclean: Some("it was refused whole".to_string()),
+                manifest_sha256: sha256_hex(c.manifest),
+                trouble: Trouble::Unknown,
+            });
             return;
         };
+        let mut trouble = Trouble::None;
         for u in &cap.unresolved {
             self.log.capture_unresolved.push(Unresolved {
                 capture: c.label.to_string(),
@@ -900,27 +939,36 @@ impl Assembly<'_, '_> {
             manifest_problem: manifest_problem(self.files, c.label, c.manifest),
         };
         let mut unclean = ctx.manifest_problem.clone();
-        let unlisted = self.files.unlisted(c.label);
-        if unlisted > 0 {
+        let problems = self.files.problems(c.label);
+        if problems > 0 {
             unclean.get_or_insert(format!(
-                "{unlisted} file(s) in its folder are listed in no manifest"
+                "{problems} file(s) in its folder do not match its manifests"
             ));
         }
         if !cap.unresolved.is_empty() {
             unclean.get_or_insert("it lists ids it could not parse".to_string());
+            trouble.add(record_time(&cap, &Json::Null));
         }
         for (i, raw) in cap.records.iter().enumerate() {
             if let Some(why) = self.record(&ctx, &cap, i, raw) {
+                if why != UNVERIFIED {
+                    trouble.add(record_time(&cap, raw));
+                }
                 unclean.get_or_insert(format!("record {i} {why}"));
             }
         }
+        let refused = self.log.refused.len();
         let (at, complete_for) = self.declared(c.label, &cap);
+        if self.log.refused.len() > refused {
+            trouble.add(at);
+        }
         self.facts.push(CaptureFacts {
             label: c.label.to_string(),
             at,
             complete_for,
             unclean,
             manifest_sha256: sha256_hex(c.manifest),
+            trouble,
         });
     }
 
@@ -951,7 +999,7 @@ impl Assembly<'_, '_> {
                     }),
                 }
                 self.added.push(obj);
-                unverified.then_some("is not verified")
+                unverified.then_some(UNVERIFIED)
             }
             Outcome::Refused(reason) => {
                 self.refuse(ctx.label, Some(i), reason);

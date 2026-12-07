@@ -153,10 +153,75 @@ fn nothing_assembled_is_status_3_and_nothing_written() {
     };
     let (code, _) = args(&d.join("no-such-store"));
     assert_eq!(code, 3);
-    std::fs::write(store.join("SHA256SUMS"), "not a sum line\n").unwrap();
-    let (code, err) = args(&store);
-    assert_eq!(code, 3, "{err}");
     assert!(!out.exists() && !log.exists(), "nothing is written");
+    // An error that would quote something credential-like is withheld.
+    let (code, err) = args(&d.join("Zx9Qm2Lp8Rt4Vw6Yb1Nc3Kd5Hf7Jg0Ts"));
+    assert_eq!(code, 3);
+    assert!(
+        !err.contains("Zx9Qm2Lp8Rt4Vw6Yb1Nc3Kd5Hf7Jg0Ts") && err.contains("withheld"),
+        "{err}"
+    );
+    // The same file twice, or the snapshot overwritten: refused.
+    let (code, _) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &out,
+        &store,
+    ]);
+    assert_eq!(code, 3);
+    let (code, _) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &d.join("map.json"),
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 3);
+    // OUT cannot be written: LOG is not written either, nor left staged.
+    let (code, _) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &d.join("no-such-dir").join("out.json"),
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 3);
+    assert!(!out.exists() && !log.exists(), "nothing is written");
+    let left: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.contains(".tmp-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A manifest that cannot be read does not stop the assembly: what it
+/// covers does not verify.
+#[test]
+fn a_manifest_that_cannot_be_read_leaves_its_records_unverified() {
+    let d = dir("unreadable");
+    let store = setup(&d, "8.0");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    std::fs::write(store.join("SHA256SUMS"), "not a sum line\n").unwrap();
+    let (code, err) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 2, "{err}");
+    let log = read(&log);
+    assert_eq!(log["verified"], 0, "{log}");
+    assert!(
+        log["unverified"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be read"),
+        "{log}"
+    );
     std::fs::remove_dir_all(&d).unwrap();
 }
 

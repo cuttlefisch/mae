@@ -20,6 +20,10 @@
 //! - no record of the pair from another capture was collected after that
 //!   time (a later record **voids** the closure: what the complete reading
 //!   saw is no longer the latest word);
+//! - no capture holds a part that could not be read (a capture refused
+//!   whole, a record refused or unresolved, ids it could not parse, a
+//!   refused declaration) unless every such part is dated no later than
+//!   that time: what could not be read may be a later record of the pair;
 //! - that time is not after the snapshot's instant, nor older than the
 //!   claim's `max_age` when the registry gives one (an absence ages like a
 //!   reading; the catalogue's `max_closure_age` still bounds every closure).
@@ -70,6 +74,41 @@ pub(crate) struct CaptureFacts {
     /// Why it cannot support a closure, if it cannot.
     pub unclean: Option<String>,
     pub manifest_sha256: String,
+    pub trouble: Trouble,
+}
+
+/// How late the parts of a capture that could not be read may be dated.
+/// Such a part may be a record of any pair, so it voids every closure it
+/// could postdate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Trouble {
+    /// Every part was read.
+    #[default]
+    None,
+    /// The latest such part is dated this.
+    Until(i64),
+    /// Some such part has no date that can be read.
+    Unknown,
+}
+
+impl Trouble {
+    /// Add a part that could not be read, dated `at` if its date is known.
+    pub fn add(&mut self, at: Option<i64>) {
+        *self = match (*self, at) {
+            (Trouble::Unknown, _) | (_, None) => Trouble::Unknown,
+            (Trouble::None, Some(t)) => Trouble::Until(t),
+            (Trouble::Until(u), Some(t)) => Trouble::Until(u.max(t)),
+        };
+    }
+
+    /// Whether it may be later than `t`.
+    fn after(self, t: i64) -> bool {
+        match self {
+            Trouble::None => false,
+            Trouble::Until(u) => u > t,
+            Trouble::Unknown => true,
+        }
+    }
 }
 
 /// One evidence record, as closing needs it.
@@ -186,6 +225,12 @@ fn close(
             r.capture, newest[0].label
         ));
     }
+    if let Some(c) = captures.iter().find(|c| c.trouble.after(as_of)) {
+        return Err(format!(
+            "voided by capture {}: a part of it that could not be read may be later than the complete reading of {}",
+            c.label, newest[0].label
+        ));
+    }
     if as_of > scope.instant {
         return Err("its complete reading is dated after the snapshot's instant".to_string());
     }
@@ -197,8 +242,22 @@ fn close(
             ));
         }
     }
+    Ok(closed_at(scope, pair, &newest, readings, as_of))
+}
+
+/// A closed pair's claim, basis object and log entry, as of `as_of`, on the
+/// newest complete readings.
+fn closed_at(
+    scope: &Scope,
+    pair: &Pair,
+    newest: &[&CaptureFacts],
+    readings: &[Reading],
+    as_of: i64,
+) -> (Json, Json, Closed) {
     let in_scope = scope.in_scope.get(&pair.0).copied().unwrap_or(0);
-    let with_record = of_pair()
+    let with_record = readings
+        .iter()
+        .filter(|r| &r.pair == pair)
         .filter(|r| r.verified)
         .map(|r| r.asset.as_str())
         .collect::<BTreeSet<_>>()
@@ -222,5 +281,5 @@ fn close(
         in_scope,
         with_record,
     };
-    Ok((claim, check, closed))
+    (claim, check, closed)
 }

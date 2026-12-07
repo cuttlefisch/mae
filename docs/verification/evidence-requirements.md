@@ -70,15 +70,22 @@ It reads a snapshot (typically a system map's projection) and one or more stores
 writes the same snapshot with evidence added, and a log of every record (`maeverify-assembly/1`).
 Exit status: 0 when every record became verified evidence and every kind declared complete was
 closed; 2 when any record was refused, unresolved or unverified, or a declared kind was left open; 3
-when nothing could be assembled, and then nothing is written.
+when nothing could be assembled, and then nothing is written. The two files are written to new files
+beside them and renamed into place, the log first, so a reader never sees half of either. An error
+that would quote something looking like a credential is withheld.
 
-**A store** is a folder tree. Any folder holding a regular `manifest.json` is a **capture**, labelled
-by the store's folder name and its path (`store/2026-12-07-read`). Any regular file named
-`SHA256SUMS` or `*.sha256` is a **manifest**, in `sha256sum` format, its paths relative to its own
-folder. A file listed with two different hashes is a conflict and never verifies. A manifest whose
-name contains `.before-` holds the hashes from before a redaction, and is not read. Links, to files
-or folders, are never followed: a record whose file is reached through one does not verify. A
-malformed manifest line, or a path leaving the manifest's folder, stops the assembly.
+**A store** is one or more folder trees, none inside another. Any folder holding a regular
+`manifest.json` is a **capture**, labelled by the store's folder name and its path
+(`store/2026-12-07-read`). A **manifest** is a regular file in `sha256sum` format, its paths relative
+to its own folder. Inside a capture's folder only a file named exactly `SHA256SUMS` is one: a raw
+output named `*.sha256` is data, and must not vouch for its neighbours. Outside every capture,
+`SHA256SUMS` and `*.sha256` both are. A file listed with two different hashes is a conflict and never
+verifies. A manifest whose name contains `.before-` holds the hashes from before a redaction, and is
+not read. Links, to files or folders, are never followed: a record whose file is reached through one
+does not verify. Nor does a record whose file lies in another capture's folder nested inside its
+own: a capture cites its own outputs. A manifest that cannot be read (a malformed line, a path
+leaving its folder) makes every file under its folder **unreadable**: none of them verifies, and no
+capture there is clean. The rest of the store is assembled.
 
 **A capture's `manifest.json`** (`maeverify-capture/1`) states what each raw file says:
 
@@ -121,8 +128,10 @@ Every value must be in NFC. The collector must write the value in the form the m
 says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
 
 **Each record becomes exactly one of:**
-- **evidence**, verified or not (an unverified record states why: unlisted, a conflict, missing, not a
-  regular file, or a changed hash, of its file or of the capture's `manifest.json`);
+- **evidence**, verified or not (an unverified record states why: unlisted, a conflict, an
+  unreadable manifest, missing, not a regular file, in another capture's folder, or a changed hash, of
+  its file or of the capture's `manifest.json`). Its `raw_sha256` is the listed hash only when it
+  verified, and null otherwise;
 - **refused**: a field is missing, unknown or malformed, its claim is not registered, its value is
   not in the claim's form, or a value or file name looks like a credential;
 - **unresolved**: its asset, or its node value, names no map object or several.
@@ -152,11 +161,16 @@ such a capture declares nothing, and its records are spot evidence.
 
 A declared pair is closed, as of the end of the newest declaring capture's reading (its
 `collected_at`, or its own last record of the pair if later), only when:
-- that capture is **clean**: its `manifest.json` verifies, no file in its folder is outside every
-  manifest, every one of its records became verified evidence, and its own `unresolved` list is
+- that capture is **clean**: its `manifest.json` verifies, every file in its folder (outside any
+  capture nested in it) is listed and every listed file there verifies, no manifest over or in it is
+  unreadable, every one of its records became verified evidence, and its own `unresolved` list is
   empty;
 - no other capture has a record of the pair collected later (a later record **voids** the closure,
   and the log says so: run complete captures last in each round);
+- no capture holds a part that could not be read (a capture refused whole, a record refused or
+  unresolved, ids it could not parse, a refused declaration) unless every such part is dated no later
+  than that time. What could not be read may be a later record of the pair; a part with no date that
+  can be read voids every closure;
 - the time is not after the snapshot's instant, nor older than the claim's `max_age`. An absence ages
   like a reading. The catalogue's `max_closure_age` still bounds every closure.
 

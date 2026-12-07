@@ -1351,7 +1351,7 @@
       "max_nesting": 4
     },
     "shared/verify/src/assemble_close_tests.rs": {
-      "max_fn_lines": 90,
+      "max_fn_lines": 92,
       "max_nesting": 2
     },
     "shared/verify/src/assemble_tests.rs": {

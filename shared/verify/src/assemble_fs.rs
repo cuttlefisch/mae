@@ -1,24 +1,31 @@
 //! A store of captures on disk, for [`crate::assemble`].
 //!
-//! A store is one or more root folders. Under a root:
+//! A store is one or more root folders, none inside another. Under a root:
 //! - a **capture** is any folder holding a regular file `manifest.json`;
-//! - a **manifest** is a regular file named `SHA256SUMS` or `*.sha256`, in
-//!   `sha256sum` format (`<64 hex>  <path>` or `<64 hex> *<path>`), its paths
-//!   relative to its own folder. It may list files in subfolders, so a
-//!   manifest at a root can cover every capture under it. A name holding
-//!   `.before-` is a historical manifest (hashes from before a redaction):
-//!   it is ignored.
+//! - a **manifest** is a regular file in `sha256sum` format (`<64 hex>
+//!   <path>` or `<64 hex> *<path>`), its paths relative to its own folder.
+//!   Inside a capture's folder tree only a file named exactly `SHA256SUMS` is
+//!   one: a capture's raw outputs are data, and a raw output named
+//!   `*.sha256` must not vouch for its neighbours. Outside every capture,
+//!   `SHA256SUMS` and `*.sha256` both are. A manifest may list files in
+//!   subfolders, so one at a root can cover every capture under it. A name
+//!   holding `.before-` is a historical manifest (hashes from before a
+//!   redaction): it is not read.
+//!
+//! A manifest that cannot be read (a malformed line, a listed path leaving
+//! its folder) does not stop the store: every file under its folder is
+//! **unreadable**, so none of them verifies and no capture under it is clean.
+//! A manifest that cannot be read must not quietly unlist what it covered,
+//! nor let one bad file deny the rest of the store.
 //!
 //! Nothing here follows a symbolic link: a linked folder is not walked, and
-//! a linked file is not a regular file, so it never verifies. A malformed
-//! manifest line, or a listed path that leaves its manifest's folder, stops
-//! the assembly: a manifest that cannot be read must not quietly unlist the
-//! files it was meant to cover.
+//! a linked file is not a regular file, so it never verifies. A record's file
+//! inside another capture's folder never verifies either: a capture cites
+//! its own outputs.
 //!
-//! Only `manifest.json` files and the files records name are read and
-//! hashed. A capture's folder is also listed, to count the files no manifest
-//! lists: a capture with any is not clean, so it closes nothing
-//! (`assemble_close`).
+//! Read and hashed: `manifest.json` files, manifests, the files records
+//! name, and, to decide whether a capture is clean (`assemble_close`), every
+//! file its folder holds or its manifests list.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -37,15 +44,25 @@ pub struct Store {
     listed: BTreeMap<String, Listed>,
     /// Capture label (store-relative folder path) to its folder.
     captures: BTreeMap<String, PathBuf>,
+    /// Folders whose manifest cannot be read.
+    unreadable: Vec<String>,
 }
 
-/// A manifest's name, current or historical: never itself listed.
-fn manifest_like(name: &str) -> bool {
-    name == "SHA256SUMS" || name.starts_with("SHA256SUMS.") || name.ends_with(".sha256")
+/// A file found by the walk that may be a manifest.
+struct Candidate {
+    folder: String,
+    name: String,
+    path: PathBuf,
 }
 
-fn is_manifest(name: &str) -> bool {
-    (name == "SHA256SUMS" || name.ends_with(".sha256")) && !name.contains(".before-")
+/// A historical manifest's name, never read and never itself listed.
+fn historical(name: &str) -> bool {
+    name.contains(".before-") && (name.starts_with("SHA256SUMS") || name.ends_with(".sha256"))
+}
+
+/// Whether `key` (a store-relative path) is `folder` or under it.
+fn under(key: &str, folder: &str) -> bool {
+    key == folder || key.strip_prefix(folder).is_some_and(|r| r.starts_with('/'))
 }
 
 /// A path relative to a folder, `/`-separated, staying inside it.
@@ -63,20 +80,20 @@ fn relative(folder: &str, path: &str) -> Result<String, String> {
             Component::ParentDir if parts.len() > floor => {
                 parts.pop();
             }
-            _ => return Err(format!("{path:?} leaves its manifest's folder")),
+            _ => return Err("a listed path leaves its manifest's folder".to_string()),
         }
     }
     Ok(parts.join("/"))
 }
 
 /// One manifest's entries, as store-relative paths and hashes.
-fn parse_manifest(text: &str, folder: &str, name: &str) -> Result<Vec<(String, String)>, String> {
+fn parse_manifest(text: &str, folder: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        let bad = || format!("{folder}/{name} line {}: not a sha256sum line", n + 1);
+        let bad = || format!("line {} is not a sha256sum line", n + 1);
         let (hash, rest) = line.split_at_checked(64).ok_or_else(bad)?;
         if !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(bad());
@@ -94,16 +111,31 @@ fn parse_manifest(text: &str, folder: &str, name: &str) -> Result<Vec<(String, S
 }
 
 impl Store {
-    /// Walk every root. Two roots with the same final name are refused: their
-    /// labels would collide.
+    /// Walk every root, then read the manifests. Two roots with the same
+    /// final name, or one inside another, are refused: their labels would
+    /// collide, or one capture would be assembled twice.
     pub fn scan(roots: &[PathBuf]) -> Result<Store, String> {
         let mut store = Store::default();
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut candidates = Vec::new();
         for root in roots {
             let meta =
                 std::fs::symlink_metadata(root).map_err(|e| format!("{}: {e}", root.display()))?;
             if !meta.is_dir() {
                 return Err(format!("{} is not a folder", root.display()));
             }
+            let real =
+                std::fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
+            if seen
+                .iter()
+                .any(|s| real.starts_with(s) || s.starts_with(&real))
+            {
+                return Err(format!(
+                    "{} is, or holds, or is inside, another root",
+                    root.display()
+                ));
+            }
+            seen.push(real);
             let name = root
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -112,12 +144,20 @@ impl Store {
             if store.roots.insert(name.clone(), root.clone()).is_some() {
                 return Err(format!("two store roots are named {name:?}"));
             }
-            store.walk(root, &name)?;
+            store.walk(root, &name, &mut candidates)?;
+        }
+        for c in candidates {
+            store.read_manifest(c);
         }
         Ok(store)
     }
 
-    fn walk(&mut self, dir: &Path, rel: &str) -> Result<(), String> {
+    fn walk(
+        &mut self,
+        dir: &Path,
+        rel: &str,
+        candidates: &mut Vec<Candidate>,
+    ) -> Result<(), String> {
         let mut entries: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .collect::<Result<_, _>>()
@@ -127,34 +167,73 @@ impl Store {
             let name = e
                 .file_name()
                 .into_string()
-                .map_err(|n| format!("{n:?} is not UTF-8"))?;
+                .map_err(|_| format!("a name in {rel} is not UTF-8"))?;
             let path = e.path();
             let ty = e
                 .file_type()
                 .map_err(|e| format!("{}: {e}", path.display()))?;
-            let child = format!("{rel}/{name}");
             if ty.is_dir() {
-                self.walk(&path, &child)?;
+                self.walk(&path, &format!("{rel}/{name}"), candidates)?;
             } else if ty.is_file() && name == "manifest.json" {
                 self.captures.insert(rel.to_string(), dir.to_path_buf());
-            } else if ty.is_file() && is_manifest(&name) {
-                let text = std::fs::read_to_string(&path).map_err(|e| format!("{child}: {e}"))?;
-                for (p, h) in parse_manifest(&text, rel, &name)? {
-                    let slot = self
-                        .listed
-                        .entry(p)
-                        .or_insert_with(|| Listed::Once(h.clone()));
-                    if *slot != Listed::Once(h) {
-                        *slot = Listed::Conflict;
-                    }
-                }
+            } else if ty.is_file()
+                && !historical(&name)
+                && (name == "SHA256SUMS" || name.ends_with(".sha256"))
+            {
+                candidates.push(Candidate {
+                    folder: rel.to_string(),
+                    name,
+                    path,
+                });
             }
         }
         Ok(())
     }
 
-    /// Count, into `n`, the files under `dir` (a capture's folder, at label
-    /// `rel`) that no manifest lists, not descending into another capture.
+    /// Whether `key` lies in some capture's folder tree.
+    fn in_capture(&self, key: &str) -> bool {
+        self.captures.keys().any(|c| under(key, c))
+    }
+
+    fn read_manifest(&mut self, c: Candidate) {
+        if c.name != "SHA256SUMS" && self.in_capture(&c.folder) {
+            return; // a capture's raw output, not a manifest
+        }
+        let entries = std::fs::read_to_string(&c.path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| parse_manifest(&text, &c.folder));
+        let Ok(entries) = entries else {
+            self.unreadable.push(c.folder);
+            return;
+        };
+        for (p, h) in entries {
+            let slot = self
+                .listed
+                .entry(p)
+                .or_insert_with(|| Listed::Once(h.clone()));
+            if *slot != Listed::Once(h) {
+                *slot = Listed::Conflict;
+            }
+        }
+    }
+
+    /// How the manifests list `key`.
+    fn listing(&self, key: &str) -> Listed {
+        if self.unreadable.iter().any(|f| under(key, f)) {
+            return Listed::Unreadable;
+        }
+        self.listed.get(key).cloned().unwrap_or(Listed::No)
+    }
+
+    /// Whether `key` lies in a capture nested inside `capture`.
+    fn in_nested(&self, capture: &str, key: &str) -> bool {
+        self.captures
+            .keys()
+            .any(|c| c != capture && under(c, capture) && under(key, c))
+    }
+
+    /// Count, into `n`, the files under `dir` (at `rel`) that no manifest
+    /// lists, not descending into another capture.
     /// A link counts as a file. A folder or an entry that cannot be read
     /// counts as one: what it holds is unknown.
     fn count_unlisted(&self, dir: &Path, rel: &str, n: &mut usize) {
@@ -176,7 +255,9 @@ impl Store {
                 if !self.captures.contains_key(&child) {
                     self.count_unlisted(&e.path(), &child, n);
                 }
-            } else if !(ty.is_file() && manifest_like(&name)) && !self.listed.contains_key(&child) {
+            } else if ty.is_file() && (name == "SHA256SUMS" || historical(&name)) {
+                // A manifest is not listed in itself.
+            } else if self.listing(&child) == Listed::No {
                 *n += 1;
             }
         }
@@ -222,17 +303,35 @@ fn hash(path: &Path) -> Actual {
     Actual::Sha256(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Whether a file's state verifies.
+fn verifies(st: &FileState) -> bool {
+    matches!((&st.listed, &st.actual), (Listed::Once(l), Actual::Sha256(a)) if l == a)
+}
+
 impl Files for Store {
-    fn unlisted(&self, capture: &str) -> usize {
-        match self.captures.get(capture) {
-            Some(dir) => {
-                let mut n = 0;
-                self.count_unlisted(dir, capture, &mut n);
-                n
-            }
+    fn problems(&self, capture: &str) -> usize {
+        let Some(dir) = self.captures.get(capture) else {
             // Not a capture of this store: nothing of it can be listed.
-            None => 1,
+            return 1;
+        };
+        let mut n = 0;
+        self.count_unlisted(dir, capture, &mut n);
+        if self
+            .unreadable
+            .iter()
+            .any(|f| under(capture, f) || under(f, capture))
+        {
+            n += 1;
         }
+        let prefix = format!("{capture}/");
+        for key in self.listed.keys().filter(|k| k.starts_with(&prefix)) {
+            if !self.in_nested(capture, key)
+                && !verifies(&self.state(capture, &key[prefix.len()..]))
+            {
+                n += 1;
+            }
+        }
+        n
     }
 
     fn state(&self, capture: &str, file: &str) -> FileState {
@@ -248,11 +347,14 @@ impl Files for Store {
                 actual: Actual::NotRegular,
             };
         }
-        let listed = self
-            .listed
-            .get(&format!("{capture}/{file}"))
-            .cloned()
-            .unwrap_or(Listed::No);
+        let key = format!("{capture}/{file}");
+        let listed = self.listing(&key);
+        if self.in_nested(capture, &key) {
+            return FileState {
+                listed,
+                actual: Actual::InOtherCapture,
+            };
+        }
         let mut path = dir.clone();
         for p in file.split('/') {
             // A folder on the way that is a link is not followed either.

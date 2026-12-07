@@ -41,6 +41,8 @@ pub use prove::{prove, Outcome};
 #[cfg(test)]
 mod assemble_close_tests;
 #[cfg(test)]
+mod assemble_fs_tests;
+#[cfg(test)]
 mod assemble_tests;
 #[cfg(test)]
 mod catalogue_tests;
