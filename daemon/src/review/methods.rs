@@ -555,15 +555,6 @@ fn proposed_policy(
         p.approvers = l;
     }
     if let Some(l) = performer_list(params, "draft_readers")? {
-        // Amendment 6, G2: members only. The read paths that decide who is a
-        // reader carry no sign-in groups, so a group could not be honoured
-        // on every surface.
-        if l.iter().any(|x| matches!(x, Performer::Group(_))) {
-            return Err(McpError::invalid_params(
-                "draft_readers",
-                "draft_readers names members only: an array of {\"member\": fingerprint}".into(),
-            ));
-        }
         p.draft_readers = l;
     }
     if let Some(r) = optional_str(params, "approval_record")? {
@@ -715,6 +706,9 @@ async fn change_policy(
     // writer, so a concurrent change is never silently overwritten.
     let op = store.step_up_rule();
     let (proposed, _) = proposed_policy(&g.policy, params, op.max_age_secs)?;
+    if g.coll.owner() == signer(store)?.fingerprint() {
+        groups_only(&proposed)?;
+    }
     named_members_are_persons(store, &proposed)?;
     let signer = signer(store)?;
     let (kb, params) = (kb_id.to_string(), params.clone());
@@ -803,6 +797,32 @@ fn policy_strength(
     let window = super::strength::window(op, current).min(super::strength::window(op, next));
     let now = u64::try_from(at_ms).unwrap_or_default() / 1000;
     super::strength::check(who, op, window, now).map(Some)
+}
+
+/// Amendment 6, by group (owner, 2026-12-07): a KB this daemon owns is an
+/// organisation's, and its directory is the one source of who may act or read
+/// drafts. Every list names groups; a named member on any of them is refused,
+/// so the whole policy must be restated in groups before any change is made.
+fn groups_only(p: &Policy) -> Result<(), McpError> {
+    let lists = [
+        ("reviewers", &p.reviewers),
+        ("approvers", &p.approvers),
+        ("draft_readers", &p.draft_readers),
+    ];
+    for (name, list) in lists {
+        if let Some(Performer::Member(m)) = list.iter().find(|x| matches!(x, Performer::Member(_)))
+        {
+            return Err(McpError::group_performer_required(
+                format!(
+                    "this KB is an organisation's: {name} names directory groups only, \
+                     as {{\"group\": id}}; replace the named member in the same change"
+                ),
+                name,
+                m,
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// ADR-117 D8: a member named as a performer must be bound as a person, or no

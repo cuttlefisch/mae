@@ -26,6 +26,7 @@
 //! input of `kb_access` that the access generation does not cover. If
 //! `kb_access` gains an input, move the generation when it changes.
 
+use super::published_view::Caller;
 use std::collections::{HashMap, HashSet};
 
 use mae_mcp::broadcast::SharedBroadcaster;
@@ -124,9 +125,13 @@ impl DeliveryGate {
             Some(&(g, until, reader)) if g == generation && now_unix() < until => reader,
             _ => {
                 let principal = self.principal.as_deref();
-                let reader =
-                    super::published_view::is_reader(doc_store, kb_id, principal, self.transport)
-                        .await;
+                let reader = super::published_view::is_reader(
+                    doc_store,
+                    kb_id,
+                    Caller::keyed(principal),
+                    self.transport,
+                )
+                .await;
                 let until = doc_store.membership_valid_until(kb_id).await;
                 self.readers
                     .insert(kb_id.to_string(), (generation, until, reader));

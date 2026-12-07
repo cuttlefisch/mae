@@ -12,6 +12,7 @@
 //! They do not stop someone holding the database file (they can drop a
 //! trigger); the chain's hashes and the daemon's signature are what show that.
 
+use crate::collab_handler::published_view::Caller;
 use mae_sync::encoding::{base64_to_update as b64_decode, update_to_base64 as b64_encode};
 use serde_json::Value;
 
@@ -276,13 +277,16 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Amendment 6, G3: `principal` is on this KB's draft-read list, so it is
-    /// no reader (P1) whatever its role below editor.
-    pub(crate) fn reads_drafts(&self, principal: Option<&str>) -> bool {
-        principal.is_some_and(|p| {
-            self.draft_readers
-                .iter()
-                .any(|x| matches!(x, Performer::Member(m) if m == p))
+    /// Amendment 6, G3: `caller` is on this KB's draft-read list, by name or
+    /// by a group its sign-in holds, so it is no reader (P1) whatever its role
+    /// below editor. No principal, no grant: a group alone names nobody.
+    pub(crate) fn reads_drafts(&self, caller: Caller<'_>) -> bool {
+        let Some(p) = caller.principal else {
+            return false;
+        };
+        self.draft_readers.iter().any(|x| match x {
+            Performer::Member(m) => m == p,
+            Performer::Group(g) => caller.groups.iter().any(|h| h == g),
         })
     }
 }

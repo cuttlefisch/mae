@@ -200,7 +200,7 @@ async fn hostile_hub_operator_cannot_search_an_e2e_kb_for_plaintext() {
         "kb/query.search",
         &json!({"kb_id": "secret-kb", "query": "nightingale"}),
         &doc_store,
-        Some(member_principal),
+        crate::collab_handler::Caller::keyed(Some(member_principal)),
         generous_limits(),
     )
     .await;
@@ -216,7 +216,7 @@ async fn hostile_hub_operator_cannot_search_an_e2e_kb_for_plaintext() {
             "kb/query.get",
             &json!({"kb_id": "secret-kb", "node_id": "n1"}),
             &doc_store,
-            Some(member_principal),
+            crate::collab_handler::Caller::keyed(Some(member_principal)),
             generous_limits(),
         )
         .await,
@@ -244,7 +244,7 @@ async fn hostile_hub_operator_cannot_search_an_e2e_kb_for_plaintext() {
             "kb/query.graph",
             &json!({"kb_id": "secret-kb"}),
             &doc_store,
-            Some(member_principal),
+            crate::collab_handler::Caller::keyed(Some(member_principal)),
             generous_limits(),
         )
         .await,
@@ -280,7 +280,7 @@ async fn a_member_can_decrypt_kb_query_get_and_cache_it_via_the_lazy_fetch_clien
             "kb/query.get",
             &json!({"kb_id": "team-kb", "node_id": "n1"}),
             &doc_store,
-            Some(member_principal),
+            crate::collab_handler::Caller::keyed(Some(member_principal)),
             generous_limits(),
         )
         .await,
@@ -326,7 +326,7 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
             "kb/query.capabilities",
             &json!({"kb_id": "public-kb"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             generous_limits(),
         )
         .await,
@@ -339,7 +339,7 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
             "kb/query.get",
             &json!({"kb_id": "public-kb", "node_id": "n1"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             generous_limits(),
         )
         .await,
@@ -352,7 +352,7 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
             "kb/query.search",
             &json!({"kb_id": "public-kb", "query": "rust"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             generous_limits(),
         )
         .await,
@@ -366,7 +366,7 @@ async fn thin_client_with_no_replica_reads_an_unencrypted_kb_it_has_viewer_acces
             "kb/query.graph",
             &json!({"kb_id": "public-kb"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             generous_limits(),
         )
         .await,
@@ -419,7 +419,7 @@ async fn unencrypted_kb_search_is_capped_and_cannot_full_dump() {
             "kb/query.search",
             &json!({"kb_id": "big-kb", "query": "matches", "limit": 100}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             tight_limits,
         )
         .await,
@@ -476,7 +476,7 @@ async fn kb_query_get_body_cap_is_enforced_in_bytes_not_chars() {
             "kb/query.get",
             &json!({"kb_id": "emoji-kb", "node_id": "n1"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             tight_limits,
         )
         .await,
@@ -537,7 +537,7 @@ async fn kb_query_graph_edge_count_is_capped_even_from_a_single_densely_linked_h
             "kb/query.graph",
             &json!({"kb_id": "hub-kb"}),
             &doc_store,
-            Some(viewer_principal),
+            crate::collab_handler::Caller::keyed(Some(viewer_principal)),
             tight_limits,
         )
         .await,
@@ -579,7 +579,7 @@ async fn non_member_is_denied_regardless_of_encryption() {
         "kb/query.get",
         &json!({"kb_id": "unenc-kb", "node_id": "n1"}),
         &doc_store,
-        Some(stranger_principal),
+        crate::collab_handler::Caller::keyed(Some(stranger_principal)),
         generous_limits(),
     )
     .await;
@@ -603,7 +603,7 @@ async fn non_member_is_denied_regardless_of_encryption() {
         "kb/query.get",
         &json!({"kb_id": "enc-kb", "node_id": "n1"}),
         &doc_store,
-        Some(stranger_principal),
+        crate::collab_handler::Caller::keyed(Some(stranger_principal)),
         generous_limits(),
     )
     .await;
@@ -833,7 +833,7 @@ async fn my_wrapped_key_returns_only_the_requesting_members_own_key_never_anothe
             "kb/query.my_wrapped_key",
             &json!({"kb_id": "two-member-kb"}),
             &doc_store,
-            Some(member_a_principal),
+            crate::collab_handler::Caller::keyed(Some(member_a_principal)),
             generous_limits(),
         )
         .await,
@@ -843,7 +843,7 @@ async fn my_wrapped_key_returns_only_the_requesting_members_own_key_never_anothe
             "kb/query.my_wrapped_key",
             &json!({"kb_id": "two-member-kb"}),
             &doc_store,
-            Some(member_b_principal),
+            crate::collab_handler::Caller::keyed(Some(member_b_principal)),
             generous_limits(),
         )
         .await,
@@ -899,7 +899,7 @@ async fn my_wrapped_key_on_unencrypted_kb_reports_not_applicable() {
             "kb/query.my_wrapped_key",
             &json!({"kb_id": "plain-kb"}),
             &doc_store,
-            Some(member_principal),
+            crate::collab_handler::Caller::keyed(Some(member_principal)),
             generous_limits(),
         )
         .await,
@@ -938,7 +938,7 @@ async fn my_wrapped_key_non_member_gets_the_same_denial_shape_as_every_other_kb_
         "kb/query.my_wrapped_key",
         &json!({"kb_id": "members-only-kb"}),
         &doc_store,
-        Some("oauth:total-stranger@example.com"),
+        crate::collab_handler::Caller::keyed(Some("oauth:total-stranger@example.com")),
         generous_limits(),
     )
     .await;
@@ -946,7 +946,7 @@ async fn my_wrapped_key_non_member_gets_the_same_denial_shape_as_every_other_kb_
         "kb/query.get",
         &json!({"kb_id": "members-only-kb", "node_id": "n1"}),
         &doc_store,
-        Some("oauth:total-stranger@example.com"),
+        crate::collab_handler::Caller::keyed(Some("oauth:total-stranger@example.com")),
         generous_limits(),
     )
     .await;
@@ -1064,7 +1064,7 @@ async fn links_reports_both_directions_and_does_not_confuse_them() {
             "kb/query.links",
             &json!({"kb_id": "link-kb", "node_id": "b"}),
             &doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             wide_limits(),
         )
         .await,
@@ -1137,7 +1137,7 @@ async fn a_truncated_backlink_scan_says_so_rather_than_reading_as_no_backlinks()
             "kb/query.links",
             &json!({"kb_id": "cap-kb", "node_id": "target", "direction": "to"}),
             &doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             tight,
         )
         .await,
@@ -1174,7 +1174,7 @@ async fn an_e2e_kb_refuses_links_explicitly_instead_of_returning_empty() {
             "kb/query.links",
             &json!({"kb_id": "e2e-kb", "node_id": "n1"}),
             &doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             wide_limits(),
         )
         .await,
@@ -1194,7 +1194,7 @@ async fn neighborhood_ids(doc_store: &DocStore, principal: &str, depth: u64) -> 
             "kb/query.neighborhood",
             &json!({"kb_id": "nb-kb", "node_id": "a", "depth": depth}),
             doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             wide_limits(),
         )
         .await,
@@ -1277,7 +1277,7 @@ async fn titles_returns_the_manifest_in_one_call_and_caps_it() {
             "kb/query.titles",
             &json!({"kb_id": "t-kb"}),
             &doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             wide_limits(),
         )
         .await,
@@ -1302,7 +1302,7 @@ async fn titles_returns_the_manifest_in_one_call_and_caps_it() {
             "kb/query.titles",
             &json!({"kb_id": "t-kb"}),
             &doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             tight,
         )
         .await,
@@ -1345,7 +1345,7 @@ async fn the_new_endpoints_refuse_a_non_member() {
             method,
             &params,
             &doc_store,
-            Some("oauth:stranger@example.com"),
+            crate::collab_handler::Caller::keyed(Some("oauth:stranger@example.com")),
             wide_limits(),
         )
         .await;
@@ -1397,7 +1397,7 @@ async fn search_with(
             "kb/query.search",
             &json!({"kb_id": kb_id, "query": "needle", "limit": limit}),
             doc_store,
-            Some(principal),
+            crate::collab_handler::Caller::keyed(Some(principal)),
             limits,
         )
         .await,
@@ -1506,7 +1506,7 @@ async fn get_as_viewer(
             "kb/query.get",
             &json!({"kb_id": kb_id, "node_id": "n1"}),
             doc_store,
-            Some("oauth:viewer@example.com"),
+            crate::collab_handler::Caller::keyed(Some("oauth:viewer@example.com")),
             limits,
         )
         .await,
@@ -1645,7 +1645,7 @@ async fn list_page(
             "kb/query.list",
             &params,
             doc_store,
-            Some(LIST_VIEWER),
+            crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
             limits,
         )
         .await,
@@ -1713,7 +1713,7 @@ async fn kb_query_list_versions_move_only_for_the_node_that_changed() {
             "kb/query.get",
             &json!({"kb_id": "poll-kb", "node_id": "n3"}),
             &doc_store,
-            Some(LIST_VIEWER),
+            crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
             wide_limits(),
         )
         .await,
@@ -1829,7 +1829,14 @@ async fn a_kb_shared_from_the_editor_serves_the_edges_its_text_declares() {
         let (doc_store, fp) = (&doc_store, fp.clone());
         async move {
             extract_result(
-                kb_query::dispatch(method, &params, doc_store, Some(&fp), generous_limits()).await,
+                kb_query::dispatch(
+                    method,
+                    &params,
+                    doc_store,
+                    crate::collab_handler::Caller::keyed(Some(&fp)),
+                    generous_limits(),
+                )
+                .await,
             )
         }
     };
@@ -1872,7 +1879,7 @@ async fn an_e2e_kb_refuses_a_floor_model() {
         "kb/query.floor_model",
         &json!({"kb_id": "e2e-kb"}),
         &doc_store,
-        Some(principal),
+        crate::collab_handler::Caller::keyed(Some(principal)),
         wide_limits(),
     )
     .await

@@ -161,7 +161,7 @@ async fn model_as(
         "kb/query.floor_model",
         &json!({"kb_id": kb}),
         &w.store,
-        Some(who),
+        crate::collab_handler::Caller::keyed(Some(who)),
         limits(max),
     )
     .await
@@ -486,7 +486,7 @@ async fn a_kb_with_two_map_types_needs_one_named() {
                 "kb/query.floor_model",
                 &params,
                 &store,
-                Some(&me),
+                crate::collab_handler::Caller::keyed(Some(&me)),
                 limits(30_000),
             )
             .await
@@ -696,7 +696,7 @@ async fn get_as(
         "kb/query.get",
         &json!({"kb_id": kb, "node_id": id}),
         &w.store,
-        Some(who),
+        crate::collab_handler::Caller::keyed(Some(who)),
         limits(20_000),
     )
     .await
@@ -780,7 +780,7 @@ async fn port_model(
         "kb/query.floor_model",
         &json!({"kb_id": INVENTORY}),
         &w.store,
-        Some(&w.me),
+        crate::collab_handler::Caller::keyed(Some(&w.me)),
         KbQueryLimits {
             max_model_ports,
             ..limits(20_000)
@@ -855,7 +855,7 @@ async fn the_inventory_serves_its_ports_and_above_the_port_cap_is_refused() {
         "kb/query.floor_model",
         &json!({"kb_id": MAP}),
         &w.store,
-        Some(&w.me),
+        crate::collab_handler::Caller::keyed(Some(&w.me)),
         KbQueryLimits {
             max_model_ports: 0,
             ..limits(20_000)
@@ -913,7 +913,7 @@ async fn measure_floor_model_ports_at_size() {
         "kb/query.floor_model",
         &json!({"kb_id": INVENTORY}),
         &w.store,
-        Some(&w.me),
+        crate::collab_handler::Caller::keyed(Some(&w.me)),
         KbQueryLimits {
             max_model_nodes: usize::MAX,
             max_model_ports: usize::MAX,

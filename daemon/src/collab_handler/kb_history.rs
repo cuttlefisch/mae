@@ -2,6 +2,7 @@
 //! named version (D2.3).
 
 use super::method_authz::Method;
+use super::published_view::Caller;
 use super::*;
 use crate::storage::StorageError;
 use mae_sync::kb::history::{verify_chain, HistoryEntry, HistoryKey};
@@ -103,7 +104,14 @@ async fn checkpoint(
             McpError::invalid_params("if_changed", "if_changed is true or false".into())
         })?,
     };
-    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Edit).await?;
+    gate(
+        doc_store,
+        &kb_id,
+        Caller::keyed(auth_principal),
+        transport,
+        KbOp::Edit,
+    )
+    .await?;
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
@@ -155,15 +163,16 @@ pub(super) async fn dispatch(
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
     let (_, auth_principal, transport) = who;
+    let keyed = Caller::keyed(auth_principal);
     let result = match method {
         Method::KbHistoryRollback => rollback(doc_store, broadcaster, who, params).await,
         Method::KbHistoryCheckpoint => {
             checkpoint(doc_store, auth_principal, transport, params).await
         }
-        Method::KbHistoryList => list(doc_store, auth_principal, transport, params).await,
-        Method::KbHistoryGet => get(doc_store, auth_principal, transport, params).await,
-        Method::KbHistoryDiff => diff(doc_store, auth_principal, transport, params).await,
-        Method::KbHistoryVerify => verify(doc_store, auth_principal, transport, params).await,
+        Method::KbHistoryList => list(doc_store, keyed, transport, params).await,
+        Method::KbHistoryGet => get(doc_store, keyed, transport, params).await,
+        Method::KbHistoryDiff => diff(doc_store, keyed, transport, params).await,
+        Method::KbHistoryVerify => verify(doc_store, keyed, transport, params).await,
         other => Err(McpError::method_not_found(format!(
             "{other:?} is not a history method"
         ))),
@@ -183,9 +192,9 @@ pub async fn https_read(
     method: &str,
     params: &serde_json::Value,
     doc_store: &DocStore,
-    principal: &str,
+    caller: Caller<'_>,
 ) -> Option<Result<serde_json::Value, McpError>> {
-    let (who, hub) = (Some(principal), Transport::Hub);
+    let (who, hub) = (caller, Transport::Hub);
     Some(match method {
         "kb/history.list" => list(doc_store, who, hub, params).await,
         "kb/history.get" => get(doc_store, who, hub, params).await,
@@ -201,7 +210,7 @@ pub async fn https_read(
 async fn gate(
     doc_store: &DocStore,
     kb_id: &str,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     op: KbOp,
 ) -> Result<Option<String>, McpError> {
@@ -209,7 +218,7 @@ async fn gate(
     let decision = kb_access_with_coll(
         doc_store,
         kb_id,
-        auth_principal,
+        caller.principal,
         op,
         transport,
         coll.as_ref(),
@@ -222,7 +231,7 @@ async fn gate(
     // ADR-113 Amendment 5: history is every version, drafts included, so a
     // reader of a review-enabled KB is refused it, the same for every node.
     // Here, the gate both surfaces share, so `/ws` and HTTPS answer alike.
-    if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {
+    if super::published_view::is_reader(doc_store, kb_id, caller, transport).await {
         return Err(super::published_view::refusal(kb_id));
     }
     if let Some(c) = &coll {
@@ -302,13 +311,13 @@ fn chain_status(
 /// the first call exactly once, however many are cut meanwhile.
 async fn list(
     doc_store: &DocStore,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (limit, before) = page_params(params)?;
-    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Read).await?;
+    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
     let mut page = doc_store
         .history_page(&kb_id, &node_id, before, limit + 1)
         .await
@@ -370,7 +379,7 @@ fn content_json(
 /// with the verification of the node's chain.
 async fn get(
     doc_store: &DocStore,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
@@ -379,7 +388,7 @@ async fn get(
         text(params, "node_id")?,
         seq(params, "seq")?,
     );
-    let body_format = gate(doc_store, &kb_id, auth_principal, transport, KbOp::Read).await?;
+    let body_format = gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
     let h = load(doc_store, &kb_id, &node_id).await?;
     let e = version_at(&h, want, "seq")?;
     let mut out = entry_json(e);
@@ -396,13 +405,13 @@ async fn get(
 /// between two versions, each of which must hold content that verifies.
 async fn diff(
     doc_store: &DocStore,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (from, to) = (seq(params, "from")?, seq(params, "to")?);
-    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Read).await?;
+    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
     let h = load(doc_store, &kb_id, &node_id).await?;
     let hkey = kb_key(doc_store, &kb_id)
         .await?
@@ -432,12 +441,12 @@ async fn diff(
 /// holds the daemon's key (`mae-daemon kb history verify --against`).
 async fn verify(
     doc_store: &DocStore,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let kb_id = text(params, "kb_id")?;
-    gate(doc_store, &kb_id, auth_principal, transport, KbOp::Read).await?;
+    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
     let unreadable = |e: StorageError| McpError::internal_fault(format!("history unreadable: {e}"));
     let Some(node) = params["node_id"].as_str() else {
         let r = crate::history_verify::verify_kb(doc_store, &kb_id, None)
@@ -531,7 +540,14 @@ async fn verified_request(
     (auth_principal, transport): (Option<&str>, Transport),
     params: &serde_json::Value,
 ) -> Result<mae_sync::kb::history::RestoreRequest, McpError> {
-    gate(doc_store, kb_id, auth_principal, transport, KbOp::Edit).await?;
+    gate(
+        doc_store,
+        kb_id,
+        Caller::keyed(auth_principal),
+        transport,
+        KbOp::Edit,
+    )
+    .await?;
     let coll = load_collection(doc_store, kb_id)
         .await
         .map_err(McpError::from)?;

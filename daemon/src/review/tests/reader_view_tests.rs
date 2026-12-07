@@ -433,19 +433,45 @@ async fn a_reader_fetches_only_published_blobs() {
     .await;
     let may = crate::review::published::reader_may_fetch_blob;
     assert!(
-        may(&env.store, KB, &env.viewer, &shown).await,
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &shown
+        )
+        .await,
         "a published revision references it"
     );
     assert!(
-        !may(&env.store, KB, &env.viewer, &drafted).await,
+        !may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &drafted
+        )
+        .await,
         "only the draft does"
     );
-    assert!(may(&env.store, KB, &env.editor, &drafted).await);
+    assert!(
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.editor)),
+            &drafted
+        )
+        .await
+    );
     // Published later (a new review event): the cache is decided again.
     let rq = approved(&env, &["n1"]).await;
     into_force(&env, &rq).await;
     assert!(
-        may(&env.store, KB, &env.viewer, &drafted).await,
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &drafted
+        )
+        .await,
         "now a published revision references it"
     );
 }

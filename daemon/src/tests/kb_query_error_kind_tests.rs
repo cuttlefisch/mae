@@ -131,7 +131,7 @@ async fn e2e_and_unauthenticated_refusals_carry_their_kinds() {
         "kb/query.search",
         &search,
         &doc_store,
-        Some(who),
+        crate::collab_handler::Caller::keyed(Some(who)),
         generous_limits(),
     )
     .await
@@ -146,7 +146,7 @@ async fn e2e_and_unauthenticated_refusals_carry_their_kinds() {
         "kb/query.my_wrapped_key",
         &params,
         &doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         generous_limits(),
     )
     .await

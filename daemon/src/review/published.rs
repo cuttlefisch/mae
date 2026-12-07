@@ -161,17 +161,17 @@ fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
     Value::Object(m)
 }
 
-/// Whether `principal` may download blob `sha` of `kb_id`: always, unless it
-/// is a reader of the KB (ADR-113 Amendment 5), who may download only a blob
-/// a published revision references. A read that fails refuses: fail closed.
+/// Whether `caller` may download blob `sha` of `kb_id`: always, unless it is
+/// a reader of the KB (ADR-113 Amendment 5), who may download only a blob a
+/// published revision references. A read that fails refuses: fail closed.
 pub async fn reader_may_fetch_blob(
     store: &DocStore,
     kb_id: &str,
-    principal: &str,
+    caller: crate::collab_handler::Caller<'_>,
     sha: &str,
 ) -> bool {
     use crate::collab_handler::published_view::is_reader;
-    if !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {
+    if !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {
         return true;
     }
     published_blob_set(store, kb_id)

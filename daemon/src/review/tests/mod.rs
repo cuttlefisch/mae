@@ -139,7 +139,14 @@ pub(super) async fn call_on(
     if crate::review::is_review_method(method) {
         crate::review::dispatch(method, &params, store, &person(who), limits()).await
     } else {
-        kb_query::dispatch(method, &params, store, Some(who), limits()).await
+        kb_query::dispatch(
+            method,
+            &params,
+            store,
+            crate::collab_handler::Caller::keyed(Some(who)),
+            limits(),
+        )
+        .await
     }
 }
 

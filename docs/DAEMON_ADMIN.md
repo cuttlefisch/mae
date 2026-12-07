@@ -611,7 +611,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `author_cannot_approve` | The caller is an author of the revision (an editor since its last approval, or its requester). A soft block: acknowledged with `acknowledge_self_approval: true` and an `override_reason`, the act goes ahead and records the override. | every `kb/review.*` act | — |
 | `authors_unknown` | Who wrote the revision cannot be established (an unattested seed or another unattributed write). A soft block: `acknowledge_unknown_authors: true` and an `override_reason`. | every `kb/review.*` act | — |
 | `agent_forbidden` | An agent never acts on a revision, acknowledged or not. | every `kb/review.*` act | — |
-| `performer_not_person` | A named member on a reviewer or approver list is not bound as a person. | `kb/review.set_policy` | `member` |
+| `performer_not_person` | A named member on a reviewer, approver or draft-reader list is not bound as a person. | `kb/review.set_policy` | `member` |
+| `group_performer_required` | A KB this daemon owns is an organisation's: its reviewer, approver and draft-reader lists name directory groups only, and a named member is refused (ADR-113 Amendment 6). | `kb/review.set_policy`, `mae-daemon kb review set-policy` | `list`, `member` |
 | `set_incomplete` | A set enters into force whole: some members are not approved yet. | `kb/review.enter_into_force` | `missing` |
 | `signed_pdf_required` | Under the `signed_pdf` approval record, entry into force waits for the signed PDF of each member. | `kb/review.enter_into_force` | `missing` |
 | `source_mismatch` | A rendered PDF declares a source that is not the revision's frozen source (`expected`). | `kb/review.attach_rendered_pdf` | `expected` |

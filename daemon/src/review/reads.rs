@@ -7,6 +7,7 @@
 //! is not (ADR-117 D1). `requested_by` carries the requester's label as a
 //! member of the KB (ADR-117 D8), `null` for anyone else; the chain itself, which names principals, is `events`, owner only.
 
+use crate::collab_handler::published_view::Caller;
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::history::decode_content;
 use mae_sync::kb::{KbNodeDoc, Role as SyncRole};
@@ -298,7 +299,7 @@ async fn reader_gate(
     who: &ValidatedPrincipal,
 ) -> Result<(super::Gated, bool), McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    let reader = g.reader(Some(&who.principal));
+    let reader = g.reader(Caller::signed_in(who));
     let performer = reader && performs(&g, who);
     if reader && !performer {
         return Err(crate::collab_handler::published_view::refusal(kb_id));
@@ -504,9 +505,10 @@ pub(super) async fn events(
 pub(super) async fn revisions(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let g = gate(store, kb_id, principal, false).await?;
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
@@ -520,7 +522,7 @@ pub(super) async fn revisions(
     } = node_record(store, kb_id, &node_id).await?;
     // ADR-113 Amendment 5: a reader sees published revisions only, and a node
     // with none answers as a missing one.
-    let reader = g.reader(principal) && !g.names_member(principal);
+    let reader = g.reader(caller) && !g.names_member(principal);
     if reader {
         revs.retain(|r| super::PUBLISHED_STATES.contains(&r.state.as_str()));
     }
@@ -542,14 +544,15 @@ pub(super) async fn revisions(
 pub(super) async fn get_revision(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
     max_body_bytes: usize,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let g = gate(store, kb_id, principal, false).await?;
     let revision_id = required_str(params, "revision")?;
     let named_node = optional_str(params, "node_id")?;
-    if g.reader(principal) && !g.names_member(principal) {
+    if g.reader(caller) && !g.names_member(principal) {
         // ADR-113 Amendment 5: a draft's revision answers as an unknown one.
         let (kb, id) = (kb_id.to_string(), revision_id.to_string());
         let state = store

@@ -3,15 +3,16 @@
 //! a node never approved (`n2`), is a reader, then a draft reader once the
 //! owner names it on `draft_readers`, then a reader again once it is taken
 //! off. Only the list changes between the phases, so each surface's answer
-//! moves with the list and nothing else. Writes stay refused throughout, and
-//! the list names bound people only.
+//! moves with the list and nothing else. Writes stay refused throughout. A
+//! named entry is a bound person; a group entry is read from the caller's
+//! sign-in at each read (owner, 2026-12-07), so it follows the directory.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::act_tests::policy;
+use super::act_tests::{policy, signed_in};
 use super::published_view_tests::{approved, into_force};
 use super::*;
 use crate::collab_handler::tests::{dispatch_as, test_broadcaster};
@@ -107,7 +108,7 @@ async fn seen(env: &Env) -> Seen {
         draft_blob: crate::review::published::reader_may_fetch_blob(
             &env.store,
             KB,
-            v,
+            crate::collab_handler::Caller::keyed(Some(v)),
             &unpublished,
         )
         .await,
@@ -234,16 +235,13 @@ async fn a_draft_reader_still_cannot_write() {
     assert_eq!(e["title"], DRAFT, "nothing was written over the draft");
 }
 
-/// The list names bound people, as members (G2): a group, a member bound as
-/// no person, and a non-fingerprint (an agent's principal) are each refused,
-/// recording nothing. Kills accepting groups, and leaving the list out of
-/// the person check.
+/// A named entry is a bound person (G2): a member bound as no person, and a
+/// non-fingerprint (an agent's principal), are each refused, recording
+/// nothing. Kills leaving the list out of the person check.
 #[tokio::test]
-async fn the_list_names_bound_people_only() {
+async fn named_entries_are_bound_people() {
     let env = estate().await;
     let before = event_objects(&env).await.len();
-    let group = draft_readers(&env, json!([{"group": "staff"}])).await;
-    assert_eq!(err_kind(group), "invalid_params");
     let unbound = fp("someone");
     let e = draft_readers(&env, json!([{"member": unbound}]))
         .await
@@ -271,4 +269,108 @@ async fn only_the_owner_grants_draft_reading() {
         assert_eq!(err_kind(r), "role_forbidden");
     }
     assert_eq!(seen(&env).await.get_n1, "Approved n1");
+}
+
+// ------------------------------------------------------------ by group
+
+const GROUP: &str = "kb-draft-readers";
+
+/// `kb/query.get`'s title for `who`, through `kb_query` as the HTTPS listener
+/// calls it: with the sign-in's groups.
+async fn title_as(
+    env: &Env,
+    who: &ValidatedPrincipal,
+    kb: &str,
+    id: &str,
+) -> Result<String, String> {
+    let caller = crate::collab_handler::Caller::signed_in(who);
+    let params = json!({"kb_id": kb, "node_id": id});
+    kb_query::dispatch("kb/query.get", &params, &env.store, caller, limits())
+        .await
+        .map(|v| v["title"].as_str().unwrap().to_string())
+        .map_err(|e| kind(&e))
+}
+
+/// What `who` gets on the surfaces a signed-in request reaches: the query,
+/// the review status and the blob route.
+async fn seen_as(
+    env: &Env,
+    who: &ValidatedPrincipal,
+) -> (String, Result<String, String>, bool, bool) {
+    let n1 = json!({"kb_id": KB, "node_id": "n1"});
+    let status = crate::review::dispatch("kb/review.status", &n1, &env.store, who, limits()).await;
+    let blob = crate::review::published::reader_may_fetch_blob(
+        &env.store,
+        KB,
+        crate::collab_handler::Caller::signed_in(who),
+        &hex::encode([9u8; 32]),
+    )
+    .await;
+    (
+        title_as(env, who, KB, "n1").await.unwrap(),
+        title_as(env, who, KB, "n2").await,
+        status.is_ok_and(|s| s["draft"].is_boolean()),
+        blob,
+    )
+}
+
+/// A group on the list grants draft reading to a caller whose sign-in holds
+/// it, decided at each read: the same person, with the group in one token and
+/// not in the next (the directory removed them), reads drafts then published.
+/// A token with no IdP sign-in (a daemon-issued one) holds no groups and reads
+/// published. Kills dropping the group arm of `reads_drafts`, and
+/// `Caller::signed_in` dropping the groups.
+#[tokio::test]
+async fn a_group_grant_follows_the_sign_in() {
+    let env = estate().await;
+    let set = draft_readers(&env, json!([{"group": GROUP}]))
+        .await
+        .unwrap();
+    assert_eq!(set["policy"]["draft_readers"], json!([{"group": GROUP}]));
+
+    let holds = signed_in(&env.viewer, &["staff", GROUP], PrincipalKind::Person);
+    let (n1, n2, flag, blob) = seen_as(&env, &holds).await;
+    assert_eq!(n1, DRAFT);
+    assert_eq!(n2, Ok(DRAFT.to_string()));
+    assert!(flag && blob, "every surface moves with the group");
+
+    let removed = signed_in(&env.viewer, &["staff"], PrincipalKind::Person);
+    let (n1, n2, flag, blob) = seen_as(&env, &removed).await;
+    assert_eq!(n1, "Approved n1", "out of the group: published again");
+    assert_eq!(n2, Err("node_not_in_kb".into()));
+    assert!(!flag && !blob);
+
+    let no_sign_in = person(&env.viewer);
+    assert_eq!(seen_as(&env, &no_sign_in).await.0, "Approved n1");
+}
+
+/// A group grants nothing beyond the KB whose list names it: the same caller,
+/// holding the group, is a reader of a second review-enabled KB. Kills a grant
+/// read from anywhere but this KB's own policy.
+#[tokio::test]
+async fn a_group_grants_nothing_in_another_kb() {
+    let env = estate().await;
+    draft_readers(&env, json!([{"group": GROUP}]))
+        .await
+        .unwrap();
+    const OTHER: &str = "kb-other";
+    add_kb(&env.store, OTHER, &env.owner, &env.editor, &env.viewer).await;
+    call(
+        &env,
+        &env.owner,
+        "kb/review.set_policy",
+        json!({"kb_id": OTHER, "review_enabled": true}),
+    )
+    .await
+    .unwrap();
+    let holds = signed_in(&env.viewer, &[GROUP], PrincipalKind::Person);
+    assert_eq!(
+        title_as(&env, &holds, KB, "n2").await,
+        Ok(DRAFT.to_string())
+    );
+    assert_eq!(
+        title_as(&env, &holds, OTHER, "n2").await,
+        Err("node_not_in_kb".into()),
+        "never approved there, and no grant there"
+    );
 }

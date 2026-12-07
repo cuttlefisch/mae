@@ -26,6 +26,7 @@
 //! sit inside notes already counted, but grow the answer: above
 //! `max_model_ports` rows the call is refused too, never truncated.
 
+use crate::collab_handler::published_view::Caller;
 use std::collections::BTreeSet;
 
 use mae_kb::resolve::{NodeExists, NodeSet, Resolver, ResolverKb};
@@ -158,15 +159,14 @@ impl Budget {
 async fn readable(
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     budget: &mut Budget,
 ) -> Result<Option<Readable>, McpError> {
-    let Ok((coll, enc)) = load_gated(doc_store, kb_id, principal).await else {
+    let Ok((coll, enc)) = load_gated(doc_store, kb_id, caller.principal).await else {
         return Ok(None);
     };
     if enc == Encryption::E2e
-        || collab_handler::published_view::is_reader(doc_store, kb_id, principal, Transport::Hub)
-            .await
+        || collab_handler::published_view::is_reader(doc_store, kb_id, caller, Transport::Hub).await
     {
         return Ok(None);
     }
@@ -372,9 +372,10 @@ pub(crate) async fn floor_model(
     doc_store: &DocStore,
     kb_id: &str,
     params: &Value,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let (coll, enc) = load_gated(doc_store, kb_id, principal).await?;
     if enc == Encryption::E2e {
         return Err(refuse(
@@ -403,7 +404,7 @@ pub(crate) async fn floor_model(
     }];
     for other in doc_store.list_collection_ids().await {
         if other != kb_id {
-            if let Some(r) = readable(doc_store, &other, principal, &mut budget).await? {
+            if let Some(r) = readable(doc_store, &other, caller, &mut budget).await? {
                 world.push(r);
             }
         }

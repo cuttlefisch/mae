@@ -45,6 +45,7 @@ use mae_mcp::protocol::McpError;
 use mae_sync::kb::{KbCollectionDoc, Role as SyncRole, Transport};
 use serde_json::Value;
 
+use crate::collab_handler::published_view::Caller;
 use crate::collab_handler::{self, AccessDecision};
 use crate::doc_store::DocStore;
 use crate::kb_query::KbQueryLimits;
@@ -181,10 +182,10 @@ pub async fn dispatch(
 pub async fn query_revisions(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
 ) -> Result<Value, McpError> {
-    reads::revisions(store, kb_id, principal, params).await
+    reads::revisions(store, kb_id, caller, params).await
 }
 
 /// `kb/query.get` with `revision` (D5, E9): that revision's frozen content
@@ -192,11 +193,11 @@ pub async fn query_revisions(
 pub async fn query_get_revision(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
     max_body_bytes: usize,
 ) -> Result<Value, McpError> {
-    reads::get_revision(store, kb_id, principal, params, max_body_bytes).await
+    reads::get_revision(store, kb_id, caller, params, max_body_bytes).await
 }
 
 /// What the gate established about the caller and the KB.
@@ -215,10 +216,10 @@ impl Gated {
     /// ADR-113 Amendment 5 P1: `principal`, the caller, is a reader of this
     /// KB (below editor, with review on), unless the KB's draft-read list
     /// names it (Amendment 6, G3).
-    pub(crate) fn reader(&self, principal: Option<&str>) -> bool {
+    pub(crate) fn reader(&self, caller: Caller<'_>) -> bool {
         self.policy.review_enabled
             && !self.role.includes(SyncRole::Editor)
-            && !self.policy.reads_drafts(principal)
+            && !self.policy.reads_drafts(caller)
     }
 
     /// Whether `principal` is named on this KB's reviewer or approver list as

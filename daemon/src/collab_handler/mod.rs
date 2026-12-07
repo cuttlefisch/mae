@@ -31,6 +31,7 @@ mod kb_governance;
 mod kb_history;
 mod kb_rename;
 pub use kb_history::https_read as history_https_read;
+pub use published_view::Caller;
 mod kb_id_guard;
 pub mod kb_lease;
 mod kb_membership;
@@ -2331,7 +2332,7 @@ async fn handle_doc_request_inner(
                 &request.method,
                 &params,
                 doc_store,
-                auth_principal,
+                Caller::keyed(auth_principal),
                 kb_query_limits,
             )
             .await

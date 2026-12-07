@@ -95,7 +95,14 @@ async fn every_malformed_parameter_is_refused_naming_it() {
         ),
     ];
     for (method, params, param) in cases {
-        let got = kb_query::dispatch(method, params, &doc_store, Some(LIST_VIEWER), limits()).await;
+        let got = kb_query::dispatch(
+            method,
+            params,
+            &doc_store,
+            crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
+            limits(),
+        )
+        .await;
         let err = match got {
             Err(e) => e,
             Ok(v) => panic!("{method} {params} was answered: {v}"),
@@ -120,7 +127,7 @@ async fn a_null_after_reads_as_the_first_page() {
                 "kb/query.list",
                 &params,
                 doc_store,
-                Some(LIST_VIEWER),
+                crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
                 limits(),
             )
             .await
@@ -142,7 +149,16 @@ async fn a_zero_search_limit_or_depth_is_still_clamped() {
     seed_listed_kb(&doc_store, KB, 3, &[]).await;
     let call = |method: &'static str, params: Value| {
         let doc_store = &doc_store;
-        async move { kb_query::dispatch(method, &params, doc_store, Some(LIST_VIEWER), limits()).await }
+        async move {
+            kb_query::dispatch(
+                method,
+                &params,
+                doc_store,
+                crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
+                limits(),
+            )
+            .await
+        }
     };
     let hits = call(
         "kb/query.search",

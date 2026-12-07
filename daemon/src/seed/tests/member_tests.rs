@@ -21,7 +21,7 @@ async fn reads(store: &DocStore, who: &Identity) -> bool {
         "kb/query.get",
         &params,
         store,
-        Some(&fp),
+        crate::collab_handler::Caller::keyed(Some(&fp)),
         KbQueryLimits::default(),
     )
     .await

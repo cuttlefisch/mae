@@ -4,6 +4,7 @@
 //! `handle_doc_request_inner` match (pure code motion — see that module's
 //! doc comment).
 
+use super::published_view::Caller;
 use super::*;
 use crate::member_label;
 
@@ -277,7 +278,9 @@ pub(super) async fn handle_kb_node_fetch(
     // ADR-113 Amendment 5: a reader gets the node's published revision, as
     // `kb/query.get` gives it, and never its document: no state, no
     // subscription. A node with none answers as a missing one.
-    if super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {
+    if super::published_view::is_reader(doc_store, &kb_id, Caller::keyed(auth_principal), transport)
+        .await
+    {
         let max = crate::kb_query::KbQueryLimits::default().max_body_bytes;
         let get = crate::review::published::get;
         return match get(doc_store, &kb_id, &node_id, auth_principal, max).await {

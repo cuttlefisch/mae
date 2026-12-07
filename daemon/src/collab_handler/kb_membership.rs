@@ -4,6 +4,7 @@
 //! `collab_handler/mod.rs`'s `handle_doc_request_inner` match (pure code
 //! motion — see that module's doc comment).
 
+use super::published_view::Caller;
 use super::*;
 use crate::member_label;
 
@@ -120,8 +121,13 @@ pub(super) async fn handle_kb_list(
                 let mut meta = meta;
                 // ADR-113 Amendment 5: the stored count includes unapproved
                 // nodes, so a reader is not given it.
-                if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport)
-                    .await
+                if super::published_view::is_reader(
+                    doc_store,
+                    kb_id,
+                    Caller::keyed(auth_principal),
+                    transport,
+                )
+                .await
                 {
                     if let Some(m) = meta.as_object_mut() {
                         m.remove("node_count");
@@ -375,7 +381,9 @@ async fn reader_join(
     kb_id: &str,
     (principal, transport): (Option<&str>, Transport),
 ) -> Option<serde_json::Value> {
-    if !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {
+    if !super::published_view::is_reader(doc_store, kb_id, Caller::keyed(principal), transport)
+        .await
+    {
         return None;
     }
     let epoch = match load_collection(doc_store, kb_id).await {
