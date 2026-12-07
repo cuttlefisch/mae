@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.272] - 2026-12-07
+
+
+
+
+### Testing
+
+- *(verify)* Golden fixtures both kernels are held to (ADR-123 D6) ([c9d7d89](https://github.com/cuttlefisch/mae/commit/c9d7d8917cd96a4cbed6c55047122c43a128b528))
+
 ## [0.14.271] - 2026-12-07
 
 
@@ -10,6 +19,10 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - *(verify)* The Lean checker gates the report (ADR-123 D1) ([2f9cfbc](https://github.com/cuttlefisch/mae/commit/2f9cfbccbe762e25657f83b50f4313be7bf9627a))
+
+### Miscellaneous
+
+- Bump version to 0.14.271 ([333622f](https://github.com/cuttlefisch/mae/commit/333622fcc687912f529e888446271ae0647cbca1))
 
 ## [0.14.270] - 2026-12-07
 
