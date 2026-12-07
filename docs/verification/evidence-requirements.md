@@ -149,6 +149,45 @@ Unknown is not a softer fail. It means the evidence does not decide the requirem
 the report lists what blocks it. The command exits non-zero on any unknown: 2, or 1 when something
 also failed. So a pipeline never reads "nothing failed" as "everything holds".
 
+## What a verdict rests on
+
+`mae-verify basis SNAPSHOT REPORT [OUT]` writes, for each requirement of a report, what its
+verdict rests on (`maeverify-basis/1`). It decides nothing and changes no verdict. Each row has a
+class:
+
+| Class | Meaning |
+|---|---|
+| `measured` | The verdict rests on at least one verified `observed` record. |
+| `documented` | It rests on verified `declared` or `attested` records, and on no observed one. |
+| `stated` | It rests on no record that counts: only on the snapshot's own attributes, such as a system map. |
+| `undecided` | The verdict is unknown, refused or not machine-checkable, so it rests on nothing. |
+
+A record that is `inferred`, or not known to be verified, is listed but counts for nothing.
+
+Each row also lists:
+- every object the verdict rests on;
+- the evidence records among them, with each record's method, `verified` and age (the instant
+  minus `collected_at`);
+- the oldest and newest of those ages;
+- the closure claims the verdict relied on, each with its age and its own basis.
+
+**"Rests on" is not "is mentioned by".** A pass rests on the objects that its certificate shows
+to exist, such as the record that a "there is a record that …" check finds, and the sources
+that an "at least N" check counts. A fail rests on its counterexample. Objects that a certificate only enumerates
+are never part of the basis: "for every", "there is no" and a refuted "at least N" check each of
+them against a closed kind. So in the example, `evidence.consistent` checks every record and
+rests on none of them, and `mfa.servers` does not rest on the assistant's inferred record that
+its "contradicted by none" check goes through. A pass of `mfa.servers` rests on the four records
+from the scanner and the identity provider, and is `measured`. A fail caused by a contradicting
+record rests on that server and that record.
+
+The evidence kind and its attribute names are the ones in this document by default. A catalogue
+that chose its own passes them with `--names NAMES.json`. A name the snapshot's schema does not
+declare is refused, rather than quietly making every row `stated`. The command checks each
+certificate again against the snapshot it is given. A report decided over another snapshot is
+refused, with exit status 3, and nothing is written. The exact rule is in
+`shared/verify/src/basis.rs`.
+
 ## Retention
 
 MAE holds hashes, not raw evidence.

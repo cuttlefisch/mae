@@ -656,6 +656,7 @@ Source: `shared/verify/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `api` | mod |
+| `basis` | mod |
 | `cert` | mod |
 | `define` | mod |
 | `formula` | mod |
