@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.275] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* Periodic checks in the daemon, gated by Lean (ADR-123 D11) ([80e9ccf](https://github.com/cuttlefisch/mae/commit/80e9ccfaba05b872e9468bfc17725932edebc458))
+
+### Bug Fixes
+
+- *(verify)* Bound every wait on the checker; keep run reasons out of the log ([9e16c71](https://github.com/cuttlefisch/mae/commit/9e16c71de88508db18e5bba584e80a7df7c02d12))
+- *(verify)* Pass the error closure by reference, as newer clippy asks ([381f84e](https://github.com/cuttlefisch/mae/commit/381f84e246c23de18734efb093cc7b9f20f83931))
+
+### Refactor
+
+- *(verify)* The checker's streams as one type ([df066ab](https://github.com/cuttlefisch/mae/commit/df066abcbea6f3ff76ce5ceebc421820a40bcea9))
+
+### Testing
+
+- *(kb)* A lease read back within its TTL, not across a second boundary ([1c37f55](https://github.com/cuttlefisch/mae/commit/1c37f55b924d274f61642abff9e9c2eb97d34273))
+- *(kb)* Keep the lease test under the function-length ceiling ([553a94f](https://github.com/cuttlefisch/mae/commit/553a94fb2491cc6150b98d0644f14e78aa50992b))
+
 ## [0.14.274] - 2026-12-07
 
 
@@ -10,6 +33,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(daemon)* `kb member list` prints the owner once ([3c2c35b](https://github.com/cuttlefisch/mae/commit/3c2c35b56d826bec5d721a0a5025a6ad5c833981))
+
+### Miscellaneous
+
+- Bump version to 0.14.274 ([0491208](https://github.com/cuttlefisch/mae/commit/04912080e6d8adcf9779040304f29c86565137c2))
 
 ## [0.14.273] - 2026-12-07
 
