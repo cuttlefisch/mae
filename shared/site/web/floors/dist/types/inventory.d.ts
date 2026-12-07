@@ -121,5 +121,10 @@ export interface InventoryRefs extends Inventory {
  * The inventory's references: stacks, members, panels, subnets and every end
  * are map nodes; every cited source is listed in `sources`. An error may name
  * any node (a model, a source), so its node is not checked.
+ *
+ * `sourcesListed` false: the model has no `sources` table, or an empty one,
+ * as a producer before E11 wrote it. Its citations are then not checked, so
+ * that model still draws, with no source shown for any row (inspect's
+ * `cite`); a table that lists sources and lacks a cited one is still refused.
  */
-export declare function checkInventory(m: InventoryRefs): void;
+export declare function checkInventory(m: InventoryRefs, sourcesListed?: boolean): void;

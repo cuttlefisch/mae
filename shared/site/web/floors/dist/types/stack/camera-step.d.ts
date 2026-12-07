@@ -80,6 +80,14 @@ export declare const TILT_MAX = 90;
 /** Half the fitted view to an eighth of it; as the existing mount. */
 export declare const ZOOM_MIN = 0.5;
 export declare const ZOOM_MAX = 8;
+/**
+ * SPIKE: the narrowest span, in world units, the canvas's shorter side may show.
+ * A stack's zoom is relative to its radius, so a fixed ZOOM_MAX stops a large
+ * stack short of its detail; past ZOOM_MAX, the limit is this span instead.
+ */
+export declare const MIN_VIEW_SPAN = 8;
+/** The zoom limit for a stack: ZOOM_MAX, or MIN_VIEW_SPAN across the shorter side if that is closer. */
+export declare const zoomMax: (bounds: Bounds) => number;
 /** One step of + / − or of one wheel notch, as the graph views use. */
 export declare const ZOOM_STEP = 1.25;
 /** The wheel delta, in px, of one notch in the main browsers (Chrome and Firefox report 100). */
