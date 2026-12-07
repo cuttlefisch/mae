@@ -5,6 +5,7 @@ mod apply_tests;
 mod attach_tests;
 mod attest_tests;
 mod export_tests;
+mod floor_inventory_tests;
 mod git_tests;
 mod glob_tests;
 mod hardening_tests;

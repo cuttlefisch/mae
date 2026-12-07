@@ -78,16 +78,12 @@ file = "daemon/src/review/acts.rs"
 find = '''                if store::acts_of(c, &id)?.iter().any(|(_, p)| *p == principal) {'''
 replace = '''                if false {'''
 
-[[mutant]]
-id = "daemon-review-pr5/set-moves-per-member"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_set_enters_into_force_whole_or_not_at_all)"
-ref = "D4: a set enters into force whole"
-[[mutant.edit]]
-file = "daemon/src/review/acts.rs"
-find = '''    let all_approved = members.iter().all(|m| m.state == "approved");'''
-replace = '''    let all_approved = true;'''
+# Retired (#1143): `daemon-review-pr5/set-moves-per-member` made approve's
+# in-transaction `all_approved` true. It is equivalent: `gated_set` already
+# saw every other member approved, a request's members are fixed when it is
+# made, and every transition out of `approved` (withdraw, reject) ends the
+# approving revision too, so its own `in_review` check refuses first. The
+# check stays in the code as a backstop; see the comment there.
 
 [[mutant]]
 id = "daemon-review-pr5/signed-pdf-not-awaited-on-approval"

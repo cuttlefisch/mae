@@ -328,7 +328,8 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 - **`kb/query.my_kbs` lists the caller's own KBs.** It takes no `kb_id` and answers
   `{"kbs": [{"kb_id", "title", "role", "encryption", "review_enabled"}]}`, sorted by `kb_id`: every KB
   on this daemon the token's principal may read as a member. `role` is `owner`, `editor` or `viewer`,
-  the same strings as membership; `title` is the KB's name, or `null`. `review_enabled` says whether
+  the same strings as membership; `title` is the newest name the KB's owner signed (`kb rename`,
+  `kb/rename`), else the name it was created with, or `null`. `review_enabled` says whether
   publication review (ADR-113) is on, never for an E2E KB, and reads as `true` if the policy cannot
   be read; a client routes on it, but it is not what keeps drafts from a reader. A permissive KB the caller has not
   joined is not listed, and nothing about other members is returned. Unlike the mTLS `kb/list`,
@@ -501,10 +502,37 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
   mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
   mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
+- **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
+  `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
+  entry records:
+  - when (Unix seconds), the action, the issuer, subject and fingerprint, and the kind before and
+    after;
+  - who: `cli` with the OS user that ran the command (the effective uid's name) and the command as
+    parsed, or `proof` with the key that proved itself on `POST /identity/bind`. The OS user is the
+    effective user: under `sudo` it is `root`, and under `sudo -u <daemon account>` it is that account,
+    so run `binding` as yourself where the file's permissions allow it.
+
+  A refused change logs nothing. Entries are hash-chained and the table refuses `UPDATE` and
+  `DELETE`. `binding log` exits `1` when either check fails, and says where:
+  - the chain: an entry edited, removed or re-hashed in the middle of the log;
+  - the table: replaying the log must give exactly the bindings in the table, so a binding
+    added, removed or changed in the table with no entry shows (a direct edit of the file, or an
+    older daemon or CLI still writing it). `bound_at` is not compared.
+
+  Fields are printed with control characters, the bidirectional overrides and `\` escaped, so
+  a subject cannot forge or hide a row. Two limits:
+  - **No history before it.** The log starts the first time a daemon with it opens the file. That
+    open writes one `baseline` entry (actor `daemon`) per binding then present. Changes made before
+    it are not recoverable.
+  - **Tamper-evident, not tamper-proof.** Whoever can write the file can drop the triggers and
+    rewrite the whole chain, and the table with it, consistently. That stays undetectable until the chain's head is signed
+    into the daemon's own chain (ADR-117 D7's last step, not built yet). Until then, keep a copy of
+    the printed head somewhere the daemon's account cannot write.
 
 #### Error kinds
 
@@ -550,7 +578,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `doc_kb_mismatch` | A KB node document whose address names a different KB from the request's `kb_id`. Every check runs against `kb_id`, so the write is refused. Send the KB the document belongs to. | `sync/update` | — |
 | `doc_not_found` | A document that must already exist does not. | `sync/*`, `docs/*` | — |
 | `cannot_remove_owner` | `kb/remove_member` named the owner. | `kb/remove_member` | — |
-| `signer_unavailable` | This daemon cannot sign the membership op: no signing identity, not the KB's owner, or no signed log. | `kb/set_governance`, `kb/revoke` | — |
+| `signer_unavailable` | This daemon cannot sign the membership op: no signing identity, not the KB's owner, or no signed log. | `kb/set_governance`, `kb/rename`, `kb/revoke` | — |
 | `subject_not_member` | `kb/revoke` named someone who is not a current member. | `kb/revoke` | — |
 | `not_authenticated` | The method needs an authenticated principal. | `kb/query.self_token`, `kb/query.my_wrapped_key` | — |
 | `not_operator` | A daemon-local administrative method called by a principal other than this daemon's operator. | `kb/blocklist`, `kb/block_principal`, `kb/unblock_principal` | — |
@@ -1035,6 +1063,63 @@ unverifiable. Times are RFC 3339 UTC (`2026-11-25`, `2026-11-25T10:30:00Z`). Unt
 exist, `verify` checks the chains only: it does not detect a record rewritten by someone able to
 recompute its hashes, nor a chain's last rows removed from the database.
 
+### Periodic checks (`[verify]`, ADR-123 D11)
+
+The daemon can decide a catalogue of requirements against a KB on a schedule, as `kb_verify` does
+in the editor, with the Lean checker as the gate: a pass or a fail stands only when the Lean
+checker accepts its certificate. **None by default.** Everything a check runs is named here, and
+only here: no client, agent or KB can name a program for the daemon to run or change what it
+decides (principle #16).
+
+```toml
+[verify]
+lean_checker = "/opt/mae/maeverify-check"   # absolute; built by `lake build maeverify-check`
+lean_checker_sha256 = "…"                   # optional: refuse any other build
+lean_timeout_secs = 120                     # required: a checker still running is stopped
+results_dir = "/var/lib/mae/verify"         # absolute; created owner-only
+
+[[verify.check]]
+name = "mfa"                                # a-z, 0-9, '-': names the check's directory
+kb = "map"                                  # registered name, instance uuid or collab id
+mapping = "/etc/mae/verify/mapping.json"    # maeverify-map/1, read on every run
+catalogue = "/etc/mae/verify/catalogue.json"  # maeverify-catalogue/1, read on every run
+# level = "media"                           # when the catalogue has levels
+interval_secs = 86400                       # required, at least 60
+```
+
+Neither the timeout nor the interval has a default: how long a catalogue takes on this host is a
+measurement, and how stale a result may be is the requirement owner's decision. Each check runs
+when the daemon starts and then every `interval_secs`. A check still running when it falls due
+again is not started twice. A setting that is missing or wrong stops the daemon at start-up.
+`--check-config` reports the same problems, and also opens the checker (and checks its pin) and
+reads every mapping and catalogue, as a run would. Nothing waits on the checker past its limit: a
+checker still running is stopped with every process it started. If it exits but leaves a process
+holding its output, that process is stopped too. One that has left the checker's process group is
+abandoned, and the run records an error.
+
+**A run decides through Lean or records why it did not.** It never falls back to the Rust kernel
+alone. Each run is a directory, `<results_dir>/<check>/<UTC time>/`, written under a temporary name
+and renamed into place once complete:
+
+- `run.json`: the check, the KB, the time, the SHA-256 of the mapping, catalogue and snapshot, the
+  kernels and the Lean checker's SHA-256, and the counts. If the run did not decide, it holds
+  `"outcome": "error"` and the reason instead.
+- When the run decided: `snapshot.json` (the exact text the report names by its hash, so anyone can
+  re-check a verdict), `report.json`, `oscal.json`, and `projection.json` (the projection's
+  diagnostics and the closure claims it dropped).
+
+`<results_dir>/<check>/latest.json` is the newest `run.json`. Nothing is ever deleted. Results hold
+the KB's facts, so directories are `0700` and files `0600`. The log line `verify check decided`
+carries the counts. Two `ERROR` lines are worth an alert: `verify check did not decide`, and
+`verify check decided, but the kernels disagree` (one of the two kernels has a defect). Both name the
+run's directory. The log never carries why a run did not decide, since that may quote the KB; the
+reason is in the run's `run.json`.
+
+**What a run does not read.** A run does not read a KB that is end-to-end encrypted, or one whose
+encryption it cannot establish: a shared KB whose collection it cannot load, or one marked shared
+without a collab id. The daemon holds no key to that content. Such a run is an error record. A
+KB attached to its org files (ADR-110) is read, but as incomplete, so no closure claim stands on it.
+
 ### `doctor`'s exit code is a readiness verdict, not a liveness probe
 
 `doctor` ends with `verdict: OK` (exit 0) or `verdict: N problem(s) — this instance
@@ -1436,8 +1521,29 @@ as the daemon.
 identity owns (its owner manages it), a role other than `viewer`/`editor` (ownership is not
 transferred here), the owner as the member, and a member that is not a key fingerprint. Like
 `token mint`, it acts as the KB's owner: it is a command for the operator only. The operator socket
-serves these three commands and nothing else; the KB socket the editor uses does not serve them, and
+serves these three commands, `kb rename` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
 no MCP tool or Scheme primitive reaches them (CLAUDE.md principle #16).
+
+### Renaming a seeded KB: `mae-daemon kb rename`
+
+```bash
+mae-daemon kb rename --kb-id notes --title "Mapa de red"
+```
+
+Changes the name a KB **this daemon owns** is listed by (`kb/query.my_kbs`'s `title`). The KB's id,
+its addresses and its content do not change. The name is a record the daemon signs as the KB's owner,
+kept in the collection outside the membership op-log; every peer checks the signature and that the
+signer is the KB's anchored owner, and lists the newest such name. A name nobody but the owner signed
+is never listed, however it reached the collection.
+
+- Like `kb member`, it goes through the operator socket when the daemon runs (connected sessions get
+  the change at once) and writes the store under its lock when it is stopped.
+- It refuses, writing nothing: a KB another identity owns, an empty title, one over 200 bytes, and
+  one with a control character.
+- An editor or daemon older than renames keeps showing the name the KB was created with; it reads
+  everything else, membership included, as before.
+- An owner renames over collab with `kb/rename {kb_id, title}`, refused (`signer_unavailable`) unless
+  this daemon is the KB's owner. Operator-only on the command line, like `kb member`.
 
 ### A KB's content anchor: `mae-daemon kb anchor`
 

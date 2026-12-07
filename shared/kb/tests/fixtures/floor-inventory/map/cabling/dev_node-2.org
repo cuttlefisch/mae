@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dev:node-2
+:KIND: device
+:INSTALLED_IN: [[id:room:server][server]]
+:END:
+#+title: Cluster node 2
+

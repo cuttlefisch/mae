@@ -1,9 +1,10 @@
 //! Baseline comparison and report rendering.
 //!
 //! The baseline is what makes this a *ratchet* rather than a wall of
-//! pre-existing failures. What it gates changed in 2026-08 — see below.
+//! pre-existing failures. What it flags changed in 2026-08, and in 2026-12 it
+//! stopped failing CI at all — see below.
 //!
-//! # What is gated, and why it is no longer file size
+//! # What is flagged, and why it is no longer file size
 //!
 //! **File size is measured and reported, never gated.** It was gated until
 //! 2026-08-25, and the evidence against that is in-repo and one-sided:
@@ -32,7 +33,7 @@
 //! sets ESLint's `max-lines` to `off`, and `checkpatch.pl` has no length check
 //! at all.
 //!
-//! **Function length and nesting depth are gated instead.** They are per-item,
+//! **Function length and nesting depth are flagged instead.** They are per-item,
 //! so they cannot drift, cannot be inherited from `main`, and are actionable in
 //! the way Tricorder requires: *"the problem should be obvious and actionable
 //! when pointed out."* "This 1,271-line function has a 78-arm match" is; "this
@@ -42,12 +43,21 @@
 //! That band was MAE's own invention — RuboCop todo files, PHPStan/Psalm/
 //! Android-lint baselines, betterer and mypy-baseline are all exact — and it is
 //! what produced the drift-then-blame failure.
+//!
+//! # Why a flag, not a failure (2026-12-07)
+//!
+//! A ceiling is a prompt to look, not a verdict. A function a few lines over
+//! the ceiling and well structured is fine as it is; trimming a comment to get
+//! under the number (which a failing gate invites) makes nothing better. One
+//! that needs structural recomposition is restructured. So `--check` reports
+//! each flag, raises it as a GitHub warning on the PR, and exits 0; the
+//! reviewer decides, and `bless` records a function judged fine.
 
 use crate::scan::{FileMetrics, FUNCTION_CEILING, NESTING_CEILING};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Per-file structural debt that IS gated. Monotonic: neither value may rise.
+/// Per-file structural debt that IS flagged. Monotonic: neither value may rise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Structure {
     /// Longest function in the file, in lines.
@@ -79,7 +89,7 @@ pub struct Baseline {
     /// +96%.
     #[serde(default)]
     pub accepted: BTreeMap<String, usize>,
-    /// path -> accepted structural debt. **This is what gates CI.**
+    /// path -> accepted structural debt. **This is what CI flags against.**
     #[serde(default)]
     pub accepted_structure: BTreeMap<String, Structure>,
 }
@@ -95,11 +105,19 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// Only the first two block CI. `Resolved` is good news and is reported
-    /// as guidance, never as a failure — otherwise fixing a file would break
-    /// the build, which would teach exactly the wrong lesson.
-    pub fn is_failure(&self) -> bool {
+    /// The first two are flags for review (never a failure: see main.rs).
+    /// `Resolved` is good news, reported as guidance.
+    pub fn is_flag(&self) -> bool {
         !matches!(self, Verdict::Resolved { .. })
+    }
+
+    /// The file the verdict is about.
+    pub fn path(&self) -> &str {
+        match self {
+            Verdict::NewViolation { path, .. }
+            | Verdict::Grew { path, .. }
+            | Verdict::Resolved { path } => path,
+        }
     }
 
     pub fn describe(&self) -> String {
@@ -117,11 +135,11 @@ impl Verdict {
 fn describe_structure(now: &Structure, was: Option<&Structure>) -> Option<String> {
     let mut parts = Vec::new();
     match was {
-        // Baselined: an increase fails only if it is ALSO over the ceiling.
+        // Baselined: an increase flags only if it is ALSO over the ceiling.
         // Exact — no tolerance band.
         //
         // The second half of that condition is not a softening; without it the
-        // gate fails changes that are entirely fine. A file enters the baseline
+        // gate flags changes that are entirely fine. A file enters the baseline
         // because ONE metric breached, and every other metric on it would then be
         // frozen at whatever value it happened to hold — `remote_hub.rs` was
         // failed for nesting 2 → 3 against a ceiling of 4. That is precisely the
@@ -234,8 +252,8 @@ pub fn summarise(metrics: &[FileMetrics]) -> String {
 /// pre-existing population, and failing all of them at once would be an
 /// unactionable wall rather than a ratchet). Surfacing them here is what makes
 /// them visible at all — nothing enforced or reported them before.
-/// Re-baseline. Records BOTH the gated structural debt and the reported line
-/// counts, so the size report keeps working while only structure gates.
+/// Re-baseline. Records BOTH the flagged structural debt and the reported line
+/// counts, so the size report keeps working while only structure is flagged.
 pub fn bless(metrics: &[FileMetrics], note: &str) -> Baseline {
     Baseline {
         note: note.to_string(),
@@ -267,6 +285,51 @@ pub fn worst_offenders(metrics: &[FileMetrics], limit: usize) -> Vec<String> {
         .collect()
 }
 
+/// One flag as a line of the report, naming the file's longest function.
+pub fn flag_line(v: &Verdict, longest_fn: &str) -> String {
+    if longest_fn.is_empty() {
+        v.describe()
+    } else {
+        format!("{} (longest: fn {longest_fn})", v.describe())
+    }
+}
+
+/// One flag as a GitHub Actions warning on its file: shown on the PR, never
+/// failing the job.
+pub fn annotation(v: &Verdict, longest_fn: &str) -> String {
+    format!(
+        "::warning file={},title=Structural flag (review)::{}",
+        escape_property(v.path()),
+        escape_data(&flag_line(v, longest_fn))
+    )
+}
+
+/// The job summary: every flag and what it asks.
+/// Each flag comes with the name of its file's longest function.
+pub fn step_summary(flags: &[(&Verdict, &str)]) -> String {
+    let mut s = String::from("### Structural flags (review, not a failure)\n\n");
+    for (v, longest_fn) in flags {
+        s.push_str(&format!("- `{}`\n", flag_line(v, longest_fn)));
+    }
+    s.push_str(
+        "\nA few lines over in a well-structured function is fine: record it with \
+         `make audit-metrics-bless`. One that needs structural recomposition is restructured.\n",
+    );
+    s
+}
+
+/// A workflow command's message, escaped as the runner expects.
+fn escape_data(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+/// A workflow command's property value, escaped as the runner expects.
+fn escape_property(s: &str) -> String {
+    escape_data(s).replace(':', "%3A").replace(',', "%2C")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,30 +354,30 @@ mod tests {
     }
 
     /// **The property the whole change exists for.** A file may grow without
-    /// limit in LINES; only its structure is gated. Under the old model this
+    /// limit in LINES; only its structure is flagged. Under the old model this
     /// was a `Grew` failure, and it is what made unrelated PRs fail.
     #[test]
-    fn a_file_that_only_grew_in_lines_does_not_fail() {
+    fn a_file_that_only_grew_in_lines_is_not_flagged() {
         let v = compare(
             &[metric("crates/a/src/big.rs", 14_516, 40, 3)],
             &baselined("crates/a/src/big.rs", 40, 3),
         );
-        assert!(v.iter().all(|x| !x.is_failure()), "{v:?}");
+        assert!(v.iter().all(|x| !x.is_flag()), "{v:?}");
     }
 
     #[test]
-    fn a_new_file_with_an_over_long_function_fails() {
+    fn a_new_file_with_an_over_long_function_is_flagged() {
         let v = compare(
             &[metric("crates/a/src/new.rs", 100, FUNCTION_CEILING + 1, 1)],
             &Baseline::default(),
         );
         assert!(matches!(v.as_slice(), [Verdict::NewViolation { .. }]), "{v:?}");
-        assert!(v[0].is_failure());
+        assert!(v[0].is_flag());
         assert!(v[0].describe().contains("fn"), "{}", v[0].describe());
     }
 
     #[test]
-    fn a_new_file_that_nests_too_deep_fails() {
+    fn a_new_file_that_nests_too_deep_is_flagged() {
         let v = compare(
             &[metric("crates/a/src/new.rs", 100, 10, NESTING_CEILING + 1)],
             &Baseline::default(),
@@ -323,10 +386,10 @@ mod tests {
     }
 
     /// Exact, not proportional — a single extra line on the longest function
-    /// fails. The old ±10% band is precisely what let debt drift sub-threshold
+    /// is flagged. The old ±10% band is precisely what let debt drift sub-threshold
     /// until an unrelated PR was the straw.
     #[test]
-    fn one_more_line_on_an_accepted_function_fails_with_no_tolerance_band() {
+    fn one_more_line_on_an_accepted_function_is_flagged_with_no_tolerance_band() {
         let v = compare(
             &[metric("crates/a/src/big.rs", 900, 121, 3)],
             &baselined("crates/a/src/big.rs", 120, 3),
@@ -341,7 +404,7 @@ mod tests {
             &[metric("crates/a/src/big.rs", 3000, 120, 6)],
             &baselined("crates/a/src/big.rs", 120, 6),
         );
-        assert!(v.iter().all(|x| !x.is_failure()), "{v:?}");
+        assert!(v.iter().all(|x| !x.is_flag()), "{v:?}");
     }
 
     /// Improving must never fail the build — that would teach the wrong lesson.
@@ -352,7 +415,7 @@ mod tests {
             &baselined("crates/a/src/big.rs", 300, 9),
         );
         assert!(matches!(v.as_slice(), [Verdict::Resolved { .. }]), "{v:?}");
-        assert!(!v[0].is_failure());
+        assert!(!v[0].is_flag());
     }
 
     /// A file `syn` could not parse reports ZEROES for these fields. Counting
@@ -396,7 +459,7 @@ mod tests {
             &baselined(path, 120, 2),
         );
         assert_eq!(
-            v.iter().filter(|x| x.is_failure()).count(),
+            v.iter().filter(|x| x.is_flag()).count(),
             0,
             "growth below the ceiling is not debt: {v:?}"
         );
@@ -405,7 +468,7 @@ mod tests {
     /// ...but crossing the ceiling still fails, so the fix above did not
     /// disable the gate.
     #[test]
-    fn growth_that_crosses_the_ceiling_still_fails() {
+    fn growth_that_crosses_the_ceiling_is_still_flagged() {
         let path = "crates/a/src/mixed.rs";
         let v = compare(
             &[metric(path, 900, 120, crate::scan::NESTING_CEILING + 1)],
@@ -420,12 +483,50 @@ mod tests {
     /// An already-breaching metric getting worse is the case the baseline exists
     /// for, and must still fail.
     #[test]
-    fn an_already_breaching_metric_getting_worse_still_fails() {
+    fn an_already_breaching_metric_getting_worse_is_still_flagged() {
         let path = "crates/a/src/big.rs";
         let v = compare(&[metric(path, 900, 514, 2)], &baselined(path, 513, 2));
         assert!(
             v.iter().any(|x| matches!(x, Verdict::Grew { .. })),
             "a 513 → 514 line function is exactly what the baseline guards: {v:?}"
         );
+    }
+
+    /// A flag reaches the PR as a GitHub warning on its file, naming the
+    /// function to review. The runner reads a workflow command per line and
+    /// splits its properties on `,` and `:`, so an unescaped message could
+    /// start a second command and an unescaped path would be cut short.
+    #[test]
+    fn a_flag_becomes_a_warning_with_escaped_file_and_message() {
+        let v = Verdict::NewViolation {
+            path: "crates/a:b,c/new.rs".to_string(),
+            what: "longest fn 81 (ceiling 80)\n::error::x 100%".to_string(),
+        };
+        let a = annotation(&v, "spawn");
+        assert!(
+            a.starts_with("::warning file=crates/a%3Ab%2Cc/new.rs,title="),
+            "{a}"
+        );
+        // One line, so the runner never sees `::error` at the start of one.
+        assert!(!a.contains('\n') && !a.contains('\r'), "{a}");
+        assert!(a.contains("%0A::error"), "{a}");
+        assert!(a.contains("100%25"), "{a}");
+        assert!(a.contains("(longest: fn spawn)"), "{a}");
+    }
+
+    #[test]
+    fn the_summary_lists_every_flag_and_how_to_judge_it() {
+        let a = Verdict::NewViolation {
+            path: "x.rs".into(),
+            what: "nesting 6>5".into(),
+        };
+        let b = Verdict::Grew {
+            path: "y.rs".into(),
+            what: "longest fn 90 → 91".into(),
+        };
+        let s = step_summary(&[(&a, ""), (&b, "run")]);
+        assert!(s.contains("`NEW  x.rs — nesting 6>5`"), "{s}");
+        assert!(s.contains("(longest: fn run)"), "{s}");
+        assert!(s.contains("audit-metrics-bless"), "{s}");
     }
 }

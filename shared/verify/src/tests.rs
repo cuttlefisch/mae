@@ -10,7 +10,7 @@ use crate::model::Snapshot;
 use crate::oracle::{candidates, complete, eval, Rng};
 use crate::prove::{prove, Outcome};
 
-const POLICY: Policy = Policy {
+pub(crate) const POLICY: Policy = Policy {
     max_closure_age: 1_000,
 };
 
@@ -527,6 +527,16 @@ impl Gen<'_> {
     }
 }
 
+/// A random formula over the test schema's kinds (`host`, `flow`, `ev`).
+pub(crate) fn random_formula(rng: &mut Rng, depth: usize) -> String {
+    Gen {
+        rng,
+        vars: Vec::new(),
+        next: 0,
+    }
+    .formula(depth)
+}
+
 fn random_cell(rng: &mut Rng, val: Json) -> Option<Json> {
     match rng.below(4) {
         0 => None,             // unknown
@@ -535,7 +545,7 @@ fn random_cell(rng: &mut Rng, val: Json) -> Option<Json> {
     }
 }
 
-fn random_snapshot(rng: &mut Rng) -> Snapshot {
+pub(crate) fn random_snapshot(rng: &mut Rng) -> Snapshot {
     let mut objects = Vec::new();
     let hosts = 1 + rng.below(4);
     for i in 0..hosts {
@@ -599,7 +609,13 @@ fn random_snapshot(rng: &mut Rng) -> Snapshot {
 }
 
 /// Every verdict the kernel accepts holds on `n` random completions.
-fn holds_on_completions(s: &Snapshot, f: &Formula, claim: bool, rng: &mut Rng, n: usize) {
+pub(crate) fn holds_on_completions(
+    s: &Snapshot,
+    f: &Formula,
+    claim: bool,
+    rng: &mut Rng,
+    n: usize,
+) {
     let cands = candidates(s, f);
     for _ in 0..n {
         let m = complete(s, POLICY, &cands, 3, rng);
@@ -612,7 +628,7 @@ fn holds_on_completions(s: &Snapshot, f: &Formula, claim: bool, rng: &mut Rng, n
 }
 
 /// Perturb one node of a certificate's JSON.
-fn mutate(rng: &mut Rng, v: &mut Json, ids: &[String]) -> bool {
+pub(crate) fn mutate(rng: &mut Rng, v: &mut Json, ids: &[String]) -> bool {
     match v {
         Json::Array(a) if !a.is_empty() => match rng.below(4) {
             0 => {

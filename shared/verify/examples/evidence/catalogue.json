@@ -1,0 +1,98 @@
+{
+  "format": "maeverify-catalogue/1",
+  "max_closure_age": 86400,
+  "definitions": [
+    {
+      "name": "fresh",
+      "params": [
+        "?at",
+        "?max"
+      ],
+      "body": "(and (<= ?at instant) (<= (- instant ?at) ?max))"
+    },
+    {
+      "name": "trusted",
+      "params": [
+        "?e"
+      ],
+      "body": "(and (= (attr ?e verified) #t) (or (= (attr ?e method) \"observed\") (= (attr ?e method) \"declared\") (= (attr ?e method) \"attested\")))"
+    },
+    {
+      "name": "usable",
+      "params": [
+        "?e",
+        "?max"
+      ],
+      "body": "(and (trusted ?e) (fresh (attr ?e collected_at) ?max))"
+    },
+    {
+      "name": "says",
+      "params": [
+        "?e",
+        "?a",
+        "?claim",
+        "?v"
+      ],
+      "body": "(and (same (to ?e) ?a) (= (attr ?e claim) ?claim) (= (attr ?e holds) ?v))"
+    },
+    {
+      "name": "shown",
+      "params": [
+        "?n",
+        "?a",
+        "?claim",
+        "?max"
+      ],
+      "body": "(at-least ?n (s source) (exists (e evidence) (and (same (from e) s) (says e ?a ?claim #t) (usable e ?max))) name)"
+    },
+    {
+      "name": "contradicted",
+      "params": [
+        "?a",
+        "?claim",
+        "?max"
+      ],
+      "body": "(exists (e evidence) (and (says e ?a ?claim #f) (usable e ?max)))"
+    },
+    {
+      "name": "four-eyes",
+      "params": [
+        "?x"
+      ],
+      "body": "(exists (ap approved-by) (and (same (from ap) ?x) (= (attr (to ap) class) \"person\") (forall (pf performed-by) (implies (same (from pf) ?x) (not (same (to pf) (to ap)))))))"
+    },
+    {
+      "name": "executed",
+      "params": [
+        "?p"
+      ],
+      "body": "(exists (x execution) (and (exists (o of) (and (same (from o) x) (same (to o) ?p))) (= (attr x verified) #t) (fresh (attr x at) (attr ?p period)) (four-eyes x)))"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "inventory.reconciled",
+      "quote": "The asset inventory is reconciled daily against at least two independent inventories.",
+      "formula": "(exists (r reconciliation) (and (fresh (attr r at) 86400) (<= 2 (attr r inventories))))"
+    },
+    {
+      "id": "mfa.servers",
+      "quote": "Every server enforces multi-factor authentication, shown by two independent sources within 30 days and contradicted by none.",
+      "formula": "(forall (a asset) (implies (= (attr a class) \"server\") (and (shown 2 a \"mfa\" 2592000) (not (contradicted a \"mfa\" 2592000)))))"
+    },
+    {
+      "id": "evidence.consistent",
+      "quote": "No two usable records disagree about the same claim on the same asset.",
+      "formula": "(forall (e evidence) (forall (f evidence) (not (and (same (to e) (to f)) (= (attr e claim) (attr f claim)) (not (= (attr e holds) (attr f holds))) (usable e 2592000) (usable f 2592000)))))"
+    },
+    {
+      "id": "procedures.four-eyes",
+      "quote": "Every procedure is executed within its period, with a verified record, and approved by a person other than anyone who performed it.",
+      "formula": "(forall (p procedure) (executed p))"
+    },
+    {
+      "id": "staff.trained",
+      "quote": "Staff with administrative access are trained annually."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: sw:solo-1
+:KIND: switch
+:INSTALLED_IN: [[id:room:server][server]]
+:HAS_MODEL: [[id:hw:sw24][SW24]]
+:STACK_POSITION: 1
+:END:
+#+title: Lone switch 1
+A stackable model standing alone: it names its own position. Its one stated
+row takes its speed and media from the model.
+#+NAME: ports
+| port   | status  |
+|--------+---------|
+| 1/ge-1 | planned |
+

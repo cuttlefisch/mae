@@ -2,6 +2,241 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.275] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* Periodic checks in the daemon, gated by Lean (ADR-123 D11) ([80e9ccf](https://github.com/cuttlefisch/mae/commit/80e9ccfaba05b872e9468bfc17725932edebc458))
+
+### Bug Fixes
+
+- *(verify)* Bound every wait on the checker; keep run reasons out of the log ([9e16c71](https://github.com/cuttlefisch/mae/commit/9e16c71de88508db18e5bba584e80a7df7c02d12))
+- *(verify)* Pass the error closure by reference, as newer clippy asks ([381f84e](https://github.com/cuttlefisch/mae/commit/381f84e246c23de18734efb093cc7b9f20f83931))
+
+### Refactor
+
+- *(verify)* The checker's streams as one type ([df066ab](https://github.com/cuttlefisch/mae/commit/df066abcbea6f3ff76ce5ceebc421820a40bcea9))
+
+### Testing
+
+- *(kb)* A lease read back within its TTL, not across a second boundary ([1c37f55](https://github.com/cuttlefisch/mae/commit/1c37f55b924d274f61642abff9e9c2eb97d34273))
+- *(kb)* Keep the lease test under the function-length ceiling ([553a94f](https://github.com/cuttlefisch/mae/commit/553a94fb2491cc6150b98d0644f14e78aa50992b))
+
+## [0.14.274] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* `kb member list` prints the owner once ([3c2c35b](https://github.com/cuttlefisch/mae/commit/3c2c35b56d826bec5d721a0a5025a6ad5c833981))
+
+### Miscellaneous
+
+- Bump version to 0.14.274 ([0491208](https://github.com/cuttlefisch/mae/commit/04912080e6d8adcf9779040304f29c86565137c2))
+
+## [0.14.273] - 2026-12-07
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* A member's stored label never holds a key ([634a35b](https://github.com/cuttlefisch/mae/commit/634a35b08a832c4fe6dadf9ca71f9e615d0934de))
+
+### Miscellaneous
+
+- Bump version to 0.14.273 ([6f86ecf](https://github.com/cuttlefisch/mae/commit/6f86ecfe375bf0ed346e29facc074daf959a0ce5))
+
+## [0.14.272] - 2026-12-07
+
+
+
+
+### Testing
+
+- *(verify)* Golden fixtures both kernels are held to (ADR-123 D6) ([c9d7d89](https://github.com/cuttlefisch/mae/commit/c9d7d8917cd96a4cbed6c55047122c43a128b528))
+
+### Miscellaneous
+
+- Bump version to 0.14.272 ([1595c74](https://github.com/cuttlefisch/mae/commit/1595c74864e67ca68c171390506b79b8095d0228))
+
+## [0.14.271] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* The Lean checker gates the report (ADR-123 D1) ([2f9cfbc](https://github.com/cuttlefisch/mae/commit/2f9cfbccbe762e25657f83b50f4313be7bf9627a))
+
+### Miscellaneous
+
+- Bump version to 0.14.271 ([333622f](https://github.com/cuttlefisch/mae/commit/333622fcc687912f529e888446271ae0647cbca1))
+
+## [0.14.270] - 2026-12-07
+
+
+
+
+### Features
+
+- *(review)* Kb/review.in_force, requester labels, requests end on entry into force ([a9bf3a8](https://github.com/cuttlefisch/mae/commit/a9bf3a80d327e91914001006de80b8cfd0297f93))
+- *(daemon)* The binding log, an attributed record of every binding change (ADR-117 D7) ([076048c](https://github.com/cuttlefisch/mae/commit/076048c3a17a1721deb9d55d2dbb01b8b18b6e4b))
+
+### Bug Fixes
+
+- *(deps)* Serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 ([ed328f7](https://github.com/cuttlefisch/mae/commit/ed328f7e372ed1c9ccb538d28cdc7d5d2eb64f57))
+
+### Miscellaneous
+
+- Bump version to 0.14.269 ([7db2f9c](https://github.com/cuttlefisch/mae/commit/7db2f9ca7e1f4501e69a2ecb348bec91f92eb465))
+- Bump version to 0.14.270 ([1c2ba98](https://github.com/cuttlefisch/mae/commit/1c2ba98f8cfbbdc9958333b3b06a60a13e735847))
+
+## [0.14.268] - 2026-12-07
+
+
+
+
+### Features
+
+- *(kb)* The owner renames a KB with a signed name record (#1118 A2) ([0d5cb35](https://github.com/cuttlefisch/mae/commit/0d5cb35681096cb8afd81a5c628265cc2cad0d96))
+
+### Testing
+
+- *(mutants)* Name the continuation test for the continuation-guard mutant (#1154) ([bea8a8d](https://github.com/cuttlefisch/mae/commit/bea8a8d4b63930119bb3b1c7161de44dbb63ccf7))
+- *(mutants)* Retire the equivalent set-moves-per-member mutant (#1143) ([d1fee29](https://github.com/cuttlefisch/mae/commit/d1fee2914238df559e39534597962e2f3b715c66))
+- *(mae-mcp)* Lift the Windows quarantine on the dead-PID lock test (#1128) ([b7ca75d](https://github.com/cuttlefisch/mae/commit/b7ca75d520ff1a1fc8261008a86ce997703d3069))
+- *(scheme)* Keep the strings alive in the char-index identity test ([861ee93](https://github.com/cuttlefisch/mae/commit/861ee937e5f29643f353a2ae51ed5cde37b8f7fb))
+
+### Miscellaneous
+
+- Bump version to 0.14.268 ([379e303](https://github.com/cuttlefisch/mae/commit/379e30308b0ec9ee4419bbcb96682228bfa2800e))
+
+## [0.14.267] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* Lean checker executable, Rust/Lean differential test, CI gate ([f3058b1](https://github.com/cuttlefisch/mae/commit/f3058b1ba690c330bf74d5cb542af0880d137125))
+
+### Bug Fixes
+
+- *(verify)* Select a projected kind by the node's kind as written ([c9d6ab5](https://github.com/cuttlefisch/mae/commit/c9d6ab5861f524e405826c3952aa25825d296d24))
+
+### Miscellaneous
+
+- Bump version to 0.14.267 ([ba99623](https://github.com/cuttlefisch/mae/commit/ba9962304c33c1b7891c662002d265ba9127e7f1))
+
+### Floors
+
+- Rank node names by shape, cap Home's floor-label room ([b4f4d5f](https://github.com/cuttlefisch/mae/commit/b4f4d5f99cc43aa0a05deafce3b529574f444646))
+- Fold crowded rooms into their count at Home ([bc32e64](https://github.com/cuttlefisch/mae/commit/bc32e64a03ae14bba1807e78ed1f57f6c741c898))
+
+## [0.14.266] - 2026-12-06
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.266 ([cb2f6e7](https://github.com/cuttlefisch/mae/commit/cb2f6e751b8da4a2f6a69246b757df4976f03ffc))
+
+### Daemon
+
+- Serve kb/query.floor_model on the collab listener; no_map_type ([c7cb9b7](https://github.com/cuttlefisch/mae/commit/c7cb9b7d9ad6719c9e3d61a14fb677e8cd75cbba))
+- Pin the refusal kind; aim the reader mutant at its guard ([9a4bbd7](https://github.com/cuttlefisch/mae/commit/9a4bbd79c595e32eac8a3716b44ca6c27529cc51))
+- Keep the collab dispatcher from growing ([6d24583](https://github.com/cuttlefisch/mae/commit/6d245837d3fc0cade21642e0d9067e94beac3661))
+
+## [0.14.265] - 2026-12-06
+
+
+
+
+### Bug Fixes
+
+- *(review)* Anchor ids resolve in the published view through published revisions ([c219421](https://github.com/cuttlefisch/mae/commit/c21942184b027b9bea246f90c209d1154b33c956))
+- *(review)* Published anchors rebuild incrementally, one at a time ([cf153a0](https://github.com/cuttlefisch/mae/commit/cf153a07accea1852b05b8fff18a2efff9ce72b8))
+
+### Testing
+
+- *(floors)* The inventory fixture is in seed form and seeds to its golden ([ad3c19c](https://github.com/cuttlefisch/mae/commit/ad3c19c9d7320290eaca9361d1eef8f819c4c6d6))
+- *(review)* Published anchor reuse is keyed by source and version ([1cc4797](https://github.com/cuttlefisch/mae/commit/1cc47976bde0d4174f17cb5cc42e5870d39f2365))
+
+### Miscellaneous
+
+- Bump version to 0.14.265 ([0aefcd4](https://github.com/cuttlefisch/mae/commit/0aefcd499b8c4bfaa8f2a3da92448f6b299f843f))
+
+## [0.14.264] - 2026-12-06
+
+
+
+
+### Features
+
+- *(verify)* Export a decision as OSCAL 1.1.3 assessment results (ADR-123 D8) ([21365fc](https://github.com/cuttlefisch/mae/commit/21365fcd68e66f891f9d2b9596e985fc10020384))
+
+### Documentation
+
+- *(verify)* What a collector must provide, held to a worked example (ADR-123 D7) ([9303ea5](https://github.com/cuttlefisch/mae/commit/9303ea55879e98d6804eb255fbad78b0d8f2bc53))
+
+### Miscellaneous
+
+- Bump version to 0.14.264 ([fe698cd](https://github.com/cuttlefisch/mae/commit/fe698cdb6a1a8c7c3c90e3ab31d63c3b1eaf5128))
+
+## [0.14.263] - 2026-12-06
+
+
+
+
+### Bug Fixes
+
+- *(mutants)* Re-anchor tool-not-dispatched on dispatch_more ([88ff775](https://github.com/cuttlefisch/mae/commit/88ff7756314a26c95e9176c3aed80cfa13edbc88))
+
+### Miscellaneous
+
+- Bump version to 0.14.263 ([85a99f4](https://github.com/cuttlefisch/mae/commit/85a99f4c86abc1548b23931717d74e6ceb44b2bd))
+
+### Verify
+
+- Project a KB into a snapshot through a declared mapping ([234dd66](https://github.com/cuttlefisch/mae/commit/234dd66625519a87d4b06387312e075e3c35fff8))
+- Close the projection review's findings ([15c660f](https://github.com/cuttlefisch/mae/commit/15c660f6dfdfbb112282fb04cd24862e92bb6e81))
+
+## [0.14.262] - 2026-12-05
+
+
+
+
+### Features
+
+- *(verify)* Mae-verify kernel, prover and tests (ADR-123 V1) ([0bc8c3f](https://github.com/cuttlefisch/mae/commit/0bc8c3f46257042dff1f1fd959b237fd0fbe1936))
+- *(verify)* Catalogues, definitions and the editor's surfaces (ADR-123 V4, V5) ([b5985a5](https://github.com/cuttlefisch/mae/commit/b5985a57d371b15271cfeefb4ab96b5611514434))
+
+### Bug Fixes
+
+- *(verify)* A requirement that is not machine-checkable never exits 0 ([3f8d934](https://github.com/cuttlefisch/mae/commit/3f8d934f2f1f2030c4c74151d1606a8511ba7635))
+
+### Refactor
+
+- *(verify)* Split long functions under the length and nesting ceilings ([ade5d1c](https://github.com/cuttlefisch/mae/commit/ade5d1c71c7ac44688bebb9f029177169994f15c))
+
+### Testing
+
+- *(verify)* Forge certificates against the kernel's rule boundaries ([e33f3a5](https://github.com/cuttlefisch/mae/commit/e33f3a5060c774ab3629dcc2983044a97877721b))
+
+### Miscellaneous
+
+- Bump version to 0.14.262 ([8c7a254](https://github.com/cuttlefisch/mae/commit/8c7a254557384f25ebdc8c371629d99fe4b9d729))
+
+### Verify
+
+- Mark the CLI crate root experimental ([56592db](https://github.com/cuttlefisch/mae/commit/56592db09b4aa51bbb88430f2b193ac1d51dc3a7))
+
 ## [0.14.261] - 2026-12-05
 
 
@@ -11,6 +246,10 @@ All notable changes to this project will be documented in this file.
 
 - *(scheme)* Free compiled code once nothing can run it ([11d778f](https://github.com/cuttlefisch/mae/commit/11d778f6f8674c9b4d22949d5485533a9b299b19))
 - *(scheme)* A full collection walks hash tables and continuations ([c887110](https://github.com/cuttlefisch/mae/commit/c8871101c009ce8edf63d6991eefe3f67a034c9b))
+
+### Miscellaneous
+
+- Bump version to 0.14.261 ([c5e22a4](https://github.com/cuttlefisch/mae/commit/c5e22a456e3d9ae6a48c8aa2d9361af8b7786240))
 
 ## [0.14.260] - 2026-12-05
 

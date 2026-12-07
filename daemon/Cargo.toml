@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.261"
+version = "0.14.275"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -47,6 +47,9 @@ mae-org = { path = "../shared/org" }
 mae-kbtypes = { path = "../shared/kbtypes" }
 # ADR-119: the web core, for the live KB site (`site`).
 mae-site = { path = "../shared/site" }
+# ADR-123 D11: periodic checks, gated by the Lean checker. `kb` is the store
+# read shared with the editor's `kb_verify`.
+mae-verify = { path = "../shared/verify", features = ["kb"] }
 # ADR-119 D12: the editor's grammars plus the site's own, to highlight source
 # blocks (`site_highlight`).
 mae-syntax = { path = "../shared/syntax", features = ["site-grammars"] }

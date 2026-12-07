@@ -1,0 +1,20 @@
+:PROPERTIES:
+:ID: fw:edge
+:KIND: firewall
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U41
+:END:
+#+title: Edge firewall
+#+NAME: ports
+| port        | peer             | peer_port | mode  | vlan               | parent   | ip           | subnet                      |
+|-------------+------------------+-----------+-------+--------------------+----------+--------------+-----------------------------|
+| wan1        |                  |           |       |                    |          | 198.51.100.2 |                             |
+| port1       | [[id:sw:s1][s1]] | ge-3      | trunk |                    |          |              |                             |
+| port1.10    |                  |           |       | [[id:vlan:10][10]] | port1    | 192.0.2.1    | [[id:net:servers][servers]] |
+| port1.20    |                  |           |       | [[id:vlan:20][20]] | port1    | 198.51.100.1 | [[id:net:office][office]]   |
+| internal    |                  |           |       |                    |          |              |                             |
+| port2       |                  |           |       |                    | internal |              |                             |
+| port3       | [[id:sw:l1][l1]] | ge-24     |       |                    | internal |              |                             |
+| internal.30 |                  |           |       | [[id:vlan:30][30]] | internal | 203.0.113.1  | [[id:net:lab][lab]]         |
+

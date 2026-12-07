@@ -1,0 +1,70 @@
+# ADR-113: a request ends when its set enters force (every path goes through
+# acts::enter_into_force_now), `pending` lists only requests with a member
+# still open, and `kb/review.in_force` (C10) pages the documents in force and
+# names people by label only. Tests: daemon review::tests::in_force_tests.
+
+[[mutant]]
+id = "review-in-force/force-leaves-request-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(entering_force_ends_the_request_on_the_act_and_on_approval)"
+ref = "ADR-113 D4: a request whose set entered force is ended, in the same write"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    store::end_request(c, request_id, at, "in_force")?;'''
+replace = '''    let _ = (&request_id, at);'''
+
+[[mutant]]
+id = "review-in-force/pending-reads-the-end-alone"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_request_already_in_force_on_an_older_daemon_is_not_pending)"
+ref = "ADR-113 D8: a request in force on an older daemon is not pending"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''                         AND r.state IN ('in_review', 'approved'))'''
+replace = '''                         AND r.state IS NOT NULL)'''
+
+[[mutant]]
+id = "review-in-force/no-next-page"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(in_force_lists_each_document_in_force_once_to_a_reader)"
+ref = "ADR-113 C10: in_force is paged with an opaque cursor"
+[[mutant.edit]]
+file = "daemon/src/review/in_force.rs"
+find = '''        .then(|| page.get(limit - 1).map(|r| hex::encode(&r.rev.node_id)))'''
+replace = '''        .then(|| None::<String>)'''
+
+[[mutant]]
+id = "review-in-force/publisher-as-principal"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(in_force_lists_each_document_in_force_once_to_a_reader)"
+ref = "ADR-117 D8: a reader sees labels, never principals"
+[[mutant.edit]]
+file = "daemon/src/review/in_force.rs"
+find = '''        "publisher": r.published_by.as_deref().and_then(|p| labels.label(p)),'''
+replace = '''        "publisher": r.published_by.clone(),'''
+
+[[mutant]]
+id = "review-in-force/requester-as-principal"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(pending_names_the_requester_by_label)"
+ref = "ADR-117 D8: requested_by is a label, never a principal"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''                "requested_by": { "label": labels.label(&q.requester) },'''
+replace = '''                "requested_by": { "label": Some(q.requester.clone()) },'''
+
+[[mutant]]
+id = "review-in-force/fingerprint-label-shown"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_label_that_is_or_holds_a_key_is_never_shown)"
+ref = "ADR-117 D1/D8: a label that is or holds a key is never shown (review finding)"
+[[mutant.edit]]
+file = "daemon/src/review/in_force.rs"
+find = '''        m.retain(|_, l| crate::member_label::shows_no_principal(l, &keys));'''
+replace = '''        m.retain(|_, l| { let _ = &keys; !l.trim().is_empty() });'''

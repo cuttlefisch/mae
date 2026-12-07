@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 except the OSCAL export, and V5 except the KB projection.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06, and the daemon's periodic checks (D11) on 2026-12-07.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -188,6 +188,18 @@ them are formulas, so they are inside the proof rather than in glue code:
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
   hash, the signer's identity) into objects. It never decides trust, freshness or precedence.
+  It is not built yet. Until it is, `verified` is what the snapshot's author wrote.
+
+**What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
+over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the
+shared definitions (`fresh`, `trusted`, `usable`, `shown`, `contradicted`, `four-eyes`,
+`executed`). A test applies every gap the document lists, from an inferred record to self-approval,
+and holds the verdicts to the ones the document states.
+
+Building it found one rule a collector must know. To refute "at least N sources", the kernel needs
+the source kind closed. A closed evidence log is not enough, because the kernel does not reason
+that a new source would have no evidence. Sources are owned by the catalogue, so their register is
+closed.
 
 ### D8. The report never says "compliant"
 
@@ -198,18 +210,168 @@ not machine-checkable at all. A pass over an empty domain is flagged as vacuous.
 exported in the shape of OSCAL assessment results (observations from evidence, one finding per
 requirement), so it can travel to tools that read that format.
 
+**The OSCAL export** (`mae_verify::oscal`, OSCAL 1.1.3) is built on these rules:
+- **Only a pass is `satisfied`.** A fail, an unknown, a refusal and a requirement with no formula
+  are all `not-satisfied` (reason `fail` for a fail, `other` otherwise). Each finding carries the
+  verdict as a property in the namespace `urn:mae:verify`, so a reader that sees only the state
+  never takes "not shown to fail" for "holds". A vacuous pass is `satisfied` and flagged.
+- **Only what the prover examined is observed.** A pass, a fail or an unknown gets one observation
+  (method `TEST`, collected at the snapshot's instant), with the formula's hash, and the blockers
+  and closure claims in its remarks. A refusal or a requirement with no formula observed nothing,
+  so it gets none.
+- **There is no assessment plan.** `import-ap` names the catalogue by its SHA-256 and says so.
+- **The inputs are named by hash.** The result carries the SHA-256 of the snapshot text and the
+  catalogue text, and of the report file `mae-verify run` writes for them, so anyone can re-decide
+  the inputs and compare.
+- **Every UUID is version 5**, derived from those hashes. The same inputs always export the same
+  document, and a different decision gets a different one.
+- **The export refuses rather than rewrites what OSCAL cannot carry:** a requirement id that is not
+  an ASCII token, a level that is not an OSCAL string, and an instant outside 1900–2999.
+  - OSCAL's tokens admit any Unicode letter. Checking that exactly needs Unicode category tables,
+    which the standard library lacks, so the export accepts only the ASCII subset.
+- **Certificates are not copied.** They live in the report the `report-sha256` property names.
+
+The output validates against NIST's published JSON schema for assessment results 1.1.3. The check
+used Python `jsonschema`, with `\p{L}` and `\p{N}` rewritten into the Unicode classes of Python's
+`re`; five deliberately broken documents were each refused.
+
 ### D9. Surfaces
 
 The same core (`mae_verify::api`, JSON text in and out) serves:
-- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-check`, `verify-check-reason` and
-  `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
-- **A `mae-verify` command** for pipelines: `run` and `check`. Exit 0 when every verdict passes, 1 on
+- **Scheme**, as the `(mae verify)` library: `verify-run`, `verify-oscal`, `verify-check`,
+  `verify-check-reason` and `verify-formula-hash`, all pure. A snapshot is built as Scheme data and encoded with `json-encode`.
+- **A `mae-verify` command** for pipelines: `run`, `oscal` (the same decision, written as OSCAL
+  assessment results) and `check`. Exit 0 when every verdict passes, 1 on
   any fail, 2 on any unknown, refusal or requirement that is not machine-checkable (so a gate never
   reads "nothing failed" as "everything holds"), 3 on an input error.
-- **The MCP tool `verify_run`**, read-only and pure.
+- **The MCP tool `verify_run`**, read-only and pure; `format: "oscal"` returns the OSCAL export.
+- **The MCP tool `kb_verify`**, read-only: projects a registered KB through a mapping (D10) and
+  decides a catalogue against the result. `verify-project` is the same projection from Scheme, over
+  nodes the caller supplies.
+- **The daemon's periodic checks** (D11): the same projection and decision on a schedule, through
+  the Lean checker.
 
-None of them evaluates a formula any other way. Projecting a KB's nodes into a snapshot, by a mapping
-declared as data, is not built yet.
+None of them evaluates a formula any other way.
+
+**Which kernels checked a report.** Every report names them (`gate.kernels`, report format `/2`). The
+Lean checker gates a report through `mae-verify run|oscal --lean EXE`: each pass and fail is sent to
+it as well, one it does not accept becomes unknown and is counted as a kernel disagreement, the report
+records the checker's SHA-256, and a checker that cannot be run or does not answer every case gives
+exit status 3 and no report. The editor's surfaces report `rust` alone: an editor option naming a
+program would let an agent choose what runs (principle #16). Lean gates reports where the operator
+names the program: the command line, and the daemon's periodic checks (D11), whose configuration no
+client or agent can write.
+
+### D10. Projecting a KB into a snapshot
+
+The evidence MAE holds is KB nodes. A **mapping** (`maeverify-map/1`) says, as data kept beside the
+catalogue, how nodes become a snapshot. `mae_verify::project` is pure; `kb_verify` reads one
+registered KB's store, which is its truth (ADR-110), and calls it.
+
+**What a mapping declares.**
+- **Each kind's selector:** a tag, a property equal to a value, or the node's **kind as written**
+  (`{"kind": "vm"}`, ADR-114 D1), matched exactly. Never the store's kind enum, which reads a domain
+  kind back as `note`: the adapter passes the written kind only when the store knows it and it still
+  names the stored kind, and a `kind` selector never chooses a node whose written kind is unknown
+  (each such node is reported). This is the only selector that works on a seeded KB, written one
+  file per node: a file node's `:KIND:` is a field, not a property, so a property selector on `kind`
+  chooses nothing there. A node that two selectors choose refuses the projection, and **every kind
+  whose selector chose no node is reported**: an empty kind and a selector that matches nothing read
+  alike in every verdict, so only the diagnostic (and, for a closed kind, the count) tells them apart.
+- **Each attribute's property and type.** A `values` table maps written words to values. `date` reads
+  an org date into an `int`, at an offset the mapping must state (`utc_offset_minutes`, between −12:00
+  and +14:00), since an org date carries none. The offset is fixed: in a zone with daylight saving,
+  dates of the other season read an hour off. The summer offset reads every date at its earliest,
+  which is the conservative choice for `as_of` and for freshness.
+- **Relation kinds**, in two forms: a node whose two properties name its ends (an edge with
+  attributes), or the KB's links of one rel between two kinds.
+- **Null words, per attribute**, which mean known absent for that attribute only: a word that is
+  null for one attribute can be a real symbol of another.
+- **Closure claims:** the kind; its basis nodes; the basis's property holding `as_of`; and the
+  property holding the **count** of objects the basis found.
+
+**Information lost is unknown, never a guess.** A random-KB test checks this against the completions
+oracle: damaging a KB never flips a verdict, and every verdict decided on the damaged KB holds on the
+whole one.
+- An absent property is unknown, and a null word is `null`. A value that does not read as its type,
+  or a key written twice in different case, is unknown, with a diagnostic.
+- An edge whose end cannot be placed (no such node, a node of another kind, not exactly one node) is
+  dropped, and its relation kind can no longer be claimed closed. Dropping an edge from an open kind
+  is sound, since a completion can add it back. Dropping one from a closed kind would prove a
+  separation the system does not have.
+- A closure claim is dropped, leaving the kind open, when:
+  - the adapter could not read the whole KB;
+  - the kind lost an edge;
+  - a basis node was not projected;
+  - a basis node has no readable `as_of` or count;
+  - the count differs from the number of objects projected. Only the count can notice a node whose
+    selector was mistyped, which otherwise leaves its kind without a trace.
+- Every dropped claim, edge and unread value is reported, by node.
+
+**What it cannot catch, stated.**
+- **A mistyped symbol** is a valid, different symbol. A `values` table (an enumerated vocabulary)
+  turns it into unknown. Without one, two sources, one of them misspelt, count as two.
+- **A closure claim** is only as good as the reconciliation behind it. The report names each claim
+  it used.
+- **KB content is declared evidence**, not verified evidence (D7). A requirement that needs verified
+  evidence cannot be met by a projected attribute alone.
+
+**What the KB must hold** for a requirement to be decided rather than unknown:
+- every object of a kind the requirement quantifies over, carrying that kind's selector;
+- each attribute the formula reads, written as a property in a form its type reads;
+- an explicit null word where a fact is known not to hold;
+- for each kind a `forall`, `no-path` or count-based fail needs closed, a reconciliation node that
+  states when it was made and how many it found;
+- for a relation used by `no-path`, every edge, with both ends resolvable.
+
+**Reading the store.** The bulk load skips rows it cannot read, silently, and it and the id list
+both skip a node whose title is empty. The adapter therefore compares the load with every row of the
+store, fetches each missing node on its own, and marks the read incomplete for any that fails. Edges
+are derived from each node's own text by the store's own derivation, not read from cached link rows,
+which a stale or unparseable row can shorten silently. A KB attached to its org files (ADR-110),
+whose files are its truth, is read as incomplete: its store may lag them, so no closure claim stands
+on it.
+
+**Time.** `kb_verify` decides at the time it reads the KB, and the result states that time. It takes
+no instant: the KB is read as it is now, and an earlier instant would make a stale reconciliation
+look fresh. The pure surfaces keep the instant as an input, because their caller supplies the
+snapshot too.
+
+**Residency (ADR-048).** `kb_verify` reads the one KB it names and is gated on it. For a
+`local_models_only` KB and a requester that is not local, it refuses outright and never projects
+part of the KB: a KB with nodes withheld is an incomplete read.
+
+### D11. Periodic checks in the daemon
+
+A requirement holds or fails as its evidence changes and ages, so a verdict computed once goes stale.
+The daemon therefore decides catalogues against KBs on a schedule, and the Lean checker is the gate
+for every run.
+
+- **The operator names everything a check runs**, in `daemon.toml`'s `[verify]`: the Lean checker's
+  path (optionally pinned by SHA-256), its time limit, a results directory, and for each check the KB,
+  the mapping, the catalogue, the level and the interval. No KB, client or agent can name a program
+  for the daemon to run, or change what a check decides (principle #16). This is why Lean runs here
+  rather than behind an editor option. The time limit and the interval have no defaults: one is a
+  measurement of the host, the other the requirement owner's decision. An interval is at least
+  60 seconds, how often the scheduler looks for due checks.
+- **A run decides through Lean, or records why it did not.** A checker that is missing, is not the
+  pinned build, does not finish within its limit, or answers out of protocol gives an error record
+  and no report. A run never falls back to the Rust kernel alone. A checker past its limit is stopped
+  with every process it started.
+- **The read is D10's.** The store is read whole by the same code `kb_verify` uses
+  (`mae_verify::kb`, a feature of this crate, not a copy). A KB attached to its org files is read as
+  incomplete. The run is decided at the time of the read, and its time is recorded.
+- **What the daemon cannot read, it does not judge.** A KB that is end-to-end encrypted, by its signed
+  op-log or its collection's own flag, gives an error record, and so does a shared KB whose collection
+  cannot be loaded. The daemon holds no key to such content, and a projection of ciphertext would be
+  a snapshot of nothing that still looks like an answer.
+- **Each run is a record.** It is a directory written under a temporary name and renamed into place
+  once complete, never overwritten, never deleted by the daemon, and owner-only. It holds the run
+  record (every input's SHA-256, the kernels, the checker's SHA-256, the counts, or the error), the
+  snapshot exactly as hashed, the report, its OSCAL export, and the projection's diagnostics.
+
+**Not decided here:** publishing results into a KB, or exposing them over the daemon's API. Both are
+later surfaces over the same records.
 
 ## Prior art
 
@@ -257,8 +419,8 @@ declared as data, is not built yet.
 | V1 | `shared/verify`: model and loading, formula parser and type checker, kernel, prover, brute-force oracle and mutation tests |
 | V2 | Lean: model, completions, checker, soundness and consistency proofs, the axiom gate, the executable checker; golden fixtures shared with V1 |
 | V3 | Differential testing in CI, path-filtered to `shared/verify/` |
-| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built. The OSCAL export is not built yet |
-| V5 | Scheme library, the `mae-verify` command, the MCP tool: built. Projection of a KB into a snapshot: not built yet |
+| V4 | Catalogue: levels, refinement checked as conjunction, replacement, requirements that are not machine-checkable, definitions (expanded before type checking; parameters are `?name`; a definition uses only earlier ones; an argument a definition's binder would capture is refused; expansions are bounded). Built, with the OSCAL export (D8) |
+| V5 | Scheme library, the `mae-verify` command, the MCP tools, and the projection of a KB into a snapshot (D10): built |
 | V6 | A worked catalogue for one real measure, run end to end by a team that uses it (outside this repo) |
 
 ## Adversarial tests (principle #14)

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: dev:media-2
+:KIND: device
+:INSTALLED_IN: [[id:rack:s2][s2]]
+:RACK_U: shelf U9-10
+:END:
+#+title: Media converter 2

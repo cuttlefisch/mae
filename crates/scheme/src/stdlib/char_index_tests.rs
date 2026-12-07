@@ -51,19 +51,32 @@ fn indexing_agrees_with_walking_the_string() {
     }
 }
 
-/// Many long strings of one length, made and dropped in turn: every answer is
-/// still its own string's (a stale index would answer for another).
+/// Many long strings of one length, all kept alive, so the cache always holds
+/// other live strings' indexes: every answer is still its own string's, first
+/// when each is new and again in reverse, past the cache's size. A string
+/// made and dropped in turn would not test this: its entry is gone before the
+/// next string is indexed, so an index matched to the wrong string would
+/// never be found (#1181 made literals freed, and the mutant survived).
 #[test]
 fn an_index_never_answers_for_another_string() {
     let mut rt = SchemeRuntime::new().unwrap();
     let mut g = Pcg32::new(9, STREAM);
+    let mut lasts = Vec::new();
     for round in 0..40 {
         let s = mixed(&mut g, 120);
         let last: char = s.chars().last().unwrap();
+        rt.eval(&format!("(define s{round} {})", lit(&s))).unwrap();
         let got = rt
-            .eval(&format!("(char->integer (string-ref {} 119))", lit(&s)))
+            .eval(&format!("(char->integer (string-ref s{round} 119))"))
             .unwrap();
         assert_eq!(got, (last as u32).to_string(), "round {round}");
+        lasts.push(last);
+    }
+    for (round, last) in lasts.iter().enumerate().rev() {
+        let got = rt
+            .eval(&format!("(char->integer (string-ref s{round} 119))"))
+            .unwrap();
+        assert_eq!(got, (*last as u32).to_string(), "again, round {round}");
     }
     assert!(cached_entries() <= ENTRIES);
 }

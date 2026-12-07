@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: rt:lab
+:KIND: router
+:INSTALLED_IN: [[id:rack:l2][l2]]
+:RACK_U: U24
+:END:
+#+title: Lab router
+#+NAME: ports
+| port |
+|------|
+| ge0  |
+| ge1  |

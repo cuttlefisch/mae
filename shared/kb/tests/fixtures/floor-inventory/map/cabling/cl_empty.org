@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: cl:empty
+:KIND: cluster
+:END:
+#+title: Empty cluster
+No hosts, so no hull: a VM placed in it is drawn nowhere special.
+

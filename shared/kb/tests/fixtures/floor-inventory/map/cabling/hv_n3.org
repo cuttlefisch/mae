@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: hv:n3
+:KIND: hypervisor
+:RUNS_ON: [[id:dev:node-2][node-2]]
+:END:
+#+title: Hypervisor N3
+Outside the cluster.
+

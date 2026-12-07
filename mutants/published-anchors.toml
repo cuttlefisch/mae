@@ -1,0 +1,104 @@
+# #1148: a headline id resolves in the published view through published
+# revisions only (`review::published_anchors`, `review::published::get`). A
+# reader-access path, so one mutant per guard, each named for the test that
+# must catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "published-anchors/no-lookup"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_resolves_a_published_headline_and_never_a_draft_one)"
+ref = "the published view resolves a headline id to its published node"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    let Some((_, revision)) = super::published_anchors::locate(store, kb_id, node_id).await? else {'''
+replace = '''    let Some((_, revision)) = None::<(String, String)> else {'''
+
+[[mutant]]
+id = "published-anchors/first-holder"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_published_holders_count_and_two_are_never_settled_by_a_pick)"
+ref = "two published holders are an ambiguity, never a pick"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        if count >= 2 {'''
+replace = '''        if count >= 3 {'''
+
+[[mutant]]
+id = "published-anchors/stale-cache"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_review_event_moves_the_published_claims)"
+ref = "a review event moves the published claims at once"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''    let hit = |head: &Head| cached(store, kb_id).filter(|(h, _)| h == head);'''
+replace = '''    let hit = |_head: &Head| cached(store, kb_id);'''
+
+[[mutant]]
+id = "published-anchors/no-recheck"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(claims_read_before_a_supersession_never_serve_the_new_revision)"
+ref = "claims read before a supersession never serve the new revision"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        if let Some(r) = now.last().filter(|r| revs.contains(&r.revision_id)) {'''
+replace = '''        if let Some(r) = now.last() {'''
+
+[[mutant]]
+id = "published-anchors/unreadable-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unreadable_source_makes_one_holder_or_none_a_fault)"
+ref = "an unreadable in-force source makes one holder or none a fault"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        if self.unreadable > 0 {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "published-anchors/no-reuse"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a rebuild decodes only the revisions it has not read from the same source"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''            let read = match kept {'''
+replace = '''            let read = match None::<&Read> {'''
+
+[[mutant]]
+id = "published-anchors/kept-after-force"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a revision no longer in force holds no claim"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        let mut revs = BTreeMap::new();'''
+replace = '''        let mut revs = old.map(|o| o.revs.clone()).unwrap_or_default();'''
+
+[[mutant]]
+id = "published-anchors/unreadable-ignored-e2e"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_damaged_published_source_is_a_fault_never_an_absence)"
+ref = "a damaged published source is a fault through kb/query.get"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''        if self.unreadable > 0 {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "published-anchors/reuse-ignores-source"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebuild_reads_only_what_it_has_not_read)"
+ref = "a reading is kept only for the same source"
+[[mutant.edit]]
+file = "daemon/src/review/published_anchors.rs"
+find = '''                (&k.source_sha256, &k.node_id, &k.version)
+                    == (&r.source_sha256, &r.node_id, &r.version)'''
+replace = '''                k.node_id == r.node_id'''

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: area:ground
+:KIND: area
+:LOCATED_IN: [[id:building:one][one]]
+:END:
+#+title: Ground floor
+

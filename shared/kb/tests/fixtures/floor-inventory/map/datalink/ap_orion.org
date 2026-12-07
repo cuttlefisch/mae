@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID: ap:orion
+:KIND: access-point
+:INSTALLED_IN: [[id:room:orion][orion]]
+:END:
+#+title: Access point Orion
+#+NAME: ports
+| port  | peer                          | peer_port | vlan               | parent | ssid        |
+|-------+-------------------------------+-----------+--------------------+--------+-------------|
+| eth0  | [[id:sw:s1][s1]]              | ge-5      |                    |        |             |
+| wlan0 | [[id:dev:laptop-1][laptop-1]] |           | [[id:vlan:20][20]] | eth0   | north-staff |
+

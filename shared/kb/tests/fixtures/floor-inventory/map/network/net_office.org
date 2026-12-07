@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: net:office
+:KIND: subnet
+:END:
+#+title: Office 198.51.100.0/24
+

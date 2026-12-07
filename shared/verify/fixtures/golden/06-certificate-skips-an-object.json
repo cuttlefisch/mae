@@ -1,0 +1,132 @@
+{
+ "format": "maeverify-golden/1",
+ "about": "A certificate for a forall must name every object: skipping b, or naming a twice, is refused; b is the counterexample.",
+ "snapshot": {
+  "format": "maeverify/1",
+  "instant": 100,
+  "schema": {
+   "kinds": {
+    "host": {
+     "attrs": {
+      "level": "int",
+      "mfa": "bool",
+      "zone": "sym"
+     }
+    },
+    "flow": {
+     "attrs": {
+      "crosses": "bool",
+      "port": "int"
+     },
+     "from": "host",
+     "to": "host"
+    },
+    "ev": {
+     "attrs": {
+      "src": "sym",
+      "at": "int",
+      "ok": "bool"
+     }
+    }
+   }
+  },
+  "closed": [
+   {
+    "kind": "host",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "flow",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "ev",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   }
+  ],
+  "objects": [
+   {
+    "id": "a",
+    "kind": "host",
+    "attrs": {
+     "mfa": true
+    }
+   },
+   {
+    "id": "b",
+    "kind": "host",
+    "attrs": {
+     "mfa": false
+    }
+   },
+   {
+    "id": "r",
+    "kind": "ev"
+   }
+  ]
+ },
+ "max_closure_age": 1000,
+ "formula": "(forall (h host) (= (attr h mfa) #t))",
+ "verdict": "fail",
+ "certificates": [
+  {
+   "name": "skips-b",
+   "claim": true,
+   "cert": {
+    "c": "each",
+    "items": [
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  },
+  {
+   "name": "a-twice",
+   "claim": true,
+   "cert": {
+    "c": "each",
+    "items": [
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     },
+     {
+      "id": "a",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  },
+  {
+   "name": "prover",
+   "claim": false,
+   "cert": {
+    "c": "witness",
+    "id": "b",
+    "p": {
+     "c": "atom"
+    }
+   },
+   "accepted": true
+  }
+ ]
+}

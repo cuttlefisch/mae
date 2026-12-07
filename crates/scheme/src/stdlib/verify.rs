@@ -7,14 +7,19 @@
 //! passing an empty one.
 //!
 //! - `(verify-run SNAPSHOT CATALOGUE [LEVEL])` → the report, as JSON text.
+//! - `(verify-oscal SNAPSHOT CATALOGUE [LEVEL])` → the same decision as OSCAL
+//!   assessment results, as JSON text (ADR-123 D8).
 //! - `(verify-check SNAPSHOT FORMULA CLAIM CERTIFICATE MAX-CLOSURE-AGE)` →
 //!   `#t` when the kernel accepts the certificate, else `#f`.
 //! - `(verify-check-reason …)`, same arguments → `#f` when accepted, else
 //!   why the kernel refused it.
 //! - `(verify-formula-hash SNAPSHOT FORMULA)` → the SHA-256 a report binds.
+//! - `(verify-project NODES MAPPING INSTANT)` → a KB's nodes projected into a
+//!   snapshot (ADR-123 D10): the snapshot, the diagnostics, and the closure
+//!   claims dropped, as JSON text.
 //!
 //! An input that cannot be read raises an error; a refused certificate does
-//! not. All four are pure: no I/O, no editor state.
+//! not. All six are pure: no I/O, no editor state.
 //!
 //! @stability: experimental
 
@@ -28,9 +33,11 @@ use crate::vm::Vm;
 
 const EXPORTS: &[&str] = &[
     "verify-run",
+    "verify-oscal",
     "verify-check",
     "verify-check-reason",
     "verify-formula-hash",
+    "verify-project",
 ];
 
 fn fail(name: &str, e: String) -> LispError {
@@ -56,6 +63,22 @@ fn check_args(name: &str, args: &[Value]) -> Result<Result<(), String>, LispErro
     .map_err(|e| fail(name, e))
 }
 
+/// `(NAME SNAPSHOT CATALOGUE [LEVEL])`: decide through `f`, which returns
+/// JSON text.
+fn decide(
+    name: &str,
+    args: &[Value],
+    f: fn(&str, &str, Option<&str>) -> Result<String, String>,
+) -> Result<Value, LispError> {
+    let level = match args.get(2) {
+        Some(l) => Some(l.as_str()?.to_string()),
+        None => None,
+    };
+    f(args[0].as_str()?, args[1].as_str()?, level.as_deref())
+        .map(Value::string)
+        .map_err(|e| fail(name, e))
+}
+
 /// Register the procedures as globals and as the `(mae verify)` library.
 pub fn register(vm: &mut Vm) {
     vm.register_fn(
@@ -63,15 +86,14 @@ pub fn register(vm: &mut Vm) {
         "Decide a catalogue against a snapshot (both JSON text), at LEVEL when given; return the report as JSON text. Every pass or fail in it carries a certificate the kernel checked.",
         Arity::Multi(vec![2, 3]),
         tier::PURE,
-        |args: &[Value]| {
-            let level = match args.get(2) {
-                Some(l) => Some(l.as_str()?.to_string()),
-                None => None,
-            };
-            mae_verify::api::run_json(args[0].as_str()?, args[1].as_str()?, level.as_deref())
-                .map(Value::string)
-                .map_err(|e| fail("verify-run", e))
-        },
+        |args: &[Value]| decide("verify-run", args, mae_verify::api::run_json),
+    );
+    vm.register_fn(
+        "verify-oscal",
+        "Decide a catalogue against a snapshot as verify-run does, and return the report as OSCAL assessment results (JSON text). A finding is satisfied only for a pass the kernel checked; every other verdict is not-satisfied.",
+        Arity::Multi(vec![2, 3]),
+        tier::PURE,
+        |args: &[Value]| decide("verify-oscal", args, mae_verify::api::oscal_json),
     );
     vm.register_fn(
         "verify-check",
@@ -101,6 +123,21 @@ pub fn register(vm: &mut Vm) {
             mae_verify::api::formula_hash(args[0].as_str()?, args[1].as_str()?)
                 .map(Value::string)
                 .map_err(|e| fail("verify-formula-hash", e))
+        },
+    );
+    vm.register_fn(
+        "verify-project",
+        "Project a KB's nodes (JSON text, maeverify-kbnodes/1) through a mapping (JSON text, maeverify-map/1) at INSTANT (unix seconds); return the snapshot, the diagnostics and the closure claims dropped, as JSON text.",
+        Arity::Fixed(3),
+        tier::PURE,
+        |args: &[Value]| {
+            let instant = match &args[2] {
+                Value::Int(n) => *n,
+                other => return Err(LispError::type_error("integer", other.type_name())),
+            };
+            mae_verify::api::project_json(args[0].as_str()?, args[1].as_str()?, instant)
+                .map(Value::string)
+                .map_err(|e| fail("verify-project", e))
         },
     );
 
@@ -161,6 +198,35 @@ mod tests {
     }
 
     #[test]
+    fn a_catalogue_is_exported_as_oscal_from_scheme() {
+        let doc = report(&mut vm(), "(verify-oscal snap cat)");
+        let findings = doc["assessment-results"]["results"][0]["findings"]
+            .as_array()
+            .unwrap();
+        let states: Vec<(&str, &str)> = findings
+            .iter()
+            .map(|f| {
+                (
+                    f["target"]["target-id"].as_str().unwrap(),
+                    f["target"]["status"]["state"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        // The unknown is not satisfied: an open kind never exports as held.
+        assert_eq!(
+            states,
+            [
+                ("mfa", "not-satisfied"),
+                ("any", "satisfied"),
+                ("ev", "not-satisfied")
+            ]
+        );
+        assert!(vm()
+            .eval("(verify-oscal snap cat \"no-such-level\")")
+            .is_err());
+    }
+
+    #[test]
     fn a_certificate_is_checked_and_a_forged_one_refused() {
         let mut vm = vm();
         let r = report(&mut vm, "(verify-run snap cat)");
@@ -187,6 +253,39 @@ mod tests {
                 .unwrap(),
             Value::Bool(false)
         );
+    }
+
+    const NODES: &str = r#"{"format":"maeverify-kbnodes/1","nodes":[
+      {"id":"h1","tags":["host"],"properties":{"MFA":"true"}},
+      {"id":"h2","tags":["host"],"properties":{"MFA":"maybe"}},
+      {"id":"r","tags":["recon"],"properties":{"AS_OF":"90","HOSTS":"2"}}]}"#;
+    const MAP: &str = r#"{"format":"maeverify-map/1",
+      "kinds":{"host":{"select":{"tag":"host"},"attrs":{"mfa":{"type":"bool","property":"MFA"}}},
+               "ev":{"select":{"tag":"recon"},"attrs":{"ok":{"type":"bool","property":"OK"}}}},
+      "closed":[{"kind":"host","basis":["r"],"as_of_property":"AS_OF","count_property":"HOSTS"}]}"#;
+
+    #[test]
+    fn a_projected_kb_is_decided_from_scheme() {
+        let mut vm = vm();
+        vm.globals.define("nodes".into(), Value::string(NODES));
+        vm.globals.define("map".into(), Value::string(MAP));
+        let p = report(&mut vm, "(verify-project nodes map 100)");
+        assert_eq!(p["closures_dropped"], serde_json::json!([]));
+        assert_eq!(p["diagnostics"][0]["subject"], "h2");
+        let snap = serde_json::to_string(&p["snapshot"]).unwrap();
+        vm.globals.define("psnap".into(), Value::string(snap));
+        let r = report(&mut vm, "(verify-run psnap cat)");
+        // h2's "maybe" is unknown: "every host has mfa" is not decided by it,
+        // and h1 alone makes "some host has mfa" pass.
+        let verdicts: Vec<&str> = r["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["verdict"].as_str().unwrap())
+            .collect();
+        assert_eq!(verdicts, ["unknown", "pass", "unknown"]);
+        assert!(vm.eval("(verify-project nodes map \"100\")").is_err());
+        assert!(vm.eval("(verify-project map nodes 100)").is_err());
     }
 
     #[test]

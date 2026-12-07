@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: app:build-agent
+:KIND: app
+:RUNS_ON: [[id:os:l2-1][l2-1]]
+:USES: [[id:app:ci][ci]]
+:END:
+#+title: Build agent

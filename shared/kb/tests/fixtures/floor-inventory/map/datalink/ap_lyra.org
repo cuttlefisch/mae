@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID: ap:lyra
+:KIND: access-point
+:INSTALLED_IN: [[id:room:lyra][lyra]]
+:END:
+#+title: Access point Lyra
+#+NAME: ports
+| port | peer             | peer_port |
+|------+------------------+-----------|
+| eth0 | [[id:sw:s1][s1]] | ge-6      |
+

@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: inst:web-a
+:KIND: service-instance
+:RUNS_ON: [[id:vm:web-1][web-1]]
+:USES: [[id:app:db][db]]
+:END:
+#+title: Web A
+

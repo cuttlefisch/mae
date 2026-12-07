@@ -18,7 +18,7 @@ mae-core = { path = "../core" }
 mae-kb = { path = "../../shared/kb", features = ["storage-sqlite", "storage-sled", "crdt", "remote-hub"] }
 mae-shell = { path = "../shell" }
 mae-sync = { path = "../../shared/sync" }
-mae-verify = { path = "../../shared/verify" }
+mae-verify = { path = "../../shared/verify", features = ["kb"] }
 # For kb_export_subgraph_html (#kb-export-html): mae-canvas bakes the
 # chord-ring layout positions; the standalone HTML page itself is rendered
 # by mae-export::html_graph (see ADR-077 for why this ships as a real

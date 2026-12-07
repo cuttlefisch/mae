@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: hv:s1-1
+:KIND: hypervisor
+:RUNS_ON: [[id:dev:s1-1][s1-1]]
+:END:
+#+title: Hypervisor S1-1
+

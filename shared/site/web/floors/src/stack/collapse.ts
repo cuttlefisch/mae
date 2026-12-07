@@ -29,13 +29,32 @@
 //   kind, not a place, but its leaves are packed the same and would overlap
 //   the same (the browser test found them covering each other zoomed out).
 //
+// - At Home and further out, a placed region (a room, never a group, an
+//   unplaced bucket or a rack given a height) holding FOLD_ALIKE or more
+//   leaves of one kind drawn as a component or a person (a desk, a device,
+//   a person), and no network or physical gear (a rack, a switch, a rack's
+//   elevation), is folded whatever its grid
+//   (`crowdedRegions`): a room of desks reads as "Room · 12" rather than a
+//   field of desk names, while a server room, a switch stack or a
+//   hypervisor's VMs stay as they are. Zooming in past Home opens it, so
+//   zooming in still only shows more.
+//
 // Semantic zoom, never a filter: nothing leaves the model or the selection.
 // The mount draws a collapsed region as its outline and one labelled target
 // with the count, ends at its centre every link of what it hides, and lights
 // it when anything it hides is lit.
 
 import { slabTop } from "./batches";
-import type { DrawnLink, P3, Role, Scene, SceneRegion, SlabRect } from "./contract";
+import {
+  shapeOf,
+  type DrawnLink,
+  type P3,
+  type Role,
+  type Scene,
+  type SceneRegion,
+  type ShapeName,
+  type SlabRect,
+} from "./contract";
 import { pairKey } from "./counts";
 import type { FloorTree, RegionRole, TreeRegion } from "./group-tree";
 import { LEAF_COLUMNS, LEAF_PITCH } from "./pack";
@@ -134,12 +153,57 @@ export function holdsTarget(
   return Math.abs(a.x) + Math.abs(b.x) >= hit && Math.abs(a.y) + Math.abs(b.y) >= hit;
 }
 
+/** No region folded whatever its grid. */
+const NONE_FOLDED: ReadonlySet<string> = new Set();
+
+/** How many leaves of one kind a placed region holds before Home folds it. */
+export const FOLD_ALIKE = 4;
+
+/** The shapes a crowd is made of: furniture, endpoints and people. */
+const CROWD: ReadonlySet<ShapeName> = new Set(["component", "person"]);
+
+/**
+ * The placed regions Home folds, as `hiddenRegion(floor, key)`, at any depth:
+ * `min` or more of their own leaves share a kind drawn as a component or a
+ * person, and they hold no network or physical gear: no leaf drawn as a
+ * rack, and no rack among the regions directly inside them. A group (named after a parent on another floor), an unplaced bucket
+ * (one kind by construction) and a rack given a height (B9) never fold so.
+ */
+export function crowdedRegions(
+  trees: readonly FloorTree[],
+  kindOf: (id: string) => string | undefined,
+  min = FOLD_ALIKE,
+): Set<string> {
+  const out = new Set<string>();
+  const visit = (floor: string, r: TreeRegion) => {
+    if (r.role === "region" && r.elevation === undefined) {
+      const per = new Map<string, number>();
+      let gear = false;
+      for (const m of r.members) {
+        const k = kindOf(m);
+        if (k === undefined) continue;
+        const shape = shapeOf(k);
+        if (shape === "rack") gear = true;
+        if (CROWD.has(shape)) per.set(k, (per.get(k) ?? 0) + 1);
+      }
+      // a rack inside it, drawn with a height or as a region of its own
+      for (const c of r.children)
+        if (c.elevation !== undefined || shapeOf(kindOf(c.id) ?? "") === "rack") gear = true;
+      if (!gear && [...per.values()].some((n) => n >= min)) out.add(hiddenRegion(floor, r.key));
+    }
+    r.children.forEach((c) => visit(floor, c));
+  };
+  for (const t of trees) t.regions.forEach((r) => visit(t.floor, r));
+  return out;
+}
+
 /**
  * The regions a camera collapses, per floor (B11). `size` gives a region's
  * rectangle by floor and tree key (the scene's regions); `screen` maps a
  * world offset to a screen offset (linear with the orthographic camera);
  * `centre` gives a leaf's target centre in the world (a rack's items, drawn
- * as blocks, are not asked).
+ * as blocks, are not asked); `fold` names regions, as `hiddenRegion(floor,
+ * key)`, collapsed whatever their grids (`crowdedRegions`, at Home and out).
  */
 export function collapseFloors(
   trees: readonly FloorTree[],
@@ -148,12 +212,19 @@ export function collapseFloors(
   hit: number,
   centre: (id: string) => P3 | undefined,
   clear = clearance(hit),
+  fold: ReadonlySet<string> = NONE_FOLDED,
 ): Collapse {
   const regions = new Map<string, Collapsed>();
   const hidden = new Map<string, string>();
   for (const t of trees) {
-    // collapse what the grids need, then what still collides, until nothing does
+    // collapse what is folded and what the grids need, then what still
+    // collides, until nothing does
     const forced = new Set<string>();
+    const walkFold = (r: TreeRegion) => {
+      if (fold.has(hiddenRegion(t.floor, r.key))) forced.add(r.key);
+      r.children.forEach(walkFold);
+    };
+    t.regions.forEach(walkFold);
     for (;;) {
       const once = collapseFloor(t, forced, size, screen, hit, clear);
       const more = colliding(t, once, screen, clear, centre).filter((k) => !forced.has(k));

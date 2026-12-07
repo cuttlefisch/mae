@@ -1653,7 +1653,9 @@
     },
     "mae-verify": {
       "path": "shared/verify/src/lib.rs",
-      "dependencies": [],
+      "dependencies": [
+        "mae-kb"
+      ],
       "public_items": [
         {
           "name": "api",
@@ -1672,11 +1674,27 @@
           "kind": "mod"
         },
         {
+          "name": "kb",
+          "kind": "mod"
+        },
+        {
           "name": "kernel",
           "kind": "mod"
         },
         {
+          "name": "lean",
+          "kind": "mod"
+        },
+        {
           "name": "model",
+          "kind": "mod"
+        },
+        {
+          "name": "oscal",
+          "kind": "mod"
+        },
+        {
+          "name": "project",
           "kind": "mod"
         },
         {

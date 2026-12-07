@@ -30,6 +30,8 @@ pub struct DaemonScheduler {
     /// Last-seen mtime of `kb-registry.toml`, so the reload is one `stat` in
     /// the common case rather than a TOML parse every tick.
     registry_mtime: Arc<Mutex<Option<std::time::SystemTime>>>,
+    /// ADR-123 D11: the periodic checks, when any is configured.
+    verify: Option<crate::verify_tick::VerifyRunner>,
 }
 
 /// Mutable state accessed by scheduler tasks.
@@ -74,7 +76,11 @@ impl DaemonScheduler {
     }
 
     pub fn new(config: DaemonConfig, daemon_state: Arc<Mutex<DaemonState>>) -> Self {
+        let verify = (!config.verify.check.is_empty()).then(|| {
+            crate::verify_tick::VerifyRunner::new(config.verify.clone(), Arc::clone(&daemon_state))
+        });
         Self {
+            verify,
             config,
             state: Arc::new(Mutex::new(SchedulerState::default())),
             daemon_state,
@@ -99,6 +105,7 @@ impl DaemonScheduler {
         let mut watcher_tick = interval(watcher_interval);
         let mut maintenance_tick = interval(maintenance_interval);
         let mut health_tick = interval(health_interval);
+        let mut verify_tick = interval(crate::verify_tick::POLL);
 
         loop {
             tokio::select! {
@@ -108,6 +115,12 @@ impl DaemonScheduler {
                 }
                 _ = watcher_tick.tick() => {
                     self.run_watcher_tick(&state).await;
+                }
+                _ = verify_tick.tick(), if self.verify.is_some() => {
+                    if let Some(v) = &self.verify {
+                        // Each run proceeds on its own task (ADR-123 D11).
+                        let _started = v.tick().await;
+                    }
                 }
                 _ = maintenance_tick.tick() => {
                     // Deterministic half only (ADR-065 item 2) — integrity check +

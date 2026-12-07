@@ -352,6 +352,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/unblock_principal",
     "kb/blocklist",
     "kb/set_governance",
+    "kb/rename",
     "kb/revoke",
     "kb/list_pending",
     "kb/approve_member",
@@ -361,6 +362,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/query.list",
     "kb/query.search",
     "kb/query.graph",
+    "kb/query.floor_model",
     "kb/query.my_wrapped_key",
     "kb/query.self_token",
 ];
@@ -561,6 +563,12 @@ async fn reader_cases(env: &Env) -> Vec<(&'static str, Value)> {
             "kb/review.status (not a performer)",
             "kb/review.status",
             n("n1"),
+            &[],
+        ),
+        (
+            "kb/review.in_force",
+            "kb/review.in_force",
+            json!({"kb_id": KB}),
             &[],
         ),
     ];

@@ -77,6 +77,7 @@ pub(super) enum Method {
     KbUnblockPrincipal,
     KbBlocklist,
     KbSetGovernance,
+    KbRename,
     KbRevoke,
     KbListPending,
     KbApproveMember,
@@ -88,6 +89,7 @@ pub(super) enum Method {
     KbQueryList,
     KbQuerySearch,
     KbQueryGraph,
+    KbQueryFloorModel,
     KbQueryMyWrappedKey,
     KbQuerySelfToken,
 }
@@ -142,6 +144,7 @@ impl Method {
             "kb/unblock_principal" => Self::KbUnblockPrincipal,
             "kb/blocklist" => Self::KbBlocklist,
             "kb/set_governance" => Self::KbSetGovernance,
+            "kb/rename" => Self::KbRename,
             "kb/revoke" => Self::KbRevoke,
             "kb/list_pending" => Self::KbListPending,
             "kb/approve_member" => Self::KbApproveMember,
@@ -152,6 +155,7 @@ impl Method {
             "kb/query.list" => Self::KbQueryList,
             "kb/query.search" => Self::KbQuerySearch,
             "kb/query.graph" => Self::KbQueryGraph,
+            "kb/query.floor_model" => Self::KbQueryFloorModel,
             "kb/query.my_wrapped_key" => Self::KbQueryMyWrappedKey,
             "kb/query.self_token" => Self::KbQuerySelfToken,
 
@@ -240,6 +244,7 @@ impl DocScope {
             | Method::KbUnblockPrincipal
             | Method::KbBlocklist
             | Method::KbSetGovernance
+            | Method::KbRename
             | Method::KbRevoke
             | Method::KbListPending
             | Method::KbApproveMember
@@ -249,6 +254,7 @@ impl DocScope {
             | Method::KbQueryList
             | Method::KbQuerySearch
             | Method::KbQueryGraph
+            | Method::KbQueryFloorModel
             | Method::KbQueryMyWrappedKey
             | Method::KbQuerySelfToken => Self::KbGated,
         }
@@ -361,6 +367,7 @@ mod tests {
         for (name, want) in [
             ("kb/query.get", Method::KbQueryGet),
             ("kb/query.list", Method::KbQueryList),
+            ("kb/query.floor_model", Method::KbQueryFloorModel),
         ] {
             let m = Method::parse(name).unwrap_or_else(|| panic!("{name} must parse"));
             assert_eq!(m, want);

@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: ups:s9
+:KIND: ups
+:INSTALLED_IN: [[id:room:server][server]]
+:SOURCE: [[id:src:ups-label][label]]
+:END:
+#+title: UPS 9
+No ports: its source is the node's own.
+

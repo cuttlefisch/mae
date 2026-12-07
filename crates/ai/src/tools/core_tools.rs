@@ -692,7 +692,20 @@ pub(super) fn verify_tool_definitions() -> Vec<ToolDefinition> {
     .prop("snapshot", "string", "The snapshot, as JSON text")
     .prop("catalogue", "string", "The catalogue, as JSON text")
     .prop("level", "string", "Decide only the requirements that apply at this level (optional)")
+    .prop("format", "string", "report (default): the report; oscal: the same decision as OSCAL 1.1.3 assessment results, where a finding is satisfied only for a checked pass")
     .required(["snapshot", "catalogue"])
+    .permission(PermissionTier::ReadOnly)
+    .build(),
+    ToolDefBuilder::new(
+        "kb_verify",
+        "Project a registered KB's nodes into a verification snapshot through a mapping (JSON text, maeverify-map/1: which tag or property selects each kind, which property holds each attribute, which links are edges, which kinds a reconciliation node claims complete), and optionally decide a catalogue against it. Returns the objects per kind, every value or edge that could not be read (left unknown, never guessed), every closure claim dropped and why, and the report. Reads the KB's store and decides at the time of the read, which the result states.",
+    )
+    .prop("kb", "string", "The KB: a registered instance name or uuid, or primary")
+    .prop("mapping", "string", "The mapping, as JSON text (maeverify-map/1)")
+    .prop("catalogue", "string", "A catalogue to decide (maeverify-catalogue/1, JSON text); optional")
+    .prop("level", "string", "Decide only the catalogue's requirements at this level (optional)")
+    .prop("include_snapshot", "boolean", "Also return the projected snapshot (default false)")
+    .required(["kb", "mapping"])
     .permission(PermissionTier::ReadOnly)
     .build(),
     ]

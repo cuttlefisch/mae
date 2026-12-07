@@ -100,9 +100,10 @@ ICON_FILE    := assets/mae.svg
 	lint-shell lint-yaml lint-deploy lint-all \
 	clean clean-cache prune-artifacts disk-report \
 	code-map code-map-check heavy-e2e-check tool-args-check \
-	audit-metrics audit-metrics-check audit-metrics-bless \
+	audit-metrics audit-metrics-check audit-metrics-bless audit-metrics-test \
 	mutate mutate-check mutate-test \
 	org-wasm org-wasm-repro org-wasm-test \
+	verify-lean verify-lean-diff \
 	crypto-wasm crypto-wasm-repro crypto-wasm-test \
 	manual-kb install-manual practices-kb install-practices kb-provisioning-cost backup-kbs \
 	devpractices-kb install-devpractices adr-kb fetch-adr-kb install-adr \
@@ -650,6 +651,15 @@ org-wasm-repro:
 org-wasm-test:
 	CARGO=$(CARGO) scripts/org-wasm.sh test
 
+## verify-lean: build mae-verify's Lean twin and its soundness proof; refuse sorry and non-standard axioms (needs lake)
+verify-lean:
+	sh scripts/verify-lean.sh build
+	sh scripts/verify-lean.sh axioms
+
+## verify-lean-diff: the Rust kernel and the Lean twin must accept exactly the same certificates (after verify-lean)
+verify-lean-diff:
+	CARGO=$(CARGO) sh scripts/verify-lean.sh diff
+
 ## crypto-wasm: build mae-crypto's WASM module (shared/crypto-wasm); prints size and sha256
 crypto-wasm:
 	CARGO=$(CARGO) scripts/crypto-wasm.sh build
@@ -666,17 +676,18 @@ crypto-wasm-test:
 audit-metrics:
 	cd tools/audit-metrics && $(CARGO) run --release -- --workspace-root ../..
 
-## audit-metrics-check: fail on NEW or growing ceiling violations (for CI).
-## Ratchets against docs/AUDIT_BASELINE.json -- pre-existing debt passes at its
-## accepted size, a file that grows past tolerance fails, a file that shrinks
-## never fails.
+## audit-metrics-check: flag NEW or growing function-length/nesting breaches for review (CI).
+## Compares against docs/AUDIT_BASELINE.json. A flag never fails the run: a few lines
+## over in a well-structured function is fine (bless it); one that needs structural
+## recomposition is restructured. Exits non-zero only if the tool itself cannot run.
 audit-metrics-check:
 	cd tools/audit-metrics && $(CARGO) run --release -- --workspace-root ../.. --check
 
-## audit-metrics-bless: re-accept the CURRENT set of ceiling violations as the
-## baseline. Run this ONLY when deliberately taking on new debt -- and pair it
-## with an `@ai-caution: [architecture-debt]` marker + a ROADMAP.md cross-link,
-## per CLAUDE.md's tagging convention.
+## audit-metrics-bless: re-accept the CURRENT set of ceiling breaches as the
+## baseline, after a review judged each flagged function fine as it is. Debt kept
+## deliberately (a function that does need recomposition, deferred) also gets an
+## `@ai-caution: [architecture-debt]` marker + a ROADMAP.md cross-link, per
+## CLAUDE.md's tagging convention.
 audit-metrics-bless:
 	cd tools/audit-metrics && $(CARGO) run --release -- --workspace-root ../.. --bless
 
@@ -689,6 +700,10 @@ mutate-check:
 ## make mutate ARGS="--since origin/main" or ARGS="--area hub-verify".
 mutate:
 	cd tools/mutate && $(CARGO) run --release -q -- --root ../.. run $(ARGS)
+
+## audit-metrics-test: the structural-metrics tool's own tests
+audit-metrics-test:
+	cd tools/audit-metrics && $(CARGO) test --release
 
 ## mutate-test: the mutation tool's own tests
 mutate-test:

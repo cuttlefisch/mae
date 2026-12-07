@@ -1,0 +1,25 @@
+:PROPERTIES:
+:ID: hw:sw24
+:KIND: hardware-model
+:SOURCE: [[id:src:sw24-sheet][datasheet]]
+:END:
+#+title: Model SW24
+A stackable 24-port switch, shortened to its first four ports here, with a
+slot for an uplink module.
+#+NAME: modules
+| slot        | type   | state   |
+|-------------+--------+---------|
+| {member}/nm | uplink | unknown |
+#+NAME: ports
+| port           | speed | media  | combo          | type    | module      |
+|----------------+-------+--------+----------------+---------+-------------|
+| {member}/ge-1  | 1G    | copper |                |         |             |
+| {member}/ge-2  | 1G    | copper |                |         |             |
+| {member}/ge-3  | 1G    | copper |                |         |             |
+| {member}/ge-4  | 1G    | copper | {member}/sfp-1 |         |             |
+| {member}/sfp-1 | 10G   | sfp    | {member}/ge-4  |         |             |
+| {member}/mgmt  | 1G    | copper |                | mgmt    |             |
+| {member}/con   |       |        |                | console |             |
+| {member}/nm-1  | 10G   | sfp    |                |         | {member}/nm |
+| {member}/nm-2  | 10G   | sfp    |                |         | {member}/nm |
+

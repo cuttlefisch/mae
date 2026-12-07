@@ -29,6 +29,7 @@ mod kb_artifacts;
 mod kb_content;
 mod kb_governance;
 mod kb_history;
+mod kb_rename;
 pub use kb_history::https_read as history_https_read;
 mod kb_id_guard;
 pub mod kb_lease;
@@ -38,6 +39,7 @@ pub use kb_membership::{
     operator_change_membership, operator_change_membership_live, operator_list_members,
     OperatorMemberOp,
 };
+pub use kb_rename::{listed_kb_name, operator_rename, operator_rename_live};
 mod kb_share_ownership;
 mod method_authz;
 mod refusal;
@@ -896,6 +898,7 @@ async fn handle_doc_notification_inner(
         | "kb/fetch_artifact"
         | "kb/set_policy"
         | "kb/set_governance"
+        | "kb/rename"
         | "kb/block_principal"
         | "kb/unblock_principal"
         | "kb/blocklist"
@@ -1380,27 +1383,8 @@ async fn append_signed_membership(
     let pubkey = signer.public().to_bytes();
     let now = now_unix();
 
-    // Seed the genesis owner self-admit (the anchored root) if the log is empty.
-    if coll.oplog_head().is_none() {
-        let g = coll.build_membership_op(
-            kb_id,
-            MembershipAction::Admit,
-            &owner,
-            Some(SyncRole::Owner),
-            true,
-            &owner,
-            now,
-            None,
-            0,
-        );
-        let gsig = g.sign(&secret);
-        let gupdate = coll.append_signed_op(&g, &gsig, &pubkey);
-        if let Err(e) =
-            persist_and_broadcast_collection(doc_store, broadcaster, who, kb_id, &gupdate).await
-        {
-            warn!(kb_id = %kb_id, error = %e, "failed to persist membership genesis op");
-            return SignedAppend::Failed(format!("membership genesis op not persisted: {e}"));
-        }
+    if let Err(e) = seed_genesis(doc_store, broadcaster, who, kb_id, coll, signer).await {
+        return SignedAppend::Failed(e);
     }
 
     // The op mirroring this mutation, authored by the owner (the daemon signs as
@@ -1418,6 +1402,42 @@ async fn append_signed_membership(
         return SignedAppend::Failed(format!("signed membership op not persisted: {e}"));
     }
     SignedAppend::Appended
+}
+
+/// Seed the genesis owner self-admit (the anchored root) when the log is
+/// empty. `signer` must be the KB's owner; the caller checks.
+async fn seed_genesis(
+    doc_store: &DocStore,
+    broadcaster: &SharedBroadcaster,
+    who: (u64, Attribution<'_>),
+    kb_id: &str,
+    coll: &mut KbCollectionDoc,
+    signer: &mae_mcp::identity::Identity,
+) -> Result<(), String> {
+    if coll.oplog_head().is_some() {
+        return Ok(());
+    }
+    let owner = signer.fingerprint();
+    let g = coll.build_membership_op(
+        kb_id,
+        MembershipAction::Admit,
+        &owner,
+        Some(SyncRole::Owner),
+        true,
+        &owner,
+        now_unix(),
+        None,
+        0,
+    );
+    let gsig = g.sign(&signer.secret_bytes());
+    let gupdate = coll.append_signed_op(&g, &gsig, &signer.public().to_bytes());
+    if let Err(e) =
+        persist_and_broadcast_collection(doc_store, broadcaster, who, kb_id, &gupdate).await
+    {
+        warn!(kb_id = %kb_id, error = %e, "failed to persist membership genesis op");
+        return Err(format!("membership genesis op not persisted: {e}"));
+    }
+    Ok(())
 }
 
 /// Outcome of [`append_signed_membership`] — see its `@ai-caution`.
@@ -2235,8 +2255,10 @@ async fn handle_doc_request_inner(
             kb_governance::handle_kb_blocklist(doc_store, auth_principal, id, &params).await
         }
 
-        Method::KbSetGovernance => {
-            kb_governance::handle_kb_set_governance(
+        // Owner-only settings the daemon signs as the KB's owner.
+        Method::KbSetGovernance | Method::KbRename => {
+            kb_governance::handle_owner_setting(
+                matches!(method, Method::KbRename),
                 doc_store,
                 broadcaster,
                 session_id,
@@ -2292,20 +2314,18 @@ async fn handle_doc_request_inner(
         }
 
         // ADR-067 Phase D2: the live scoped read-through KB query surface
-        // (ADR-053), previously reachable only over the OAuth HTTPS listener
-        // (`daemon/src/oauth.rs`) — closes the gap where ADR-053's own
-        // Decision-1 prose claimed mTLS reachability that was never actually
-        // implemented. Reuses `crate::kb_query::dispatch` UNCHANGED — same
-        // access gate (`check_kb_read_access`, Read-only), same encryption-
-        // aware branching, same per-call caps. `auth_principal` is already
-        // the exact `SHA256:...` fingerprint-or-`psk:<keyid>` shape
-        // `kb_query::dispatch`'s `principal` parameter expects (see this
-        // function's own doc comment) — zero translation needed.
+        // (ADR-053), also on the OAuth HTTPS listener (`daemon/src/oauth.rs`);
+        // ADR-121's floors map is one of them. Reuses `crate::kb_query::dispatch`
+        // UNCHANGED: the same access gate (`check_kb_read_access`, Read-only),
+        // published-view rule, encryption-aware branching and per-call caps.
+        // `auth_principal` is already the `SHA256:...` fingerprint-or-
+        // `psk:<keyid>` shape `dispatch`'s `principal` expects: no translation.
         Method::KbQueryCapabilities
         | Method::KbQueryGet
         | Method::KbQueryList
         | Method::KbQuerySearch
         | Method::KbQueryGraph
+        | Method::KbQueryFloorModel
         | Method::KbQueryMyWrappedKey => {
             match crate::kb_query::dispatch(
                 &request.method,

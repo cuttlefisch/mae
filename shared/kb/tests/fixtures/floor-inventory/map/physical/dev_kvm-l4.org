@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: dev:kvm-l4
+:KIND: device
+:INSTALLED_IN: [[id:rack:l4][l4]]
+:END:
+#+title: KVM L4
+Seed: in the rack, its position not stated yet. Not an error.
+

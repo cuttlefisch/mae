@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: building:one
+:KIND: building
+:LOCATED_IN: [[id:site:north][north]]
+:END:
+#+title: Building One
+

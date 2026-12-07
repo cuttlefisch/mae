@@ -1,0 +1,22 @@
+:PROPERTIES:
+:ID: sw:s1
+:KIND: switch
+:INSTALLED_IN: [[id:rack:s1][s1]]
+:STACKED_WITH: [[id:sw:s2][s2]]
+:POWERED_BY: [[id:ups:s1][s1]]
+:RACK_U: U42
+:END:
+#+title: Switch S1
+#+NAME: ports
+| port | peer                   | peer_port | mode   | vlan               | vlans                                                    | native             | lag | patch   | jack  |
+|------+------------------------+-----------+--------+--------------------+----------------------------------------------------------+--------------------+-----+---------+-------|
+| ge-1 | [[id:dev:s1-1][s1-1]]  | eno1      | trunk  |                    | [[id:vlan:10][10]] [[id:vlan:20][20]]                    | [[id:vlan:10][10]] |     |         |       |
+| ge-2 | [[id:dev:s1-2][s1-2]]  | eno1      | access | [[id:vlan:10][10]] |                                                          |                    |     |         |       |
+| ge-3 | [[id:fw:edge][edge]]   | port1     | trunk  |                    | [[id:vlan:10][10]] [[id:vlan:20][20]] [[id:vlan:30][30]] |                    |     |         |       |
+| ge-4 |                        |           |        |                    |                                                          |                    |     |         |       |
+| ge-5 | [[id:ap:orion][orion]] | eth0      | trunk  |                    | [[id:vlan:20][20]]                                       |                    |     | PP-1:12 | OR-01 |
+| ge-6 | [[id:ap:lyra][lyra]]   | eth0      | trunk  |                    | [[id:vlan:20][20]]                                       |                    |     | PP-1:13 | LY-01 |
+| ge-7 | [[id:sw:s2][s2]]       | ge-7      |        |                    |                                                          |                    | ae1 |         |       |
+| ge-8 | [[id:sw:s2][s2]]       | ge-8      |        |                    |                                                          |                    | ae1 |         |       |
+| ae1  |                        |           | trunk  |                    | [[id:vlan:10][10]] [[id:vlan:20][20]] [[id:vlan:30][30]] |                    |     |         |       |
+

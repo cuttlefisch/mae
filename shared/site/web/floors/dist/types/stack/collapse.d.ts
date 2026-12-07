@@ -1,4 +1,4 @@
-import type { DrawnLink, P3, Role, Scene } from "./contract";
+import { type DrawnLink, type P3, type Role, type Scene } from "./contract";
 import type { FloorTree, RegionRole } from "./group-tree";
 /** A point or offset on screen, in CSS px. */
 export interface ScreenVec {
@@ -52,17 +52,28 @@ export declare function holdsTarget(size: {
     w: number;
     d: number;
 }, screen: (v: P3) => ScreenVec, hit: number): boolean;
+/** How many leaves of one kind a placed region holds before Home folds it. */
+export declare const FOLD_ALIKE = 4;
+/**
+ * The placed regions Home folds, as `hiddenRegion(floor, key)`, at any depth:
+ * `min` or more of their own leaves share a kind drawn as a component or a
+ * person, and they hold no network or physical gear: no leaf drawn as a
+ * rack, and no rack among the regions directly inside them. A group (named after a parent on another floor), an unplaced bucket
+ * (one kind by construction) and a rack given a height (B9) never fold so.
+ */
+export declare function crowdedRegions(trees: readonly FloorTree[], kindOf: (id: string) => string | undefined, min?: number): Set<string>;
 /**
  * The regions a camera collapses, per floor (B11). `size` gives a region's
  * rectangle by floor and tree key (the scene's regions); `screen` maps a
  * world offset to a screen offset (linear with the orthographic camera);
  * `centre` gives a leaf's target centre in the world (a rack's items, drawn
- * as blocks, are not asked).
+ * as blocks, are not asked); `fold` names regions, as `hiddenRegion(floor,
+ * key)`, collapsed whatever their grids (`crowdedRegions`, at Home and out).
  */
 export declare function collapseFloors(trees: readonly FloorTree[], size: (floor: string, key: string) => {
     w: number;
     d: number;
-} | undefined, screen: (v: P3) => ScreenVec, hit: number, centre: (id: string) => P3 | undefined, clear?: number): Collapse;
+} | undefined, screen: (v: P3) => ScreenVec, hit: number, centre: (id: string) => P3 | undefined, clear?: number, fold?: ReadonlySet<string>): Collapse;
 /**
  * Whether an element is drawn as a collapsed region or hidden in one. Only a
  * region's own node is the region: a group is named after a parent drawn

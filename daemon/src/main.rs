@@ -42,6 +42,7 @@ mod oauth_config;
 mod oauth_tls;
 mod p2p;
 mod projection_stores;
+mod rename_cli;
 mod review_cli;
 mod scheduler;
 mod seed_apply_cli;
@@ -51,6 +52,7 @@ mod tenant;
 mod tests;
 mod ticket;
 mod token_cli;
+mod verify_tick;
 mod ws;
 
 use config::DaemonConfig;
@@ -557,6 +559,15 @@ fn refuse_invalid_config(
     }
     if !tenant_issues.is_empty() {
         eprintln!("Error: invalid [[tenant]] configuration (see log for details)");
+        std::process::exit(1);
+    }
+    let verify = config.verify.issues();
+    if !verify.is_empty() {
+        eprintln!("Error: invalid [verify]; the daemon will not start:");
+        for p in &verify {
+            tracing::error!(problem = %p, "verify configuration error");
+            eprintln!("  - {p}");
+        }
         std::process::exit(1);
     }
     let second_factor = config.oauth.check_second_factor();
@@ -1710,6 +1721,22 @@ fn run_check_config(config: &DaemonConfig) {
     if !activity_problems.is_empty() {
         eprintln!("Activity configuration issues:");
         for issue in &activity_problems {
+            eprintln!("  - {issue}");
+        }
+        std::process::exit(1);
+    }
+    // ADR-123 D11: the checks, and whether each could run now.
+    println!("Verify checks: {}", config.verify.check.len());
+    for c in &config.verify.check {
+        println!("  {} (kb {}, every {} s)", c.name, c.kb, c.interval_secs);
+    }
+    let mut verify_issues = config.verify.issues();
+    if verify_issues.is_empty() {
+        verify_issues = config.verify.preflight();
+    }
+    if !verify_issues.is_empty() {
+        eprintln!("Verify configuration issues:");
+        for issue in &verify_issues {
             eprintln!("  - {issue}");
         }
         std::process::exit(1);

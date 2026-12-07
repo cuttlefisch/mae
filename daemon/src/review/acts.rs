@@ -391,6 +391,8 @@ pub(super) fn enter_into_force_now(
         }
         store::put_in_force(c, &m.revision_id, since)?;
     }
+    // The request is done: its whole set is in force, so it leaves `pending`.
+    store::end_request(c, request_id, at, "in_force")?;
     let payload = json!({
         "request_id": request_id,
         "revisions": members.iter().map(|m| m.revision_id.clone()).collect::<Vec<_>>(),
@@ -497,8 +499,10 @@ fn record_approval(
     let on_approval = req.is_some_and(|q| q.in_force_on_approval);
     let by_act = members.iter().all(|m| m.approval_record != "signed_pdf");
     // Entry into force is an act on every member, so its author check must
-    // have covered them all (as `enter_into_force` does). A set that
-    // completed after the check stays approved, for an explicit entry.
+    // have covered them all (as `enter_into_force` does); a set completed
+    // after it stays approved. `all_approved` is a backstop (#1143): members
+    // are fixed and withdraw and reject end this revision too, so today it
+    // holds whenever `gated_set` does.
     let in_force_since = if on_approval && all_approved && by_act && i.gated_set {
         enter_into_force_now(
             c,

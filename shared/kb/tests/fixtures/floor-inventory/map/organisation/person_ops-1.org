@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: person:ops-1
+:KIND: person
+:MEMBER_OF: [[id:team:ops][ops]]
+:END:
+#+title: Operator One

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: room:server
+:KIND: room
+:LOCATED_IN: [[id:area:ground][ground]]
+:END:
+#+title: Server room
+

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: src:cabling
+:KIND: source
+:EVIDENCE: record
+:END:
+#+title: Cabling sheet
+
