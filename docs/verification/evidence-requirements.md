@@ -150,7 +150,36 @@ evidence about a `vm`'s `version` is of kind `evidence-vm/version`, from the sou
 The assembler declares one such kind per asset kind and claim it adds evidence about, or that a
 capture declares complete, and refuses a snapshot that already declares one. A definition takes the
 evidence kind as a parameter where it needs one. Each record has the attributes of the table above,
-plus `value`, `integrity`, `collector`, `step`, `capture` and `file`.
+plus `value`, `integrity`, `collector`, `step`, `capture` and `file`, and the provenance below:
+`asserted_by`, `collector_account`, `document` and `document_sha256`.
+
+**Who asserted a record.** A record, or its capture as a default for all its records, may name:
+- `asserted_by` (or `asserted_by_ref`, resolved as `asset_ref` is): the map object whose statement
+  the record is. For a record read out of a document, that is the document's author, not whoever
+  fetched it. A document's own author field is often empty or wrong, so the collector may write
+  `"unknown"`. The snapshot then leaves the attribute out, which the kernel reads as unknown, so
+  an unknown author is never counted as a second, independent asserter, and its record weighs
+  `stated` whatever its method (below). A record that names no asserter has a null one: a probe
+  rests on nobody's word. A map with an object named `unknown` makes the word ambiguous, and such a
+  record is refused;
+- `collector_account` (or `collector_account_ref`): the technical account the read ran under. It
+  cannot be `unknown`;
+- `document`: the file in the capture the record was read out of. It is checked as the record's own
+  file is: if it does not verify, neither does the record, and `document_sha256` is its listed hash
+  only when it does.
+
+A party naming no map object, or several, leaves the record unresolved. Which asserters count is the
+catalogue's to say, in formulas over these attributes. **Independence** is counted with `at-least`'s
+distinct key: `(at-least 2 (e K) BODY asserted_by)` asks for two asserters, `… collector_account)`
+for two accounts, and a requirement may ask for both with `and`. Records by one asserter through two
+accounts are one asserter; records by two asserters through one account are one account.
+
+**Contradictions.** The log's `contradictions` lists every asset and claim whose records disagree,
+on `holds` or on the value, with each record's id, method, asserter, `verified` and `collected_at`,
+oldest first. Stated records are listed with measured ones: a document saying one thing and a probe
+another is the case a reviewer most needs to see. Dates are shown, never used to dismiss a side: a
+value that changed between two readings is listed too. The list decides nothing; a catalogue's own
+consistency requirement does.
 
 **Closing evidence.** "No record shows X" is a fail only if someone looked for X: a complete log of
 captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed
@@ -325,7 +354,8 @@ class:
 | `stated` | It rests on no record that counts: only on the snapshot's own attributes, such as a system map. |
 | `undecided` | The verdict is unknown, refused or not machine-checkable, so it rests on nothing. |
 
-A record that is `inferred`, or not known to be verified, is listed but counts for nothing.
+A record that is `inferred`, or not known to be verified, or whose asserter is unknown, is listed
+but counts for nothing.
 
 Each row also lists:
 - every object the verdict rests on;
@@ -347,7 +377,8 @@ record rests on that server and that record.
 Every kind named `evidence-…` is an evidence kind too, since an edge's ends are each of one kind
 and the snapshot assembler declares one evidence kind per asset kind and claim
 (`evidence-vm/version`). Each
-of them must carry the attribute names. The evidence kind and its attribute names are the ones in
+of them must carry the attribute names, except `asserted_by`: a kind without it weighs each record
+by its method, and one with it must declare it a symbol. The evidence kind and its attribute names are the ones in
 this document by default. A catalogue
 that chose its own passes them with `--names NAMES.json`. A name the snapshot's schema does not
 declare is refused, rather than quietly making every row `stated`. The command checks each

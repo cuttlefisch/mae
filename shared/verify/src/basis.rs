@@ -64,7 +64,12 @@
 //! - `measured`, when its method is one of [`BasisNames::measured`];
 //! - `documented`, when its method is one of [`BasisNames::documented`];
 //! - none, when its method is anything else (`inferred`, unknown, a name
-//!   the catalogue does not list), or when it is not known to be verified.
+//!   the catalogue does not list), when it is not known to be verified, or
+//!   when its kind has the [`BasisNames::asserted_by`] attribute and its
+//!   asserter is unknown (the attribute is missing): a record whose author
+//!   cannot be named is a statement, whatever its method. A record whose
+//!   asserter is absent (null) is weighed by its method: a measurement
+//!   rests on nobody's word.
 //!
 //! A row's class is the highest weight among its records. A row whose
 //! records all weigh nothing is `stated`, as is a row with no record at
@@ -89,6 +94,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::assemble_provenance::UNKNOWN;
 use crate::cert::{Cert, Item};
 use crate::formula::Formula;
 use crate::kernel::{check, Policy};
@@ -117,6 +123,10 @@ pub struct BasisNames {
     pub measured: Vec<String>,
     /// Methods that document without measuring.
     pub documented: Vec<String>,
+    /// Who asserted the record (a symbol), unknown when the attribute is
+    /// missing. Optional in the schema: a kind without it weighs every
+    /// record by its method. `None`: not modelled.
+    pub asserted_by: Option<String>,
 }
 
 impl Default for BasisNames {
@@ -129,6 +139,7 @@ impl Default for BasisNames {
             verified: Some("verified".to_string()),
             measured: s(&["observed"]),
             documented: s(&["declared", "attested"]),
+            asserted_by: Some("asserted_by".to_string()),
         }
     }
 }
@@ -155,6 +166,10 @@ pub struct Record {
     pub method: Option<String>,
     /// `None`: unknown or absent, or verification is not modelled.
     pub verified: Option<bool>,
+    /// Who asserted it, [`UNKNOWN`] when nobody can say; `None`: absent, or
+    /// not modelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asserted_by: Option<String>,
     /// The instant minus when it was collected, in seconds. Negative for a
     /// record dated after the instant; `None` when the date is not known.
     pub age: Option<i64>,
@@ -273,6 +288,11 @@ fn check_names(snap: &Snapshot, kind: &str, n: &BasisNames) -> Result<(), String
         let Some(a) = a else { continue };
         if k.attrs.get(a) != Some(&ty) {
             return Err(format!("the kind {kind:?} has no {ty} attribute {a:?}"));
+        }
+    }
+    if let Some(a) = &n.asserted_by {
+        if k.attrs.get(a).is_some_and(|t| *t != Ty::Sym) {
+            return Err(format!("the kind {kind:?}'s attribute {a:?} is not a sym"));
         }
     }
     if let Some(m) = n.measured.iter().find(|m| n.documented.contains(m)) {
@@ -428,7 +448,16 @@ fn record(snap: &Snapshot, names: &BasisNames, i: usize) -> Record {
         Cell::Known(Val::Int(t)) => snap.instant.checked_sub(t),
         _ => None,
     };
-    let trusted = names.verified.is_none() || verified == Some(true);
+    let modelled = |a: &&String| snap.kinds[o.kind.as_str()].attrs.contains_key(*a);
+    let (asserted_by, anonymous) = match names.asserted_by.as_ref().filter(modelled) {
+        Some(a) => match o.cell(a) {
+            Cell::Known(Val::Sym(s)) => (Some(s), false),
+            Cell::Unknown => (Some(UNKNOWN.to_string()), true),
+            _ => (None, false),
+        },
+        None => (None, false),
+    };
+    let trusted = (names.verified.is_none() || verified == Some(true)) && !anonymous;
     let weight = match &method {
         Some(m) if trusted && names.measured.contains(m) => Class::Measured,
         Some(m) if trusted && names.documented.contains(m) => Class::Documented,
@@ -438,6 +467,7 @@ fn record(snap: &Snapshot, names: &BasisNames, i: usize) -> Record {
         id: o.id.clone(),
         method,
         verified,
+        asserted_by,
         age,
         weight,
     }
