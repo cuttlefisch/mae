@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::act_tests::{policy, signed_in};
 use super::published_view_tests::{approved, into_force};
 use super::*;
-use crate::collab_handler::tests::{dispatch_as, test_broadcaster};
+use crate::collab_handler::tests::{dispatch_as, dispatch_signed_in, test_broadcaster};
 use crate::identity_binding::{Actor, BindingStore, BoundBy, Selector};
 
 /// What only the working copy says.
@@ -372,5 +372,127 @@ async fn a_group_grants_nothing_in_another_kb() {
         title_as(&env, &holds, OTHER, "n2").await,
         Err("node_not_in_kb".into()),
         "never approved there, and no grant there"
+    );
+}
+
+// ------------------------------------------------------------ sync session
+
+/// A request on a sync session whose sign-in holds `groups`.
+async fn collab_in(env: &Env, groups: &[String], method: &str, params: Value) -> Value {
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let r = dispatch_signed_in(
+        &env.store,
+        &test_broadcaster(),
+        &env.viewer,
+        groups,
+        msg,
+        &mut HashSet::new(),
+    )
+    .await;
+    serde_json::to_value(&r).unwrap()
+}
+
+/// A sync session decides a group grant against its own sign-in's groups, on
+/// the join, the node fetch and the queries it carries. Kills a session path
+/// that drops the groups (`kb/join`, `kb/node_fetch`, `kb/query` over collab).
+#[tokio::test]
+async fn a_sync_session_reads_drafts_by_its_sign_in_groups() {
+    let env = estate().await;
+    draft_readers(&env, json!([{"group": GROUP}]))
+        .await
+        .unwrap();
+    let n = |id: &str| json!({"kb_id": KB, "node_id": id});
+    for (groups, draft) in [
+        (vec![GROUP.to_string()], true),
+        (vec!["staff".to_string()], false),
+    ] {
+        let join = collab_in(&env, &groups, "kb/join", json!({"kb_id": KB})).await;
+        let fetch = collab_in(&env, &groups, "kb/node_fetch", n("n1")).await;
+        let get = collab_in(&env, &groups, "kb/query.get", n("n2")).await;
+        assert_eq!(
+            join["result"]["published_view_only"] == true,
+            !draft,
+            "{groups:?}: {join}"
+        );
+        assert_eq!(
+            fetch["result"]["published_view_only"] == true,
+            !draft,
+            "{groups:?}: {fetch}"
+        );
+        if draft {
+            assert_eq!(get["result"]["title"], DRAFT, "{get}");
+        } else {
+            assert_eq!(get["error"]["data"]["kind"], "node_not_in_kb", "{get}");
+        }
+    }
+}
+
+/// A renewal whose sign-in no longer holds the group (the directory removed
+/// the person) ends draft reading on the session at once: the delivery gate
+/// does not reuse the decision it cached under the old groups, and the
+/// re-authorization closes every document of the KB `published_view_only`.
+/// With the group still held, nothing closes. Kills leaving the groups
+/// version out of the gate's cache key, and a re-authorization that checks
+/// membership only.
+#[tokio::test]
+async fn a_renewal_without_the_group_closes_the_drafts() {
+    use crate::collab_handler::delivery_gate::DeliveryGate;
+    use crate::collab_handler::governor::{self, SessionGovernor};
+    use crate::collab_handler::Caller;
+    let env = estate().await;
+    draft_readers(&env, json!([{"group": GROUP}]))
+        .await
+        .unwrap();
+    let (gov, handle) = governor::governor(0, u64::MAX, vec![GROUP.to_string()]);
+    let mut gate = DeliveryGate::new(Some(&env.viewer), mae_sync::kb::Transport::Hub)
+        .with_groups(Some(gov.groups_cell()));
+    assert_eq!(
+        gate.refusal(&env.store, KB).await,
+        None,
+        "a draft reader now"
+    );
+
+    let open = || -> HashSet<String> {
+        [
+            format!("kbc:{KB}"),
+            mae_sync::kb_node_doc_name(KB, "n1"),
+            mae_sync::kb_node_doc_name(KB, "n2"),
+        ]
+        .into_iter()
+        .collect()
+    };
+    let reauthorize = |docs: &mut HashSet<String>| {
+        let (_, groups) = SessionGovernor::sign_in_groups(Some(&gov));
+        let viewer = env.viewer.clone();
+        let store = env.store.clone();
+        let mut d = std::mem::take(docs);
+        async move {
+            let caller = Caller {
+                principal: Some(&viewer),
+                groups: &groups,
+            };
+            let who = (1, caller, mae_sync::kb::Transport::Hub);
+            let bc = test_broadcaster();
+            let lost = governor::reauthorize_open_docs(&store, &bc, who, &mut d).await;
+            (lost, d)
+        }
+    };
+    let (lost, kept) = reauthorize(&mut open()).await;
+    assert!(lost.is_empty(), "still holds the group: {lost:?}");
+    assert_eq!(kept, open());
+
+    handle.set_groups(vec!["staff".to_string()]);
+    assert_eq!(
+        gate.refusal(&env.store, KB).await,
+        Some("published_view_only"),
+        "the decision cached under the old groups is made again"
+    );
+    let (lost, kept) = reauthorize(&mut open()).await;
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(lost.len(), 3);
+    assert!(
+        lost.iter()
+            .all(|(_, kb, why)| kb == KB && *why == "published_view_only"),
+        "{lost:?}"
     );
 }

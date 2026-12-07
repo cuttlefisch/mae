@@ -158,14 +158,17 @@ async fn checkpoint(
 pub(super) async fn dispatch(
     method: Method,
     (doc_store, broadcaster): (&DocStore, &SharedBroadcaster),
-    who: (u64, Option<&str>, Transport),
+    who: (u64, Caller<'_>, Transport),
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    let (_, auth_principal, transport) = who;
-    let keyed = Caller::keyed(auth_principal);
+    let (session_id, keyed, transport) = who;
+    let auth_principal = keyed.principal;
     let result = match method {
-        Method::KbHistoryRollback => rollback(doc_store, broadcaster, who, params).await,
+        Method::KbHistoryRollback => {
+            let who = (session_id, auth_principal, transport);
+            rollback(doc_store, broadcaster, who, params).await
+        }
         Method::KbHistoryCheckpoint => {
             checkpoint(doc_store, auth_principal, transport, params).await
         }

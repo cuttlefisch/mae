@@ -90,7 +90,12 @@ pub(crate) struct DeliveryGate {
     /// also moves when a KB's review policy changes
     /// (`DocStore::note_review_policy_change`); a timeboxed grant changing at
     /// its horizon is decided again, as an allow is.
-    readers: HashMap<String, (u64, u64, bool)>,
+    readers: HashMap<String, (u64, u64, u64, bool)>,
+    /// The session's IdP sign-in groups and their version (ADR-113
+    /// Amendment 6, by group): a renewal that changes them moves the version,
+    /// so a reader decision cached under the old groups is made again.
+    /// `None` for a session with no governor, which holds no groups.
+    groups: Option<super::governor::SignInGroups>,
     /// Documents this gate has closed and reported. An event already queued
     /// for one when it closed is dropped without a second notice.
     closed: HashSet<String>,
@@ -103,8 +108,16 @@ impl DeliveryGate {
             transport,
             admitted: HashMap::new(),
             readers: HashMap::new(),
+            groups: None,
             closed: HashSet::new(),
         }
+    }
+
+    /// Decide reader status against the session's sign-in groups, read from
+    /// `groups` at each decision.
+    pub(crate) fn with_groups(mut self, groups: Option<super::governor::SignInGroups>) -> Self {
+        self.groups = groups;
+        self
     }
 
     /// Why this session may no longer receive KB `kb_id`'s documents, if it
@@ -121,20 +134,27 @@ impl DeliveryGate {
         if !self.admits(doc_store, kb_id).await {
             return Some("not_member");
         }
+        let (version, groups) = match &self.groups {
+            Some(cell) => cell.read().unwrap_or_else(|e| e.into_inner()).clone(),
+            None => (0, std::sync::Arc::from(Vec::new())),
+        };
         let reader = match self.readers.get(kb_id) {
-            Some(&(g, until, reader)) if g == generation && now_unix() < until => reader,
+            Some(&(g, v, until, reader))
+                if g == generation && v == version && now_unix() < until =>
+            {
+                reader
+            }
             _ => {
-                let principal = self.principal.as_deref();
-                let reader = super::published_view::is_reader(
-                    doc_store,
-                    kb_id,
-                    Caller::keyed(principal),
-                    self.transport,
-                )
-                .await;
+                let caller = Caller {
+                    principal: self.principal.as_deref(),
+                    groups: &groups,
+                };
+                let reader =
+                    super::published_view::is_reader(doc_store, kb_id, caller, self.transport)
+                        .await;
                 let until = doc_store.membership_valid_until(kb_id).await;
                 self.readers
-                    .insert(kb_id.to_string(), (generation, until, reader));
+                    .insert(kb_id.to_string(), (generation, version, until, reader));
                 reader
             }
         };

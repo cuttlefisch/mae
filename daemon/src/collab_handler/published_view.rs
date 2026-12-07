@@ -253,7 +253,7 @@ pub(super) async fn refuse_reader(
     doc_store: &DocStore,
     method: Method,
     params: &serde_json::Value,
-    (principal, transport): (Option<&str>, Transport),
+    (caller, transport): (Caller<'_>, Transport),
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     // Enforced where they are served, which the HTTPS listener shares: one
@@ -272,7 +272,7 @@ pub(super) async fn refuse_reader(
         return None;
     }
     for kb_id in kbs_named(params) {
-        if is_reader(doc_store, &kb_id, Caller::keyed(principal), transport).await {
+        if is_reader(doc_store, &kb_id, caller, transport).await {
             info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");
             return Some(JsonRpcResponse::error(id.clone(), refusal(&kb_id)));
         }

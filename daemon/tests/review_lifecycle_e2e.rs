@@ -280,6 +280,113 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
     the_operators_export_verifies(&d);
 }
 
+const DRAFTS: &str = "procedure-draft-readers";
+
+/// ADR-113 Amendment 6 by group, on the real binary: the operator names a
+/// directory group as the KB's draft readers. A viewer whose IdP token holds
+/// it reads a never-approved document over HTTPS and is sent the KB's
+/// documents on a sync session opened with a connect ticket; the same person
+/// with a token that lacks it reads the published view. Renewing the session
+/// with a ticket minted by a token without the group (the directory removed
+/// them) closes the KB's open documents `published_view_only` at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_reader_group_reaches_https_and_the_sync_session() {
+    let (pem, jwks) = idp_keys();
+    let jwks_port = spawn_jwks(&jwks).await.port();
+    let mut d = spawn(Opts {
+        idp: Some(IdpOpts {
+            jwks_port,
+            issuer: ISS.to_string(),
+            allowed_groups: vec![GROUP.to_string()],
+            accept_bound_idp: true,
+            max_session_secs: None,
+        }),
+        ..Opts::default()
+    })
+    .await;
+    d.stop().await;
+    configure(&d);
+    let drafts = json!({"draft_readers": [{"group": DRAFTS}]}).to_string();
+    cli_ok(
+        &d,
+        &[
+            "kb",
+            "review",
+            "set-policy",
+            "--kb-id",
+            KB,
+            "--json",
+            &drafts,
+        ],
+    );
+    d.start().await;
+
+    // luis is a viewer: a reader, unless his sign-in holds DRAFTS.
+    let with = idp_token(&pem, "luis", &[GROUP, DRAFTS]);
+    let without = idp_token(&pem, "luis", &[GROUP]);
+    let mut c = Calls {
+        client: reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .build()
+            .unwrap(),
+        base: format!("https://{}/", d.addr),
+        log: Vec::new(),
+    };
+    let never_approved = json!({"kb_id": KB, "node_id": DOCS[0].0});
+    let got = c
+        .rpc(("with", &with), "kb/query.get", never_approved.clone())
+        .await;
+    assert_eq!(got["result"]["title"], json!(DOCS[0].1), "{got}");
+    let got = c
+        .rpc(("without", &without), "kb/query.get", never_approved)
+        .await;
+    assert_eq!(kind(&got), "node_not_in_kb", "{got}");
+
+    let join = json!({"kb_id": KB});
+    let mut reader = ticket_socket(&d, &without).await;
+    let r = reader.call(1, "kb/join", join.clone()).await;
+    assert_eq!(r["result"]["published_view_only"], json!(true), "{r}");
+
+    let mut ws = ticket_socket(&d, &with).await;
+    let r = ws.call(1, "kb/join", join).await;
+    assert!(r["error"].is_null(), "{r}");
+    assert_ne!(r["result"]["published_view_only"], json!(true), "{r}");
+    let t = ticket_for(&d, &without).await;
+    let renewed = ws.call(2, "session/renew", json!({"ticket": t})).await;
+    assert!(renewed["error"].is_null(), "{renewed}");
+    let closed = ws
+        .seen_or_until(|v| v["method"] == "session/doc_closed")
+        .await;
+    assert_eq!(
+        closed["params"]["reason"],
+        json!("published_view_only"),
+        "{closed}"
+    );
+    assert_eq!(closed["params"]["kb_id"], json!(KB), "{closed}");
+}
+
+/// A connect ticket minted by `token` for [`ORIGIN_A`].
+async fn ticket_for(d: &Daemon, token: &str) -> String {
+    let minted = mint_ticket(d, token, Some(ORIGIN_A)).await;
+    assert_eq!(minted.status, 200, "{}", minted.body);
+    minted.json()["ticket"].as_str().unwrap().to_string()
+}
+
+/// A sync socket opened with a ticket minted by `token`, past its hello.
+async fn ticket_socket(d: &Daemon, token: &str) -> Ws {
+    let t = ticket_for(d, token).await;
+    let r = upgrade(
+        d,
+        &format!("mae.v1, mae.ticket.{t}"),
+        &[("Origin", ORIGIN_A)],
+    )
+    .await;
+    assert_eq!(r.status, 101, "{}", r.body);
+    let mut ws = r.ws.unwrap();
+    ws.until(|v| v["method"] == "session/hello").await;
+    ws
+}
+
 /// The operator's side, on the stopped daemon: seed from a git tag under its
 /// author, add the two people and bind them as persons, set the policy.
 fn configure(d: &Daemon) {

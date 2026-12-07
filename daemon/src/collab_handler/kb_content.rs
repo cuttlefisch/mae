@@ -234,12 +234,13 @@ pub(super) async fn handle_kb_node_fetch(
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
     session_id: u64,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     session_docs: &mut HashSet<String>,
     transport: Transport,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
+    let auth_principal = caller.principal;
     let kb_id = match params["kb_id"].as_str() {
         Some(s) => s.to_string(),
         None => {
@@ -278,9 +279,7 @@ pub(super) async fn handle_kb_node_fetch(
     // ADR-113 Amendment 5: a reader gets the node's published revision, as
     // `kb/query.get` gives it, and never its document: no state, no
     // subscription. A node with none answers as a missing one.
-    if super::published_view::is_reader(doc_store, &kb_id, Caller::keyed(auth_principal), transport)
-        .await
-    {
+    if super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {
         let max = crate::kb_query::KbQueryLimits::default().max_body_bytes;
         let get = crate::review::published::get;
         return match get(doc_store, &kb_id, &node_id, auth_principal, max).await {

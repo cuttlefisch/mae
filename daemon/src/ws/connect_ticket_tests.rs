@@ -14,6 +14,7 @@ fn grant(principal: &str) -> TicketGrant {
         token_expires_at: 4_000_000_000,
         origin: Some("https://app.example".into()),
         bound_idp: false,
+        groups: Vec::new(),
     }
 }
 

@@ -122,6 +122,7 @@ pub(crate) async fn dispatch_session(
         0,
         None,
         principal,
+        &[],
         pubkey,
         docs,
         transport,
@@ -187,6 +188,7 @@ pub(crate) async fn kb_share_as(
         0,
         auth_label,
         auth_principal,
+        &[],
         None,
         session_docs,
         Transport::Hub,
@@ -215,6 +217,7 @@ pub(crate) async fn dispatch_as(
         0,
         auth_label,
         auth_principal,
+        &[],
         None,
         docs,
         Transport::Hub,
@@ -229,6 +232,37 @@ pub(crate) async fn dispatch_as(
 /// Like [`dispatch_as`], but with an explicit `ArtifactStore` — for tests
 /// exercising `kb/fetch_artifact` (ADR-061 Phase D3) against a fake with
 /// pre-seeded cached vectors.
+/// [`dispatch_as`] for a session whose IdP sign-in holds `groups`, as a
+/// governed `/ws` session passes them (ADR-113 Amendment 6, by group).
+pub(crate) async fn dispatch_signed_in(
+    store: &Arc<DocStore>,
+    bc: &SharedBroadcaster,
+    auth_principal: &str,
+    groups: &[String],
+    msg: serde_json::Value,
+    docs: &mut HashSet<String>,
+) -> JsonRpcResponse {
+    handle_doc_request_inner(
+        &msg.to_string(),
+        store,
+        &crate::quota::NoQuota,
+        bc,
+        std::time::Instant::now(),
+        0,
+        None,
+        Some(auth_principal),
+        groups,
+        None,
+        docs,
+        Transport::Hub,
+        store.message_bound(),
+        &crate::artifact_store::NoArtifactStore,
+        crate::kb_query::KbQueryLimits::default(),
+        None,
+    )
+    .await
+}
+
 pub(crate) async fn dispatch_as_with_artifacts(
     store: &Arc<DocStore>,
     bc: &SharedBroadcaster,
@@ -247,6 +281,7 @@ pub(crate) async fn dispatch_as_with_artifacts(
         0,
         auth_label,
         auth_principal,
+        &[],
         None,
         docs,
         Transport::Hub,
@@ -280,6 +315,7 @@ pub(crate) async fn dispatch_as_with_self_issue(
         0,
         auth_label,
         auth_principal,
+        &[],
         None,
         docs,
         Transport::Hub,
