@@ -137,6 +137,12 @@
   background: transparent;
   pointer-events: auto;
   cursor: pointer;
+  /*
+   * Above every label: a region's label may lie over a node's target (only
+   * its centre is kept clear, Amendment 5), and the target keeps its click
+   * where they overlap.
+   */
+  z-index: 1;
 }
 /* A rack item's target: a 1 px square stretched onto its block by a transform (B9). */
 .mae-floors3d-node[data-block="true"] {
@@ -246,7 +252,7 @@ button.mae-floors3d-region[data-lit="selected"] {
  */
 .mae-floors3d-node:focus,
 .mae-floors3d-node[data-selected="true"] {
-  z-index: 1;
+  z-index: 2;
 }
 .mae-floors3d-node[data-highlighted="true"] {
   box-shadow: 0 0 0 3px var(--floors-neighbour);

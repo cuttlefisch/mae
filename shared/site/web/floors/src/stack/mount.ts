@@ -20,6 +20,7 @@ import {
   placeInstances,
   slabCorners,
   rectCentre,
+  regionBlocks,
   slabTop,
   stackBounds,
   type Bounds,
@@ -631,6 +632,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // ---- state ------------------------------------------------------------------
   const trees = groupTree(model);
   const scene = sceneFor(model, trees);
+  /** How high each region's block stands (Amendment 5), by floor and tree key: its label sits on it. */
+  const blockHeight = new Map(
+    regionBlocks(scene.regions).map((b) => [`${b.floor}\u0000${b.key}`, b.h]),
+  );
   const bounds: Bounds = stackBounds(scene);
   let selected: string | null = null;
   let focused: string | null =
@@ -1082,7 +1087,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         if (rackItems.has(r.id)) rackHint(e, r.id, r.label);
       }
       const f = floorById.get(r.floor);
-      const top = f && slabTop(f.y);
+      const top = f && slabTop(f.y) + (blockHeight.get(key) ?? 0);
       const p =
         f && (focused === null || r.floor === focused || role === "selected" || glow)
           ? renderer.project(
@@ -1111,8 +1116,12 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         w: lw,
         h: LABEL_H,
         ...rank,
-        // a region's label is a button: never over a node's hit target
-        clickable: e instanceof HTMLButtonElement,
+        // a region's label is a button drawn under the nodes' targets: they
+        // keep their clicks where it overlaps them, and its centre is kept
+        // clear so a click there is the region's. Kept off the targets
+        // wholly, a dense floor's regions lost every label (the real map's
+        // physical floor, 2026-12-07: 0 of 9 shown at Home).
+        clickable: e instanceof HTMLButtonElement ? ("centre" as const) : false,
       });
       where.set(id, { e, x, y });
     }

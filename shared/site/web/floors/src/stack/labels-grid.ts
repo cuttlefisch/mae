@@ -7,8 +7,10 @@
 // candidates costs about n times the (small, bounded) number of boxes per
 // cell, not n². `placeLabelsBrute` is the O(n²) reference the tests hold it to.
 //
-// A label a click lands on (a region's button) also keeps off every hit
-// target: drawn over one, it took the click meant for that element.
+// A label a click lands on (a region's button) also keeps off the hit
+// targets: either wholly (`clickable: true`), or only its centre
+// (`"centre"`), for a label drawn under the targets, so a target keeps its
+// click where they overlap and the label keeps the click at its centre.
 
 /** A label that wants a place: its box in CSS px (x, y = top-left corner). */
 export interface LabelCandidate {
@@ -21,8 +23,12 @@ export interface LabelCandidate {
   priority: number;
   /** Placed even over others (the selection, the pin). Still not placed off-screen. */
   force?: boolean;
-  /** Takes clicks, so it is not placed over a hit target (unless forced). */
-  clickable?: boolean;
+  /**
+   * Takes clicks, so it is not placed over a hit target (unless forced):
+   * `true`, no part of it; `"centre"`, not its centre (it is drawn under the
+   * targets, so they keep their clicks where it overlaps them).
+   */
+  clickable?: boolean | "centre";
 }
 
 /** A placed label's box. */
@@ -69,6 +75,14 @@ function inside(c: LabelCandidate, width: number, height: number): boolean {
     c.x + c.w <= width &&
     c.y + c.h <= height
   );
+}
+
+/**
+ * A box's centre as a box: one CSS px square, so a target whose interior
+ * holds the centre overlaps it, and one whose edge only touches it does not.
+ */
+export function centreOf(b: PlacedLabel): PlacedLabel {
+  return { id: b.id, x: b.x + b.w / 2 - 0.5, y: b.y + b.h / 2 - 0.5, w: 1, h: 1 };
 }
 
 /** Whether two boxes share interior area (touching edges do not collide). */
@@ -149,6 +163,7 @@ export function placeLabels(
     if (c.force !== true) {
       if (labels.hits(b)) continue;
       if (c.clickable === true && hitTargets.hits(b)) continue;
+      if (c.clickable === "centre" && hitTargets.hits(centreOf(b))) continue;
     }
     placed.push(b);
     labels.add(b);
@@ -171,7 +186,8 @@ export function placeLabelsBrute(
     const b = box(c);
     const free =
       !placed.some((p) => overlaps(b, p)) &&
-      !(c.clickable === true && ts.some((t) => overlaps(b, t)));
+      !(c.clickable === true && ts.some((t) => overlaps(b, t))) &&
+      !(c.clickable === "centre" && ts.some((t) => overlaps(centreOf(b), t)));
     if (c.force === true || free) placed.push(b);
   }
   return placed;

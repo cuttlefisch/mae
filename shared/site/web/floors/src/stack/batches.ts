@@ -22,6 +22,7 @@ import {
   type Role,
   type Scene,
   type SceneFloor,
+  type SceneRegion,
   type SlabRect,
   type ShapeName,
   type StackCamera,
@@ -401,16 +402,88 @@ export function slabTop(y: number): number {
 
 /**
  * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces and every region's outline on the top (lifted a hair). One draw call.
+ * faces, every flat region's outline on the top (lifted a hair), and each
+ * block's top outline and its four upright edges. One draw call.
  */
-export function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Float32Array {
+export function floorLines(
+  floor: SceneFloor,
+  regions: readonly SlabRect[],
+  blocks: readonly RegionBlock[] = [],
+): Float32Array {
   const out: number[] = [];
   const rim = slabOutline(floor.width, floor.depth);
   pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);
   pushPolygon(out, rim, floor.y - SLAB_THICKNESS / 2);
   const top = slabTop(floor.y) + CURVE_LIFT / 2;
   for (const r of regions) if (r.floor === floor.id) pushRect(out, r, top);
+  for (const b of blocks) {
+    if (b.floor !== floor.id) continue;
+    const y = slabTop(floor.y) + b.h;
+    pushRect(out, b, y);
+    for (const [x, z] of [
+      [b.x, b.z],
+      [b.x + b.w, b.z],
+      [b.x + b.w, b.z + b.d],
+      [b.x, b.z + b.d],
+    ] as const)
+      out.push(x, top, z, x, y, z);
+  }
   return new Float32Array(out);
+}
+
+// ---- regions as volumes (ADR-122 Amendment 5) --------------------------------
+
+/**
+ * How high a region's block stands on its slab, and how much higher for each
+ * region it sits inside, so a room steps up from its site and a rack's
+ * region from its room. The tallest stays under the lowest solid (a
+ * component, 0.5), so what a region holds stands out of it.
+ */
+export const REGION_RISE = 0.08;
+export const REGION_STEP = 0.05;
+export const REGION_RISE_MAX = 0.25;
+
+/** A region drawn as a block: its rectangle, how high it stands, and how deep it is nested. */
+export interface RegionBlock extends SlabRect {
+  key: string;
+  h: number;
+  depth: number;
+}
+
+const within = (r: SlabRect, o: SlabRect, eps = 1e-9) =>
+  r.x >= o.x - eps &&
+  r.z >= o.z - eps &&
+  r.x + r.w <= o.x + o.w + eps &&
+  r.z + r.d <= o.z + o.d + eps;
+
+/**
+ * The blocks a scene's regions stand as: a place (`region`) or a group named
+ * after a parent on another floor (`group`), never an unplaced bucket, which
+ * names a kind rather than a place and stays an outline. A region's depth is
+ * how many other blocks on its floor hold it; equal rectangles hold each
+ * other, so each counts the other once and the later one steps up.
+ */
+export function regionBlocks(regions: readonly SceneRegion[]): RegionBlock[] {
+  const placed = regions.filter((r) => r.role !== "unplaced");
+  const byFloor = new Map<string, SceneRegion[]>();
+  for (const r of placed) {
+    const list = byFloor.get(r.floor);
+    if (list) list.push(r);
+    else byFloor.set(r.floor, [r]);
+  }
+  return placed.map((r) => {
+    const same = byFloor.get(r.floor) ?? [];
+    const i = same.indexOf(r);
+    let depth = 0;
+    same.forEach((o, j) => {
+      if (j === i || !within(r, o)) return;
+      // two equal rectangles: only the earlier one holds the later
+      if (within(o, r) && j > i) return;
+      depth++;
+    });
+    const h = Math.min(REGION_RISE_MAX, REGION_RISE + REGION_STEP * depth);
+    return { floor: r.floor, key: r.key, x: r.x, z: r.z, w: r.w, d: r.d, h, depth };
+  });
 }
 
 // ---- colour by role (A5) ----------------------------------------------------

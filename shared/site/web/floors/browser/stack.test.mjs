@@ -280,7 +280,9 @@ for (const engine of ENGINES) {
         },
         [b, a],
       );
-      assert.deepEqual(raised, ["1", "auto", "1"], "selected, plain and focused targets' z-index");
+      // every target is above the labels (1: a region's label may lie over one,
+      // Amendment 5); a selected or focused one above the rest (2)
+      assert.deepEqual(raised, ["2", "1", "2"], "selected, plain and focused targets' z-index");
       await p.evaluate(() => document.activeElement?.blur());
 
       // ---- a drag never selects; left-drag orbits -----------------------------------

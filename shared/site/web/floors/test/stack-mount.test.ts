@@ -1040,6 +1040,41 @@ describe("crowded rooms fold at Home when the host asks", () => {
   });
 });
 
+describe("a region's label over a dense floor (Amendment 5)", () => {
+  it("may lie over a node's target, which it is drawn under", async () => {
+    // Kept wholly off the targets, a dense floor's regions lost their labels
+    // (the real map's physical floor showed 0 of 9 at Home). Only the centre
+    // is kept clear now (labels-grid's "centre"), and the targets are drawn
+    // over the labels (the browser test clicks them): so at Home some shown
+    // region label overlaps a shown target, which the old rule never allowed.
+    const { r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    expect(r.cameras.length).toBeGreaterThan(0);
+    const px = (e: HTMLElement, k: "left" | "top") => parseFloat(e.style.getPropertyValue(k));
+    // a node's target, 22 px square (floors3d.css), placed by its corner; a
+    // rack item's block target is placed by its centre and transformed: left out
+    const [HIT, LABEL_H] = [22, 16];
+    const targets = nodeButtons()
+      .filter((b) => !b.hidden && b.dataset.block !== "true")
+      .map((b) => ({ x: px(b, "left"), y: px(b, "top") }));
+    const labels = [...root.querySelectorAll<HTMLElement>("button.mae-floors3d-region")].filter(
+      (e) => !e.hidden && e.dataset.collapsed !== "true",
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    // a lower bound on the label's width: its padding (8 px a side) and 6 px
+    // a character, under any 12 px font's average. The old rule kept the whole
+    // box off every target, so no part of it could overlap one.
+    const over = labels.filter((e) => {
+      const [x, y] = [px(e, "left"), px(e, "top")];
+      const w = 16 + 6 * (e.textContent ?? "").length;
+      return targets.some(
+        (t) => x < t.x + HIT && t.x < x + w && y < t.y + HIT && t.y < y + LABEL_H,
+      );
+    });
+    expect(over.length).toBeGreaterThan(0);
+  });
+});
+
 describe("a node name's place in the label pass", () => {
   it("orders names by shape within their tier, and never past the next tier", () => {
     const order: ShapeName[] = ["rack", "machine", "service", "site", "component", "person"];

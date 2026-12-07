@@ -44,6 +44,8 @@ import {
   SHAPE_DIMS,
   cameraPose,
   floorLines,
+  regionBlocks,
+  slabTop,
   lineBatches,
   orthoFrustum,
   placeInstances,
@@ -96,6 +98,13 @@ const INITIAL_THEME: StackTheme = {
  * enough to say where it is.
  */
 const SLAB_OPACITY = { focused: 0.72, context: 0.06 };
+/**
+ * A slab's sides, denser than its top so it reads as one plate rather than
+ * two outlines a gap apart (the owner's check on the real map, 2026-12-07).
+ */
+const SLAB_SIDE_OPACITY = { focused: 0.92, context: 0.08 };
+/** A region's block: a tint that says "inside", light enough to see what it holds. */
+const BLOCK_OPACITY = { focused: 0.16, context: 0.03 };
 const LINE_OPACITY = { focused: 0.9, context: 0.12 };
 /** A context floor's solids: see-through, and drawn without hiding what is behind them. */
 const CONTEXT_SOLID_OPACITY = 0.1;
@@ -140,6 +149,8 @@ interface FloorObjects {
   id: string;
   slab: Mesh;
   lines: LineSegments;
+  /** Its regions as blocks (Amendment 5), or null when it has none. */
+  blocks: InstancedMesh | null;
 }
 
 /** The three.js renderer. Throws FloorsWebGLUnavailable when the browser gives no WebGL. */
@@ -195,6 +206,14 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
   const slabMats = {
     focused: slabMat(SLAB_OPACITY.focused),
     context: slabMat(SLAB_OPACITY.context),
+  };
+  const sideMats = {
+    focused: slabMat(SLAB_SIDE_OPACITY.focused),
+    context: slabMat(SLAB_SIDE_OPACITY.context),
+  };
+  const regionMats = {
+    focused: slabMat(BLOCK_OPACITY.focused),
+    context: slabMat(BLOCK_OPACITY.context),
   };
   const lineMat = (opacity: number) => new LineBasicMaterial({ transparent: true, opacity });
   const lineMats = {
@@ -280,6 +299,9 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     gl.setClearColor(new Color(toHex(theme.background)), 1);
     for (const m of Object.values(slabMats)) m.color.set(toHex(theme.slab));
     const rim = toHex(theme.rim);
+    // the sides in the rim's ink, so the plate's edge reads in either theme
+    for (const m of Object.values(sideMats)) m.color.set(rim);
+    for (const m of Object.values(regionMats)) m.color.set(rim);
     for (const m of Object.values(lineMats)) m.color.set(rim);
     hemi.groundColor.set(rim);
     markMaterials.ghost.color.set(rim);
@@ -297,6 +319,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       root.remove(f.slab, f.lines);
       f.slab.geometry.dispose();
       f.lines.geometry.dispose();
+      if (f.blocks) {
+        root.remove(f.blocks);
+        f.blocks.dispose(); // the instance buffers; the unit box stays
+      }
     }
     floors = [];
     for (const m of [...meshes.values(), ...ghosts.values()]) {
@@ -392,8 +418,10 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     const focus = current?.focus ?? null;
     for (const f of floors) {
       const k = focus === null || f.id === focus ? "focused" : "context";
-      f.slab.material = slabMats[k];
+      // an extruded shape's groups: 0 its top and bottom, 1 its sides
+      f.slab.material = [slabMats[k], sideMats[k]];
       f.lines.material = lineMats[k];
+      if (f.blocks) f.blocks.material = regionMats[k];
     }
     if (data === null || placement === null || current === null) {
       for (const l of [selectedLine, restLine, awayLine]) setLine(l, new Float32Array(0));
@@ -414,19 +442,36 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       data = scene;
       placement = placeInstances(scene);
       floorOfNode = new Map(scene.nodes.map((n) => [n.id, n.floor]));
+      const allBlocks = regionBlocks(scene.regions);
+      const flat = [...scene.regions.filter((r) => r.role === "unplaced"), ...scene.rackColumns];
+      const bm = new Matrix4();
       for (const f of scene.floors) {
-        const slab = new Mesh(slabGeometryFor(f.width, f.depth), slabMats.focused);
+        const slab = new Mesh(slabGeometryFor(f.width, f.depth), [
+          slabMats.focused,
+          sideMats.focused,
+        ]);
         slab.position.y = f.y;
         slab.renderOrder = 1;
+        const mine = allBlocks.filter((b) => b.floor === f.id);
         const lg = new BufferGeometry();
-        lg.setAttribute(
-          "position",
-          new Float32BufferAttribute(floorLines(f, [...scene.regions, ...scene.rackColumns]), 3),
-        );
+        lg.setAttribute("position", new Float32BufferAttribute(floorLines(f, flat, mine), 3));
         const lines = new LineSegments(lg, lineMats.focused);
         lines.renderOrder = 2;
         root.add(slab, lines);
-        floors.push({ id: f.id, slab, lines });
+        let blocks: InstancedMesh | null = null;
+        if (mine.length > 0) {
+          blocks = new InstancedMesh(unitBox, regionMats.focused, mine.length);
+          const top = slabTop(f.y);
+          mine.forEach((b, i) => {
+            bm.makeScale(b.w, b.h, b.d);
+            bm.setPosition(b.x + b.w / 2, top + b.h / 2, b.z + b.d / 2);
+            blocks!.setMatrixAt(i, bm);
+          });
+          blocks.instanceMatrix.needsUpdate = true;
+          blocks.renderOrder = 1;
+          root.add(blocks);
+        }
+        floors.push({ id: f.id, slab, lines, blocks });
       }
       const m4 = new Matrix4();
       const q = new Quaternion();
@@ -529,7 +574,8 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       ghostMaterial.dispose();
       for (const m of Object.values(markMaterials)) m.dispose();
       for (const m of solidMaterials.values()) m.dispose();
-      for (const group of [slabMats, lineMats]) for (const m of Object.values(group)) m.dispose();
+      for (const group of [slabMats, sideMats, regionMats, lineMats])
+        for (const m of Object.values(group)) m.dispose();
       selectedMaterial.dispose();
       restMaterial.dispose();
       awayMaterial.dispose();

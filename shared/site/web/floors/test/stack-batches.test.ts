@@ -28,6 +28,7 @@ import {
   solidHeight,
   stackBounds,
   stairCurve,
+  regionBlocks,
 } from "../src/stack/batches";
 import { BLOCK_HEIGHT, MARK_HEIGHT } from "../src/stack/contract";
 import {
@@ -597,5 +598,71 @@ describe("stairs as curves", () => {
     const pts = stairCurve(up, low);
     close(pts[0] as P3, up);
     close(pts[pts.length - 1] as P3, low);
+  });
+});
+
+describe("regions as volumes (Amendment 5)", () => {
+  const reg = (
+    key: string,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    role: SceneRegion["role"] = "region",
+    floor = "f",
+  ): SceneRegion => ({ key, floor, role, id: key, label: key, x, z, w, d });
+
+  it("steps each block up by how many blocks on its floor hold it", () => {
+    const site = reg("site", 0, 0, 20, 20);
+    const room = reg("room", 1, 1, 10, 10);
+    const rack = reg("rack", 2, 2, 2, 3);
+    const other = reg("other", 12, 1, 5, 5);
+    const elsewhere = reg("up", 0, 0, 30, 30, "region", "g");
+    const blocks = regionBlocks([rack, other, site, room, elsewhere]);
+    const by = new Map(blocks.map((b) => [b.key, b]));
+    expect([...by.keys()].sort()).toEqual(["other", "rack", "room", "site", "up"]);
+    expect(by.get("site")!.depth).toBe(0);
+    expect(by.get("room")!.depth).toBe(1);
+    expect(by.get("rack")!.depth).toBe(2);
+    expect(by.get("other")!.depth).toBe(1);
+    // another floor's region holds nothing here, however large
+    expect(by.get("up")!.depth).toBe(0);
+    expect(by.get("room")!.h).toBeGreaterThan(by.get("site")!.h);
+    expect(by.get("rack")!.h).toBeGreaterThan(by.get("room")!.h);
+  });
+
+  it("keeps an unplaced bucket an outline, and two equal rectangles a step apart", () => {
+    const a = reg("a", 0, 0, 4, 4, "group");
+    const b = reg("b", 0, 0, 4, 4, "region");
+    const u = reg("u", 0, 0, 4, 4, "unplaced");
+    const blocks = regionBlocks([a, b, u]);
+    expect(blocks.map((x) => x.key)).toEqual(["a", "b"]);
+    expect(blocks.map((x) => x.depth)).toEqual([0, 1]);
+  });
+
+  it("never stands as high as the lowest solid, however deep it is nested", () => {
+    const nest = Array.from({ length: 12 }, (_, i) => reg(`n${i}`, i, i, 40 - 2 * i, 40 - 2 * i));
+    const lowest = Math.min(...SHAPES.map((s) => SHAPE_DIMS[s].height));
+    for (const b of regionBlocks(nest)) {
+      expect(b.h).toBeGreaterThan(0);
+      expect(b.h).toBeLessThan(lowest);
+    }
+  });
+
+  it("draws a block's top outline and its four upright edges, from the slab's top", () => {
+    const floor = { id: "f", label: "F", y: 3, width: 14, depth: 9 };
+    const [b] = regionBlocks([reg("r", -3, -2, 5, 4)]);
+    const flat = floorLines(floor, []);
+    const lines = floorLines(floor, [], [b!]);
+    const extra = (lines.length - flat.length) / 3;
+    // a rectangle is four segments, the uprights four more: two points each
+    expect(extra).toBe(16);
+    const top = floor.y + SLAB_THICKNESS / 2;
+    const ys = new Set<number>();
+    for (let i = flat.length / 3; i < lines.length / 3; i++)
+      ys.add(Number(at(lines, i)[1].toFixed(4)));
+    expect([...ys].sort()).toEqual(
+      [Number((top + CURVE_LIFT / 2).toFixed(4)), Number((top + b!.h).toFixed(4))].sort(),
+    );
   });
 });

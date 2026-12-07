@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LABEL_CELL,
+  centreOf,
   overlaps,
   placeLabels,
   placeLabelsBrute,
@@ -139,10 +140,42 @@ describe("placeLabels", () => {
     expect(placeLabels([corner], W, H, [nan]).map((p) => p.id)).toEqual(["c"]);
   });
 
+  it("keeps a label drawn under the targets off them only at its centre", () => {
+    const target: PlacedLabel = { id: "t", x: 100, y: 100, w: 22, h: 22 };
+    // its centre (130, 118) is clear of the target, though its box covers part of it
+    const edge = { id: "edge", x: 90, y: 110, w: 80, h: 16, priority: 5 };
+    expect(placeLabels([{ ...edge, clickable: true }], W, H, [target])).toEqual([]);
+    expect(
+      placeLabels([{ ...edge, clickable: "centre" }], W, H, [target]).map((p) => p.id),
+    ).toEqual(["edge"]);
+    // its centre (111, 111) inside the target: not placed
+    const middle = {
+      id: "mid",
+      x: 71,
+      y: 103,
+      w: 80,
+      h: 16,
+      priority: 5,
+      clickable: "centre" as const,
+    };
+    expect(placeLabels([middle], W, H, [target])).toEqual([]);
+    // a centre on the target's edge is not inside it
+    const touch = { ...middle, id: "touch", x: 82.5, y: 114.5 };
+    expect(centreOf(touch).y).toBe(122);
+    expect(placeLabels([touch], W, H, [target]).map((p) => p.id)).toEqual(["touch"]);
+  });
+
   it("with targets and clickable labels, still equals the brute-force reference", () => {
     for (let seed = 300; seed < 330; seed++) {
       const r = rng(seed);
-      const cands = candidates(seed, 250).map((c) => (r() < 0.5 ? { ...c, clickable: true } : c));
+      const cands = candidates(seed, 250).map((c) => {
+        const k = r();
+        return k < 0.33
+          ? { ...c, clickable: true }
+          : k < 0.66
+            ? { ...c, clickable: "centre" as const }
+            : c;
+      });
       const targets: PlacedLabel[] = Array.from({ length: 150 }, (_, i) => ({
         id: `t${i}`,
         x: -40 + r() * (W + 80),
@@ -152,9 +185,14 @@ describe("placeLabels", () => {
       }));
       const placed = placeLabels(cands, W, H, targets);
       expect(placed).toEqual(placeLabelsBrute(cands, W, H, targets));
-      const clickable = new Set(cands.filter((c) => c.clickable && !c.force).map((c) => c.id));
-      for (const p of placed)
-        if (clickable.has(p.id)) expect(targets.some((t) => overlaps(p, t))).toBe(false);
+      const whole = new Set(cands.filter((c) => c.clickable === true && !c.force).map((c) => c.id));
+      const centre = new Set(
+        cands.filter((c) => c.clickable === "centre" && !c.force).map((c) => c.id),
+      );
+      for (const p of placed) {
+        if (whole.has(p.id)) expect(targets.some((t) => overlaps(p, t))).toBe(false);
+        if (centre.has(p.id)) expect(targets.some((t) => overlaps(centreOf(p), t))).toBe(false);
+      }
     }
   });
 
