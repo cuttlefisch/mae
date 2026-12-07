@@ -921,10 +921,6 @@ mod tests {
     /// naming a dead PID. Each used to block every update (the first two
     /// forever).
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "quarantined: intermittent on the Windows runner (#1128); the fixture now holds the PID and waits out process rundown, re-enable once a Windows run shows which mechanism it was"
-    )]
     fn locked_update_reclaims_leftover_legacy_lock_files() {
         let own = serde_json::to_string(&LockInfo::current()).unwrap();
         // `_reaped` keeps the dead process's handle open for the whole test, so
@@ -971,7 +967,9 @@ mod tests {
     /// the bounded wait rides out rundown. If a referenced, exited process were
     /// listed for as long as the handle is open, the wait would time out every
     /// time: then the fix belongs in `is_process_alive` (an exit-code check),
-    /// and this fixture says so.
+    /// and this fixture says so. Quarantined on Windows with this fixture, the
+    /// test passed on every main run from 2026-11-30 to 2026-12-07, so the
+    /// quarantine is lifted (#1128).
     fn dead_pid() -> (u32, std::process::Child) {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")

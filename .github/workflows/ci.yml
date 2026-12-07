@@ -506,17 +506,6 @@ jobs:
           cargo nextest run -p mae-core --lib -E "not ($SKIP_FILTER)"
           cargo nextest run -p mae --bin mae
           cargo nextest run -p mae-agent-cli
-      # #1128: the file-lock test quarantined on Windows still RUNS here, so each
-      # run is evidence, but a failure blocks nothing. Read in #1128: passing run
-      # after run means the fixture's fix held (rundown or PID reuse); failing
-      # with "still listed 10 s after it exited" means is_process_alive needs an
-      # exit-code check on Windows. Remove this step when #1128 closes.
-      - name: "quarantined, non-gating: file_lock dead-PID reclaim (#1128)"
-        continue-on-error: true
-        timeout-minutes: 5
-        run: >-
-          cargo nextest run -p mae-mcp --lib --run-ignored only
-          -E "test(locked_update_reclaims_leftover_legacy_lock_files)"
       - name: cargo clippy (crates ADR-066 Phase A actually changed)
         run: |
           cargo clippy -p mae-mcp -p mae-core -p mae --bin mae -p mae-agent-cli --all-targets -- -D warnings
