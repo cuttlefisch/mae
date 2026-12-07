@@ -23,7 +23,7 @@ catalogue that renames a kind must rename it in them too.
 |---|---|---|---|
 | `asset` | | `class` | A thing requirements are about. |
 | `source` | | `name` | An upstream system evidence comes from, owned by the catalogue. |
-| `evidence` | `source` → `asset` | `claim`, `holds`, `method`, `collected_at`, `verified`, `raw_sha256` | One record of what a source said about an asset. The assembler writes `evidence-<asset kind>`, one per asset kind. |
+| `evidence` | `source` → `asset` | `claim`, `holds`, `method`, `collected_at`, `verified`, `raw_sha256` | One record of what a source said about an asset. The assembler writes `evidence-<asset kind>/<claim>`, one per asset kind and claim. |
 | `person` | | `class` (`person` or `agent`) | A resolved identity, not an account. |
 | `procedure` | | `period` (seconds) | Something that must be done once per period. |
 | `execution` | | `at`, `verified` | One run of a procedure. |
@@ -68,8 +68,9 @@ mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--sour
 
 It reads a snapshot (typically a system map's projection) and one or more stores of captures. It
 writes the same snapshot with evidence added, and a log of every record (`maeverify-assembly/1`).
-Exit status: 0 when every record became verified evidence; 2 when any was refused, unresolved or
-unverified; 3 when nothing could be assembled, and then nothing is written.
+Exit status: 0 when every record became verified evidence and every kind declared complete was
+closed; 2 when any record was refused, unresolved or unverified, or a declared kind was left open; 3
+when nothing could be assembled, and then nothing is written.
 
 **A store** is a folder tree. Any folder holding a regular `manifest.json` is a **capture**, labelled
 by the store's folder name and its path (`store/2026-12-07-read`). Any regular file named
@@ -90,7 +91,8 @@ malformed manifest line, or a path leaving the manifest's folder, stops the asse
     {"file": "81-hw.txt", "asset_ref": {"inventory_id": "vm-1"}, "claim": "version", "value": "8.0", "holds": true},
     {"file": "81-hw.txt", "asset": "vm:b", "claim": "hosted_on", "value_ref": {"inventory_id": "host-1"}, "holds": true, "step": "read/2"}
   ],
-  "unresolved": ["an id the capture could not parse"]
+  "unresolved": ["an id the capture could not parse"],
+  "complete_for": [{"claim": "version", "over": "vm"}]
 }
 ```
 
@@ -110,6 +112,11 @@ refused, never read as a mismatch.
 | `text` | No control characters, no surrounding whitespace, at most 256 characters. |
 | `node` | A map object: `value` is its id, or `value_ref` resolves it as `asset_ref` does. |
 
+A claim's name is lower-case letters, digits and `_`, since it is part of a kind's name. A claim may
+also give `max_age`, in seconds: how old a reading of it may be (see closing, below). It must equal
+the window the catalogue's freshness definition uses for that claim; the assembler does not read the
+catalogue, so the two are kept in step by whoever writes them.
+
 Every value must be in NFC. The collector must write the value in the form the map uses: if the map
 says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
 
@@ -122,11 +129,35 @@ says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
 
 The log counts each record exactly once. Nothing is dropped.
 
-**Evidence kinds.** An edge's ends are each one kind, so the evidence about a `vm` is of kind
-`evidence-vm`, from the source kind to `vm`. The assembler declares one such kind per asset kind it
-adds evidence about, and refuses a snapshot that already declares one. A definition takes the
+**Evidence kinds.** An edge's ends are each one kind, and the kernel closes a whole kind, so the
+evidence about a `vm`'s `version` is of kind `evidence-vm/version`, from the source kind to `vm`.
+The assembler declares one such kind per asset kind and claim it adds evidence about, or that a
+capture declares complete, and refuses a snapshot that already declares one. A definition takes the
 evidence kind as a parameter where it needs one. Each record has the attributes of the table above,
 plus `value`, `integrity`, `collector`, `step`, `capture` and `file`.
+
+**Closing evidence.** "No record shows X" is a fail only if someone looked for X: a complete log of
+captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed
+only where a capture declares that it enumerated: `complete_for: [{"claim": C, "over": K}]` says the
+collector read claim C for every object of map kind K at its source, not only the ones it reported.
+The declaration needs the capture's own `collected_at`; one naming an unregistered claim or something
+that is not an entity kind of the map is refused whole, and that capture closes nothing.
+
+A declared pair is closed, as of the end of the newest declaring capture's reading (its
+`collected_at`, or its own last record of the pair if later), only when:
+- that capture is **clean**: its `manifest.json` verifies, no file in its folder is outside every
+  manifest, every one of its records became verified evidence, and its own `unresolved` list is
+  empty;
+- no other capture has a record of the pair collected later (a later record **voids** the closure,
+  and the log says so: run complete captures last in each round);
+- the time is not after the snapshot's instant, nor older than the claim's `max_age`. An absence ages
+  like a reading. The catalogue's `max_closure_age` still bounds every closure.
+
+The closure's basis is an `assembly-check` object (`assembly-check:vm/version`) recording when, how
+many map objects of the kind there are (`in_scope`), how many have a verified record
+(`with_record`), the captures relied on with their `manifest.json` hashes, and the map's SHA-256. A
+declared pair left open is logged with its reason; with no closure, a missing record is unknown,
+never a fail.
 
 **Credentials never enter.** A value, file name, label or reference that looks like a credential (a
 key or password marker, a PEM header, a long mixed base64 run, 40 or more hex digits) is refused, and

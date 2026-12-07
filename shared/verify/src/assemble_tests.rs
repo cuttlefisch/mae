@@ -17,10 +17,10 @@ use crate::model::Snapshot;
 use crate::oracle::Rng;
 use crate::report::{run, Catalogue, Requirement, Verdict};
 
-const H: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-const H2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+pub(crate) const H: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+pub(crate) const H2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 
-fn map() -> Json {
+pub(crate) fn map() -> Json {
     json!({
         "format": "maeverify/1", "instant": 1_796_700_000,
         "schema": {"kinds": {
@@ -43,7 +43,7 @@ fn map() -> Json {
     })
 }
 
-fn claims() -> Claims {
+pub(crate) fn claims() -> Claims {
     serde_json::from_value(json!({
         "format": "maeverify-claims/1",
         "claims": {
@@ -58,8 +58,11 @@ fn claims() -> Claims {
 }
 
 /// Every file listed once, at the hash it has.
-struct Good;
+pub(crate) struct Good;
 impl Files for Good {
+    fn unlisted(&self, _: &str) -> usize {
+        0
+    }
     fn state(&self, _: &str, _: &str) -> FileState {
         FileState {
             listed: Listed::Once(H.into()),
@@ -69,8 +72,11 @@ impl Files for Good {
 }
 
 /// Per-file states; anything not named is good.
-struct Table(BTreeMap<String, FileState>);
+pub(crate) struct Table(pub(crate) BTreeMap<String, FileState>);
 impl Files for Table {
+    fn unlisted(&self, _: &str) -> usize {
+        0
+    }
     fn state(&self, _: &str, file: &str) -> FileState {
         self.0
             .get(file)
@@ -81,11 +87,14 @@ impl Files for Table {
 
 /// `files`, with the capture's `manifest.json` listed at the hash of the
 /// bytes given: the assembler hashes the bytes it parses.
-struct Listing<'a> {
-    files: &'a dyn Files,
-    manifest: Listed,
+pub(crate) struct Listing<'a> {
+    pub(crate) files: &'a dyn Files,
+    pub(crate) manifest: Listed,
 }
 impl Files for Listing<'_> {
+    fn unlisted(&self, capture: &str) -> usize {
+        self.files.unlisted(capture)
+    }
     fn state(&self, capture: &str, file: &str) -> FileState {
         let mut st = self.files.state(capture, file);
         if file == "manifest.json" {
@@ -95,11 +104,11 @@ impl Files for Listing<'_> {
     }
 }
 
-fn listed(bytes: &[u8]) -> Listed {
+pub(crate) fn listed(bytes: &[u8]) -> Listed {
     Listed::Once(sha256_hex(bytes))
 }
 
-fn capture(records: Json) -> Vec<u8> {
+pub(crate) fn capture(records: Json) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "format": "maeverify-capture/1",
         "source": "src:vcenter", "method": "observed",
@@ -109,7 +118,7 @@ fn capture(records: Json) -> Vec<u8> {
     .unwrap()
 }
 
-fn rec(file: &str, asset: &str, claim: &str, extra: Json) -> Json {
+pub(crate) fn rec(file: &str, asset: &str, claim: &str, extra: Json) -> Json {
     let mut r =
         json!({"file": file, "asset_ref": {"vcenter_moref": asset}, "claim": claim, "holds": true});
     for (k, v) in extra.as_object().unwrap() {
@@ -118,7 +127,7 @@ fn rec(file: &str, asset: &str, claim: &str, extra: Json) -> Json {
     r
 }
 
-fn go(records: Json, files: &dyn Files) -> (Json, Log) {
+pub(crate) fn go(records: Json, files: &dyn Files) -> (Json, Log) {
     let bytes = capture(records);
     let caps = [Capture {
         label: "store/2026-12-07-read",
@@ -128,10 +137,10 @@ fn go(records: Json, files: &dyn Files) -> (Json, Log) {
         files,
         manifest: listed(&bytes),
     };
-    assemble(&map(), &claims(), "source", &caps, &files).expect("assembles")
+    assemble(&map(), &claims(), "source", &caps, &files, "m").expect("assembles")
 }
 
-fn evidence(snap: &Json) -> Vec<&Json> {
+pub(crate) fn evidence(snap: &Json) -> Vec<&Json> {
     snap["objects"]
         .as_array()
         .unwrap()
@@ -180,7 +189,8 @@ fn a_good_record_becomes_verified_evidence_on_its_assets_kind() {
     );
     Snapshot::from_value(&snap).expect("the assembled snapshot loads");
     let ev = evidence(&snap);
-    assert_eq!(ev[0]["kind"], "evidence-vm");
+    assert_eq!(ev[0]["kind"], "evidence-vm/hosted_on");
+    assert_eq!(ev[1]["kind"], "evidence-vm/version");
     assert_eq!(ev[0]["from"], "src:vcenter");
     assert_eq!(ev[0]["to"], "vm:a");
     assert_eq!(
@@ -193,7 +203,7 @@ fn a_good_record_becomes_verified_evidence_on_its_assets_kind() {
     assert_eq!(ev[0]["attrs"]["collector"], "operator-1");
     assert_eq!(ev[1]["attrs"]["step"], "proc/read/2");
     assert_eq!(ev[2]["attrs"]["holds"], false);
-    assert_eq!(ev[3]["kind"], "evidence-hypervisor");
+    assert_eq!(ev[3]["kind"], "evidence-hypervisor/powered_on");
     assert_eq!(
         ev[3]["attrs"]["method"], "declared",
         "a record overrides the default"
@@ -238,12 +248,12 @@ fn measured_values_decide_design_against_reality() {
     // evidence about one, or a missing match is unknown rather than a fail.
     snap["closed"] = json!([
         {"kind": "vm", "basis": ["src:vcenter"], "as_of": 1_796_690_000},
-        {"kind": "evidence-vm", "basis": ["src:vcenter"], "as_of": 1_796_690_000}
+        {"kind": "evidence-vm/version", "basis": ["src:vcenter"], "as_of": 1_796_690_000}
     ]);
     let req = Requirement {
         id: "version.matches".into(),
         formula: Some(
-            "(forall (x vm) (exists (e evidence-vm) (and (same (to e) x) \
+            "(forall (x vm) (exists (e evidence-vm/version) (and (same (to e) x) \
              (= (attr e claim) \"version\") (= (attr e holds) #t) (= (attr e verified) #t) \
              (= (attr e value) (attr x version)))))"
                 .into(),
@@ -360,7 +370,7 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
             files: &Good,
             manifest: listing,
         };
-        let (_, log) = assemble(&map(), &claims(), "source", &caps, &files).unwrap();
+        let (_, log) = assemble(&map(), &claims(), "source", &caps, &files, "m").unwrap();
         assert_eq!((log.evidence, log.verified), (1, 0), "{why}");
         assert!(
             log.unverified[0].reason.contains("manifest.json")
@@ -373,7 +383,7 @@ fn each_integrity_failure_leaves_unverified_evidence_with_its_reason() {
         manifest: listed(&bytes),
     };
     assert_eq!(
-        assemble(&map(), &claims(), "source", &caps, &files)
+        assemble(&map(), &claims(), "source", &caps, &files, "m")
             .unwrap()
             .1
             .verified,
@@ -708,7 +718,7 @@ fn a_refused_credential_never_reaches_the_output() {
                 manifest: &typed,
             },
         ];
-        let (snap, log) = assemble(&map(), &claims(), "source", &caps, &Good).unwrap();
+        let (snap, log) = assemble(&map(), &claims(), "source", &caps, &Good, "m").unwrap();
         let out = format!("{snap}{}", serde_json::to_string(&log).unwrap());
         assert!(!out.contains(s), "{s} leaked: {log:#?}");
         assert_eq!(log.records, n);
@@ -719,7 +729,7 @@ fn a_refused_credential_never_reaches_the_output() {
             manifest: &bytes,
         }];
         assert!(
-            assemble(&map(), &claims(), "source", &caps, &Good).is_err(),
+            assemble(&map(), &claims(), "source", &caps, &Good, "m").is_err(),
             "a label that looks like a key"
         );
     }
@@ -876,7 +886,7 @@ fn a_capture_that_cannot_be_read_is_one_refusal() {
             label: "s/c",
             manifest: bytes,
         }];
-        let (_, log) = assemble(&map(), &claims(), "source", &caps, &Good).unwrap();
+        let (_, log) = assemble(&map(), &claims(), "source", &caps, &Good, "m").unwrap();
         assert_eq!((log.records, log.refused.len()), (0, 1), "{name}");
         assert_eq!(log.refused[0].record, None, "{name}");
     }
@@ -892,7 +902,7 @@ fn a_capture_that_cannot_be_read_is_one_refusal() {
         },
     ];
     assert!(
-        assemble(&map(), &claims(), "source", &twice, &Good).is_err(),
+        assemble(&map(), &claims(), "source", &twice, &Good, "m").is_err(),
         "a label twice"
     );
     let unparsed = serde_json::to_vec(
@@ -903,14 +913,14 @@ fn a_capture_that_cannot_be_read_is_one_refusal() {
         label: "s/c",
         manifest: &unparsed,
     }];
-    let (_, log) = assemble(&map(), &claims(), "source", &caps, &Good).unwrap();
+    let (_, log) = assemble(&map(), &claims(), "source", &caps, &Good, "m").unwrap();
     assert_eq!(log.capture_unresolved.len(), 1);
 }
 
 #[test]
 fn an_evidence_kind_the_map_already_declares_is_refused() {
     let mut m = map();
-    m["schema"]["kinds"]["evidence-vm"] = json!({"attrs": {}});
+    m["schema"]["kinds"]["evidence-vm/version"] = json!({"attrs": {}});
     let bytes = capture(json!([rec(
         "a.txt",
         "vm-1",
@@ -921,11 +931,11 @@ fn an_evidence_kind_the_map_already_declares_is_refused() {
         label: "s/c",
         manifest: &bytes,
     }];
-    assert!(assemble(&m, &claims(), "source", &caps, &Good).is_err());
+    assert!(assemble(&m, &claims(), "source", &caps, &Good, "m").is_err());
     let mut wrong = claims();
     wrong.format = "maeverify-claims/0".into();
-    assert!(assemble(&map(), &wrong, "source", &caps, &Good).is_err());
-    assert!(assemble(&map(), &claims(), "no-such-kind", &caps, &Good).is_err());
+    assert!(assemble(&map(), &wrong, "source", &caps, &Good, "m").is_err());
+    assert!(assemble(&map(), &claims(), "no-such-kind", &caps, &Good, "m").is_err());
 }
 
 // --- Time and secrets ------------------------------------------------------------
@@ -1022,7 +1032,7 @@ fn a_store_on_disk_verifies_what_its_manifests_list() {
         label: labels[0],
         manifest: &manifest,
     }];
-    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store).unwrap();
+    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store, "m").unwrap();
     assert_eq!((log.evidence, log.verified), (4, 2), "{log:?}");
     assert!(
         log.unverified
@@ -1030,15 +1040,37 @@ fn a_store_on_disk_verifies_what_its_manifests_list() {
             .all(|u| u.reason.contains("not a regular file")),
         "a link, of a file or of a folder on the way, never verifies: {log:?}"
     );
+    // What no manifest lists: the linked folder `via` (a link counts, and is
+    // not walked). Not the manifests themselves, not a nested capture's files.
+    assert_eq!(store.unlisted(labels[0]), 1);
+    let nested = cap.join("inner");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("manifest.json"), b"{}").unwrap();
+    std::fs::write(nested.join("x.txt"), b"x").unwrap();
+    std::fs::write(cap.join("notes.sha256"), "").unwrap();
+    let store = Store::scan(std::slice::from_ref(&root)).unwrap();
+    assert_eq!(store.unlisted("kept/2026-12-07-read"), 1);
+    assert_eq!(
+        store.unlisted("kept/2026-12-07-read/inner"),
+        2,
+        "its manifest.json and x.txt"
+    );
+    std::fs::write(cap.join("stray.txt"), b"?").unwrap();
+    let store = Store::scan(std::slice::from_ref(&root)).unwrap();
+    assert_eq!(store.unlisted("kept/2026-12-07-read"), 2);
+    assert_eq!(store.unlisted("kept/no-such-capture"), 1);
+    std::fs::remove_dir_all(&nested).unwrap();
+    std::fs::remove_file(cap.join("stray.txt")).unwrap();
+    std::fs::remove_file(cap.join("notes.sha256")).unwrap();
     // Change a listed file: it no longer verifies.
     std::fs::write(cap.join("83-net.txt"), b"networks, edited").unwrap();
     let store = Store::scan(std::slice::from_ref(&root)).unwrap();
-    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store).unwrap();
+    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store, "m").unwrap();
     assert_eq!(log.verified, 1);
     // A second manifest disagreeing on a file makes it a conflict.
     std::fs::write(cap.join("SHA256SUMS"), format!("{H}  81-hw.txt\n")).unwrap();
     let store = Store::scan(std::slice::from_ref(&root)).unwrap();
-    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store).unwrap();
+    let (_, log) = assemble(&map(), &claims(), "source", &caps, &store, "m").unwrap();
     assert_eq!(log.verified, 0, "{log:?}");
     assert!(
         log.unverified

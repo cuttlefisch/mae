@@ -16,7 +16,9 @@
 //! files it was meant to cover.
 //!
 //! Only `manifest.json` files and the files records name are read and
-//! hashed; nothing else in the store is opened.
+//! hashed. A capture's folder is also listed, to count the files no manifest
+//! lists: a capture with any is not clean, so it closes nothing
+//! (`assemble_close`).
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -35,6 +37,11 @@ pub struct Store {
     listed: BTreeMap<String, Listed>,
     /// Capture label (store-relative folder path) to its folder.
     captures: BTreeMap<String, PathBuf>,
+}
+
+/// A manifest's name, current or historical: never itself listed.
+fn manifest_like(name: &str) -> bool {
+    name == "SHA256SUMS" || name.starts_with("SHA256SUMS.") || name.ends_with(".sha256")
 }
 
 fn is_manifest(name: &str) -> bool {
@@ -146,6 +153,35 @@ impl Store {
         Ok(())
     }
 
+    /// Count, into `n`, the files under `dir` (a capture's folder, at label
+    /// `rel`) that no manifest lists, not descending into another capture.
+    /// A link counts as a file. A folder or an entry that cannot be read
+    /// counts as one: what it holds is unknown.
+    fn count_unlisted(&self, dir: &Path, rel: &str, n: &mut usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            *n += 1;
+            return;
+        };
+        for e in entries {
+            let Ok(e) = e else {
+                *n += 1;
+                continue;
+            };
+            let (Ok(name), Ok(ty)) = (e.file_name().into_string(), e.file_type()) else {
+                *n += 1;
+                continue;
+            };
+            let child = format!("{rel}/{name}");
+            if ty.is_dir() {
+                if !self.captures.contains_key(&child) {
+                    self.count_unlisted(&e.path(), &child, n);
+                }
+            } else if !(ty.is_file() && manifest_like(&name)) && !self.listed.contains_key(&child) {
+                *n += 1;
+            }
+        }
+    }
+
     /// Every capture's label, in order.
     pub fn captures(&self) -> impl Iterator<Item = (&str, &Path)> {
         self.captures.iter().map(|(l, p)| (l.as_str(), p.as_path()))
@@ -162,6 +198,18 @@ fn hash(path: &Path) -> Actual {
     let Ok(mut f) = File::open(path) else {
         return Actual::Missing;
     };
+    // The path may have become a link between the check and the open: the
+    // file opened must be the one checked.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (Ok(now), Ok(then)) = (f.metadata(), std::fs::symlink_metadata(path)) else {
+            return Actual::Missing;
+        };
+        if !then.is_file() || (now.dev(), now.ino()) != (then.dev(), then.ino()) {
+            return Actual::NotRegular;
+        }
+    }
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     loop {
@@ -175,6 +223,18 @@ fn hash(path: &Path) -> Actual {
 }
 
 impl Files for Store {
+    fn unlisted(&self, capture: &str) -> usize {
+        match self.captures.get(capture) {
+            Some(dir) => {
+                let mut n = 0;
+                self.count_unlisted(dir, capture, &mut n);
+                n
+            }
+            // Not a capture of this store: nothing of it can be listed.
+            None => 1,
+        }
+    }
+
     fn state(&self, capture: &str, file: &str) -> FileState {
         let Some(dir) = self.captures.get(capture) else {
             return FileState {

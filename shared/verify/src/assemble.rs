@@ -25,10 +25,11 @@
 //! silently: every record is evidence, refused or unresolved, and the log
 //! counts each.
 //!
-//! **One evidence kind per asset kind.** An edge's ends are each one kind,
-//! and evidence may be about any entity kind of the map, so the evidence
-//! about a `vm` is of kind `evidence-vm`, from the source kind to `vm`.
-//! A definition takes the evidence kind as a parameter where it needs one.
+//! **One evidence kind per asset kind and claim.** An edge's ends are each
+//! one kind, and the kernel closes a whole kind, so the evidence about a
+//! `vm`'s `version` is of kind `evidence-vm/version`, from the source kind
+//! to `vm`. A definition takes the evidence kind as a parameter where it
+//! needs one. Which kinds are closed is `assemble_close`'s.
 //!
 //! File access is behind [`Files`], so this module does no I/O and its tests
 //! state every integrity case exactly; `assemble_fs` reads a real store.
@@ -38,6 +39,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 
+use crate::assemble_close::{
+    closures, evidence_kind, CaptureFacts, Closed, Closures, NotClosed, Pair, Reading, Scope,
+    CHECK_ATTRS, CHECK_KIND,
+};
 use crate::model::{nfc, strict_json};
 
 /// The format tag of a capture's `manifest.json`.
@@ -75,6 +80,11 @@ pub enum Form {
 #[serde(deny_unknown_fields)]
 pub struct ClaimDecl {
     pub value: Form,
+    /// How old a reading of this claim may be, in seconds. A closure of the
+    /// claim's evidence (an absence read by a complete capture) older than
+    /// this is not made: an absence ages like a reading.
+    #[serde(default)]
+    pub max_age: Option<i64>,
 }
 
 /// The claims captures may make, and the form of each one's value.
@@ -129,6 +139,18 @@ struct CaptureIn {
     /// Ids the capture itself could not parse: reported, never evidence.
     #[serde(default)]
     unresolved: Vec<Json>,
+    /// What the collector enumerated completely (`assemble_close`).
+    #[serde(default)]
+    complete_for: Vec<CompleteFor>,
+}
+
+/// A capture's declaration that it read `claim` for every object of the map
+/// kind `over` at its source.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompleteFor {
+    claim: String,
+    over: String,
 }
 
 /// What the store's manifests say about one file, and what it holds now.
@@ -161,6 +183,9 @@ pub enum Actual {
 /// [`safe_name`].
 pub trait Files {
     fn state(&self, capture: &str, file: &str) -> FileState;
+    /// How many files in the capture's folder (other than the manifests
+    /// themselves) no manifest lists. Links count as files.
+    fn unlisted(&self, capture: &str) -> usize;
 }
 
 /// One capture to assemble: its label (unique in the store) and the bytes of
@@ -214,6 +239,9 @@ pub struct Log {
     pub unresolved: Vec<Unresolved>,
     /// Entries of the captures' own `unresolved` lists.
     pub capture_unresolved: Vec<Unresolved>,
+    /// Evidence kinds closed, and the declared ones left open with why.
+    pub closed: Vec<Closed>,
+    pub not_closed: Vec<NotClosed>,
 }
 
 /// The attributes of every evidence kind, and their types.
@@ -237,6 +265,8 @@ const EVIDENCE_ATTRS: [(&str, &str); 12] = [
 struct MapIndex<'m> {
     kind_of: BTreeMap<&'m str, &'m str>,
     relation: BTreeSet<&'m str>,
+    /// The schema's kinds that are not relations.
+    entity_kinds: BTreeSet<&'m str>,
     objects: &'m [Json],
 }
 
@@ -246,7 +276,7 @@ impl<'m> MapIndex<'m> {
             .pointer("/schema/kinds")
             .and_then(Json::as_object)
             .ok_or("the snapshot has no schema.kinds")?;
-        let relation = kinds
+        let relation: BTreeSet<&str> = kinds
             .iter()
             .filter(|(_, d)| d.get("from").is_some())
             .map(|(k, _)| k.as_str())
@@ -261,11 +291,30 @@ impl<'m> MapIndex<'m> {
                 kind_of.insert(id, k);
             }
         }
+        let entity_kinds = kinds
+            .keys()
+            .map(String::as_str)
+            .filter(|k| !relation.contains(k))
+            .collect();
         Ok(MapIndex {
             kind_of,
             relation,
+            entity_kinds,
             objects,
         })
+    }
+
+    /// How many objects each entity kind has.
+    fn counts(&self) -> BTreeMap<String, usize> {
+        let mut n = BTreeMap::new();
+        for k in self
+            .kind_of
+            .values()
+            .filter(|k| self.entity_kinds.contains(*k))
+        {
+            *n.entry(k.to_string()).or_insert(0) += 1;
+        }
+        n
     }
 
     /// The one entity whose attribute `attr` is the symbol `value`: `Ok`
@@ -608,7 +657,7 @@ impl Ctx<'_, '_> {
         }
         let (verified, why, sha) = self.integrity(&r.file);
         let id = format!("evidence:{}/{i}", self.label);
-        let kind = format!("{EVIDENCE_KIND_PREFIX}{}", self.map.kind_of[asset.as_str()]);
+        let kind = evidence_kind(self.map.kind_of[asset.as_str()], &r.claim);
         let attrs = json!({
             "claim": r.claim, "holds": r.holds, "value": value, "method": method,
             "collected_at": at, "verified": verified, "integrity": INTEGRITY,
@@ -687,9 +736,11 @@ fn manifest_problem(files: &dyn Files, label: &str, bytes: &[u8]) -> Option<Stri
     }
 }
 
-/// Add every capture's evidence to `snapshot` (a snapshot's JSON form).
-/// The source kind names the map's kind for sources (`source` in the
-/// documented model). An `Err` means nothing could be assembled; a record's
+/// Add every capture's evidence to `snapshot` (a snapshot's JSON form),
+/// with the closure claims its captures support (`assemble_close`). The
+/// source kind names the map's kind for sources (`source` in the documented
+/// model); `map_sha256` names the snapshot's bytes, recorded on every
+/// closure's basis. An `Err` means nothing could be assembled; a record's
 /// problem is reported in the log, never as an `Err`.
 pub fn assemble(
     snapshot: &Json,
@@ -697,26 +748,37 @@ pub fn assemble(
     source_kind: &str,
     captures: &[Capture],
     files: &dyn Files,
+    map_sha256: &str,
 ) -> Result<(Json, Log), String> {
-    if claims.format != CLAIMS_FORMAT {
-        return Err(format!(
-            "the claim registry's format is not {CLAIMS_FORMAT}"
-        ));
-    }
+    check_claims(claims)?;
     let map = MapIndex::new(snapshot)?;
-    let mut log = Log {
-        format: LOG_FORMAT.to_string(),
-        integrity: INTEGRITY.to_string(),
-        captures: captures.len(),
-        records: 0,
-        evidence: 0,
-        verified: 0,
-        unverified: Vec::new(),
-        refused: Vec::new(),
-        unresolved: Vec::new(),
-        capture_unresolved: Vec::new(),
+    let instant = snapshot
+        .get("instant")
+        .and_then(Json::as_i64)
+        .ok_or("the snapshot has no integer instant")?;
+    let mut a = Assembly {
+        map: &map,
+        claims,
+        source_kind,
+        files,
+        log: Log {
+            format: LOG_FORMAT.to_string(),
+            integrity: INTEGRITY.to_string(),
+            captures: captures.len(),
+            records: 0,
+            evidence: 0,
+            verified: 0,
+            unverified: Vec::new(),
+            refused: Vec::new(),
+            unresolved: Vec::new(),
+            capture_unresolved: Vec::new(),
+            closed: Vec::new(),
+            not_closed: Vec::new(),
+        },
+        added: Vec::new(),
+        facts: Vec::new(),
+        readings: Vec::new(),
     };
-    let mut added = Vec::new();
     let mut labels = BTreeSet::new();
     for c in captures {
         if looks_secret(c.label) {
@@ -725,33 +787,104 @@ pub fn assemble(
         if !labels.insert(c.label) {
             return Err(format!("the capture label {:?} is used twice", c.label));
         }
-        let refuse = |log: &mut Log, reason: String| {
-            log.refused.push(Refusal {
-                capture: c.label.to_string(),
-                record: None,
-                reason: shown(reason),
-            });
-        };
-        let cap: CaptureIn = match std::str::from_utf8(c.manifest)
+        a.capture(c);
+    }
+    let in_scope = map.counts();
+    let max_age = claims
+        .claims
+        .iter()
+        .filter_map(|(k, d)| d.max_age.map(|m| (k.clone(), m)))
+        .collect();
+    let scope = Scope {
+        instant,
+        map_sha256,
+        in_scope: &in_scope,
+        max_age: &max_age,
+    };
+    let closing = closures(&scope, &a.facts, &a.readings);
+    let snapshot = with_evidence(snapshot, source_kind, a.added, &a.readings, &closing)?;
+    a.log.closed = closing.closed;
+    a.log.not_closed = closing.not_closed;
+    Ok((snapshot, a.log))
+}
+
+/// The registry is usable: its format, claim names that can be part of a
+/// kind name, and positive ages.
+fn check_claims(claims: &Claims) -> Result<(), String> {
+    if claims.format != CLAIMS_FORMAT {
+        return Err(format!(
+            "the claim registry's format is not {CLAIMS_FORMAT}"
+        ));
+    }
+    for (name, d) in &claims.claims {
+        let ok = name.len() <= 64
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !ok {
+            return Err(format!(
+                "the claim name {name:?} is not lower-case letters, digits and _"
+            ));
+        }
+        if d.max_age.is_some_and(|m| m <= 0) {
+            return Err(format!(
+                "the claim {name:?} has a max_age that is not positive"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The work of one assembly, capture by capture.
+struct Assembly<'a, 'm> {
+    map: &'a MapIndex<'m>,
+    claims: &'a Claims,
+    source_kind: &'a str,
+    files: &'a dyn Files,
+    log: Log,
+    added: Vec<Json>,
+    facts: Vec<CaptureFacts>,
+    readings: Vec<Reading>,
+}
+
+impl Assembly<'_, '_> {
+    fn refuse(&mut self, label: &str, record: Option<usize>, reason: String) {
+        self.log.refused.push(Refusal {
+            capture: label.to_string(),
+            record,
+            reason: shown(reason),
+        });
+    }
+
+    /// Read one capture's manifest.json, or refuse it whole.
+    fn parse(&mut self, c: &Capture) -> Option<CaptureIn> {
+        let parsed = std::str::from_utf8(c.manifest)
             .map_err(|e| e.to_string())
             .and_then(strict_json)
-            .and_then(|v| serde_json::from_value(v).map_err(|e| parse_error(&e)))
-        {
-            Ok(cap) => cap,
-            Err(e) => {
-                refuse(&mut log, format!("manifest.json is not a capture: {e}"));
-                continue;
-            }
-        };
-        if cap.format != CAPTURE_FORMAT {
-            refuse(
-                &mut log,
+            .and_then(|v| serde_json::from_value::<CaptureIn>(v).map_err(|e| parse_error(&e)));
+        match parsed {
+            Err(e) => self.refuse(
+                c.label,
+                None,
+                format!("manifest.json is not a capture: {e}"),
+            ),
+            Ok(cap) if cap.format != CAPTURE_FORMAT => self.refuse(
+                c.label,
+                None,
                 format!("manifest.json's format is not {CAPTURE_FORMAT}"),
-            );
-            continue;
+            ),
+            Ok(cap) => return Some(cap),
         }
+        None
+    }
+
+    fn capture(&mut self, c: &Capture) {
+        let Some(cap) = self.parse(c) else {
+            return;
+        };
         for u in &cap.unresolved {
-            log.capture_unresolved.push(Unresolved {
+            self.log.capture_unresolved.push(Unresolved {
                 capture: c.label.to_string(),
                 record: None,
                 what: shown(u.to_string()),
@@ -759,48 +892,129 @@ pub fn assemble(
             });
         }
         let ctx = Ctx {
-            map: &map,
-            claims,
-            source_kind,
-            files,
+            map: self.map,
+            claims: self.claims,
+            source_kind: self.source_kind,
+            files: self.files,
             label: c.label,
-            manifest_problem: manifest_problem(files, c.label, c.manifest),
+            manifest_problem: manifest_problem(self.files, c.label, c.manifest),
         };
+        let mut unclean = ctx.manifest_problem.clone();
+        let unlisted = self.files.unlisted(c.label);
+        if unlisted > 0 {
+            unclean.get_or_insert(format!(
+                "{unlisted} file(s) in its folder are listed in no manifest"
+            ));
+        }
+        if !cap.unresolved.is_empty() {
+            unclean.get_or_insert("it lists ids it could not parse".to_string());
+        }
         for (i, raw) in cap.records.iter().enumerate() {
-            log.records += 1;
-            let at = |reason| Refusal {
-                capture: c.label.to_string(),
-                record: Some(i),
-                reason: shown(reason),
-            };
-            match ctx.record(&cap, i, raw) {
-                Outcome::Evidence(obj, why) => {
-                    log.evidence += 1;
-                    match why {
-                        None => log.verified += 1,
-                        Some(reason) => log.unverified.push(Unverified {
-                            id: obj["id"].as_str().unwrap_or_default().to_string(),
-                            reason,
-                        }),
-                    }
-                    added.push(obj);
+            if let Some(why) = self.record(&ctx, &cap, i, raw) {
+                unclean.get_or_insert(format!("record {i} {why}"));
+            }
+        }
+        let (at, complete_for) = self.declared(c.label, &cap);
+        self.facts.push(CaptureFacts {
+            label: c.label.to_string(),
+            at,
+            complete_for,
+            unclean,
+            manifest_sha256: sha256_hex(c.manifest),
+        });
+    }
+
+    /// One record into the log; why it is not verified evidence, if it is not.
+    fn record(&mut self, ctx: &Ctx, cap: &CaptureIn, i: usize, raw: &Json) -> Option<&'static str> {
+        self.log.records += 1;
+        match ctx.record(cap, i, raw) {
+            Outcome::Evidence(obj, why) => {
+                self.log.evidence += 1;
+                let a = &obj["attrs"];
+                let to = obj["to"].as_str().unwrap_or_default();
+                self.readings.push(Reading {
+                    pair: (
+                        self.map.kind_of[to].to_string(),
+                        a["claim"].as_str().unwrap_or_default().to_string(),
+                    ),
+                    asset: to.to_string(),
+                    at: a["collected_at"].as_i64().unwrap_or_default(),
+                    capture: ctx.label.to_string(),
+                    verified: why.is_none(),
+                });
+                let unverified = why.is_some();
+                match why {
+                    None => self.log.verified += 1,
+                    Some(reason) => self.log.unverified.push(Unverified {
+                        id: obj["id"].as_str().unwrap_or_default().to_string(),
+                        reason,
+                    }),
                 }
-                Outcome::Refused(reason) => log.refused.push(at(reason)),
-                Outcome::Unresolved(what, matches) => log.unresolved.push(Unresolved {
-                    capture: c.label.to_string(),
+                self.added.push(obj);
+                unverified.then_some("is not verified")
+            }
+            Outcome::Refused(reason) => {
+                self.refuse(ctx.label, Some(i), reason);
+                Some("was refused")
+            }
+            Outcome::Unresolved(what, matches) => {
+                self.log.unresolved.push(Unresolved {
+                    capture: ctx.label.to_string(),
                     record: Some(i),
                     what: shown(what),
                     matches,
-                }),
+                });
+                Some("is unresolved")
             }
         }
     }
-    Ok((with_evidence(snapshot, source_kind, added)?, log))
+
+    /// The capture's own time, and the pairs it declares complete. A
+    /// declaration naming an unregistered claim or a kind the map does not
+    /// have, or made without the capture's own `collected_at`, is refused
+    /// whole: the capture then closes nothing.
+    fn declared(&mut self, label: &str, cap: &CaptureIn) -> (Option<i64>, BTreeSet<Pair>) {
+        let at = cap.collected_at.as_deref().and_then(|t| parse_utc(t).ok());
+        if cap.complete_for.is_empty() {
+            return (at, BTreeSet::new());
+        }
+        let mut pairs = BTreeSet::new();
+        for d in &cap.complete_for {
+            let why = if !self.claims.claims.contains_key(&d.claim) {
+                Some(format!(
+                    "its complete_for names the unregistered claim {:?}",
+                    d.claim
+                ))
+            } else if !self.map.entity_kinds.contains(d.over.as_str()) {
+                Some(format!(
+                    "its complete_for names {:?}, not an entity kind of the map",
+                    d.over
+                ))
+            } else if at.is_none() {
+                Some("its complete_for needs the capture's own collected_at".to_string())
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                self.refuse(label, None, why);
+                return (at, BTreeSet::new());
+            }
+            pairs.insert((d.over.clone(), d.claim.clone()));
+        }
+        (at, pairs)
+    }
 }
 
-/// `snapshot` with `evidence` added, and an evidence kind declared for each
-/// asset kind it is about.
-fn with_evidence(snapshot: &Json, source_kind: &str, evidence: Vec<Json>) -> Result<Json, String> {
+/// `snapshot` with `evidence` added, an evidence kind declared for each
+/// (asset kind, claim) it is about or a capture declared complete, and the
+/// closures made.
+fn with_evidence(
+    snapshot: &Json,
+    source_kind: &str,
+    evidence: Vec<Json>,
+    readings: &[Reading],
+    closing: &Closures,
+) -> Result<Json, String> {
     let mut out = snapshot.clone();
     let kinds = out
         .pointer_mut("/schema/kinds")
@@ -811,23 +1025,34 @@ fn with_evidence(snapshot: &Json, source_kind: &str, evidence: Vec<Json>) -> Res
             "the snapshot declares no source kind {source_kind:?}"
         ));
     }
-    let attrs: Map<String, Json> = EVIDENCE_ATTRS
+    let attrs = |list: &[(&str, &str)]| -> Map<String, Json> {
+        list.iter()
+            .map(|(k, t)| (k.to_string(), json!(t)))
+            .collect()
+    };
+    let pairs: BTreeSet<&Pair> = readings
         .iter()
-        .map(|(k, t)| (k.to_string(), json!(t)))
+        .map(|r| &r.pair)
+        .chain(&closing.declared)
         .collect();
-    let mut declared = BTreeSet::new();
-    for e in &evidence {
-        let kind = e["kind"].as_str().expect("set by checked");
-        if declared.insert(kind.to_string()) {
-            if kinds.contains_key(kind) {
-                return Err(format!("the snapshot already declares the kind {kind:?}"));
-            }
-            let to = &kind[EVIDENCE_KIND_PREFIX.len()..];
-            kinds.insert(
-                kind.to_string(),
-                json!({"from": source_kind, "to": to, "attrs": attrs}),
-            );
+    let mut new_kinds: Vec<(String, Json)> = pairs
+        .into_iter()
+        .map(|(asset, claim)| {
+            let decl = json!({"from": source_kind, "to": asset, "attrs": attrs(&EVIDENCE_ATTRS)});
+            (evidence_kind(asset, claim), decl)
+        })
+        .collect();
+    if !closing.checks.is_empty() {
+        new_kinds.push((
+            CHECK_KIND.to_string(),
+            json!({"attrs": attrs(&CHECK_ATTRS)}),
+        ));
+    }
+    for (kind, decl) in new_kinds {
+        if kinds.contains_key(&kind) {
+            return Err(format!("the snapshot already declares the kind {kind:?}"));
         }
+        kinds.insert(kind, decl);
     }
     let objects = out
         .get_mut("objects")
@@ -836,13 +1061,23 @@ fn with_evidence(snapshot: &Json, source_kind: &str, evidence: Vec<Json>) -> Res
     let ids: BTreeSet<&str> = objects.iter().filter_map(|o| o["id"].as_str()).collect();
     if let Some(clash) = evidence
         .iter()
+        .chain(&closing.checks)
         .find(|e| ids.contains(e["id"].as_str().unwrap_or_default()))
     {
         return Err(format!(
-            "an evidence id is already a map object's: {}",
+            "an assembled id is already a map object's: {}",
             clash["id"]
         ));
     }
     objects.extend(evidence);
+    objects.extend(closing.checks.iter().cloned());
+    let closed = out
+        .as_object_mut()
+        .ok_or("the snapshot is not an object")?
+        .entry("closed")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or("the snapshot's closed is not a list")?;
+    closed.extend(closing.claims.iter().cloned());
     Ok(out)
 }

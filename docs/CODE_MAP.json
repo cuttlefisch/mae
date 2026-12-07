@@ -1666,6 +1666,10 @@
           "kind": "mod"
         },
         {
+          "name": "assemble_close",
+          "kind": "mod"
+        },
+        {
           "name": "assemble_fs",
           "kind": "mod"
         },

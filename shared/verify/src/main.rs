@@ -11,9 +11,10 @@
 //!
 //! `assemble` adds the evidence of a store of captures to a snapshot (see
 //! `assemble.rs`) and writes the new snapshot and a log of every record. Its
-//! exit status is 0 when every record became verified evidence, 2 when any
-//! was refused, unresolved or unverified, and 3 when nothing could be
-//! assembled.
+//! exit status is 0 when every record became verified evidence and every
+//! kind declared complete was closed, 2 when any record was refused,
+//! unresolved or unverified or a declared kind was left open, and 3 when
+//! nothing could be assembled.
 //!
 //! `--lean EXE` makes the Lean checker (`maeverify-check`) the gate
 //! (ADR-123 D1): every pass and fail stands only if it accepts the same
@@ -207,7 +208,9 @@ fn cmd_assemble(args: &[String]) -> Result<u8, String> {
     if stores.is_empty() {
         return Err(USAGE.to_string());
     }
-    let map = mae_verify::model::strict_json(&read(snap)?).map_err(|e| format!("{snap}: {e}"))?;
+    let map_text = read(snap)?;
+    let map_sha256 = mae_verify::assemble::sha256_hex(map_text.as_bytes());
+    let map = mae_verify::model::strict_json(&map_text).map_err(|e| format!("{snap}: {e}"))?;
     let claims: mae_verify::assemble::Claims = json(claims)?;
     let roots: Vec<std::path::PathBuf> = stores.iter().map(std::path::PathBuf::from).collect();
     let store = mae_verify::assemble_fs::Store::scan(&roots)?;
@@ -226,8 +229,14 @@ fn cmd_assemble(args: &[String]) -> Result<u8, String> {
             manifest: bytes,
         })
         .collect();
-    let (snapshot, report) =
-        mae_verify::assemble::assemble(&map, &claims, &source_kind, &captures, &store)?;
+    let (snapshot, report) = mae_verify::assemble::assemble(
+        &map,
+        &claims,
+        &source_kind,
+        &captures,
+        &store,
+        &map_sha256,
+    )?;
     // The assembled snapshot must load, or nothing is written.
     Snapshot::from_value(&snapshot)
         .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
@@ -236,17 +245,20 @@ fn cmd_assemble(args: &[String]) -> Result<u8, String> {
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     std::fs::write(log, text + "\n").map_err(|e| format!("{log}: {e}"))?;
     println!(
-        "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved",
+        "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved; {} kind(s) closed, {} left open",
         report.captures,
         report.records,
         report.evidence,
         report.verified,
         report.refused.len(),
-        report.unresolved.len()
+        report.unresolved.len(),
+        report.closed.len(),
+        report.not_closed.len()
     );
     let clean = report.refused.is_empty()
         && report.unresolved.is_empty()
         && report.unverified.is_empty()
-        && report.capture_unresolved.is_empty();
+        && report.capture_unresolved.is_empty()
+        && report.not_closed.is_empty();
     Ok(if clean { 0 } else { 2 })
 }

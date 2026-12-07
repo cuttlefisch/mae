@@ -200,6 +200,10 @@ them are formulas, so they are inside the proof rather than in glue code:
   listed, not who listed them. The collector's signature is still to come, as another `integrity`
   value a catalogue can require. A value is compared only in the form its claim registers, and a
   record in another form, or one that looks like a credential, is refused, never evidence.
+  Evidence is one kind per asset kind and claim (`evidence-vm/version`), and a kind is closed only
+  where a clean capture declares it enumerated that claim over that kind (`complete_for`), no later
+  record voids it, and it is within the claim's `max_age`: "no record" is a fail only when someone
+  looked.
 
 **What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
 over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the

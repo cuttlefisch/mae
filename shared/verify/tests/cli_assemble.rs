@@ -102,7 +102,7 @@ fn a_clean_store_is_status_0_and_its_evidence_is_verified() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|o| o["kind"] == "evidence-vm")
+        .filter(|o| o["kind"] == "evidence-vm/version")
         .collect();
     assert_eq!(ev.len(), 1);
     assert_eq!(ev[0]["attrs"]["verified"], true);
@@ -158,4 +158,46 @@ fn nothing_assembled_is_status_3_and_nothing_written() {
     assert_eq!(code, 3, "{err}");
     assert!(!out.exists() && !log.exists(), "nothing is written");
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A capture declaring completeness closes its kind (status 0); the same
+/// capture dated after the map's instant closes nothing, and the status is 2.
+#[test]
+fn a_kind_declared_complete_but_left_open_is_status_2() {
+    for (at, code) in [("2026-12-07T10:31:00Z", 0), ("2026-12-09T00:00:00Z", 2)] {
+        let d = dir(&format!("closure-{code}"));
+        let store = setup(&d, "8.0");
+        let manifest = json!({
+            "format": "maeverify-capture/1", "source": "src:vc", "method": "observed",
+            "collected_at": at, "complete_for": [{"claim": "version", "over": "vm"}],
+            "records": [{"file": "out.txt", "asset_ref": {"moref": "vm-1"}, "claim": "version", "value": "8.0", "holds": true}]
+        })
+        .to_string();
+        std::fs::write(store.join("read-1/manifest.json"), &manifest).unwrap();
+        std::fs::write(
+            store.join("SHA256SUMS"),
+            format!(
+                "{}  read-1/manifest.json\n{}  read-1/out.txt\n",
+                sha(manifest.as_bytes()),
+                sha(b"version 8.0")
+            ),
+        )
+        .unwrap();
+        let (out, log) = (d.join("out.json"), d.join("log.json"));
+        let (got, err) = mae_verify(&[
+            &d.join("map.json"),
+            &d.join("claims.json"),
+            &out,
+            &log,
+            &store,
+        ]);
+        assert_eq!(got, code, "{at}: {err}");
+        let closed = read(&out)["closed"].as_array().unwrap().len();
+        assert_eq!(closed, usize::from(code == 0), "{at}");
+        assert_eq!(
+            read(&log)["not_closed"].as_array().unwrap().len(),
+            usize::from(code == 2)
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
