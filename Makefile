@@ -103,6 +103,7 @@ ICON_FILE    := assets/mae.svg
 	audit-metrics audit-metrics-check audit-metrics-bless \
 	mutate mutate-check mutate-test \
 	org-wasm org-wasm-repro org-wasm-test \
+	verify-lean verify-lean-diff \
 	crypto-wasm crypto-wasm-repro crypto-wasm-test \
 	manual-kb install-manual practices-kb install-practices kb-provisioning-cost backup-kbs \
 	devpractices-kb install-devpractices adr-kb fetch-adr-kb install-adr \
@@ -649,6 +650,15 @@ org-wasm-repro:
 ## org-wasm-test: size budget, native-vs-WASM differential and memory over 10,000 calls (needs node)
 org-wasm-test:
 	CARGO=$(CARGO) scripts/org-wasm.sh test
+
+## verify-lean: build mae-verify's Lean twin and its soundness proof; refuse sorry and non-standard axioms (needs lake)
+verify-lean:
+	sh scripts/verify-lean.sh build
+	sh scripts/verify-lean.sh axioms
+
+## verify-lean-diff: the Rust kernel and the Lean twin must accept exactly the same certificates (after verify-lean)
+verify-lean-diff:
+	CARGO=$(CARGO) sh scripts/verify-lean.sh diff
 
 ## crypto-wasm: build mae-crypto's WASM module (shared/crypto-wasm); prints size and sha256
 crypto-wasm:

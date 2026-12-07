@@ -110,6 +110,7 @@ jobs:
       org-wasm: ${{ steps.filter.outputs.org-wasm }}
       crypto-wasm: ${{ steps.filter.outputs.crypto-wasm }}
       site-web: ${{ steps.filter.outputs.site-web }}
+      verify-lean: ${{ steps.filter.outputs.verify-lean }}
       version-bump-only: ${{ steps.version-bump-only.outputs.result }}
     steps:
       - uses: actions/checkout@v7
@@ -169,6 +170,11 @@ jobs:
             site-web:
               - 'shared/site/web/**'
               - '.github/workflows/ci.yml'
+            verify-lean:
+              - 'shared/verify/**'
+              - 'scripts/verify-lean.sh'
+              - '.github/workflows/ci.yml'
+              - '.github/actions/**'
       # Untrusted commit-message content is passed via `env:`, never
       # interpolated directly into the script body -- avoids the classic
       # GitHub Actions script-injection footgun (a `${{ }}` expression
@@ -888,6 +894,34 @@ jobs:
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
       - name: Size budget, native-vs-WASM differential, memory over 10,000 calls
         run: make org-wasm-test
+
+  # mae-verify's Lean twin (ADR-123): the kernel's rules restated in Lean and
+  # proved sound against the semantics, the proofs checked to rest on Lean's
+  # standard axioms only (a `sorry` passes `lake build` with a warning, so the
+  # axiom report is the gate), and a differential test holding the Rust
+  # kernel to the twin's accept set. The toolchain is the release tarball
+  # pinned by sha256, not elan's install script.
+  verify-lean:
+    name: mae-verify Lean twin (proof, axioms, Rust differential)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.verify-lean == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+      - name: Install Lean 4.36.0 (pinned by sha256)
+        run: |
+          url=https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/lean.tar.zst" "$url"
+          echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/lean"
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean-4.36.0-linux/bin" >> "$GITHUB_PATH"
+      - name: Build the twin and its proofs; standard axioms only
+        run: make verify-lean
+      - name: Rust kernel and Lean twin accept the same certificates
+        run: make verify-lean-diff
 
   # mae-crypto's WASM module: the member-key, identity-challenge, key-backup
   # and content crypto a browser client runs as MAE's own Rust code. Same
