@@ -1447,8 +1447,8 @@ A seed writes as the daemon, which names no person, so a publication review (ADR
 who wrote seeded content: approving it then needs the approver to acknowledge unknown authors. When
 you know who wrote it, give `--author <SHA256:…>` (the member's key fingerprint) to the apply or the
 update. Each node the seed writes is recorded with that author, and the KB's review log gains an
-`authorship_attested` event naming the node, the author, the commit and you (the operator, from
-`$USER`). The review then counts that member as an author of the seeded content, so their own
+`authorship_attested` event naming the node, the author, the commit and you (the operator; see
+"Who an operator act names" below). The review then counts that member as an author of the seeded content, so their own
 approval is a self-approval and anyone else's is not.
 
 The attestation covers only the writes it was given on. An `--update` without `--author` makes the
@@ -1489,8 +1489,22 @@ and two pages of one import may not name the same code. Only regular files are r
 with a `.` part is refused.
 Running the same import twice is therefore refused the second time. The approver is recorded by name, as
 an attested fact (no one approved in MAE), and the import is one signed `import` event in the KB's review
-chain naming you (`$USER`), the `import_hash` and the manifest's sha256. Imported revisions are recorded
+chain naming you (the operator; see "Who an operator act names" below), the `import_hash` and the manifest's sha256. Imported revisions are recorded
 with `approval_record: "signed_pdf"`.
+
+### Who an operator act names
+
+Every operator command that records an act (`kb seed --author`, `kb import`, `kb review set-policy`,
+`identity` bindings, the activity export) names the operator who ran it. Run each one on your own
+admin account through `sudo -u <daemon account> mae-daemon …`: `sudo` sets `SUDO_USER` to your
+account, and the record names you. Without `sudo`, the record names the account the command runs as,
+read from the effective uid, never from `$USER`, which any caller can set.
+
+The name is a claim, not proof: whoever can run commands as the daemon's account can set
+`SUDO_USER`. The sudo log, kept apart from the daemon, is the proof (ENS op.exp.8); the record says
+whom to look for in it. A shell reached through `sudo -i` or `su -` carries no `SUDO_USER`, so its
+acts name the daemon's account: run each command through `sudo -u` directly. A `SUDO_USER` that is no
+login name (a space, a colon, a control character, over 64 bytes) is not recorded.
 
 ### Members of a seeded KB: `mae-daemon kb member`
 

@@ -59,13 +59,6 @@ pub(crate) fn parse(args: &[String]) -> Result<ImportArgs, String> {
     }
 }
 
-fn os_user() -> String {
-    std::env::var("USER")
-        .ok()
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| "operator".into())
-}
-
 /// Exit code: 0 done, 1 refused or failed, 2 usage.
 pub(crate) async fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
     let args = match parse(rest) {
@@ -99,7 +92,7 @@ pub(crate) async fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
         let hash = plan.checked.import_hash.clone();
         let input = ApplyInput {
             import_hash: args.import_hash.as_deref().unwrap_or_default(),
-            os_user: &os_user(),
+            os_user: &crate::operator_user::name(),
             limits,
             quota: Some(mae_daemon::blob_store::StorageQuota::unassigned(
                 config.oauth.default_storage_bytes,

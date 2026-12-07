@@ -163,7 +163,7 @@ fn actor(action: &str, a: &Args) -> Actor {
         }
     }
     Actor::Cli {
-        os_user: crate::activity_cli::os_user(),
+        os_user: crate::operator_user::name(),
         command,
     }
 }

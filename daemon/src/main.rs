@@ -40,6 +40,7 @@ mod oauth_binding;
 mod oauth_blobs;
 mod oauth_config;
 mod oauth_tls;
+mod operator_user;
 mod p2p;
 mod projection_stores;
 mod rename_cli;
