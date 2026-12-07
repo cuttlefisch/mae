@@ -16,6 +16,8 @@
 //! a KB's store (`kb`).
 
 pub mod api;
+pub mod assemble;
+pub mod assemble_fs;
 pub mod cert;
 pub mod define;
 pub mod formula;
@@ -35,6 +37,8 @@ pub use kernel::{check, Policy};
 pub use model::Snapshot;
 pub use prove::{prove, Outcome};
 
+#[cfg(test)]
+mod assemble_tests;
 #[cfg(test)]
 mod catalogue_tests;
 #[cfg(test)]

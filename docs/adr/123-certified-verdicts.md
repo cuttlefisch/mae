@@ -1,6 +1,6 @@
 # ADR-123: Certified verdicts over typed system models
 
-**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06, and the daemon's periodic checks (D11) on 2026-12-07.
+**Status:** Accepted (design), 2026-12-05. Phased (V1–V6, below). Built with this ADR: V1, V4 and V5, with the KB projection (D10) and the OSCAL export (D8) added on 2026-12-06, the daemon's periodic checks (D11) on 2026-12-07, and the first snapshot assembler (D7, hash manifests only) on 2026-12-07.
 **Relates to:** ADR-121 D6 (checks as declarations from a closed vocabulary; this ADR is the layer that
 decides requirements over evidence, and its formulas are data in the same sense), ADR-113 (review: a
 requirement's formula is approved like any other controlled text), ADR-120 (the activity record, one
@@ -194,7 +194,12 @@ them are formulas, so they are inside the proof rather than in glue code:
   higher level, and a stronger form at a higher level is the weaker one's formula conjoined with more.
 - **The snapshot assembler** only copies facts it has verified (a signature over the raw record's
   hash, the signer's identity) into objects. It never decides trust, freshness or precedence.
-  It is not built yet. Until it is, `verified` is what the snapshot's author wrote.
+  Its first form is built (`mae-verify assemble`, 2026-12-07): `verified` means the record's raw
+  file and its capture's metadata hash to what the store's `SHA256SUMS` manifests list, and every
+  record names that check as `integrity: "manifest-sha256"`. That shows the bytes are the ones
+  listed, not who listed them. The collector's signature is still to come, as another `integrity`
+  value a catalogue can require. A value is compared only in the form its claim registers, and a
+  record in another form, or one that looks like a credential, is refused, never evidence.
 
 **What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
 over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the

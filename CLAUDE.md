@@ -992,8 +992,9 @@ small kernel re-checks.
   and an id OSCAL cannot carry is refused, never rewritten.
 - **Evidence requirements (D7):** `docs/verification/evidence-requirements.md` says what a
   collector must provide and what each gap does to a verdict. A test holds it to a worked example
-  (`shared/verify/examples/evidence/`) carrying the shared definitions. The snapshot assembler that
-  sets `verified` is not built.
+  (`shared/verify/examples/evidence/`) carrying the shared definitions. The snapshot assembler
+  (`mae-verify assemble`) sets `verified` from the store's hash manifests only, named by
+  `integrity: "manifest-sha256"`: the bytes are the ones listed, not proven to be from a collector.
 - **KB projection (D10):** a mapping declared as data selects nodes by tag or property, never by
   kind, and turns properties and links into objects and edges. Lost information is unknown, never a
   guess: an unplaceable edge drops its kind's closure claim, and every closure claim needs a

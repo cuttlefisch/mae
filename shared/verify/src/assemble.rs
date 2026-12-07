@@ -1,0 +1,848 @@
+//! The snapshot assembler (ADR-123 D7): evidence records from a store of
+//! captures, added to a snapshot as evidence edges.
+//!
+//! A capture is a folder of raw outputs with a `manifest.json`
+//! (`maeverify-capture/1`) describing what each output says about which
+//! asset, and sha256sum-format manifests listing every file's hash. This
+//! module turns one snapshot (typically a system map's projection) plus a set
+//! of captures into the same snapshot with evidence added. It decides no
+//! verdict; formulas decide trust, freshness and precedence.
+//!
+//! **What `verified` means here, and what it does not.** A record is
+//! `verified` when its raw file, and the capture's `manifest.json`, hash to
+//! the values a store manifest lists for them. Each record also carries
+//! `integrity: "manifest-sha256"`, naming that check. It shows the bytes are
+//! the ones listed; it does not show who listed them, since anyone able to
+//! write the store can rewrite a manifest. A collector's signature over the
+//! record is a later step, with its own `integrity` value, so a catalogue can
+//! require it once it exists.
+//!
+//! **Refused, never guessed.** A record is refused (reported, never evidence)
+//! when a field is missing or malformed, when its claim is not registered,
+//! when its value is not in its claim's registered form, or when its value
+//! or file name looks like a credential. An asset that resolves to no map
+//! object, or to several, is reported as unresolved. Nothing is dropped
+//! silently: every record is evidence, refused or unresolved, and the log
+//! counts each.
+//!
+//! **One evidence kind per asset kind.** An edge's ends are each one kind,
+//! and evidence may be about any entity kind of the map, so the evidence
+//! about a `vm` is of kind `evidence-vm`, from the source kind to `vm`.
+//! A definition takes the evidence kind as a parameter where it needs one.
+//!
+//! File access is behind [`Files`], so this module does no I/O and its tests
+//! state every integrity case exactly; `assemble_fs` reads a real store.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value as Json};
+
+use crate::model::{nfc, strict_json};
+
+/// The format tag of a capture's `manifest.json`.
+pub const CAPTURE_FORMAT: &str = "maeverify-capture/1";
+/// The format tag of a claim registry.
+pub const CLAIMS_FORMAT: &str = "maeverify-claims/1";
+/// The format tag of an assembly log.
+pub const LOG_FORMAT: &str = "maeverify-assembly/1";
+/// What `verified` checked, recorded on every evidence record.
+pub const INTEGRITY: &str = "manifest-sha256";
+/// The prefix of an evidence kind: `evidence-<asset kind>`.
+pub const EVIDENCE_KIND_PREFIX: &str = "evidence-";
+/// The methods a record may state (docs/verification/evidence-requirements.md).
+pub const METHODS: [&str; 4] = ["observed", "declared", "attested", "inferred"];
+
+/// The form a claim's value takes. A record whose value is not in its
+/// claim's form is refused, never compared: a malformed value read as a
+/// mismatch would be a silent contradiction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Form {
+    /// A boolean claim: no value; `holds` is the fact.
+    None,
+    /// A non-negative integer in canonical decimal: `30`, never `030` or `VLAN 30`.
+    Decimal,
+    /// One word: no whitespace, at most 128 characters.
+    Token,
+    /// Free text: no control characters, no surrounding whitespace, at most 256 characters.
+    Text,
+    /// A map object, given by id or resolved from a vendor id (`value_ref`).
+    Node,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimDecl {
+    pub value: Form,
+}
+
+/// The claims captures may make, and the form of each one's value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Claims {
+    pub format: String,
+    pub claims: BTreeMap<String, ClaimDecl>,
+}
+
+/// One record as a capture states it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordIn {
+    file: String,
+    #[serde(default)]
+    asset: Option<String>,
+    #[serde(default)]
+    asset_ref: Option<BTreeMap<String, String>>,
+    claim: String,
+    holds: bool,
+    #[serde(default)]
+    value: Option<String>,
+    #[serde(default)]
+    value_ref: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    collected_at: Option<String>,
+    #[serde(default)]
+    collector: Option<String>,
+    #[serde(default)]
+    step: Option<String>,
+}
+
+/// A capture's `manifest.json`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaptureIn {
+    format: String,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    collected_at: Option<String>,
+    #[serde(default)]
+    collector: Option<String>,
+    records: Vec<Json>,
+    /// Ids the capture itself could not parse: reported, never evidence.
+    #[serde(default)]
+    unresolved: Vec<Json>,
+}
+
+/// What the store's manifests say about one file, and what it holds now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileState {
+    pub listed: Listed,
+    pub actual: Actual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Listed {
+    /// No manifest lists the file.
+    No,
+    /// Every manifest that lists it gives this hash.
+    Once(String),
+    /// Two manifests list it with different hashes.
+    Conflict,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Actual {
+    Sha256(String),
+    Missing,
+    /// A symbolic link, a directory or anything but a regular file.
+    NotRegular,
+}
+
+/// Access to a store's files, by capture label and a file name relative to
+/// the capture's folder. Names reaching it have been checked by
+/// [`safe_name`].
+pub trait Files {
+    fn state(&self, capture: &str, file: &str) -> FileState;
+}
+
+/// One capture to assemble: its label (unique in the store) and the bytes of
+/// its `manifest.json`.
+pub struct Capture<'a> {
+    pub label: &'a str,
+    pub manifest: &'a [u8],
+}
+
+/// Why a record is not evidence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Refusal {
+    pub capture: String,
+    /// The record's index in the capture, or `None` for the whole capture.
+    pub record: Option<usize>,
+    pub reason: String,
+}
+
+/// An asset or value that resolved to no map object, or to several.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unresolved {
+    pub capture: String,
+    pub record: Option<usize>,
+    /// What was looked up, e.g. `vcenter_moref=vm-1001`, or what the
+    /// capture listed as unparsed.
+    pub what: String,
+    pub matches: usize,
+}
+
+/// An evidence record that did not verify, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unverified {
+    pub id: String,
+    pub reason: String,
+}
+
+/// What an assembly did, record by record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Log {
+    pub format: String,
+    pub integrity: String,
+    pub captures: usize,
+    /// Records stated in the captures that were read (a capture refused
+    /// whole is one entry of `refused`, its records uncounted): each is
+    /// counted in exactly one of `evidence`, `refused` and `unresolved`.
+    pub records: usize,
+    pub evidence: usize,
+    pub verified: usize,
+    pub unverified: Vec<Unverified>,
+    pub refused: Vec<Refusal>,
+    pub unresolved: Vec<Unresolved>,
+    /// Entries of the captures' own `unresolved` lists.
+    pub capture_unresolved: Vec<Unresolved>,
+}
+
+/// The attributes of every evidence kind, and their types.
+const EVIDENCE_ATTRS: [(&str, &str); 12] = [
+    ("claim", "sym"),
+    ("holds", "bool"),
+    ("value", "sym"),
+    ("method", "sym"),
+    ("collected_at", "int"),
+    ("verified", "bool"),
+    ("integrity", "sym"),
+    ("raw_sha256", "sym"),
+    ("collector", "sym"),
+    ("step", "sym"),
+    ("capture", "sym"),
+    ("file", "sym"),
+];
+
+/// The map side: which objects exist, their kinds, and which kinds are
+/// relations (evidence may not be about an edge).
+struct MapIndex<'m> {
+    kind_of: BTreeMap<&'m str, &'m str>,
+    relation: BTreeSet<&'m str>,
+    objects: &'m [Json],
+}
+
+impl<'m> MapIndex<'m> {
+    fn new(snap: &'m Json) -> Result<MapIndex<'m>, String> {
+        let kinds = snap
+            .pointer("/schema/kinds")
+            .and_then(Json::as_object)
+            .ok_or("the snapshot has no schema.kinds")?;
+        let relation = kinds
+            .iter()
+            .filter(|(_, d)| d.get("from").is_some())
+            .map(|(k, _)| k.as_str())
+            .collect();
+        let objects = snap
+            .get("objects")
+            .and_then(Json::as_array)
+            .ok_or("the snapshot has no objects")?;
+        let mut kind_of = BTreeMap::new();
+        for o in objects {
+            if let (Some(id), Some(k)) = (o["id"].as_str(), o["kind"].as_str()) {
+                kind_of.insert(id, k);
+            }
+        }
+        Ok(MapIndex {
+            kind_of,
+            relation,
+            objects,
+        })
+    }
+
+    /// The one entity whose attribute `attr` is the symbol `value`: `Ok`
+    /// with its id, or `Err` with how many matched.
+    fn resolve(&self, attr: &str, value: &str) -> Result<&'m str, usize> {
+        let hits: Vec<&str> = self
+            .objects
+            .iter()
+            .filter(|o| o["attrs"][attr].as_str() == Some(value))
+            .filter_map(|o| o["id"].as_str())
+            .filter(|id| !self.relation.contains(self.kind_of[id]))
+            .collect();
+        match hits.as_slice() {
+            [one] => Ok(one),
+            _ => Err(hits.len()),
+        }
+    }
+
+    /// An entity id, or how many entities it names (0).
+    fn entity(&self, id: &str) -> Result<&'m str, usize> {
+        match self.kind_of.get_key_value(id) {
+            Some((id, k)) if !self.relation.contains(k) => Ok(id),
+            _ => Err(0),
+        }
+    }
+}
+
+/// A file name a record may name: relative to its capture's folder, inside
+/// it, and plain.
+pub fn safe_name(name: &str) -> Result<(), String> {
+    let bad = name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..");
+    if bad {
+        return Err(format!(
+            "the file name {name:?} is not a plain path inside the capture"
+        ));
+    }
+    Ok(())
+}
+
+/// Words that mark a value or a file name as a credential. Lower case;
+/// matched against the lower-cased text.
+const SECRET_WORDS: [&str; 9] = [
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "private key",
+    "private_key",
+    "-----begin",
+];
+
+/// Whether `text` holds a marker word of a credential.
+fn has_secret_word(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    SECRET_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// The maximal runs of characters satisfying `ok`.
+fn runs(text: &str, ok: fn(char) -> bool) -> impl Iterator<Item = &str> {
+    text.split(move |c: char| !ok(c)).filter(|r| !r.is_empty())
+}
+
+/// Whether `text` looks like a credential: a marker word, a long run of
+/// base64 mixing digits with upper- and lower-case letters (20 bytes of
+/// base64 is 28 characters; a name in snake_case is not a key), or a run of
+/// 40 or more hex digits. A credential in evidence would be copied into every
+/// snapshot, report and export made from it.
+pub fn looks_secret(text: &str) -> bool {
+    let b64 = |c: char| c.is_ascii_alphanumeric() || "+/=_-".contains(c);
+    let mixed = |r: &str| {
+        r.chars().count() >= 28
+            && r.chars().any(|c| c.is_ascii_digit())
+            && r.chars().any(|c| c.is_ascii_uppercase())
+            && r.chars().any(|c| c.is_ascii_lowercase())
+    };
+    has_secret_word(text)
+        || runs(text, b64).any(mixed)
+        || runs(text, |c| c.is_ascii_hexdigit()).any(|r| r.len() >= 40)
+}
+
+/// A file name that suggests key material: a marker word, or a key file's
+/// usual name.
+fn secret_file(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    has_secret_word(name)
+        || [
+            "clave",
+            "llave",
+            ".pem",
+            ".p12",
+            ".pfx",
+            ".key",
+            "id_rsa",
+            "id_ed25519",
+            "id_ecdsa",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
+}
+
+/// `value` in `form`, or why not.
+fn check_form(form: Form, value: &str) -> Result<(), String> {
+    let n = value.chars().count();
+    let ok = match form {
+        Form::None => false,
+        Form::Decimal => {
+            !value.is_empty()
+                && value.len() <= 18
+                && value.bytes().all(|b| b.is_ascii_digit())
+                && (value == "0" || !value.starts_with('0'))
+        }
+        Form::Token => {
+            (1..=128).contains(&n) && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        }
+        Form::Text => {
+            (1..=256).contains(&n) && !value.chars().any(char::is_control) && value.trim() == value
+        }
+        Form::Node => !value.is_empty(),
+    };
+    if !ok || nfc(value) != value {
+        return Err(format!("its value is not in the claim's form ({form:?})"));
+    }
+    Ok(())
+}
+
+/// Seconds since the epoch for an RFC 3339 timestamp in UTC
+/// (`2026-12-07T10:31:00Z`, optionally with fractional seconds, which are
+/// dropped, or with `+00:00`). Any other offset is refused: a capture's
+/// times are UTC.
+pub fn parse_utc(s: &str) -> Result<i64, String> {
+    let err = || format!("{s:?} is not an RFC 3339 time in UTC");
+    let (body, rest) = s.split_at_checked(19).ok_or_else(err)?;
+    let rest = match rest.strip_prefix('.') {
+        Some(r) => {
+            let digits = r.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 {
+                return Err(err());
+            }
+            &r[digits..]
+        }
+        None => rest,
+    };
+    if rest != "Z" && rest != "+00:00" {
+        return Err(err());
+    }
+    let b = body.as_bytes();
+    let shape = b.len() == 19
+        && [4, 7].iter().all(|&i| b[i] == b'-')
+        && b[10] == b'T'
+        && [13, 16].iter().all(|&i| b[i] == b':')
+        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit());
+    if !shape {
+        return Err(err());
+    }
+    let num = |a: usize, z: usize| body[a..z].parse::<i64>().map_err(|_| err());
+    let (y, mo, d, h, mi, se) = (
+        num(0, 4)?,
+        num(5, 7)?,
+        num(8, 10)?,
+        num(11, 13)?,
+        num(14, 16)?,
+        num(17, 19)?,
+    );
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days_in = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if !(1..=12).contains(&mo)
+        || d < 1
+        || d > days_in[(mo - 1) as usize]
+        || h > 23
+        || mi > 59
+        || se > 59
+    {
+        return Err(err());
+    }
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Ok(days * 86_400 + h * 3_600 + mi * 60 + se)
+}
+
+/// What the log says in place of a text that looks like a credential.
+pub const WITHHELD: &str = "(withheld: it looks like a credential)";
+
+/// `text` for the log, or [`WITHHELD`]. Every reason and every looked-up
+/// value passes through here, since a reason may quote what a record said.
+fn shown(text: String) -> String {
+    if looks_secret(&text) {
+        WITHHELD.to_string()
+    } else {
+        text
+    }
+}
+
+/// A deserialisation error, without the value serde may quote
+/// (`invalid type: string "…"`): only a missing or unknown field is named.
+fn parse_error(e: &serde_json::Error) -> String {
+    let m = e.to_string();
+    if m.starts_with("missing field") || m.starts_with("unknown field") {
+        m
+    } else {
+        "a field has the wrong type".to_string()
+    }
+}
+
+/// A capture-level default, overridden by the record.
+fn pick<'a>(record: &'a Option<String>, default: &'a Option<String>) -> Option<&'a str> {
+    record.as_deref().or(default.as_deref())
+}
+
+/// One record, checked and resolved: the evidence object, or why not.
+enum Outcome {
+    Evidence(Json, Option<String>),
+    Refused(String),
+    Unresolved(String, usize),
+}
+
+struct Ctx<'a, 'm> {
+    map: &'a MapIndex<'m>,
+    claims: &'a Claims,
+    source_kind: &'a str,
+    files: &'a dyn Files,
+    label: &'a str,
+    /// Why the capture's own `manifest.json` does not verify, if it does not.
+    manifest_problem: Option<String>,
+}
+
+/// Resolve `asset`/`asset_ref` (or `value`/`value_ref`): exactly one of the
+/// two, naming exactly one entity.
+fn resolve_one(
+    map: &MapIndex,
+    direct: &Option<String>,
+    by_ref: &Option<BTreeMap<String, String>>,
+    what: &str,
+) -> Result<Result<String, (String, usize)>, String> {
+    match (direct, by_ref) {
+        (Some(id), None) => Ok(map
+            .entity(id)
+            .map(str::to_string)
+            .map_err(|n| (format!("{what}={id}"), n))),
+        (None, Some(r)) if r.len() == 1 => {
+            let (attr, v) = r.iter().next().expect("one entry");
+            if looks_secret(v) {
+                return Err(format!("its {what}_ref looks like a credential"));
+            }
+            Ok(map
+                .resolve(attr, v)
+                .map(str::to_string)
+                .map_err(|n| (format!("{attr}={v}"), n)))
+        }
+        (None, Some(_)) => Err(format!("its {what}_ref must name exactly one property")),
+        (Some(_), Some(_)) => Err(format!("it names both {what} and {what}_ref")),
+        (None, None) => Err(format!("it names no {what}")),
+    }
+}
+
+impl Ctx<'_, '_> {
+    fn record(&self, cap: &CaptureIn, i: usize, raw: &Json) -> Outcome {
+        let r: RecordIn = match serde_json::from_value(raw.clone()) {
+            Ok(r) => r,
+            Err(e) => return Outcome::Refused(format!("it is not a record: {}", parse_error(&e))),
+        };
+        match self.checked(cap, i, &r) {
+            Ok(o) => o,
+            Err(e) => Outcome::Refused(e),
+        }
+    }
+
+    fn checked(&self, cap: &CaptureIn, i: usize, r: &RecordIn) -> Result<Outcome, String> {
+        safe_name(&r.file)?;
+        if secret_file(&r.file) || looks_secret(&r.file) {
+            return Err("its file's name suggests key material".to_string());
+        }
+        let decl = self
+            .claims
+            .claims
+            .get(&r.claim)
+            .ok_or_else(|| format!("its claim {:?} is not registered", r.claim))?;
+        if r.value.as_deref().is_some_and(looks_secret) {
+            return Err("its value looks like a credential".to_string());
+        }
+        let value = self.value(decl.value, r)?;
+        let value = match value {
+            Ok(v) => v,
+            Err((what, n)) => return Ok(Outcome::Unresolved(what, n)),
+        };
+        let asset = match resolve_one(self.map, &r.asset, &r.asset_ref, "asset")? {
+            Ok(a) => a,
+            Err((what, n)) => return Ok(Outcome::Unresolved(what, n)),
+        };
+        let source = pick(&r.source, &cap.source).ok_or("it names no source")?;
+        if self.map.kind_of.get(source) != Some(&self.source_kind) {
+            return Err(format!(
+                "its source {source:?} is not a {} object",
+                self.source_kind
+            ));
+        }
+        let method = pick(&r.method, &cap.method).ok_or("it states no method")?;
+        if !METHODS.contains(&method) {
+            return Err(format!("its method {method:?} is not one of {METHODS:?}"));
+        }
+        let at = parse_utc(
+            pick(&r.collected_at, &cap.collected_at).ok_or("it states no collected_at")?,
+        )?;
+        let collector = pick(&r.collector, &cap.collector);
+        for (name, v) in [("collector", collector), ("step", r.step.as_deref())] {
+            if v.is_some_and(|v| check_form(Form::Text, v).is_err() || looks_secret(v)) {
+                return Err(format!("its {name} is not plain text"));
+            }
+        }
+        if nfc(&r.claim) != r.claim {
+            return Err("its claim is not in NFC".to_string());
+        }
+        let (verified, why, sha) = self.integrity(&r.file);
+        let id = format!("evidence:{}/{i}", self.label);
+        let kind = format!("{EVIDENCE_KIND_PREFIX}{}", self.map.kind_of[asset.as_str()]);
+        let attrs = json!({
+            "claim": r.claim, "holds": r.holds, "value": value, "method": method,
+            "collected_at": at, "verified": verified, "integrity": INTEGRITY,
+            "raw_sha256": sha, "collector": collector, "step": r.step,
+            "capture": self.label, "file": r.file,
+        });
+        let obj = json!({"id": id, "kind": kind, "from": source, "to": asset, "attrs": attrs});
+        Ok(Outcome::Evidence(obj, why))
+    }
+
+    /// The record's value in its claim's form, resolved for a node claim.
+    fn value(
+        &self,
+        form: Form,
+        r: &RecordIn,
+    ) -> Result<Result<Option<String>, (String, usize)>, String> {
+        match form {
+            Form::None => {
+                if r.value.is_some() || r.value_ref.is_some() {
+                    return Err("its claim takes no value".to_string());
+                }
+                Ok(Ok(None))
+            }
+            Form::Node => Ok(resolve_one(self.map, &r.value, &r.value_ref, "value")?.map(Some)),
+            _ => {
+                if r.value_ref.is_some() {
+                    return Err("only a node claim takes a value_ref".to_string());
+                }
+                let v = r.value.as_deref().ok_or("its claim needs a value")?;
+                check_form(form, v)?;
+                Ok(Ok(Some(v.to_string())))
+            }
+        }
+    }
+
+    /// Whether the record's file verifies, why not, and the listed hash.
+    fn integrity(&self, file: &str) -> (bool, Option<String>, Option<String>) {
+        let st = self.files.state(self.label, file);
+        let listed = match &st.listed {
+            Listed::Once(h) => Some(h.clone()),
+            _ => None,
+        };
+        let why = match (&st.listed, &st.actual) {
+            (Listed::No, _) => Some(format!("{file} is listed in no manifest")),
+            (Listed::Conflict, _) => Some(format!("manifests disagree on {file}'s hash")),
+            (_, Actual::Missing) => Some(format!("{file} is missing")),
+            (_, Actual::NotRegular) => Some(format!("{file} is not a regular file")),
+            (Listed::Once(l), Actual::Sha256(a)) if l != a => {
+                Some(format!("{file} no longer hashes to its listed value"))
+            }
+            _ => None,
+        };
+        let why = why.or_else(|| self.manifest_problem.clone());
+        (why.is_none(), why, listed)
+    }
+}
+
+/// The lower-case hex SHA-256 of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Why a capture's `manifest.json` does not verify, if it does not. The
+/// bytes compared are the ones parsed, never a second read of the file, so
+/// the records assembled are the records that verified.
+fn manifest_problem(files: &dyn Files, label: &str, bytes: &[u8]) -> Option<String> {
+    match files.state(label, "manifest.json").listed {
+        Listed::Once(l) if l == sha256_hex(bytes) => None,
+        Listed::Once(_) => Some("manifest.json no longer hashes to its listed value".to_string()),
+        Listed::Conflict => Some("manifests disagree on manifest.json's hash".to_string()),
+        Listed::No => Some("manifest.json is listed in no manifest".to_string()),
+    }
+}
+
+/// Add every capture's evidence to `snapshot` (a snapshot's JSON form).
+/// The source kind names the map's kind for sources (`source` in the
+/// documented model). An `Err` means nothing could be assembled; a record's
+/// problem is reported in the log, never as an `Err`.
+pub fn assemble(
+    snapshot: &Json,
+    claims: &Claims,
+    source_kind: &str,
+    captures: &[Capture],
+    files: &dyn Files,
+) -> Result<(Json, Log), String> {
+    if claims.format != CLAIMS_FORMAT {
+        return Err(format!(
+            "the claim registry's format is not {CLAIMS_FORMAT}"
+        ));
+    }
+    let map = MapIndex::new(snapshot)?;
+    let mut log = Log {
+        format: LOG_FORMAT.to_string(),
+        integrity: INTEGRITY.to_string(),
+        captures: captures.len(),
+        records: 0,
+        evidence: 0,
+        verified: 0,
+        unverified: Vec::new(),
+        refused: Vec::new(),
+        unresolved: Vec::new(),
+        capture_unresolved: Vec::new(),
+    };
+    let mut added = Vec::new();
+    let mut labels = BTreeSet::new();
+    for c in captures {
+        if looks_secret(c.label) {
+            return Err("a capture's label looks like a credential".to_string());
+        }
+        if !labels.insert(c.label) {
+            return Err(format!("the capture label {:?} is used twice", c.label));
+        }
+        let refuse = |log: &mut Log, reason: String| {
+            log.refused.push(Refusal {
+                capture: c.label.to_string(),
+                record: None,
+                reason: shown(reason),
+            });
+        };
+        let cap: CaptureIn = match std::str::from_utf8(c.manifest)
+            .map_err(|e| e.to_string())
+            .and_then(strict_json)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| parse_error(&e)))
+        {
+            Ok(cap) => cap,
+            Err(e) => {
+                refuse(&mut log, format!("manifest.json is not a capture: {e}"));
+                continue;
+            }
+        };
+        if cap.format != CAPTURE_FORMAT {
+            refuse(
+                &mut log,
+                format!("manifest.json's format is not {CAPTURE_FORMAT}"),
+            );
+            continue;
+        }
+        for u in &cap.unresolved {
+            log.capture_unresolved.push(Unresolved {
+                capture: c.label.to_string(),
+                record: None,
+                what: shown(u.to_string()),
+                matches: 0,
+            });
+        }
+        let ctx = Ctx {
+            map: &map,
+            claims,
+            source_kind,
+            files,
+            label: c.label,
+            manifest_problem: manifest_problem(files, c.label, c.manifest),
+        };
+        for (i, raw) in cap.records.iter().enumerate() {
+            log.records += 1;
+            let at = |reason| Refusal {
+                capture: c.label.to_string(),
+                record: Some(i),
+                reason: shown(reason),
+            };
+            match ctx.record(&cap, i, raw) {
+                Outcome::Evidence(obj, why) => {
+                    log.evidence += 1;
+                    match why {
+                        None => log.verified += 1,
+                        Some(reason) => log.unverified.push(Unverified {
+                            id: obj["id"].as_str().unwrap_or_default().to_string(),
+                            reason,
+                        }),
+                    }
+                    added.push(obj);
+                }
+                Outcome::Refused(reason) => log.refused.push(at(reason)),
+                Outcome::Unresolved(what, matches) => log.unresolved.push(Unresolved {
+                    capture: c.label.to_string(),
+                    record: Some(i),
+                    what: shown(what),
+                    matches,
+                }),
+            }
+        }
+    }
+    Ok((with_evidence(snapshot, source_kind, added)?, log))
+}
+
+/// `snapshot` with `evidence` added, and an evidence kind declared for each
+/// asset kind it is about.
+fn with_evidence(snapshot: &Json, source_kind: &str, evidence: Vec<Json>) -> Result<Json, String> {
+    let mut out = snapshot.clone();
+    let kinds = out
+        .pointer_mut("/schema/kinds")
+        .and_then(Json::as_object_mut)
+        .ok_or("the snapshot has no schema.kinds")?;
+    if !kinds.contains_key(source_kind) {
+        return Err(format!(
+            "the snapshot declares no source kind {source_kind:?}"
+        ));
+    }
+    let attrs: Map<String, Json> = EVIDENCE_ATTRS
+        .iter()
+        .map(|(k, t)| (k.to_string(), json!(t)))
+        .collect();
+    let mut declared = BTreeSet::new();
+    for e in &evidence {
+        let kind = e["kind"].as_str().expect("set by checked");
+        if declared.insert(kind.to_string()) {
+            if kinds.contains_key(kind) {
+                return Err(format!("the snapshot already declares the kind {kind:?}"));
+            }
+            let to = &kind[EVIDENCE_KIND_PREFIX.len()..];
+            kinds.insert(
+                kind.to_string(),
+                json!({"from": source_kind, "to": to, "attrs": attrs}),
+            );
+        }
+    }
+    let objects = out
+        .get_mut("objects")
+        .and_then(Json::as_array_mut)
+        .ok_or("the snapshot has no objects")?;
+    let ids: BTreeSet<&str> = objects.iter().filter_map(|o| o["id"].as_str()).collect();
+    if let Some(clash) = evidence
+        .iter()
+        .find(|e| ids.contains(e["id"].as_str().unwrap_or_default()))
+    {
+        return Err(format!(
+            "an evidence id is already a map object's: {}",
+            clash["id"]
+        ));
+    }
+    objects.extend(evidence);
+    Ok(out)
+}

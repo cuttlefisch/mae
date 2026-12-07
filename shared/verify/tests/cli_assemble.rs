@@ -1,0 +1,161 @@
+//! `mae-verify assemble`: a store on disk becomes evidence in a snapshot
+//! that `run` decides; any record that is not verified evidence gives exit
+//! status 2; and when nothing can be assembled the status is 3 and nothing
+//! is written.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{json, Value as Json};
+
+fn mae_verify(args: &[&Path]) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_mae-verify"))
+        .arg("assemble")
+        .args(args)
+        .output()
+        .expect("mae-verify runs");
+    (
+        out.status.code().expect("an exit status"),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "mae-verify-cli-assemble-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A map with one VM and one source, a claim registry, and a store with one
+/// capture whose single record says the VM runs `version`.
+fn setup(d: &Path, version: &str) -> PathBuf {
+    let map = json!({
+        "format": "maeverify/1", "instant": 1_796_700_000,
+        "schema": {"kinds": {
+            "vm": {"attrs": {"moref": "sym", "version": "sym"}},
+            "source": {"attrs": {"name": "sym"}}
+        }},
+        "closed": [],
+        "objects": [
+            {"id": "vm:a", "kind": "vm", "attrs": {"moref": "vm-1", "version": "8.0"}},
+            {"id": "src:vc", "kind": "source", "attrs": {"name": "vc"}}
+        ]
+    });
+    std::fs::write(d.join("map.json"), map.to_string()).unwrap();
+    let claims = json!({"format": "maeverify-claims/1", "claims": {"version": {"value": "text"}}});
+    std::fs::write(d.join("claims.json"), claims.to_string()).unwrap();
+    let store = d.join("store");
+    let cap = store.join("read-1");
+    std::fs::create_dir_all(&cap).unwrap();
+    let manifest = json!({
+        "format": "maeverify-capture/1", "source": "src:vc", "method": "observed",
+        "collected_at": "2026-12-07T10:31:00Z",
+        "records": [{"file": "out.txt", "asset_ref": {"moref": "vm-1"}, "claim": "version", "value": version, "holds": true}]
+    })
+    .to_string();
+    std::fs::write(cap.join("manifest.json"), &manifest).unwrap();
+    std::fs::write(cap.join("out.txt"), b"version 8.0").unwrap();
+    std::fs::write(
+        store.join("SHA256SUMS"),
+        format!(
+            "{}  read-1/manifest.json\n{}  read-1/out.txt\n",
+            sha(manifest.as_bytes()),
+            sha(b"version 8.0")
+        ),
+    )
+    .unwrap();
+    store
+}
+
+fn read(p: &Path) -> Json {
+    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+#[test]
+fn a_clean_store_is_status_0_and_its_evidence_is_verified() {
+    let d = dir("clean");
+    let store = setup(&d, "8.0");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let (code, err) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let snap = read(&out);
+    let ev: Vec<&Json> = snap["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| o["kind"] == "evidence-vm")
+        .collect();
+    assert_eq!(ev.len(), 1);
+    assert_eq!(ev[0]["attrs"]["verified"], true);
+    assert_eq!(ev[0]["attrs"]["capture"], "store/read-1");
+    assert_eq!(read(&log)["format"], "maeverify-assembly/1");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_changed_file_or_a_refused_record_is_status_2() {
+    let d = dir("changed");
+    let store = setup(&d, "8.0");
+    std::fs::write(store.join("read-1/out.txt"), b"version 9.0").unwrap();
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let (code, err) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(read(&log)["unverified"].as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(&d).unwrap();
+
+    let d = dir("refused");
+    let store = setup(&d, "8.0\n");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let (code, _) = mae_verify(&[
+        &d.join("map.json"),
+        &d.join("claims.json"),
+        &out,
+        &log,
+        &store,
+    ]);
+    assert_eq!(code, 2);
+    assert_eq!(read(&log)["refused"].as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn nothing_assembled_is_status_3_and_nothing_written() {
+    let d = dir("broken");
+    let store = setup(&d, "8.0");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let args = |s: &Path| -> (i32, String) {
+        mae_verify(&[&d.join("map.json"), &d.join("claims.json"), &out, &log, s])
+    };
+    let (code, _) = args(&d.join("no-such-store"));
+    assert_eq!(code, 3);
+    std::fs::write(store.join("SHA256SUMS"), "not a sum line\n").unwrap();
+    let (code, err) = args(&store);
+    assert_eq!(code, 3, "{err}");
+    assert!(!out.exists() && !log.exists(), "nothing is written");
+    std::fs::remove_dir_all(&d).unwrap();
+}

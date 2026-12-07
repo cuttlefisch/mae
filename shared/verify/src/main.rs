@@ -6,7 +6,14 @@
 //! mae-verify run SNAPSHOT.json CATALOGUE.json [--level LEVEL] [REPORT.json] [--lean EXE]
 //! mae-verify oscal SNAPSHOT.json CATALOGUE.json [--level LEVEL] [RESULTS.json] [--lean EXE]
 //! mae-verify check SNAPSHOT.json FORMULA.json true|false CERT.json MAX_CLOSURE_AGE
+//! mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--source-kind KIND]
 //! ```
+//!
+//! `assemble` adds the evidence of a store of captures to a snapshot (see
+//! `assemble.rs`) and writes the new snapshot and a log of every record. Its
+//! exit status is 0 when every record became verified evidence, 2 when any
+//! was refused, unresolved or unverified, and 3 when nothing could be
+//! assembled.
 //!
 //! `--lean EXE` makes the Lean checker (`maeverify-check`) the gate
 //! (ADR-123 D1): every pass and fail stands only if it accepts the same
@@ -49,7 +56,7 @@ fn exact<T: serde::Serialize + serde::de::DeserializeOwned>(path: &str) -> Resul
     mae_verify::model::exact(v).map_err(|e| format!("{path}: {e}"))
 }
 
-const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE";
+const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE\n       mae-verify assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]";
 
 /// Remove `--lean EXE` from `args`, and open the checker it names.
 fn take_lean(args: &mut Vec<String>) -> Result<Option<LeanChecker>, String> {
@@ -68,6 +75,9 @@ fn take_lean(args: &mut Vec<String>) -> Result<Option<LeanChecker>, String> {
 }
 
 fn dispatch(mut args: Vec<String>) -> Result<u8, String> {
+    if args.first().map(String::as_str) == Some("assemble") {
+        return cmd_assemble(&args[1..]);
+    }
     let lean = take_lean(&mut args)?;
     let lean = lean.as_ref();
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -177,4 +187,66 @@ fn cmd_check(snap: &str, formula: &str, claim: &str, cert: &str, age: &str) -> R
             Ok(1)
         }
     }
+}
+
+/// `assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]`.
+fn cmd_assemble(args: &[String]) -> Result<u8, String> {
+    let mut args = args.to_vec();
+    let source_kind = match args.iter().position(|a| a == "--source-kind") {
+        Some(i) if i + 1 < args.len() => {
+            let k = args.remove(i + 1);
+            args.remove(i);
+            k
+        }
+        Some(_) => return Err("--source-kind needs a kind".to_string()),
+        None => "source".to_string(),
+    };
+    let [snap, claims, out, log, stores @ ..] = args.as_slice() else {
+        return Err(USAGE.to_string());
+    };
+    if stores.is_empty() {
+        return Err(USAGE.to_string());
+    }
+    let map = mae_verify::model::strict_json(&read(snap)?).map_err(|e| format!("{snap}: {e}"))?;
+    let claims: mae_verify::assemble::Claims = json(claims)?;
+    let roots: Vec<std::path::PathBuf> = stores.iter().map(std::path::PathBuf::from).collect();
+    let store = mae_verify::assemble_fs::Store::scan(&roots)?;
+    let manifests: Vec<(String, Vec<u8>)> = store
+        .captures()
+        .map(|(label, dir)| {
+            std::fs::read(dir.join("manifest.json"))
+                .map(|b| (label.to_string(), b))
+                .map_err(|e| format!("{label}/manifest.json: {e}"))
+        })
+        .collect::<Result<_, _>>()?;
+    let captures: Vec<mae_verify::assemble::Capture> = manifests
+        .iter()
+        .map(|(label, bytes)| mae_verify::assemble::Capture {
+            label,
+            manifest: bytes,
+        })
+        .collect();
+    let (snapshot, report) =
+        mae_verify::assemble::assemble(&map, &claims, &source_kind, &captures, &store)?;
+    // The assembled snapshot must load, or nothing is written.
+    Snapshot::from_value(&snapshot)
+        .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
+    let text = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
+    std::fs::write(out, text + "\n").map_err(|e| format!("{out}: {e}"))?;
+    let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+    std::fs::write(log, text + "\n").map_err(|e| format!("{log}: {e}"))?;
+    println!(
+        "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved",
+        report.captures,
+        report.records,
+        report.evidence,
+        report.verified,
+        report.refused.len(),
+        report.unresolved.len()
+    );
+    let clean = report.refused.is_empty()
+        && report.unresolved.is_empty()
+        && report.unverified.is_empty()
+        && report.capture_unresolved.is_empty();
+    Ok(if clean { 0 } else { 2 })
 }

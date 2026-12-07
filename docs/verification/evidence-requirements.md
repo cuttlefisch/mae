@@ -23,7 +23,7 @@ catalogue that renames a kind must rename it in them too.
 |---|---|---|---|
 | `asset` | | `class` | A thing requirements are about. |
 | `source` | | `name` | An upstream system evidence comes from, owned by the catalogue. |
-| `evidence` | `source` → `asset` | `claim`, `holds`, `method`, `collected_at`, `verified`, `raw_sha256` | One record of what a source said about an asset. |
+| `evidence` | `source` → `asset` | `claim`, `holds`, `method`, `collected_at`, `verified`, `raw_sha256` | One record of what a source said about an asset. The assembler writes `evidence-<asset kind>`, one per asset kind. |
 | `person` | | `class` (`person` or `agent`) | A resolved identity, not an account. |
 | `procedure` | | `period` (seconds) | Something that must be done once per period. |
 | `execution` | | `at`, `verified` | One run of a procedure. |
@@ -45,17 +45,94 @@ Every field is needed: without it, some requirement can only be unknown, or can 
 | `raw_sha256` | collector | The verdict cannot be traced to the raw record. |
 | `verified` | **assembler only** | See below. Absent, every requirement that needs the record is unknown. |
 
-**`verified` is not the collector's to set.** The assembler sets it after checking two things.
-- A registered collector key signed the record, over its `raw_sha256`.
-- The raw bytes, kept outside MAE in immutable storage, hash to that value.
-
-It copies only facts it checked. It never decides trust, freshness or precedence; those are
+**`verified` is not the collector's to set.** The assembler (`mae-verify assemble`, below) sets
+it, and copies only facts it checked. It never decides trust, freshness or precedence; those are
 formulas.
 
-**Not built yet: the assembler.** Until it exists, `verified` is whatever the snapshot's author
-wrote, and the kernel cannot tell. A pass over a hand-written snapshot proves that the requirement
-follows from the snapshot, not that the snapshot is true. Signing records and attributing them to a
-person or an agent is ADR-124's subject.
+**What `verified` checks today.** A record is `verified` when two files hash to the values that a
+`SHA256SUMS`-format manifest in the store lists for them: the record's raw file, and its capture's
+`manifest.json`. Every record also carries `integrity: "manifest-sha256"`, which names that check.
+This shows the bytes are the ones listed. It does not show who listed them: anyone able to write the
+store can rewrite a manifest. A collector's signature over the record is a later step, with its own
+`integrity` value, so a catalogue can require it once it exists. Attributing records to a person or
+an agent is ADR-124's subject.
+
+A pass over a hand-written snapshot, with no assembler involved, proves that the requirement follows
+from the snapshot, not that the snapshot is true.
+
+## The snapshot assembler
+
+```text
+mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--source-kind KIND]
+```
+
+It reads a snapshot (typically a system map's projection) and one or more stores of captures. It
+writes the same snapshot with evidence added, and a log of every record (`maeverify-assembly/1`).
+Exit status: 0 when every record became verified evidence; 2 when any was refused, unresolved or
+unverified; 3 when nothing could be assembled, and then nothing is written.
+
+**A store** is a folder tree. Any folder holding a regular `manifest.json` is a **capture**, labelled
+by the store's folder name and its path (`store/2026-12-07-read`). Any regular file named
+`SHA256SUMS` or `*.sha256` is a **manifest**, in `sha256sum` format, its paths relative to its own
+folder. A file listed with two different hashes is a conflict and never verifies. A manifest whose
+name contains `.before-` holds the hashes from before a redaction, and is not read. Links, to files
+or folders, are never followed: a record whose file is reached through one does not verify. A
+malformed manifest line, or a path leaving the manifest's folder, stops the assembly.
+
+**A capture's `manifest.json`** (`maeverify-capture/1`) states what each raw file says:
+
+```json
+{
+  "format": "maeverify-capture/1",
+  "source": "src:inventory", "method": "observed",
+  "collected_at": "2026-12-07T10:31:00Z", "collector": "operator-1",
+  "records": [
+    {"file": "81-hw.txt", "asset_ref": {"inventory_id": "vm-1"}, "claim": "version", "value": "8.0", "holds": true},
+    {"file": "81-hw.txt", "asset": "vm:b", "claim": "hosted_on", "value_ref": {"inventory_id": "host-1"}, "holds": true, "step": "read/2"}
+  ],
+  "unresolved": ["an id the capture could not parse"]
+}
+```
+
+`source`, `method`, `collected_at` and `collector` are defaults that a record may override. Times are
+RFC 3339 in UTC (`Z` or `+00:00`). `asset` names a map object by id; `asset_ref` names it by one
+attribute, which must match exactly one object that is not an edge. A record has one or the other.
+
+**The claim registry** (`maeverify-claims/1`) lists the claims a capture may make, and the form of
+each one's value. A value is compared only in its claim's form, so a value in another form is
+refused, never read as a mismatch.
+
+| Form | Value |
+|---|---|
+| `none` | No value: `holds` is the fact. |
+| `decimal` | A non-negative integer in canonical decimal: `30`, never `030`, ` 30` or `VLAN 30`. |
+| `token` | One word: no whitespace, at most 128 characters. |
+| `text` | No control characters, no surrounding whitespace, at most 256 characters. |
+| `node` | A map object: `value` is its id, or `value_ref` resolves it as `asset_ref` does. |
+
+Every value must be in NFC. The collector must write the value in the form the map uses: if the map
+says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
+
+**Each record becomes exactly one of:**
+- **evidence**, verified or not (an unverified record states why: unlisted, a conflict, missing, not a
+  regular file, or a changed hash, of its file or of the capture's `manifest.json`);
+- **refused**: a field is missing, unknown or malformed, its claim is not registered, its value is
+  not in the claim's form, or a value or file name looks like a credential;
+- **unresolved**: its asset, or its node value, names no map object or several.
+
+The log counts each record exactly once. Nothing is dropped.
+
+**Evidence kinds.** An edge's ends are each one kind, so the evidence about a `vm` is of kind
+`evidence-vm`, from the source kind to `vm`. The assembler declares one such kind per asset kind it
+adds evidence about, and refuses a snapshot that already declares one. A definition takes the
+evidence kind as a parameter where it needs one. Each record has the attributes of the table above,
+plus `value`, `integrity`, `collector`, `step`, `capture` and `file`.
+
+**Credentials never enter.** A value, file name, label or reference that looks like a credential (a
+key or password marker, a PEM header, a long mixed base64 run, 40 or more hex digits) is refused, and
+every text the log quotes from a record passes through the same check: what looks like a credential
+is written as `(withheld: it looks like a credential)`. The check is a heuristic. A capture must
+still never list a file holding key material.
 
 ## Completeness: closure claims
 
