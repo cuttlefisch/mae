@@ -83,25 +83,6 @@
         opacity: 0.6;
         font-size: 12px;
       }
-      /* the label halo variants under comparison */
-      #stage[data-halo="slab"] .mae-floors3d-label,
-      #stage[data-halo="slab"] .mae-floors3d-region {
-        text-shadow:
-          0 0 2px var(--floors-slab),
-          0 0 1px var(--floors-slab);
-      }
-      #stage[data-halo="outline"] .mae-floors3d-label,
-      #stage[data-halo="outline"] .mae-floors3d-region {
-        text-shadow:
-          -1px 0 var(--floors-slab),
-          1px 0 var(--floors-slab),
-          0 -1px var(--floors-slab),
-          0 1px var(--floors-slab);
-      }
-      #stage[data-halo="none"] .mae-floors3d-label,
-      #stage[data-halo="none"] .mae-floors3d-region {
-        text-shadow: none;
-      }
     </style>
   </head>
   <body>
@@ -157,15 +138,6 @@
         <select id="theme">
           <option value="light" selected>light</option>
           <option value="dark">dark</option>
-        </select>
-      </label>
-      <label
-        >Label halo
-        <select id="halo">
-          <option value="current" selected>1: today (page colour, blurred)</option>
-          <option value="slab">2: slab colour, light blur</option>
-          <option value="outline">3: slab colour, crisp 1 px</option>
-          <option value="none">4: none</option>
         </select>
       </label>
     </form>

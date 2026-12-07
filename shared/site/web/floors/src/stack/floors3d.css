@@ -19,6 +19,10 @@
   --floors-accent: #d9480f;
   --floors-neighbour: #1c7ed6;
   --floors-slab: #e9ebef;
+  /* names' halo: a crisp 1 px ring in the slab's colour, which follows the theme */
+  --floors-halo:
+    -1px 0 var(--floors-slab), 1px 0 var(--floors-slab), 0 -1px var(--floors-slab),
+    0 1px var(--floors-slab);
   --floors-rim: #9aa3b0;
   --floors-text: #2b2f36;
   --floors-panel: #ffffff;
@@ -196,9 +200,9 @@
     600 12px/16px system-ui,
     sans-serif;
   color: var(--floors-ink);
-  text-shadow:
-    0 0 3px var(--floors-background),
-    0 0 2px var(--floors-background);
+  /* a crisp 1 px ring in the slab's colour, not a blur: the owner's pick of
+     four halos compared in the playground (07/12) */
+  text-shadow: var(--floors-halo);
   pointer-events: auto;
 }
 button.mae-floors3d-region {
@@ -339,10 +343,7 @@ button.mae-floors3d-region[data-lit="selected"] {
     12px/16px system-ui,
     sans-serif;
   color: var(--floors-text);
-  text-shadow:
-    0 0 3px var(--floors-background),
-    0 0 3px var(--floors-background),
-    0 0 2px var(--floors-background);
+  text-shadow: var(--floors-halo);
   pointer-events: none;
 }
 .mae-floors3d-tie {

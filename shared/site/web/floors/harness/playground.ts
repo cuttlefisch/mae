@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A playground for the floors view's default rendering (ADR-122 B11): a
 // seeded fictional estate (B13's generator), or a model inlined at build time
-// for a local look, mounted with a choice of focused floor, theme, label halo
-// and link opacity, to compare them by eye. One self-contained file:// page;
+// for a local look, mounted with a choice of focused floor, theme and link
+// opacity, to compare them by eye. One self-contained file:// page;
 // nothing is fetched and nothing leaves the browser.
 
 import { mount, parseModel, type StackHandle } from "../src/stack/index";
@@ -25,16 +25,7 @@ const SLIDERS = {
 type Slider = keyof typeof SLIDERS;
 const SLIDER_IDS = Object.keys(SLIDERS) as Slider[];
 /** Every control, in the order the URL hash keeps them. */
-const CONTROLS = [
-  "rooms",
-  "racks",
-  "fit",
-  "floor",
-  "vlans",
-  "theme",
-  "halo",
-  ...SLIDER_IDS,
-] as const;
+const CONTROLS = ["rooms", "racks", "fit", "floor", "vlans", "theme", ...SLIDER_IDS] as const;
 
 /** The data link floor: folded into network (VLANs enclosing or linked), or kept apart. */
 function mergeChoice(): Merge | null {
@@ -128,7 +119,6 @@ function render() {
   const fit = value("fit") as Fit;
   document.documentElement.dataset.mode = value("theme");
   const stage = $<HTMLDivElement>("stage");
-  stage.dataset.halo = value("halo");
   handle?.destroy();
   stage.replaceChildren();
   const given = (globalThis as { __FLOORS_MODEL__?: Record<string, unknown> }).__FLOORS_MODEL__;
@@ -193,8 +183,7 @@ for (const id of SLIDER_IDS) {
   if (!new URLSearchParams(location.hash.slice(1)).has(id)) reset(id);
   show(id);
 }
-for (const id of ["rooms", "racks", "fit", "halo", "vlans"])
-  $(id).addEventListener("change", render);
+for (const id of ["rooms", "racks", "fit", "vlans"]) $(id).addEventListener("change", render);
 // a theme brings its own defaults
 $("theme").addEventListener("change", () => {
   SLIDER_IDS.forEach(reset);
