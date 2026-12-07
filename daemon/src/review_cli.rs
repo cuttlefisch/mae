@@ -30,7 +30,8 @@ const USAGE: &str = "usage: mae-daemon kb review export --kb-id <id> --out <file
      \x20      mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]\n\
      \x20      mae-daemon kb review set-policy --kb-id <id> (--json <object> | --file <path>)\n\
      set-policy: the object kb/review.set_policy takes (review_enabled, in_force_on_approval,\n\
-     reviewers, approvers, draft_readers, …), for a KB this daemon owns; running or stopped daemon.\n\
+     reviewers, approvers, draft_readers, group_labels, …), for a KB this daemon owns; running or\n\
+     stopped daemon.\n\
      export needs the daemon stopped; verify needs neither the daemon nor its configuration.\n\
      A head file is one exported `head` line, kept where the daemon's key and database do not reach.";
 
@@ -160,7 +161,7 @@ fn policy_object(
 async fn set_policy(config: &DaemonConfig, a: &Args) -> Result<String, String> {
     let kb_id = a.kb_id.as_deref().unwrap_or_default();
     let policy = policy_object(a, kb_id)?;
-    let os_user = crate::seed_apply_cli::operator();
+    let os_user = crate::operator_user::name();
     let path = mae_daemon::operator_socket::path(&config.effective_data_dir());
     let live = serde_json::json!({"kb_id": kb_id, "policy": policy, "os_user": os_user});
     if let Some(result) =

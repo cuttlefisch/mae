@@ -648,3 +648,93 @@ pub(super) async fn revision_reply(
     );
     Ok(Value::Object(out))
 }
+
+/// What a member who is not the owner sees for a named member with no label
+/// it may show (one no longer in the KB, or whose stored label is a key):
+/// never the key.
+const UNLABELLED_MEMBER: &str = "a named person";
+
+/// `kb/review.policy {kb_id}`: the KB's review policy, for any member, and
+/// what the caller itself may do under it. A plain read: it records nothing,
+/// and a non-member or an unknown KB gets the gate's one refusal.
+///
+/// Who is on a list is the owner's to see (ADR-117 D1): a member who is not
+/// the owner gets each entry's label in place of its id (`member: null`,
+/// `group: null`). `you` is decided by the functions the gates themselves
+/// use, from the same sign-in, so it never claims what an act would refuse.
+pub(super) async fn policy(
+    store: &DocStore,
+    kb_id: &str,
+    who: &ValidatedPrincipal,
+) -> Result<Value, McpError> {
+    let g = gate(store, kb_id, Some(&who.principal), false).await?;
+    let owner = g.coll.owner() == who.principal;
+    let daemon_owned = store
+        .signer()
+        .is_some_and(|s| g.coll.owner() == s.fingerprint());
+    let labels = super::in_force::Labels::of(&g.coll);
+    let p = &g.policy;
+    let entry = |x: &store::Performer| match x {
+        store::Performer::Group(id) => {
+            let mut e = json!({ "group": owner.then_some(id) });
+            if let Some(l) = p.group_labels.get(id) {
+                e["label"] = json!(l);
+            }
+            e
+        }
+        store::Performer::Member(m) => json!({
+            "member": owner.then_some(m),
+            "label": labels.label(m).unwrap_or_else(|| UNLABELLED_MEMBER.into()),
+        }),
+    };
+    let list = |l: &[store::Performer]| l.iter().map(entry).collect::<Vec<_>>();
+    let mut policy = json!({
+        "review_enabled": p.review_enabled,
+        "in_force_on_approval": p.in_force_on_approval,
+        "required_acts": p.required_acts,
+        "reviewers": list(&p.reviewers),
+        "approvers": list(&p.approvers),
+        "draft_readers": list(&p.draft_readers),
+        "approval_requires_mfa": p.approval_requires_mfa,
+        "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
+        "approval_record": p.approval_record,
+        "reauth_max_age_secs": p.reauth_max_age_secs,
+        "attachment_retention_days": null,
+        "code_prefixes": p.code_prefixes,
+    });
+    if owner {
+        policy["group_labels"] = json!(p.group_labels);
+    }
+    Ok(json!({
+        "kb_id": kb_id,
+        "owner_kind": if daemon_owned { "daemon" } else { "person" },
+        "policy": policy,
+        "you": {
+            "owner": owner,
+            "may_set_policy": g.role == SyncRole::Owner,
+            "capacities": capacities(&g, who, owner),
+        },
+    }))
+}
+
+/// What `who` may do on this KB, by the gates' own tests: `reviewer` and
+/// `approver` as `act` and `approve` decide them (a person, on the list),
+/// `draft_reader` as every read surface does, and `document_control` (codes,
+/// attachments, the event chain) as the owner.
+fn capacities(g: &super::Gated, who: &ValidatedPrincipal, owner: bool) -> Vec<&'static str> {
+    let person = super::acts::person(who).is_ok();
+    let mut out = Vec::new();
+    if person && super::acts::listed(&g.policy.reviewers, who) {
+        out.push("reviewer");
+    }
+    if person && super::acts::listed(&g.policy.approvers, who) {
+        out.push("approver");
+    }
+    if g.policy.reads_drafts(Caller::signed_in(who)) {
+        out.push("draft_reader");
+    }
+    if owner {
+        out.push("document_control");
+    }
+    out
+}

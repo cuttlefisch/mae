@@ -3,7 +3,7 @@
 //! `approval_record`, code prefixes) and `.set_code`. Each change and its
 //! event commit in one transaction (D7), or neither does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::Role as SyncRole;
@@ -475,6 +475,46 @@ fn performer_list(params: &Value, name: &str) -> Result<Option<Vec<Performer>>, 
     Ok(Some(list))
 }
 
+/// Most group labels a policy keeps: one for every performer its three lists
+/// can name.
+const MAX_GROUP_LABELS: usize = 3 * MAX_PERFORMERS;
+/// Largest group label, in UTF-8 bytes: a title, as long as a set name.
+const MAX_GROUP_LABEL_BYTES: usize = super::MAX_SET_NAME_BYTES;
+
+/// `group_labels`, if given: `{group id: display name}`, replacing the whole
+/// map. Each id is a performer-sized string, each name non-empty, without
+/// control characters, at most [`MAX_GROUP_LABEL_BYTES`].
+fn group_labels(params: &Value) -> Result<Option<BTreeMap<String, String>>, McpError> {
+    let Some(v) = params.get("group_labels") else {
+        return Ok(None);
+    };
+    let bad = || {
+        McpError::invalid_params(
+            "group_labels",
+            "group_labels must map each group id to a non-empty display name".into(),
+        )
+    };
+    let o = v.as_object().ok_or_else(bad)?;
+    if o.len() > MAX_GROUP_LABELS {
+        return Err(over_limit(
+            "group_labels",
+            format!("group_labels names at most {MAX_GROUP_LABELS} groups"),
+            MAX_GROUP_LABELS,
+        ));
+    }
+    let mut out = BTreeMap::new();
+    for (g, l) in o {
+        let l = l.as_str().ok_or_else(bad)?;
+        if g.trim().is_empty() || l.trim().is_empty() || l.chars().any(char::is_control) {
+            return Err(bad());
+        }
+        within_bytes("group_labels", g, MAX_PERFORMER_BYTES)?;
+        within_bytes("group_labels", l, MAX_GROUP_LABEL_BYTES)?;
+        out.insert(g.clone(), l.to_string());
+    }
+    Ok(Some(out))
+}
+
 /// E8: a KB's window may only shorten the operator's `op_max`, and never go
 /// under 60 seconds (the clock leeway).
 fn reauth_window(params: &Value, op_max: u64) -> Result<Option<Option<u64>>, McpError> {
@@ -557,6 +597,9 @@ fn proposed_policy(
     if let Some(l) = performer_list(params, "draft_readers")? {
         p.draft_readers = l;
     }
+    if let Some(m) = group_labels(params)? {
+        p.group_labels = m;
+    }
     if let Some(r) = optional_str(params, "approval_record")? {
         if !RECORDS.contains(&r) {
             return Err(McpError::invalid_params(
@@ -609,6 +652,7 @@ fn policy_json(p: &Policy) -> Value {
         "reviewers": p.reviewers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "approvers": p.approvers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "draft_readers": p.draft_readers.iter().map(Performer::to_json).collect::<Vec<_>>(),
+        "group_labels": p.group_labels,
         "approval_requires_mfa": p.approval_requires_mfa,
         "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
         "approval_record": p.approval_record,

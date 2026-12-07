@@ -1,7 +1,7 @@
 {
   "$comment": "ADR-113 Amendment 4 fixture. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, exactly as kb/query.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, hashes and times are examples; times are RFC 3339 UTC with milliseconds. Field names and kinds are normative.",
   "method": "kb/review.set_policy",
-  "description": "Owner only, a person with a fresh second factor (C4, ADR-117 D6). Every field optional; the answer is the whole policy after the change. Each change is an event. `approval_record` is \"act\" (the default, B7) or \"signed_pdf\" (Amendment 4, E3); a change to it requires `reason`, recorded in its event. `draft_readers` (Amendment 6) names people who read drafts below the editor role: `{\"member\": fingerprint}` entries bound as persons only; a group is `invalid_params`.",
+  "description": "Owner only, a person with a fresh second factor (C4, ADR-117 D6). Every field optional; the answer is the whole policy after the change. Each change is an event. `approval_record` is \"act\" (the default, B7) or \"signed_pdf\" (Amendment 4, E3); a change to it requires `reason`, recorded in its event. `draft_readers` (Amendment 6) names who reads drafts below the editor role: a directory group (`{\"group\": id}`), checked against the caller's sign-in on each read, or a member bound as a person. On a KB this daemon owns, every list names groups only (`group_performer_required`, through the operator command). `group_labels` maps a group id to the name members who are not the owner see in its place (`kb/review.policy`); it replaces the whole map.",
   "transport": {
     "http": "POST /",
     "headers": {
@@ -34,6 +34,9 @@
               "group": "quality-approvers"
             }
           ],
+          "group_labels": {
+            "quality-reviewers": "Quality reviewers"
+          },
           "approval_requires_mfa": true,
           "approval_requires_rendered_pdf": false,
           "approval_record": "signed_pdf",
@@ -70,6 +73,9 @@
               }
             ],
             "draft_readers": [],
+            "group_labels": {
+              "quality-reviewers": "Quality reviewers"
+            },
             "approval_requires_mfa": true,
             "approval_requires_rendered_pdf": false,
             "approval_record": "signed_pdf",

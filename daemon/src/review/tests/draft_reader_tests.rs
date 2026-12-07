@@ -22,7 +22,7 @@ use crate::identity_binding::{Actor, BindingStore, BoundBy, Selector};
 const DRAFT: &str = "Draft text only a draft reader sees";
 
 /// The KB, with the viewer bound as a person (who alone may be named).
-async fn estate() -> Env {
+pub(super) async fn estate() -> Env {
     let env = env().await;
     let table = BindingStore::open_memory().unwrap();
     let cli = Actor::Cli {
@@ -277,7 +277,7 @@ const GROUP: &str = "kb-draft-readers";
 
 /// `kb/query.get`'s title for `who`, through `kb_query` as the HTTPS listener
 /// calls it: with the sign-in's groups.
-async fn title_as(
+pub(super) async fn title_as(
     env: &Env,
     who: &ValidatedPrincipal,
     kb: &str,
@@ -495,4 +495,46 @@ async fn a_renewal_without_the_group_closes_the_drafts() {
             .all(|(_, kb, why)| kb == KB && *why == "published_view_only"),
         "{lost:?}"
     );
+}
+
+/// A service account (an IdP account not flagged a person) in a listed group
+/// reads drafts like anyone in it: tools that help build documents (previews,
+/// link checks, enrichment) see the work in progress (owner, 2026-12-07,
+/// option A: a dedicated directory group on the same list). It never acts:
+/// even in the reviewer and approver groups, both acts refuse it, and the
+/// policy read gives it `draft_reader` alone. Kills a person check on draft
+/// reading, and the acts' person check dropped.
+#[tokio::test]
+async fn a_service_account_in_a_listed_group_reads_drafts_and_never_acts() {
+    const SVC: &str = "mae-svc-draft-readers";
+    let env = estate().await;
+    draft_readers(&env, json!([{"group": SVC}])).await.unwrap();
+    let (_, ids) = super::act_tests::requested(&env, &["n3"]).await;
+    let svc = signed_in(
+        &env.viewer,
+        &[SVC, "reviewers", "approvers"],
+        PrincipalKind::Agent,
+    );
+
+    let (n1, n2, flag, blob) = seen_as(&env, &svc).await;
+    assert_eq!(n1, DRAFT);
+    assert_eq!(n2, Ok(DRAFT.to_string()));
+    assert!(
+        flag && blob,
+        "the status's draft flag and a draft-only blob, as any draft reader"
+    );
+
+    let p = json!({"kb_id": KB, "revision_id": ids[0]});
+    let mut act = p.clone();
+    act["act"] = json!("reviewed");
+    for (m, params) in [("kb/review.approve", p), ("kb/review.act", act)] {
+        let r = crate::review::dispatch(m, &params, &env.store, &svc, limits()).await;
+        assert_eq!(err_kind(r), "agent_forbidden", "{m}");
+    }
+    let pol = json!({"kb_id": KB});
+    let you = crate::review::dispatch("kb/review.policy", &pol, &env.store, &svc, limits())
+        .await
+        .unwrap()["you"]
+        .clone();
+    assert_eq!(you["capacities"], json!(["draft_reader"]));
 }

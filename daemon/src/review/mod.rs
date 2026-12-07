@@ -71,6 +71,7 @@ pub const METHODS: &[&str] = &[
     "kb/review.pending",
     "kb/review.events",
     "kb/review.in_force",
+    "kb/review.policy",
 ];
 
 /// The principal an operator act (`kb import`, `kb review set-policy`) is
@@ -78,8 +79,9 @@ pub const METHODS: &[&str] = &[
 pub(crate) const OPERATOR_PRINCIPAL: &str = "operator:local";
 
 /// The actor of an operator act on the review log: the local operator and the
-/// OS account the command reports (`$USER`; a label, not proof: whoever can
-/// reach the operator socket is the daemon's own account), with no IdP sign-in
+/// operator the command names (`operator_user::name`: `SUDO_USER`, else the
+/// effective account; a claim the sudo log proves, and whoever can reach the
+/// operator socket is the daemon's own account), with no IdP sign-in
 /// (one shape for every operator act, so an audit reads them alike).
 pub(crate) fn operator_actor(os_user: &str) -> Value {
     serde_json::json!({ "principal": OPERATOR_PRINCIPAL, "kind": "operator", "os_user": os_user,
@@ -170,6 +172,7 @@ pub async fn dispatch(
         "kb/review.pending" => reads::pending(store, &kb_id, who, params, limits).await,
         "kb/review.events" => reads::events(store, &kb_id, who, params, limits).await,
         "kb/review.in_force" => in_force::in_force(store, &kb_id, who, params, limits).await,
+        "kb/review.policy" => reads::policy(store, &kb_id, who).await,
         other => Err(McpError::method_not_found(format!(
             "unknown kb/review method '{other}'"
         ))),

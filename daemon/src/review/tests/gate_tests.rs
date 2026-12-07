@@ -30,6 +30,7 @@ fn methods() -> Vec<(&'static str, Value)> {
         ),
         ("kb/review.events", json!({})),
         ("kb/review.in_force", json!({})),
+        ("kb/review.policy", json!({})),
         ("kb/query.revisions", json!({"node_id": "n1"})),
         ("kb/query.get", json!({"node_id": "n1", "revision": "rv-x"})),
     ]
@@ -91,13 +92,19 @@ async fn every_method_refuses_an_e2e_kb() {
 }
 
 #[tokio::test]
-async fn with_review_off_every_review_method_but_set_policy_is_refused() {
+async fn with_review_off_every_review_method_but_set_policy_and_policy_is_refused() {
     let env = env().await;
+    let served = ["kb/review.set_policy", "kb/review.policy"];
     let gated: Vec<_> = methods()
         .into_iter()
-        .filter(|(m, _)| m.starts_with("kb/review.") && *m != "kb/review.set_policy")
+        .filter(|(m, _)| m.starts_with("kb/review.") && !served.contains(m))
         .collect();
     assert_eq!(gated.len(), 7);
+    // The plain read answers with review off: it is how a client learns so.
+    let off = call(&env, &env.editor, "kb/review.policy", json!({"kb_id": KB}))
+        .await
+        .unwrap();
+    assert_eq!(off["policy"]["review_enabled"], false);
     for (m, p) in gated {
         let r = call(&env, &env.owner, m, with_kb(KB, p)).await;
         assert_eq!(err_kind(r), "review_not_enabled", "{m}");

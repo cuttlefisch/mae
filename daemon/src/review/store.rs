@@ -29,7 +29,8 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
      code_prefixes TEXT NOT NULL,
      reviewers TEXT NOT NULL DEFAULT '[]',
      approvers TEXT NOT NULL DEFAULT '[]',
-     draft_readers TEXT NOT NULL DEFAULT '[]'
+     draft_readers TEXT NOT NULL DEFAULT '[]',
+     group_labels TEXT NOT NULL DEFAULT '{}'
  );
  CREATE TABLE IF NOT EXISTS kb_review_requests (
      ord INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,6 +173,12 @@ pub(crate) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
             ))?;
         }
     }
+    // A group's display name, shown to members in its id's place.
+    if !has_column(conn, "kb_review_policy", "group_labels")? {
+        conn.execute(
+            "ALTER TABLE kb_review_policy ADD COLUMN group_labels TEXT NOT NULL DEFAULT '{}'",
+        )?;
+    }
     // And a revision ended by a rejection records why, or which member's
     // rejection ended it (E2).
     for col in ["end_note", "ended_with"] {
@@ -264,8 +271,12 @@ pub struct Policy {
     /// (D3, C2). Empty: nobody (fail-closed).
     pub approvers: Vec<Performer>,
     /// Amendment 6: who reads this KB's drafts below the editor role.
-    /// Members only, each bound as a person (G2). Empty: nobody.
+    /// A directory group (G2), or on a personal KB a member bound as a
+    /// person. Empty: nobody.
     pub draft_readers: Vec<Performer>,
+    /// A display name per group id: what a member who is not the owner sees
+    /// in the id's place (`kb/review.policy`). Display only: no gate reads it.
+    pub group_labels: std::collections::BTreeMap<String, String>,
     /// B7: `approve` must carry the revision's current rendered PDF's hash.
     pub approval_requires_rendered_pdf: bool,
     /// B7, C4, E8 (PR-8): every controlled and administrative act needs a
@@ -304,6 +315,7 @@ impl Default for Policy {
             reviewers: Vec::new(),
             approvers: Vec::new(),
             draft_readers: Vec::new(),
+            group_labels: std::collections::BTreeMap::new(),
             approval_requires_rendered_pdf: false,
             approval_requires_mfa: false,
             reauth_max_age_secs: None,
@@ -315,7 +327,8 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
     let mut stmt = conn.prepare(
         "SELECT review_enabled, in_force_on_approval, required_acts, approval_record,
                 code_prefixes, reviewers, approvers, draft_readers,
-                approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs
+                approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs,
+                group_labels
          FROM kb_review_policy WHERE kb_id = ?1",
     )?;
     stmt.bind((1, kb_id))?;
@@ -337,6 +350,8 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
             .ok_or_else(|| bad("approvers"))?,
         draft_readers: performers_from(&stmt.read::<String, _>("draft_readers")?)
             .ok_or_else(|| bad("draft_readers"))?,
+        group_labels: serde_json::from_str(&stmt.read::<String, _>("group_labels")?)
+            .map_err(|_| bad("group_labels"))?,
         approval_requires_rendered_pdf: stmt.read::<i64, _>("approval_requires_rendered_pdf")? != 0,
         approval_requires_mfa: stmt.read::<i64, _>("approval_requires_mfa")? != 0,
         reauth_max_age_secs: stmt
@@ -355,8 +370,8 @@ pub(crate) fn put_policy(
         "INSERT OR REPLACE INTO kb_review_policy
          (kb_id, review_enabled, in_force_on_approval, required_acts, approval_record, code_prefixes,
           reviewers, approvers, approval_requires_rendered_pdf, approval_requires_mfa,
-          reauth_max_age_secs, draft_readers)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+          reauth_max_age_secs, draft_readers, group_labels)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, i64::from(p.review_enabled)))?;
@@ -383,6 +398,12 @@ pub(crate) fn put_policy(
         .map(|w| i64::try_from(w).unwrap_or(i64::MAX));
     stmt.bind((11, window))?;
     stmt.bind((12, performers_json(&p.draft_readers).as_str()))?;
+    stmt.bind((
+        13,
+        serde_json::to_string(&p.group_labels)
+            .expect("strings")
+            .as_str(),
+    ))?;
     stmt.next()?;
     Ok(())
 }
