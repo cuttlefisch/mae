@@ -20,7 +20,9 @@ replace = '''        let _ = end;'''
 id = "org-continuation/guard-does-not-move-continuation"
 runner = "editor"
 targets = ["-p", "mae-org", "--test", "render_splice"]
-filter = "test(a_body_edit_keeps_every_other_byte_and_node)"
+# The splice property test passes with this guard removed (nightly survivor,
+# #1154); the test that drives a continuation after the edit is this one.
+filter = "test(an_edit_before_a_nested_node_keeps_the_continuation_after_it)"
 [[mutant.edit]]
 file = "shared/org/src/render/source.rs"
 find = '''            want.continuation = n
