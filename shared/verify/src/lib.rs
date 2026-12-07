@@ -20,6 +20,7 @@ pub mod assemble;
 pub mod assemble_close;
 pub mod assemble_domain;
 pub mod assemble_fs;
+pub mod basis;
 pub mod cert;
 pub mod define;
 pub mod family;
@@ -48,6 +49,8 @@ mod assemble_domain_tests;
 mod assemble_fs_tests;
 #[cfg(test)]
 mod assemble_tests;
+#[cfg(test)]
+mod basis_tests;
 #[cfg(test)]
 mod catalogue_tests;
 #[cfg(test)]
