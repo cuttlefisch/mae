@@ -471,18 +471,18 @@ fn a_session_and_a_sign_in_start_once() {
 
 #[test]
 fn session_ids_have_the_pinned_shape_and_follow_the_token() {
+    // Tokens spelt in the id's own alphabet, and long, so "the id does not
+    // carry the token" can only fail if it does: a three-letter probe such
+    // as "tok" turns up in a random 26-letter id about once in 1,400.
+    let (ta, tb) = ("tokenalphaqwertyuiop", "tokenbravozxcvbnmlkj");
     let key = SessionKey::generate();
-    let (a, a2, b) = (
-        key.bearer_id("tok-a"),
-        key.bearer_id("tok-a"),
-        key.bearer_id("tok-b"),
-    );
+    let (a, a2, b) = (key.bearer_id(ta), key.bearer_id(ta), key.bearer_id(tb));
     assert_eq!(a, a2);
     assert_ne!(a, b);
-    assert_ne!(a, SessionKey::generate().bearer_id("tok-a"), "keyed");
+    assert_ne!(a, SessionKey::generate().bearer_id(ta), "keyed");
     for id in [a, b, session::random_id()] {
         assert!(session::is_session_id(&id), "{id}");
-        assert!(!id.contains("tok"));
+        assert!(!id.contains(ta) && !id.contains(tb), "{id}");
     }
     assert!(!session::is_session_id("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
 }
