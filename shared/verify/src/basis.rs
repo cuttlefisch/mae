@@ -1,6 +1,6 @@
 //! What each verdict rests on: its evidence basis (ADR-123 D7).
 //!
-//! A report says whether each requirement passes. Compliance also needs to
+//! A report says whether each requirement passes. Its reader also needs to
 //! know what a verdict rests on: a measurement, a document, or only what the
 //! snapshot states. This module reads that off each pass's and fail's
 //! certificate, and changes no verdict.
@@ -71,6 +71,8 @@
 //! all: it rests on the snapshot's own attributes. Unknown, refused and
 //! not-checkable rows are `undecided`, with no basis.
 //!
+//! The evidence kinds are the kind [`BasisNames::evidence`] names and every
+//! kind named `<it>-<asset kind>`, as the snapshot assembler declares them.
 //! The evidence kind and its attribute names are parameters
 //! ([`BasisNames`]); the defaults are the documented model's
 //! (`docs/verification/evidence-requirements.md`).
@@ -100,7 +102,9 @@ pub const BASIS_FORMAT: &str = "maeverify-basis/1";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BasisNames {
-    /// The kind of an evidence record.
+    /// The kind of an evidence record. Every kind named `<evidence>-<asset
+    /// kind>` is one too: an edge's end is one kind, so the snapshot
+    /// assembler declares one evidence kind per asset kind (`evidence-vm`).
     pub evidence: String,
     /// Its method attribute (a symbol).
     pub method: String,
@@ -226,23 +230,40 @@ pub fn basis(snap: &Snapshot, report: &Report, names: &BasisNames) -> Result<Vec
             report.instant, snap.instant
         ));
     }
-    check_names(snap, names)?;
+    let kinds = evidence_kinds(snap, names)?;
     report
         .results
         .iter()
-        .map(|r| row(snap, report, names, r))
+        .map(|r| row(snap, report, names, &kinds, r))
         .collect()
 }
 
-/// The names must be the schema's: a misspelt kind would make every row
-/// `stated`, silently.
-fn check_names(snap: &Snapshot, n: &BasisNames) -> Result<(), String> {
-    let Some(k) = snap.kinds.get(&n.evidence) else {
+/// The snapshot's evidence kinds: the one `names` gives, and each
+/// `<evidence>-<asset kind>`.
+fn evidence_kinds<'s>(snap: &'s Snapshot, n: &BasisNames) -> Result<BTreeSet<&'s str>, String> {
+    let prefix = format!("{}-", n.evidence);
+    let kinds: BTreeSet<&str> = snap
+        .kinds
+        .keys()
+        .map(String::as_str)
+        .filter(|k| *k == n.evidence || k.starts_with(&prefix))
+        .collect();
+    if kinds.is_empty() {
         return Err(format!(
-            "the snapshot declares no kind {:?} to read evidence from",
+            "the snapshot declares no kind {:?} or {prefix}… to read evidence from",
             n.evidence
         ));
-    };
+    }
+    for k in &kinds {
+        check_names(snap, k, n)?;
+    }
+    Ok(kinds)
+}
+
+/// The names must be the schema's: a misspelt kind or attribute would make
+/// every row `stated`, silently.
+fn check_names(snap: &Snapshot, kind: &str, n: &BasisNames) -> Result<(), String> {
+    let k = &snap.kinds[kind];
     let attrs = [
         (Some(&n.method), Ty::Sym),
         (Some(&n.collected_at), Ty::Int),
@@ -251,10 +272,7 @@ fn check_names(snap: &Snapshot, n: &BasisNames) -> Result<(), String> {
     for (a, ty) in attrs {
         let Some(a) = a else { continue };
         if k.attrs.get(a) != Some(&ty) {
-            return Err(format!(
-                "the kind {:?} has no {ty} attribute {a:?}",
-                n.evidence
-            ));
+            return Err(format!("the kind {kind:?} has no {ty} attribute {a:?}"));
         }
     }
     if let Some(m) = n.measured.iter().find(|m| n.documented.contains(m)) {
@@ -265,7 +283,13 @@ fn check_names(snap: &Snapshot, n: &BasisNames) -> Result<(), String> {
     Ok(())
 }
 
-fn row(snap: &Snapshot, report: &Report, names: &BasisNames, r: &Result1) -> Result<Row, String> {
+fn row(
+    snap: &Snapshot,
+    report: &Report,
+    names: &BasisNames,
+    kinds: &BTreeSet<&str>,
+    r: &Result1,
+) -> Result<Row, String> {
     let mut row = Row {
         id: r.id.clone(),
         verdict: r.verdict,
@@ -292,7 +316,7 @@ fn row(snap: &Snapshot, report: &Report, names: &BasisNames, r: &Result1) -> Res
         .objects
         .iter()
         .filter_map(|id| snap.lookup(id))
-        .filter(|&i| snap.objects[i].kind == names.evidence)
+        .filter(|&i| kinds.contains(snap.objects[i].kind.as_str()))
         .map(|i| record(snap, names, i))
         .collect();
     let ages = || row.evidence.iter().filter_map(|e| e.age);

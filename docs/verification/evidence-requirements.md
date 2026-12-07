@@ -181,7 +181,10 @@ its "contradicted by none" check goes through. A pass of `mfa.servers` rests on 
 from the scanner and the identity provider, and is `measured`. A fail caused by a contradicting
 record rests on that server and that record.
 
-The evidence kind and its attribute names are the ones in this document by default. A catalogue
+Every kind named `evidence-<asset kind>` is an evidence kind too, since an edge's ends are each of
+one kind and the snapshot assembler declares one evidence kind per asset kind (`evidence-vm`). Each
+of them must carry the attribute names. The evidence kind and its attribute names are the ones in
+this document by default. A catalogue
 that chose its own passes them with `--names NAMES.json`. A name the snapshot's schema does not
 declare is refused, rather than quietly making every row `stated`. The command checks each
 certificate again against the snapshot it is given. A report decided over another snapshot is

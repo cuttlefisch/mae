@@ -661,3 +661,52 @@ fn the_output_is_tagged_and_round_trips() {
     let j: Json = serde_json::from_str(&text).unwrap();
     assert_eq!(j["rows"][0]["class"], "stated");
 }
+
+/// The snapshot assembler declares one evidence kind per asset kind
+/// (`evidence-vm`): each is an evidence kind, and each must carry the
+/// named attributes, or the basis would quietly weigh nothing.
+#[test]
+fn per_asset_evidence_kinds_are_evidence() {
+    let attrs = json!({"claim": "sym", "holds": "bool", "method": "sym",
+        "collected_at": "int", "verified": "bool"});
+    let mut s = json!({
+        "format": "maeverify/1", "instant": 1_000_000,
+        "schema": {"kinds": {
+            "vm": {"attrs": {}}, "host": {"attrs": {}}, "source": {"attrs": {}},
+            "evidence-vm": {"from": "source", "to": "vm", "attrs": attrs},
+            "evidence-host": {"from": "source", "to": "host", "attrs": attrs},
+            "evidenced": {"attrs": {}}
+        }},
+        "closed": [],
+        "objects": [
+            {"id": "vm-1", "kind": "vm", "attrs": {}},
+            {"id": "h-1", "kind": "host", "attrs": {}},
+            {"id": "src", "kind": "source", "attrs": {}},
+            {"id": "e1", "kind": "evidence-vm", "from": "src", "to": "vm-1", "attrs":
+                {"claim": "up", "holds": true, "method": "declared", "collected_at": 999_000, "verified": true}},
+            {"id": "e2", "kind": "evidence-host", "from": "src", "to": "h-1", "attrs":
+                {"claim": "up", "holds": true, "method": "observed", "collected_at": 990_000, "verified": true}},
+            {"id": "x", "kind": "evidenced", "attrs": {}}
+        ]
+    });
+    let c = json!({"format": "maeverify-catalogue/1", "max_closure_age": 1000, "requirements": [
+        {"id": "both", "formula": "(and (exists (e evidence-vm) (= (attr e claim) \"up\")) \
+            (exists (e evidence-host) (= (attr e claim) \"up\")) (exists (x evidenced) #t))"}
+    ]});
+    let r = one(&s, &c, "both");
+    assert_eq!(ev(&r), ["e1", "e2"], "`evidenced` is not `evidence-…`");
+    assert_eq!(r.class, Class::Measured);
+    assert_eq!((r.oldest_age, r.newest_age), (Some(10_000), Some(1_000)));
+    // One of them without the method attribute: refused, not weighed as nothing.
+    s["schema"]["kinds"]["evidence-host"]["attrs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("method");
+    s["objects"][4]["attrs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("method");
+    let (snap, report) = decide(&s, &c);
+    let e = basis(&snap, &report, &BasisNames::default()).unwrap_err();
+    assert!(e.contains("evidence-host") && e.contains("method"), "{e}");
+}
