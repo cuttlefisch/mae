@@ -2,10 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.267] - 2026-12-07
+
+
+
+
+### Features
+
+- *(verify)* Lean checker executable, Rust/Lean differential test, CI gate ([f3058b1](https://github.com/cuttlefisch/mae/commit/f3058b1ba690c330bf74d5cb542af0880d137125))
+
+### Bug Fixes
+
+- *(verify)* Select a projected kind by the node's kind as written ([c9d6ab5](https://github.com/cuttlefisch/mae/commit/c9d6ab5861f524e405826c3952aa25825d296d24))
+
+### Floors
+
+- Rank node names by shape, cap Home's floor-label room ([b4f4d5f](https://github.com/cuttlefisch/mae/commit/b4f4d5f99cc43aa0a05deafce3b529574f444646))
+- Fold crowded rooms into their count at Home ([bc32e64](https://github.com/cuttlefisch/mae/commit/bc32e64a03ae14bba1807e78ed1f57f6c741c898))
+
 ## [0.14.266] - 2026-12-06
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.266 ([cb2f6e7](https://github.com/cuttlefisch/mae/commit/cb2f6e751b8da4a2f6a69246b757df4976f03ffc))
 
 ### Daemon
 
