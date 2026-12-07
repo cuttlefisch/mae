@@ -93,15 +93,22 @@ export type {
 // Amendment 2's pure parts: the group tree, the packing, the camera reducer,
 // the link paint and the label cut.
 export {
+  AMBIGUOUS,
   byLabel,
   drawnLinks,
   groupTree,
+  isAmbiguous,
+  whereIs,
+  type Ambiguity,
   type Ambiguous,
   type FloorTree,
   type PathStep,
   type RegionRole,
   type TreeRegion,
+  type Whereabouts,
 } from "./group-tree";
+// Where a Home view opens (Amendment 5).
+export { homeFloor } from "./home-floor";
 export {
   LEAF_COLUMNS,
   LEAF_PITCH,

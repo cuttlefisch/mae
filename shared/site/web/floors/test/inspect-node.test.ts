@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { inspectNode, type InspectedNode, type KindGroup } from "../src/inspect-node";
 import { parseModel } from "../src/model";
 import { scaleEstate } from "../src/b13/estate";
+import { isAmbiguous, whereIs } from "../src/stack";
 import { inventory, tiny } from "./inventory";
 
 const ids = (gs: KindGroup[]) => new Set(gs.flatMap((g) => g.items.map((i) => i.id)));
@@ -162,18 +163,42 @@ describe("inspectNode on hand-made models", () => {
     ]);
   });
 
-  it("ends on a placement cycle, each node once", () => {
+  it("is nowhere on a placement cycle or with two parents (E4), and contains each node once", () => {
     const m = tiny(
       [
         ["a", "f"],
         ["b", "f"],
         ["c", "f"],
+        ["d", "f"],
+        ["e", "f"],
+        ["x", "f"],
       ],
-      { a: ["b"], b: ["c"], c: ["a"] },
+      { a: ["b"], b: ["c"], c: ["a"], x: ["d", "e"] },
     );
     const got = of(inspectNode(m, "a"));
-    expect(got.where.map((i) => i.id)).toEqual(["b", "c"]);
+    expect(got.where).toEqual([]);
     expect(ids(got.contains)).toEqual(new Set(["b", "c"]));
+    expect(of(inspectNode(m, "x")).where).toEqual([]);
+    // and its place is the group tree's: nothing picks a parent for it
+    expect(isAmbiguous(whereIs(m, "a"))).toBe(true);
+    expect(isAmbiguous(whereIs(m, "x"))).toBe(true);
+  });
+
+  it("is where the view draws it: a gathered stack's member is inside the stack", () => {
+    const m = {
+      ...tiny(
+        [
+          ["room", "f", "room"],
+          ["s", "f", "stack"],
+          ["m1", "f"],
+          ["m2", "f"],
+        ],
+        { m1: ["room"], m2: ["room"] },
+      ),
+      members: { s: ["m1", "m2"] },
+    };
+    expect(of(inspectNode(m, "m2")).where.map((i) => i.id)).toEqual(["s", "room"]);
+    expect(of(inspectNode(m, "s")).where.map((i) => i.id)).toEqual(["room"]);
   });
 
   it("is null for an id that is not a node", () => {

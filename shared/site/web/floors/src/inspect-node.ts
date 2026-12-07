@@ -8,6 +8,7 @@
 
 import type { FloorModel, MapNode } from "./model";
 import { portLinkEnds } from "./inspect";
+import { isAmbiguous, whereIs } from "./stack/group-tree";
 
 /** One node in a list, with how it is reached. */
 export interface InspectedItem {
@@ -73,8 +74,9 @@ function grouped(items: Iterable<InspectedItem>): KindGroup[] {
 /**
  * A node as a sidebar lists it; null for an id that is not a node.
  *
- * - `where` follows the node's first placement target up, each node once. A
- *   stack rests on its own members, so it is where its first member is.
+ * - `where` is `whereIs`'s path, nearest first: where the view draws it. A
+ *   member of a stack the view gathers is inside the stack. Empty when the
+ *   node's place is ambiguous (two parents or a cycle), as nothing picks one.
  * - `contains` is every node whose placement chain reaches it, each once at
  *   its shortest depth. A stack contains its members and is not inside them:
  *   it is inside what its first member is in.
@@ -101,15 +103,10 @@ export function inspectNode(model: FloorModel, id: string): InspectedNode | null
     return (model.anchors[first] ?? []).filter((t) => t !== x);
   };
 
-  // where: up the first placement target, each node once
-  const where: InspectedItem[] = [];
-  const seen = new Set([id]);
-  let at: string | undefined = restsOn(id)[0];
-  while (at !== undefined && !seen.has(at)) {
-    seen.add(at);
-    where.push(item(at));
-    at = restsOn(at)[0];
-  }
+  // where: the place the view draws it in, nearest first; nothing when that
+  // place is ambiguous (two parents or a cycle: nothing picks one)
+  const w = whereIs(model, id);
+  const where = isAmbiguous(w) || w === undefined ? [] : w.path.map((s) => item(s.id)).reverse();
 
   // contains: down the inverse placement, breadth first, each node once
   const under = new Map<string, string[]>();
