@@ -190,8 +190,9 @@ impl LeanChecker {
                 cases.len()
             )));
         }
+        let detail = &detail;
         read.into_iter()
-            .map(|l| answer(l).map_err(&detail))
+            .map(|l| answer(l).map_err(detail))
             .collect()
     }
 
