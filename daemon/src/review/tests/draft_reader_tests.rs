@@ -544,7 +544,8 @@ async fn a_service_account_in_a_listed_group_reads_drafts_and_never_acts() {
 /// approvers group (and is on no draft-read list) gets a revision in review
 /// by id and in its node's revision list. The same person without the group
 /// gets the published view: the revision answers as unknown, and the node,
-/// never published, as missing. Without this, `kb/review.pending` sends an
+/// never published, as missing. A draft reader by group takes the same two
+/// routes, and loses them with the group. Without this, `kb/review.pending` sends an
 /// approver to a revision `kb/query.get` denies. Kills a performer check that
 /// matches named members only, at either read.
 #[tokio::test]
@@ -574,6 +575,23 @@ async fn a_group_performer_reads_the_revision_it_is_asked_to_act_on() {
         );
     }
     let outside = signed_in(&env.viewer, &["staff"], PrincipalKind::Person);
+    let got = read(outside.clone(), "kb/query.get", by_id.clone()).await;
+    assert_eq!(err_kind(got), "unknown_revision");
+    let got = read(outside.clone(), "kb/query.revisions", list.clone()).await;
+    assert_eq!(err_kind(got), "node_not_in_kb");
+
+    // A draft reader by group, on no performer list, takes the same two
+    // routes; the same person without the group is a reader again.
+    draft_readers(&env, json!([{"group": GROUP}]))
+        .await
+        .unwrap();
+    let drafts = signed_in(&env.viewer, &["staff", GROUP], PrincipalKind::Person);
+    let got = read(drafts.clone(), "kb/query.get", by_id.clone()).await;
+    assert!(got.is_ok(), "draft reader: {got:?}");
+    let revs = read(drafts, "kb/query.revisions", list.clone())
+        .await
+        .unwrap();
+    assert_eq!(revs["revisions"][0]["revision_id"], json!(ids[0]));
     let got = read(outside.clone(), "kb/query.get", by_id).await;
     assert_eq!(err_kind(got), "unknown_revision");
     let got = read(outside, "kb/query.revisions", list).await;
