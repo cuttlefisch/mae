@@ -1,0 +1,115 @@
+{
+ "format": "maeverify-golden/1",
+ "about": "Two records from one source are one source: a fail once evidence is closed.",
+ "snapshot": {
+  "format": "maeverify/1",
+  "instant": 100,
+  "schema": {
+   "kinds": {
+    "host": {
+     "attrs": {
+      "level": "int",
+      "mfa": "bool",
+      "zone": "sym"
+     }
+    },
+    "flow": {
+     "attrs": {
+      "crosses": "bool",
+      "port": "int"
+     },
+     "from": "host",
+     "to": "host"
+    },
+    "ev": {
+     "attrs": {
+      "src": "sym",
+      "at": "int",
+      "ok": "bool"
+     }
+    }
+   }
+  },
+  "closed": [
+   {
+    "kind": "host",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "flow",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "ev",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   }
+  ],
+  "objects": [
+   {
+    "id": "x",
+    "kind": "ev",
+    "attrs": {
+     "ok": true,
+     "src": "probe"
+    }
+   },
+   {
+    "id": "y",
+    "kind": "ev",
+    "attrs": {
+     "ok": true,
+     "src": "probe"
+    }
+   },
+   {
+    "id": "r",
+    "kind": "host"
+   }
+  ]
+ },
+ "max_closure_age": 1000,
+ "formula": "(at-least 2 (e ev) (= (attr e ok) #t) src)",
+ "verdict": "fail",
+ "certificates": [
+  {
+   "name": "prover",
+   "claim": false,
+   "cert": {
+    "c": "at-least-false",
+    "excluded": []
+   },
+   "accepted": true
+  },
+  {
+   "name": "both-as-two",
+   "claim": true,
+   "cert": {
+    "c": "at-least-true",
+    "items": [
+     {
+      "id": "x",
+      "p": {
+       "c": "atom"
+      }
+     },
+     {
+      "id": "y",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  }
+ ]
+}

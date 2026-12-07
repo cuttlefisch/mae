@@ -37,6 +37,8 @@ mod catalogue_tests;
 mod evidence_example_tests;
 #[cfg(test)]
 mod forge;
+#[cfg(test)]
+mod golden_tests;
 #[cfg(all(test, unix))]
 mod lean_gate_tests;
 #[cfg(test)]

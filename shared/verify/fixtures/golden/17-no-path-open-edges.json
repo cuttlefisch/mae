@@ -1,0 +1,101 @@
+{
+ "format": "maeverify-golden/1",
+ "about": "No edge is known, but flows are not closed: an unknown flow could join them, so no separation is proved.",
+ "snapshot": {
+  "format": "maeverify/1",
+  "instant": 100,
+  "schema": {
+   "kinds": {
+    "host": {
+     "attrs": {
+      "level": "int",
+      "mfa": "bool",
+      "zone": "sym"
+     }
+    },
+    "flow": {
+     "attrs": {
+      "crosses": "bool",
+      "port": "int"
+     },
+     "from": "host",
+     "to": "host"
+    },
+    "ev": {
+     "attrs": {
+      "src": "sym",
+      "at": "int",
+      "ok": "bool"
+     }
+    }
+   }
+  },
+  "closed": [
+   {
+    "kind": "host",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   }
+  ],
+  "objects": [
+   {
+    "id": "s",
+    "kind": "host",
+    "attrs": {
+     "zone": "out",
+     "level": 0,
+     "mfa": false
+    }
+   },
+   {
+    "id": "d",
+    "kind": "host",
+    "attrs": {
+     "zone": "in",
+     "level": 2,
+     "mfa": false
+    }
+   },
+   {
+    "id": "r",
+    "kind": "ev"
+   }
+  ]
+ },
+ "max_closure_age": 1000,
+ "formula": "(no-path (s host (= (attr s zone) \"out\")) (d host (= (attr d level) 2)) (flow) (unless (g host (= (attr g mfa) #t))))",
+ "verdict": "unknown",
+ "certificates": [
+  {
+   "name": "the-blocked-pass",
+   "claim": true,
+   "cert": {
+    "c": "no-path-true",
+    "inv": [
+     "s"
+    ],
+    "src_out": [
+     {
+      "id": "d",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ],
+    "blocked": [
+     {
+      "id": "d",
+      "sel": 0,
+      "p": {
+       "c": "atom"
+      }
+     }
+    ],
+    "dst_out": []
+   },
+   "accepted": false
+  }
+ ]
+}

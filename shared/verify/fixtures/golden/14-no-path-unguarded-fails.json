@@ -1,0 +1,173 @@
+{
+ "format": "maeverify-golden/1",
+ "about": "s -> m -> d with no host demanding a second factor: a fail.",
+ "snapshot": {
+  "format": "maeverify/1",
+  "instant": 100,
+  "schema": {
+   "kinds": {
+    "host": {
+     "attrs": {
+      "level": "int",
+      "mfa": "bool",
+      "zone": "sym"
+     }
+    },
+    "flow": {
+     "attrs": {
+      "crosses": "bool",
+      "port": "int"
+     },
+     "from": "host",
+     "to": "host"
+    },
+    "ev": {
+     "attrs": {
+      "src": "sym",
+      "at": "int",
+      "ok": "bool"
+     }
+    }
+   }
+  },
+  "closed": [
+   {
+    "kind": "host",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "flow",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   },
+   {
+    "kind": "ev",
+    "basis": [
+     "r"
+    ],
+    "as_of": 90
+   }
+  ],
+  "objects": [
+   {
+    "id": "s",
+    "kind": "host",
+    "attrs": {
+     "zone": "out",
+     "level": 0,
+     "mfa": false
+    }
+   },
+   {
+    "id": "m",
+    "kind": "host",
+    "attrs": {
+     "zone": "dmz",
+     "level": 1,
+     "mfa": false
+    }
+   },
+   {
+    "id": "d",
+    "kind": "host",
+    "attrs": {
+     "zone": "in",
+     "level": 2,
+     "mfa": false
+    }
+   },
+   {
+    "id": "e1",
+    "kind": "flow",
+    "from": "s",
+    "to": "m",
+    "attrs": {}
+   },
+   {
+    "id": "e2",
+    "kind": "flow",
+    "from": "m",
+    "to": "d",
+    "attrs": {}
+   },
+   {
+    "id": "r",
+    "kind": "ev"
+   }
+  ]
+ },
+ "max_closure_age": 1000,
+ "formula": "(no-path (s host (= (attr s zone) \"out\")) (d host (= (attr d level) 2)) (flow) (unless (g host (= (attr g mfa) #t))))",
+ "verdict": "fail",
+ "certificates": [
+  {
+   "name": "prover",
+   "claim": false,
+   "cert": {
+    "c": "no-path-false",
+    "edges": [
+     "e1",
+     "e2"
+    ],
+    "src": {
+     "c": "atom"
+    },
+    "dst": {
+     "c": "atom"
+    },
+    "clear": [
+     [
+      {
+       "c": "atom"
+      }
+     ],
+     [
+      {
+       "c": "atom"
+      }
+     ]
+    ]
+   },
+   "accepted": true
+  },
+  {
+   "name": "invariant-not-closed",
+   "claim": true,
+   "cert": {
+    "c": "no-path-true",
+    "inv": [
+     "s"
+    ],
+    "src_out": [
+     {
+      "id": "m",
+      "p": {
+       "c": "atom"
+      }
+     },
+     {
+      "id": "d",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ],
+    "blocked": [],
+    "dst_out": [
+     {
+      "id": "m",
+      "p": {
+       "c": "atom"
+      }
+     }
+    ]
+   },
+   "accepted": false
+  }
+ ]
+}
