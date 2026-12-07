@@ -11,12 +11,16 @@ import {
   type Renderer,
   type Scene,
   type Paint,
+  type ShapeName,
   type StackCamera,
 } from "../src/stack/contract";
 import {
+  HOME_LABEL_SHARE,
   PRIORITY,
   clickSelects,
+  homeLabelRoom,
   mount,
+  nodePriority,
   regionPriority,
   sceneFor,
   stringsFor,
@@ -24,7 +28,8 @@ import {
 } from "../src/stack/mount";
 import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
-import { cameraPose } from "../src/stack/batches";
+import { cameraPose, stackBounds } from "../src/stack/batches";
+import { homeCamera } from "../src/stack/camera-step";
 import { groupTree } from "../src/stack/group-tree";
 import { parseModel } from "../src/model";
 import { portPath } from "../src/faceplate";
@@ -101,11 +106,16 @@ const inventoryDoc = (): unknown =>
     ),
   );
 
+/**
+ * Mount a view on a fake renderer. Crowded rooms are not folded at Home here
+ * (`foldAlike: 0`) unless `opts` says otherwise: these tests hold the grid
+ * rule (B11) and the overlay on every node; the fold has its own tests.
+ */
 function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false, zooms = false) {
   root = document.createElement("div");
   document.body.append(root);
   const r = fake(fit, zooms);
-  const v = mount(root, doc, { renderer: () => r, locale: "es", ...opts });
+  const v = mount(root, doc, { renderer: () => r, locale: "es", foldAlike: 0, ...opts });
   views.push(v);
   return { v, r };
 }
@@ -926,6 +936,147 @@ describe("a region label's place in the label pass (B8, B11)", () => {
       600,
     );
     expect(placed.map((b) => b.id)).toEqual(["tied"]);
+  });
+});
+
+describe("Home's room for the floor labels", () => {
+  // The inventory's stack, framed at Home as the mount frames it.
+  const bounds = stackBounds(sceneFor(parseModel(inventoryDoc())));
+  const zoomAt = (width: number, height: number, left: number) =>
+    homeCamera(bounds, { width, height, inset: { left, right: 0, top: 0, bottom: 0 } }).zoom;
+
+  it("keeps a label's whole room when it fits, and never more than its share of the stage", () => {
+    for (const width of [320, 600, 1366])
+      for (const label of [0, 40, 120, 250, 600]) {
+        const room = homeLabelRoom(label, width);
+        expect(room).toBeLessThanOrEqual(HOME_LABEL_SHARE * width + 1e-9);
+        // 2 × the label's padding + the gap to the slab
+        if (label + 26 <= HOME_LABEL_SHARE * width) expect(room).toBe(label + 26);
+        else expect(room).toBeCloseTo(HOME_LABEL_SHARE * width, 9);
+      }
+  });
+
+  it("never costs a narrow stage's Home more than a sixth of its size, however long the name", () => {
+    for (const [width, height] of [
+      [400, 500],
+      [600, 500],
+      [1000, 600],
+      [1366, 700],
+    ] as const) {
+      const bare = zoomAt(width, height, 0);
+      for (const label of [60, 120, 250, 400])
+        expect(zoomAt(width, height, homeLabelRoom(label, width)) / bare).toBeGreaterThan(0.82);
+    }
+    // what the share is for: uncapped, a 250 px name on a 600 px stage costs Home over a third
+    expect(zoomAt(600, 500, 250 + 26) / zoomAt(600, 500, 0)).toBeLessThan(0.67);
+  });
+});
+
+describe("crowded rooms fold at Home", () => {
+  const press = (k: string) =>
+    canvasOf().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const [floor, room] = ["layer:physical", "r:room:open-plan"];
+
+  it("folds the room of desks at Home and further out, and opens it zoomed in past Home", async () => {
+    // the shipped default, mounted directly: `open` turns the fold off
+    root = document.createElement("div");
+    document.body.append(root);
+    const r = fake(true, true);
+    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    views.push(v);
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe("self");
+    const desks = inventory()
+      .nodes.filter((x) => x.kind === "desk")
+      .map((x) => x.id);
+    expect(desks.length).toBeGreaterThanOrEqual(4);
+    for (const d of desks) expect(v.collapsed(d), d).toBe("inside");
+    // the server room's gear stays drawn
+    expect(v.regionFolded(floor, "r:room:server")).toBe(false);
+    const home = r.cameras.at(-1)!.zoom;
+    press("+");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
+    expect(v.regionFolded(floor, room)).toBe(false);
+    for (const d of desks) expect(v.collapsed(d), d).toBe(false);
+    press("-");
+    press("-");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeLessThan(home);
+    expect(v.regionFolded(floor, room)).not.toBe(false);
+    press("Home");
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe("self");
+  });
+
+  it("takes its count from foldAlike: 0 folds nothing so, and the room's four desks need four", async () => {
+    const at = async (foldAlike: number) => {
+      const { v } = open({ foldAlike }, inventoryDoc(), true, true);
+      await frame();
+      return v.regionFolded(floor, room);
+    };
+    expect(await at(0)).toBe(false);
+    expect(await at(4)).toBe("self");
+    expect(await at(5)).toBe(false);
+    // a count that is not a whole number from 0 up is the default
+    expect(await at(4.5)).toBe("self");
+    expect(await at(-1)).toBe("self");
+  });
+});
+
+describe("a node name's place in the label pass", () => {
+  it("orders names by shape within their tier, and never past the next tier", () => {
+    const order: ShapeName[] = ["rack", "machine", "service", "site", "component", "person"];
+    for (const role of ["rest", "tied"] as const) {
+      const ranks = order.map((s) => nodePriority(role, s).priority);
+      for (let i = 1; i < ranks.length; i++) expect(ranks[i - 1]).toBeGreaterThan(ranks[i]!);
+    }
+    // the lowest tied name outranks the highest plain one; the highest tied
+    // name stays under an open region's label
+    expect(nodePriority("tied", "person").priority).toBeGreaterThan(
+      nodePriority("rest", "rack").priority,
+    );
+    expect(nodePriority("tied", "rack").priority).toBeLessThan(PRIORITY.region);
+    for (const s of order) {
+      expect(nodePriority("selected", s)).toEqual({ priority: PRIORITY.selected, force: true });
+      expect(nodePriority("faded", s)).toEqual(nodePriority("rest", s));
+      expect(nodePriority("rest", s).force).toBe(false);
+    }
+  });
+
+  // Two names on one spot: a projection that drops x and z puts every name on
+  // a floor in the same place, so the label pass keeps one. Either input order.
+  it("keeps the switch's name over the desk's when they collide, whatever the order", async () => {
+    const node = (id: string, kind: string, label: string) => ({ id, kind, label, floor: "f:1" });
+    const desk = node("i:desk", "desk", "Desk 1");
+    const sw = node("i:sw", "switch", "Switch 1");
+    for (const nodes of [
+      [desk, sw],
+      [sw, desk],
+    ]) {
+      const doc = {
+        schema: "floor_model/1",
+        kb: "estate",
+        generated_at: "2026-12-06T00:00:00Z",
+        floors: [{ id: "f:1", label: "Floor", order: 0 }],
+        nodes,
+        anchors: {},
+        regions: [],
+        links: [],
+      };
+      const r = fake();
+      const flat = { ...r, project: (p: P3) => r.project([0, p[1], 0]) };
+      root = document.createElement("div");
+      document.body.append(root);
+      views.push(mount(root, doc, { renderer: () => flat, locale: "es" }));
+      await frame();
+      const name = (id: string) => button(id).nextElementSibling as HTMLElement;
+      expect(name("i:sw").hidden, "switch name hidden").toBe(false);
+      expect(name("i:desk").hidden, "desk name shown over the switch's").toBe(true);
+      views.forEach((x) => x.destroy());
+      views = [];
+      document.body.textContent = "";
+    }
   });
 });
 

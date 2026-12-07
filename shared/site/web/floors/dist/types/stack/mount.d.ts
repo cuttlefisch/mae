@@ -1,7 +1,7 @@
 import { type FloorModel } from "../model";
 import { type FaceplateStrings } from "../faceplate-dom";
 import type { Filters } from "../selection";
-import { type Renderer, type Role, type Scene, type StackCamera, type StackTheme } from "./contract";
+import { type Renderer, type Role, type Scene, type ShapeName, type StackCamera, type StackTheme } from "./contract";
 import { type FloorTree } from "./group-tree";
 import { type FocusGraph } from "./focus-graph";
 /** The view's words, for a locale this module does not carry. */
@@ -79,6 +79,13 @@ export interface StackOptions {
      * sooner. A usability check runs several values; B13 fixes the default.
      */
     collapseClearance?: number;
+    /**
+     * At Home and further out, a room holding this many leaves of one kind or
+     * more is folded into its count (`crowdedRegions`); zooming in past Home
+     * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
+     * is not a whole number from 0 up is the default.
+     */
+    foldAlike?: number;
     /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
     renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -174,6 +181,18 @@ export declare const LABEL_FONTS: {
     readonly layer: "600 12px system-ui, sans-serif";
 };
 /**
+ * The most of the stage's width Home keeps clear for the floor labels. Past
+ * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
+ * so a long floor name never shrinks a narrow stage's Home by more than about
+ * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
+ */
+export declare const HOME_LABEL_SHARE = 0.15;
+/**
+ * The room Home leaves at the stage's left for the floor labels: the widest
+ * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
+ */
+export declare function homeLabelRoom(widestLabel: number, stageWidth: number): number;
+/**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
  * tie, B11), other regions collapsed to a count (each stands for what it
@@ -203,6 +222,22 @@ export declare function sceneFor(model: FloorModel, trees?: readonly FloorTree[]
  * tie stays visible when the label pass drops what collides.
  */
 export declare function regionPriority(selected: boolean, lit: Role | undefined, folded: boolean): {
+    priority: number;
+    force: boolean;
+};
+/**
+ * A node name's rank within its tier, by its shape: the gear a reader finds
+ * their way by first (network and physical gear, then machines, services and
+ * sites), then components (a desk, a device), then people. Under 1, so it
+ * orders names within the tier and never lifts one past the next tier.
+ */
+export declare const SHAPE_RANK: Readonly<Record<ShapeName, number>>;
+/**
+ * A node name's place in the label pass: the selection is forced; a tied
+ * name outranks every other name; within each tier, the shape's rank orders
+ * the names, so when names collide a switch keeps its name before a desk does.
+ */
+export declare function nodePriority(role: Role, shape: ShapeName): {
     priority: number;
     force: boolean;
 };

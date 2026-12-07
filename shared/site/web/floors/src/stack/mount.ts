@@ -30,6 +30,8 @@ import {
   collapsedEnd,
   collapsedLinks,
   collapsedScene,
+  crowdedRegions,
+  FOLD_ALIKE,
   foldSeen,
   hiddenRegion,
   isFolded,
@@ -63,6 +65,7 @@ import {
   type Scene,
   type SceneNode,
   type SceneRegion,
+  type ShapeName,
   type SlabRect,
   type StackCamera,
   type StackTheme,
@@ -205,6 +208,13 @@ export interface StackOptions {
    * sooner. A usability check runs several values; B13 fixes the default.
    */
   collapseClearance?: number;
+  /**
+   * At Home and further out, a room holding this many leaves of one kind or
+   * more is folded into its count (`crowdedRegions`); zooming in past Home
+   * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
+   * is not a whole number from 0 up is the default.
+   */
+  foldAlike?: number;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
   renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }
@@ -325,6 +335,22 @@ const HIT = 22;
 const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
+/**
+ * The most of the stage's width Home keeps clear for the floor labels. Past
+ * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
+ * so a long floor name never shrinks a narrow stage's Home by more than about
+ * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
+ */
+export const HOME_LABEL_SHARE = 0.15;
+
+/**
+ * The room Home leaves at the stage's left for the floor labels: the widest
+ * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
+ */
+export function homeLabelRoom(widestLabel: number, stageWidth: number): number {
+  const room = Math.max(0, widestLabel) + 2 * LABEL_PAD + LAYER_GAP;
+  return Math.min(room, HOME_LABEL_SHARE * Math.max(0, stageWidth));
+}
 /**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
@@ -463,6 +489,32 @@ export function regionPriority(
   if (selected || lit === "selected") return { priority: PRIORITY.selected, force: true };
   if (folded && lit === "tied") return { priority: PRIORITY.tiedChip, force: false };
   return { priority: folded ? PRIORITY.collapsed : PRIORITY.region, force: false };
+}
+
+/**
+ * A node name's rank within its tier, by its shape: the gear a reader finds
+ * their way by first (network and physical gear, then machines, services and
+ * sites), then components (a desk, a device), then people. Under 1, so it
+ * orders names within the tier and never lifts one past the next tier.
+ */
+export const SHAPE_RANK: Readonly<Record<ShapeName, number>> = {
+  rack: 5 / 6,
+  machine: 4 / 6,
+  service: 3 / 6,
+  site: 2 / 6,
+  component: 1 / 6,
+  person: 0,
+};
+
+/**
+ * A node name's place in the label pass: the selection is forced; a tied
+ * name outranks every other name; within each tier, the shape's rank orders
+ * the names, so when names collide a switch keeps its name before a desk does.
+ */
+export function nodePriority(role: Role, shape: ShapeName): { priority: number; force: boolean } {
+  if (role === "selected") return { priority: PRIORITY.selected, force: true };
+  const tier = role === "tied" ? PRIORITY.tied : PRIORITY.rest;
+  return { priority: tier + SHAPE_RANK[shape], force: false };
 }
 
 /**
@@ -607,15 +659,15 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     kind: measurer(LABEL_FONTS.kind),
     layer: measurer(LABEL_FONTS.layer),
   };
-  // Home keeps the floor labels' room clear at the left: each stands left of
-  // its slab's leftmost corner, and the lowest slab's is the hull's (a).
-  const layerRoom =
-    Math.max(0, ...scene.floors.map((f) => measure.layer(f.label))) + 2 * LABEL_PAD + LAYER_GAP;
+  // Home keeps the floor labels' room clear at the left, up to a share of the
+  // stage: each stands left of its slab's leftmost corner, and the lowest
+  // slab's is the hull's (a); one that does not fit stands inside its rim.
+  const widestLayer = Math.max(0, ...scene.floors.map((f) => measure.layer(f.label)));
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
     bounds,
-    inset: { left: layerRoom, right: 0, top: 0, bottom: 0 },
+    inset: { left: homeLabelRoom(widestLayer, stage.clientWidth), right: 0, top: 0, bottom: 0 },
   });
   // Home, framed, once the stage has a size; until the reader moves the
   // camera, a resize (a host's panel opening) frames it again.
@@ -645,10 +697,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const clearanceOf = (k: unknown) =>
     (typeof k === "number" && Number.isFinite(k) && k > 0 ? k : DEFAULT_CLEARANCE) * HIT + SNAP_PX;
   let clear = clearanceOf(options.collapseClearance);
-  /** What a camera at `zoom`, at the current angles, collapses; nothing before the stage has a size. */
+  /** The rooms folded at Home and further out: FOLD_ALIKE leaves or more of one kind. */
+  const alike = options.foldAlike;
+  const crowded =
+    alike === 0
+      ? new Set<string>()
+      : crowdedRegions(
+          trees,
+          (id) => byId.get(id)?.kind,
+          typeof alike === "number" && Number.isInteger(alike) && alike > 0 ? alike : FOLD_ALIKE,
+        );
+  /**
+   * What a camera at `zoom`, at the current angles, collapses; nothing before
+   * the stage has a size. At Home's zoom or below, the crowded rooms fold too.
+   */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
     if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
+    const home = homeCamera(bounds, v).zoom;
     const k = pixelsPerUnit(zoom, v);
     const { right, up } = cameraPose(camera, bounds);
     return collapseFloors(
@@ -658,6 +724,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       HIT,
       targetCentre,
       clear,
+      crowded.size > 0 && zoom <= home * (1 + 1e-9) ? crowded : undefined,
     );
   };
   /** The zoom from `from` up at which `folded` no longer holds; undefined if it does not now. */
@@ -1078,9 +1145,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         y,
         w: lw,
         h: LABEL_H,
-        priority:
-          role === "selected" ? PRIORITY.selected : role === "tied" ? PRIORITY.tied : PRIORITY.rest,
-        force: role === "selected",
+        ...nodePriority(role, sn.shape),
       });
       where.set(sn.id, { e: l, x, y });
     }

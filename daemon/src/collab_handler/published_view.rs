@@ -76,7 +76,9 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         // Derived from the working copy until a published derivation exists
         // (the owner, 2026-11-28: refused in the first phase).
         | Method::KbQuerySearch
-        | Method::KbQueryGraph => Refused,
+        | Method::KbQueryGraph
+        // the map reads every node of the KB and the KBs tied to it
+        | Method::KbQueryFloorModel => Refused,
 
         // `kb/list` leaves a reader out of its draft-inclusive `node_count`;
         // `capabilities` tells a reader search is off.
@@ -213,6 +215,7 @@ pub(super) async fn refuse_reader(
             | Method::KbHistoryVerify
             | Method::KbQuerySearch
             | Method::KbQueryGraph
+            | Method::KbQueryFloorModel
     );
     if shared || reader_view(method) != ReaderView::Refused {
         return None;

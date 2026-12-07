@@ -88,6 +88,7 @@ pub(super) enum Method {
     KbQueryList,
     KbQuerySearch,
     KbQueryGraph,
+    KbQueryFloorModel,
     KbQueryMyWrappedKey,
     KbQuerySelfToken,
 }
@@ -152,6 +153,7 @@ impl Method {
             "kb/query.list" => Self::KbQueryList,
             "kb/query.search" => Self::KbQuerySearch,
             "kb/query.graph" => Self::KbQueryGraph,
+            "kb/query.floor_model" => Self::KbQueryFloorModel,
             "kb/query.my_wrapped_key" => Self::KbQueryMyWrappedKey,
             "kb/query.self_token" => Self::KbQuerySelfToken,
 
@@ -249,6 +251,7 @@ impl DocScope {
             | Method::KbQueryList
             | Method::KbQuerySearch
             | Method::KbQueryGraph
+            | Method::KbQueryFloorModel
             | Method::KbQueryMyWrappedKey
             | Method::KbQuerySelfToken => Self::KbGated,
         }
@@ -361,6 +364,7 @@ mod tests {
         for (name, want) in [
             ("kb/query.get", Method::KbQueryGet),
             ("kb/query.list", Method::KbQueryList),
+            ("kb/query.floor_model", Method::KbQueryFloorModel),
         ] {
             let m = Method::parse(name).unwrap_or_else(|| panic!("{name} must parse"));
             assert_eq!(m, want);

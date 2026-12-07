@@ -26,6 +26,7 @@ mod import_tests;
 mod limits_tests;
 mod method_tests;
 mod operator_policy_tests;
+mod published_anchor_tests;
 mod published_view_tests;
 mod reader_view_tests;
 mod seed_author_tests;

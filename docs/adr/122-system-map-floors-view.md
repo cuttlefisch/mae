@@ -909,3 +909,16 @@ These apply Amendment 2 (B2, B6).
   - `npm run dry-run` builds a self-contained page for rehearsals; real sessions run in the host's app.
   - The protocol, including the success rate and decision rule left to the owner, is
     `docs/verification/floors-b13-protocol.md`. Its result is recorded here when it has run.
+
+### Amendment 4, continued: at full size (2026-12-06, the Home defaults decided by the owner)
+
+Looking at a full-size map turned up three problems. Home looked small on a narrow stage. Desk names crowded out the network gear's names. Rooms of desks dominated the physical floor. There are three changes, each tested at the cheapest level that sees it:
+
+- **When names collide, shape decides, and infrastructure goes first.** Before, input order decided between two plain names. Now, within a name's tier (plain or tied), the label pass ranks it by its shape (`nodePriority`): rack, machine, service, site, component, person. The rank is always under one, so it never lifts a name into the next tier. The selection is still forced.
+- **Home's room for the floor labels is capped at 15% of the stage's width** (`HOME_LABEL_SHARE`). Uncapped, a 250 px floor name on a 600 px stage cost Home about 40% of its zoom. A label that doesn't fit stands just inside its slab's rim, which the layer-label placement already did, so no floor label is lost. A label that fits keeps its whole room.
+- **At Home and further out, a crowded room folds into its count** (`crowdedRegions`, set by the host option `foldAlike`: default 4, 0 for none). A placed region folds whatever its grid (B11) when both hold:
+  - four or more of its own leaves share a kind drawn as a component or a person;
+  - it holds no network or physical gear: no leaf drawn as a rack, and no rack among the regions directly inside it.
+
+  Groups, unplaced buckets and racks given a height never fold this way. Zooming in past Home opens a folded room, so zooming in still only shows more.
+  - The rule is deliberately narrower than "four leaves of one kind". Read literally, that would also fold a server room of switches, a switch stack, every hypervisor with four VMs, and B13's rack rooms (six patch panels each). It would hide the gear the first change puts first, and change the estate B13's protocol runs on. Under the rule as built, B13's estate folds nothing.

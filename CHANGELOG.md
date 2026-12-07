@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.266] - 2026-12-06
+
+
+
+
+### Daemon
+
+- Serve kb/query.floor_model on the collab listener; no_map_type ([c7cb9b7](https://github.com/cuttlefisch/mae/commit/c7cb9b7d9ad6719c9e3d61a14fb677e8cd75cbba))
+- Pin the refusal kind; aim the reader mutant at its guard ([9a4bbd7](https://github.com/cuttlefisch/mae/commit/9a4bbd79c595e32eac8a3716b44ca6c27529cc51))
+- Keep the collab dispatcher from growing ([6d24583](https://github.com/cuttlefisch/mae/commit/6d245837d3fc0cade21642e0d9067e94beac3661))
+
+## [0.14.265] - 2026-12-06
+
+
+
+
+### Bug Fixes
+
+- *(review)* Anchor ids resolve in the published view through published revisions ([c219421](https://github.com/cuttlefisch/mae/commit/c21942184b027b9bea246f90c209d1154b33c956))
+- *(review)* Published anchors rebuild incrementally, one at a time ([cf153a0](https://github.com/cuttlefisch/mae/commit/cf153a07accea1852b05b8fff18a2efff9ce72b8))
+
+### Testing
+
+- *(floors)* The inventory fixture is in seed form and seeds to its golden ([ad3c19c](https://github.com/cuttlefisch/mae/commit/ad3c19c9d7320290eaca9361d1eef8f819c4c6d6))
+- *(review)* Published anchor reuse is keyed by source and version ([1cc4797](https://github.com/cuttlefisch/mae/commit/1cc47976bde0d4174f17cb5cc42e5870d39f2365))
+
+### Miscellaneous
+
+- Bump version to 0.14.265 ([0aefcd4](https://github.com/cuttlefisch/mae/commit/0aefcd499b8c4bfaa8f2a3da92448f6b299f843f))
+
 ## [0.14.264] - 2026-12-06
 
 
@@ -14,6 +44,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - *(verify)* What a collector must provide, held to a worked example (ADR-123 D7) ([9303ea5](https://github.com/cuttlefisch/mae/commit/9303ea55879e98d6804eb255fbad78b0d8f2bc53))
+
+### Miscellaneous
+
+- Bump version to 0.14.264 ([fe698cd](https://github.com/cuttlefisch/mae/commit/fe698cdb6a1a8c7c3c90e3ab31d63c3b1eaf5128))
 
 ## [0.14.263] - 2026-12-06
 
