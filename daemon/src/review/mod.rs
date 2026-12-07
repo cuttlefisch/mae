@@ -225,17 +225,13 @@ impl Gated {
             && !self.policy.reads_drafts(caller)
     }
 
-    /// Whether `principal` is named on this KB's reviewer or approver list as
-    /// a member. A group performer is matched by the review methods, which
-    /// carry the caller's sign-in groups (`acts::listed`); `kb/query.*` does
-    /// not, so there a group-named reader sees published revisions only.
-    pub(crate) fn names_member(&self, principal: Option<&str>) -> bool {
-        let Some(p) = principal else { return false };
-        let named = |l: &[store::Performer]| {
-            l.iter()
-                .any(|x| matches!(x, store::Performer::Member(m) if m == p))
-        };
-        named(&self.policy.reviewers) || named(&self.policy.approvers)
+    /// Whether `caller` is on this KB's reviewer or approver list, by the
+    /// rule the acts use (`acts::listed`): a member named by principal, or a
+    /// group its sign-in carries. A performer reads the revisions it is asked
+    /// to act on, whatever the draft-read list says.
+    pub(crate) fn lists_performer(&self, caller: Caller<'_>) -> bool {
+        acts::on_list(&self.policy.reviewers, caller)
+            || acts::on_list(&self.policy.approvers, caller)
     }
 }
 

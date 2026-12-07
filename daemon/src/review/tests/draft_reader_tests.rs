@@ -538,3 +538,44 @@ async fn a_service_account_in_a_listed_group_reads_drafts_and_never_acts() {
         .clone();
     assert_eq!(you["capacities"], json!(["draft_reader"]));
 }
+
+/// A performer named by a directory group reads the revisions it is asked to
+/// act on, as one named by key does: a viewer whose sign-in carries the
+/// approvers group (and is on no draft-read list) gets a revision in review
+/// by id and in its node's revision list. The same person without the group
+/// gets the published view: the revision answers as unknown, and the node,
+/// never published, as missing. Without this, `kb/review.pending` sends an
+/// approver to a revision `kb/query.get` denies. Kills a performer check that
+/// matches named members only, at either read.
+#[tokio::test]
+async fn a_group_performer_reads_the_revision_it_is_asked_to_act_on() {
+    let env = estate().await;
+    let (_, ids) = super::act_tests::requested(&env, &["n3"]).await;
+    let read = |who: ValidatedPrincipal, method: &'static str, params: Value| {
+        let env = &env;
+        async move {
+            let caller = crate::collab_handler::Caller::signed_in(&who);
+            kb_query::dispatch(method, &params, &env.store, caller, limits()).await
+        }
+    };
+    let by_id = json!({"kb_id": KB, "revision": ids[0]});
+    let list = json!({"kb_id": KB, "node_id": "n3"});
+    for group in ["approvers", "reviewers"] {
+        let approver = signed_in(&env.viewer, &["staff", group], PrincipalKind::Person);
+        let got = read(approver.clone(), "kb/query.get", by_id.clone()).await;
+        assert!(got.is_ok(), "{group}: {got:?}");
+        let revs = read(approver, "kb/query.revisions", list.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            revs["revisions"][0]["revision_id"],
+            json!(ids[0]),
+            "{group}"
+        );
+    }
+    let outside = signed_in(&env.viewer, &["staff"], PrincipalKind::Person);
+    let got = read(outside.clone(), "kb/query.get", by_id).await;
+    assert_eq!(err_kind(got), "unknown_revision");
+    let got = read(outside, "kb/query.revisions", list).await;
+    assert_eq!(err_kind(got), "node_not_in_kb");
+}

@@ -36,10 +36,14 @@ const REACHED_APPROVAL: &[&str] = &["approved", "in_force", "superseded", "derog
 /// Whether `who` is on `list`: a named member by principal, or a group the
 /// caller's IdP sign-in carries.
 pub(super) fn listed(list: &[Performer], who: &ValidatedPrincipal) -> bool {
-    let groups: &[String] = who.sign_in.as_ref().map_or(&[], |s| &s.groups);
+    on_list(list, crate::collab_handler::Caller::signed_in(who))
+}
+
+/// [`listed`]'s one rule, for any surface that carries the sign-in's groups.
+pub(super) fn on_list(list: &[Performer], caller: crate::collab_handler::Caller<'_>) -> bool {
     list.iter().any(|p| match p {
-        Performer::Member(m) => *m == who.principal,
-        Performer::Group(g) => groups.iter().any(|x| x == g),
+        Performer::Member(m) => caller.principal == Some(m.as_str()),
+        Performer::Group(g) => caller.groups.iter().any(|x| x == g),
     })
 }
 
