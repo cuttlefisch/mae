@@ -443,11 +443,23 @@ export const REGION_RISE = 0.08;
 export const REGION_STEP = 0.05;
 export const REGION_RISE_MAX = 0.25;
 
-/** A region drawn as a block: its rectangle, how high it stands, and how deep it is nested. */
+/** What a block is tinted as (Amendment 5): a place, a room, a rack, or a group named after a parent elsewhere. */
+export type RegionTint = "place" | "room" | "rack" | "group";
+
+/** A region's tint: a group's is "group"; else by its kind, a place for any kind but a room or a rack. */
+export function regionTint(r: Pick<SceneRegion, "role" | "kind">): RegionTint {
+  if (r.role === "group") return "group";
+  if (r.kind === "room") return "room";
+  if (r.kind === "rack") return "rack";
+  return "place";
+}
+
+/** A region drawn as a block: its rectangle, how high it stands, how deep it is nested, and its tint. */
 export interface RegionBlock extends SlabRect {
   key: string;
   h: number;
   depth: number;
+  tint: RegionTint;
 }
 
 const within = (r: SlabRect, o: SlabRect, eps = 1e-9) =>
@@ -482,7 +494,17 @@ export function regionBlocks(regions: readonly SceneRegion[]): RegionBlock[] {
       depth++;
     });
     const h = Math.min(REGION_RISE_MAX, REGION_RISE + REGION_STEP * depth);
-    return { floor: r.floor, key: r.key, x: r.x, z: r.z, w: r.w, d: r.d, h, depth };
+    return {
+      floor: r.floor,
+      key: r.key,
+      x: r.x,
+      z: r.z,
+      w: r.w,
+      d: r.d,
+      h,
+      depth,
+      tint: regionTint(r),
+    };
   });
 }
 
@@ -492,6 +514,12 @@ export function regionBlocks(regions: readonly SceneRegion[]): RegionBlock[] {
 export const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */
 export const FILTERED_MIX = 0.94;
+
+/** An opacity a CSS variable holds: a number above 0 and at most 1, else `fallback`. */
+export function unitOpacity(css: string, fallback: number): number {
+  const v = Number.parseFloat(css);
+  return Number.isFinite(v) && v > 0 && v <= 1 ? v : fallback;
+}
 
 /** A CSS colour as [r, g, b] in 0..255. Accepts #rgb, #rrggbb and rgb()/rgba(); refuses the rest. */
 export function parseColour(css: string): [number, number, number] {

@@ -9,7 +9,10 @@
    in dark, chosen by eye on the real map (2026-12-07): at 0.35 the rest links
    veiled the floors read through them; dark needs more to show at all. A rack elevation's conflict mark
    (Amendment 3, B9) is --floors-conflict, also 3:1 against the slab and never
-   the accent, which means the selection. */
+   the accent, which means the selection. A region's block (Amendment 5) is
+   tinted by what it is: --floors-region-place (a site, building or area),
+   -room, -rack and -group (named after a parent on another floor), at
+   --floors-region-opacity; none is the accent or the neighbour colour. */
 .mae-floors3d {
   --floors-background: #f7f7f5;
   --floors-ink: #56606e;
@@ -23,6 +26,11 @@
   --floors-link-rest-opacity: 0.1;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #c2255c;
+  --floors-region-opacity: 0.3;
+  --floors-region-place: #7f93a8;
+  --floors-region-room: #2f9e94;
+  --floors-region-rack: #a88c5c;
+  --floors-region-group: #8467c4;
   position: relative;
   display: flex;
   width: 100%;
@@ -45,6 +53,11 @@
   --floors-link-rest-opacity: 0.15;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #f06595;
+  --floors-region-opacity: 0.35;
+  --floors-region-place: #8da2b8;
+  --floors-region-room: #3fb5aa;
+  --floors-region-rack: #b99d6c;
+  --floors-region-group: #9d80d6;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode]) .mae-floors3d {
@@ -60,6 +73,11 @@
     --floors-link-rest-opacity: 0.15;
     --floors-link-selected: var(--floors-accent);
     --floors-conflict: #f06595;
+    --floors-region-opacity: 0.35;
+    --floors-region-place: #8da2b8;
+    --floors-region-room: #3fb5aa;
+    --floors-region-rack: #b99d6c;
+    --floors-region-group: #9d80d6;
   }
 }
 .mae-floors3d-stage {
@@ -161,9 +179,13 @@
 .mae-floors3d-layer[hidden] {
   display: none;
 }
-/* A region's label, in its outline's header (B3); a button unless it names a kind. */
+/*
+ * A region's label, written along its block's front edge and turned to it
+ * about its top-left corner (Amendment 5); a button unless it names a kind.
+ */
 .mae-floors3d-region {
   position: absolute;
+  transform-origin: 0 0;
   margin: 0;
   padding: 0 8px;
   border: 0;

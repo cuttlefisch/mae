@@ -2,6 +2,8 @@
 // The renderer's draw list as data (ADR-122 Amendment 1, A1, A3, A5;
 // Amendment 2, B3, B4, B7).
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   ARC_RISE,
   CORNER_SEGMENTS,
@@ -29,6 +31,8 @@ import {
   stackBounds,
   stairCurve,
   regionBlocks,
+  regionTint,
+  unitOpacity,
 } from "../src/stack/batches";
 import { BLOCK_HEIGHT, MARK_HEIGHT } from "../src/stack/contract";
 import {
@@ -363,6 +367,11 @@ describe("roles", () => {
       linkRestOpacity: "0.35",
       linkSelected: "#d9480f",
       conflict: "#c2255c",
+      regionOpacity: "0.3",
+      regionPlace: "#7f93a8",
+      regionRoom: "#2f9e94",
+      regionRack: "#a88c5c",
+      regionGroup: "#8467c4",
     },
     {
       background: "#16181c",
@@ -375,6 +384,11 @@ describe("roles", () => {
       linkRestOpacity: "0.35",
       linkSelected: "#ff8a4c",
       conflict: "#f06595",
+      regionOpacity: "0.3",
+      regionPlace: "#7f93a8",
+      regionRoom: "#2f9e94",
+      regionRack: "#a88c5c",
+      regionGroup: "#8467c4",
     },
   ];
   const d = (a: string, b: string) => {
@@ -664,5 +678,59 @@ describe("regions as volumes (Amendment 5)", () => {
     expect([...ys].sort()).toEqual(
       [Number((top + CURVE_LIFT / 2).toFixed(4)), Number((top + b!.h).toFixed(4))].sort(),
     );
+  });
+});
+
+describe("block tints and opacity (Amendment 5)", () => {
+  const r = (role: SceneRegion["role"], kind?: string) => ({ role, ...(kind ? { kind } : {}) });
+
+  it("tints a group as a group whatever it is named after, a room and a rack by kind, the rest as places", () => {
+    expect(regionTint(r("group", "room"))).toBe("group");
+    expect(regionTint(r("group", "device"))).toBe("group");
+    expect(regionTint(r("region", "room"))).toBe("room");
+    expect(regionTint(r("region", "rack"))).toBe("rack");
+    for (const k of ["site", "building", "area", "external-site", undefined])
+      expect(regionTint(r("region", k)), String(k)).toBe("place");
+    // a switch is drawn as a rack, but holds no place: not a rack's tint
+    expect(regionTint(r("region", "switch"))).toBe("place");
+  });
+
+  it("carries each block's tint", () => {
+    const reg = (key: string, kind: string, x: number): SceneRegion => ({
+      key,
+      floor: "f",
+      role: "region",
+      id: key,
+      label: key,
+      kind,
+      x,
+      z: 0,
+      w: 2,
+      d: 2,
+    });
+    expect(regionBlocks([reg("a", "room", 0), reg("b", "rack", 5)]).map((b) => b.tint)).toEqual([
+      "room",
+      "rack",
+    ]);
+  });
+
+  it("reads an opacity from its variable, and falls back on anything but a number in (0, 1]", () => {
+    expect(unitOpacity("0.3", 0.5)).toBe(0.3);
+    expect(unitOpacity(" 1 ", 0.5)).toBe(1);
+    for (const bad of ["0", "-0.2", "1.5", "", "abc", "NaN"])
+      expect(unitOpacity(bad, 0.5), bad).toBe(0.5);
+  });
+
+  it("keeps every tint off the accent and the neighbour colour, in both themes", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/stack/floors3d.css"), "utf8");
+    const blocks = [...css.matchAll(/\{([^{}]*--floors-region-place[^{}]*)\}/g)].map((m) => m[1]!);
+    expect(blocks.length).toBe(3);
+    for (const b of blocks) {
+      const v = (name: string) => b.match(new RegExp(`--floors-${name}:\\s*([^;]+);`))?.[1]?.trim();
+      const tints = ["place", "room", "rack", "group"].map((t) => v(`region-${t}`));
+      for (const t of tints) expect(t).toMatch(/^#[0-9a-f]{6}$/);
+      expect(new Set(tints).size).toBe(4);
+      for (const t of tints) expect([v("accent"), v("neighbour")]).not.toContain(t);
+    }
   });
 });

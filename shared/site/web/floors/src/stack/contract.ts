@@ -158,6 +158,8 @@ export interface SceneRegion {
   role: "region" | "group" | "unplaced";
   id: string;
   label: string;
+  /** The kind of the node it is named after (a room, a rack, a host…), when the model has it. */
+  kind?: string;
   x: number;
   z: number;
   w: number;
@@ -201,6 +203,13 @@ export interface StackTheme {
   linkSelected: string;
   /** A rack elevation's conflict mark (B9). */
   conflict: string;
+  /** A region's block (Amendment 5): its opacity, 0..1, as the CSS variable holds it. */
+  regionOpacity: string;
+  /** A region block's tint by what it is: a place (site, building, area), a room, a rack, a group. */
+  regionPlace: string;
+  regionRoom: string;
+  regionRack: string;
+  regionGroup: string;
 }
 
 /**

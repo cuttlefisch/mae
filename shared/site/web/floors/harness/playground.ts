@@ -11,12 +11,18 @@ import { groupTree } from "../src/stack/group-tree";
 import { sceneFor } from "../src/stack/mount";
 import type { Scene } from "../src/stack/contract";
 
-/** The links' rest opacity: the theme variable the slider drives. */
-const LINKS_VAR = "--floors-link-rest-opacity";
-/** Each theme's default for the slider: floors3d.css's value for it. */
-const LINKS_DEFAULT: Record<string, string> = { light: "0.1", dark: "0.15" };
+/**
+ * The sliders: each drives a theme variable live, and starts at each theme's
+ * default for it (floors3d.css's value).
+ */
+const SLIDERS = {
+  links: { cssVar: "--floors-link-rest-opacity", defaults: { light: "0.1", dark: "0.15" } },
+  blocks: { cssVar: "--floors-region-opacity", defaults: { light: "0.3", dark: "0.35" } },
+} as const;
+type Slider = keyof typeof SLIDERS;
+const SLIDER_IDS = Object.keys(SLIDERS) as Slider[];
 /** Every control, in the order the URL hash keeps them. */
-const CONTROLS = ["rooms", "racks", "fit", "floor", "theme", "halo", "links"] as const;
+const CONTROLS = ["rooms", "racks", "fit", "floor", "theme", "halo", ...SLIDER_IDS] as const;
 
 type Fit = "stack" | "floor";
 
@@ -56,7 +62,7 @@ function render() {
   const model = parseModel(doc);
   const floorId = pickedFloor(sceneFor(model, groupTree(model)));
   handle = mount(stage, model, {
-    theme: { [LINKS_VAR]: value("links") },
+    theme: Object.fromEntries(SLIDER_IDS.map((id) => [SLIDERS[id].cssVar, value(id)])),
     ...(fit === "floor" && floorId ? { focus: floorId } : {}),
     // a floor label clicked in the view: the controls follow it
     onFocus: (f) => {
@@ -86,20 +92,26 @@ function restore() {
   if (!["stack", "floor"].includes(value("fit"))) $<HTMLSelectElement>("fit").value = "floor";
 }
 
-/** The slider's number beside it. */
-const showLinks = () => {
-  $("links-value").textContent = Number(value("links")).toFixed(2);
+/** A slider's number beside it. */
+const show = (id: Slider) => {
+  $(`${id}-value`).textContent = Number(value(id)).toFixed(2);
+};
+/** A slider back to the theme's default. */
+const reset = (id: Slider) => {
+  const d = SLIDERS[id].defaults;
+  $<HTMLInputElement>(id).value = value("theme") === "dark" ? d.dark : d.light;
+  show(id);
 };
 
 restore();
-if (!new URLSearchParams(location.hash.slice(1)).has("links"))
-  $<HTMLInputElement>("links").value = LINKS_DEFAULT[value("theme")] ?? "0.1";
-showLinks();
+for (const id of SLIDER_IDS) {
+  if (!new URLSearchParams(location.hash.slice(1)).has(id)) reset(id);
+  show(id);
+}
 for (const id of ["rooms", "racks", "fit", "halo"]) $(id).addEventListener("change", render);
-// a theme brings its own default link opacity
+// a theme brings its own defaults
 $("theme").addEventListener("change", () => {
-  $<HTMLInputElement>("links").value = LINKS_DEFAULT[value("theme")] ?? "0.1";
-  showLinks();
+  SLIDER_IDS.forEach(reset);
   render();
 });
 // picking a floor focuses it: from the whole stack, that is "one floor"
@@ -107,10 +119,11 @@ $("floor").addEventListener("change", () => {
   $<HTMLSelectElement>("fit").value = "floor";
   render();
 });
-// the links' rest opacity, live: the view reads its theme variable again
-$("links").addEventListener("input", () => {
-  showLinks();
-  handle?.setTheme({ [LINKS_VAR]: value("links") });
-  saveHash();
-});
+// live: the view reads its theme variables again
+for (const id of SLIDER_IDS)
+  $(id).addEventListener("input", () => {
+    show(id);
+    handle?.setTheme({ [SLIDERS[id].cssVar]: value(id) });
+    saveHash();
+  });
 render();

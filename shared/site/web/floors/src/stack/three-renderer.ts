@@ -45,6 +45,8 @@ import {
   cameraPose,
   floorLines,
   regionBlocks,
+  unitOpacity,
+  type RegionTint,
   slabTop,
   lineBatches,
   orthoFrustum,
@@ -89,6 +91,11 @@ const INITIAL_THEME: StackTheme = {
   linkRestOpacity: "0.1",
   linkSelected: "#d9480f",
   conflict: "#c2255c",
+  regionOpacity: "0.3",
+  regionPlace: "#7f93a8",
+  regionRoom: "#2f9e94",
+  regionRack: "#a88c5c",
+  regionGroup: "#8467c4",
 };
 
 /**
@@ -103,8 +110,16 @@ const SLAB_OPACITY = { focused: 0.72, context: 0.06 };
  * two outlines a gap apart (the owner's check on the real map, 2026-12-07).
  */
 const SLAB_SIDE_OPACITY = { focused: 0.92, context: 0.08 };
-/** A region's block: a tint that says "inside", light enough to see what it holds. */
-const BLOCK_OPACITY = { focused: 0.16, context: 0.03 };
+/**
+ * A region's block: a tint that says "inside", light enough to see what it
+ * holds. Its opacity is the theme's (`--floors-region-opacity`); a context
+ * floor's blocks keep this share of it. At 0.16 the owner found the blocks
+ * too faint on the real map (2026-12-07), so the default is 0.3, with the
+ * variable to tune it.
+ */
+const BLOCK_CONTEXT_SHARE = 0.2;
+/** The block opacity when the theme's is not a number in 0..1. */
+const BLOCK_OPACITY_FALLBACK = 0.3;
 const LINE_OPACITY = { focused: 0.9, context: 0.12 };
 /** A context floor's solids: see-through, and drawn without hiding what is behind them. */
 const CONTEXT_SOLID_OPACITY = 0.1;
@@ -212,9 +227,11 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     context: slabMat(SLAB_SIDE_OPACITY.context),
   };
   const regionMats = {
-    focused: slabMat(BLOCK_OPACITY.focused),
-    context: slabMat(BLOCK_OPACITY.context),
+    focused: slabMat(BLOCK_OPACITY_FALLBACK),
+    context: slabMat(BLOCK_OPACITY_FALLBACK * BLOCK_CONTEXT_SHARE),
   };
+  /** Each floor's blocks' tints, index for index, so a theme change recolours them. */
+  let blockTints = new Map<string, RegionTint[]>();
   const lineMat = (opacity: number) => new LineBasicMaterial({ transparent: true, opacity });
   const lineMats = {
     focused: lineMat(LINE_OPACITY.focused),
@@ -301,7 +318,12 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     const rim = toHex(theme.rim);
     // the sides in the rim's ink, so the plate's edge reads in either theme
     for (const m of Object.values(sideMats)) m.color.set(rim);
-    for (const m of Object.values(regionMats)) m.color.set(rim);
+    // a block's colour is its instance's tint (the material's white multiplies it)
+    const blockOpacity = unitOpacity(theme.regionOpacity, BLOCK_OPACITY_FALLBACK);
+    regionMats.focused.opacity = blockOpacity;
+    regionMats.context.opacity = blockOpacity * BLOCK_CONTEXT_SHARE;
+    for (const m of Object.values(regionMats)) m.color.set(0xffffff);
+    paintBlocks();
     for (const m of Object.values(lineMats)) m.color.set(rim);
     hemi.groundColor.set(rim);
     markMaterials.ghost.color.set(rim);
@@ -312,6 +334,22 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
     restMaterial.opacity = restOpacity(theme.linkRestOpacity);
     awayMaterial.color.set(toHex(theme.linkRest));
     awayMaterial.opacity = restMaterial.opacity * AWAY_LINK_SHARE;
+  }
+
+  /** Colour every block by its tint, from the theme. */
+  function paintBlocks(): void {
+    const tints: Record<RegionTint, Color> = {
+      place: new Color(toHex(theme.regionPlace)),
+      room: new Color(toHex(theme.regionRoom)),
+      rack: new Color(toHex(theme.regionRack)),
+      group: new Color(toHex(theme.regionGroup)),
+    };
+    for (const f of floors) {
+      if (!f.blocks) continue;
+      const list = blockTints.get(f.id) ?? [];
+      list.forEach((t, i) => f.blocks!.setColorAt(i, tints[t]));
+      if (f.blocks.instanceColor) f.blocks.instanceColor.needsUpdate = true;
+    }
   }
 
   function clearScene(): void {
@@ -443,6 +481,7 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
       placement = placeInstances(scene);
       floorOfNode = new Map(scene.nodes.map((n) => [n.id, n.floor]));
       const allBlocks = regionBlocks(scene.regions);
+      blockTints = new Map();
       const flat = [...scene.regions.filter((r) => r.role === "unplaced"), ...scene.rackColumns];
       const bm = new Matrix4();
       for (const f of scene.floors) {
@@ -468,11 +507,16 @@ export function createThreeRenderer(canvas: HTMLCanvasElement): Renderer {
             blocks!.setMatrixAt(i, bm);
           });
           blocks.instanceMatrix.needsUpdate = true;
+          blockTints.set(
+            f.id,
+            mine.map((b) => b.tint),
+          );
           blocks.renderOrder = 1;
           root.add(blocks);
         }
         floors.push({ id: f.id, slab, lines, blocks });
       }
+      paintBlocks();
       const m4 = new Matrix4();
       const q = new Quaternion();
       const p = new Vector3();

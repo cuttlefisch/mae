@@ -43,6 +43,7 @@ import {
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
 import { convexHull, placeLayerLabel, separateLayerLabels, type LayerBox } from "./layer-place";
+import { frontEdge, turnedBox } from "./edge-label";
 import {
   clampCamera,
   dragMode,
@@ -76,14 +77,7 @@ import { cutLabel } from "./label-cut";
 import { placeLabels, type LabelCandidate } from "./labels-grid";
 import { MIN_BLOCK_HIT, parallelogram, zoomToClick, type Parallelogram } from "./hit-box";
 import { paintFor } from "./lit";
-import {
-  LEAF_PITCH,
-  packFloors,
-  REGION_HEADER,
-  REGION_PADDING,
-  SLAB_MARGIN,
-  type Rect,
-} from "./pack";
+import { LEAF_PITCH, packFloors, REGION_PADDING, SLAB_MARGIN, type Rect } from "./pack";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -308,6 +302,11 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   linkRestOpacity: ["--floors-link-rest-opacity", "0.1"],
   linkSelected: ["--floors-link-selected", "#d9480f"],
   conflict: ["--floors-conflict", "#c2255c"],
+  regionOpacity: ["--floors-region-opacity", "0.3"],
+  regionPlace: ["--floors-region-place", "#7f93a8"],
+  regionRoom: ["--floors-region-room", "#2f9e94"],
+  regionRack: ["--floors-region-rack", "#a88c5c"],
+  regionGroup: ["--floors-region-group", "#8467c4"],
 };
 
 /** The opening angles (Home): the ISO view. */
@@ -344,6 +343,8 @@ const HIT = 22;
 const OPEN_STEP = 1.25;
 /** Between a slab's leftmost corner and its layer label, in CSS px. */
 const LAYER_GAP = 10;
+/** How far in from its block's corner a region's label starts along the edge, in CSS px. */
+const EDGE_INSET = 4;
 /** Between two floor labels moved apart, in CSS px. */
 const LAYER_STACK_GAP = 4;
 /**
@@ -447,6 +448,7 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
         role: r.role,
         id: r.id,
         label: r.label,
+        ...(byId.get(r.id)?.kind !== undefined ? { kind: byId.get(r.id)!.kind } : {}),
         x: rect.x + ox,
         z: rect.z + oz,
         w: rect.w,
@@ -1007,7 +1009,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const hgt = stage.clientHeight;
     const scale = pixelsPerUnit(camera.zoom, cameraView());
     const candidates: LabelCandidate[] = [];
-    const where = new Map<string, { e: HTMLElement; x: number; y: number }>();
+    /** Where each label goes; a region's runs along its block's edge, turned by `angle`. */
+    const where = new Map<string, { e: HTMLElement; x: number; y: number; angle?: number }>();
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
@@ -1095,33 +1098,54 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       }
       const f = floorById.get(r.floor);
       const top = f && slabTop(f.y) + (blockHeight.get(key) ?? 0);
+      const seen = f && (focused === null || r.floor === focused || role === "selected" || glow);
+      // collapsed: one target at the region's centre; open: written along the
+      // front edge of its block's top, inside it (Amendment 5)
       const p =
-        f && (focused === null || r.floor === focused || role === "selected" || glow)
-          ? renderer.project(
-              folded
-                ? [rectCentre(r)[0], top!, rectCentre(r)[1]]
-                : [r.x + REGION_PADDING, top!, r.z + REGION_HEADER / 2],
+        seen && folded ? renderer.project([rectCentre(r)[0], top!, rectCentre(r)[1]]) : null;
+      const edge =
+        seen && !folded
+          ? frontEdge(
+              (
+                [
+                  [r.x, r.z],
+                  [r.x + r.w, r.z],
+                  [r.x + r.w, r.z + r.d],
+                  [r.x, r.z + r.d],
+                ] as const
+              ).map(([x, z]) => renderer.project([x, top!, z])),
             )
-          : null;
-      if (!p) {
+          : undefined;
+      if (!p && !edge) {
         e.hidden = true;
         continue;
       }
-      const room = Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
+      const room = edge
+        ? Math.max(LABEL_MIN_W, edge.length - 2 * EDGE_INSET)
+        : Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
       const m = e === label && r.role === "unplaced" ? measure.kind : measure.region;
       const tail = folded ? ` \u00b7 ${folded.count}` : "";
       const cut = cutLabel(r.label, room - 2 * LABEL_PAD - m(tail), m);
       e.textContent = cut.shown + tail;
       const lw = m(cut.shown + tail) + 2 * LABEL_PAD;
-      const x = folded ? p.x - lw / 2 : p.x;
-      const y = p.y - LABEL_H / 2;
       const id = `region\u0000${key}`;
+      let x: number, y: number, angle: number | undefined;
+      let bx: { x: number; y: number; w: number; h: number };
+      if (edge) {
+        // the label's bottom on the edge, EDGE_INSET in from its left end
+        const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
+        angle = edge.angle;
+        x = edge.x + EDGE_INSET * cos + LABEL_H * sin;
+        y = edge.y + EDGE_INSET * sin - LABEL_H * cos;
+        bx = turnedBox(x, y, lw, LABEL_H, angle);
+      } else {
+        x = p!.x - lw / 2;
+        y = p!.y - LABEL_H / 2;
+        bx = { x, y, w: lw, h: LABEL_H };
+      }
       candidates.push({
         id,
-        x,
-        y,
-        w: lw,
-        h: LABEL_H,
+        ...bx,
         ...rank,
         // a region's label is a button drawn under the nodes' targets: they
         // keep their clicks where it overlaps them, and its centre is kept
@@ -1130,7 +1154,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         // physical floor, 2026-12-07: 0 of 9 shown at Home).
         clickable: e instanceof HTMLButtonElement ? ("centre" as const) : false,
       });
-      where.set(id, { e, x, y });
+      where.set(id, angle === undefined ? { e, x, y } : { e, x, y, angle });
     }
 
     // node hit targets and labels
@@ -1218,7 +1242,10 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     for (const c of candidates) {
       const at = where.get(c.id)!;
       at.e.hidden = !shown.has(c.id);
-      if (!at.e.hidden) place(at.e, at.x, at.y);
+      if (at.e.hidden) continue;
+      place(at.e, at.x, at.y);
+      if (at.angle) at.e.style.setProperty("transform", `rotate(${at.angle}rad)`);
+      else at.e.style.removeProperty("transform");
     }
 
     // «Estás aquí»: a pin per here element, clear of the labels and hit targets.
