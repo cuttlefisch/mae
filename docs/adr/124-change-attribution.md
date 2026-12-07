@@ -72,11 +72,20 @@ Every content op, and every revision built from ops, carries one **attribution c
   - the agent key's fingerprint and the person's member fingerprint;
   - the hub id and the KBs it covers, as ADR-105 `kb_id`s named one by one (never names), so it
     cannot replay onto another daemon or a same-named KB;
-  - `not_after`, bounded by default to 30 days;
+  - `not_after`, no later than the deployment's maximum lifetime after `issued_at` (D2's settings);
   - a nonce and `issued_at`.
-- **Delegations are bounded and visible.** A member may hold at most a fixed number of live
-  delegations (proposed: 8). Every live delegation is listed, and revocable, on a person-session
-  surface.
+- **Delegations are bounded and visible.** A member may hold at most the deployment's cap of live
+  delegations. Every live delegation is listed, and revocable, on a person-session surface.
+- **The bounds are the operator's, set per deployment** in `daemon.toml`:
+  - `[attribution] delegation_default_days`, the lifetime a client proposes when it asks the person
+    to sign one (default 30);
+  - `delegation_max_days`, the longest `not_after` the daemon accepts (default 90);
+  - `max_live_delegations` (default 8).
+
+  The daemon enforces the maximum and the cap; the default is what a client offers. These bound the
+  agent's authority, so, by principle #16, they live in the operator's file and have no option,
+  command or tool an agent can reach. The daemon refuses to start with a default above the maximum,
+  or with a zero cap or lifetime.
 - **Revocation.** A signed `RevokeDelegation` op revokes a delegation.
 - **Validity is judged when the daemon accepts the op**, against the daemon's own clock for
   `not_after` and against the revocations the daemon has already seen. An agent op received after
@@ -285,8 +294,10 @@ them.
   delegation signed by a non-member or by a member since removed. A delegation for another hub, or
   for a KB with the same name but another `kb_id`, is refused. An agent op with a valid delegation
   from a person whose role is reader is refused. An op received after its delegation's revocation is
-  refused even with a `base_sv` or `issued_at` from before it. A member's ninth live delegation is
-  refused.
+  refused even with a `base_sv` or `issued_at` from before it. With the default settings a member's
+  ninth live delegation is refused, and one whose `not_after` is more than 90 days after `issued_at`
+  is refused. Under other settings both bounds move with them: the cap and the lifetime are read from
+  the configuration, never from a constant.
 - **Formats.** A v1 op is never `agent` or `attested`. A v2 op whose delegation hash matches no
   delegation is refused, not downgraded. A v2 op re-tagged as v1 does not verify.
 - **Assertions.** Refused: an assertion over another revision's payload; one replayed onto the same
@@ -312,5 +323,6 @@ them.
 
 1. Whether attestation for gating kinds requires a hardware authenticator (proposed: yes), or also
    allows synced platform passkeys.
-2. The default delegation lifetime (proposed: 30 days, at most 90).
-3. The cap on live delegations per member (proposed: 8).
+2. *Decided 2026-12-07:* a delegation lasts 30 days by default and at most 90, both set per
+   deployment (D2).
+3. *Decided 2026-12-07:* a member may hold 8 live delegations, set per deployment (D2).
