@@ -11,6 +11,8 @@ import {
   collapsedEnd,
   collapsedLinks,
   collapsedScene,
+  crowdedRegions,
+  FOLD_ALIKE,
   foldSeen,
   hiddenRegion,
   isFolded,
@@ -24,7 +26,8 @@ import { paintFor } from "../src/stack/lit";
 import { groupTree, type FloorTree, type TreeRegion } from "../src/stack/group-tree";
 import { sceneFor } from "../src/stack/mount";
 import { LEAF_COLUMNS, LEAF_PITCH } from "../src/stack/pack";
-import type { FloorModel } from "../src/model";
+import { parseModel, type FloorModel } from "../src/model";
+import { scaleEstate } from "../src/b13/estate";
 import { inventory, randomModel } from "./inventory";
 
 const HIT = 22;
@@ -313,6 +316,106 @@ describe("collapseFloors", () => {
     const big = (_f: string, k: string) => (k === "r:chassis" ? tiny : { w: 1000, d: 1000 });
     const d = collapseFloors(trees, big, flat(0.1), HIT, () => undefined);
     expect([...d.regions.values()].map((x) => [x.key, x.count])).toEqual([["r:chassis", 6]]);
+  });
+});
+
+describe("crowded rooms fold at Home", () => {
+  const region = (
+    key: string,
+    members: string[],
+    children: TreeRegion[] = [],
+    role: TreeRegion["role"] = "region",
+  ): TreeRegion => ({
+    key,
+    role,
+    id: key,
+    label: key,
+    path: role === "unplaced" ? [] : [{ id: key, label: key }],
+    members,
+    children,
+  });
+  const n = (kind: string, count: number, tag: string) =>
+    Array.from({ length: count }, (_, i) => `${kind}:${tag}${i}`);
+  const kindOf = (id: string) => id.slice(0, id.indexOf(":"));
+  // a room of desks inside a building; rooms that miss the rule one way each
+  const desks = region("r:desks", [...n("desk", FOLD_ALIKE, "a"), ...n("person", 1, "a")]);
+  const trees: FloorTree[] = [
+    {
+      floor: "f",
+      regions: [
+        region("r:building", n("desk", 2, "b"), [desks]),
+        // no one kind reaches the count
+        region("r:mixed", [...n("desk", FOLD_ALIKE - 1, "c"), ...n("device", FOLD_ALIKE - 1, "c")]),
+        // network gear keeps the room open, however many desks
+        region("r:server", [...n("desk", FOLD_ALIKE + 2, "d"), ...n("switch", 1, "d")]),
+        // a rack inside keeps the room open: drawn with a height, or a region of its own
+        region("r:racked", n("desk", FOLD_ALIKE + 1, "i"), [
+          {
+            ...region("r:elev", n("device", 2, "i")),
+            elevation: {} as NonNullable<TreeRegion["elevation"]>,
+          },
+        ]),
+        region("r:racked2", n("desk", FOLD_ALIKE + 1, "j"), [
+          { ...region("r:rack:j", n("device", 2, "j")), id: "rack:j" },
+        ]),
+        // machines are not a crowd
+        region("r:hosts", n("vm", FOLD_ALIKE + 3, "e")),
+        // a group and a rack given a height never fold so
+        region("g:parent", n("desk", FOLD_ALIKE + 1, "f"), [], "group"),
+        {
+          ...region("r:rack", n("device", FOLD_ALIKE + 1, "g")),
+          elevation: {} as NonNullable<TreeRegion["elevation"]>,
+        },
+      ],
+      unplaced: [region("u:desk", n("desk", FOLD_ALIKE + 5, "h"), [], "unplaced")],
+      ambiguous: [],
+    },
+  ];
+
+  it("names the rooms where a kind drawn as a component or a person reaches the count, with no gear", () => {
+    expect([...crowdedRegions(trees, kindOf)]).toEqual([hiddenRegion("f", "r:desks")]);
+    // the count is the rule's: one fewer folds the mixed room too, never the rest
+    expect([...crowdedRegions(trees, kindOf, FOLD_ALIKE - 1)].sort()).toEqual(
+      [hiddenRegion("f", "r:desks"), hiddenRegion("f", "r:mixed")].sort(),
+    );
+    // a node the model does not know counts for nothing
+    expect([...crowdedRegions(trees, () => undefined)]).toEqual([]);
+  });
+
+  it("folds the inventory's room of desks, and nothing in B13's estate, whose rooms hold racks", () => {
+    const named = (m: FloorModel) => {
+      const kinds = new Map(m.nodes.map((x) => [x.id, x.kind]));
+      return [...crowdedRegions(groupTree(m), (id) => kinds.get(id))];
+    };
+    expect(named(inventory())).toEqual([hiddenRegion("layer:physical", "r:room:open-plan")]);
+    expect(named(parseModel(scaleEstate()))).toEqual([]);
+  });
+
+  it("folds what it is given whatever the grid, and leaves the room around it open", () => {
+    const big = { w: 1000, d: 1000 };
+    const near = flat((HIT / LEAF_PITCH) * 4);
+    const free = collapseFloors(
+      trees,
+      () => big,
+      near,
+      HIT,
+      () => undefined,
+    );
+    expect(free.regions.size).toBe(0);
+    const c = collapseFloors(
+      trees,
+      () => big,
+      near,
+      HIT,
+      () => undefined,
+      clearance(HIT),
+      crowdedRegions(trees, kindOf),
+    );
+    expect([...c.regions.values()].map((x) => [x.key, x.count])).toEqual([
+      ["r:desks", FOLD_ALIKE + 1],
+    ]);
+    for (const m of desks.members) expect(c.hidden.get(m)).toBe(collapsedEnd("f", "r:desks"));
+    expect(c.hidden.has("desk:b0")).toBe(false);
   });
 });
 

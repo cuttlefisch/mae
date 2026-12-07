@@ -79,6 +79,13 @@ export interface StackOptions {
      * sooner. A usability check runs several values; B13 fixes the default.
      */
     collapseClearance?: number;
+    /**
+     * At Home and further out, a room holding this many leaves of one kind or
+     * more is folded into its count (`crowdedRegions`); zooming in past Home
+     * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
+     * is not a whole number from 0 up is the default.
+     */
+    foldAlike?: number;
     /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
     renderer?: (canvas: HTMLCanvasElement) => Renderer;
 }

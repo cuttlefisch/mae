@@ -106,11 +106,16 @@ const inventoryDoc = (): unknown =>
     ),
   );
 
+/**
+ * Mount a view on a fake renderer. Crowded rooms are not folded at Home here
+ * (`foldAlike: 0`) unless `opts` says otherwise: these tests hold the grid
+ * rule (B11) and the overlay on every node; the fold has its own tests.
+ */
 function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false, zooms = false) {
   root = document.createElement("div");
   document.body.append(root);
   const r = fake(fit, zooms);
-  const v = mount(root, doc, { renderer: () => r, locale: "es", ...opts });
+  const v = mount(root, doc, { renderer: () => r, locale: "es", foldAlike: 0, ...opts });
   views.push(v);
   return { v, r };
 }
@@ -964,6 +969,58 @@ describe("Home's room for the floor labels", () => {
     }
     // what the share is for: uncapped, a 250 px name on a 600 px stage costs Home over a third
     expect(zoomAt(600, 500, 250 + 26) / zoomAt(600, 500, 0)).toBeLessThan(0.67);
+  });
+});
+
+describe("crowded rooms fold at Home", () => {
+  const press = (k: string) =>
+    canvasOf().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const [floor, room] = ["layer:physical", "r:room:open-plan"];
+
+  it("folds the room of desks at Home and further out, and opens it zoomed in past Home", async () => {
+    // the shipped default, mounted directly: `open` turns the fold off
+    root = document.createElement("div");
+    document.body.append(root);
+    const r = fake(true, true);
+    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    views.push(v);
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe("self");
+    const desks = inventory()
+      .nodes.filter((x) => x.kind === "desk")
+      .map((x) => x.id);
+    expect(desks.length).toBeGreaterThanOrEqual(4);
+    for (const d of desks) expect(v.collapsed(d), d).toBe("inside");
+    // the server room's gear stays drawn
+    expect(v.regionFolded(floor, "r:room:server")).toBe(false);
+    const home = r.cameras.at(-1)!.zoom;
+    press("+");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
+    expect(v.regionFolded(floor, room)).toBe(false);
+    for (const d of desks) expect(v.collapsed(d), d).toBe(false);
+    press("-");
+    press("-");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeLessThan(home);
+    expect(v.regionFolded(floor, room)).not.toBe(false);
+    press("Home");
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe("self");
+  });
+
+  it("takes its count from foldAlike: 0 folds nothing so, and the room's four desks need four", async () => {
+    const at = async (foldAlike: number) => {
+      const { v } = open({ foldAlike }, inventoryDoc(), true, true);
+      await frame();
+      return v.regionFolded(floor, room);
+    };
+    expect(await at(0)).toBe(false);
+    expect(await at(4)).toBe("self");
+    expect(await at(5)).toBe(false);
+    // a count that is not a whole number from 0 up is the default
+    expect(await at(4.5)).toBe("self");
+    expect(await at(-1)).toBe("self");
   });
 });
 
