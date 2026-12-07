@@ -148,69 +148,18 @@ impl LeanChecker {
         let who = format!("the Lean checker {}", self.exe.display());
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut child = self.spawn().map_err(|e| format!("{who}: {e}"))?;
-        let group = child.id();
-        let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        let stdout = child.stdout.take().ok_or("no stdout")?;
-        let mut stderr = child.stderr.take().ok_or("no stderr")?;
-        // Write and drain stderr on their own threads, so no pipe fills
-        // while another is waited on.
-        let lines = cases.to_vec();
-        let writer = Helper::start(move || -> std::io::Result<()> {
-            for l in lines {
-                writeln!(stdin, "{l}")?;
-            }
-            Ok(())
-        });
-        let errors = Helper::start(move || {
-            let mut s = String::new();
-            let _ = stderr.read_to_string(&mut s);
-            s
-        });
-        let reader = Helper::start(move || -> std::io::Result<Vec<String>> {
-            BufReader::new(stdout).lines().collect()
-        });
+        let streams = Streams::start(&mut child, cases)?;
         let waited = match deadline {
             None => child.wait().map(Some),
             Some(deadline) => wait_until(&mut child, deadline),
         };
-        let (mut read, mut wrote, mut errs) = (None, None, None);
-        let mut gather = |by: Option<Instant>| {
-            read = read.take().or_else(|| reader.get(by));
-            wrote = wrote.take().or_else(|| writer.get(by));
-            errs = errs.take().or_else(|| errors.get(by));
-            read.is_some() && wrote.is_some() && errs.is_some()
-        };
-        // With a limit nothing waits past it. The streams close when the
-        // checker exits, unless a process it started still holds them: that
-        // process is in the checker's group, which a live member keeps in
-        // existence, so stopping the group reaches it. One that left the
-        // group cannot be reached, and its streams are abandoned.
-        let whole = match deadline {
-            None => gather(None),
-            Some(deadline) => {
-                let stopped = matches!(waited, Ok(None) | Err(_));
-                let by = if stopped {
-                    Instant::now() + GRACE
-                } else {
-                    deadline
-                };
-                gather(Some(by.max(Instant::now()))) || {
-                    stop_group(group);
-                    gather(Some(Instant::now() + GRACE))
-                }
-            }
-        };
-        if !whole {
+        let stopped = matches!(waited, Ok(None) | Err(_));
+        let Some((read, wrote, errors)) = streams.finish(deadline, stopped, child.id()) else {
             return Err(format!(
                 "{who}: its output stayed open after it exited, held by a process outside its \
                  group, and was abandoned"
             ));
-        }
-        let (read, wrote, errors) = (
-            read.unwrap_or_else(|| Ok(Vec::new())),
-            wrote.unwrap_or(Ok(())),
-            errs.unwrap_or_default(),
-        );
+        };
         let detail = |what: String| {
             let e = errors.trim();
             if e.is_empty() {
@@ -308,6 +257,80 @@ fn stop_group(id: u32) {
     }
     #[cfg(not(unix))]
     let _ = id;
+}
+
+/// The checker's three streams, each on its own thread, so no pipe fills
+/// while another is waited on.
+struct Streams {
+    writer: Helper<std::io::Result<()>>,
+    errors: Helper<String>,
+    reader: Helper<std::io::Result<Vec<String>>>,
+}
+
+impl Streams {
+    /// Write `cases` to `child` and read its output and its errors.
+    fn start(child: &mut Child, cases: &[String]) -> Result<Self, String> {
+        let mut stdin = child.stdin.take().ok_or("no stdin")?;
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let mut stderr = child.stderr.take().ok_or("no stderr")?;
+        let lines = cases.to_vec();
+        Ok(Self {
+            writer: Helper::start(move || {
+                for l in lines {
+                    writeln!(stdin, "{l}")?;
+                }
+                Ok(())
+            }),
+            errors: Helper::start(move || {
+                let mut s = String::new();
+                let _ = stderr.read_to_string(&mut s);
+                s
+            }),
+            reader: Helper::start(move || BufReader::new(stdout).lines().collect()),
+        })
+    }
+
+    /// What was read, whether every case was written, and the errors; `None`
+    /// when a stream was abandoned. With a `deadline` nothing waits past it
+    /// (past `GRACE` once the checker was `stopped`). The streams close when
+    /// the checker exits, unless a process it started still holds them: that
+    /// process is in the checker's group (led by `group`), which a live
+    /// member keeps in existence, so stopping the group reaches it. One that
+    /// left the group cannot be reached, and its streams are abandoned.
+    #[allow(clippy::type_complexity)]
+    fn finish(
+        self,
+        deadline: Option<Instant>,
+        stopped: bool,
+        group: u32,
+    ) -> Option<(std::io::Result<Vec<String>>, std::io::Result<()>, String)> {
+        let (mut read, mut wrote, mut errs) = (None, None, None);
+        let mut gather = |by: Option<Instant>| {
+            read = read.take().or_else(|| self.reader.get(by));
+            wrote = wrote.take().or_else(|| self.writer.get(by));
+            errs = errs.take().or_else(|| self.errors.get(by));
+            read.is_some() && wrote.is_some() && errs.is_some()
+        };
+        let whole = match deadline {
+            None => gather(None),
+            Some(deadline) => {
+                let by = if stopped {
+                    Instant::now() + GRACE
+                } else {
+                    deadline
+                };
+                gather(Some(by.max(Instant::now()))) || {
+                    stop_group(group);
+                    gather(Some(Instant::now() + GRACE))
+                }
+            }
+        };
+        if whole {
+            Some((read?, wrote?, errs?))
+        } else {
+            None
+        }
+    }
 }
 
 /// How long the streams are waited for once the checker has been stopped
