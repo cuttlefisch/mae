@@ -43,7 +43,7 @@ import {
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
 import { convexHull, placeLayerLabel, separateLayerLabels, type LayerBox } from "./layer-place";
-import { nearEdges, turnedBox, type EdgeAnchor } from "./edge-label";
+import { edgeAlong, labelAxis, turnedBox, type EdgeAnchor } from "./edge-label";
 import {
   clampCamera,
   dragMode,
@@ -1088,6 +1088,18 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     // collapsed to a count (B11) is one target at its centre, "Label · N",
     // lit by what it hides
     const lit = litCollapsed(collapse, paint.roles);
+    // one way for every region's label this frame (edge-label.ts)
+    const [ox, oy, oz] = bounds.centre;
+    const axis = labelAxis(
+      (
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ] as const
+      ).map(([x, z]) => renderer.project([ox + x, oy, oz + z])),
+    );
     for (const r of scene.regions) {
       const key = `${r.floor}\u0000${r.key}`;
       const label = regionLabels.get(key)!;
@@ -1129,9 +1141,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       // front edge of its block's top, inside it (Amendment 5)
       const p =
         seen && folded ? renderer.project([rectCentre(r)[0], top!, rectCentre(r)[1]]) : null;
-      const edges =
-        seen && !folded
-          ? nearEdges(
+      const edge =
+        seen && !folded && axis !== undefined
+          ? edgeAlong(
               (
                 [
                   [r.x, r.z],
@@ -1140,9 +1152,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
                   [r.x, r.z + r.d],
                 ] as const
               ).map(([x, z]) => renderer.project([x, top!, z])),
+              axis,
             )
-          : [];
-      const edge = edges[0];
+          : undefined;
       if (!p && !edge) {
         e.hidden = true;
         continue;
@@ -1160,20 +1172,28 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       let bx: { x: number; y: number; w: number; h: number };
       const alts: (At & { box: { x: number; y: number; w: number; h: number } })[] = [];
       if (edge) {
-        // EDGE_INSET in from the edge's left end: inside the block (its bottom
-        // on the edge), else outside it (its top on the edge); along the front
-        // edge first, then the other near edge
-        const along = (e: EdgeAnchor, inside: boolean) => {
+        // along the one edge, at one angle: EDGE_INSET in from its left end,
+        // inside the block (its bottom on the edge), then at its right end,
+        // then the same two outside it (its top on the edge). Never the other
+        // edge: a label that moved there ran at another angle than its
+        // neighbours' ("haphazard", the owner, 2026-12-07).
+        const along = (e: EdgeAnchor, inside: boolean, end: boolean) => {
           const [cos, sin] = [Math.cos(e.angle), Math.sin(e.angle)];
           const up = inside ? LABEL_H : 0;
+          const from = end ? Math.max(EDGE_INSET, e.length - EDGE_INSET - lw) : EDGE_INSET;
           const at = {
-            x: e.x + EDGE_INSET * cos + up * sin,
-            y: e.y + EDGE_INSET * sin - up * cos,
+            x: e.x + from * cos + up * sin,
+            y: e.y + from * sin - up * cos,
             angle: e.angle,
           };
           return { ...at, box: turnedBox(at.x, at.y, lw, LABEL_H, e.angle) };
         };
-        const tries = edges.flatMap((e) => [along(e, true), along(e, false)]);
+        const tries = [
+          along(edge, true, false),
+          along(edge, true, true),
+          along(edge, false, false),
+          along(edge, false, true),
+        ];
         const own = tries[0]!;
         ({ x, y, angle } = own);
         bx = own.box;

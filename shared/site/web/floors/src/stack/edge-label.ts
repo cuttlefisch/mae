@@ -19,6 +19,8 @@ export interface EdgeAnchor {
   angle: number;
   /** The edge's length on screen, in CSS px. */
   length: number;
+  /** Which side of the rectangle: edge i joins corners i and i + 1. Sides 0 and 2 run one way, 1 and 3 the other. */
+  side: number;
 }
 
 /**
@@ -43,16 +45,40 @@ export function nearEdges(corners: readonly (ScreenPt | null)[]): EdgeAnchor[] {
   const c = corners as ScreenPt[];
   let near = 0;
   for (let i = 1; i < 4; i++) if (c[i]!.y > c[near]!.y) near = i;
-  const edges = [
-    [c[near]!, c[(near + 1) % 4]!],
-    [c[(near + 3) % 4]!, c[near]!],
-  ].map(([a, b]) => {
+  const edges = (
+    [
+      [c[near]!, c[(near + 1) % 4]!, near],
+      [c[(near + 3) % 4]!, c[near]!, (near + 3) % 4],
+    ] as const
+  ).map(([a, b, side]) => {
     // run left to right, so the words are never upside down
-    const [l, r] = a!.x <= b!.x ? [a!, b!] : [b!, a!];
+    const [l, r] = a.x <= b.x ? [a, b] : [b, a];
     const angle = Math.atan2(r.y - l.y, r.x - l.x);
-    return { x: l.x, y: l.y, angle, length: Math.hypot(r.x - l.x, r.y - l.y) };
+    return { x: l.x, y: l.y, angle, length: Math.hypot(r.x - l.x, r.y - l.y), side };
   });
   return edges.filter((e) => e.length > 0).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle));
+}
+
+/**
+ * Which way every region's label runs this frame: 0 along the sides joining
+ * corners 0–1 and 2–3 (the x sides of a floor's rectangles), 1 along the
+ * others. Every rectangle on a floor is axis-aligned and the camera is
+ * orthographic, so one answer holds for all of them; asked per region, near
+ * a tie (a yaw of about 45°) neighbours picked different edges and their
+ * labels ran at two angles (the owner: "haphazard", 2026-12-07). The answer
+ * is the front edge's of a reference square; undefined when it is not on screen.
+ */
+export function labelAxis(square: readonly (ScreenPt | null)[]): 0 | 1 | undefined {
+  const e = nearEdges(square)[0];
+  return e === undefined ? undefined : ((e.side % 2) as 0 | 1);
+}
+
+/** The edge of the two at the lowest corner that runs along `axis` (`labelAxis`). */
+export function edgeAlong(
+  corners: readonly (ScreenPt | null)[],
+  axis: 0 | 1,
+): EdgeAnchor | undefined {
+  return nearEdges(corners).find((e) => e.side % 2 === axis);
 }
 
 /**

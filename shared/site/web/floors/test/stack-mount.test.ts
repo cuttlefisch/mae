@@ -1026,6 +1026,26 @@ describe("a region label's place in the label pass (B8, B11)", () => {
   });
 });
 
+describe("region labels run one way (Amendment 5)", () => {
+  // the fake projection ignores the yaw: x runs across the page and z down it,
+  // so a label on a z edge stands upright. At each yaw the rule is the same.
+  it("every shown open region's label runs at one angle, at any yaw", async () => {
+    const { v } = open({}, inventoryDoc(), true, true);
+    await frame();
+    for (const yaw of [32, 45, 135, 200, 300]) {
+      v.setCamera({ yaw });
+      await frame();
+      const turns = [
+        ...root.querySelectorAll<HTMLElement>('.mae-floors3d-region:not([data-collapsed="true"])'),
+      ]
+        .filter((e) => !e.hidden && e.isConnected)
+        .map((e) => e.style.transform || "level");
+      expect(turns.length, `yaw ${yaw}`).toBeGreaterThan(1);
+      expect(new Set(turns).size, `yaw ${yaw}: ${[...new Set(turns)].join(" | ")}`).toBe(1);
+    }
+  });
+});
+
 describe("Home's room for the floor labels", () => {
   // The inventory's stack, framed at Home as the mount frames it.
   const bounds = stackBounds(sceneFor(parseModel(inventoryDoc())));

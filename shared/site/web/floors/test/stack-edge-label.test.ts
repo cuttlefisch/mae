@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A region's label along its block's front edge (ADR-122 Amendment 5).
 import { describe, expect, it } from "vitest";
-import { frontEdge, turnedBox } from "../src/stack/edge-label";
+import { edgeAlong, frontEdge, labelAxis, turnedBox } from "../src/stack/edge-label";
 import { rng } from "./inventory";
 
 describe("frontEdge", () => {
@@ -94,5 +94,48 @@ describe("turnedBox", () => {
     // tight: each side touches a corner
     expect(Math.min(...cs.map((c) => c.x))).toBeCloseTo(b.x, 9);
     expect(Math.max(...cs.map((c) => c.y))).toBeCloseTo(b.y + b.h, 9);
+  });
+});
+
+describe("labelAxis and edgeAlong", () => {
+  /** A w by d rectangle at (cx, cy) turned by a and squashed, as a floor's is on screen. */
+  const rect = (cx: number, cy: number, w: number, d: number, a: number, squash = 0.5) =>
+    [
+      [0, 0],
+      [w, 0],
+      [w, d],
+      [0, d],
+    ].map(([x, z]) => ({
+      x: cx + x! * Math.cos(a) - z! * Math.sin(a),
+      y: cy + (x! * Math.sin(a) + z! * Math.cos(a)) * squash,
+    }));
+
+  it("gives every rectangle of one view its edge along one axis: one angle for all", () => {
+    const r = rng(11);
+    for (let i = 0; i < 200; i++) {
+      const a = r() * 2 * Math.PI;
+      const axis = labelAxis(rect(0, 0, 1, 1, a))!;
+      expect([0, 1]).toContain(axis);
+      const angles = Array.from({ length: 12 }, () => {
+        const e = edgeAlong(rect(r() * 800, r() * 600, 5 + r() * 200, 5 + r() * 200, a), axis)!;
+        expect(e.side % 2).toBe(axis);
+        return e.angle;
+      });
+      // the same direction for every rectangle, whatever its size and place
+      for (const g of angles) expect(g).toBeCloseTo(angles[0]!, 9);
+    }
+  });
+
+  it("near a tie the reference picks one axis, where each rectangle alone might pick either", () => {
+    // turned 45°: both near edges equally level; rectangles of different shapes
+    const a = Math.PI / 4 + 1e-12;
+    const axis = labelAxis(rect(0, 0, 1, 1, a))!;
+    const wide = edgeAlong(rect(0, 0, 300, 20, a), axis)!;
+    const deep = edgeAlong(rect(0, 0, 20, 300, a), axis)!;
+    expect(wide.angle).toBeCloseTo(deep.angle, 9);
+  });
+
+  it("gives nothing for a reference off screen", () => {
+    expect(labelAxis([null, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }])).toBeUndefined();
   });
 });
