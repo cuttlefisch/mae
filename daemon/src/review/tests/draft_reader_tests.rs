@@ -1,0 +1,274 @@
+//! ADR-113 Amendment 6: the draft-read grant. One viewer on one
+//! review-enabled KB, holding a published node with a newer draft (`n1`) and
+//! a node never approved (`n2`), is a reader, then a draft reader once the
+//! owner names it on `draft_readers`, then a reader again once it is taken
+//! off. Only the list changes between the phases, so each surface's answer
+//! moves with the list and nothing else. Writes stay refused throughout, and
+//! the list names bound people only.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::act_tests::policy;
+use super::published_view_tests::{approved, into_force};
+use super::*;
+use crate::collab_handler::tests::{dispatch_as, test_broadcaster};
+use crate::identity_binding::{Actor, BindingStore, BoundBy, Selector};
+
+/// What only the working copy says.
+const DRAFT: &str = "Draft text only a draft reader sees";
+
+/// The KB, with the viewer bound as a person (who alone may be named).
+async fn estate() -> Env {
+    let env = env().await;
+    let table = BindingStore::open_memory().unwrap();
+    let cli = Actor::Cli {
+        os_user: "test".into(),
+        command: "bind".into(),
+    };
+    table
+        .bind(
+            "https://idp.example",
+            "sub-viewer",
+            &env.viewer,
+            BoundBy::Admin,
+            &cli,
+            1,
+        )
+        .unwrap();
+    table
+        .set_kind(
+            &Selector::Fingerprint(env.viewer.clone()),
+            PrincipalKind::Person,
+            &cli,
+            2,
+        )
+        .unwrap();
+    env.store.set_bindings(Arc::new(table));
+    policy(&env, json!({})).await;
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    retitle(&env, "n1", DRAFT).await;
+    retitle(&env, "n2", DRAFT).await;
+    env
+}
+
+async fn draft_readers(env: &Env, list: Value) -> Result<Value, McpError> {
+    call(
+        env,
+        &env.owner,
+        "kb/review.set_policy",
+        json!({"kb_id": KB, "draft_readers": list}),
+    )
+    .await
+}
+
+async fn collab(env: &Env, who: &str, method: &str, params: Value) -> Value {
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let r = dispatch_as(
+        &env.store,
+        &test_broadcaster(),
+        None,
+        Some(who),
+        msg,
+        &mut HashSet::new(),
+    )
+    .await;
+    serde_json::to_value(&r).unwrap()
+}
+
+/// What the viewer gets on each surface the rule decides.
+struct Seen {
+    get_n1: String,
+    get_n2: Result<String, String>,
+    status_has_draft_flag: bool,
+    joins_published_only: bool,
+    fetch_n1: Value,
+    draft_blob: bool,
+}
+
+async fn seen(env: &Env) -> Seen {
+    let v = &env.viewer;
+    let n = |id: &str| json!({"kb_id": KB, "node_id": id});
+    let get = |id: &'static str| call(env, v, "kb/query.get", n(id));
+    let title = |r: Result<Value, McpError>| r.map(|x| x["title"].as_str().unwrap().to_string());
+    let status = call(env, v, "kb/review.status", n("n1")).await;
+    let join = collab(env, v, "kb/join", json!({"kb_id": KB})).await;
+    let fetch = collab(env, v, "kb/node_fetch", n("n1")).await;
+    let unpublished = hex::encode([9u8; 32]);
+    Seen {
+        get_n1: title(get("n1").await).unwrap(),
+        get_n2: title(get("n2").await).map_err(|e| kind(&e)),
+        status_has_draft_flag: status.is_ok_and(|s| s["draft"].is_boolean()),
+        joins_published_only: join["result"]["published_view_only"] == true,
+        fetch_n1: fetch["result"].clone(),
+        draft_blob: crate::review::published::reader_may_fetch_blob(
+            &env.store,
+            KB,
+            v,
+            &unpublished,
+        )
+        .await,
+    }
+}
+
+/// The grant, on and off again, on every surface the rule decides. Kills
+/// ignoring the list in `published_view::is_reader` (query, join, fetch,
+/// blobs) or in `Gated::reader` (review status), and dropping it on write.
+#[tokio::test]
+async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
+    let env = estate().await;
+    let reader = seen(&env).await;
+    assert_eq!(reader.get_n1, "Approved n1");
+    assert_eq!(reader.get_n2, Err("node_not_in_kb".into()));
+    assert!(!reader.status_has_draft_flag);
+    assert!(reader.joins_published_only);
+    assert_eq!(reader.fetch_n1["published_view_only"], true);
+    assert!(!reader.draft_blob);
+
+    let set = draft_readers(&env, json!([{"member": env.viewer}]))
+        .await
+        .unwrap();
+    assert_eq!(
+        set["policy"]["draft_readers"],
+        json!([{"member": env.viewer}])
+    );
+    let ev = event_objects(&env).await;
+    assert_eq!(
+        ev.last().unwrap()["payload"]["draft_readers"],
+        json!([{"member": env.viewer}]),
+        "the grant is an event in the chain"
+    );
+    let granted = seen(&env).await;
+    assert_eq!(
+        granted.get_n1, DRAFT,
+        "the working copy, not the published one"
+    );
+    assert_eq!(
+        granted.get_n2,
+        Ok(DRAFT.to_string()),
+        "a node never approved"
+    );
+    assert!(granted.status_has_draft_flag);
+    assert!(!granted.joins_published_only);
+    assert_ne!(
+        granted.fetch_n1["published_view_only"], true,
+        "{}",
+        granted.fetch_n1
+    );
+    assert!(granted.draft_blob);
+
+    draft_readers(&env, json!([])).await.unwrap();
+    let again = seen(&env).await;
+    assert_eq!(
+        again.get_n1, "Approved n1",
+        "off the list: back to published"
+    );
+    assert_eq!(again.get_n2, Err("node_not_in_kb".into()));
+    assert!(!again.status_has_draft_flag && again.joins_published_only && !again.draft_blob);
+}
+
+/// A client opens a document link published-first (Q6): asked for the
+/// published view, a draft reader gets the in-force revision where there is
+/// one, and for a node never approved the same `node_not_in_kb` a missing node
+/// gets, so only the working view, asked next, tells the draft apart.
+#[tokio::test]
+async fn a_draft_reader_asks_published_first_and_falls_back_to_the_draft() {
+    let env = estate().await;
+    draft_readers(&env, json!([{"member": env.viewer}]))
+        .await
+        .unwrap();
+    let get = |id: &str, view: &str| {
+        call(
+            &env,
+            &env.viewer,
+            "kb/query.get",
+            json!({"kb_id": KB, "node_id": id, "view": view}),
+        )
+    };
+    let n1 = get("n1", "published").await.unwrap();
+    assert_eq!(n1["title"], "Approved n1", "in force wins over the draft");
+    let never = get("n2", "published").await.unwrap_err();
+    let missing = get("n-none", "published").await.unwrap_err();
+    assert_eq!(kind(&never), "node_not_in_kb");
+    assert_eq!(kind(&missing), kind(&never));
+    assert_eq!(
+        never.message.replace("n2", "<id>"),
+        missing.message.replace("n-none", "<id>"),
+        "a node never approved answers as a missing one"
+    );
+    assert_eq!(get("n2", "working").await.unwrap()["title"], DRAFT);
+    assert_eq!(
+        kind(&get("n-none", "working").await.unwrap_err()),
+        "node_not_in_kb"
+    );
+}
+
+/// The grant is to read: a draft reader's edit is still refused for its role.
+/// Kills a grant that also lifted the role gate.
+#[tokio::test]
+async fn a_draft_reader_still_cannot_write() {
+    let env = estate().await;
+    draft_readers(&env, json!([{"member": env.viewer}]))
+        .await
+        .unwrap();
+    let update = mae_sync::encoding::update_to_base64(&[0u8, 0]);
+    let r = collab(
+        &env,
+        &env.viewer,
+        "kb/node_update",
+        json!({"kb_id": KB, "node_id": "n1", "update": update}),
+    )
+    .await;
+    assert_eq!(r["error"]["data"]["kind"], "role_forbidden", "{r}");
+    let e = call(
+        &env,
+        &env.editor,
+        "kb/query.get",
+        json!({"kb_id": KB, "node_id": "n1"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e["title"], DRAFT, "nothing was written over the draft");
+}
+
+/// The list names bound people, as members (G2): a group, a member bound as
+/// no person, and a non-fingerprint (an agent's principal) are each refused,
+/// recording nothing. Kills accepting groups, and leaving the list out of
+/// the person check.
+#[tokio::test]
+async fn the_list_names_bound_people_only() {
+    let env = estate().await;
+    let before = event_objects(&env).await.len();
+    let group = draft_readers(&env, json!([{"group": "staff"}])).await;
+    assert_eq!(err_kind(group), "invalid_params");
+    let unbound = fp("someone");
+    let e = draft_readers(&env, json!([{"member": unbound}]))
+        .await
+        .unwrap_err();
+    assert_eq!(kind(&e), "performer_not_person");
+    assert_eq!(e.data.as_deref().unwrap()["member"], json!(unbound));
+    let agent = draft_readers(&env, json!([{"member": "agent:helper"}])).await;
+    assert_eq!(err_kind(agent), "invalid_params");
+    assert_eq!(event_objects(&env).await.len(), before, "nothing recorded");
+    assert!(!seen(&env).await.status_has_draft_flag, "still a reader");
+}
+
+/// Only the owner sets the list. Kills a grant anyone could give themselves.
+#[tokio::test]
+async fn only_the_owner_grants_draft_reading() {
+    let env = estate().await;
+    for who in [&env.editor, &env.viewer] {
+        let r = call(
+            &env,
+            who,
+            "kb/review.set_policy",
+            json!({"kb_id": KB, "draft_readers": [{"member": env.viewer}]}),
+        )
+        .await;
+        assert_eq!(err_kind(r), "role_forbidden");
+    }
+    assert_eq!(seen(&env).await.get_n1, "Approved n1");
+}

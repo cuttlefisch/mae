@@ -212,10 +212,13 @@ pub(crate) struct Gated {
 pub(crate) const PUBLISHED_STATES: &[&str] = &["in_force", "superseded", "derogated"];
 
 impl Gated {
-    /// ADR-113 Amendment 5 P1: the caller is a reader of this KB (below
-    /// editor, with review on).
-    pub(crate) fn reader(&self) -> bool {
-        self.policy.review_enabled && !self.role.includes(SyncRole::Editor)
+    /// ADR-113 Amendment 5 P1: `principal`, the caller, is a reader of this
+    /// KB (below editor, with review on), unless the KB's draft-read list
+    /// names it (Amendment 6, G3).
+    pub(crate) fn reader(&self, principal: Option<&str>) -> bool {
+        self.policy.review_enabled
+            && !self.role.includes(SyncRole::Editor)
+            && !self.policy.reads_drafts(principal)
     }
 
     /// Whether `principal` is named on this KB's reviewer or approver list as

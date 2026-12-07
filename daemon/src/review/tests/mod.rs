@@ -19,6 +19,7 @@ mod act_tests;
 mod approver_upload_tests;
 mod attach_tests;
 mod chain_store_tests;
+mod draft_reader_tests;
 mod fixture_shape_tests;
 mod freeze_race_tests;
 mod gate_tests;

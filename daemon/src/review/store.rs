@@ -27,7 +27,8 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
      approval_record TEXT NOT NULL,
      code_prefixes TEXT NOT NULL,
      reviewers TEXT NOT NULL DEFAULT '[]',
-     approvers TEXT NOT NULL DEFAULT '[]'
+     approvers TEXT NOT NULL DEFAULT '[]',
+     draft_readers TEXT NOT NULL DEFAULT '[]'
  );
  CREATE TABLE IF NOT EXISTS kb_review_requests (
      ord INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -162,7 +163,8 @@ pub(crate) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
     }
     // PR-5 adds the performer lists to a table PR-4 shipped: an existing
     // database gains the columns, empty (no performer: fail-closed, D3).
-    for col in ["reviewers", "approvers"] {
+    // Amendment 6 adds the draft readers the same way: empty, nobody.
+    for col in ["reviewers", "approvers", "draft_readers"] {
         if !has_column(conn, "kb_review_policy", col)? {
             conn.execute(format!(
                 "ALTER TABLE kb_review_policy ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
@@ -260,6 +262,9 @@ pub struct Policy {
     /// Who may approve, put into force, derogate and withdraw an approval
     /// (D3, C2). Empty: nobody (fail-closed).
     pub approvers: Vec<Performer>,
+    /// Amendment 6: who reads this KB's drafts below the editor role.
+    /// Members only, each bound as a person (G2). Empty: nobody.
+    pub draft_readers: Vec<Performer>,
     /// B7: `approve` must carry the revision's current rendered PDF's hash.
     pub approval_requires_rendered_pdf: bool,
     /// B7, C4, E8 (PR-8): every controlled and administrative act needs a
@@ -268,6 +273,18 @@ pub struct Policy {
     /// E8: this KB's window, seconds; `None` is the operator's. Never longer
     /// than the operator's, never under 60.
     pub reauth_max_age_secs: Option<u64>,
+}
+
+impl Policy {
+    /// Amendment 6, G3: `principal` is on this KB's draft-read list, so it is
+    /// no reader (P1) whatever its role below editor.
+    pub(crate) fn reads_drafts(&self, principal: Option<&str>) -> bool {
+        principal.is_some_and(|p| {
+            self.draft_readers
+                .iter()
+                .any(|x| matches!(x, Performer::Member(m) if m == p))
+        })
+    }
 }
 
 impl Default for Policy {
@@ -282,6 +299,7 @@ impl Default for Policy {
             code_prefixes: Vec::new(),
             reviewers: Vec::new(),
             approvers: Vec::new(),
+            draft_readers: Vec::new(),
             approval_requires_rendered_pdf: false,
             approval_requires_mfa: false,
             reauth_max_age_secs: None,
@@ -292,8 +310,8 @@ impl Default for Policy {
 pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, StorageError> {
     let mut stmt = conn.prepare(
         "SELECT review_enabled, in_force_on_approval, required_acts, approval_record,
-                code_prefixes, reviewers, approvers, approval_requires_rendered_pdf,
-                approval_requires_mfa, reauth_max_age_secs
+                code_prefixes, reviewers, approvers, draft_readers,
+                approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs
          FROM kb_review_policy WHERE kb_id = ?1",
     )?;
     stmt.bind((1, kb_id))?;
@@ -313,6 +331,8 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
             .ok_or_else(|| bad("reviewers"))?,
         approvers: performers_from(&stmt.read::<String, _>("approvers")?)
             .ok_or_else(|| bad("approvers"))?,
+        draft_readers: performers_from(&stmt.read::<String, _>("draft_readers")?)
+            .ok_or_else(|| bad("draft_readers"))?,
         approval_requires_rendered_pdf: stmt.read::<i64, _>("approval_requires_rendered_pdf")? != 0,
         approval_requires_mfa: stmt.read::<i64, _>("approval_requires_mfa")? != 0,
         reauth_max_age_secs: stmt
@@ -331,8 +351,8 @@ pub(crate) fn put_policy(
         "INSERT OR REPLACE INTO kb_review_policy
          (kb_id, review_enabled, in_force_on_approval, required_acts, approval_record, code_prefixes,
           reviewers, approvers, approval_requires_rendered_pdf, approval_requires_mfa,
-          reauth_max_age_secs)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+          reauth_max_age_secs, draft_readers)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, i64::from(p.review_enabled)))?;
@@ -358,6 +378,7 @@ pub(crate) fn put_policy(
         .reauth_max_age_secs
         .map(|w| i64::try_from(w).unwrap_or(i64::MAX));
     stmt.bind((11, window))?;
+    stmt.bind((12, performers_json(&p.draft_readers).as_str()))?;
     stmt.next()?;
     Ok(())
 }

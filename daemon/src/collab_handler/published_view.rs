@@ -129,7 +129,7 @@ pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
 
 /// Whether `principal` is a reader of `kb_id` now (A5 P1): a MEMBER below
 /// `editor` whom the KB admits to read over `transport`, on a plaintext KB
-/// with review on. Anyone the KB does not admit (a non-member, a blocked or
+/// with review on, and not on its draft-read list (A6 G3). Anyone the KB does not admit (a non-member, a blocked or
 /// expired member, a transport the KB refuses) is not a reader: the access
 /// gates refuse it with their own kind, and answering it
 /// `published_view_only` would tell it the KB has review on. The loopback operator (no principal) is
@@ -167,7 +167,24 @@ pub(crate) async fn is_reader(
     if kb_is_e2e(doc_store, kb_id, &coll).await {
         return false;
     }
-    review_on(doc_store, kb_id).await
+    published_only(doc_store, kb_id, principal).await
+}
+
+/// Whether review is on for `kb_id` and its draft-read list leaves
+/// `principal` off (A5 P1, A6 G3). A policy that cannot be read reads as on,
+/// with nobody on the list: fail closed.
+async fn published_only(doc_store: &DocStore, kb_id: &str, principal: &str) -> bool {
+    let kb = kb_id.to_string();
+    let policy = doc_store
+        .review_read(move |c| crate::review::store::policy(c, &kb))
+        .await;
+    match policy {
+        Ok(p) => p.review_enabled && !p.reads_drafts(Some(principal)),
+        Err(e) => {
+            warn!(kb_id, error = %e, "published view: review policy unreadable; read as on");
+            true
+        }
+    }
 }
 
 /// The refusal a reader gets, whatever it asked for.

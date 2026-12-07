@@ -10,7 +10,8 @@ whole request; a per-KB policy makes the signed PDF the interim record of approv
 acts before #727; revisions never deleted; the second-factor check, the method shapes, the event-log
 export and every refusal kind pinned, with fixtures. Built so far (2026-11-25): PR-4 of the build
 sequence, the revision record, the request and the event chain; everything else is still proposed. Amendment 5 (2026-11-28, proposed): a reader of a review-enabled KB has the
-published view only, on every surface, deny-by-default per read method.
+published view only, on every surface, deny-by-default per read method. Amendment 6 (2026-12-07): the owner
+may name people on a KB's `draft_readers` list, who read drafts without the editor role.
 **Relates to:** ADR-106 (node version history is a local audit trail — revisions follow the same
 placement), ADR-101 / ADR-103 (agent-made links held for human review — becomes a case of this
 ADR), ADR-098 (durable identity; its service-account binding is where an agent principal is
@@ -1116,7 +1117,7 @@ wire (storage column names are the build's to choose):
 | `kb/review.pending` (read) | `kb_id, cursor?, limit?` | `{kb_id, requests, next_cursor}` | a reader of the KB |
 | `kb/review.in_force` (read) | `kb_id, cursor?, limit?` | `{kb_id, rows:[{code, title, rev, state, since, approver, publisher, type, marking, node_id, revision_id, imported}], next_cursor}` | a reader of the KB |
 | `kb/review.events` (read) | `kb_id, cursor?, limit?` | `{kb_id, header, events, head, next_cursor}` (E10) | the owner and ADR-117 D9's auditor |
-| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, approval_requires_mfa, approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
+| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, draft_readers` (Amendment 6), `approval_requires_mfa, approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
 | `kb/review.set_code` | `kb_id, node_id, doc_code` | `{event_id, doc_code}` | the owner |
 
 Field notes:
@@ -1439,6 +1440,59 @@ client. A daemon cannot unsend it, any more than a removed member's earlier copy
 - **A declared mutant per path**, and one independent review before merge.
 - **A fixture for clients**, `docs/verification/fixtures/review-api/reader_view.json`: the reader's
   answer on each surface.
+
+## Amendment 6 (2026-12-07): the draft-read grant
+
+**The case.** A documentation KB holds procedures the approving committee has not approved yet. The
+people who carry out those procedures follow them from their task links, and must read them while
+they are drafts. Amendment 5 gives them two options, and both are wrong:
+- leave them viewers, so every link answers "not yet published";
+- make them editors, so they can change what they only need to read.
+
+The owner (2026-12-07) decided a third: **a grant to read drafts, without the right to edit them.** Two
+alternatives were rejected:
+- Counting a page as in force because it is published on today's site would record unapproved
+  procedures as in force, against the record of approval.
+- A "published for consultation" state would show unapproved text to every reader.
+
+**What changes.**
+
+- **G1. The list.** The review policy gains `draft_readers`: who reads this KB's drafts. It is set
+  through `kb/review.set_policy` like `reviewers` and `approvers`:
+  - by the owner only, under E8's second factor;
+  - each change is a `policy_changed` event in the chain;
+  - empty by default.
+- **G2. Members only, people only.** Each entry is `{"member": fingerprint}`, bound as a person
+  (`performer_not_person` otherwise). A `{"group": …}` entry is refused (`invalid_params`). The read
+  paths that decide who is a reader do not carry sign-in groups (`kb/query.*`, collab), so a group
+  entry could not be honoured on every surface. A grant honoured on some surfaces and not others is
+  the inconsistency P3 forbids.
+- **G3. The rule.** P1's reader becomes: a principal whose role is below `editor` on a KB with review
+  on, **and who is not on `draft_readers`.** Someone on the list is therefore served exactly as a
+  viewer on a KB with review off: the working copy on every read path, drafts included, and the
+  review status with its `draft` flag. A client can mark a draft «Borrador». Nothing else changes:
+  - writes stay role-gated, so the list gives no edit;
+  - the gates before P1 (membership, block, expiry, transport, E2E) still decide first, so the list
+    gives no access to a KB the person cannot already read;
+  - the list is read per request, like the role (P5). Removing someone takes effect at their next
+    read and their next delivery.
+- **G4. Agents.** An agent acting for a person on the list (ADR-118) is not on it: its principal is
+  `agent:<id>`, and the list names people only. It stays a reader. That fails closed. A delegation
+  that carries the grant would be a change of its own, with its own tests.
+- **G5. One place.** The rule is decided where P1 already is: `published_view::is_reader` for collab,
+  `kb/query.*`, the floor model and blobs, and `Gated::reader` for `kb/review.*`. No surface gains a
+  check of its own.
+
+**Proven by.** A reader and a draft reader on the same review-enabled KB, holding a draft newer than
+its published revision and a node never approved:
+- the draft reader gets the draft on `kb/query.get`, on the review status and on a draft-only blob;
+- the reader gets the published content or the refusal;
+- the draft reader's write is still refused;
+- a group entry and an agent principal are refused;
+- removing the draft reader returns them to the published view on their next read.
+
+Each test is shown to fail with the list ignored (a declared mutant). The change gets one independent
+review before merge.
 
 ## Build sequence (2026-11-16)
 

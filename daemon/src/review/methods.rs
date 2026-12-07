@@ -554,6 +554,18 @@ fn proposed_policy(
     if let Some(l) = performer_list(params, "approvers")? {
         p.approvers = l;
     }
+    if let Some(l) = performer_list(params, "draft_readers")? {
+        // Amendment 6, G2: members only. The read paths that decide who is a
+        // reader carry no sign-in groups, so a group could not be honoured
+        // on every surface.
+        if l.iter().any(|x| matches!(x, Performer::Group(_))) {
+            return Err(McpError::invalid_params(
+                "draft_readers",
+                "draft_readers names members only: an array of {\"member\": fingerprint}".into(),
+            ));
+        }
+        p.draft_readers = l;
+    }
     if let Some(r) = optional_str(params, "approval_record")? {
         if !RECORDS.contains(&r) {
             return Err(McpError::invalid_params(
@@ -605,6 +617,7 @@ fn policy_json(p: &Policy) -> Value {
         "required_acts": p.required_acts,
         "reviewers": p.reviewers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "approvers": p.approvers.iter().map(Performer::to_json).collect::<Vec<_>>(),
+        "draft_readers": p.draft_readers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "approval_requires_mfa": p.approval_requires_mfa,
         "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
         "approval_record": p.approval_record,
@@ -800,6 +813,7 @@ fn named_members_are_persons(store: &DocStore, p: &Policy) -> Result<(), McpErro
         .reviewers
         .iter()
         .chain(&p.approvers)
+        .chain(&p.draft_readers)
         .filter_map(|x| match x {
             Performer::Member(m) => Some(m),
             Performer::Group(_) => None,
