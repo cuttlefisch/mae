@@ -656,6 +656,9 @@ Source: `shared/verify/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `api` | mod |
+| `assemble` | mod |
+| `assemble_close` | mod |
+| `assemble_fs` | mod |
 | `basis` | mod |
 | `cert` | mod |
 | `define` | mod |
