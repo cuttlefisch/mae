@@ -50,7 +50,7 @@ async fn call(doc_store: &DocStore, method: &str, params: Value) -> Value {
         method,
         &params,
         doc_store,
-        Some(LIST_VIEWER),
+        crate::collab_handler::Caller::keyed(Some(LIST_VIEWER)),
         generous_limits(),
     )
     .await

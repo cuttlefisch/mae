@@ -187,7 +187,7 @@ replace = '''            kind: VersionKind::Edit,'''
 id = "daemon-review-pr4/switch-unchecked"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(with_review_off_a_request_is_refused_and_readers_see_what_they_saw) | test(with_review_off_every_review_method_but_set_policy_is_refused)"
+filter = "test(with_review_off_a_request_is_refused_and_readers_see_what_they_saw) | test(with_review_off_every_review_method_but_set_policy_and_policy_is_refused)"
 ref = "D3: with review off, kb/review.* refuses review_not_enabled"
 [[mutant.edit]]
 file = "daemon/src/review/mod.rs"

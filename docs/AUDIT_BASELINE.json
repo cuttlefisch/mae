@@ -1091,7 +1091,7 @@
       "max_nesting": 4
     },
     "daemon/src/collab_handler/mod.rs": {
-      "max_fn_lines": 498,
+      "max_fn_lines": 502,
       "max_nesting": 4
     },
     "daemon/src/collab_handler/sync_methods.rs": {
@@ -1209,6 +1209,10 @@
     "daemon/src/tests/kb_query_cross_kb_isolation_tests.rs": {
       "max_fn_lines": 186,
       "max_nesting": 4
+    },
+    "daemon/src/tests/kb_query_param_tests.rs": {
+      "max_fn_lines": 86,
+      "max_nesting": 2
     },
     "daemon/src/tests/kb_socket_malformed_and_disconnect_tests.rs": {
       "max_fn_lines": 86,

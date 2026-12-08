@@ -611,7 +611,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `author_cannot_approve` | The caller is an author of the revision (an editor since its last approval, or its requester). A soft block: acknowledged with `acknowledge_self_approval: true` and an `override_reason`, the act goes ahead and records the override. | every `kb/review.*` act | — |
 | `authors_unknown` | Who wrote the revision cannot be established (an unattested seed or another unattributed write). A soft block: `acknowledge_unknown_authors: true` and an `override_reason`. | every `kb/review.*` act | — |
 | `agent_forbidden` | An agent never acts on a revision, acknowledged or not. | every `kb/review.*` act | — |
-| `performer_not_person` | A named member on a reviewer or approver list is not bound as a person. | `kb/review.set_policy` | `member` |
+| `performer_not_person` | A named member on a reviewer, approver or draft-reader list is not bound as a person. | `kb/review.set_policy` | `member` |
+| `group_performer_required` | A KB this daemon owns is an organisation's: its reviewer, approver and draft-reader lists name directory groups only, and a named member is refused (ADR-113 Amendment 6). | `kb/review.set_policy`, `mae-daemon kb review set-policy` | `list`, `member` |
 | `set_incomplete` | A set enters into force whole: some members are not approved yet. | `kb/review.enter_into_force` | `missing` |
 | `signed_pdf_required` | Under the `signed_pdf` approval record, entry into force waits for the signed PDF of each member. | `kb/review.enter_into_force` | `missing` |
 | `source_mismatch` | A rendered PDF declares a source that is not the revision's frozen source (`expected`). | `kb/review.attach_rendered_pdf` | `expected` |
@@ -769,8 +770,10 @@ mae-daemon token mint --config daemon.toml --sub 'SHA256:…member-fingerprint�
   answer is `400`, `kind: "protocol_unsupported"`, with a `supported` list. The `101` selects
   `mae.v1` only.
 - **The session.** The first frame is the notification `session/hello {protocol, principal,
-  auth_deadline, limits: {max_frame_bytes, max_open_docs}}`; `auth_deadline`, everywhere it
-  appears, is an RFC 3339 UTC string. Every frame is then authorized against its own document's KB
+  auth_deadline, limits: {max_frame_bytes, max_open_docs}, content_ops: {signed}}`; `auth_deadline`,
+  everywhere it appears, is an RFC 3339 UTC string. `content_ops.signed` is `"required"` when
+  `[collab.auth] require_signed_content_ops` is on, so an unsigned content op is refused
+  `signature_required`, and `"optional"` otherwise: a client signs by it, with no list of its own. Every frame is then authorized against its own document's KB
   by the same checks as on the collab listener; the socket holds no grant of its own.
   `kb/query.self_token` is refused on a socket (`self_issue_disabled`): a bearer session must not
   mint its own successor. Requests are charged to the principal's tenant as on the other listeners.
@@ -1446,8 +1449,8 @@ A seed writes as the daemon, which names no person, so a publication review (ADR
 who wrote seeded content: approving it then needs the approver to acknowledge unknown authors. When
 you know who wrote it, give `--author <SHA256:…>` (the member's key fingerprint) to the apply or the
 update. Each node the seed writes is recorded with that author, and the KB's review log gains an
-`authorship_attested` event naming the node, the author, the commit and you (the operator, from
-`$USER`). The review then counts that member as an author of the seeded content, so their own
+`authorship_attested` event naming the node, the author, the commit and you (the operator; see
+"Who an operator act names" below). The review then counts that member as an author of the seeded content, so their own
 approval is a self-approval and anyone else's is not.
 
 The attestation covers only the writes it was given on. An `--update` without `--author` makes the
@@ -1488,8 +1491,22 @@ and two pages of one import may not name the same code. Only regular files are r
 with a `.` part is refused.
 Running the same import twice is therefore refused the second time. The approver is recorded by name, as
 an attested fact (no one approved in MAE), and the import is one signed `import` event in the KB's review
-chain naming you (`$USER`), the `import_hash` and the manifest's sha256. Imported revisions are recorded
+chain naming you (the operator; see "Who an operator act names" below), the `import_hash` and the manifest's sha256. Imported revisions are recorded
 with `approval_record: "signed_pdf"`.
+
+### Who an operator act names
+
+Every operator command that records an act (`kb seed --author`, `kb import`, `kb review set-policy`,
+`identity` bindings, the activity export) names the operator who ran it. Run each one on your own
+admin account through `sudo -u <daemon account> mae-daemon …`: `sudo` sets `SUDO_USER` to your
+account, and the record names you. Without `sudo`, the record names the account the command runs as,
+read from the effective uid, never from `$USER`, which any caller can set.
+
+The name is a claim, not proof: whoever can run commands as the daemon's account can set
+`SUDO_USER`. The sudo log, kept apart from the daemon, is the proof (ENS op.exp.8); the record says
+whom to look for in it. A shell reached through `sudo -i` or `su -` carries no `SUDO_USER`, so its
+acts name the daemon's account: run each command through `sudo -u` directly. A `SUDO_USER` that is no
+login name (a space, a colon, a control character, over 64 bytes) is not recorded.
 
 ### Members of a seeded KB: `mae-daemon kb member`
 

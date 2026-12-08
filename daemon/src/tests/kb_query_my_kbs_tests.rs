@@ -53,7 +53,7 @@ async fn my_kbs(doc_store: &DocStore, principal: Option<&str>) -> Value {
         "kb/query.my_kbs",
         &json!({}),
         doc_store,
-        principal,
+        crate::collab_handler::Caller::keyed(principal),
         generous_limits(),
     )
     .await
@@ -178,7 +178,7 @@ async fn every_listed_kb_is_one_capabilities_admits() {
                 "kb/query.capabilities",
                 &json!({"kb_id": kb}),
                 &doc_store,
-                Some(who),
+                crate::collab_handler::Caller::keyed(Some(who)),
                 generous_limits(),
             )
             .await;

@@ -57,6 +57,10 @@ pub(crate) struct TicketGrant {
     /// Minted by a bound identity-provider token: redemption re-reads the
     /// binding (ADR-099 Amendment 2, E1).
     pub bound_idp: bool,
+    /// The minting token's IdP sign-in groups, which the session decides
+    /// draft-read grants by group against (ADR-113 Amendment 6). Empty for a
+    /// daemon-issued token.
+    pub groups: Vec<String>,
 }
 
 /// The principal already holds its quota of unused tickets.
@@ -116,7 +120,7 @@ impl TicketStore {
         rand::Rng::fill_bytes(&mut rand::rng(), &mut bytes);
         // base64url without padding: 43 characters, every one a valid
         // subprotocol token character (RFC 7230 `tchar`), as the client's
-        // script (`tests/data/c-script-v3.json`) expects.
+        // script (`tests/data/c-script-v4.json`) expects.
         let ticket = data_encoding::BASE64URL_NOPAD.encode(&bytes);
         entries.insert(
             key(&ticket),

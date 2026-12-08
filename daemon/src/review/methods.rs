@@ -3,7 +3,7 @@
 //! `approval_record`, code prefixes) and `.set_code`. Each change and its
 //! event commit in one transaction (D7), or neither does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::Role as SyncRole;
@@ -475,6 +475,63 @@ fn performer_list(params: &Value, name: &str) -> Result<Option<Vec<Performer>>, 
     Ok(Some(list))
 }
 
+/// Most group labels a policy keeps: one for every performer its three lists
+/// can name.
+const MAX_GROUP_LABELS: usize = 3 * MAX_PERFORMERS;
+/// Largest group label, in UTF-8 bytes: a title, as long as a set name.
+const MAX_GROUP_LABEL_BYTES: usize = super::MAX_SET_NAME_BYTES;
+
+/// `group_labels`, if given: `{group id: display name}`, replacing the whole
+/// map. Each id is a performer-sized string, each name non-empty, without
+/// control characters, at most [`MAX_GROUP_LABEL_BYTES`].
+fn group_labels(params: &Value) -> Result<Option<BTreeMap<String, String>>, McpError> {
+    let Some(v) = params.get("group_labels") else {
+        return Ok(None);
+    };
+    let bad = || {
+        McpError::invalid_params(
+            "group_labels",
+            "group_labels must map each group id to a non-empty display name".into(),
+        )
+    };
+    let o = v.as_object().ok_or_else(bad)?;
+    if o.len() > MAX_GROUP_LABELS {
+        return Err(over_limit(
+            "group_labels",
+            format!("group_labels names at most {MAX_GROUP_LABELS} groups"),
+            MAX_GROUP_LABELS,
+        ));
+    }
+    let mut out = BTreeMap::new();
+    for (g, l) in o {
+        let l = l.as_str().ok_or_else(bad)?;
+        if !shown_text(g) || !shown_text(l) {
+            return Err(bad());
+        }
+        within_bytes("group_labels", g, MAX_PERFORMER_BYTES)?;
+        within_bytes("group_labels", l, MAX_GROUP_LABEL_BYTES)?;
+        out.insert(g.clone(), l.to_string());
+    }
+    Ok(Some(out))
+}
+
+/// Whether `s` may be shown to members as an id or a name: not blank, and
+/// without control or invisible formatting characters (bidirectional
+/// overrides, zero-width marks) that could make it read as another.
+fn shown_text(s: &str) -> bool {
+    !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || invisible_format(c))
+}
+
+/// The Unicode format characters (`Cf`) a label could hide or reorder text
+/// with: the soft hyphen, the Arabic letter mark, the Mongolian vowel
+/// separator, zero-width and directional marks, embeddings and isolates,
+/// invisible operators, and the byte-order mark.
+fn invisible_format(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}')
+}
+
 /// E8: a KB's window may only shorten the operator's `op_max`, and never go
 /// under 60 seconds (the clock leeway).
 fn reauth_window(params: &Value, op_max: u64) -> Result<Option<Option<u64>>, McpError> {
@@ -554,6 +611,12 @@ fn proposed_policy(
     if let Some(l) = performer_list(params, "approvers")? {
         p.approvers = l;
     }
+    if let Some(l) = performer_list(params, "draft_readers")? {
+        p.draft_readers = l;
+    }
+    if let Some(m) = group_labels(params)? {
+        p.group_labels = m;
+    }
     if let Some(r) = optional_str(params, "approval_record")? {
         if !RECORDS.contains(&r) {
             return Err(McpError::invalid_params(
@@ -605,6 +668,8 @@ fn policy_json(p: &Policy) -> Value {
         "required_acts": p.required_acts,
         "reviewers": p.reviewers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "approvers": p.approvers.iter().map(Performer::to_json).collect::<Vec<_>>(),
+        "draft_readers": p.draft_readers.iter().map(Performer::to_json).collect::<Vec<_>>(),
+        "group_labels": p.group_labels,
         "approval_requires_mfa": p.approval_requires_mfa,
         "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
         "approval_record": p.approval_record,
@@ -640,7 +705,7 @@ pub(super) async fn set_policy(
 }
 
 /// Who changes a review policy.
-enum PolicyActor {
+pub(super) enum PolicyActor {
     /// The KB's owner, signed in through the OAuth listener: E8 applies.
     Person(ValidatedPrincipal),
     /// The local operator through `mae-daemon kb review set-policy`, on a KB
@@ -702,12 +767,16 @@ async fn change_policy(
     // writer, so a concurrent change is never silently overwritten.
     let op = store.step_up_rule();
     let (proposed, _) = proposed_policy(&g.policy, params, op.max_age_secs)?;
+    let org = g.coll.owner() == signer(store)?.fingerprint();
+    if org {
+        groups_only(&proposed)?;
+    }
     named_members_are_persons(store, &proposed)?;
     let signer = signer(store)?;
     let (kb, params) = (kb_id.to_string(), params.clone());
     let at = store.now_ms() as i64;
     let written = store
-        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &actor, &op), at))
+        .review_write(move |c| write_policy(c, &signer, (&kb, &params, &actor, &op), (org, at)))
         .await;
     // Visible now: who is a reader (ADR-113 Amendment 5) may have changed, so
     // every cached access decision for the KB is decided again.
@@ -717,17 +786,25 @@ async fn change_policy(
 
 /// `set_policy`'s write: the change against the stored row, E8 on it, the
 /// row and its `policy_changed` event (or nothing, for no change).
-fn write_policy(
+pub(super) fn write_policy(
     c: &sqlite::Connection,
     signer: &mae_mcp::identity::Identity,
     (kb, params, actor, op): (&str, &Value, &PolicyActor, &crate::sign_in::StepUpRule),
-    at: i64,
+    (org, at): (bool, i64),
 ) -> TxnResult<Value> {
     let current = store::policy(c, kb)?;
     let (next, reason) = match proposed_policy(&current, params, op.max_age_secs) {
         Ok(p) => p,
         Err(e) => return Ok(Err(e)),
     };
+    // An organisation's KB names groups only, judged again on the row the
+    // writer holds: a list another change wrote since the gate's read is
+    // judged too, not inherited.
+    if org {
+        if let Err(e) = groups_only(&next) {
+            return Ok(Err(e));
+        }
+    }
     // E8 on the owner's administration, judged on the stored row: switching
     // the requirement off needs it, and so does switching it on (the owner
     // shows they can meet it before it binds them).
@@ -792,6 +869,32 @@ fn policy_strength(
     super::strength::check(who, op, window, now).map(Some)
 }
 
+/// Amendment 6, by group (owner, 2026-12-07): a KB this daemon owns is an
+/// organisation's, and its directory is the one source of who may act or read
+/// drafts. Every list names groups; a named member on any of them is refused,
+/// so the whole policy must be restated in groups before any change is made.
+fn groups_only(p: &Policy) -> Result<(), McpError> {
+    let lists = [
+        ("reviewers", &p.reviewers),
+        ("approvers", &p.approvers),
+        ("draft_readers", &p.draft_readers),
+    ];
+    for (name, list) in lists {
+        if let Some(Performer::Member(m)) = list.iter().find(|x| matches!(x, Performer::Member(_)))
+        {
+            return Err(McpError::group_performer_required(
+                format!(
+                    "this KB is an organisation's: {name} names directory groups only, \
+                     as {{\"group\": id}}; replace the named member in the same change"
+                ),
+                name,
+                m,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// ADR-117 D8: a member named as a performer must be bound as a person, or no
 /// act of theirs could ever pass `agent_forbidden`. Without identity bindings
 /// nobody is a person, so a named member is refused.
@@ -800,6 +903,7 @@ fn named_members_are_persons(store: &DocStore, p: &Policy) -> Result<(), McpErro
         .reviewers
         .iter()
         .chain(&p.approvers)
+        .chain(&p.draft_readers)
         .filter_map(|x| match x {
             Performer::Member(m) => Some(m),
             Performer::Group(_) => None,

@@ -87,3 +87,43 @@ async fn a_ws_session_writes_only_ops_it_signed_when_signatures_are_required() {
         .await;
     assert_eq!(kind(&r), "not_author", "{r}");
 }
+
+/// `session/hello` announces the policy a session's writes meet, and the
+/// announcement is what a write then gets: with the switch on it says
+/// `required` and an unsigned `kb/node_update` is refused
+/// `signature_required`; with it off it says `optional` and the same write
+/// is accepted. A client keys its signing on this instead of a list of KBs
+/// of its own. Kills a fixed announcement, and one read from anything but
+/// the policy the write path asks.
+#[tokio::test]
+async fn hello_announces_the_signing_policy_the_writes_meet() {
+    for (require_signed, announced) in [(true, "required"), (false, "optional")] {
+        let d = spawn(Opts {
+            require_signed,
+            ..Opts::default()
+        })
+        .await;
+        let owner = Identity::generate("owner");
+        let mut s = connect_bearer(&d, &d.token(&owner.fingerprint(), 600)).await;
+        let hello = s.until(|v| v["method"] == "session/hello").await;
+        assert_eq!(hello["params"]["content_ops"]["signed"], announced);
+
+        let shared = s
+            .call(1, "kb/share", kb_share(KB, &[(NODE, "one", "body")]))
+            .await;
+        assert!(ok(&shared), "{shared}");
+        let joined = s.call(2, "kb/join", json!({"kb_id": KB})).await;
+        let epoch = epoch_of(&joined);
+        let mut doc = node_writer(&joined, NODE, &owner.fingerprint(), epoch);
+        let upd = update_to_base64(&doc.set_title("unsigned"));
+        let r = s
+            .call(
+                3,
+                "kb/node_update",
+                json!({"kb_id": KB, "node_id": NODE, "update": upd}),
+            )
+            .await;
+        let refused = !ok(&r) && kind(&r) == "signature_required";
+        assert_eq!(refused, require_signed, "{announced}: {r}");
+    }
+}

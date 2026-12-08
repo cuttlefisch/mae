@@ -346,9 +346,15 @@ async fn kb_query_refusals_agree_across_entry_points() {
     ];
     for (method, who, node, kind) in cases {
         let params = serde_json::json!({"kb_id": KB, "node_id": node});
-        let err = crate::kb_query::dispatch(method, &params, &f.store, Some(&who), limits)
-            .await
-            .expect_err(method);
+        let err = crate::kb_query::dispatch(
+            method,
+            &params,
+            &f.store,
+            crate::collab_handler::Caller::keyed(Some(&who)),
+            limits,
+        )
+        .await
+        .expect_err(method);
         let data = err.data.as_deref().cloned().unwrap_or_default();
         assert_eq!(
             data["kind"], kind,

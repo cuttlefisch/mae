@@ -331,13 +331,16 @@ pub(crate) async fn handle(
         None => upload(req, listener, routes, &kb, &principal).await,
         Some(sha) => {
             // ADR-113 Amendment 5: a reader gets only a blob a published
-            // revision references; any other answers as an absent one.
-            if let Some(store) = listener.doc_store.as_ref() {
-                let p = &principal.principal;
-                if !mae_daemon::review::published::reader_may_fetch_blob(store, &kb, p, &sha).await
-                {
-                    return boxed(blob_missing());
-                }
+            // revision references; any other answers as an absent one. With
+            // no document store the published view cannot be decided, so
+            // nothing is served: fail closed.
+            let Some(store) = listener.doc_store.as_ref() else {
+                return boxed(blob_missing());
+            };
+            let caller = mae_daemon::collab_handler::Caller::signed_in(&principal);
+            if !mae_daemon::review::published::reader_may_fetch_blob(store, &kb, caller, &sha).await
+            {
+                return boxed(blob_missing());
             }
             download(&req, routes, &kb, &sha).await
         }

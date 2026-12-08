@@ -788,6 +788,17 @@ impl McpError {
         )
     }
 
+    /// A KB this daemon owns names performers by directory group only: a named
+    /// member on any of its lists is refused (ADR-113 Amendment 6, by group).
+    pub fn group_performer_required(message: String, list: &str, member: &str) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "group_performer_required",
+            serde_json::json!({ "list": list, "member": member }),
+        )
+    }
+
     /// The caller is not on the KB's reviewer list (ADR-113 D3).
     pub fn not_reviewer(message: String) -> Self {
         Self::kinded(-32603, message, "not_reviewer", serde_json::json!({}))
@@ -1021,6 +1032,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "revisions_hold_plaintext",
     "doc_code_taken",
     "performer_not_person",
+    "group_performer_required",
     "not_reviewer",
     "author_cannot_approve",
     "authors_unknown",
@@ -1253,6 +1265,7 @@ mod tests {
             McpError::revisions_hold_plaintext(m()),
             McpError::doc_code_taken(m(), "n"),
             McpError::performer_not_person(m(), "SHA256:x"),
+            McpError::group_performer_required(m(), "approvers", "SHA256:x"),
             McpError::not_reviewer(m()),
             McpError::author_cannot_approve(m()),
             McpError::authors_unknown(m()),
