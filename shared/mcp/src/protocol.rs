@@ -748,10 +748,6 @@ impl McpError {
         Self::kinded(-32603, message, "unknown_code", serde_json::json!({}))
     }
 
-    /// A node holding a publication-review revision is never deleted, only
-    /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
-    /// `has_revisions`, on every delete path. A second constructor of an
-    /// existing kind, so not in `every_kinded_error`.
     /// ADR-125: the node is in the bin. `undo_until` is given to a writer
     /// refused a restore (D4), absent on a refused edit (D3).
     pub fn in_bin(message: String, deleted_at: u64, undo_until: Option<u64>) -> Self {
@@ -768,6 +764,10 @@ impl McpError {
         Self::kinded(-32603, message, "not_in_bin", serde_json::json!({}))
     }
 
+    /// A node holding a publication-review revision is never deleted, only
+    /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
+    /// `has_revisions`, on every delete path. A second constructor of an
+    /// existing kind, so not in `every_kinded_error`.
     pub fn node_has_revisions(message: String) -> Self {
         Self::kinded(
             -32603,
@@ -988,8 +988,6 @@ impl McpError {
 /// `docs/DAEMON_ADMIN.md`; a daemon test fails if that table and this list
 /// disagree.
 pub const ERROR_KINDS: &[&str] = &[
-    "in_bin",
-    "not_in_bin",
     "invalid_params",
     "quota_exceeded",
     "kb_id_owned_by_another",
@@ -1072,6 +1070,8 @@ pub const ERROR_KINDS: &[&str] = &[
     "rendered_pdf_mismatch",
     "attachments_disabled",
     "internal",
+    "in_bin",
+    "not_in_bin",
 ];
 
 /// JSON-RPC 2.0's "Invalid params". See [`McpError::invalid_params`].
@@ -1273,6 +1273,7 @@ mod tests {
         ]
         .into_iter()
         .chain(review_kinded_errors())
+        .chain(bin_kinded_errors())
         .collect()
     }
 
@@ -1307,6 +1308,12 @@ mod tests {
             McpError::attachments_disabled(m()),
             McpError::internal_fault(m()),
         ]
+    }
+
+    /// ADR-125's kinds, in `ERROR_KINDS` order, after ADR-113's.
+    fn bin_kinded_errors() -> Vec<McpError> {
+        let m = || "m".to_string();
+        vec![McpError::in_bin(m(), 1, Some(2)), McpError::not_in_bin(m())]
     }
 
     #[test]
