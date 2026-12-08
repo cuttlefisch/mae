@@ -177,6 +177,12 @@ also give `max_age`, in seconds: how old a reading of it may be (see closing, be
 the window the catalogue's freshness definition uses for that claim; the assembler does not read the
 catalogue, so the two are kept in step by whoever writes them.
 
+A claim may also give `"values": "many"` when several of its values hold at once for one asset, as
+the VLANs a trunk allows do (`"one"` is the default, and any other word refuses the registry). It
+changes only the contradictions list (below), never a record or a verdict. It is declared per claim,
+never per asset kind: a trunk's allowed VLANs and an access port's VLAN are two claims, so two VLANs
+on an access port are still listed. A claim with no value (`none`) cannot have many.
+
 Every value must be in NFC. The collector must write the value in the form the map uses: if the map
 says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
 
@@ -227,7 +233,9 @@ asserter, `verified` and `collected_at`, oldest first. "Is 8.0" and "is not 7.0"
 records are listed with measured ones: a document saying one thing and a probe another is the case a
 reviewer most needs to see. Dates are shown, never used to dismiss a side: a value that changed
 between two readings is listed too, as is a claim that may rightly hold two values (a machine on two
-networks). The list decides nothing; a catalogue's own consistency requirement does.
+networks), unless the registry declares the claim `"values": "many"`. Then only one value said both
+to hold and not to hold is listed, and every value that holds stays a record about the asset, in the
+assembled snapshot. The list decides nothing; a catalogue's own consistency requirement does.
 
 **Closing evidence.** "No record shows X" is a fail only if someone looked for X: a complete log of
 captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed

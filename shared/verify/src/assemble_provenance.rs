@@ -27,7 +27,11 @@
 //! stated record against a measured one is the case a review most needs.
 //! Dates are shown, never used to dismiss one side: a value that changed
 //! between two readings is listed too. So is a claim that may rightly hold
-//! two values (a machine on two networks): the list is for review, and
+//! two values (a machine on two networks), unless the claim registry
+//! declares it `"values": "many"` (the VLANs a trunk allows): then only one
+//! value said both to hold and not to hold is listed. That is declared per
+//! claim, so an access port's single VLAN, a claim of its own, still lists
+//! two. Every record stays evidence either way: the list is for review, and
 //! decides nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,8 +65,9 @@ pub struct Contradiction {
     pub records: Vec<Said>,
 }
 
-/// Every asset and claim among `evidence` whose records disagree.
-pub(crate) fn contradictions(evidence: &[Json]) -> Vec<Contradiction> {
+/// Every asset and claim among `evidence` whose records disagree. A claim
+/// in `many` may hold several values at once.
+pub(crate) fn contradictions(evidence: &[Json], many: &BTreeSet<&str>) -> Vec<Contradiction> {
     let mut by_pair: BTreeMap<(String, String), Vec<Said>> = BTreeMap::new();
     for e in evidence {
         let a = &e["attrs"];
@@ -86,7 +91,7 @@ pub(crate) fn contradictions(evidence: &[Json]) -> Vec<Contradiction> {
     }
     by_pair
         .into_iter()
-        .filter(|(_, rs)| disagree(rs))
+        .filter(|((_, claim), rs)| disagree(rs, many.contains(claim.as_str())))
         .map(|((asset, claim), mut records)| {
             records.sort_by(|x, y| (x.collected_at, &x.id).cmp(&(y.collected_at, &y.id)));
             Contradiction {
@@ -99,12 +104,13 @@ pub(crate) fn contradictions(evidence: &[Json]) -> Vec<Contradiction> {
 }
 
 /// Whether records of one asset and claim disagree: one value said to
-/// hold and not to hold, or two values said to hold. "Is 8.0" and "is not
-/// 7.0" agree, as do "is not 10" and "is not 20".
-fn disagree(rs: &[Said]) -> bool {
+/// hold and not to hold, or, unless the claim has `many` values, two values
+/// said to hold. "Is 8.0" and "is not 7.0" agree, as do "is not 10" and
+/// "is not 20".
+fn disagree(rs: &[Said], many: bool) -> bool {
     let holding: BTreeSet<&Option<String>> =
         rs.iter().filter(|r| r.holds).map(|r| &r.value).collect();
-    holding.len() > 1 || rs.iter().any(|r| !r.holds && holding.contains(&r.value))
+    (!many && holding.len() > 1) || rs.iter().any(|r| !r.holds && holding.contains(&r.value))
 }
 
 fn s_of(e: &Json, k: &str) -> String {
