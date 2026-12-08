@@ -2,10 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.282] - 2026-12-08
+
+
+
+
+### Bug Fixes
+
+- Published search notes capabilities' home_node on the listener ([cad53d8](https://github.com/cuttlefisch/mae/commit/cad53d8ad87b1bf689bc9c4deaf5e71bc0d99f72))
+
+### Mutants
+
+- Published search filters name a test; re-anchor the reader's working-view refusal ([8a1c637](https://github.com/cuttlefisch/mae/commit/8a1c637c05c3e95f79789ba2b178182a120ec8b9))
+
+### Review
+
+- A reader searches the published view ([4216264](https://github.com/cuttlefisch/mae/commit/4216264da9cae06ffac949c72cf84125ee7d5ad0))
+- Published search reads its count under a zero cap, counts distinct nodes ([e70e963](https://github.com/cuttlefisch/mae/commit/e70e9631bb42c473f93d318afdc0490d6f7a662f))
+
 ## [0.14.281] - 2026-12-08
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.281 ([03b85c1](https://github.com/cuttlefisch/mae/commit/03b85c1a970038c34e13224048f431857e37e8a4))
 
 ### Floors
 
