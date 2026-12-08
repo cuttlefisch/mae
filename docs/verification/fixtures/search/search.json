@@ -1,13 +1,13 @@
 {
  "$comment": [
   "Expected answers for kb/query.search, rules S1-S6 of the search plan. Invented content.",
-  "Each page is {id, title, body}; body is org source. Search a page's title and the body's search text as mae-org renders it (mae_org::text): link descriptions but no targets, no drawers, keywords or comments; footnotes, source blocks and decoded entities included; emphasis markers removed; a link without a description renders nothing.",
-  "S2, folding: NFD, full Unicode case folding (mae-names fold_key), then strip every combining mark (Mn) except U+0303 right after n, then NFC. So arbol = árbol = ÁRBOL, pinguino = pingüino, strasse = straße, but nino != niño (ñ is a letter in Spanish).",
+  "Each page is {id, title, body}; body is org source. Search a page's title and the body's search text as mae-org renders it (mae_org::text): link descriptions but no targets, no drawers, keywords or comments; footnotes, source blocks and decoded entities included; emphasis markers removed. One addition (decided 2026-12-08): a web link (http, https or mailto; bracket, plain or angle) without a description contributes the text the rendered page shows for it, its URL, or its address for mailto, in its place. Any other link without a description (id:, file:, a heading) contributes nothing.",
+  "S2, folding: NFD, full Unicode case folding (mae-names fold_key), then strip every combining mark (Mn), then NFC. So arbol = árbol = ÁRBOL, pinguino = pingüino, strasse = straße, and nino = niño (decided 2026-12-08: ñ folds to n).",
   "Whitespace: in the text and in the query, any run of whitespace (line breaks and tabs included) is one space. mae-org's text writes a paragraph break as one line break, like a line break inside a paragraph, so a phrase across two paragraphs is not pinned here.",
   "S1, the query: text between a pair of double quotes is one phrase; the rest is split into words on whitespace; an unpaired quote is ignored; empty terms are dropped. A page matches when every term, folded, is a substring of its folded title or of its folded body text (a term within one of them; different terms may be in different ones). A query with no terms matches nothing.",
   "S3, ranking: the whole query is its terms, folded, joined by one space. Tier 1: the folded title (trimmed) equals it. Tier 2: the folded title starts with it. Tier 3: every term is in the title. Tier 4: the rest. Within a tier, by folded title (code point order), then by id. The limit (default_limit when a case has none) cuts after ranking.",
   "S5: first_match is for the first expected page only: the earliest match of any term in its body text (the longer term on a tie), as the original text in NFC; null when the body has no match (the page matched by its title). The excerpt window is not pinned.",
-  "Each case's expected list was written by hand and checked against a separate reference implementation of these rules over mae-org's text; the two agree on every case, and each of twelve wrong readings of the rules (accents kept, ñ folded to n, simple lowercasing, no whitespace collapse, no phrases, empty query matching all, a term spanning title and body, no tiers, any-word title tier, unfolded or reversed ties, limit before ranking) fails at least one case, as does searching the raw org source. This file is the source of truth."
+  "Each case's expected list was written by hand and checked against a separate reference implementation of these rules over mae-org's text; the two agree on every case, and each of twelve wrong readings of the rules (accents kept, ñ kept apart from n, simple lowercasing, no whitespace collapse, no phrases, empty query matching all, a term spanning title and body, no tiers, any-word title tier, unfolded or reversed ties, limit before ranking) fails at least one case, as does searching the raw org source. This file is the source of truth."
  ],
  "default_limit": 20,
  "pages": [
@@ -207,6 +207,46 @@
    "body": "Roja y alta, junto a la ventana."
   },
   {
+   "id": "5e000000-0000-4000-8000-000000000052",
+   "title": "Referencias",
+   "body": "Ver también [[id:7c000000-0000-4000-8000-000000000001]] para más detalle."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000053",
+   "title": "Contacto",
+   "body": "Escribe a [[mailto:buzon@ejemplo.invalid]] si falta algo."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000054",
+   "title": "Camino a la estación",
+   "body": "Diez minutos andando desde la plaza."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000055",
+   "title": "Notas del barrio",
+   "body": "El camino a la estación está cortado por obras."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000056",
+   "title": "Camino del río",
+   "body": "Pasa cerca de la estación vieja."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000057",
+   "title": "Mapa: camino a la estación",
+   "body": "Con las calles principales."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000058",
+   "title": "Camino a la estación nueva",
+   "body": "Abre el mes que viene."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000059",
+   "title": "Camino",
+   "body": "Sin más."
+  },
+  {
    "id": "5e000000-0000-4000-8000-000000000039",
    "title": "Informe largo",
    "body": "Este párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nLa palabra escondida al final: quetzal."
@@ -316,14 +356,17 @@
    "why": "4 in its title (starts with), 5 in its body."
   },
   {
-   "case": "ñ is a letter: nino does not find niño",
+   "case": "ñ folds to n: nino finds niño",
    "rule": "S2",
    "query": "nino",
-   "expected": [],
-   "why": "In Spanish ñ is its own letter, not an accented n (CLDR collation: ñ differs from n at primary strength, accents only at secondary). Folding strips accents but keeps the tilde of ñ."
+   "expected": [
+    "5e000000-0000-4000-8000-000000000006"
+   ],
+   "first_match": "niño",
+   "why": "ñ folds to n like any accented letter (decided 2026-12-08)."
   },
   {
-   "case": "ñ is a letter: niño finds niño",
+   "case": "ñ folds to n: niño finds niño",
    "rule": "S2",
    "query": "niño",
    "expected": [
@@ -333,44 +376,48 @@
    "why": "Title contains it; the body has it too."
   },
   {
-   "case": "ñ both ways: senal finds only senal",
+   "case": "ñ both ways: senal",
    "rule": "S2",
    "query": "senal",
    "expected": [
+    "5e000000-0000-4000-8000-000000000008",
     "5e000000-0000-4000-8000-000000000007"
    ],
-   "first_match": "senal",
-   "why": "7 spells it without ñ; 8 (Señal) does not match."
+   "first_match": null,
+   "why": "8's title (Señal débil) starts with it; 7 spells it without ñ in its body."
   },
   {
-   "case": "ñ both ways: señal finds only señal",
+   "case": "ñ both ways: señal",
    "rule": "S2",
    "query": "SEÑAL",
    "expected": [
-    "5e000000-0000-4000-8000-000000000008"
+    "5e000000-0000-4000-8000-000000000008",
+    "5e000000-0000-4000-8000-000000000007"
    ],
    "first_match": null,
-   "why": "Case folds (Ñ to ñ) but the ñ stays; 7 (senal) does not match."
+   "why": "The same pages: Ñ folds to n."
   },
   {
    "case": "ñ both ways: montana",
    "rule": "S2",
    "query": "montana",
    "expected": [
+    "5e000000-0000-4000-8000-000000000009",
     "5e000000-0000-4000-8000-000000000010"
    ],
-   "first_match": "montana",
-   "why": "Only the body written without ñ."
+   "first_match": null,
+   "why": "9's title (Montaña alta) starts with it; 10 has it in its body, without ñ."
   },
   {
    "case": "ñ both ways: montaña",
    "rule": "S2",
    "query": "montaña",
    "expected": [
-    "5e000000-0000-4000-8000-000000000009"
+    "5e000000-0000-4000-8000-000000000009",
+    "5e000000-0000-4000-8000-000000000010"
    ],
    "first_match": null,
-   "why": "Only the title with ñ."
+   "why": "The same pages."
   },
   {
    "case": "ü is an accent",
@@ -580,11 +627,11 @@
    "why": "The description is what a reader sees."
   },
   {
-   "case": "a link's target is not text",
+   "case": "a described link's target is not text",
    "rule": "S6",
    "query": "zorzal",
    "expected": [],
-   "why": "zorzal is only in the link's target."
+   "why": "zorzal is only in the target of a link that has a description: the reader sees the description."
   },
   {
    "case": "an id link's target is not text",
@@ -642,11 +689,38 @@
    "why": "mae-org's text includes footnote definitions."
   },
   {
-   "case": "a link without a description is no text",
+   "case": "a word only in a bare URL matches",
    "rule": "S6",
    "query": "garza",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000036"
+   ],
+   "first_match": "garza",
+   "why": "A web link without a description is read as the page shows it: its URL (decided 2026-12-08)."
+  },
+  {
+   "case": "a description-less id link is no text",
+   "rule": "S6",
+   "query": "7c000000-0000-4000-8000-000000000001",
    "expected": [],
-   "why": "mae-org's text renders nothing for a link without a description, a bare URL included."
+   "why": "An id: link without a description contributes nothing: its target is not text."
+  },
+  {
+   "case": "a mailto link without a description reads as its address",
+   "rule": "S6",
+   "query": "buzon",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000053"
+   ],
+   "first_match": "buzon",
+   "why": "The page shows the address, without mailto:."
+  },
+  {
+   "case": "a mailto link's scheme is not text",
+   "rule": "S6",
+   "query": "mailto",
+   "expected": [],
+   "why": "The page does not show mailto:, so neither does the search text."
   },
   {
    "case": "source blocks are text",
@@ -678,6 +752,35 @@
    ],
    "first_match": "quetzal",
    "why": "40's title equals the query; 39 has the word after ~6,000 characters of body."
+  },
+  {
+   "case": "a title typed without its accent ranks first",
+   "rule": "S3",
+   "query": "camino a la estacion",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000054",
+    "5e000000-0000-4000-8000-000000000058",
+    "5e000000-0000-4000-8000-000000000057",
+    "5e000000-0000-4000-8000-000000000056",
+    "5e000000-0000-4000-8000-000000000055"
+   ],
+   "first_match": "a",
+   "why": "54's title equals the query once folded; 58's starts with it; 57's contains every word; 56 has camino in its title but estacion only in its body, like 55, so both are tier 4, by title. a and la match almost anything: only the ranking keeps the title match first. first_match is the a inside andando, the body's earliest match of any term: matching is by substring."
+  },
+  {
+   "case": "one word across tiers",
+   "rule": "S3",
+   "query": "camino",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000059",
+    "5e000000-0000-4000-8000-000000000054",
+    "5e000000-0000-4000-8000-000000000058",
+    "5e000000-0000-4000-8000-000000000056",
+    "5e000000-0000-4000-8000-000000000057",
+    "5e000000-0000-4000-8000-000000000055"
+   ],
+   "first_match": null,
+   "why": "59 equals; 54, 58, 56 start with it (by folded title); 57 contains it; 55 only in its body."
   },
   {
    "case": "an empty query finds nothing",
