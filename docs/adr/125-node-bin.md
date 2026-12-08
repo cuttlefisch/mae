@@ -211,3 +211,57 @@ B1 is built. Nine points differ from the text above, or settle what it left open
    node's `deleted_at` to the editor who sent the id, which `kb/bin.list` would not show it.
 9. **`deleted_at` is the write's own time**, the time its WAL record carries. The undo test and the
    restore rule read the same time, so one write never reads the clock twice.
+
+## Amendment 2 (2026-12-08): what B2 built, where it differs
+
+B2 is built: `kb/bin.purge`, its record, and `kb/bin.purges`. Nine points differ from the text
+above, or settle what it left open.
+
+1. **Purge is served on the OAuth listener only.** Its check reads the sign-in claims (`amr`,
+   `auth_time`) of a bearer token the listener verified, as `kb/review.*` does, and a collab
+   session carries none. On `/ws` the method is unknown. `kb/bin.list` and `kb/bin.purges` are
+   served on both. The fixtures' shared comment is corrected to say so.
+2. **The check is ADR-113 E8's whole check**, in its order: a person with an identity-provider
+   sign-in, a daemon that accepts at least one `amr` value (`second_factor_unconfigured`), a
+   token holding one (`mfa_required`), and an `auth_time` inside the window
+   (`reauthentication_required`). The window is the operator's `max_age_secs`, narrowed by the
+   KB's review policy when it sets `reauth_max_age_secs`. A daemon with no `second_factor_amr`
+   purges nothing. A non-owner, and an owner token that is not a person's, are refused
+   `role_forbidden` before the factor is looked at, as the fixture has it. The whole order is:
+   `confirm`, membership and role, the second factor, the bin row (`not_in_bin`), the retention
+   period (`retention_not_elapsed`).
+3. **A purged id stays closed.** Once the bin row is gone, D3 and D4 no longer refuse anything,
+   and a client still holding the document (another of the owner's own devices included) would
+   write it back and undo the purge. So a member's edit of a purged node's document, and every
+   re-listing of its id, is refused with a new kind, `purged`, carrying `purged_at`. The refusal
+   covers the paths D3 and D4 cover, a mesh relay included, where the session ends as for any
+   refused write. It is decided by the purge record, never by whether the document exists. The
+   daemon's own maintenance (Amendment 1, point 3) is not refused.
+
+   Unlike `in_bin`, nothing follows a `purged` refusal: the client drops what it holds for the
+   node.
+4. **A purge never meets the seed's removal record** (Amendment 1, point 7). A seed update needs a
+   daemon-owned collection, and a purge needs an owner who is a person, so no node a seed manages
+   can be purged.
+5. **A refused write no longer creates a document.** A KB document is loaded into memory before
+   the write is checked, and a refused first write used to leave that empty entry behind, for the
+   next compaction (at shutdown, at the latest) to store. Compaction now skips a KB document that
+   nothing was logged to and that storage does not hold. Without this, a purged node's document
+   came back, empty, at the next restart.
+6. **What a purge keeps.** Each history version keeps its row, with `content_hash`, `summary` and
+   `name`, because the chain hashes them; only `content` goes, and the version reads as pruned.
+   The chain still verifies. The node's anchors and seed rows stay. ADR-037's scrub runs after a
+   purge, so the WAL's copies of the deleted pages are cleared too. Attachments need no step:
+   ADR-115's sweep derives what a KB references from its documents and the history content left.
+7. **Retention is inclusive.** The owner may purge from `purgeable_after` itself.
+   `you.may_purge` in `kb/bin.list` is `owner && now >= purgeable_after`. The second factor is the
+   request's own, so `may_purge` does not show it. A bin row that changes between the check and
+   the purge's transaction (a restore, then a new delete) is judged again from the start, three
+   times at most.
+8. **`kb/bin.purges` is the owner's until ADR-117 D9's auditor is built,** as `kb/review.events`
+   is. Pages are newest first, with an opaque `next` (`p<seq>`). The record is append-only, by
+   triggers on its table. A purge is an `Admin` event in the activity record (ADR-120).
+9. **Two fixture corrections.** The `confirm` refusal is `invalid_params` with `param:
+   "confirm"` (code `-32602`), the one shape the daemon gives that kind. And
+   `content_hash_of: "ciphertext"` is used whenever the stored state does not read as the node:
+   on an E2E KB, and for a node that was never written, whose hash is that of the empty state.
