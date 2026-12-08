@@ -81,15 +81,20 @@ every record states: `(= (attr e integrity) "collector-sshsig")`.
 
 The log lists every capture that carries a signature, as `signed`, `refused` with the reason (a key
 the list does not name, another namespace, a listing changed after signing, a signature that is a
-link or is no signature) or `unchecked` (no list was given). A refused signature makes the run
-unclean (exit status 2); its records stay evidence, verified or not by their hashes, and unsigned.
-`SHA256SUMS.sig` is not a raw output: it does not make its capture unclean. `mae-verify signers
-LIST` prints the list as an OpenSSH `allowed_signers` file, each key restricted to the namespace, so
-`ssh-keygen -Y verify` can check any capture independently of this code.
+link or is no signature, a reading copied into another capture) or `unchecked` (no list was given).
+A refused signature makes the run unclean (exit status 2); its records stay evidence, verified or
+not by their hashes, and unsigned. `SHA256SUMS.sig` is not a raw output: it does not make its
+capture unclean. `mae-verify signers LIST` prints the list as an OpenSSH `allowed_signers` file, each
+key restricted to the namespace, so `ssh-keygen -Y verify` can check any capture independently of
+this code.
 
 What a signature does not show. It carries no trusted time: the `collected_at` it covers is the
 collector's own claim, so removing a key from the list unsigns every record it ever signed, and the
-list has no validity window. A key that several programs running as one user can reach shows only
+list has no validity window. Nor does it name the capture's folder: a signed capture copied whole
+into a second folder would verify twice. So a `manifest.json` whose exact bytes are in two captures
+is one reading copied, and the signature of every copy is refused. A reading's own `collected_at`
+keeps two real readings apart; a collector that could write the same manifest twice must date it
+to the second. A key that several programs running as one user can reach shows only
 that one of them signed; keep it in an agent that confirms each use. Attributing records to a person
 or an agent is ADR-124's subject.
 

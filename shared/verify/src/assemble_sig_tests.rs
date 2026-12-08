@@ -66,8 +66,8 @@ fn claims() -> Claims {
 }
 
 /// A store `store` with one capture `read-1` from `src:vc`, one record
-/// about `out.txt`, its own `SHA256SUMS` listing both files, signed by
-/// `signer` in `namespace`.
+/// about `out.txt` read out of the document `doc.txt`, its own `SHA256SUMS`
+/// listing all three files, signed by `signer` in `namespace`.
 struct Fixture {
     root: PathBuf,
     cap: PathBuf,
@@ -81,13 +81,14 @@ impl Fixture {
         let manifest = json!({
             "format": "maeverify-capture/1", "source": "src:vc", "method": "observed",
             "collected_at": "2026-12-07T10:31:00Z",
-            "records": [{"file": "out.txt", "asset_ref": {"moref": "vm-1"}, "claim": "version", "value": "8.0", "holds": true}]
+            "records": [{"file": "out.txt", "document": "doc.txt", "asset_ref": {"moref": "vm-1"}, "claim": "version", "value": "8.0", "holds": true}]
         })
         .to_string();
         std::fs::write(cap.join("manifest.json"), &manifest).unwrap();
         std::fs::write(cap.join("out.txt"), b"version 8.0").unwrap();
+        std::fs::write(cap.join("doc.txt"), b"release notes: 8.0").unwrap();
         let f = Fixture { root, cap };
-        f.write_sums(&["manifest.json", "out.txt"]);
+        f.write_sums(&["manifest.json", "out.txt", "doc.txt"]);
         f.sign_with(signer, namespace);
         f
     }
@@ -103,6 +104,26 @@ impl Fixture {
             })
             .collect();
         std::fs::write(self.cap.join("SHA256SUMS"), sums).unwrap();
+    }
+
+    /// List `moved` in an unsigned manifest at the store's root instead of
+    /// the capture's signed one, which is signed again by key 1: each still
+    /// verifies, and the signature no longer names it.
+    fn move_to_root(&self, moved: &[&str]) {
+        let kept: Vec<&str> = ["manifest.json", "out.txt", "doc.txt"]
+            .into_iter()
+            .filter(|n| !moved.contains(n))
+            .collect();
+        self.write_sums(&kept);
+        self.sign_with(&key(1), NAMESPACE);
+        let root: String = moved
+            .iter()
+            .map(|n| {
+                let h = sha256_hex(&std::fs::read(self.cap.join(n)).unwrap());
+                format!("{h}  read-1/{n}\n")
+            })
+            .collect();
+        std::fs::write(self.root.join("SHA256SUMS"), root).unwrap();
     }
 
     fn sign_with(&self, k: &PrivateKey, namespace: &str) {
@@ -161,142 +182,108 @@ fn a_listed_collector_signs_its_records() {
     crate::Snapshot::from_value(&snap).unwrap();
 }
 
-/// Every way to make a record look signed that must fail: the record stays
-/// evidence (verified where its bytes are the listed ones), and no
-/// signature is claimed for it.
-#[test]
-fn every_forgery_leaves_its_records_unsigned() {
-    type Setup = Box<dyn Fn(&Fixture)>;
-    // (name, signer, namespace, list, setup, signature status, verified,
-    // a fragment of the signature's reason)
-    type Case<'a> = (
-        &'a str,
-        &'a PrivateKey,
-        &'a str,
-        Option<&'a Collectors>,
-        Setup,
-        &'a str,
-        bool,
-        &'a str,
+type Setup = Box<dyn Fn(&Fixture)>;
+
+/// A way to make a record look signed that must fail.
+struct Forgery<'a> {
+    name: &'a str,
+    signer: &'a PrivateKey,
+    namespace: &'a str,
+    list: Option<&'a Collectors>,
+    setup: Setup,
+    /// What the log must say of the capture's signature, and why.
+    status: &'a str,
+    why: &'a str,
+    /// Whether the record still verifies by its hashes.
+    verified: bool,
+}
+
+/// The record stays evidence (verified where its bytes are the listed
+/// ones), and no signature is claimed for it.
+fn expect_unsigned(f: Forgery) {
+    let name = f.name;
+    let fx = Fixture::new(&name.replace(' ', "-"), f.signer, f.namespace);
+    (f.setup)(&fx);
+    let (snap, log) = fx.assemble(f.list);
+    let ev = evidence(&snap);
+    assert_eq!(ev.len(), 1, "{name}: {log:#?}");
+    assert_eq!(ev[0]["attrs"]["integrity"], "manifest-sha256", "{name}");
+    assert!(
+        ev[0]["attrs"].get("signed_by").is_none_or(Json::is_null),
+        "{name}"
     );
+    assert_eq!(ev[0]["attrs"]["verified"], f.verified, "{name}: {log:#?}");
+    assert_eq!(log.signed, 0, "{name}");
+    assert_eq!(log.signatures.len(), 1, "{name}");
+    assert_eq!(
+        log.signatures[0].status, f.status,
+        "{name}: {:?}",
+        log.signatures[0]
+    );
+    let reason = log.signatures[0].reason.clone().unwrap_or_default();
+    assert!(reason.contains(f.why), "{name}: {reason}");
+}
+
+/// A signature that is not a listed collector's, over this listing, in
+/// the capture namespace, signs nothing, and the log says why.
+#[test]
+fn a_forged_signature_signs_nothing() {
     let (a, b) = (key(1), key(2));
     let listed = list(&[("reader@host-1", &a, &["src:vc"])]);
-    let elsewhere = list(&[("reader@host-1", &a, &["src:other"])]);
-    let none: Setup = Box::new(|_| {});
-    let cases: Vec<Case> = vec![
-        (
+    let forgery = |name, signer, namespace, setup: Setup, status, why| Forgery {
+        name,
+        signer,
+        namespace,
+        list: Some(&listed),
+        setup,
+        status,
+        why,
+        verified: true,
+    };
+    for f in [
+        forgery(
             "an unlisted key",
             &b,
             NAMESPACE,
-            Some(&listed),
-            none,
+            Box::new(|_| {}),
             "refused",
-            true,
             "does not name",
         ),
-        (
+        forgery(
             "another namespace",
             &a,
             "git",
-            Some(&listed),
             Box::new(|_| {}),
             "refused",
-            true,
             "namespace",
         ),
-        (
+        forgery(
             "SHA256SUMS changed after signing",
             &a,
             NAMESPACE,
-            Some(&listed),
             Box::new(|f| {
                 std::fs::write(f.cap.join("extra.txt"), b"x").unwrap();
-                f.write_sums(&["manifest.json", "out.txt", "extra.txt"]);
+                f.write_sums(&["manifest.json", "out.txt", "doc.txt", "extra.txt"]);
             }),
             "refused",
-            true,
             "does not verify",
         ),
-        (
-            "a source the collector may not sign for",
-            &a,
-            NAMESPACE,
-            Some(&elsewhere),
-            Box::new(|_| {}),
-            "signed",
-            true,
-            "",
-        ),
-        (
-            "a file the signed listing omits",
-            &a,
-            NAMESPACE,
-            Some(&listed),
-            Box::new(|f| {
-                // out.txt listed only by a manifest outside the capture,
-                // which no signature covers.
-                f.write_sums(&["manifest.json"]);
-                let sums = std::fs::read(f.cap.join("SHA256SUMS")).unwrap();
-                std::fs::write(f.cap.join(SIG_FILE), sign(&key(1), NAMESPACE, &sums)).unwrap();
-                let h = sha256_hex(&std::fs::read(f.cap.join("out.txt")).unwrap());
-                std::fs::write(f.root.join("SHA256SUMS"), format!("{h}  read-1/out.txt\n"))
-                    .unwrap();
-            }),
-            "signed",
-            true,
-            "",
-        ),
-        (
-            "a manifest.json the signed listing omits",
-            &a,
-            NAMESPACE,
-            Some(&listed),
-            Box::new(|f| {
-                // What the record says is in manifest.json, which only an
-                // unsigned manifest outside the capture lists.
-                f.write_sums(&["out.txt"]);
-                let sums = std::fs::read(f.cap.join("SHA256SUMS")).unwrap();
-                std::fs::write(f.cap.join(SIG_FILE), sign(&key(1), NAMESPACE, &sums)).unwrap();
-                let h = sha256_hex(&std::fs::read(f.cap.join("manifest.json")).unwrap());
-                std::fs::write(
-                    f.root.join("SHA256SUMS"),
-                    format!("{h}  read-1/manifest.json\n"),
-                )
-                .unwrap();
-            }),
-            "signed",
-            true,
-            "",
-        ),
-        (
-            "a file changed after signing",
-            &a,
-            NAMESPACE,
-            Some(&listed),
-            Box::new(|f| std::fs::write(f.cap.join("out.txt"), b"version 9.9").unwrap()),
-            "signed",
-            false,
-            "",
-        ),
-        (
+        forgery(
             "a signature that is a link",
             &a,
             NAMESPACE,
-            Some(&listed),
             Box::new(|f| {
                 let real = f.root.parent().unwrap().join("real.sig");
                 std::fs::rename(f.cap.join(SIG_FILE), &real).unwrap();
                 std::os::unix::fs::symlink(&real, f.cap.join(SIG_FILE)).unwrap();
             }),
             "refused",
-            true,
             "not a regular file",
         ),
-        (
+        forgery(
             "a signature that is not one",
             &a,
             NAMESPACE,
-            Some(&listed),
             Box::new(|f| {
                 std::fs::write(
                     f.cap.join(SIG_FILE),
@@ -305,57 +292,159 @@ fn every_forgery_leaves_its_records_unsigned() {
                 .unwrap()
             }),
             "refused",
-            true,
             "not an OpenSSH signature",
         ),
-        (
+        forgery(
             "a signature over no SHA256SUMS of its capture",
             &a,
             NAMESPACE,
-            Some(&listed),
             Box::new(|f| {
-                let sums = std::fs::read(f.cap.join("SHA256SUMS")).unwrap();
+                let sums = std::fs::read_to_string(f.cap.join("SHA256SUMS")).unwrap();
                 std::fs::remove_file(f.cap.join("SHA256SUMS")).unwrap();
-                let fixed = String::from_utf8(sums).unwrap().replace("  ", "  read-1/");
-                std::fs::write(f.root.join("SHA256SUMS"), fixed).unwrap();
+                std::fs::write(f.root.join("SHA256SUMS"), sums.replace("  ", "  read-1/")).unwrap();
             }),
             "refused",
-            true,
             "signs no SHA256SUMS",
         ),
-        (
-            "no collector list",
-            &a,
-            NAMESPACE,
-            None,
-            Box::new(|_| {}),
-            "unchecked",
-            true,
-            "no collector list",
-        ),
-    ];
-    for (name, signer, ns, collectors, setup, status, verified, why) in cases {
-        let f = Fixture::new(&name.replace(' ', "-"), signer, ns);
-        setup(&f);
-        let (snap, log) = f.assemble(collectors);
-        let ev = evidence(&snap);
-        assert_eq!(ev.len(), 1, "{name}: {log:#?}");
-        assert_eq!(ev[0]["attrs"]["integrity"], "manifest-sha256", "{name}");
-        assert!(
-            ev[0]["attrs"].get("signed_by").is_none_or(Json::is_null),
-            "{name}"
-        );
-        assert_eq!(ev[0]["attrs"]["verified"], verified, "{name}: {log:#?}");
-        assert_eq!(log.signed, 0, "{name}");
-        assert_eq!(log.signatures.len(), 1, "{name}");
-        assert_eq!(
-            log.signatures[0].status, status,
-            "{name}: {:?}",
-            log.signatures[0]
-        );
-        let reason = log.signatures[0].reason.clone().unwrap_or_default();
-        assert!(reason.contains(why), "{name}: {reason}");
+        Forgery {
+            list: None,
+            ..forgery(
+                "no collector list",
+                &a,
+                NAMESPACE,
+                Box::new(|_| {}),
+                "unchecked",
+                "no collector list",
+            )
+        },
+    ] {
+        expect_unsigned(f);
     }
+}
+
+/// A listed collector's real signature vouches only for its own sources,
+/// and only for the files its listing names at the hashes they have: the
+/// record's file, its manifest.json and its document.
+#[test]
+fn a_real_signature_over_the_wrong_things_signs_nothing() {
+    let a = key(1);
+    let listed = list(&[("reader@host-1", &a, &["src:vc"])]);
+    let elsewhere = list(&[("reader@host-1", &a, &["src:other"])]);
+    let real = |name, list, setup: Setup, verified| Forgery {
+        name,
+        signer: &a,
+        namespace: NAMESPACE,
+        list: Some(list),
+        setup,
+        status: "signed",
+        why: "",
+        verified,
+    };
+    for f in [
+        real(
+            "a source it may not sign for",
+            &elsewhere,
+            Box::new(|_| {}),
+            true,
+        ),
+        real(
+            "a file the listing omits",
+            &listed,
+            Box::new(|f| f.move_to_root(&["out.txt"])),
+            true,
+        ),
+        real(
+            "a manifest.json the listing omits",
+            &listed,
+            Box::new(|f| f.move_to_root(&["manifest.json"])),
+            true,
+        ),
+        real(
+            "a document the listing omits",
+            &listed,
+            Box::new(|f| f.move_to_root(&["doc.txt"])),
+            true,
+        ),
+        real(
+            "a file changed after signing",
+            &listed,
+            Box::new(|f| std::fs::write(f.cap.join("out.txt"), b"version 9.9").unwrap()),
+            false,
+        ),
+        real(
+            "a document changed after signing",
+            &listed,
+            Box::new(|f| std::fs::write(f.cap.join("doc.txt"), b"release notes: 9.9").unwrap()),
+            false,
+        ),
+    ] {
+        expect_unsigned(f);
+    }
+}
+
+/// A signed reading copied into a second capture is one reading: neither
+/// copy's signature vouches for anything, so two copies never count as two
+/// signed readings.
+#[test]
+fn a_copied_signed_reading_signs_neither_copy() {
+    let a = key(1);
+    let f = Fixture::new("copied", &a, NAMESPACE);
+    let copy = f.root.join("read-2");
+    std::fs::create_dir_all(&copy).unwrap();
+    for n in [
+        "manifest.json",
+        "out.txt",
+        "doc.txt",
+        "SHA256SUMS",
+        SIG_FILE,
+    ] {
+        std::fs::copy(f.cap.join(n), copy.join(n)).unwrap();
+    }
+    let (snap, log) = f.assemble(Some(&list(&[("reader@host-1", &a, &["src:vc"])])));
+    assert_eq!(evidence(&snap).len(), 2);
+    assert_eq!(log.signed, 0, "{log:#?}");
+    assert_eq!(log.signatures.len(), 2);
+    for n in &log.signatures {
+        assert_eq!(n.status, "refused");
+        assert!(
+            n.reason.as_deref().unwrap().contains("another capture's"),
+            "{n:?}"
+        );
+    }
+}
+
+/// A signature that does not hold is noted even on a capture refused
+/// whole, so the counts of refused signatures miss none.
+#[test]
+fn a_signature_on_a_capture_refused_whole_is_noted() {
+    let (a, b) = (key(1), key(2));
+    let f = Fixture::new("refused-whole", &b, NAMESPACE);
+    std::fs::write(f.cap.join("manifest.json"), b"{\"format\": 1}").unwrap();
+    f.write_sums(&["manifest.json", "out.txt", "doc.txt"]);
+    f.sign_with(&b, NAMESPACE);
+    let (_, log) = f.assemble(Some(&list(&[("reader@host-1", &a, &["src:vc"])])));
+    assert_eq!(log.refused.len(), 1, "{log:#?}");
+    assert_eq!(log.signatures.len(), 1, "{log:#?}");
+    assert_eq!(log.signatures[0].status, "refused");
+}
+
+/// A signed listing that names one file at two hashes vouches for neither
+/// hash, whichever the file has.
+#[test]
+fn a_signed_listing_naming_a_file_twice_vouches_for_neither() {
+    let a = key(1);
+    let collectors = list(&[("reader@host-1", &a, &["src:vc"])]);
+    let (one, two, other) = ("1".repeat(64), "2".repeat(64), "3".repeat(64));
+    let sums = format!("{one}  out.txt\n{two}  out.txt\n{other}  manifest.json\n");
+    let sig = sign(&a, NAMESPACE, sums.as_bytes());
+    let checked =
+        crate::assemble_sig::check(Some(&collectors), sums.as_bytes(), Ok(sig.as_bytes()));
+    assert_eq!(
+        checked.vouches("src:vc", &[("manifest.json", &other)]),
+        Some("reader@host-1")
+    );
+    assert_eq!(checked.vouches("src:vc", &[("out.txt", &one)]), None);
+    assert_eq!(checked.vouches("src:vc", &[("out.txt", &two)]), None);
 }
 
 /// An unsigned capture is logged as nothing: most captures carry no

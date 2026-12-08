@@ -1008,11 +1008,20 @@ pub fn assemble_signed(
         source_kind,
         files,
         collectors,
+        copied: BTreeSet::new(),
         log: Log::empty(captures.len(), files.unread(), files.unpublished()),
         added: Vec::new(),
         facts: Vec::new(),
         readings: Vec::new(),
     };
+    // A signed manifest.json in two captures is one reading copied: a
+    // reading's own date makes a second one's bytes differ.
+    let mut seen = BTreeSet::new();
+    a.copied = captures
+        .iter()
+        .map(|c| sha256_hex(c.manifest))
+        .filter(|h| !seen.insert(h.clone()))
+        .collect();
     let mut labels = BTreeSet::new();
     for c in captures {
         // A label is a store-relative path, its parts joined by the `/` the
@@ -1117,6 +1126,8 @@ struct Assembly<'a, 'm> {
     source_kind: &'a str,
     files: &'a dyn Files,
     collectors: Option<&'a crate::assemble_sig::Collectors>,
+    /// The hashes of manifest.json files that more than one capture holds.
+    copied: BTreeSet<String>,
     log: Log,
     added: Vec<Json>,
     facts: Vec<CaptureFacts>,
@@ -1154,15 +1165,26 @@ impl Assembly<'_, '_> {
         None
     }
 
-    /// A capture's signature, checked, and noted in the log.
-    fn signature(&mut self, label: &str) -> Option<crate::assemble_sig::Signature> {
+    /// A capture's signature, checked, and noted in the log. A signed
+    /// manifest.json that another capture also holds is a copy, and its
+    /// signature vouches for neither.
+    fn signature(&mut self, c: &Capture) -> Option<crate::assemble_sig::Signature> {
         use crate::assemble_sig::{check, Signature};
+        let label = c.label;
         let (sums, sig) = self.files.signature(label)?;
-        let checked = check(
+        let mut checked = check(
             self.collectors,
             &sums,
             sig.as_deref().map_err(String::as_str),
         );
+        if matches!(checked, Signature::Signed { .. })
+            && self.copied.contains(&sha256_hex(c.manifest))
+        {
+            checked = Signature::Refused(
+                "its manifest.json is also another capture's: a signed reading is one capture"
+                    .to_string(),
+            );
+        }
         let (status, signed_by, reason) = match &checked {
             Signature::Signed { by, .. } => ("signed", Some(by.clone()), None),
             Signature::Unchecked => (
@@ -1201,6 +1223,9 @@ impl Assembly<'_, '_> {
     }
 
     fn capture(&mut self, c: &Capture) {
+        // Checked first, so a signature that does not hold is noted even on
+        // a capture refused whole.
+        let signature = self.signature(c);
         let Some(cap) = self.parse(c) else {
             self.facts.push(CaptureFacts {
                 label: c.label.to_string(),
@@ -1229,7 +1254,7 @@ impl Assembly<'_, '_> {
             label: c.label,
             manifest_problem: manifest_problem(self.files, c.label, c.manifest),
             manifest_sha256: sha256_hex(c.manifest),
-            signature: self.signature(c.label),
+            signature,
         };
         let mut unclean = ctx.manifest_problem.clone();
         let problems = self.files.problems(c.label);

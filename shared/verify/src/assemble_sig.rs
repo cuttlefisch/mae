@@ -29,7 +29,10 @@
 //! `collected_at` it covers is the collector's own claim. Removing a key from
 //! the list therefore unsigns every record it signed, past ones included,
 //! and the list refuses OpenSSH's `valid-after`/`valid-before` instead of
-//! honouring them against a time the signer chose. A key held where several
+//! honouring them against a time the signer chose. Nor does a signature
+//! name its capture's folder, so a capture copied whole would verify twice:
+//! a `manifest.json` whose bytes are in two captures is one reading, and
+//! the assembler refuses the signature of every copy. A key held where several
 //! programs run as one user shows only that one of them signed.
 //!
 //! [`Collectors::allowed_signers`] prints the list as an OpenSSH

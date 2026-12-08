@@ -9,7 +9,7 @@
 id = "verify-assemble-signatures/signature-not-verified"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_forged_signature_signs_nothing)"
 ref = "a listing changed after signing is not signed"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_sig.rs"
@@ -23,7 +23,7 @@ replace = '''            _ => "its signature does not verify over its SHA256SUMS
 id = "verify-assemble-signatures/any-namespace"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_forged_signature_signs_nothing)"
 ref = "a signature made for another purpose is not a capture's"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_sig.rs"
@@ -45,7 +45,7 @@ replace = '''            .find(|_| true)'''
 id = "verify-assemble-signatures/source-unchecked"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_real_signature_over_the_wrong_things_signs_nothing)"
 ref = "a collector signs only for the sources it is listed for"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_sig.rs"
@@ -56,7 +56,7 @@ replace = '''        (!sources.is_empty() && listed).then_some(by.as_str())'''
 id = "verify-assemble-signatures/listing-unchecked"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_real_signature_over_the_wrong_things_signs_nothing)"
 ref = "a signature vouches only for the files its listing names"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_sig.rs"
@@ -67,7 +67,7 @@ replace = '''            .all(|(f, _)| !f.is_empty() || listing.is_empty());'''
 id = "verify-assemble-signatures/manifest-not-required"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_real_signature_over_the_wrong_things_signs_nothing)"
 ref = "what a record says lives in manifest.json, which the signature must cover"
 [[mutant.edit]]
 file = "shared/verify/src/assemble.rs"
@@ -92,7 +92,7 @@ replace = '''        let integrity = if signed_by.is_some() && false {'''
 id = "verify-assemble-signatures/link-followed"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_forged_signature_signs_nothing)"
 ref = "a signature reached through a link is not read"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_fs.rs"
@@ -103,7 +103,7 @@ replace = '''            let read = match File::open(&path).map_err(|_| Actual::
 id = "verify-assemble-signatures/any-sums"
 runner = "editor"
 targets = ["-p", "mae-verify", "--lib"]
-filter = "test(every_forgery_leaves_its_records_unsigned)"
+filter = "test(a_forged_signature_signs_nothing)"
 ref = "a signature signs its capture's own SHA256SUMS"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_fs.rs"
@@ -186,3 +186,52 @@ ref = "the run names the collector list by its hash"
 file = "daemon/src/verify_checks.rs"
 find = '''        record["inputs"]["collectors_sha256"] = json!(sha256_hex(text));'''
 replace = '''        let _ = text;'''
+
+[[mutant]]
+id = "verify-assemble-signatures/document-not-required"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_real_signature_over_the_wrong_things_signs_nothing)"
+ref = "a record's document must be in the signed listing at its hash"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            files.push((d.as_str(), doc_sha?));'''
+replace = '''            let _ = (d, doc_sha);'''
+
+[[mutant]]
+id = "verify-assemble-signatures/duplicate-not-poisoned"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_signed_listing_naming_a_file_twice_vouches_for_neither)"
+ref = "a file named twice at two hashes is vouched for at neither"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_sig.rs"
+find = '''                    map.insert(path, String::new());'''
+replace = '''                    let _ = path;'''
+
+[[mutant]]
+id = "verify-assemble-signatures/copies-signed"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_copied_signed_reading_signs_neither_copy)"
+ref = "a signed reading copied into a second capture signs neither copy"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            && self.copied.contains(&sha256_hex(c.manifest))'''
+replace = '''            && self.copied.contains(&sha256_hex(c.manifest)) && false'''
+
+[[mutant]]
+id = "verify-assemble-signatures/refused-whole-unnoted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_signature_on_a_capture_refused_whole_is_noted)"
+ref = "a capture refused whole still has its signature noted"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''        let signature = self.signature(c);
+        let Some(cap) = self.parse(c) else {'''
+replace = '''        let Some(cap) = self.parse(c) else {
+            return;
+        };
+        let signature = self.signature(c);
+        let Some(cap) = Some(cap) else {'''
