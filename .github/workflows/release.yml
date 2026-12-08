@@ -44,9 +44,14 @@ jobs:
           cargo build --release --features gui --package mae
           cargo build --release --target x86_64-unknown-linux-musl --package mae-mcp
           cargo build --release --bin build-adr-kb
-          ./target/release/build-adr-kb assets/mae-adr.cozo
+          # Built OUTSIDE the tracked tree. The builder also writes
+          # `<output>.sha256`, and the store is not byte-reproducible, so
+          # building into assets/ rewrote the tracked assets/mae-adr.cozo.sha256
+          # and the daemon built next was stamped `-dirty` (v0.14.267-285).
+          mkdir -p dist/adr-kb
+          ./target/release/build-adr-kb dist/adr-kb/mae-adr.cozo
           # Strip sled lock files from bundled KBs
-          find assets/mae-adr.cozo -name "*.lock" -delete 2>/dev/null || true
+          find dist/adr-kb/mae-adr.cozo -name "*.lock" -delete 2>/dev/null || true
           cd daemon && cargo build --release --target x86_64-unknown-linux-musl
 
       # RUSTSEC-2026-0620 is ignored in deny.toml for curve25519-dalek 4.1.3
@@ -75,6 +80,11 @@ jobs:
           chmod +x dist/mae-pkg/install.sh
           tar czf dist/mae-linux-x86_64.tar.gz -C dist/mae-pkg .
 
+      # A release binary must come from exactly the tagged tree: one whose
+      # build stamp says `-dirty` (or nothing) fails the release.
+      - name: Check the binaries were built from the tagged tree
+        run: scripts/check-clean-stamp.sh dist/mae-pkg/mae dist/mae-pkg/mae-daemon
+
       # Every Linux binary must start on a CPU with nothing past the x86-64
       # baseline: a toolchain that defaulted to AVX shipped v0.14.191-193
       # binaries (up to v0.14.195) that died with SIGILL on such CPUs.
@@ -101,7 +111,7 @@ jobs:
       - name: Package the ADR KB as a standalone contributor asset
         run: |
           set -euo pipefail
-          tar czf dist/mae-adr.cozo.tar.gz -C assets mae-adr.cozo
+          tar czf dist/mae-adr.cozo.tar.gz -C dist/adr-kb mae-adr.cozo
 
       - uses: actions/upload-artifact@v7
         with:
@@ -128,6 +138,9 @@ jobs:
       - name: Build GUI binary
         run: |
           cargo build --release --features gui --package mae
+
+      - name: Check the binary was built from the tagged tree
+        run: scripts/check-clean-stamp.sh target/release/mae
 
       # RUSTSEC-2026-0620 is ignored in deny.toml for curve25519-dalek 4.1.3
       # only because no build of ours selects its AVX-512 backend. This reads
@@ -228,6 +241,9 @@ jobs:
 
       - name: Build GUI binary
         run: cargo build --release --features gui --package mae
+
+      - name: Check the binaries were built from the tagged tree
+        run: scripts/check-clean-stamp.sh target/release/mae daemon/target/release/mae-daemon
 
       # RUSTSEC-2026-0620 is ignored in deny.toml for curve25519-dalek 4.1.3
       # only because no build of ours selects its AVX-512 backend. This reads
