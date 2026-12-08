@@ -218,6 +218,17 @@ export declare const LABEL_FONTS: {
     readonly layer: "600 12px system-ui, sans-serif";
 };
 /**
+ * How wide a region's or a floor's label is drawn, from its text's width:
+ * padding and border on both sides. A test holds these, and `LABEL_H`, to
+ * floors3d.css.
+ */
+export declare const LABEL_WIDTH: {
+    readonly region: (text: number) => number;
+    readonly layer: (text: number) => number;
+};
+/** A label's drawn height, for the same test. */
+export declare const LABEL_HEIGHT = 16;
+/**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
  * tie, B11), other regions collapsed to a count (each stands for what it

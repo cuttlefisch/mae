@@ -1048,6 +1048,11 @@ floor where they are drawn, and both are fixed without changing that.
   at 1366 px and four of five names at 600 px. The label pass gains `keep`: a kept label with no free place takes
   its first place on screen clear of other labels, and else its first place on screen. A floor name is kept, so
   it can now cover a node's target. Only the screen's edge can still hide it.
+- **A floor's name is placed as wide as it is drawn.** Its label has a 1 px border outside its padding, and the
+  label pass measured it without the border: 2 px narrower than drawn. A name placed flush against it then
+  overlapped it by up to 2 px along the edge. That is measured in the host's Chromium run: the label's rotated
+  box solves to text + 18 by 16 px, against text + 16 assumed. Region and floor label widths now come from one
+  function that both the view and a stylesheet test use.
 
 **Proven by:**
 - `stack-mount`'s cross-floor rack test, on the inventory estate with rack s1 holding only its switch: centring
@@ -1056,3 +1061,5 @@ floor where they are drawn, and both are fixed without changing that.
   fails without `keep`.
 - `stack-labels-grid`'s `keep` tests: a direct case, and a seeded property (never lost while a place is on screen,
   over labels only when no place is clear of them, equal to the brute-force pass). It fails without the fallback.
+- `stack-label-fonts`' label-box test: a region's and a floor's label width and height equal the text plus the
+  padding and border floors3d.css draws, read from the stylesheet. It fails on the old floor width (2 px short).

@@ -350,7 +350,7 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
 
 /** The opening angles (Home): the ISO view. */
 export const ISO = HOME_ANGLES;
-/** A label's line height, as floors3d.css sets it. */
+/** A label's drawn height (line height plus border), as floors3d.css sets it. */
 const LABEL_H = 16;
 /**
  * Each label's font, as floors3d.css draws it, so a label is measured as wide
@@ -370,6 +370,23 @@ export const LABEL_FONTS = {
 } as const;
 /** A label's horizontal padding, in CSS px. */
 const LABEL_PAD = 8;
+/**
+ * A floor's label is drawn with a 1 px border outside its padding. Left out,
+ * the label pass placed every floor name 2 px narrower than it is drawn, and
+ * a name placed flush against one overlapped it (Amendment 7).
+ */
+const LAYER_BORDER = 1;
+/**
+ * How wide a region's or a floor's label is drawn, from its text's width:
+ * padding and border on both sides. A test holds these, and `LABEL_H`, to
+ * floors3d.css.
+ */
+export const LABEL_WIDTH = {
+  region: (text: number) => text + 2 * LABEL_PAD,
+  layer: (text: number) => text + 2 * (LABEL_PAD + LAYER_BORDER),
+} as const;
+/** A label's drawn height, for the same test. */
+export const LABEL_HEIGHT = LABEL_H;
 /**
  * The narrowest a label is cut to, in CSS px, however far the view is zoomed
  * out: about a dozen characters, so a cut name still reads. Labels that then
@@ -1157,7 +1174,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         b.hidden = true;
         continue;
       }
-      const lw = measure.layer(f.label) + 2 * LABEL_PAD;
+      const lw = LABEL_WIDTH.layer(measure.layer(f.label));
       const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
       // On the front edge, never over a node's target: inside the rim (its
       // bottom LAYER_EDGE_GAP above the edge) at the left end, then the
@@ -1262,7 +1279,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const tail = folded ? ` \u00b7 ${folded.count}` : "";
       const cut = cutLabel(r.label, room - 2 * LABEL_PAD - m(tail), m);
       e.textContent = cut.shown + tail;
-      const lw = m(cut.shown + tail) + 2 * LABEL_PAD;
+      const lw = LABEL_WIDTH.region(m(cut.shown + tail));
       const id = `region\u0000${key}`;
       let x: number, y: number, angle: number | undefined;
       let bx: { x: number; y: number; w: number; h: number };
