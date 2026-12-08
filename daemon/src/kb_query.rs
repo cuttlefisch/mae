@@ -31,6 +31,7 @@
 use crate::collab_handler::published_view::Caller;
 use crate::collab_handler::{self, AccessDecision};
 use crate::doc_store::DocStore;
+use crate::review::published_search::search as published_search;
 use mae_mcp::protocol::McpError;
 use mae_sync::encoding::update_to_base64;
 use mae_sync::kb::{Encryption, KbCollectionDoc, KbNodeDoc, Transport};
@@ -275,16 +276,14 @@ async fn member_dispatch(
         "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
-            // Clamped, not refused, below 1: the editor's hub client passes
-            // its caller's limit through and documents the clamp.
-            let limit = optional_u64(params, "limit")?
-                .map_or(limits.max_search_results, saturating_usize)
-                // `.min().max()`, NOT `.clamp(1, max)`: clamp PANICS when
-                // min > max, so a config with `max_search_results = 0` would
-                // abort the daemon instead of returning one result.
-                .min(limits.max_search_results)
-                .max(1);
-            let n = limits.max_scan_nodes;
+            let bounds = search_bounds(params, limits)?;
+            if crate::review::published::wants_published(params)? {
+                let found = published_search(doc_store, &kb_id, &query, bounds, principal);
+                if let Some(v) = found.await? {
+                    return Ok(v);
+                }
+            }
+            let (limit, n) = (bounds.limit, bounds.max_scan_nodes);
             search(doc_store, &kb_id, &query, limit, principal, n).await
         }
         "kb/query.graph" => {
@@ -296,6 +295,26 @@ async fn member_dispatch(
     }
 }
 
+/// A search's `limit`, clamped, and the scan cap.
+fn search_bounds(
+    params: &Value,
+    limits: KbQueryLimits,
+) -> Result<crate::review::published_search::Bounds, McpError> {
+    // Clamped, not refused, below 1: the editor's hub client passes its
+    // caller's limit through and documents the clamp.
+    let limit = optional_u64(params, "limit")?
+        .map_or(limits.max_search_results, saturating_usize)
+        // `.min().max()`, NOT `.clamp(1, max)`: clamp PANICS when min > max,
+        // so a config with `max_search_results = 0` would abort the daemon
+        // instead of returning one result.
+        .min(limits.max_search_results)
+        .max(1);
+    Ok(crate::review::published_search::Bounds {
+        limit,
+        max_scan_nodes: limits.max_scan_nodes,
+    })
+}
+
 /// Whether a `kb/query.get` names a revision (ADR-113 D5) rather than a
 /// view of the node.
 fn names_revision(params: &Value) -> bool {
@@ -304,10 +323,10 @@ fn names_revision(params: &Value) -> bool {
 
 /// `kb/query.*` for a reader of a review-enabled KB (ADR-113 Amendment 5 P4).
 /// Deny by default: the methods that carry no node content, and the published
-/// reads; every other method, the working view included, is refused. The
-/// derived methods (search, graph, links, titles, neighbourhood, agenda,
-/// health) are refused until a published derivation exists (the owner,
-/// 2026-11-28). `kb/query.revisions` and `get {revision}` hold readers to
+/// reads, search among them; every other method, the working view included, is
+/// refused. The other derived methods (graph, links, titles, neighbourhood,
+/// agenda, health) are refused until a published derivation exists (the
+/// owner, 2026-11-28). `kb/query.revisions` and `get {revision}` hold readers to
 /// published revisions themselves (`review::reads`).
 async fn reader_dispatch(
     method: &str,
@@ -322,12 +341,8 @@ async fn reader_dispatch(
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
     match method {
-        "kb/query.capabilities" => {
-            // A reader's search is refused (the derived queries, first phase).
-            let mut c = capabilities(doc_store, kb_id, principal).await?;
-            c["searchable"] = json!(false);
-            Ok(c)
-        }
+        // A reader's search is the published view's, so `searchable` stands.
+        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal).await,
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, kb_id, caller, params).await
@@ -342,7 +357,7 @@ async fn reader_dispatch(
             )
             .await
         }
-        "kb/query.get" | "kb/query.list" if working => refused(),
+        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),
         "kb/query.get" => {
             p?;
             let node_id = required_node_id(params)?;
@@ -361,6 +376,15 @@ async fn reader_dispatch(
                 .max(1);
             let list = crate::review::published::list(doc_store, kb_id, after, limit, principal);
             match list.await? {
+                Some(v) => Ok(v),
+                None => refused(),
+            }
+        }
+        "kb/query.search" => {
+            p?;
+            let query = required_str(params, "query")?;
+            let bounds = search_bounds(params, limits)?;
+            match published_search(doc_store, kb_id, query, bounds, principal).await? {
                 Some(v) => Ok(v),
                 None => refused(),
             }
