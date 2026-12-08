@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value as Json};
 
-use crate::assemble::{assemble, Actual, Capture, FileState, Files, Listed, Log};
+use crate::assemble::{assemble, Actual, Capture, Claims, FileState, Files, Listed, Log};
 use crate::assemble_tests::{capture, claims, listed, map, rec, Good, Listing, Table, H, H2};
 use crate::basis::{basis, BasisNames, Class, Row};
 use crate::model::{Cell, Snapshot};
@@ -35,6 +35,17 @@ fn people() -> Json {
 
 /// Assemble one capture over `map`, its own fields overridden by `top`.
 fn go_over(map: &Json, top: Json, records: Json, files: &dyn Files) -> (Json, Log) {
+    go_with(map, &claims(), top, records, files).expect("assembles")
+}
+
+/// [`go_over`] with its own claim registry; the assembly's result as it is.
+fn go_with(
+    map: &Json,
+    registry: &Claims,
+    top: Json,
+    records: Json,
+    files: &dyn Files,
+) -> Result<(Json, Log), String> {
     let mut c: Json = serde_json::from_slice(&capture(records)).unwrap();
     for (k, v) in top.as_object().unwrap() {
         c[k] = v.clone();
@@ -48,7 +59,7 @@ fn go_over(map: &Json, top: Json, records: Json, files: &dyn Files) -> (Json, Lo
         files,
         manifest: listed(&bytes),
     };
-    assemble(map, &claims(), "source", &caps, &files, "m").expect("assembles")
+    assemble(map, registry, "source", &caps, &files, "m")
 }
 
 fn go(top: Json, records: Json, files: &dyn Files) -> (Json, Log) {
@@ -322,6 +333,105 @@ fn records_that_disagree_are_listed_with_their_provenance() {
     let h = &log.contradictions[0].records;
     assert_eq!((h[0].holds, h[1].holds), (true, false));
     assert_eq!(h[0].asserted_by, None, "none named");
+}
+
+/// The test registry, plus `allows_vlan`: the VLANs a trunk allows, many at
+/// once. `vlan` stays single-valued, as an access port's VLAN is.
+fn with_many() -> Claims {
+    let mut c = claims();
+    let many: crate::assemble::ClaimDecl =
+        serde_json::from_value(json!({"value": "decimal", "values": "many"})).unwrap();
+    c.claims.insert("allows_vlan".into(), many);
+    c
+}
+
+#[test]
+fn a_claim_with_many_values_lists_only_a_value_said_to_hold_and_not_to() {
+    let allows = |asset: &str, v: &str, holds: bool| {
+        rec(
+            "83-net.txt",
+            asset,
+            "allows_vlan",
+            json!({"value": v, "holds": holds}),
+        )
+    };
+    let (snap, log) = go_with(
+        &people(),
+        &with_many(),
+        json!({}),
+        json!([
+            // A trunk allowing three VLANs: normal, not listed.
+            allows("vm-1", "40", true),
+            allows("vm-1", "41", true),
+            allows("vm-1", "99", true),
+            // The same VLAN said to be allowed and not: listed.
+            allows("host-1", "41", true),
+            allows("host-1", "41", false),
+            // The single-valued claim on another asset, two VLANs holding:
+            // the misconfiguration a reviewer must see, still listed.
+            rec("83-net.txt", "vm-2", "vlan", json!({"value": "40"})),
+            rec("83-net.txt", "vm-2", "vlan", json!({"value": "41"}))
+        ]),
+        &Good,
+    )
+    .expect("assembles");
+    let pairs: Vec<(&str, &str)> = log
+        .contradictions
+        .iter()
+        .map(|c| (c.asset.as_str(), c.claim.as_str()))
+        .collect();
+    let trunk = ev(&snap, 0)["to"].as_str().unwrap();
+    let access = ev(&snap, 5)["to"].as_str().unwrap();
+    let both = ev(&snap, 3)["to"].as_str().unwrap();
+    assert!(!pairs.iter().any(|(a, _)| *a == trunk), "{pairs:?}");
+    let mut want = vec![(both, "allows_vlan"), (access, "vlan")];
+    want.sort();
+    assert_eq!(pairs, want, "{log:?}");
+    // The whole picture stays in the asset's own evidence: every value the
+    // trunk allows is a record about it, verified.
+    let mut held: Vec<&str> = snap["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| o["to"] == trunk && o["attrs"]["claim"] == "allows_vlan")
+        .map(|o| {
+            assert_eq!(o["attrs"]["verified"], true);
+            o["attrs"]["value"].as_str().unwrap()
+        })
+        .collect();
+    held.sort();
+    assert_eq!(held, ["40", "41", "99"]);
+}
+
+#[test]
+fn a_registry_with_an_unknown_count_of_values_or_many_of_none_is_refused() {
+    for values in ["several", "One", "", "MANY"] {
+        let r: Result<Claims, _> = serde_json::from_value(json!({
+            "format": "maeverify-claims/1",
+            "claims": {"allows_vlan": {"value": "decimal", "values": values}}
+        }));
+        assert!(r.is_err(), "{values:?} was accepted");
+    }
+    // A claim with no value has nothing to hold many of.
+    let mut c = claims();
+    c.claims.insert(
+        "up".into(),
+        serde_json::from_value(json!({"value": "none", "values": "many"})).unwrap(),
+    );
+    let err = go_with(&people(), &c, json!({}), json!([]), &Good).unwrap_err();
+    assert!(err.contains("cannot have many"), "{err}");
+    // Declared one, or not at all, is the same registry.
+    let one: Claims = serde_json::from_value(json!({
+        "format": "maeverify-claims/1",
+        "claims": {"vlan": {"value": "decimal", "values": "one"}}
+    }))
+    .unwrap();
+    let unset: Claims = serde_json::from_value(json!({
+        "format": "maeverify-claims/1",
+        "claims": {"vlan": {"value": "decimal"}}
+    }))
+    .unwrap();
+    assert_eq!(one, unset);
 }
 
 // --- Weight and independence -------------------------------------------------

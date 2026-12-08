@@ -85,10 +85,35 @@ pub enum Form {
     Node,
 }
 
+/// How many values of a claim may hold for one asset at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Values {
+    /// One: two values said to hold for one asset disagree (a machine's
+    /// version, an access port's VLAN).
+    #[default]
+    One,
+    /// Several at once (the VLANs a trunk allows): two values holding is
+    /// normal, and only one value said both to hold and not to hold
+    /// disagrees. Declared per claim, never per asset kind.
+    Many,
+}
+
+impl Values {
+    fn is_one(&self) -> bool {
+        *self == Values::One
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClaimDecl {
     pub value: Form,
+    /// Whether several values may hold at once (`Values::Many`); one when
+    /// not given. It changes only which records the log lists as
+    /// contradictions, never a record or a verdict.
+    #[serde(default, skip_serializing_if = "Values::is_one")]
+    pub values: Values,
     /// How old a reading of this claim may be, in seconds. A closure of the
     /// claim's evidence (an absence read by a complete capture) older than
     /// this is not made: an absence ages like a reading.
@@ -105,6 +130,17 @@ pub struct Claims {
     /// Parts of map kinds a source may read alone (`assemble_domain`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub domains: BTreeMap<String, DomainDecl>,
+}
+
+impl Claims {
+    /// The claims that may hold several values at once.
+    pub fn many_valued(&self) -> BTreeSet<&str> {
+        self.claims
+            .iter()
+            .filter(|(_, d)| d.values == Values::Many)
+            .map(|(k, _)| k.as_str())
+            .collect()
+    }
 }
 
 /// One record as a capture states it.
@@ -1051,7 +1087,7 @@ pub fn assemble_signed(
         unpublished: a.log.unpublished,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
-    a.log.contradictions = contradictions(&a.added);
+    a.log.contradictions = contradictions(&a.added, &claims.many_valued());
     // Every part of a kind that has domains is declared for every claim,
     // read or not: a family (`crate::family`) reaches the parts the
     // snapshot declares, and must not skip one nobody read.
@@ -1091,6 +1127,11 @@ fn check_claims(claims: &Claims) -> Result<(), String> {
         if d.max_age.is_some_and(|m| m <= 0) {
             return Err(format!(
                 "the claim {name:?} has a max_age that is not positive"
+            ));
+        }
+        if d.values == Values::Many && d.value == Form::None {
+            return Err(format!(
+                "the claim {name:?} has no value, so it cannot have many"
             ));
         }
     }
