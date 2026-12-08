@@ -515,6 +515,35 @@ fn a_page_cannot_hold_the_tag_index_or_the_attachments_address() {
     }
 }
 
+/// `-` is the browser client's views' segment (ADR-119 Amendment 6): a page
+/// holding it, or an ID the export folds to it (trailing dots), is withheld;
+/// IDs that merely contain a dash are not. Kills: `-` left out of the list,
+/// and a reservation by prefix or substring.
+#[test]
+fn a_page_cannot_hold_the_client_views_segment() {
+    let pg = |id: &str| SourcePage {
+        attachments: Default::default(),
+        origin: format!(
+            "{}.org",
+            id.bytes().map(|b| format!("{b:02x}")).collect::<String>()
+        ),
+        text: format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: t\n\nx\n"),
+    };
+    for id in ["-", "-.", "-.."] {
+        let site = derive(&[pg(id), pg("ok")], &export());
+        assert!(!site.pages.contains_key(id), "{id}");
+        assert!(
+            matches!(site.withheld.as_slice(), [Withheld::Reserved { .. }]),
+            "{id}: {:?}",
+            site.withheld
+        );
+    }
+    for id in ["--", "-a", "a-", "-/tags", "_"] {
+        let site = derive(&[pg(id)], &export());
+        assert!(site.pages.contains_key(id), "{id}: {:?}", site.withheld);
+    }
+}
+
 #[test]
 fn tag_addresses_sit_below_the_tag_index() {
     let live = Addressing::live("k").unwrap();
