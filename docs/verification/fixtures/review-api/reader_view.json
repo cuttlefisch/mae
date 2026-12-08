@@ -153,12 +153,19 @@
     },
     {
       "answer": {
-        "error": {
-          "data": {
-            "kind": "published_view_only",
-            "required": "editor"
-          },
-          "kind": "published_view_only"
+        "result": {
+          "fields": [
+            "kb_id",
+            "results",
+            "scanned",
+            "total",
+            "truncated",
+            "unavailable",
+            "view"
+          ],
+          "scanned": 1,
+          "total": 1,
+          "view": "published"
         }
       },
       "case": "kb/query.search"
