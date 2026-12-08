@@ -609,6 +609,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `not_in_bin` | The node is not in the bin: a bin act on a node that is listed, or unknown (ADR-125 D5). | `kb/bin.purge` | — |
 | `retention_not_elapsed` | The node's retention period has not ended: the owner may purge it from `purgeable_after` (unix seconds; its deletion time plus `[bin] purge_after_days`) on (ADR-125 D5). | `kb/bin.purge` | `purgeable_after` |
 | `purged` | The node was purged (ADR-125 Amendment 2). Its id is never edited or re-listed again by a member, on any path, a raw sync included: a client holding its old document drops it, since no restore can follow. | `kb/node_update`, `kb/collection_node_add`, any write to the node's document or the KB's collection | `purged_at` |
+| `bin_holds_plaintext` | Switching the KB to E2E is refused while a bin row or purge record holds a plaintext title (ADR-125 Amendment 3), which `kb/bin.list` and `kb/bin.purges` serve. Bin rows clear when their nodes are restored; the purge record is kept for good, so a KB that purged a titled node cannot switch. Code `-32600`. | any write to the KB's collection: `kb/collection_op`, `sync/update`, `sync/share`, `kb/share` | — |
 | `invalid_transition` | The act is not allowed from the revision's state (ADR-113 E1): a request for a node already in review, a withdrawal of an ended request, an act out of order. Also the delete guard (E7): removing a node that holds a revision, on any path, is `act: "delete"`, `reason: "has_revisions"` (no `from`). | the `kb/review.*` acts, `kb/collection_node_remove`, any write to the KB's collection | `from`, `act`, `reason` |
 | `not_approver` | The caller is not on the KB's approver list (a named member or an IdP group their sign-in carries). | `kb/review.approve`, `.reject`, `.enter_into_force`, `.derogate`, `.withdraw` | — |
 | `not_reviewer` | The caller is not on the KB's reviewer list. | `kb/review.act` | — |
@@ -1099,6 +1100,7 @@ interval_secs = 86400                       # required, at least 60
 claims = "/etc/mae/verify/claims.json"      # maeverify-claims/1, read on every run
 stores = ["/srv/evidence"]                  # absolute, at least one; read on every run
 # source_kind = "source"                    # the map's kind for sources
+# collectors = "/etc/mae/verify/collectors.json"  # maeverify-collectors/1, read on every run
 ```
 
 Neither the timeout nor the interval has a default: how long a catalogue takes on this host is a
@@ -1119,6 +1121,11 @@ records unverified. A record's problem (unverified, refused, unresolved) is in t
 counts, and the catalogue weighs it. Evidence that cannot be assembled at all (an unreadable claims
 file or store, a map with no source kind) gives an error record, never a decision over the bare map.
 `--check-config` reads the claims file and scans every store, as a run would.
+With `collectors`, a record a listed collector signed carries `integrity: "collector-sshsig"`, so a
+catalogue can require signed evidence; the run records the list's SHA-256 and counts the signed
+records and each capture's signature as signed, refused or unchecked. A list that cannot be read or
+trusted (a key that is not Ed25519, one key under two names) is an error run, never a run that
+quietly signs nothing. See `docs/verification/evidence-requirements.md` for the format.
 
 **A run decides through Lean or records why it did not.** It never falls back to the Rust kernel
 alone. Each run is a directory, `<results_dir>/<check>/<UTC time>/`, written under a temporary name

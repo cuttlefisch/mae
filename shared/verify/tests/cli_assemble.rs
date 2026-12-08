@@ -354,3 +354,101 @@ fn a_kind_declared_complete_but_left_open_is_status_2() {
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
+
+/// Sign `read-1`'s own SHA256SUMS (written here) with a key from `seed`, in
+/// `namespace`, and write a collector list naming the key from `listed`.
+fn sign_capture(d: &Path, store: &Path, seed: u8, listed: u8, namespace: &str) -> PathBuf {
+    use ssh_key::{private::Ed25519Keypair, HashAlg, LineEnding, PrivateKey};
+    let key = |s: u8| PrivateKey::from(Ed25519Keypair::from_seed(&[s; 32]));
+    let cap = store.join("read-1");
+    let sums: String = ["manifest.json", "out.txt"]
+        .iter()
+        .map(|n| format!("{}  {n}\n", sha(&std::fs::read(cap.join(n)).unwrap())))
+        .collect();
+    std::fs::write(cap.join("SHA256SUMS"), &sums).unwrap();
+    let sig = key(seed)
+        .sign(namespace, HashAlg::Sha512, sums.as_bytes())
+        .unwrap()
+        .to_pem(LineEnding::LF)
+        .unwrap();
+    std::fs::write(cap.join("SHA256SUMS.sig"), sig).unwrap();
+    let list = json!({"format": "maeverify-collectors/1", "collectors": {
+        "reader@host-1": {"key": key(listed).public_key().to_openssh().unwrap(), "sources": ["src:vc"]}
+    }});
+    let path = d.join("collectors.json");
+    std::fs::write(&path, list.to_string()).unwrap();
+    path
+}
+
+/// With `--collectors`, a record a listed collector signed is
+/// `collector-sshsig`, and the run is clean; a signature that does not hold
+/// makes the run unclean, though the record stays verified evidence.
+#[test]
+fn a_signature_that_does_not_hold_is_status_2() {
+    for (name, seed, ns, status, integrity) in [
+        ("signed", 7, "maeverify-capture", 0, "collector-sshsig"),
+        ("other-key", 8, "maeverify-capture", 2, "manifest-sha256"),
+        ("other-namespace", 7, "file", 2, "manifest-sha256"),
+    ] {
+        let d = dir(&format!("sig-{name}"));
+        let store = setup(&d, "8.0");
+        let list = sign_capture(&d, &store, seed, 7, ns);
+        let (out, log) = (d.join("out.json"), d.join("log.json"));
+        let flag = Path::new("--collectors");
+        let (code, err) = mae_verify(&[
+            &d.join("map.json"),
+            &d.join("claims.json"),
+            &out,
+            &log,
+            &store,
+            flag,
+            &list,
+        ]);
+        assert_eq!(code, status, "{name}: {err}");
+        let ev: Vec<Json> = read(&out)["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["kind"].as_str().unwrap().starts_with("evidence-"))
+            .cloned()
+            .collect();
+        assert_eq!(ev[0]["attrs"]["integrity"], integrity, "{name}");
+        assert_eq!(ev[0]["attrs"]["verified"], true, "{name}");
+        assert_eq!(
+            read(&log)["signatures"].as_array().unwrap().len(),
+            1,
+            "{name}"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+/// `signers` prints the list as an OpenSSH allowed_signers file, each key
+/// restricted to the capture namespace; a list that cannot be trusted is
+/// status 3 and prints nothing.
+#[test]
+fn signers_prints_an_allowed_signers_file() {
+    let d = dir("signers");
+    let store = setup(&d, "8.0");
+    let list = sign_capture(&d, &store, 7, 7, "maeverify-capture");
+    let run = |p: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_mae-verify"))
+            .arg("signers")
+            .arg(p)
+            .output()
+            .unwrap()
+    };
+    let out = run(&list);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.starts_with("reader@host-1 namespaces=\"maeverify-capture\" ssh-ed25519 AAAA"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1);
+    std::fs::write(&list, r#"{"format": "maeverify-collectors/1", "collectors": {"a b": {"key": "x", "sources": []}}}"#).unwrap();
+    let out = run(&list);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    std::fs::remove_dir_all(&d).unwrap();
+}

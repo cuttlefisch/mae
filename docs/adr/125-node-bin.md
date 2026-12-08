@@ -1,6 +1,7 @@
 # ADR-125: The node bin: delete keeps the node, restore brings it back, purge is the owner's
 
-**Status:** Proposed (design), 2026-12-07. Nothing here is built. Phases B1–B3 below.
+**Status:** Proposed (design), 2026-12-07. Phases B1–B3 below are built; Amendments 1–3 record
+where each differs from the text.
 **Answers:** ADR-113 O5 ("the bin, and purge": a design was needed) and ADR-115 D5's "nodes in the
 bin".
 **Relates to:** ADR-036 Amendment 2 (signed list changes), ADR-113 Amendment 4 E7 (a node holding a
@@ -273,3 +274,44 @@ above, or settle what it left open.
    "confirm"` (code `-32602`), the one shape the daemon gives that kind. And
    `content_hash_of: "ciphertext"` is used whenever the stored state does not read as the node:
    on an E2E KB, and for a node that was never written, whose hash is that of the empty state.
+
+## Amendment 3 (2026-12-08): what B3 built, where it differs
+
+B3 is built: `deleted` in `kb/query.titles`, and mae-org's `deleted` link state (mae-org 0.15.0).
+Six points differ from the text above, or settle what it left open.
+
+1. **A bin row's title is the one the node's document held, as D1 says.** B1 took the listing's
+   title, which is written once, when a node is added, and which no rename refreshes. So a node
+   renamed after it was added went to the bin, and would have been shown as deleted, under its
+   first name. The row now takes the title from the stored document it already reads for the
+   version. The listing's title is the fallback, used only for a node with no readable document.
+   On an E2E KB the title is always empty, whatever the listing holds. Rows written before this
+   change keep the title they have.
+2. **`deleted` is read from the bin rows, never from the binned documents.** It holds the KB's
+   rows whose id matches `prefix`, newest first, and never an id the collection lists, whatever a
+   row says. At most `max_scan_nodes` rows are read. A bin holding more sets the answer's one
+   `truncated`, as a longer listing does: either way, a resolver built from the answer may show a
+   deleted node as missing. Rows the prefix leaves out count toward the cap too, so a prefixed
+   query over a large bin can say `truncated` early; it never says complete when it is not. An E2E KB's titles are blanked when the answer is built too.
+3. **Any member reads `deleted`, viewers included**, as they read `pairs`. It says which ids are
+   in the bin and the titles they had, which a viewer could read before the deletion. It does not
+   say who deleted them, or when: that stays `kb/bin.list`'s, which refuses a viewer. A reader in
+   the published view is refused `kb/query.titles` outright (`published_view_only`), so no
+   `deleted` list reaches it.
+4. **mae-org: `Resolver::deleted`**, a node id → the title it had. Only an `id:` link is looked
+   up, and only when it resolves nowhere else: an id in `targets` is live and a node on the page
+   is not deleted. It renders `<span class="org-unresolved" data-state="deleted">` showing its
+   description, else the title, else the placeholder (an empty title, as on an E2E KB).
+   `deleted` joins `DATA_STATES`, which mae-site's sanitiser reads, so the marker survives
+   sanitising. The WASM facade takes `resolver.deleted` as an object of strings and refuses any
+   other shape.
+5. **A purged node is missing, not deleted.** Its bin row is gone, so it is in neither list. The
+   purge record says when it was purged. That record is the owner's (`kb/bin.purges`), so
+   `titles` does not read it.
+6. **A switch to E2E is refused while the bin or the purge record holds a title** (new kind
+   `bin_holds_plaintext`). Both hold the title the node's document had, and `kb/bin.list` and
+   `kb/bin.purges` serve it, so a switch over them would leave plaintext readable, the case the
+   switch already refuses for history and revisions. Restoring the nodes clears the bin, and the
+   switch then covers their documents. The purge record is never deleted, as revisions are not, so
+   a KB that purged a titled node cannot switch. The owner who means to switch restores, rather
+   than purges, what is in the bin first.

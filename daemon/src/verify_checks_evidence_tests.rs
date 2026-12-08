@@ -105,6 +105,7 @@ fn env() -> Env {
             claims: p("claims.json"),
             stores: vec![p("store")],
             source_kind: "source".into(),
+            collectors: None,
         }),
     };
     Env {
@@ -360,6 +361,11 @@ fn evidence_settings_are_checked_like_the_rest_of_a_check() {
             "stores = [\"/srv/evidence\"]\nsource_kind = \" \"",
             "source_kind is empty",
         ),
+        (
+            "stores = [\"/srv/evidence\"]",
+            "stores = [\"/srv/evidence\"]\ncollectors = \"collectors.json\"",
+            "evidence.collectors must be absolute",
+        ),
     ];
     for (from, to, why) in cases {
         let s: VerifySettings = toml::from_str(&text.replace(from, to)).unwrap();
@@ -377,5 +383,81 @@ fn evidence_settings_are_checked_like_the_rest_of_a_check() {
     assert!(
         pre.iter().any(|i| i.contains("/nonexistent/store")),
         "{pre:?}"
+    );
+}
+
+/// Sign the capture's own SHA256SUMS with the key from `seed`, and write a
+/// collector list naming the key from `listed` for the source `reader`.
+fn sign_store(e: &mut Env, seed: u8, listed: u8) {
+    use ssh_key::{private::Ed25519Keypair, HashAlg, LineEnding, PrivateKey};
+    let key = |s: u8| PrivateKey::from(Ed25519Keypair::from_seed(&[s; 32]));
+    let cap = e.store_root().join("read-1");
+    let sums: String = ["manifest.json", "out.txt"]
+        .iter()
+        .map(|n| format!("{}  {n}\n", sha(&std::fs::read(cap.join(n)).unwrap())))
+        .collect();
+    std::fs::write(cap.join("SHA256SUMS"), &sums).unwrap();
+    let sig = key(seed)
+        .sign("maeverify-capture", HashAlg::Sha512, sums.as_bytes())
+        .unwrap()
+        .to_pem(LineEnding::LF)
+        .unwrap();
+    std::fs::write(cap.join("SHA256SUMS.sig"), sig).unwrap();
+    let list = json!({"format": "maeverify-collectors/1", "collectors": {
+        "reader@host-1": {"key": key(listed).public_key().to_openssh().unwrap(), "sources": ["reader"]}
+    }});
+    let path = e.tmp.path().join("collectors.json");
+    std::fs::write(&path, list.to_string()).unwrap();
+    e.check.evidence.as_mut().unwrap().collectors = Some(path);
+}
+
+/// A catalogue that requires signed readings passes only when a listed
+/// collector signed them; the run record counts the signatures and names
+/// the collector list by its hash; a list that cannot be read is an error,
+/// never a run that quietly signs nothing.
+#[test]
+fn a_catalogue_can_require_a_collectors_signature() {
+    let signed = CAT.replace(
+        "(= (attr e verified) #t)",
+        r#"(= (attr e verified) #t) (= (attr e integrity) \"collector-sshsig\")"#,
+    );
+    for (name, seed, listed, pass) in [("listed", 3, 3, true), ("unlisted", 3, 4, false)] {
+        let mut e = env();
+        std::fs::write(e.tmp.path().join("catalogue.json"), &signed).unwrap();
+        sign_store(&mut e, seed, listed);
+        let s = store();
+        let out = e.run(&s, NOW);
+        assert!(out.decided(), "{name}: {}", out.record);
+        assert_eq!(verdict(&out) == "pass", pass, "{name}: {}", verdict(&out));
+        let a = &out.record["assembly"];
+        assert_eq!(a["signed"], json!(if pass { 2 } else { 0 }), "{name}");
+        assert_eq!(a["signatures_signed"], json!(usize::from(pass)), "{name}");
+        assert_eq!(a["signatures_refused"], json!(usize::from(!pass)), "{name}");
+        let list = e
+            .check
+            .evidence
+            .as_ref()
+            .unwrap()
+            .collectors
+            .clone()
+            .unwrap();
+        assert_eq!(
+            out.record["inputs"]["collectors_sha256"],
+            json!(sha_of(&list)),
+            "{name}"
+        );
+    }
+    let mut e = env();
+    sign_store(&mut e, 3, 3);
+    std::fs::write(e.tmp.path().join("collectors.json"), "{").unwrap();
+    let out = e.run(&store(), NOW);
+    assert!(!out.decided(), "{}", out.record);
+    assert!(
+        out.record["error"]
+            .as_str()
+            .unwrap()
+            .contains("the collectors"),
+        "{}",
+        out.record
     );
 }

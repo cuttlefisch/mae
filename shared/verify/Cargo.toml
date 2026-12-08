@@ -19,6 +19,10 @@ sha2 = "0.11"
 # Name-based (version 5) UUIDs for the OSCAL export, which RFC 9562 defines
 # over SHA-1. Never used for anything a verdict depends on.
 sha1 = "0.11"
+# Collector signatures over a capture's SHA256SUMS (`assemble_sig`), in
+# OpenSSH's sshsig format so a collector signs with `ssh-keygen -Y sign`.
+# Ed25519 only; the same features mae-mcp already uses.
+ssh-key = { version = "0.6", default-features = false, features = ["ed25519", "alloc", "std"] }
 # Symbols are compared as NFC strings; pinned exactly like mae-names, since
 # what it computes decides which symbols are equal.
 unicode-normalization = "=0.1.26"

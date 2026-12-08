@@ -787,6 +787,18 @@ impl McpError {
         )
     }
 
+    /// ADR-125 Amendment 3: a KB whose bin, or whose purge record, holds a
+    /// plaintext title cannot switch to end-to-end encryption. The message
+    /// says which, and what the owner can do.
+    pub fn bin_holds_plaintext(message: String) -> Self {
+        Self::kinded(
+            -32600,
+            message,
+            "bin_holds_plaintext",
+            serde_json::json!({}),
+        )
+    }
+
     /// A node holding a publication-review revision is never deleted, only
     /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
     /// `has_revisions`, on every delete path. A second constructor of an
@@ -1097,6 +1109,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "not_in_bin",
     "retention_not_elapsed",
     "purged",
+    "bin_holds_plaintext",
 ];
 
 /// JSON-RPC 2.0's "Invalid params". See [`McpError::invalid_params`].
@@ -1343,6 +1356,7 @@ mod tests {
             McpError::not_in_bin(m()),
             McpError::retention_not_elapsed(m(), 3),
             McpError::purged(m(), 4),
+            McpError::bin_holds_plaintext(m()),
         ]
     }
 

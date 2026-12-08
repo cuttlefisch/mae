@@ -1209,13 +1209,69 @@ async fn titles(
         };
         pairs.push(json!([id, title]));
     }
+    let (deleted, bin_truncated) =
+        binned_titles(doc_store, kb_id, &coll, encryption, prefix, max_scan_nodes).await?;
     Ok(json!({
         "kb_id": kb_id,
         "encryption": match encryption { Encryption::None => "none", Encryption::E2e => "e2e" },
         "pairs": pairs,
+        "deleted": deleted,
         "unavailable": unavailable,
-        "truncated": total > max_scan_nodes,
+        "truncated": total > max_scan_nodes || bin_truncated,
     }))
+}
+
+/// `titles`' `deleted` (ADR-125 D6): the KB's binned nodes matching
+/// `prefix`, each with the title its bin row kept, so that a link resolver
+/// tells a node in the bin from a missing id. Read from the bin rows, never
+/// from the binned documents. An E2E KB's rows hold no title; it is blanked
+/// here too, so no other path can put one in. An id the collection lists is
+/// live and never reported here, whatever a row says. At most
+/// `max_scan_nodes` rows are read, newest first, and the second value says
+/// whether the bin held more.
+async fn binned_titles(
+    doc_store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+    encryption: Encryption,
+    prefix: Option<&str>,
+    max_scan_nodes: usize,
+) -> Result<(Vec<Value>, bool), McpError> {
+    const PAGE: usize = 500;
+    let mut out = Vec::new();
+    let (mut after, mut scanned) = (None, 0usize);
+    loop {
+        // One row past the cap, to know whether the bin holds more. Never a
+        // page of no rows: it would end no page and read the bin again from
+        // its start (the cap check returns before `scanned` passes the cap).
+        let want = (max_scan_nodes + 1).saturating_sub(scanned).clamp(1, PAGE);
+        let rows = doc_store
+            .bin_page(kb_id, after.as_ref(), want as u32, None)
+            .await
+            .map_err(|e| {
+                McpError::internal_fault(format!("bin read for KB '{kb_id}' failed: {e}"))
+            })?;
+        let n = rows.len();
+        for row in &rows {
+            if scanned == max_scan_nodes {
+                return Ok((out, true));
+            }
+            scanned += 1;
+            let id = &row.node_id;
+            if prefix.is_some_and(|p| !id.starts_with(p)) || coll.has_node(id) {
+                continue;
+            }
+            let title = match encryption {
+                Encryption::E2e => "",
+                Encryption::None => row.title.as_str(),
+            };
+            out.push(json!([id, title]));
+        }
+        if n < want {
+            return Ok((out, false));
+        }
+        after = rows.last().map(crate::node_bin::BinCursor::of);
+    }
 }
 
 /// A node's document, if it exists and decodes.

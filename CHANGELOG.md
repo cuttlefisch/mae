@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.291] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-125 Amendment 3, what B3 built; the bin fixtures are built ([a5f189d](https://github.com/cuttlefisch/mae/commit/a5f189d4464914f932d198b78fc1c15ff43593a9))
+
+### Daemon
+
+- Check the E2E bin rows themselves; never ask for an empty bin page ([094b6fa](https://github.com/cuttlefisch/mae/commit/094b6fa0d7713cf8e29d8cfaaf9f0fe0ecd3d3e0))
+- Refuse a switch to E2E over a titled bin row or purge record ([7df9016](https://github.com/cuttlefisch/mae/commit/7df9016ee85fcda99bceadf96b9e58b279869b56))
+
+## [0.14.290] - 2026-12-08
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.290 ([2341ed1](https://github.com/cuttlefisch/mae/commit/2341ed172dedbf50d05203f615c450898d2dbbf0))
+
+### Verify
+
+- Collector signatures over a capture's SHA256SUMS ([dd95c17](https://github.com/cuttlefisch/mae/commit/dd95c17f7d4e561299d6b85fb5f76fa0a6b56a6c))
+- A copied signed reading signs nothing; pin the document binding ([7b28e19](https://github.com/cuttlefisch/mae/commit/7b28e19c67adac40b26fc00dbe4bf2887dc226a2))
+
 ## [0.14.289] - 2026-12-08
 
 
@@ -10,6 +38,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - ADR-125 Amendment 2, what B2 built ([231164a](https://github.com/cuttlefisch/mae/commit/231164a912b10fec66cf4faa5cb6f49a694fa756))
+
+### Miscellaneous
+
+- Bump version to 0.14.289 ([343c1dd](https://github.com/cuttlefisch/mae/commit/343c1dd630039671a829fedbf0762138243245a8))
 
 ### Adr-kb
 
@@ -284,11 +316,11 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
+- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 - ADR-124, attribution of changes to agents and attested people ([f63bc5d](https://github.com/cuttlefisch/mae/commit/f63bc5d8538710e91aff205799ca0e3a679700c0))
 - ADR-124, delegation bounds are set per deployment ([8ae8842](https://github.com/cuttlefisch/mae/commit/8ae88426a1123d761346af3c00eb26c8a86b7872))
 - ADR-124, attestation by a fresh second-factor sign-in ([bd06d37](https://github.com/cuttlefisch/mae/commit/bd06d375720f106cee5c514078ea3e5cbb6e98a7))
 - ADR-124 accepted (design) ([ef4c1e6](https://github.com/cuttlefisch/mae/commit/ef4c1e672909dfdbeea7ccfe5df460003996d51c))
-- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 
 ### Testing
 
@@ -304,12 +336,12 @@ All notable changes to this project will be documented in this file.
 
 ### Verify
 
-- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
-- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 - Assemble evidence from a store of captures ([a17d12c](https://github.com/cuttlefisch/mae/commit/a17d12c53acbdc2edd2588e8cb58a012a772e93a))
 - Close evidence kinds only where a capture enumerated ([49f8250](https://github.com/cuttlefisch/mae/commit/49f8250b3a9af16dda3ae485833d0b5c30bccba4))
 - Assembler review fixes — manifests, unreadable scopes, troubled captures ([acbb2ee](https://github.com/cuttlefisch/mae/commit/acbb2ee95c272264eb1008854e89eed92b88df4f))
 - What may hide a capture voids closures; stricter outputs ([a7f0296](https://github.com/cuttlefisch/mae/commit/a7f02969d951302a712f4675c684f61a57b17a83))
+- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
+- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 
 ## [0.14.276] - 2026-12-07
 

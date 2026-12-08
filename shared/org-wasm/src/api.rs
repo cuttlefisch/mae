@@ -23,6 +23,7 @@
 //!                                                    "media_type": "image/png",
 //!                                                    "width": 640, "height": 480},
 //!                               "file:y.pdf": {"state": "missing"}},
+//!               "deleted": {"KB id": "The title it had"},
 //!               "placeholder": "[?]"},
 //!  "node": "KB id",
 //!  "path": "id:x?rel=r",
@@ -45,6 +46,11 @@
 //! an image extension and `<a href>` for any other; any other state the
 //! labelled placeholder. An `attachment:` link's `links[].attach_dir` and `attach_id` say
 //! where org-attach keeps its file; the host builds and checks any path.
+//!
+//! `resolver.deleted` (ADR-125 D6) maps a KB node id in the bin to the
+//! title it had, a string (empty on an E2E KB). An `id:` link resolving
+//! nowhere else whose target is here renders
+//! `<span class="org-unresolved" data-state="deleted">`.
 
 use crate::json::{parse, Json};
 use mae_org::{
@@ -430,7 +436,11 @@ fn resolver(j: Option<&Json>) -> Result<Resolver, String> {
     let Some(j) = j.filter(|j| **j != Json::Null) else {
         return Ok(r);
     };
-    known_keys(j, &["targets", "attachments", "placeholder"], "resolver")?;
+    known_keys(
+        j,
+        &["targets", "attachments", "deleted", "placeholder"],
+        "resolver",
+    )?;
     if let Some(p) = opt_str(j.get("placeholder"), "placeholder")? {
         r.placeholder = p;
     }
@@ -471,6 +481,17 @@ fn resolver(j: Option<&Json>) -> Result<Resolver, String> {
             }
         }
         Some(_) => return Err("resolver.attachments must be an object".into()),
+    }
+    match j.get("deleted") {
+        None | Some(Json::Null) => {}
+        Some(Json::Obj(kv)) => {
+            for (id, v) in kv {
+                let title = opt_str(Some(v), "a deleted title")?
+                    .ok_or_else(|| format!("resolver.deleted {id:?} must be a string"))?;
+                r.deleted.insert(id.clone(), title);
+            }
+        }
+        Some(_) => return Err("resolver.deleted must be an object".into()),
     }
     Ok(r)
 }

@@ -229,14 +229,21 @@ pub enum Attr {
     /// `#+begin_details En Windows`): trimmed, non-empty, at most 512 bytes,
     /// no control characters. Only alongside `data-org-block`.
     DataOrgParams,
-    /// An attachment placeholder's state: one of [`DATA_STATES`].
+    /// A placeholder's state: one of [`DATA_STATES`].
     DataState,
 }
 
 /// The values [`Attr::DataState`] takes: what the host found for an
 /// attachment or file link it cannot show or offer (every
-/// [`super::AttachmentState`] but `resolved`).
-pub const DATA_STATES: &[&str] = &["missing", "forbidden", "too_large", "unsupported"];
+/// [`super::AttachmentState`] but `resolved`), and `deleted`, an `id:` link
+/// to a node in the bin ([`super::Resolver::deleted`], ADR-125 D6).
+pub const DATA_STATES: &[&str] = &[
+    "missing",
+    "forbidden",
+    "too_large",
+    "unsupported",
+    "deleted",
+];
 
 impl Attr {
     /// The HTML attribute name.
