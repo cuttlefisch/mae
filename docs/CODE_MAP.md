@@ -661,6 +661,7 @@ Source: `shared/verify/src/lib.rs`
 | `assemble_domain` | mod |
 | `assemble_fs` | mod |
 | `assemble_provenance` | mod |
+| `assemble_sig` | mod |
 | `basis` | mod |
 | `cert` | mod |
 | `coverage` | mod |

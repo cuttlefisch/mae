@@ -62,6 +62,11 @@ pub struct Store {
     unread: usize,
     /// Hidden folders holding a `manifest.json`.
     unpublished: usize,
+    /// Each capture's own `SHA256SUMS`, the bytes its listing was parsed
+    /// from, so a signature is checked over exactly what was listed.
+    own_sums: BTreeMap<String, Vec<u8>>,
+    /// Each capture's `SHA256SUMS.sig`, or why it cannot be read.
+    sigs: BTreeMap<String, Result<Vec<u8>, String>>,
 }
 
 /// A file found by the walk that may be a manifest.
@@ -123,7 +128,7 @@ fn relative(folder: &str, path: &str) -> Result<String, String> {
 }
 
 /// One manifest's entries, as store-relative paths and hashes.
-fn parse_manifest(text: &str, folder: &str) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn parse_manifest(text: &str, folder: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
@@ -185,6 +190,7 @@ impl Store {
         for c in candidates {
             store.read_manifest(c);
         }
+        store.read_signatures();
         Ok(store)
     }
 
@@ -250,9 +256,16 @@ impl Store {
         if !own && self.in_capture(&c.folder) {
             return; // a capture's raw output, not a manifest
         }
-        let entries = std::fs::read_to_string(&c.path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| parse_manifest(&text, &c.folder));
+        let bytes = std::fs::read(&c.path).map_err(|e| e.to_string());
+        if own {
+            if let Ok(b) = &bytes {
+                self.own_sums.insert(c.folder.clone(), b.clone());
+            }
+        }
+        let entries = bytes.and_then(|b| {
+            let text = String::from_utf8(b).map_err(|_| "not UTF-8".to_string())?;
+            parse_manifest(&text, &c.folder)
+        });
         let Ok(entries) = entries else {
             self.unreadable.push(c.folder);
             return;
@@ -265,6 +278,28 @@ impl Store {
             if *slot != Listed::Once(h) {
                 *slot = Listed::Conflict;
             }
+        }
+    }
+
+    /// Read every capture's signature, not following a link: one that is
+    /// not a regular file is recorded as such, never read through.
+    fn read_signatures(&mut self) {
+        for (label, dir) in &self.captures {
+            let path = dir.join(crate::assemble_sig::SIG_FILE);
+            if std::fs::symlink_metadata(&path).is_err() {
+                continue;
+            }
+            let read = match open_regular(&path) {
+                Ok(mut f) => {
+                    let mut b = Vec::new();
+                    f.read_to_end(&mut b)
+                        .map(|_| b)
+                        .map_err(|_| "cannot be read".to_string())
+                }
+                Err(Actual::NotRegular) => Err("is not a regular file".to_string()),
+                Err(_) => Err("cannot be read".to_string()),
+            };
+            self.sigs.insert(label.clone(), read);
         }
     }
 
@@ -308,9 +343,12 @@ impl Store {
                 }
             } else if ty.is_file()
                 && self.captures.contains_key(rel)
-                && (name == "SHA256SUMS" || historical(&name))
+                && (name == "SHA256SUMS"
+                    || name == crate::assemble_sig::SIG_FILE
+                    || historical(&name))
             {
-                // A capture's own manifest is not listed in itself.
+                // A capture's own manifest is not listed in itself, nor is
+                // the signature over it.
             } else if self.listing(&child) == Listed::No {
                 *n += 1;
             }
@@ -395,6 +433,15 @@ impl Files for Store {
         self.unpublished
     }
 
+    fn signature(&self, capture: &str) -> Option<crate::assemble::SignatureRead> {
+        let sig = self.sigs.get(capture)?.clone();
+        let sig = match self.own_sums.get(capture) {
+            Some(sums) => return Some((sums.clone(), sig)),
+            None => Err("signs no SHA256SUMS of the capture's own".to_string()),
+        };
+        Some((Vec::new(), sig))
+    }
+
     fn problems(&self, capture: &str) -> usize {
         let Some(dir) = self.captures.get(capture) else {
             // Not a capture of this store: nothing of it can be listed.
@@ -470,6 +517,7 @@ pub fn assemble_stores(
     claims: &crate::assemble::Claims,
     source_kind: &str,
     roots: &[PathBuf],
+    collectors: Option<&crate::assemble_sig::Collectors>,
 ) -> Result<(serde_json::Value, crate::assemble::Log), String> {
     let map_sha256 = crate::assemble::sha256_hex(map_text.as_bytes());
     let map = crate::model::strict_json(map_text).map_err(|e| format!("the map: {e}"))?;
@@ -485,8 +533,15 @@ pub fn assemble_stores(
             manifest: bytes,
         })
         .collect();
-    let (snapshot, log) =
-        crate::assemble::assemble(&map, claims, source_kind, &captures, &store, &map_sha256)?;
+    let (snapshot, log) = crate::assemble::assemble_signed(
+        &map,
+        claims,
+        source_kind,
+        &captures,
+        &store,
+        &map_sha256,
+        collectors,
+    )?;
     crate::Snapshot::from_value(&snapshot)
         .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
     Ok((snapshot, log))

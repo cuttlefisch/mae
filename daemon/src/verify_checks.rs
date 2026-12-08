@@ -98,6 +98,18 @@ pub struct EvidenceSettings {
     /// uses ([`mae_verify::assemble::DEFAULT_SOURCE_KIND`]).
     #[serde(default = "default_source_kind")]
     pub source_kind: String,
+    /// The `maeverify-collectors/1` list, absolute; read on every run. With
+    /// it, a record a listed collector signed carries `integrity:
+    /// "collector-sshsig"`; without it, every signature is unchecked.
+    #[serde(default)]
+    pub collectors: Option<PathBuf>,
+}
+
+/// What a run reads besides the stores: each file's text, parsed.
+struct EvidenceInputs {
+    claims_text: String,
+    claims: mae_verify::assemble::Claims,
+    collectors: Option<(String, mae_verify::assemble_sig::Collectors)>,
 }
 
 fn default_source_kind() -> String {
@@ -124,15 +136,35 @@ impl EvidenceSettings {
         if self.source_kind.trim().is_empty() {
             out.push(format!("{who}: evidence.source_kind is empty"));
         }
+        if let Some(c) = self.collectors.as_ref().filter(|c| !c.is_absolute()) {
+            out.push(format!(
+                "{who}: evidence.collectors must be absolute: {}",
+                c.display()
+            ));
+        }
     }
 
-    /// The claims registry and the stores, read as a run reads them.
-    fn read(&self) -> Result<(String, mae_verify::assemble::Claims), String> {
-        let text = std::fs::read_to_string(&self.claims)
+    /// The claims registry and the collector list, read as a run reads them.
+    fn read(&self) -> Result<EvidenceInputs, String> {
+        let claims_text = std::fs::read_to_string(&self.claims)
             .map_err(|e| format!("the claims {}: {e}", self.claims.display()))?;
-        let claims = serde_json::from_str(&text)
+        let claims = serde_json::from_str(&claims_text)
             .map_err(|e| format!("the claims {}: {e}", self.claims.display()))?;
-        Ok((text, claims))
+        let collectors = match &self.collectors {
+            None => None,
+            Some(p) => {
+                let text = std::fs::read_to_string(p)
+                    .map_err(|e| format!("the collectors {}: {e}", p.display()))?;
+                let list = mae_verify::assemble_sig::Collectors::parse(&text)
+                    .map_err(|e| format!("the collectors {}: {e}", p.display()))?;
+                Some((text, list))
+            }
+        };
+        Ok(EvidenceInputs {
+            claims_text,
+            claims,
+            collectors,
+        })
     }
 }
 
@@ -398,10 +430,15 @@ fn assemble_evidence(
     map: &str,
     record: &mut Value,
 ) -> Result<(String, String), String> {
-    let (claims_text, claims) = ev.read()?;
+    let inputs = ev.read()?;
     let before = mae_verify::assemble_fs::fingerprint(&ev.stores)?;
-    let (snapshot, mut log) =
-        mae_verify::assemble_fs::assemble_stores(map, &claims, &ev.source_kind, &ev.stores)?;
+    let (snapshot, mut log) = mae_verify::assemble_fs::assemble_stores(
+        map,
+        &inputs.claims,
+        &ev.source_kind,
+        &ev.stores,
+        inputs.collectors.as_ref().map(|(_, c)| c),
+    )?;
     #[cfg(test)]
     tests_hook::after_read();
     // A copy still being written while the stores were read would leave
@@ -418,8 +455,12 @@ fn assemble_evidence(
     let snapshot = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
     log.snapshot_sha256 = Some(sha256_hex(&snapshot));
     record["inputs"]["map_sha256"] = json!(sha256_hex(map));
-    record["inputs"]["claims_sha256"] = json!(sha256_hex(&claims_text));
+    record["inputs"]["claims_sha256"] = json!(sha256_hex(&inputs.claims_text));
+    if let Some((text, _)) = &inputs.collectors {
+        record["inputs"]["collectors_sha256"] = json!(sha256_hex(text));
+    }
     record["inputs"]["stores"] = json!(ev.stores);
+    let signatures = |s: &str| log.signatures.iter().filter(|n| n.status == s).count();
     record["assembly"] = json!({
         "captures": log.captures,
         "records": log.records,
@@ -431,6 +472,10 @@ fn assemble_evidence(
         "capture_unresolved": log.capture_unresolved.len(),
         "unread": log.unread,
         "unpublished": log.unpublished,
+        "signed": log.signed,
+        "signatures_signed": signatures("signed"),
+        "signatures_refused": signatures("refused"),
+        "signatures_unchecked": signatures("unchecked"),
         "contradictions": log.contradictions.len(),
         "closed": log.closed.len(),
         "not_closed": log.not_closed.len(),

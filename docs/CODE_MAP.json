@@ -1682,6 +1682,10 @@
           "kind": "mod"
         },
         {
+          "name": "assemble_sig",
+          "kind": "mod"
+        },
+        {
           "name": "basis",
           "kind": "mod"
         },

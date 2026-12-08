@@ -53,9 +53,50 @@ formulas.
 `SHA256SUMS`-format manifest in the store lists for them: the record's raw file, and its capture's
 `manifest.json`. Every record also carries `integrity: "manifest-sha256"`, which names that check.
 This shows the bytes are the ones listed. It does not show who listed them: anyone able to write the
-store can rewrite a manifest. A collector's signature over the record is a later step, with its own
-`integrity` value, so a catalogue can require it once it exists. Attributing records to a person or
-an agent is ADR-124's subject.
+store can rewrite a manifest.
+
+**A collector's signature.** A collector signs its capture's own `SHA256SUMS` with an SSH key, in
+OpenSSH's `sshsig` format under the namespace `maeverify-capture`:
+
+```
+ssh-keygen -Y sign -n maeverify-capture -f KEY SHA256SUMS      # writes SHA256SUMS.sig beside it
+```
+
+Given a **collector list** (`maeverify-collectors/1`, passed as `--collectors`), the assembler checks
+it. The list names each collector (a plain principal: letters, digits and `. _ @ -`), its Ed25519
+public key in OpenSSH form, and the sources it may sign for:
+
+```json
+{"format": "maeverify-collectors/1",
+ "collectors": {"reader@host-1": {"key": "ssh-ed25519 AAAA…", "sources": ["src:vcenter"]}}}
+```
+
+A record is **signed** when its capture's `SHA256SUMS.sig` verifies over the exact bytes of that
+capture's `SHA256SUMS`, under a listed key, in that namespace; the record's source is one that
+collector may sign for; and the record verifies, with that signed listing naming its file, its
+capture's `manifest.json` and its document, if any, at the hashes they have. A signed record carries
+`integrity: "collector-sshsig"` and `signed_by`, the collector's name; every other record keeps
+`manifest-sha256` and has no `signed_by`. A catalogue requires a signature through `integrity`, which
+every record states: `(= (attr e integrity) "collector-sshsig")`.
+
+The log lists every capture that carries a signature, as `signed`, `refused` with the reason (a key
+the list does not name, another namespace, a listing changed after signing, a signature that is a
+link or is no signature, a reading copied into another capture) or `unchecked` (no list was given).
+A refused signature makes the run unclean (exit status 2); its records stay evidence, verified or
+not by their hashes, and unsigned. `SHA256SUMS.sig` is not a raw output: it does not make its
+capture unclean. `mae-verify signers LIST` prints the list as an OpenSSH `allowed_signers` file, each
+key restricted to the namespace, so `ssh-keygen -Y verify` can check any capture independently of
+this code.
+
+What a signature does not show. It carries no trusted time: the `collected_at` it covers is the
+collector's own claim, so removing a key from the list unsigns every record it ever signed, and the
+list has no validity window. Nor does it name the capture's folder: a signed capture copied whole
+into a second folder would verify twice. So a `manifest.json` whose exact bytes are in two captures
+is one reading copied, and the signature of every copy is refused. A reading's own `collected_at`
+keeps two real readings apart; a collector that could write the same manifest twice must date it
+to the second. A key that several programs running as one user can reach shows only
+that one of them signed; keep it in an agent that confirms each use. Attributing records to a person
+or an agent is ADR-124's subject.
 
 A pass over a hand-written snapshot, with no assembler involved, proves that the requirement follows
 from the snapshot, not that the snapshot is true.

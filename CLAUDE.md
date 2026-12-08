@@ -993,8 +993,11 @@ small kernel re-checks.
 - **Evidence requirements (D7):** `docs/verification/evidence-requirements.md` says what a
   collector must provide and what each gap does to a verdict. A test holds it to a worked example
   (`shared/verify/examples/evidence/`) carrying the shared definitions. The snapshot assembler
-  (`mae-verify assemble`) sets `verified` from the store's hash manifests only, named by
-  `integrity: "manifest-sha256"`: the bytes are the ones listed, not proven to be from a collector.
+  (`mae-verify assemble`) sets `verified` from the store's hash manifests, named by
+  `integrity: "manifest-sha256"`: the bytes are the ones listed. Given an operator's collector list,
+  a record whose capture's `SHA256SUMS` a listed collector signed (`ssh-keygen -Y sign`, Ed25519,
+  namespace `maeverify-capture`) for its source is `collector-sshsig`, with `signed_by`; a signature
+  carries no trusted time.
   A source that sees part of a kind reads a declared **domain** (`evidence-K@d/claim`), and a
   formula reaches every part through a **kind family** (`evidence-K@*/claim`), expanded before type
   checking; the kernel is unchanged. A record names its asserter (possibly `unknown`, which the
