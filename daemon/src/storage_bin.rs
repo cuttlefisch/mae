@@ -129,3 +129,24 @@ pub(super) fn page(
     }
     Ok(out)
 }
+
+/// ADR-125 Amendment 3: what plaintext titles KB `kb_id`'s bin holds. The
+/// purge record first: it is never deleted, so it decides for good.
+pub(super) fn plaintext(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<Option<super::PlaintextHeld>, super::StorageError> {
+    for (table, held) in [
+        ("kb_bin_purges", super::PlaintextHeld::Purges),
+        ("kb_bin", super::PlaintextHeld::Bin),
+    ] {
+        let mut stmt = conn.prepare(format!(
+            "SELECT 1 FROM {table} WHERE kb_id = ?1 AND title <> '' LIMIT 1"
+        ))?;
+        stmt.bind((1, kb_id))?;
+        if matches!(stmt.next()?, sqlite::State::Row) {
+            return Ok(Some(held));
+        }
+    }
+    Ok(None)
+}

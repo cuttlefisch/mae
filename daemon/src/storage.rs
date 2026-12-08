@@ -124,6 +124,12 @@ pub enum PlaintextHeld {
     Revisions,
     /// Version history that still holds content (ADR-116).
     History,
+    /// Bin rows holding a title (ADR-125 Amendment 3). Restoring those
+    /// nodes clears them: the switch then encrypts their documents.
+    Bin,
+    /// Purge records holding a title, which are never deleted (ADR-125
+    /// Amendment 3), as revisions are not.
+    Purges,
     /// Neither could be read. Refused rather than allowed: a switch the
     /// daemon cannot check is not one it may let through. The cause is logged
     /// server-side, never returned to the client.
@@ -186,6 +192,17 @@ impl std::fmt::Display for StorageError {
                     "KB '{kb_id}' cannot switch to end-to-end encryption while its version \
                      history holds plaintext content"
                 ),
+                PlaintextHeld::Bin => write!(
+                    f,
+                    "KB '{kb_id}' cannot switch to end-to-end encryption while its bin holds \
+                     plaintext titles; restore those nodes first (purging them would keep \
+                     their titles in the purge record for good)"
+                ),
+                PlaintextHeld::Purges => write!(
+                    f,
+                    "KB '{kb_id}' cannot switch to end-to-end encryption: its purge record \
+                     holds plaintext titles, and is kept for good"
+                ),
                 PlaintextHeld::Unreadable => write!(
                     f,
                     "KB '{kb_id}' cannot switch to end-to-end encryption: what it holds could \
@@ -247,6 +264,13 @@ pub trait StorageBackend: Send + Sync {
         _node_ids: &[String],
     ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
         Ok(Vec::new())
+    }
+
+    /// What plaintext titles KB `kb_id`'s bin holds (ADR-125 Amendment 3):
+    /// `Purges` when its purge record holds one (checked first: it is kept
+    /// for good), else `Bin` when a bin row does, else `None`.
+    async fn bin_plaintext(&self, _kb_id: &str) -> Result<Option<PlaintextHeld>, StorageError> {
+        Ok(None)
     }
 
     /// ADR-125 D6: a page of `kb_id`'s bin in node-id order (see `bin_rows`
@@ -950,6 +974,12 @@ impl StorageBackend for SqliteBackend {
         };
         debug!(doc = doc_name, wal_id = id, "WAL append");
         Ok(id)
+    }
+
+    async fn bin_plaintext(&self, kb_id: &str) -> Result<Option<PlaintextHeld>, StorageError> {
+        // the collection's shard, where both tables are written
+        let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
+        bin::plaintext(&conn, kb_id)
     }
 
     async fn bin_rows(

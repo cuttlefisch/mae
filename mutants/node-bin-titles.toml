@@ -73,3 +73,27 @@ filter = "test(only_an_id_link_is_looked_up)"
 file = "shared/org/src/render/links.rs"
 find = '''            None if fuzzy => Target::None,'''
 replace = '''            None if fuzzy && false => Target::None,'''
+
+# Review fix: a switch to E2E over a titled bin row or purge record.
+[[mutant]]
+id = "node-bin-titles/switch-ignores-the-bin"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_switch_over_a_titled_bin_or_purge_record_is_refused)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        match self.storage.bin_plaintext(kb_id).await {
+            Ok(held) => held,'''
+replace = '''        match self.storage.bin_plaintext(kb_id).await {
+            Ok(_) => None,'''
+
+[[mutant]]
+id = "node-bin-titles/switch-ignores-the-purge-record"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_switch_over_a_titled_bin_or_purge_record_is_refused)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin.rs"
+find = '''        ("kb_bin_purges", super::PlaintextHeld::Purges),
+'''
+replace = ''''''
