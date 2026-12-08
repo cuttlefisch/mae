@@ -284,6 +284,8 @@ fn mini_type() -> KbType {
             + "| property | required | value |\n|----------+----------+-------|\n| count    | yes      | int   |\n",
         decl("Kind", "cluster", ":REGION: has-member\n"),
         decl("Kind", "team", ""),
+        decl("Kind", "offsite", ":FACET_LAYER: layer:physical\n:EXTERNAL: TRUE\n"),
+        decl("Kind", "nearsite", ":FACET_LAYER: layer:physical\n:EXTERNAL: yes\n"),
         decl("Relation", "hosted-on", ":DOMAIN: vm\n:RANGE: host\n:PLACEMENT: true\n"),
         decl("Relation", "has-member", ":DOMAIN: cluster\n:RANGE: vm host\n"),
         decl("Relation", "owned-by", ":DOMAIN: vm\n:RANGE: team\n"),
@@ -581,6 +583,40 @@ fn a_tied_kb_that_does_not_tie_in_is_left_out_and_said() {
 }
 
 // ---- from the review: nothing excluded or foreign is named or followed ----
+
+#[test]
+fn a_node_is_external_only_when_its_kind_says_true() {
+    let mut nodes = mini_nodes();
+    nodes.push(n("site:far", "offsite", &[], ""));
+    // a value other than true is not external, nor is a kind with no flag
+    nodes.push(n("site:near", "nearsite", &[], ""));
+    let docs = docs_nodes();
+    let ok = tied_type(TIED_OK);
+    let (m, _) = mini_model_with(
+        nodes,
+        &[(DOCS, &ok, &docs)],
+        Vec::new(),
+        Audience::Published,
+    );
+    let ext: Vec<&str> = m
+        .nodes
+        .iter()
+        .filter(|n| n.external)
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(ext, ["site:far"]);
+    assert!(m.nodes.iter().any(|n| n.id == "site:near"));
+    let json = serde_json::to_value(&m).unwrap();
+    valid(&json).unwrap();
+    // written only when true
+    let near = json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "site:near")
+        .unwrap();
+    assert!(near.get("external").is_none());
+}
 
 #[test]
 fn a_hidden_or_excluded_placement_target_is_never_named() {

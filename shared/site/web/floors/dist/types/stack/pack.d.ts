@@ -65,6 +65,13 @@ export interface RackRow {
     ids: string[];
     rect: Rect;
 }
+/**
+ * SPIKE: boxes per shelf for `n` siblings: REGIONS_PER_SHELF doubled until it
+ * is at least sqrt(n), so the shelves stay near square. It depends on the
+ * count alone and changes only when the count crosses 16, 64, 256, ...: within
+ * a step, an appended sibling still moves nothing before it.
+ */
+export declare function shelfWidth(n: number): number;
 /** Pack one floor: its regions and groups, then its unplaced buckets, in shelves. */
 export declare function packFloor(tree: FloorTree): FloorPack;
 /** Pack every floor of a group tree, by floor id. */

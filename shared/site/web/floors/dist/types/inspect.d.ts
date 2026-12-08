@@ -34,6 +34,24 @@ export interface InspectedPorts {
     /** A stack's members (E8). */
     members: string[];
 }
+/** Every node's port rows by port name. */
+export type RowsByPort = Map<string, Map<string, PortRow>>;
+/** A node's port rows by port name; the first row wins if a table repeats a name. */
+export declare function rowsByPort(ports: Readonly<Record<string, readonly PortRow[]>>): RowsByPort;
+/**
+ * The node a port link's end is drawn at: the stack member its port's row is
+ * on (E8: a stack has one table for all its members, each physical row
+ * naming its `member`), else the end's own node. So a server's cable to a
+ * switch stack lands on the member switch in its rack, not on the stack
+ * (the owner saw one run to an abstract "stack", 2026-12-07); an end with no
+ * port, or on a row with no member (a LAG, an SVI), stays on the stack.
+ */
+export declare function endNode(end: {
+    node: string;
+    port?: string | undefined;
+}, rows: RowsByPort): string;
+/** Each port link's two drawn ends (`endNode`), index for index. */
+export declare function portLinkEnds(portLinks: readonly PortLink[], ports: Readonly<Record<string, readonly PortRow[]>>): [string, string][];
 /** A node's ports as an inspector lists them; empty for a node with no table. */
 export declare function inspectPorts(model: FloorModel, id: string): InspectedPorts;
 /**

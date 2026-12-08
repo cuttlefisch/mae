@@ -2,6 +2,52 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.280] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-122 Amendment 5, what the floors branch built ([e43a1be](https://github.com/cuttlefisch/mae/commit/e43a1be89ec31347c5427fe56a7b87f27e4e1698))
+
+### Floors
+
+- Fold only what is too small, focus one floor, fainter links (WIP) ([871e9ad](https://github.com/cuttlefisch/mae/commit/871e9adf25fd9b7488a592fc546d9413b5021626))
+- A collapsed region stands at its centre, not its corner ([0d7892f](https://github.com/cuttlefisch/mae/commit/0d7892fd8797e0620ed75f19ae8d0379a82b3e83))
+- Solid slabs, regions as blocks, region labels kept on a dense floor ([1f1b907](https://github.com/cuttlefisch/mae/commit/1f1b90736ad48e2638f753ebabeeb3636d67eac6))
+- Floor labels drawn at one spot are moved apart ([0839f58](https://github.com/cuttlefisch/mae/commit/0839f58aa38aa93db95f13f99550078a447a9ee5))
+- Region labels along their block's edge; blocks tinted by kind ([ca768fe](https://github.com/cuttlefisch/mae/commit/ca768fea251facb6791d37a11e3744d04a96b32c))
+- A region's label tries four places along its block's edges ([a646880](https://github.com/cuttlefisch/mae/commit/a646880be1ce04fce6274fd5ab73885ef3907e9d))
+- A click picks what is drawn; nothing collapses by default ([6c592c4](https://github.com/cuttlefisch/mae/commit/6c592c4491531ec099d1f892c1395fd0181074b1))
+- Every region label runs along one axis ([9e1f920](https://github.com/cuttlefisch/mae/commit/9e1f92029e9b5188b01607b2a8893906597fc389))
+- External places stand beside the stack, not on it ([961474c](https://github.com/cuttlefisch/mae/commit/961474ca1cae2519e57308f6457131694f2e2216))
+- Floors fade with their blocks; a selection fades the rest ([23fca6b](https://github.com/cuttlefisch/mae/commit/23fca6b09df92afc28585f90e4bbb6eab525a554))
+- Data link folded into network, VLANs enclosing their subnets ([34dc9a6](https://github.com/cuttlefisch/mae/commit/34dc9a6ea40095a0b73042a0bd113df1b6c82ef2))
+- Write each floor's label on its slab's front edge ([bb72017](https://github.com/cuttlefisch/mae/commit/bb7201757c64980ecba1465ef76a7377ef1b9174))
+- Paint floors bottom-up so blocks keep their colour at every angle ([c81e0eb](https://github.com/cuttlefisch/mae/commit/c81e0eb75ac5f9090090bc2859e7900055d6901f))
+- InspectNode, a sidebar's reading of a selection ([5ca2dbe](https://github.com/cuttlefisch/mae/commit/5ca2dbe49ebe435090e24761d373c511657dfd89))
+- Draw logical links dotted, a fixed gap apart on screen ([3d0cc36](https://github.com/cuttlefisch/mae/commit/3d0cc367e97fe144bedab8fa6e46a0b0e687bf63))
+- Draw a cable on a stack's row to the member switch it is on ([b4666d9](https://github.com/cuttlefisch/mae/commit/b4666d98ab1bf68536d8817dad69b10e6e641490))
+- Names get a crisp 1 px halo in the slab's colour ([163730c](https://github.com/cuttlefisch/mae/commit/163730cf40f4bb6dabe1d28b010d3f3ee1a6d605))
+- WhereIs and homeFloor, for a sidebar and a Home view ([eec23cb](https://github.com/cuttlefisch/mae/commit/eec23cba59440808a664d6249f1ad989c0c6ce33))
+- Rebuild the committed runtime for this branch's sources ([798b796](https://github.com/cuttlefisch/mae/commit/798b796bae47643cf0a01ba6cb7028d332d37bb8))
+
+## [0.14.279] - 2026-12-08
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.279 ([a5e9dec](https://github.com/cuttlefisch/mae/commit/a5e9dec09d8053ea215eec5a71d8e8db44c1355e))
+
+### Review
+
+- Kb/review.by_code, open a document by its code ([0552d67](https://github.com/cuttlefisch/mae/commit/0552d6730c478604ad101f8d369cdd3cff21ac35))
+- By_code with rev answers a hidden code as a missing one ([01c495a](https://github.com/cuttlefisch/mae/commit/01c495a0bb461070fb7cb4253c5918746ade633f))
+- By_code decides drafts by the performer rule the reads use ([ae5b038](https://github.com/cuttlefisch/mae/commit/ae5b0381a60a72891d87ed25b8c8f8aa471990be))
+
 ## [0.14.278] - 2026-12-08
 
 
@@ -26,6 +72,10 @@ All notable changes to this project will be documented in this file.
 
 - *(daemon)* Operator e2e tests under SUDO_USER and groups-only ([40353ca](https://github.com/cuttlefisch/mae/commit/40353ca1cf7d0029d64a671068ef01c765712c97))
 - *(ws)* Pin the client script c-script-v4 ([af14798](https://github.com/cuttlefisch/mae/commit/af1479867072dd1aad753db485c739ea9c706891))
+
+### Miscellaneous
+
+- Bump version to 0.14.278 ([9c72c6e](https://github.com/cuttlefisch/mae/commit/9c72c6e4d59dfe7de170ae8718bd9ded67f3cbf6))
 
 ### Mutants
 

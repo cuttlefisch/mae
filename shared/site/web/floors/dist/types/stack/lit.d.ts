@@ -14,7 +14,7 @@ import { type FloorTree } from "./group-tree";
  * - One drawn link per unordered pair and kind of drawing, so a placement
  *   between floors that is also a typed link, or a bond's two member links,
  *   draw once; it is `selected` if any of them is (B10). It counts the port
- *   links it stands for, and is logical, drawn dashed, only when every link
+ *   links it stands for, and is logical, drawn dotted, only when every link
  *   it stands for is a logical port link (E7): a typed link or a physical or
  *   unspecified port link makes it solid.
  */

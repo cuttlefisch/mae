@@ -12,6 +12,7 @@
 //   stays `rest`; nothing is faded further.
 
 import type { Link, PortLink, PortRow } from "../model";
+import { endNode, rowsByPort, type RowsByPort } from "../inspect";
 
 /** How one link is drawn. */
 export type LinkPaint = "rest" | "selected";
@@ -26,7 +27,7 @@ export const LINK_PAINT_VARS: Readonly<Record<LinkPaint, string>> = {
 export const LINK_REST_OPACITY_VAR = "--floors-link-rest-opacity";
 
 /** The rest links' opacity when the theme's variable is not a number in 0..1. */
-export const REST_OPACITY_FALLBACK = 0.35;
+export const REST_OPACITY_FALLBACK = 0.1;
 
 /**
  * The rest links' opacity from the theme's variable: a number in 0..1, else
@@ -50,20 +51,13 @@ function rowNames(row: PortRow | undefined, id: string): boolean {
   return Object.values(row.attrs).some((v) => Array.isArray(v) && v.includes(id));
 }
 
-/** A node's port rows by port name; the first row wins if a table repeats a name. */
-function rowsByPort(ports: Readonly<Record<string, readonly PortRow[]>>) {
-  const out = new Map<string, Map<string, PortRow>>();
-  for (const [node, rows] of Object.entries(ports)) {
-    const m = new Map<string, PortRow>();
-    for (const r of rows) if (!m.has(r.port)) m.set(r.port, r);
-    out.set(node, m);
-  }
-  return out;
-}
-
-/** Whether a port link is the selection's: an end is it, or an end's port row names it. */
-function portLinkIs(l: PortLink, id: string, rows: ReturnType<typeof rowsByPort>): boolean {
+/**
+ * Whether a port link is the selection's: an end is it, the member an end is
+ * drawn at is it, or an end's port row names it.
+ */
+function portLinkIs(l: PortLink, id: string, rows: RowsByPort): boolean {
   if (l.a.node === id || l.b.node === id) return true;
+  if (endNode(l.a, rows) === id || endNode(l.b, rows) === id) return true;
   const row = (node: string, port: string | undefined) =>
     port === undefined ? undefined : rows.get(node)?.get(port);
   return rowNames(row(l.a.node, l.a.port), id) || rowNames(row(l.b.node, l.b.port), id);

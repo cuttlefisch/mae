@@ -1,4 +1,4 @@
-import { type P3, type Paint, type Role, type Scene, type SceneFloor, type SlabRect, type ShapeName, type StackCamera, type StackTheme } from "./contract";
+import { type P3, type Paint, type Role, type Scene, type SceneFloor, type SceneRegion, type SlabRect, type ShapeName, type StackCamera, type StackTheme } from "./contract";
 /**
  * A shape's solid at scale 1, centred on its own origin (three.js's primitive
  * geometries are). `radius` is the circumradius of a round or prismatic solid;
@@ -104,20 +104,42 @@ export declare function stairCurve(upperBase: P3, lowerTop: P3): P3[];
 export interface LineBatches {
     selected: Float32Array;
     rest: Float32Array;
+    /**
+     * With a focused floor, the rest links with neither end on it: drawn
+     * fainter than `rest`, so they do not veil the floor read through them.
+     * Empty when no floor is focused.
+     */
+    away: Float32Array;
 }
 /**
- * A logical link (E7) is drawn dashed (B10): every other segment of its curve,
- * starting with the first, so it is never read as a cable. It stays in its
- * batch: dashes cost no material and no draw call.
+ * A logical link (E7) is drawn dotted (B10), so it is never read as a cable:
+ * a dot every DOT_GAP_PX along its curve. Dashes, every other segment of the
+ * curve, were as long as the link was ("a bit off", the owner, 2026-12-07):
+ * a long link's read as broken cable, a short one's as specks. The dots stay
+ * in their batch: no material and no draw call of their own.
  */
-export declare const DASH_SEGMENTS: number;
+export declare const DOT_GAP_PX = 7;
+/**
+ * The world distance between two dots: DOT_GAP_PX at `zoom`, on a canvas
+ * whose short side is `short` px, for a stack of radius `radius` (the
+ * orthographic frustum's scale, `orthoFrustum`).
+ */
+export declare function dotSpacing(radius: number, zoom: number, short: number): number;
+/**
+ * Push a sampled curve as dots `spacing` apart along it, the first half a
+ * gap in: each a segment DOT_LENGTH_SHARE of a gap long, along the curve.
+ * At least one dot, at the middle, however short the curve.
+ */
+export declare function pushDots(out: number[], pts: readonly P3[], spacing: number): void;
 /**
  * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
  * link with an end the scene does not hold is skipped. A selected region's
  * outline joins the selected batch, so selecting a rack outlines it in the
- * accent on its own floor and on every floor that groups by it.
+ * accent on its own floor and on every floor that groups by it. A logical
+ * link's dots are `spacing` apart (`dotSpacing`), by default as they are at
+ * zoom 1 on a 1000 px canvas.
  */
-export declare function lineBatches(scene: Scene, paint: Paint, placement: Placement): LineBatches;
+export declare function lineBatches(scene: Scene, paint: Paint, placement: Placement, spacing?: number): LineBatches;
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */
 export interface Batches {
     shapes: Map<ShapeName, (Instance & {
@@ -137,17 +159,57 @@ export declare const CORNER_SEGMENTS = 8;
  * closed polygon in the x–z plane. The renderer extrudes the same polygon.
  */
 export declare function slabOutline(width: number, depth: number): [number, number][];
+/** A rectangle's centre in world x and z: its x and z are its corner. */
+export declare function rectCentre(r: {
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+}): [number, number];
 /** The slab's top face height for a floor whose slab is centred at `y`. */
 export declare function slabTop(y: number): number;
 /**
- * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces and every region's outline on the top (lifted a hair). One draw call.
+ * One floor's line work, as segment pairs: the rim of the top face, every
+ * flat region's outline on the top (lifted a hair), and each block's top
+ * outline and its four upright edges. One draw call. No rim at the bottom
+ * face: the top's helps a floor read, the bottom's was clutter (the owner,
+ * 2026-12-07).
  */
-export declare function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Float32Array;
+export declare function floorLines(floor: SceneFloor, regions: readonly SlabRect[], blocks?: readonly RegionBlock[]): Float32Array;
+/**
+ * How high a region's block stands on its slab, and how much higher for each
+ * region it sits inside, so a room steps up from its site and a rack's
+ * region from its room. The tallest stays under the lowest solid (a
+ * component, 0.5), so what a region holds stands out of it.
+ */
+export declare const REGION_RISE = 0.08;
+export declare const REGION_STEP = 0.05;
+export declare const REGION_RISE_MAX = 0.25;
+/** What a block is tinted as (Amendment 5): a place, a room, a rack, or a group named after a parent elsewhere. */
+export type RegionTint = "place" | "room" | "rack" | "group";
+/** A region's tint: a group's is "group"; else by its kind, a place for any kind but a room or a rack. */
+export declare function regionTint(r: Pick<SceneRegion, "role" | "kind">): RegionTint;
+/** A region drawn as a block: its rectangle, how high it stands, how deep it is nested, and its tint. */
+export interface RegionBlock extends SlabRect {
+    key: string;
+    h: number;
+    depth: number;
+    tint: RegionTint;
+}
+/**
+ * The blocks a scene's regions stand as: a place (`region`) or a group named
+ * after a parent on another floor (`group`), never an unplaced bucket, which
+ * names a kind rather than a place and stays an outline. A region's depth is
+ * how many other blocks on its floor hold it; equal rectangles hold each
+ * other, so each counts the other once and the later one steps up.
+ */
+export declare function regionBlocks(regions: readonly SceneRegion[]): RegionBlock[];
 /** How far a faded solid's ink is mixed toward the background. */
 export declare const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */
 export declare const FILTERED_MIX = 0.94;
+/** An opacity a CSS variable holds: a number above 0 and at most 1, else `fallback`. */
+export declare function unitOpacity(css: string, fallback: number): number;
 /** A CSS colour as [r, g, b] in 0..255. Accepts #rgb, #rrggbb and rgb()/rgba(); refuses the rest. */
 export declare function parseColour(css: string): [number, number, number];
 /** A CSS colour the renderer reads, normalised to #rrggbb. */
@@ -175,6 +237,12 @@ export declare function slabCorners(f: {
     y: number;
     width: number;
     depth: number;
+    away?: {
+        x: number;
+        z: number;
+        w: number;
+        d: number;
+    } | undefined;
 }): P3[];
 /**
  * The stack's bounding sphere, from the floors' heights and slab sizes only,

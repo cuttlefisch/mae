@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floors playground</title>
+    <style>
+      /*@floors-css@*/
+    </style>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+      }
+      :root[data-mode="dark"] body {
+        background: #1e1e1e;
+        color: #e6e6e6;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 20px;
+        padding: 10px 16px;
+        align-items: center;
+      }
+      label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      main {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+      }
+      #stage {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      /* the sidebar: what the selection is in, contains and links to, by type */
+      #side {
+        flex: 0 0 320px;
+        overflow: auto;
+        padding: 10px 14px;
+        border-left: 1px solid #8884;
+        font-size: 13px;
+      }
+      #side h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      #side h3 {
+        margin: 14px 0 4px;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        opacity: 0.7;
+      }
+      #side .kind {
+        opacity: 0.7;
+      }
+      #side summary {
+        cursor: pointer;
+      }
+      #side ul {
+        margin: 2px 0 6px;
+        padding-left: 18px;
+      }
+      #side button {
+        all: unset;
+        cursor: pointer;
+        text-decoration: underline dotted;
+      }
+      #side .via {
+        opacity: 0.6;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <form onsubmit="return false;">
+      <strong>Floors playground</strong>
+      <label
+        >Rooms
+        <select id="rooms">
+          <option>4</option>
+          <option>8</option>
+          <option selected>16</option>
+          <option>32</option>
+        </select>
+      </label>
+      <label
+        >Racks per room
+        <select id="racks">
+          <option selected>6</option>
+          <option>12</option>
+        </select>
+      </label>
+      <label
+        >Opens on
+        <select id="fit">
+          <option value="stack" selected>A: the whole stack (today)</option>
+          <option value="floor">B: one floor, focused</option>
+        </select>
+      </label>
+      <label
+        >Floor
+        <select id="floor"></select>
+      </label>
+      <label
+        >Data link
+        <select id="vlans">
+          <option value="enclose" selected>in network, VLANs enclose subnets</option>
+          <option value="links">in network, VLANs linked to subnets</option>
+          <option value="apart">its own floor</option>
+        </select>
+      </label>
+      <label
+        >Links
+        <input id="links" type="range" min="0.02" max="0.5" step="0.01" value="0.1" />
+        <output id="links-value">0.10</output>
+      </label>
+      <label
+        >Blocks
+        <input id="blocks" type="range" min="0.05" max="0.8" step="0.01" value="0.3" />
+        <output id="blocks-value">0.30</output>
+      </label>
+      <label
+        >Theme
+        <select id="theme">
+          <option value="light" selected>light</option>
+          <option value="dark">dark</option>
+        </select>
+      </label>
+    </form>
+    <main>
+      <div id="stage"></div>
+      <aside id="side" aria-live="polite"></aside>
+    </main>
+    <script>
+      /*@playground-js@*/
+    </script>
+  </body>
+</html>

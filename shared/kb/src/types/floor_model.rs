@@ -227,6 +227,11 @@ pub struct MapNode {
     pub quantity: Option<i64>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub proposed: bool,
+    /// Outside the organisation's own estate, from its kind's
+    /// `:EXTERNAL: true` (a provider's datacentre, an employee's home holding
+    /// a backup copy, the Internet): drawn apart from the stack, not on it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub external: bool,
     pub page: Page,
     /// Where it sits in the rack it rests on (Amendment 2, E6).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -518,6 +523,15 @@ fn floor_kinds<'a>(
     out
 }
 
+/// Whether a kind declares its nodes outside the estate: `:EXTERNAL: true`,
+/// any case. Any other value, or none, is not external: the flag is on the
+/// kind so that no node of it can forget it.
+fn external(kind: &Kind) -> bool {
+    kind.decl
+        .get("EXTERNAL")
+        .is_some_and(|p| p.value.trim().eq_ignore_ascii_case("true"))
+}
+
 /// A `:GROUP_OF:` kind's count: its one `int` property, when 2 or more.
 fn quantity(kind: &Kind, node: &Node) -> Option<i64> {
     kind.decl.get("GROUP_OF")?;
@@ -624,6 +638,7 @@ fn map_node(
         facets,
         quantity: quantity(kind, node),
         proposed,
+        external: external(kind),
         page: page(kb, &node.id),
         position: None,
         elevation: None,
