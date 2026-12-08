@@ -187,6 +187,8 @@ enum Target {
     File(String, String),
     /// A file link the resolver did not resolve: its state and NAME.
     Attachment(&'static str, String),
+    /// An `id:` link to a node in the bin: the title it had (ADR-125 D6).
+    Deleted(String),
     /// No target: the description, or the placeholder.
     None,
     /// Shown as plain text (a link inside another link's description).
@@ -265,6 +267,7 @@ impl Builder<'_> {
             Target::Href(h, None) if h.starts_with('#') => self.local_text(h),
             Target::Href(h, None) => vec![text(h.strip_prefix("mailto:").unwrap_or(h))],
             Target::File(_, name) | Target::Attachment(_, name) => vec![text(name)],
+            Target::Deleted(title) if !title.is_empty() => vec![text(title)],
             _ => self.placeholder(),
         };
         let target = match target {
@@ -452,7 +455,11 @@ impl Builder<'_> {
                     .flatten()
             }) {
             Some(h) => Target::Href(format!("#{h}"), Some(Box::new(l))),
-            None => Target::None,
+            None if fuzzy => Target::None,
+            None => match self.resolver.deleted.get(&target) {
+                Some(title) => Target::Deleted(title.clone()),
+                None => Target::None,
+            },
         }
     }
 
@@ -534,6 +541,11 @@ fn link_element(target: Target, shown: Vec<Node>) -> Node {
         Target::Attachment(state, _) => Element::new(Tag::Span)
             .class("org-attachment")
             .attr(Attr::DataState, state)
+            .with(shown)
+            .into(),
+        Target::Deleted(_) => Element::new(Tag::Span)
+            .class("org-unresolved")
+            .attr(Attr::DataState, "deleted")
             .with(shown)
             .into(),
         Target::None => Element::new(Tag::Span)

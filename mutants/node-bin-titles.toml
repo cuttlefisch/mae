@@ -1,0 +1,75 @@
+# The node bin, B3 (ADR-125 D6, Amendment 3): `deleted` in kb/query.titles,
+# the bin row's title (stored data), and mae-org's `deleted` link state.
+# Each mutant removes one guard; the named test must catch it.
+
+[[mutant]]
+id = "node-bin-titles/row-title-from-the-listing"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_binned_node_is_deleted_with_the_title_its_document_held)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        (false, Some(d)) => d.title(),'''
+replace = '''        (false, Some(_)) => listed.cloned().unwrap_or_default(),'''
+
+[[mutant]]
+id = "node-bin-titles/row-title-e2e-unread"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_e2e_kb_lists_its_binned_nodes_without_titles)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        let e2e = !removed.is_empty() && self.state_is_e2e('''
+replace = '''        let e2e = false && self.state_is_e2e('''
+
+[[mutant]]
+id = "node-bin-titles/deleted-ignores-the-prefix"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_binned_node_is_deleted_with_the_title_its_document_held)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            if prefix.is_some_and(|p| !id.starts_with(p)) || coll.has_node(id) {'''
+replace = '''            if coll.has_node(id) {'''
+
+[[mutant]]
+id = "node-bin-titles/deleted-reads-past-the-cap"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_deleted_list_is_capped_and_says_so)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            if scanned == max_scan_nodes {
+                return Ok((out, true));'''
+replace = '''            if scanned > max_scan_nodes {
+                return Ok((out, true));'''
+
+[[mutant]]
+id = "node-bin-titles/bin-truncation-unreported"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_deleted_list_is_capped_and_says_so)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        "truncated": total > max_scan_nodes || bin_truncated,'''
+replace = '''        "truncated": total > max_scan_nodes,'''
+
+[[mutant]]
+id = "node-bin-titles/org-deleted-never-looked-up"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "render_deleted"]
+filter = "test(a_link_to_a_deleted_node_shows_the_title_it_had)"
+[[mutant.edit]]
+file = "shared/org/src/render/links.rs"
+find = '''            None => match self.resolver.deleted.get(&target) {'''
+replace = '''            None => match None::<&String> {'''
+
+[[mutant]]
+id = "node-bin-titles/org-fuzzy-link-read-as-deleted"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "render_deleted"]
+filter = "test(only_an_id_link_is_looked_up)"
+[[mutant.edit]]
+file = "shared/org/src/render/links.rs"
+find = '''            None if fuzzy => Target::None,'''
+replace = '''            None if fuzzy && false => Target::None,'''

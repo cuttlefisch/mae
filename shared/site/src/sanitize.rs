@@ -167,7 +167,8 @@ fn builder() -> ammonia::Builder<'static> {
                 (!kept.is_empty()).then(|| kept.join(" ").into())
             }
             "href" | "src" if is_protocol_relative(value) => None,
-            // An attachment placeholder's state: only mae-org's four.
+            // A placeholder's state: only mae-org's (attachment states, and
+            // `deleted`, ADR-125 D6).
             "data-state" if !mae_org::DATA_STATES.contains(&value) => None,
             "width" | "height" if !is_dimension(value) => None,
             _ => Some(value.into()),
@@ -211,10 +212,13 @@ mod tests {
             .map(|(_, a)| a.as_str())
             .collect();
         assert_eq!(generic, BTreeSet::from(["class", "id"]));
-        // Every data-state value mae-org writes passes the filter.
+        // Every data-state value mae-org writes passes the filter, on
+        // either span that carries one.
         for s in mae_org::DATA_STATES {
-            let html = format!("<span class=\"org-attachment\" data-state=\"{s}\">x</span>");
-            assert_eq!(sanitize_fragment(&html), html);
+            for class in ["org-attachment", "org-unresolved"] {
+                let html = format!("<span class=\"{class}\" data-state=\"{s}\">x</span>");
+                assert_eq!(sanitize_fragment(&html), html);
+            }
         }
         // Every class mae-org writes passes the class filter.
         for c in mae_org::CLASSES {

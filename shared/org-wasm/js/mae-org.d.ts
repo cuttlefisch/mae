@@ -46,6 +46,14 @@ export interface Request {
   resolver?: {
     targets?: Record<string, { href: string; title?: string | null; custom_ids?: Record<string, string> }>;
     attachments?: Record<string, AttachmentState>;
+    /**
+     * `deleted`: KB node id -> the title it had, for a node in the KB's bin (ADR-125 D6, from
+     * `kb/query.titles`' `deleted`). An `id:` link not in `targets` and not on this page, whose
+     * target is here, renders `<span class="org-unresolved" data-state="deleted">` showing its
+     * description, else this title, else `placeholder` (an empty title, as on an E2E KB). A
+     * target also in `targets` is live.
+     */
+    deleted?: Record<string, string>;
     placeholder?: string;
   };
   /** For `text`: the KB node whose title and body to read. */

@@ -7,8 +7,8 @@
 //!
 //! **What it does.** It compares the node list before and after the write:
 //! - each node the write unlists gets a bin row (who, from the verified writer;
-//!   when, from the daemon clock; its listing title, its version, and the link
-//!   count a hub delete counted);
+//!   when, from the daemon clock; its title and version as its stored
+//!   document holds them, and the link count a hub delete counted);
 //! - each binned node the write re-lists is a restore, allowed only to the KB's
 //!   owner, or to the principal that deleted it until its undo window ends. Any
 //!   other re-listing refuses the whole write (`StorageError::InBin`), which the
@@ -19,7 +19,7 @@
 //!
 //! **What it reads.** Only storage: the collection as stored is the state before
 //! this write (nothing reaches the WAL unacknowledged), and a removed node's
-//! version is read from its stored document. It takes no other document's lock,
+//! title and version are read from its stored document. It takes no other document's lock,
 //! so it adds no lock ordering. A failed read refuses (fail closed): a delete
 //! whose row cannot be filled, or a restore whose right cannot be checked.
 //!
@@ -84,12 +84,15 @@ impl DocStore {
         if !added.is_empty() {
             change.restored = self.restores(&base.kb, &added, by, now).await?;
         }
+        // Read only when the write unlists something: most writes do not.
+        let e2e = !removed.is_empty() && self.state_is_e2e(&base.kb, &after.encode_state()).await;
         for id in removed {
+            let doc = self.stored_node(&base.kb, id).await?;
             change.binned.push(BinRow {
                 kb_id: base.kb.clone(),
                 node_id: id.clone(),
-                title: base.before.get(id).cloned().unwrap_or_default(),
-                version: self.stored_version(&base.kb, id).await?,
+                title: bin_title(e2e, doc.as_ref(), base.before.get(id)),
+                version: doc.as_ref().map(|n| n.version()),
                 deleted_by: node_bin::deleted_by(by),
                 deleted_at: now,
                 incoming_links: removal_links(by, id),
@@ -234,7 +237,11 @@ impl DocStore {
 
     /// A node's version as stored, `None` when there is none to read (no
     /// document, or one the daemon cannot read as a node: E2E ciphertext).
-    async fn stored_version(&self, kb: &str, node: &str) -> Result<Option<String>, StorageError> {
+    async fn stored_node(
+        &self,
+        kb: &str,
+        node: &str,
+    ) -> Result<Option<mae_sync::kb::KbNodeDoc>, StorageError> {
         let doc_name = mae_sync::DocAddress::KbNode {
             kb_id: kb.to_string(),
             node_id: node.to_string(),
@@ -243,9 +250,20 @@ impl DocStore {
         let Some((sync, _)) = self.load_from_storage(&doc_name).await? else {
             return Ok(None);
         };
-        Ok(mae_sync::kb::KbNodeDoc::from_bytes(&sync.encode_state())
-            .ok()
-            .map(|n| n.version()))
+        Ok(mae_sync::kb::KbNodeDoc::from_bytes(&sync.encode_state()).ok())
+    }
+}
+
+/// A bin row's title (ADR-125 D1): the title the node's document held at
+/// deletion. The listing's title is written once, when a node is added, and
+/// no rename refreshes it, so it is only the fallback for a node with no
+/// readable document. Always empty on an E2E KB, whose document title is
+/// ciphertext and whose listing carries none.
+fn bin_title(e2e: bool, doc: Option<&mae_sync::kb::KbNodeDoc>, listed: Option<&String>) -> String {
+    match (e2e, doc) {
+        (true, _) => String::new(),
+        (false, Some(d)) => d.title(),
+        (false, None) => listed.cloned().unwrap_or_default(),
     }
 }
 
