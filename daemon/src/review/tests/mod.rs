@@ -31,6 +31,7 @@ mod method_tests;
 mod operator_policy_tests;
 mod policy_read_tests;
 mod published_anchor_tests;
+mod published_search_tests;
 mod published_view_tests;
 mod reader_view_tests;
 mod seed_author_tests;
