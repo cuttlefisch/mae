@@ -660,8 +660,10 @@ Source: `shared/verify/src/lib.rs`
 | `assemble_close` | mod |
 | `assemble_domain` | mod |
 | `assemble_fs` | mod |
+| `assemble_provenance` | mod |
 | `basis` | mod |
 | `cert` | mod |
+| `coverage` | mod |
 | `define` | mod |
 | `family` | mod |
 | `formula` | mod |

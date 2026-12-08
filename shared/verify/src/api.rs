@@ -25,6 +25,20 @@ pub fn run_json(snapshot: &str, catalogue: &str, level: Option<&str>) -> Result<
     serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
 }
 
+/// What `catalogue`'s verdicts at `level` speak for, and which records the
+/// requirements list are in `snapshot` (`mae-verify coverage --snapshot`).
+/// It decides nothing.
+pub fn coverage(
+    snapshot: &str,
+    catalogue: &str,
+    level: Option<&str>,
+) -> Result<crate::coverage::Coverage, String> {
+    let s = Snapshot::from_json(snapshot).map_err(|e| format!("snapshot: {e}"))?;
+    let c: Catalogue =
+        serde_json::from_value(strict_json(catalogue)?).map_err(|e| format!("catalogue: {e}"))?;
+    crate::coverage::coverage(&c, level, Some(&s))
+}
+
 /// Check one certificate for `claim` about `formula` (S-expression text).
 /// `Ok(Ok(()))`: accepted; `Ok(Err(why))`: refused.
 pub fn check_json(
