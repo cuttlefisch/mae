@@ -420,3 +420,36 @@ impl Files for Store {
         }
     }
 }
+
+/// Assemble the captures under `roots` into the map whose JSON text is
+/// `map_text`: the sequence `mae-verify assemble` and the daemon's periodic
+/// checks (ADR-123 D11) both run, so the two cannot drift. The map's
+/// SHA-256 is of `map_text` exactly. An `Err` means nothing was assembled,
+/// including when the assembled snapshot does not load; a record's problem
+/// is in the log, never an `Err`.
+pub fn assemble_stores(
+    map_text: &str,
+    claims: &crate::assemble::Claims,
+    source_kind: &str,
+    roots: &[PathBuf],
+) -> Result<(serde_json::Value, crate::assemble::Log), String> {
+    let map_sha256 = crate::assemble::sha256_hex(map_text.as_bytes());
+    let map = crate::model::strict_json(map_text).map_err(|e| format!("the map: {e}"))?;
+    let store = Store::scan(roots)?;
+    let manifests: Vec<(String, Vec<u8>)> = store
+        .captures()
+        .map(|(label, _)| store.manifest(label).map(|b| (label.to_string(), b)))
+        .collect::<Result<_, _>>()?;
+    let captures: Vec<crate::assemble::Capture> = manifests
+        .iter()
+        .map(|(label, bytes)| crate::assemble::Capture {
+            label,
+            manifest: bytes,
+        })
+        .collect();
+    let (snapshot, log) =
+        crate::assemble::assemble(&map, claims, source_kind, &captures, &store, &map_sha256)?;
+    crate::Snapshot::from_value(&snapshot)
+        .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
+    Ok((snapshot, log))
+}

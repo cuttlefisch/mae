@@ -55,8 +55,8 @@ filter = "test(a_verdict_lean_refuses_is_not_decided)"
 ref = "ADR-123 D11: a run decides through Lean or not at all"
 [[mutant.edit]]
 file = "daemon/src/verify_checks.rs"
-find = '''mae_verify::api::oscal(&snapshot, &catalogue, check.level.as_deref(), Some(&lean))?;'''
-replace = '''mae_verify::api::oscal(&snapshot, &catalogue, check.level.as_deref(), None)?;'''
+find = '''mae_verify::api::oscal(&snapshot, &catalogue, level, Some(&lean))?;'''
+replace = '''mae_verify::api::oscal(&snapshot, &catalogue, level, None)?;'''
 
 [[mutant]]
 id = "verify-daemon-checks/pin-ignored"
@@ -164,3 +164,120 @@ ref = "a check still running is not started again"
 file = "daemon/src/verify_tick.rs"
 find = '''                if d.running || now < d.next {'''
 replace = '''                if now < d.next {'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-not-decided"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_is_assembled_into_the_map_before_the_decision)"
+ref = "the decision is over the assembled snapshot, not the bare map"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''            snapshot
+        }
+    };'''
+replace = '''            let _ = snapshot;
+            files[0].1.clone()
+        }
+    };'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_is_assembled_into_the_map_before_the_decision)"
+ref = "a check's evidence is assembled on every run"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    let snapshot = match &check.evidence {'''
+replace = '''    let snapshot = match &None::<EvidenceSettings> {'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-map-unrecorded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_is_assembled_into_the_map_before_the_decision)"
+ref = "the projected map is named by its hash"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''record["inputs"]["map_sha256"] = json!(sha256_hex(map));'''
+replace = '''record["inputs"]["map_sha256"] = json!(sha256_hex(""));'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-log-unpaired"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_is_assembled_into_the_map_before_the_decision)"
+ref = "the assembly log names the snapshot decided"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    log.snapshot_sha256 = Some(sha256_hex(&snapshot));
+'''
+replace = ''''''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-unverified-uncounted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_record_whose_file_changed_is_unverified_and_does_not_count)"
+ref = "an unverified record is counted as such"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''"unverified": log.unverified.len(),'''
+replace = '''"unverified": 0,'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-error-falls-back"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_that_cannot_be_assembled_is_an_error_not_a_bare_decision)"
+ref = "evidence that cannot be assembled is an error, never a bare decision"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''            let (snapshot, log) = assemble_evidence(ev, &map, record)?;'''
+replace = '''            let (snapshot, log) = assemble_evidence(ev, &map, record).unwrap_or_else(|_| (map.clone(), String::new()));'''
+
+[[mutant]]
+id = "verify-daemon-checks/coverage-gaps-unrecorded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_record_that_was_enough_yesterday_ages_out)"
+ref = "a run records whether the listed records are there"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''"gaps": cov.has_gaps(),'''
+replace = '''"gaps": false,'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-issues-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_settings_are_checked_like_the_rest_of_a_check)"
+ref = "a check's evidence settings are validated"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''                e.issues(&who, &mut out);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-preflight-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_settings_are_checked_like_the_rest_of_a_check)"
+ref = "preflight reads the stores a run reads"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''                if let Err(e) = scanned {'''
+replace = '''                if let (Err(e), false) = (scanned, true) {'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-stores-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(evidence_settings_are_checked_like_the_rest_of_a_check)"
+ref = "every store root must be absolute"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''for s in self.stores.iter().filter(|s| !s.is_absolute()) {'''
+replace = '''for s in self.stores.iter().filter(|_| false) {'''

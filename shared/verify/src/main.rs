@@ -399,33 +399,11 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
     }
     distinct(snap, out, log)?;
     let map_text = read(snap)?;
-    let map_sha256 = mae_verify::assemble::sha256_hex(map_text.as_bytes());
-    let map = mae_verify::model::strict_json(&map_text).map_err(|e| format!("{snap}: {e}"))?;
     let claims: mae_verify::assemble::Claims = json(claims)?;
     let roots: Vec<std::path::PathBuf> = stores.iter().map(std::path::PathBuf::from).collect();
-    let store = mae_verify::assemble_fs::Store::scan(&roots)?;
-    let manifests: Vec<(String, Vec<u8>)> = store
-        .captures()
-        .map(|(label, _)| store.manifest(label).map(|b| (label.to_string(), b)))
-        .collect::<Result<_, _>>()?;
-    let captures: Vec<mae_verify::assemble::Capture> = manifests
-        .iter()
-        .map(|(label, bytes)| mae_verify::assemble::Capture {
-            label,
-            manifest: bytes,
-        })
-        .collect();
-    let (snapshot, mut report) = mae_verify::assemble::assemble(
-        &map,
-        &claims,
-        &source_kind,
-        &captures,
-        &store,
-        &map_sha256,
-    )?;
     // The assembled snapshot must load, or nothing is written.
-    Snapshot::from_value(&snapshot)
-        .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
+    let (snapshot, mut report) =
+        mae_verify::assemble_fs::assemble_stores(&map_text, &claims, &source_kind, &roots)?;
     write_both(out, &snapshot, log, &mut report)?;
     println!(
         "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved; {} kind(s) closed, {} left open",
