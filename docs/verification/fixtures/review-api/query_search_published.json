@@ -1,0 +1,228 @@
+{
+  "$comment": "ADR-113 D5 and Amendment 5, for kb/query.search: the published view, so a reader can search. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, as every kb/query.* method. Identifiers, hashes and times are examples; times are RFC 3339 UTC with milliseconds. Field names and kinds are normative. The working view's rules (docs/verification/fixtures/kb-search/query_search.json) are unchanged.",
+  "method": "kb/query.search",
+  "description": "`view` is \"working\" (the default for a member who is not a reader, unchanged) or \"published\". The published view searches each node's in-force revision, by its frozen title and body, under the working view's matching rules (Unicode canonical caseless, accents count, node-id order, excerpt the body's first 200 characters, limit and max_scan_nodes as there). `query` matches title and body only, never a document code: a code is looked up with kb/review.by_code. A node with no in-force revision (never approved, approved and waiting, or derogated) is not in this view: it never matches and is not counted. A reader of a review-enabled KB is always served the published view: with no `view`, or with \"published\"; \"working\" is refused published_view_only, as on get and list. Every count describes the published view: total is the number of nodes with an in-force revision, scanned how many of those the scan examined, so nothing in the answer says whether drafts exist. With review off the published view is the working view, and the answer is the working search's, unchanged: no `view`, and no `revision` on a hit (example 2). An E2E KB is refused e2e_unsupported whatever the view. kb/query.capabilities answers a reader `searchable: true` on a plaintext KB (example 4). Records nothing beyond the activity record's read.",
+  "transport": {
+    "http": "POST /",
+    "headers": {
+      "Authorization": "Bearer <the person's IdP access token for this daemon's audience>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "name": "a reader searches the published view",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "query": "supplier"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "view": "published",
+          "results": [
+            {
+              "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+              "title": "Purchasing procedure",
+              "excerpt": "Registering a new supplier and raising an order.\n",
+              "revision": {
+                "revision_id": "rv-01a7c2-1",
+                "doc_code": "PRO-1",
+                "rev": 2,
+                "state": "in_force",
+                "approved_at": "2000-01-04T09:30:00.000Z",
+                "in_force_at": "2000-01-05T12:00:00.000Z"
+              },
+              "version": "v-3f1c"
+            }
+          ],
+          "scanned": 4,
+          "total": 4,
+          "truncated": false,
+          "unavailable": 0
+        }
+      }
+    },
+    {
+      "name": "view published on a KB with review off: the working search's answer",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "query": "supplier",
+          "view": "published"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 74,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "results": [
+            {
+              "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+              "title": "Purchasing procedure",
+              "excerpt": "Registering a new supplier and raising an order.\n"
+            }
+          ],
+          "scanned": 4,
+          "total": 4,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "name": "the scan cap ends the scan, and one frozen source fails verification",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 75,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "query": "supplier"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 75,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "view": "published",
+          "results": [
+            {
+              "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+              "title": "Purchasing procedure",
+              "excerpt": "Registering a new supplier and raising an order.\n",
+              "revision": {
+                "revision_id": "rv-01a7c2-1",
+                "doc_code": "PRO-1",
+                "rev": 2,
+                "state": "in_force",
+                "approved_at": "2000-01-04T09:30:00.000Z",
+                "in_force_at": "2000-01-05T12:00:00.000Z"
+              },
+              "version": "v-3f1c"
+            }
+          ],
+          "scanned": 500,
+          "total": 812,
+          "truncated": true,
+          "unavailable": 1
+        }
+      }
+    },
+    {
+      "name": "kb/query.capabilities, as a reader of a plaintext review-enabled KB",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 76,
+        "method": "kb/query.capabilities",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 76,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "encryption": "none",
+          "searchable": true
+        }
+      }
+    }
+  ],
+  "fields": {
+    "view": "\"published\" on an answer from the published view; absent when the answer is the working view's, including view:\"published\" on a KB with review off.",
+    "results[].revision": "The in-force revision the hit was read from, as kb/query.list {view: published} summarises it: revision_id (for kb/query.get {revision}), doc_code, rev, state, approved_at, in_force_at. `version` is that revision's node version.",
+    "results[].title": "The frozen revision's title, never the working copy's.",
+    "total": "Nodes with an in-force revision in this KB.",
+    "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable.",
+    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise."
+  },
+  "refusals": [
+    {
+      "case": "a reader asks for the working view",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "query": "supplier",
+          "view": "working"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "error": {
+          "code": -32603,
+          "message": "KB '0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f' shows readers its published pages only; this needs the editor role",
+          "data": {
+            "kind": "published_view_only",
+            "required": "editor"
+          }
+        }
+      }
+    },
+    {
+      "case": "a view other than working or published",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "query": "supplier",
+          "view": "draft"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "error": {
+          "code": -32602,
+          "message": "view is \"working\" or \"published\"",
+          "data": {
+            "kind": "invalid_params",
+            "param": "view"
+          }
+        }
+      }
+    },
+    {
+      "case": "an E2E KB, whatever the view",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 77,
+        "method": "kb/query.search",
+        "params": {
+          "kb_id": "6a1f0e2d-9c3b-4d57-8e6f-0a1b2c3d4e5f",
+          "query": "supplier",
+          "view": "published"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 77,
+        "error": {
+          "code": -32600,
+          "message": "server-side search is unavailable for E2E-encrypted KB '6a1f0e2d-9c3b-4d57-8e6f-0a1b2c3d4e5f'; use kb/query.get with member-side decryption instead",
+          "data": {
+            "kind": "e2e_unsupported"
+          }
+        }
+      }
+    }
+  ]
+}

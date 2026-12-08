@@ -90,8 +90,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: view working is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        "kb/query.get" | "kb/query.list" if working => refused(),'''
-replace = '''        "kb/query.get" | "kb/query.list" if working && false => refused(),'''
+find = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),'''
+replace = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working && false => refused(),'''
 
 [[mutant]]
 id = "published-view/derived-served"
@@ -237,17 +237,6 @@ ref = "review: kb/list gives a reader no draft-inclusive count"
 file = "daemon/src/collab_handler/kb_membership.rs"
 find = '''                        m.remove("node_count");'''
 replace = '''                        let _ = m.get("node_count");'''
-
-[[mutant]]
-id = "published-view/capabilities-searchable"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_readers_kb_metadata_carries_no_draft_count)"
-ref = "review: capabilities tells a reader search is off"
-[[mutant.edit]]
-file = "daemon/src/kb_query.rs"
-find = '''            c["searchable"] = json!(false);'''
-replace = '''            let _ = &c["searchable"];'''
 
 [[mutant]]
 id = "published-view/blob-cache-never-refreshed"
