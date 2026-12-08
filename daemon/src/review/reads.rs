@@ -666,7 +666,7 @@ pub(super) async fn policy(
     who: &ValidatedPrincipal,
 ) -> Result<Value, McpError> {
     let g = gate(store, kb_id, Some(&who.principal), false).await?;
-    let owner = g.coll.owner() == who.principal;
+    let owner = g.shows_ids_to(&who.principal);
     let daemon_owned = store
         .signer()
         .is_some_and(|s| g.coll.owner() == s.fingerprint());
