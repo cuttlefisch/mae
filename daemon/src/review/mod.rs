@@ -238,6 +238,13 @@ impl Gated {
             && !self.policy.reads_drafts(caller)
     }
 
+    /// Whether `who` sees the group ids and member fingerprints a policy
+    /// names: only the collection's owner (`kb/review.policy`'s rule, which
+    /// `kb/review.my_pending` shares). A co-owner by role sees labels.
+    pub(crate) fn shows_ids_to(&self, who: &str) -> bool {
+        self.coll.owner() == who
+    }
+
     /// Whether `caller` is on this KB's reviewer or approver list, by the
     /// rule the acts use (`acts::listed`): a member named by principal, or a
     /// group its sign-in carries. A performer reads the revisions it is asked

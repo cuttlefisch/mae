@@ -24,13 +24,13 @@
 //!
 //! @ai-caution: [security] Answers only about the caller. `waiting_for` names
 //! a performer group by its owner's label and a member by the fact of being
-//! one; their ids and fingerprints go only to the KB's owner, read from the
-//! role the gate established. Never the members of a group.
+//! one; their ids and fingerprints go only to the KB's owner, by the rule
+//! `kb/review.policy` uses (`Gated::shows_ids_to`). Never the members of a
+//! group.
 
 use std::collections::{BTreeMap, HashMap};
 
 use mae_mcp::protocol::McpError;
-use mae_sync::kb::Role as SyncRole;
 use serde_json::{json, Map, Value};
 
 use super::acts::{author_verdict, on_list, Verdict};
@@ -50,6 +50,8 @@ struct Member {
     acts: Vec<(String, String, i64)>,
     /// A current signed PDF is attached.
     signed: bool,
+    /// A current rendered PDF is attached (what `approve` binds, B7).
+    rendered: bool,
     /// The frozen source's title; `None` when the source does not verify.
     title: Option<String>,
 }
@@ -245,6 +247,8 @@ fn read_open(c: &sqlite::Connection, kb: &str) -> Result<Vec<Open>, StorageError
             members.push(Member {
                 acts: store::timed_acts(c, &rev.revision_id)?,
                 signed: super::attach_store::current(c, &rev.revision_id, "signed_pdf")?.is_some(),
+                rendered: super::attach_store::current(c, &rev.revision_id, "rendered_pdf")?
+                    .is_some(),
                 title,
                 rev,
             });
@@ -291,6 +295,8 @@ struct Bars {
     awaiting: Vec<String>,
     /// The second-factor rule refuses this token now.
     stale: bool,
+    /// The KB requires the approval to bind a rendered PDF, and none is attached.
+    no_rendered: bool,
     /// A member lacks its signed PDF.
     no_pdf: bool,
 }
@@ -310,6 +316,8 @@ impl Bars {
             ("awaiting_prior_act", None)
         } else if self.stale {
             ("reauthentication_required", None)
+        } else if self.no_rendered {
+            ("rendered_pdf_required", None)
         } else if self.no_pdf {
             ("signed_pdf_required", None)
         } else {
@@ -432,7 +440,9 @@ fn acted(m: &Member, principal: &str) -> bool {
 }
 
 /// `kb/review.act` for a listed reviewer, while a required act other than
-/// `approved` is one nobody has performed. Due from the request.
+/// `approved` is one nobody has performed. Due from the request. Once someone
+/// has performed it, `act` would still take another reviewer's, but nothing
+/// waits for it, so it is no turn and is not listed.
 fn review_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
     let Some(because) = because(kb, &kb.g.policy.reviewers) else {
         return;
@@ -502,6 +512,7 @@ fn approve_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
         author: Some(author),
         awaiting,
         stale: kb.stale,
+        no_rendered: kb.g.policy.approval_requires_rendered_pdf && !m.rendered,
         no_pdf: false,
     };
     let act = Act {
@@ -630,7 +641,7 @@ fn outstanding(kb: &Kb<'_>, o: &Open, m: &Member) -> Vec<Value> {
 /// One outstanding act: its performers as the policy names them (an id or a
 /// fingerprint only to the KB's owner), and since when it has been due.
 fn due(kb: &Kb<'_>, capacity: &str, list: &[Performer], since: Option<i64>) -> Value {
-    let owner = kb.g.role == SyncRole::Owner;
+    let owner = kb.g.shows_ids_to(&kb.who.principal);
     let performers: Vec<Value> = list
         .iter()
         .map(|x| match x {

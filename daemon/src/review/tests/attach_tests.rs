@@ -61,7 +61,7 @@ pub(super) fn pdf(tag: &str) -> Vec<u8> {
     format!("%PDF-1.7\n% {tag}\n%%EOF\n").into_bytes()
 }
 
-async fn rev_source(env: &Env, revision: &str) -> String {
+pub(super) async fn rev_source(env: &Env, revision: &str) -> String {
     let p = json!({"kb_id": KB, "revision": revision});
     let r = call(env, &env.owner, "kb/query.get", p).await.unwrap();
     // The frozen source's sha256 is the revision's; read it from the record.
@@ -84,7 +84,7 @@ async fn rev_source(env: &Env, revision: &str) -> String {
         .to_string()
 }
 
-async fn attach_rendered(
+pub(super) async fn attach_rendered(
     env: &Env,
     who: &str,
     rev: &str,

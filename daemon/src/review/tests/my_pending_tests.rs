@@ -9,7 +9,7 @@ use mae_sync::kb::Role;
 use serde_json::{json, Value};
 
 use super::act_tests::{as_, policy, requested, signed_in, NOW};
-use super::attach_tests::{pdf, put, with_blobs};
+use super::attach_tests::{attach_rendered, pdf, put, rev_source, with_blobs};
 use super::strength_act_tests::{configure, signed, strong};
 use super::*;
 use crate::oauth_self_issue::PrincipalKind;
@@ -157,7 +157,19 @@ async fn perform(
             p["revision_id"] = e["revision_id"].clone();
             p["act"] = json!("reviewed");
         }
-        "kb/review.approve" => p["revision_id"] = e["revision_id"].clone(),
+        "kb/review.approve" => {
+            // As a client does: name the revision's current rendered PDF, if any.
+            let id = e["revision_id"].as_str().unwrap().to_string();
+            let cur = env
+                .store
+                .review_read(move |c| crate::review::attach_store::current(c, &id, "rendered_pdf"))
+                .await
+                .unwrap();
+            p["revision_id"] = e["revision_id"].clone();
+            if let Some(a) = cur {
+                p["rendered_pdf_sha256"] = json!(a.sha256);
+            }
+        }
         "kb/review.enter_into_force" => {
             p["request_id"] = e["request_id"].clone();
             p["effective_at"] = json!(NOW);
@@ -182,6 +194,8 @@ fn refused_as(reason: &str) -> &'static [&'static str] {
         "authors_unknown" => &["authors_unknown"],
         "reauthentication_required" => &["reauthentication_required", "mfa_required"],
         "signed_pdf_required" => &["signed_pdf_required"],
+        // With no rendered PDF there is none to name: the parameter is refused.
+        "rendered_pdf_required" => &["rendered_pdf_required", "invalid_params"],
         "agent_forbidden" => &["agent_forbidden"],
         r => panic!("an unknown reason {r}"),
     }
@@ -456,4 +470,36 @@ async fn completing_a_set_checks_the_author_of_every_member() {
         vec![s("n2", "approve", "author_of_revision")]
     );
     assert_eq!(agrees(build, |_, p| p.both.clone()).await, 1);
+}
+
+/// A KB that requires the approval to bind a rendered PDF: the revision with
+/// one is offered, the one without is blocked until it has one. Kills
+/// `no_rendered` (the review's finding: `to_act` offered an approval
+/// `approval_binds` refuses).
+#[tokio::test]
+async fn an_approval_waits_for_its_rendered_pdf_where_the_kb_requires_one() {
+    async fn build() -> (Env, People) {
+        let env = env().await;
+        let mut p = people(&env).await;
+        p.blobs = Some(with_blobs(&env));
+        let on = json!({"required_acts": ["approved"], "approval_requires_rendered_pdf": true});
+        two_step(&env, on).await;
+        let n1 = requested(&env, &["n1"]).await.1.remove(0);
+        requested(&env, &["n2"]).await;
+        let blob = put(&env, &pdf("rendered n1")).await;
+        let src = rev_source(&env, &n1).await;
+        let editor = env.editor.clone();
+        attach_rendered(&env, &editor, &n1, &blob, &src)
+            .await
+            .unwrap();
+        (env, p)
+    }
+    let (env, p) = build().await;
+    let v = mine(&env, &p.app, json!({})).await;
+    assert_eq!(summary(&v, "to_act"), vec![s("n1", "approve", "")]);
+    assert_eq!(
+        summary(&v, "blocked"),
+        vec![s("n2", "approve", "rendered_pdf_required")]
+    );
+    assert_eq!(agrees(build, |_, p| p.app.clone()).await, 2);
 }

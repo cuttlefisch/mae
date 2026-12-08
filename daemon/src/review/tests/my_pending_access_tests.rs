@@ -289,3 +289,41 @@ async fn an_unbound_subject_gets_nothing() {
         nothing("person")
     );
 }
+
+/// A co-owner by role is not the collection's owner: in `waiting_for` it sees
+/// labels, as `kb/review.policy` shows it labels, never ids or fingerprints.
+/// Kills an owner test by role (the review's finding: the two surfaces
+/// disagreed for a second Owner-role member).
+#[tokio::test]
+async fn a_co_owner_sees_what_the_policy_read_shows_it() {
+    let (env, p) = estate().await;
+    let co = person_in(&fp("co-owner"), &[]);
+    join(&env, KB, &co.principal, Role::Owner).await;
+    two_step(
+        &env,
+        json!({"approvers": [{"group": GRP_APP}, {"member": p.both.principal}]}),
+    )
+    .await;
+    let first = mine(&env, &p.editor, json!({})).await["waiting_on_others"][0].clone();
+    let w = json!({"kb_id": KB, "request_id": first["request_id"], "reason": "Redo."});
+    super::call(&env, &env.editor, "kb/review.withdraw", w)
+        .await
+        .unwrap();
+    super::edit_with(&env.store, KB, "n1", &co.principal, |d| {
+        d.set_title("By the co-owner")
+    })
+    .await;
+    super::request(&env, &env.editor, &["n1"]).await.unwrap();
+    let v = mine(&env, &co, json!({})).await;
+    assert_eq!(v["waiting_on_others"][0]["as"], "author", "{v}");
+    let policy = as_(&env, &co, "kb/review.policy", json!({"kb_id": KB}))
+        .await
+        .unwrap();
+    for shown in [v.to_string(), policy.to_string()] {
+        assert!(
+            !shown.contains(GRP_REV) && !shown.contains(GRP_APP),
+            "{shown}"
+        );
+        assert!(!shown.contains(&p.both.principal), "{shown}");
+    }
+}
