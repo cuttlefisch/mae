@@ -22,6 +22,8 @@ pub mod lease_fence;
 pub mod member_label;
 pub mod message_limits;
 pub mod node_anchors;
+pub mod node_bin;
+pub mod node_bin_reads;
 pub mod oauth_self_issue;
 pub mod operator_socket;
 pub mod operator_user;

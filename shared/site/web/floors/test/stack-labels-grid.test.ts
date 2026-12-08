@@ -263,6 +263,70 @@ describe("placeLabels", () => {
     }
   });
 
+  it("never loses a kept label with a place on screen: over targets, else over labels", () => {
+    // its own box on a target, its alternative clear of targets but under a
+    // label placed first: it takes the alternative, clear of labels
+    const first: LabelCandidate = { id: "a", x: 100, y: 0, w: 50, h: 20, priority: 9 };
+    const kept: LabelCandidate = {
+      id: "k",
+      x: 0,
+      y: 0,
+      w: 50,
+      h: 20,
+      priority: 1,
+      clickable: true,
+      keep: true,
+      alts: [{ x: 110, y: 0, w: 50, h: 20 }],
+    };
+    const target: PlacedLabel = { id: "t", x: 10, y: 5, w: 10, h: 10 };
+    expect(placeLabels([first, kept], W, H, [target]).map((p) => [p.id, p.at])).toEqual([
+      ["a", undefined],
+      ["k", undefined],
+    ]);
+    // without keep it is lost
+    const lost = { ...kept, keep: false };
+    expect(placeLabels([first, lost], W, H, [target]).map((p) => p.id)).toEqual(["a"]);
+    // its alternative off-screen and its own box on a label too: still placed, on its own box
+    const crowded = { ...kept, alts: [{ x: -30, y: 0, w: 50, h: 20 }] };
+    const over: LabelCandidate = { ...first, x: 20 };
+    expect(placeLabels([over, crowded], W, H, [target]).map((p) => p.id)).toEqual(["a", "k"]);
+
+    for (let seed = 500; seed < 530; seed++) {
+      const r = rng(seed);
+      const cands = candidates(seed, 250).map((c) => ({
+        ...c,
+        clickable: true as const,
+        ...(r() < 0.15 ? { keep: true } : {}),
+        alts: [{ x: c.x + (r() - 0.5) * 80, y: c.y + (r() - 0.5) * 80, w: c.w, h: c.h }],
+      }));
+      const targets: PlacedLabel[] = Array.from({ length: 300 }, (_, i) => ({
+        id: `t${i}`,
+        x: r() * W,
+        y: r() * H,
+        w: 30,
+        h: 30,
+      }));
+      const placed = placeLabels(cands, W, H, targets);
+      expect(placed).toEqual(placeLabelsBrute(cands, W, H, targets));
+      const ids = new Set(placed.map((p) => p.id));
+      for (const c of cands.filter((c) => c.keep)) {
+        // a forced label stands on its own box only
+        const spots = c.force ? [c] : [c, ...(c.alts ?? [])];
+        const on = spots.some((b) => inView({ id: c.id, x: b.x, y: b.y, w: b.w, h: b.h }));
+        expect(ids.has(c.id)).toBe(on);
+      }
+      // a kept label overlaps an earlier label only when it had no place clear of labels
+      for (const [i, p] of placed.entries()) {
+        const c = cands.find((c) => c.id === p.id)!;
+        if (!c.keep || c.force || !placed.slice(0, i).some((q) => overlaps(p, q))) continue;
+        const spots = [c, ...(c.alts ?? [])]
+          .map((b) => ({ id: c.id, x: b.x, y: b.y, w: b.w, h: b.h }))
+          .filter(inView);
+        for (const s of spots) expect(placed.slice(0, i).some((q) => overlaps(s, q))).toBe(true);
+      }
+    }
+  });
+
   it("never places a box that is off-screen, partly off-screen or not a number, forced or not", () => {
     const bad: LabelCandidate[] = [
       { id: "left", x: -1, y: 10, w: 40, h: 10, priority: 9, force: true },

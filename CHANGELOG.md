@@ -2,10 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.285] - 2026-12-08
+
+
+
+
+### Floors
+
+- Centre a rack on its devices; never lose a floor's name ([5af2539](https://github.com/cuttlefisch/mae/commit/5af25396a51155a5aa8f17783aba4b840c54967c))
+- Place a floor's name as wide as it is drawn ([0aa1175](https://github.com/cuttlefisch/mae/commit/0aa1175a7109e958d38f3554e6095347ad9444ff))
+
+## [0.14.284] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-125, the node bin, and its API fixtures ([f1a0bcc](https://github.com/cuttlefisch/mae/commit/f1a0bccc51d930275af63bcec2ea3fe766b5e174))
+
+### Miscellaneous
+
+- Bump version to 0.14.284 ([1a13559](https://github.com/cuttlefisch/mae/commit/1a13559ec34a2ce7086540f5e3df1f07bea4efd1))
+
+### Bin
+
+- Refuse a rollback of a binned node; check links direction first ([58245b8](https://github.com/cuttlefisch/mae/commit/58245b87c09996b488edfeabb32c28de2f8e84e1))
+
+### Daemon
+
+- The node bin, B1 (ADR-125) ([9682682](https://github.com/cuttlefisch/mae/commit/9682682138f463c7b9ae464d34404e097b83ee9d))
+
+### Protocol
+
+- List the bin's error kinds after ADR-113's ([02c7492](https://github.com/cuttlefisch/mae/commit/02c7492ffb0bf1a2f7885bea878cf0a022d36874))
+
 ## [0.14.283] - 2026-12-08
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.283 ([e0d1452](https://github.com/cuttlefisch/mae/commit/e0d145217ef5969b91bdc454f1364fc4f8956c50))
 
 ### Mutants
 

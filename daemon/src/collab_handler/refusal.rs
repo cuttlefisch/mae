@@ -176,6 +176,11 @@ pub(crate) fn storage_error(e: crate::storage::StorageError) -> McpError {
         crate::storage::StorageError::NodeHasRevisions { ref nodes, .. } if !nodes.is_empty() => {
             McpError::node_has_revisions(e.to_string())
         }
+        crate::storage::StorageError::InBin {
+            deleted_at,
+            undo_until,
+            ..
+        } => McpError::in_bin(e.to_string(), deleted_at, undo_until),
         crate::storage::StorageError::UnsignedNodeListChange { .. } => {
             McpError::signature_required(e.to_string())
         }

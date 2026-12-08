@@ -970,6 +970,20 @@ fn unsigned_content_ops(doc_store: Option<&doc_store::DocStore>) -> u64 {
     doc_store.map_or(0, |d| d.content_op_policy().unsigned_accepted())
 }
 
+/// ADR-125 D7: `[bin]` as the store enforces it. A setting under its floor
+/// stops the daemon, as `[activity]`'s does.
+fn bin_policy(config: &DaemonConfig) -> mae_daemon::node_bin::BinPolicy {
+    let problems = config.bin.problems();
+    if !problems.is_empty() {
+        for p in &problems {
+            error!(problem = %p, "bin configuration error");
+            eprintln!("Error: {p}");
+        }
+        std::process::exit(1);
+    }
+    config.bin.policy()
+}
+
 async fn init_doc_store(
     config: &DaemonConfig,
 ) -> Result<
@@ -1007,7 +1021,8 @@ async fn init_doc_store(
             .with_max_document_size(collab.sync.max_document_size_bytes)
             .with_max_message_bytes(collab.sync.max_message_bytes)
             .with_max_update_size(collab.sync.max_update_size_bytes)
-            .with_require_signed_content_ops(collab.auth.require_signed_content_ops),
+            .with_require_signed_content_ops(collab.auth.require_signed_content_ops)
+            .with_bin_policy(bin_policy(config)),
     );
     // Hydrate the local per-KB state before anything serves: the blocklist (ADR-039 A2)
     // and the content anchors (ADR-036 Amendment 1 F1) membership is derived under.
@@ -1721,6 +1736,19 @@ fn run_check_config(config: &DaemonConfig) {
     if !activity_problems.is_empty() {
         eprintln!("Activity configuration issues:");
         for issue in &activity_problems {
+            eprintln!("  - {issue}");
+        }
+        std::process::exit(1);
+    }
+    // ADR-125 D7: the bin's retention has a floor.
+    println!(
+        "Bin: undo {} min, purge after {} days",
+        config.bin.undo_minutes, config.bin.purge_after_days
+    );
+    let bin_problems = config.bin.problems();
+    if !bin_problems.is_empty() {
+        eprintln!("Bin configuration issues:");
+        for issue in &bin_problems {
             eprintln!("  - {issue}");
         }
         std::process::exit(1);

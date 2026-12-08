@@ -1,0 +1,56 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/node_update",
+  "description": "A binned node is not edited (ADR-125 D3): the client keeps its unsent changes and sends them after a restore. Reads answer it as a node the KB does not list (node_not_in_kb).",
+  "cases": [
+    {
+      "case": "an edit to a binned node",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 32,
+        "method": "kb/node_update",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "update": "<base64 yrs update>",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "node is in the bin",
+          "data": {
+            "kind": "in_bin",
+            "deleted_at": 1765100000
+          }
+        }
+      }
+    },
+    {
+      "case": "a read of a binned node",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 33,
+        "method": "kb/query.get",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "no such node in this KB",
+          "data": {
+            "kind": "node_not_in_kb"
+          }
+        }
+      }
+    }
+  ]
+}

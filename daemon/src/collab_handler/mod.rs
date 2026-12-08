@@ -2237,6 +2237,7 @@ async fn handle_doc_request_inner(
                 request.method.as_str(),
                 id,
                 &params,
+                kb_query_limits.max_scan_nodes,
             )
             .await
         }
@@ -2348,6 +2349,22 @@ async fn handle_doc_request_inner(
                 doc_store,
                 caller,
                 kb_query_limits,
+            )
+            .await
+            {
+                Ok(result) => JsonRpcResponse::success(id, result),
+                Err(e) => JsonRpcResponse::error(id, e),
+            }
+        }
+
+        // ADR-125 D6: the node bin's reads, gated in the module (Edit+).
+        Method::KbBinList => {
+            match crate::node_bin_reads::dispatch(
+                &request.method,
+                &params,
+                doc_store,
+                caller,
+                transport,
             )
             .await
             {
