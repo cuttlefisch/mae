@@ -2,10 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.286] - 2026-12-08
+
+
+
+
+### Documentation
+
+- Periodic checks over assembled evidence, and coverage per run ([a32df8a](https://github.com/cuttlefisch/mae/commit/a32df8a53d7acb477348a1a3a724ec08f0195343))
+
+### Verify
+
+- Who asserted a record, independence, and contradictions ([f101ba7](https://github.com/cuttlefisch/mae/commit/f101ba754334f39638f7be47ad3d9d68d95b5599))
+- Provenance review fixes ([31826d3](https://github.com/cuttlefisch/mae/commit/31826d3f05468f1306618689e1381c071ec2274f))
+- Coverage, and the evidence a requirement's procedures leave ([f60f28f](https://github.com/cuttlefisch/mae/commit/f60f28fb90f6aa608223c1d7f4547388138807e2))
+- Periodic checks assemble evidence and report coverage ([8dc085e](https://github.com/cuttlefisch/mae/commit/8dc085e856fa3bb69c28eb4de1576d3649d549d0))
+- A store that moves while read decides nothing ([813b729](https://github.com/cuttlefisch/mae/commit/813b7293ac7a2664a48e328e70c69c8b2c04e6a9))
+- Refuse one capture, not the store, over a credential-like label ([627bff7](https://github.com/cuttlefisch/mae/commit/627bff7a840dcf91574b64829fe0d1b33cc3906c))
+- A link to a folder in a hidden folder may hide a capture ([fbd58fc](https://github.com/cuttlefisch/mae/commit/fbd58fc1db4782009934883404bd230785d525c8))
+
 ## [0.14.285] - 2026-12-08
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.285 ([709c6d8](https://github.com/cuttlefisch/mae/commit/709c6d847aa1148dc345791cd28c9878fef044a1))
 
 ### Floors
 
@@ -199,11 +222,11 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
+- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 - ADR-124, attribution of changes to agents and attested people ([f63bc5d](https://github.com/cuttlefisch/mae/commit/f63bc5d8538710e91aff205799ca0e3a679700c0))
 - ADR-124, delegation bounds are set per deployment ([8ae8842](https://github.com/cuttlefisch/mae/commit/8ae88426a1123d761346af3c00eb26c8a86b7872))
 - ADR-124, attestation by a fresh second-factor sign-in ([bd06d37](https://github.com/cuttlefisch/mae/commit/bd06d375720f106cee5c514078ea3e5cbb6e98a7))
 - ADR-124 accepted (design) ([ef4c1e6](https://github.com/cuttlefisch/mae/commit/ef4c1e672909dfdbeea7ccfe5df460003996d51c))
-- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 
 ### Testing
 
@@ -219,12 +242,12 @@ All notable changes to this project will be documented in this file.
 
 ### Verify
 
-- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
-- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 - Assemble evidence from a store of captures ([a17d12c](https://github.com/cuttlefisch/mae/commit/a17d12c53acbdc2edd2588e8cb58a012a772e93a))
 - Close evidence kinds only where a capture enumerated ([49f8250](https://github.com/cuttlefisch/mae/commit/49f8250b3a9af16dda3ae485833d0b5c30bccba4))
 - Assembler review fixes — manifests, unreadable scopes, troubled captures ([acbb2ee](https://github.com/cuttlefisch/mae/commit/acbb2ee95c272264eb1008854e89eed92b88df4f))
 - What may hide a capture voids closures; stricter outputs ([a7f0296](https://github.com/cuttlefisch/mae/commit/a7f02969d951302a712f4675c684f61a57b17a83))
+- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
+- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 
 ## [0.14.276] - 2026-12-07
 
