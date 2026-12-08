@@ -764,6 +764,11 @@ home page. With no home node declared, or one that is unpublished or unreadable 
 cannot see the declared node as for one on a KB that declares none, so it says nothing about a node
 the reader cannot read (A5).
 
+*(2026-12-08)* Another front-end on the listener reads the same declaration from
+`kb/query.capabilities`, as `home_node`, under the same rule: the key is present only when the node
+reads for the caller in its own view (`kb/query.get`), and absent otherwise, so its absence is the
+same for an undeclared home and for one the caller cannot open.
+
 ### B4. ADR-073's live view is retired *(owner, 2026-11-23)*
 
 The live app supersedes ADR-073's view. Its `GET /kb/<kb-id>/view`, gated by `webview_enabled`, answers

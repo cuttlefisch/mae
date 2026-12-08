@@ -28,7 +28,7 @@ import {
 } from "../src/stack/mount";
 import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
-import { cameraPose } from "../src/stack/batches";
+import { cameraPose, rectCorners } from "../src/stack/batches";
 
 type XY = { x: number; y: number };
 import { groupTree } from "../src/stack/group-tree";
@@ -1869,5 +1869,132 @@ describe("a device's faceplate (B12)", () => {
     v.faceplate("sw:s1");
     v.destroy();
     expect(root.querySelector(".mae-faceplate")).toBeNull();
+  });
+});
+
+describe("reveal (Amendment 6)", () => {
+  const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** How far `p` is from the camera's line of sight, across the screen (0: in the middle). */
+  const acrossScreen = (cam: StackCamera, p: P3) => {
+    const pose = cameraPose(cam, { centre: [0, 0, 0], radius: 1 });
+    const off = sub(p, cam.target);
+    return Math.hypot(dot(off, pose.right), dot(off, pose.up));
+  };
+
+  function opened(more: StackOptions = {}) {
+    const calls: string[] = [];
+    const o = open(
+      {
+        onSelect: (id) => calls.push(`select ${id}`),
+        onFocus: (f) => calls.push(`focus ${f}`),
+        ...more,
+      },
+      inventoryDoc(),
+      true,
+      true,
+    );
+    return { ...o, calls };
+  }
+  const floorOfNode = (s: Scene, id: string) => s.nodes.find((n) => n.id === id)?.floor;
+  /** A small stage (a phone's map panel): framing a region alone leaves more to zoom. */
+  function smallStage(w: number, h: number): () => void {
+    const size = (v: number) => ({ configurable: true, get: () => v });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", size(w));
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", size(h));
+    return () => {
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", size(W));
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", size(H));
+    };
+  }
+
+  it("focuses a device's floor, selects it and lands where its rack's devices can be clicked", async () => {
+    const { v, r, calls } = opened();
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    expect(v.thinIn("rack:s1")).toBe(true);
+    v.reveal("dev:s1-1");
+    await frame();
+    const floor = floorOfNode(r.scenes[0]!, "dev:s1-1")!;
+    expect(calls).toEqual([`focus ${floor}`, "select dev:s1-1"]);
+    expect(r.paints.at(-1)!.roles.get("dev:s1-1")).toBe("selected");
+    expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
+    expect(v.thinIn("rack:s1")).toBe(false);
+    // it ends on the machine, not the middle of its rack: on the line of sight
+    const base = r.scenes[0]!.nodes.find((n) => n.id === "dev:s1-1")!.base;
+    expect(acrossScreen(r.cameras.at(-1)!, base)).toBeLessThan(1e-9);
+    // again: nothing moves
+    const cam = r.cameras.at(-1)!;
+    v.reveal("dev:s1-1");
+    await frame();
+    expect(r.cameras.at(-1)!.zoom).toBeCloseTo(cam.zoom, 9);
+    expect(r.cameras.at(-1)!.target).toEqual(cam.target);
+  });
+
+  it("frames a room's own region: its centre in the middle of the stage, closer than its floor", async () => {
+    const { v, r } = opened();
+    await frame();
+    const scene = r.scenes[0]!;
+    const room = scene.regions.find((x) => x.id === "room:server" && x.role === "region")!;
+    v.focus(room.floor);
+    await frame();
+    const floorZoom = r.cameras.at(-1)!.zoom;
+    v.reveal("room:server");
+    await frame();
+    const cam = r.cameras.at(-1)!;
+    expect(cam.zoom).toBeGreaterThan(floorZoom);
+    const y = scene.floors.find((f) => f.id === room.floor)!.y;
+    const corners = rectCorners(y, room);
+    const centre = corners
+      .reduce<P3>((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0])
+      .map((c) => c / corners.length) as unknown as P3;
+    expect(acrossScreen(cam, centre)).toBeLessThan(1e-9);
+  });
+
+  it("opens a region that folds the element into a count", async () => {
+    const { v, r } = opened({ collapseSmall: true });
+    await frame();
+    v.setCamera({ zoom: r.cameras.at(-1)!.zoom / 3 });
+    await frame();
+    const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
+    const member = nodeButtons().find((b) => !drawn.has(b.dataset.id!))!.dataset.id!;
+    expect(v.collapsed(member)).not.toBe(false);
+    v.reveal(member);
+    await frame();
+    expect(v.collapsed(member)).toBe(false);
+    expect(button(member).hidden).toBe(false);
+  });
+
+  it("on a small stage, zooms on until what framing alone leaves folded opens", async () => {
+    const restore = smallStage(160, 110);
+    try {
+      const { v } = opened({ collapseSmall: true });
+      await frame();
+      for (const id of ["rack:l3", "dev:nas-1"]) {
+        v.focus(null);
+        await frame();
+        expect(v.collapsed(id)).not.toBe(false);
+        v.reveal(id);
+        await frame();
+        expect(v.collapsed(id)).toBe(false);
+        expect(button(id).hidden).toBe(false);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  it("does nothing for an id the view does not draw", async () => {
+    const { v, r, calls } = opened();
+    await frame();
+    v.reveal("dev:s1-1");
+    await frame();
+    calls.length = 0;
+    const cameras = r.cameras.length;
+    v.reveal("nope");
+    await frame();
+    expect(calls).toEqual([]);
+    expect(r.cameras).toHaveLength(cameras);
+    expect(r.paints.at(-1)!.roles.get("dev:s1-1")).toBe("selected");
   });
 });
