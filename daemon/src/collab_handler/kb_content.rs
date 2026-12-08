@@ -907,7 +907,8 @@ pub(super) async fn handle_kb_collection_op(
             e @ (crate::storage::StorageError::E2eSwitchRefused { .. }
             | crate::storage::StorageError::NodeHasRevisions { .. }
             | crate::storage::StorageError::UnsignedNodeListChange { .. }
-            | crate::storage::StorageError::InBin { .. }),
+            | crate::storage::StorageError::InBin { .. }
+            | crate::storage::StorageError::Purged { .. }),
         ) => JsonRpcResponse::error(id, super::storage_error(e)),
         Err(e) => JsonRpcResponse::error(
             id,

@@ -1011,6 +1011,40 @@ MAE's daemon, the live app, the static export and any later feature route **noth
 top-level `/edit/`. A future MAE route that wants a top-level path checks this list first. The list
 is: `/edit/` (the browser client).
 
+## Amendment 6 (2026-12-08): the live front-end is the browser client's app
+
+Decided by the owner on 2026-12-08, with the browser client's ADR-0035 ("one shell, one URL space
+across KBs"), which sets the URL space below.
+
+### F1. MAE serves the data and the export; the client serves the pages
+
+The browser client's app is the live front-end for every KB: one shell across KBs, its own
+component library, its own views. MAE keeps the core and serves what the app reads: `kb/query.*` and
+the methods that follow it (the bin, review, history), over the OAuth listener and `/ws`. The
+static export (X1) stays MAE's.
+
+So L1–L3 are re-scoped. L1's live route stays served until the client's shell takes navigations
+over, and requests that are not navigations keep reaching it until the client's last phase retires
+it. L2 and L3 are built as daemon methods, which the client's pages call. MAE builds no live page
+for them.
+
+### F2. `-` is reserved
+
+The client's views live below `/kb/<kb-id>/-/` (tags, search, graph, floors, revisions,
+`doc/<code>`, the key page). `blobs/<sha256>` stays outside it. A node ID is one encoded segment
+(D4), so a node named `-/tags` is `-%2Ftags` and never meets a view. A node whose ID is `-` itself
+would hold `/kb/<kb-id>/-`, the views' own root. `-` joins `RESERVED_IDS`, compared as the export
+compares directories, so `-.` and `-..` are reserved too, and a page holding one is withheld as
+for every reserved ID.
+
+Counted before reserving it (counts only): no ID folds to `-` among the ~6,600 file-level IDs of
+the KBs that still have source files on this machine, nor in MAE's own manual, practices and ADR
+corpora. KBs held only in their stores were not counted.
+
+MAE's daemon, the live app, the static export and any later feature route nothing below
+`/kb/<kb-id>/-/`. E2's list of paths MAE never routes gains it: `/edit/` and `/kb/<kb-id>/-/`
+(the browser client).
+
 ## Amendments this needs
 
 - **ADR-073 D2 and D3:** the live page is rendered by the daemon from the core. Amendment 2 B4 retires

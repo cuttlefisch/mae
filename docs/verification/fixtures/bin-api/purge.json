@@ -1,5 +1,5 @@
 {
-  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list and kb/bin.purges are also POSTed to the OAuth listener with a bearer token; kb/bin.purge is served there only, as kb/review.* is (ADR-125 Amendment 2). Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
   "method": "kb/bin.purge",
   "description": "Purge (ADR-125 D5): the owner only, a person, with a fresh sign-in (the check approval uses), confirm repeating node_id, and only after purge_after (deleted_at + [bin] purge_after_days). It deletes the node's document, its WAL and its history content, releases its attachments to ADR-115's sweep, and records who, what, when and content_sha256 (the canonical maenode/v1 encoding's sha256; on an E2E KB the stored state's, content_hash_of \"ciphertext\"). Nothing is purged automatically.",
   "cases": [
@@ -64,11 +64,11 @@
       },
       "response": {
         "error": {
-          "code": -32603,
+          "code": -32602,
           "message": "confirm must repeat node_id",
           "data": {
             "kind": "invalid_params",
-            "field": "confirm"
+            "param": "confirm"
           }
         }
       }

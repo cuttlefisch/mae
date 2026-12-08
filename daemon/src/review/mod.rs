@@ -38,7 +38,7 @@ pub(crate) mod published_anchors;
 pub mod published_search;
 mod reads;
 pub mod store;
-mod strength;
+pub(crate) mod strength;
 
 pub use reads::export_lines;
 

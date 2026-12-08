@@ -25,6 +25,7 @@ pub(crate) async fn sorted_editors(
 
 mod collab_handler_artifact_sharing_tests;
 mod collab_handler_awareness_yjs_tests;
+mod collab_handler_bin_purge_tests;
 mod collab_handler_bin_tests;
 mod collab_handler_block_enforcement_tests;
 mod collab_handler_blocklist_operator_tests;

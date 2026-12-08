@@ -55,8 +55,8 @@ targets = ["--bin", "mae-daemon"]
 filter = "test(a_node_whose_id_is_site_is_withheld)"
 [[mutant.edit]]
 file = "shared/site/src/address.rs"
-find = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs"];'''
-replace = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "blobs"];'''
+find = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs", "-"];'''
+replace = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "blobs", "-"];'''
 
 [[mutant]]
 id = "site-components/failed-render-output-kept-in-the-shell"
@@ -86,5 +86,16 @@ targets = ["--bin", "mae-daemon"]
 filter = "test(a_node_whose_id_is_blobs_is_withheld)"
 [[mutant.edit]]
 file = "shared/site/src/address.rs"
-find = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs"];'''
-replace = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site"];'''
+find = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs", "-"];'''
+replace = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "-"];'''
+
+[[mutant]]
+id = "site-components/dash-id-not-reserved"
+runner = "editor"
+targets = ["-p", "mae-site", "--test", "fixture"]
+filter = "test(a_page_cannot_hold_the_client_views_segment)"
+ref = "ADR-119 Amendment 6 F2: the browser client's views live below -/"
+[[mutant.edit]]
+file = "shared/site/src/address.rs"
+find = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs", "-"];'''
+replace = '''pub const RESERVED_IDS: &[&str] = &["tags", "index.json", "explorer.json", "site", "blobs"];'''

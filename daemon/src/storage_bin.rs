@@ -33,6 +33,17 @@ pub(super) fn write(conn: &sqlite::Connection, change: &BinChange) -> Result<(),
         stmt.bind((1, change.kb_id.as_str()))?;
         stmt.bind((2, id.as_str()))?;
         stmt.next()?;
+        // ADR-125 Amendment 2: a purge that committed after this restore was
+        // judged took the row; the restore fails with the whole write rather
+        // than list a node whose document is gone.
+        if conn.change_count() == 0
+            && !super::bin_purge::purged(conn, &change.kb_id, std::slice::from_ref(id))?.is_empty()
+        {
+            return Err(sqlite::Error {
+                code: None,
+                message: Some(format!("node {id} was purged while it was being restored")),
+            });
+        }
     }
     for r in &change.binned {
         let mut stmt = conn.prepare(
