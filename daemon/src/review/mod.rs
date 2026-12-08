@@ -34,6 +34,7 @@ mod methods;
 mod my_pending;
 pub mod published;
 pub(crate) mod published_anchors;
+pub mod published_search;
 mod reads;
 pub mod store;
 mod strength;

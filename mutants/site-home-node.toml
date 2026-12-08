@@ -1,0 +1,18 @@
+# home_node in kb/query.capabilities (ADR-119 Amendment 2 B3): named only when
+# the home reads for this caller, in this caller's view.
+
+[[mutant]]
+id = "site-home-node/home-read-outside-the-callers-view"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unpublished_home_is_not_named_to_a_reader_of_a_reviewed_kb)"
+[[mutant.edit]]
+file = "daemon/src/oauth.rs"
+find = '''    if answer_rpc("kb/query.get", &get, store, principal, limits)
+        .await
+        .is_ok()'''
+replace = '''    let _ = principal;
+    let caller = mae_daemon::collab_handler::Caller::keyed(None);
+    if mae_daemon::kb_query::dispatch("kb/query.get", &get, store, caller, limits)
+        .await
+        .is_ok()'''

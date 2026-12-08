@@ -995,6 +995,9 @@ small kernel re-checks.
   (`shared/verify/examples/evidence/`) carrying the shared definitions. The snapshot assembler
   (`mae-verify assemble`) sets `verified` from the store's hash manifests only, named by
   `integrity: "manifest-sha256"`: the bytes are the ones listed, not proven to be from a collector.
+  A source that sees part of a kind reads a declared **domain** (`evidence-K@d/claim`), and a
+  formula reaches every part through a **kind family** (`evidence-K@*/claim`), expanded before type
+  checking; the kernel is unchanged.
 - **KB projection (D10):** a mapping declared as data selects nodes by tag or property, never by
   kind, and turns properties and links into objects and edges. Lost information is unknown, never a
   guess: an unplaceable edge drops its kind's closure claim, and every closure claim needs a

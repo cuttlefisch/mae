@@ -31,6 +31,7 @@ function renderer(): Renderer & { scenes: number } {
     resize: () => {},
     project: (p: P3) => ({ x: W / 2 + p[0] * 4, y: H / 2 - p[1] * 4 + p[2] }),
     solidHeight: (_s: unknown, scale: number) => 0.6 * scale,
+    pick: () => null,
     render: () => {},
     destroy: () => {},
   };

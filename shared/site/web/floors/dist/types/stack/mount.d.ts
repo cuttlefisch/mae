@@ -3,6 +3,7 @@ import { type FaceplateStrings } from "../faceplate-dom";
 import type { Filters } from "../selection";
 import { type Renderer, type Role, type Scene, type ShapeName, type StackCamera, type StackTheme } from "./contract";
 import { type FloorTree } from "./group-tree";
+import { type Merge } from "./l2merge";
 import { type FocusGraph } from "./focus-graph";
 /** The view's words, for a locale this module does not carry. */
 export interface StackStrings {
@@ -53,6 +54,12 @@ export interface StackOptions {
     onCamera?: (camera: StackCamera) => void;
     onSelect?: (id: string | null) => void;
     onFocus?: (floor: string | null) => void;
+    /**
+     * The floor to open focused on (a floor id), framed at Home; the others are
+     * drawn as faint context. An id the model does not hold is ignored. Default:
+     * no floor focused, Home framing the whole stack.
+     */
+    focus?: string;
     /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
     anchorFor?: (id: string) => DOMRect | null;
     /**
@@ -73,6 +80,23 @@ export interface StackOptions {
     /** Words for the view's own faceplate panel, instead of the locale's. */
     faceplateStrings?: Partial<FaceplateStrings>;
     /**
+     * A floor folded into another (Amendment 5): its nodes drawn on the other,
+     * and it gone. Default: the data link floor into the network floor, each
+     * VLAN drawn as a region enclosing the subnet it holds (from the port
+     * tables), when the model has both floors; `vlans: "links"` draws those as
+     * links instead. Null keeps every floor (the owner's decision, 2026-12-07:
+     * the two floors held nearly the same things twice).
+     */
+    merge?: Merge | null;
+    /**
+     * Whether a region whose contents are too small on screen to click
+     * collapses into a chip with their count, hiding them (B11). Default false:
+     * every element is drawn at every zoom, and only names drop out where they
+     * would overlap (the owner's decision, 2026-12-07: elements and colours that
+     * vanish on zooming out were distracting). True restores B11.
+     */
+    collapseSmall?: boolean;
+    /**
      * Experimental (B13): how far apart, as a multiple of a target's size, two
      * targets' centres must be on screen before a region stays open; plus a
      * pixel a browser may snap. Default 0.5, today's rule. Larger collapses
@@ -82,8 +106,10 @@ export interface StackOptions {
     /**
      * At Home and further out, a room holding this many leaves of one kind or
      * more is folded into its count (`crowdedRegions`); zooming in past Home
-     * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
-     * is not a whole number from 0 up is the default.
+     * opens it. Default 0: nothing folds this way, and a region folds only when
+     * what it holds is too small on screen to click (the owner's decision,
+     * 2026-12-07: folding hid too much at Home). FOLD_ALIKE (4) is the value
+     * that was the default. A value that is not a whole number from 0 up is 0.
      */
     foldAlike?: number;
     /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
@@ -109,6 +135,17 @@ export interface StackHandle {
      * faceplate (B12). An unknown id does nothing.
      */
     centreOn(id: string): void;
+    /**
+     * Take the reader to an element (Amendment 6): focus the floor it is drawn
+     * on (in the merged model), select it, and frame at the Home angles its own
+     * region, or else the innermost region around it (its room or rack), and
+     * then centre on the element itself when it is inside that region. On a
+     * stage too small for that framing to open the element's collapsed region,
+     * it zooms in further until it opens (or the zoom's limit). It never opens
+     * a faceplate. An id the view does not draw does nothing: the selection and
+     * the camera stay as they were.
+     */
+    reveal(id: string): void;
     /**
      * Open a device's faceplate (B12), or close it with null: in the view's
      * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
@@ -181,18 +218,6 @@ export declare const LABEL_FONTS: {
     readonly layer: "600 12px system-ui, sans-serif";
 };
 /**
- * The most of the stage's width Home keeps clear for the floor labels. Past
- * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
- * so a long floor name never shrinks a narrow stage's Home by more than about
- * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
- */
-export declare const HOME_LABEL_SHARE = 0.15;
-/**
- * The room Home leaves at the stage's left for the floor labels: the widest
- * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
- */
-export declare function homeLabelRoom(widestLabel: number, stageWidth: number): number;
-/**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
  * tie, B11), other regions collapsed to a count (each stands for what it
@@ -215,6 +240,8 @@ export declare const PRIORITY: {
  * an outline, not a solid; a link to it ends at the centre of its rectangle.
  */
 export declare function sceneFor(model: FloorModel, trees?: readonly FloorTree[]): Scene;
+/** How far the away pad stands from its slab's edge, in world units. */
+export declare const AWAY_GAP: number;
 /**
  * A region label's place in the label pass (B8, B11). It is forced, like the
  * selection, when the region is selected or its chip hides the selection. A
