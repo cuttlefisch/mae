@@ -115,7 +115,7 @@ async fn agenda(doc_store: &DocStore, filter: &str, value: Option<&str>) -> serd
         "kb/query.agenda",
         &params,
         doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         generous_limits(),
     )
     .await
@@ -185,7 +185,7 @@ async fn a_custom_datalog_filter_is_refused_by_the_endpoint() {
         "kb/query.agenda",
         &json!({"kb_id": "agenda-kb", "filter": "custom", "value": "?[x] := *nodes{id: x}"}),
         &doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         generous_limits(),
     )
     .await
@@ -214,7 +214,7 @@ async fn a_capped_agenda_reports_truncation() {
         "kb/query.agenda",
         &json!({"kb_id": "agenda-kb", "filter": "todo"}),
         &doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         tight,
     )
     .await
@@ -234,7 +234,7 @@ async fn health_reports_the_shape_of_the_corpus_the_hub_holds() {
         "kb/query.health",
         &json!({"kb_id": "agenda-kb"}),
         &doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         generous_limits(),
     )
     .await
@@ -276,7 +276,7 @@ async fn a_capped_health_report_withholds_orphans_instead_of_inventing_them() {
         "kb/query.health",
         &json!({"kb_id": "agenda-kb"}),
         &doc_store,
-        None,
+        crate::collab_handler::Caller::keyed(None),
         tight,
     )
     .await

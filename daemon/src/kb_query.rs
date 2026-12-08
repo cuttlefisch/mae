@@ -28,8 +28,10 @@
 //! either lib-crate-local or an external shared crate — this was a pure code
 //! move, no behavior change.
 
+use crate::collab_handler::published_view::Caller;
 use crate::collab_handler::{self, AccessDecision};
 use crate::doc_store::DocStore;
+use crate::review::published_search::search as published_search;
 use mae_mcp::protocol::McpError;
 use mae_sync::encoding::update_to_base64;
 use mae_sync::kb::{Encryption, KbCollectionDoc, KbNodeDoc, Transport};
@@ -193,9 +195,10 @@ pub async fn dispatch(
     method: &str,
     params: &Value,
     doc_store: &DocStore,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     // The one method not about a single KB: answered before `kb_id` is required.
     if method == "kb/query.my_kbs" {
         return my_kbs(doc_store, principal).await;
@@ -203,11 +206,10 @@ pub async fn dispatch(
     let kb_id = required_str(params, "kb_id")?.to_string();
     // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
     // view only, whatever it asks for.
-    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await
-    {
-        return reader_dispatch(method, params, doc_store, &kb_id, principal, limits).await;
+    if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {
+        return reader_dispatch(method, params, doc_store, &kb_id, caller, limits).await;
     }
-    member_dispatch(method, params, doc_store, &kb_id, principal, limits).await
+    member_dispatch(method, params, doc_store, &kb_id, caller, limits).await
 }
 
 /// A member's `kb/query.get`: the published revision when it asked for that
@@ -216,10 +218,11 @@ async fn member_get(
     doc_store: &DocStore,
     kb_id: &str,
     params: &Value,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
     published: bool,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let node_id = required_node_id(params)?;
     let reading = reading_param(params)?;
     if published {
@@ -246,9 +249,10 @@ async fn member_dispatch(
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let kb_id = kb_id.to_string();
     // ADR-113 D5: `view` (`list` reads it in `dispatch_scanning`).
     let published = method == "kb/query.get" && crate::review::published::wants_published(params)?;
@@ -260,28 +264,26 @@ async fn member_dispatch(
             crate::review::query_get_revision(
                 doc_store,
                 &kb_id,
-                principal,
+                caller,
                 params,
                 limits.max_body_bytes,
             )
             .await
         }
         "kb/query.revisions" => {
-            crate::review::query_revisions(doc_store, &kb_id, principal, params).await
+            crate::review::query_revisions(doc_store, &kb_id, caller, params).await
         }
-        "kb/query.get" => member_get(doc_store, &kb_id, params, principal, limits, published).await,
+        "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
-            // Clamped, not refused, below 1: the editor's hub client passes
-            // its caller's limit through and documents the clamp.
-            let limit = optional_u64(params, "limit")?
-                .map_or(limits.max_search_results, saturating_usize)
-                // `.min().max()`, NOT `.clamp(1, max)`: clamp PANICS when
-                // min > max, so a config with `max_search_results = 0` would
-                // abort the daemon instead of returning one result.
-                .min(limits.max_search_results)
-                .max(1);
-            let n = limits.max_scan_nodes;
+            let bounds = search_bounds(params, limits)?;
+            if crate::review::published::wants_published(params)? {
+                let found = published_search(doc_store, &kb_id, &query, bounds, principal);
+                if let Some(v) = found.await? {
+                    return Ok(v);
+                }
+            }
+            let (limit, n) = (bounds.limit, bounds.max_scan_nodes);
             search(doc_store, &kb_id, &query, limit, principal, n).await
         }
         "kb/query.graph" => {
@@ -289,8 +291,28 @@ async fn member_dispatch(
             graph(doc_store, &kb_id, principal, limits.max_scan_nodes, reading).await
         }
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, &kb_id, principal).await,
-        other => dispatch_scanning(other, params, doc_store, &kb_id, principal, limits).await,
+        other => dispatch_scanning(other, params, doc_store, &kb_id, caller, limits).await,
     }
+}
+
+/// A search's `limit`, clamped, and the scan cap.
+fn search_bounds(
+    params: &Value,
+    limits: KbQueryLimits,
+) -> Result<crate::review::published_search::Bounds, McpError> {
+    // Clamped, not refused, below 1: the editor's hub client passes its
+    // caller's limit through and documents the clamp.
+    let limit = optional_u64(params, "limit")?
+        .map_or(limits.max_search_results, saturating_usize)
+        // `.min().max()`, NOT `.clamp(1, max)`: clamp PANICS when min > max,
+        // so a config with `max_search_results = 0` would abort the daemon
+        // instead of returning one result.
+        .min(limits.max_search_results)
+        .max(1);
+    Ok(crate::review::published_search::Bounds {
+        limit,
+        max_scan_nodes: limits.max_scan_nodes,
+    })
 }
 
 /// Whether a `kb/query.get` names a revision (ADR-113 D5) rather than a
@@ -301,44 +323,41 @@ fn names_revision(params: &Value) -> bool {
 
 /// `kb/query.*` for a reader of a review-enabled KB (ADR-113 Amendment 5 P4).
 /// Deny by default: the methods that carry no node content, and the published
-/// reads; every other method, the working view included, is refused. The
-/// derived methods (search, graph, links, titles, neighbourhood, agenda,
-/// health) are refused until a published derivation exists (the owner,
-/// 2026-11-28). `kb/query.revisions` and `get {revision}` hold readers to
+/// reads, search among them; every other method, the working view included, is
+/// refused. The other derived methods (graph, links, titles, neighbourhood,
+/// agenda, health) are refused until a published derivation exists (the
+/// owner, 2026-11-28). `kb/query.revisions` and `get {revision}` hold readers to
 /// published revisions themselves (`review::reads`).
 async fn reader_dispatch(
     method: &str,
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let refused = || Err(collab_handler::published_view::refusal(kb_id));
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
     match method {
-        "kb/query.capabilities" => {
-            // A reader's search is refused (the derived queries, first phase).
-            let mut c = capabilities(doc_store, kb_id, principal).await?;
-            c["searchable"] = json!(false);
-            Ok(c)
-        }
+        // A reader's search is the published view's, so `searchable` stands.
+        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal).await,
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
-            crate::review::query_revisions(doc_store, kb_id, principal, params).await
+            crate::review::query_revisions(doc_store, kb_id, caller, params).await
         }
         "kb/query.get" if names_revision(params) => {
             crate::review::query_get_revision(
                 doc_store,
                 kb_id,
-                principal,
+                caller,
                 params,
                 limits.max_body_bytes,
             )
             .await
         }
-        "kb/query.get" | "kb/query.list" if working => refused(),
+        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),
         "kb/query.get" => {
             p?;
             let node_id = required_node_id(params)?;
@@ -361,6 +380,15 @@ async fn reader_dispatch(
                 None => refused(),
             }
         }
+        "kb/query.search" => {
+            p?;
+            let query = required_str(params, "query")?;
+            let bounds = search_bounds(params, limits)?;
+            match published_search(doc_store, kb_id, query, bounds, principal).await? {
+                Some(v) => Ok(v),
+                None => refused(),
+            }
+        }
         _ => refused(),
     }
 }
@@ -375,9 +403,10 @@ async fn dispatch_scanning(
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let n = limits.max_scan_nodes;
     match method {
         "kb/query.links" => {
@@ -431,7 +460,7 @@ async fn dispatch_scanning(
         "kb/query.health" => health(doc_store, kb_id, principal, n).await,
         // ADR-121 T11b: never partial, so its own cap, not the scan cap.
         "kb/query.floor_model" => {
-            crate::kb_floor_model::floor_model(doc_store, kb_id, params, principal, limits).await
+            crate::kb_floor_model::floor_model(doc_store, kb_id, params, caller, limits).await
         }
         other => Err(McpError::method_not_found(format!(
             "unknown kb/query method '{other}'"

@@ -2,6 +2,168 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.282] - 2026-12-08
+
+
+
+
+### Bug Fixes
+
+- Published search notes capabilities' home_node on the listener ([cad53d8](https://github.com/cuttlefisch/mae/commit/cad53d8ad87b1bf689bc9c4deaf5e71bc0d99f72))
+
+### Mutants
+
+- Published search filters name a test; re-anchor the reader's working-view refusal ([8a1c637](https://github.com/cuttlefisch/mae/commit/8a1c637c05c3e95f79789ba2b178182a120ec8b9))
+
+### Review
+
+- A reader searches the published view ([4216264](https://github.com/cuttlefisch/mae/commit/4216264da9cae06ffac949c72cf84125ee7d5ad0))
+- Published search reads its count under a zero cap, counts distinct nodes ([e70e963](https://github.com/cuttlefisch/mae/commit/e70e9631bb42c473f93d318afdc0490d6f7a662f))
+
+## [0.14.281] - 2026-12-08
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.281 ([03b85c1](https://github.com/cuttlefisch/mae/commit/03b85c1a970038c34e13224048f431857e37e8a4))
+
+### Floors
+
+- Reveal(id) takes the reader to an element ([7fbdf75](https://github.com/cuttlefisch/mae/commit/7fbdf75bd03424d4c02221e4b94e132ebf874821))
+
+### Home_node
+
+- Test the reviewed-KB reader the check exists for ([cd37e75](https://github.com/cuttlefisch/mae/commit/cd37e753ddfadcccc758bda5c611bf573bb688df))
+
+### Kb/query.capabilities
+
+- Home_node, the operator's declared home page ([e811b2d](https://github.com/cuttlefisch/mae/commit/e811b2d3148a0c2377db82950ebf1812f5274926))
+
+## [0.14.280] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-122 Amendment 5, what the floors branch built ([e43a1be](https://github.com/cuttlefisch/mae/commit/e43a1be89ec31347c5427fe56a7b87f27e4e1698))
+
+### Miscellaneous
+
+- Bump version to 0.14.280 ([12b9be9](https://github.com/cuttlefisch/mae/commit/12b9be9748ebd51efcb766aa40426f0dc6ef9d2f))
+
+### Floors
+
+- Fold only what is too small, focus one floor, fainter links (WIP) ([871e9ad](https://github.com/cuttlefisch/mae/commit/871e9adf25fd9b7488a592fc546d9413b5021626))
+- A collapsed region stands at its centre, not its corner ([0d7892f](https://github.com/cuttlefisch/mae/commit/0d7892fd8797e0620ed75f19ae8d0379a82b3e83))
+- Solid slabs, regions as blocks, region labels kept on a dense floor ([1f1b907](https://github.com/cuttlefisch/mae/commit/1f1b90736ad48e2638f753ebabeeb3636d67eac6))
+- Floor labels drawn at one spot are moved apart ([0839f58](https://github.com/cuttlefisch/mae/commit/0839f58aa38aa93db95f13f99550078a447a9ee5))
+- Region labels along their block's edge; blocks tinted by kind ([ca768fe](https://github.com/cuttlefisch/mae/commit/ca768fea251facb6791d37a11e3744d04a96b32c))
+- A region's label tries four places along its block's edges ([a646880](https://github.com/cuttlefisch/mae/commit/a646880be1ce04fce6274fd5ab73885ef3907e9d))
+- A click picks what is drawn; nothing collapses by default ([6c592c4](https://github.com/cuttlefisch/mae/commit/6c592c4491531ec099d1f892c1395fd0181074b1))
+- Every region label runs along one axis ([9e1f920](https://github.com/cuttlefisch/mae/commit/9e1f92029e9b5188b01607b2a8893906597fc389))
+- External places stand beside the stack, not on it ([961474c](https://github.com/cuttlefisch/mae/commit/961474ca1cae2519e57308f6457131694f2e2216))
+- Floors fade with their blocks; a selection fades the rest ([23fca6b](https://github.com/cuttlefisch/mae/commit/23fca6b09df92afc28585f90e4bbb6eab525a554))
+- Data link folded into network, VLANs enclosing their subnets ([34dc9a6](https://github.com/cuttlefisch/mae/commit/34dc9a6ea40095a0b73042a0bd113df1b6c82ef2))
+- Write each floor's label on its slab's front edge ([bb72017](https://github.com/cuttlefisch/mae/commit/bb7201757c64980ecba1465ef76a7377ef1b9174))
+- Paint floors bottom-up so blocks keep their colour at every angle ([c81e0eb](https://github.com/cuttlefisch/mae/commit/c81e0eb75ac5f9090090bc2859e7900055d6901f))
+- InspectNode, a sidebar's reading of a selection ([5ca2dbe](https://github.com/cuttlefisch/mae/commit/5ca2dbe49ebe435090e24761d373c511657dfd89))
+- Draw logical links dotted, a fixed gap apart on screen ([3d0cc36](https://github.com/cuttlefisch/mae/commit/3d0cc367e97fe144bedab8fa6e46a0b0e687bf63))
+- Draw a cable on a stack's row to the member switch it is on ([b4666d9](https://github.com/cuttlefisch/mae/commit/b4666d98ab1bf68536d8817dad69b10e6e641490))
+- Names get a crisp 1 px halo in the slab's colour ([163730c](https://github.com/cuttlefisch/mae/commit/163730cf40f4bb6dabe1d28b010d3f3ee1a6d605))
+- WhereIs and homeFloor, for a sidebar and a Home view ([eec23cb](https://github.com/cuttlefisch/mae/commit/eec23cba59440808a664d6249f1ad989c0c6ce33))
+- Rebuild the committed runtime for this branch's sources ([798b796](https://github.com/cuttlefisch/mae/commit/798b796bae47643cf0a01ba6cb7028d332d37bb8))
+
+## [0.14.279] - 2026-12-08
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.279 ([a5e9dec](https://github.com/cuttlefisch/mae/commit/a5e9dec09d8053ea215eec5a71d8e8db44c1355e))
+
+### Review
+
+- Kb/review.by_code, open a document by its code ([0552d67](https://github.com/cuttlefisch/mae/commit/0552d6730c478604ad101f8d369cdd3cff21ac35))
+- By_code with rev answers a hidden code as a missing one ([01c495a](https://github.com/cuttlefisch/mae/commit/01c495a0bb461070fb7cb4253c5918746ade633f))
+- By_code decides drafts by the performer rule the reads use ([ae5b038](https://github.com/cuttlefisch/mae/commit/ae5b0381a60a72891d87ed25b8c8f8aa471990be))
+
+## [0.14.278] - 2026-12-08
+
+
+
+
+### Features
+
+- *(review)* A per-KB draft-read list (ADR-113 Amendment 6) ([0af8240](https://github.com/cuttlefisch/mae/commit/0af82400235428c6a54c8e97c6c806239c835cca))
+- *(review)* Draft readers and review lists by directory group ([61dfd4b](https://github.com/cuttlefisch/mae/commit/61dfd4b64da56ade5dc1b8286b9a0e3580679faf))
+- *(collab)* Draft readers by group on the sync connection ([d2a5ef3](https://github.com/cuttlefisch/mae/commit/d2a5ef3503234473fda461c23ad0689b8677a84d))
+- *(review)* Kb/review.policy, a plain read of the review policy ([c181aba](https://github.com/cuttlefisch/mae/commit/c181aba11d55df3af91cf3cab40ddc0487f99bdd))
+- *(daemon)* Operator acts name the sudo user ([ce59384](https://github.com/cuttlefisch/mae/commit/ce593848b5c434774a4fd6231c51ef9a70d56b63))
+- *(ws)* Session/hello announces the content-op signing policy ([087847c](https://github.com/cuttlefisch/mae/commit/087847ca33a8b2a0f9849c87d8735935247043da))
+
+### Bug Fixes
+
+- *(review)* No daemon-written label in the policy read ([6060c06](https://github.com/cuttlefisch/mae/commit/6060c0679239ee88a5e370f104a24d0691c66bb5))
+- *(review)* Findings of the independent review ([3bb84a2](https://github.com/cuttlefisch/mae/commit/3bb84a26d4b08cbf622474ab27a47101c5880b3c))
+- *(daemon)* The operator name's fallback passes the socket's check ([7cf4527](https://github.com/cuttlefisch/mae/commit/7cf452744ec2ddf699288134fbbfdbe2e46aad64))
+
+### Testing
+
+- *(daemon)* Operator e2e tests under SUDO_USER and groups-only ([40353ca](https://github.com/cuttlefisch/mae/commit/40353ca1cf7d0029d64a671068ef01c765712c97))
+- *(ws)* Pin the client script c-script-v4 ([af14798](https://github.com/cuttlefisch/mae/commit/af1479867072dd1aad753db485c739ea9c706891))
+
+### Miscellaneous
+
+- Bump version to 0.14.278 ([9c72c6e](https://github.com/cuttlefisch/mae/commit/9c72c6e4d59dfe7de170ae8718bd9ded67f3cbf6))
+
+### Mutants
+
+- Follow the draft-reader change's moved anchors ([83f7ecf](https://github.com/cuttlefisch/mae/commit/83f7ecf16b4bcba02de493fddb24292bb151bb8e))
+
+### Review
+
+- A group-listed performer reads the revisions it acts on ([886a2b1](https://github.com/cuttlefisch/mae/commit/886a2b1f2762b777096f032b1751941cd9c09745))
+- Pin a draft-read group on the two revision reads ([c8b9a3c](https://github.com/cuttlefisch/mae/commit/c8b9a3cdc1f1f5b5678a850196dac88ec0c8a831))
+- A performer group never matches without a principal ([c0a4a6b](https://github.com/cuttlefisch/mae/commit/c0a4a6b5f27bc66e9b379dbf0107d13d710f4402))
+
+## [0.14.277] - 2026-12-07
+
+
+
+
+### Documentation
+
+- ADR-124, attribution of changes to agents and attested people ([f63bc5d](https://github.com/cuttlefisch/mae/commit/f63bc5d8538710e91aff205799ca0e3a679700c0))
+- ADR-124, delegation bounds are set per deployment ([8ae8842](https://github.com/cuttlefisch/mae/commit/8ae88426a1123d761346af3c00eb26c8a86b7872))
+- ADR-124, attestation by a fresh second-factor sign-in ([bd06d37](https://github.com/cuttlefisch/mae/commit/bd06d375720f106cee5c514078ea3e5cbb6e98a7))
+- ADR-124 accepted (design) ([ef4c1e6](https://github.com/cuttlefisch/mae/commit/ef4c1e672909dfdbeea7ccfe5df460003996d51c))
+- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
+
+### Testing
+
+- *(daemon)* A session-id test no longer fails one run in ~450 ([3613dbf](https://github.com/cuttlefisch/mae/commit/3613dbf5e6ba6d6903afbafe5d3ef39a9ad16cca))
+
+### Miscellaneous
+
+- Bump version to 0.14.277 ([5dd474f](https://github.com/cuttlefisch/mae/commit/5dd474f2da99674a8894854441ba8dee296d3211))
+
+### Audit
+
+- Accept the assembler's two case-table tests ([0daebf3](https://github.com/cuttlefisch/mae/commit/0daebf398c258bd042495dc40b4e1e09c66f1c22))
+
+### Verify
+
+- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
+- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
+- Assemble evidence from a store of captures ([a17d12c](https://github.com/cuttlefisch/mae/commit/a17d12c53acbdc2edd2588e8cb58a012a772e93a))
+- Close evidence kinds only where a capture enumerated ([49f8250](https://github.com/cuttlefisch/mae/commit/49f8250b3a9af16dda3ae485833d0b5c30bccba4))
+- Assembler review fixes — manifests, unreadable scopes, troubled captures ([acbb2ee](https://github.com/cuttlefisch/mae/commit/acbb2ee95c272264eb1008854e89eed92b88df4f))
+- What may hide a capture voids closures; stricter outputs ([a7f0296](https://github.com/cuttlefisch/mae/commit/a7f02969d951302a712f4675c684f61a57b17a83))
+
 ## [0.14.276] - 2026-12-07
 
 
@@ -10,6 +172,10 @@ All notable changes to this project will be documented in this file.
 ### CI
 
 - Make the function-length and nesting check a review flag ([5a9efe3](https://github.com/cuttlefisch/mae/commit/5a9efe3bdc47f627b668249c3217f9ef96b3bbfa))
+
+### Miscellaneous
+
+- Bump version to 0.14.276 ([8825fad](https://github.com/cuttlefisch/mae/commit/8825fad6d7584b7a7561d4864bcfd6c0b47aaa12))
 
 ### Verify
 

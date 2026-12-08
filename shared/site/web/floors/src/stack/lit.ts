@@ -8,6 +8,7 @@ import { ties, type Filters } from "../selection";
 import type { DrawnLink, Paint, Role } from "./contract";
 import { drawnLinks, type FloorTree } from "./group-tree";
 import { linkPaint } from "./link-paint";
+import { portLinkEnds } from "../inspect";
 import { pairKey } from "./counts";
 
 /** Each node's role: the selection, what it ties to, the rest, the faded and the filtered. */
@@ -54,7 +55,7 @@ function rolesFor(
  * - One drawn link per unordered pair and kind of drawing, so a placement
  *   between floors that is also a typed link, or a bond's two member links,
  *   draw once; it is `selected` if any of them is (B10). It counts the port
- *   links it stands for, and is logical, drawn dashed, only when every link
+ *   links it stands for, and is logical, drawn dotted, only when every link
  *   it stands for is a logical port link (E7): a typed link or a physical or
  *   unspecified port link makes it solid.
  */
@@ -68,6 +69,8 @@ export function paintFor(
   const floorOf = new Map(model.nodes.map((n) => [n.id, n.floor]));
   const drawn = drawnLinks(model, trees);
   const paints = linkPaint(drawn, model.port_links, model.ports, selected);
+  // a cable to a switch stack is drawn to the member its port is on (E8)
+  const ends = portLinkEnds(model.port_links, model.ports);
   const all = [
     ...drawn.map((l, i) => ({
       from: l.from,
@@ -78,8 +81,8 @@ export function paintFor(
       logical: false,
     })),
     ...model.port_links.map((l, i) => ({
-      from: l.a.node,
-      to: l.b.node,
+      from: ends[i]![0],
+      to: ends[i]![1],
       rel: "port",
       style: paints.ports[i]!,
       ports: 1,

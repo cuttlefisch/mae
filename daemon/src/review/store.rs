@@ -12,6 +12,7 @@
 //! They do not stop someone holding the database file (they can drop a
 //! trigger); the chain's hashes and the daemon's signature are what show that.
 
+use crate::collab_handler::published_view::Caller;
 use mae_sync::encoding::{base64_to_update as b64_decode, update_to_base64 as b64_encode};
 use serde_json::Value;
 
@@ -27,7 +28,9 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
      approval_record TEXT NOT NULL,
      code_prefixes TEXT NOT NULL,
      reviewers TEXT NOT NULL DEFAULT '[]',
-     approvers TEXT NOT NULL DEFAULT '[]'
+     approvers TEXT NOT NULL DEFAULT '[]',
+     draft_readers TEXT NOT NULL DEFAULT '[]',
+     group_labels TEXT NOT NULL DEFAULT '{}'
  );
  CREATE TABLE IF NOT EXISTS kb_review_requests (
      ord INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -162,12 +165,19 @@ pub(crate) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
     }
     // PR-5 adds the performer lists to a table PR-4 shipped: an existing
     // database gains the columns, empty (no performer: fail-closed, D3).
-    for col in ["reviewers", "approvers"] {
+    // Amendment 6 adds the draft readers the same way: empty, nobody.
+    for col in ["reviewers", "approvers", "draft_readers"] {
         if !has_column(conn, "kb_review_policy", col)? {
             conn.execute(format!(
                 "ALTER TABLE kb_review_policy ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
             ))?;
         }
+    }
+    // A group's display name, shown to members in its id's place.
+    if !has_column(conn, "kb_review_policy", "group_labels")? {
+        conn.execute(
+            "ALTER TABLE kb_review_policy ADD COLUMN group_labels TEXT NOT NULL DEFAULT '{}'",
+        )?;
     }
     // And a revision ended by a rejection records why, or which member's
     // rejection ended it (E2).
@@ -260,6 +270,13 @@ pub struct Policy {
     /// Who may approve, put into force, derogate and withdraw an approval
     /// (D3, C2). Empty: nobody (fail-closed).
     pub approvers: Vec<Performer>,
+    /// Amendment 6: who reads this KB's drafts below the editor role.
+    /// A directory group (G2), or on a personal KB a member bound as a
+    /// person. Empty: nobody.
+    pub draft_readers: Vec<Performer>,
+    /// A display name per group id: what a member who is not the owner sees
+    /// in the id's place (`kb/review.policy`). Display only: no gate reads it.
+    pub group_labels: std::collections::BTreeMap<String, String>,
     /// B7: `approve` must carry the revision's current rendered PDF's hash.
     pub approval_requires_rendered_pdf: bool,
     /// B7, C4, E8 (PR-8): every controlled and administrative act needs a
@@ -268,6 +285,21 @@ pub struct Policy {
     /// E8: this KB's window, seconds; `None` is the operator's. Never longer
     /// than the operator's, never under 60.
     pub reauth_max_age_secs: Option<u64>,
+}
+
+impl Policy {
+    /// Amendment 6, G3: `caller` is on this KB's draft-read list, by name or
+    /// by a group its sign-in holds, so it is no reader (P1) whatever its role
+    /// below editor. No principal, no grant: a group alone names nobody.
+    pub(crate) fn reads_drafts(&self, caller: Caller<'_>) -> bool {
+        let Some(p) = caller.principal else {
+            return false;
+        };
+        self.draft_readers.iter().any(|x| match x {
+            Performer::Member(m) => m == p,
+            Performer::Group(g) => caller.groups.iter().any(|h| h == g),
+        })
+    }
 }
 
 impl Default for Policy {
@@ -282,6 +314,8 @@ impl Default for Policy {
             code_prefixes: Vec::new(),
             reviewers: Vec::new(),
             approvers: Vec::new(),
+            draft_readers: Vec::new(),
+            group_labels: std::collections::BTreeMap::new(),
             approval_requires_rendered_pdf: false,
             approval_requires_mfa: false,
             reauth_max_age_secs: None,
@@ -292,8 +326,9 @@ impl Default for Policy {
 pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, StorageError> {
     let mut stmt = conn.prepare(
         "SELECT review_enabled, in_force_on_approval, required_acts, approval_record,
-                code_prefixes, reviewers, approvers, approval_requires_rendered_pdf,
-                approval_requires_mfa, reauth_max_age_secs
+                code_prefixes, reviewers, approvers, draft_readers,
+                approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs,
+                group_labels
          FROM kb_review_policy WHERE kb_id = ?1",
     )?;
     stmt.bind((1, kb_id))?;
@@ -313,6 +348,10 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
             .ok_or_else(|| bad("reviewers"))?,
         approvers: performers_from(&stmt.read::<String, _>("approvers")?)
             .ok_or_else(|| bad("approvers"))?,
+        draft_readers: performers_from(&stmt.read::<String, _>("draft_readers")?)
+            .ok_or_else(|| bad("draft_readers"))?,
+        group_labels: serde_json::from_str(&stmt.read::<String, _>("group_labels")?)
+            .map_err(|_| bad("group_labels"))?,
         approval_requires_rendered_pdf: stmt.read::<i64, _>("approval_requires_rendered_pdf")? != 0,
         approval_requires_mfa: stmt.read::<i64, _>("approval_requires_mfa")? != 0,
         reauth_max_age_secs: stmt
@@ -331,8 +370,8 @@ pub(crate) fn put_policy(
         "INSERT OR REPLACE INTO kb_review_policy
          (kb_id, review_enabled, in_force_on_approval, required_acts, approval_record, code_prefixes,
           reviewers, approvers, approval_requires_rendered_pdf, approval_requires_mfa,
-          reauth_max_age_secs)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+          reauth_max_age_secs, draft_readers, group_labels)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, i64::from(p.review_enabled)))?;
@@ -358,6 +397,13 @@ pub(crate) fn put_policy(
         .reauth_max_age_secs
         .map(|w| i64::try_from(w).unwrap_or(i64::MAX));
     stmt.bind((11, window))?;
+    stmt.bind((12, performers_json(&p.draft_readers).as_str()))?;
+    stmt.bind((
+        13,
+        serde_json::to_string(&p.group_labels)
+            .expect("strings")
+            .as_str(),
+    ))?;
     stmt.next()?;
     Ok(())
 }
@@ -512,6 +558,22 @@ pub(crate) fn in_force_after(
     stmt.bind((2, after))?;
     stmt.bind((3, i64::try_from(limit).unwrap_or(i64::MAX)))?;
     collect(&mut stmt)
+}
+
+/// How many of `kb_id`'s nodes have an in-force revision: the published
+/// view's size, which counts nothing still in review. Distinct nodes, as the
+/// published scan pages by node id.
+pub(crate) fn in_force_count(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<usize, StorageError> {
+    let mut stmt = conn.prepare(
+        "SELECT COUNT(DISTINCT node_id) FROM kb_review_revisions \
+         WHERE kb_id = ?1 AND state = 'in_force'",
+    )?;
+    stmt.bind((1, kb_id))?;
+    stmt.next()?;
+    Ok(usize::try_from(stmt.read::<i64, _>(0)?).unwrap_or(0))
 }
 
 /// A request's member revisions, in request order.

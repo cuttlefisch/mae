@@ -146,6 +146,10 @@
             "type": "boolean",
             "description": "Proposed, not accepted (ADR-121 D15); never present in a reader's model."
           },
+          "external": {
+            "const": true,
+            "description": "Outside the organisation's estate: its kind declares :EXTERNAL: true (ADR-122 Amendment 5). Absent when not."
+          },
           "page": {
             "$ref": "#/$defs/page"
           }

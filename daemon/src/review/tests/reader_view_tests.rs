@@ -190,7 +190,6 @@ async fn a_reader_queries_the_published_view_only() {
         .collect();
     assert_eq!(ids, [json!("n1")], "{list}");
     for m in [
-        "kb/query.search",
         "kb/query.graph",
         "kb/query.links",
         "kb/query.titles",
@@ -433,19 +432,45 @@ async fn a_reader_fetches_only_published_blobs() {
     .await;
     let may = crate::review::published::reader_may_fetch_blob;
     assert!(
-        may(&env.store, KB, &env.viewer, &shown).await,
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &shown
+        )
+        .await,
         "a published revision references it"
     );
     assert!(
-        !may(&env.store, KB, &env.viewer, &drafted).await,
+        !may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &drafted
+        )
+        .await,
         "only the draft does"
     );
-    assert!(may(&env.store, KB, &env.editor, &drafted).await);
+    assert!(
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.editor)),
+            &drafted
+        )
+        .await
+    );
     // Published later (a new review event): the cache is decided again.
     let rq = approved(&env, &["n1"]).await;
     into_force(&env, &rq).await;
     assert!(
-        may(&env.store, KB, &env.viewer, &drafted).await,
+        may(
+            &env.store,
+            KB,
+            crate::collab_handler::Caller::keyed(Some(&env.viewer)),
+            &drafted
+        )
+        .await,
         "now a published revision references it"
     );
 }
@@ -557,7 +582,7 @@ async fn reader_cases(env: &Env) -> Vec<(&'static str, Value)> {
             "kb/query.search",
             "kb/query.search",
             json!({"kb_id": KB, "query": "x"}),
-            &[],
+            &["view", "total", "scanned"],
         ),
         (
             "kb/review.status (not a performer)",
@@ -615,8 +640,9 @@ async fn the_reader_view_fixture_is_what_the_daemon_answers() {
     );
 }
 
-/// `kb/list` gives a reader no node count (it counts unapproved nodes), and
-/// `capabilities` tells it search is off; the editor gets both as stored.
+/// `kb/list` gives a reader no node count (it counts unapproved nodes);
+/// `capabilities` says search is on for both, the reader's being the
+/// published view's (`published_search_tests`).
 #[tokio::test]
 async fn a_readers_kb_metadata_carries_no_draft_count() {
     let env = estate().await;
@@ -635,7 +661,7 @@ async fn a_readers_kb_metadata_carries_no_draft_count() {
     let c = call(&env, &env.viewer, "kb/query.capabilities", caps.clone())
         .await
         .unwrap();
-    assert_eq!(c["searchable"], false);
+    assert_eq!(c["searchable"], true);
     let c = call(&env, &env.editor, "kb/query.capabilities", caps)
         .await
         .unwrap();

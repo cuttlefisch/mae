@@ -5,9 +5,15 @@
 // node's fixed round hit target. Fixed targets on adjacent Us overlapped, and a
 // click on one item selected its neighbour. So a block's target is the block
 // itself on screen: a 1 px button stretched by a CSS matrix onto the
-// parallelogram that the block's section at mid-height projects to.
+// parallelogram that the block's top face projects to.
 //
-// Why two targets cannot overlap: the camera is orthographic, so that section
+// Since Amendment 5 a pointer's click goes to the canvas, which picks what is
+// drawn under it, and this target is the keyboard's: its focus ring. It is the
+// top face because that is the part of the block a reader sees: from above,
+// the middle of a block's section at mid-height lies under the top of the
+// block in front of it, so a click there rightly took the neighbour.
+//
+// Why two targets cannot overlap: the camera is orthographic, so that face
 // projects to a parallelogram centred on the target's centre. Two blocks on one
 // floor are disjoint rectangles in one plane, and an affine map keeps them
 // disjoint. A browser hit-tests a transformed element by its transformed shape.

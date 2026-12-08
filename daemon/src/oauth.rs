@@ -1174,6 +1174,13 @@ pub(crate) async fn route_authenticated_request(
                 return unbound_answer(rpc.id, &rpc.method);
             }
             let answer = answer_rpc(&rpc.method, &params, store, principal, limits).await;
+            let answer = match answer {
+                Ok(caps) if rpc.method == "kb/query.capabilities" => {
+                    let home = (config, store.as_ref(), principal, limits);
+                    Ok(with_home_node(caps, &params, home).await)
+                }
+                other => other,
+            };
             let rpc_response = match answer {
                 Ok(result) => mae_mcp::protocol::JsonRpcResponse::success(rpc.id, result),
                 Err(e) => mae_mcp::protocol::JsonRpcResponse::error(rpc.id, e),
@@ -1221,16 +1228,48 @@ async fn answer_rpc(
     principal: &ValidatedPrincipal,
     limits: mae_daemon::kb_query::KbQueryLimits,
 ) -> Result<serde_json::Value, mae_mcp::protocol::McpError> {
-    let who = &principal.principal;
     if mae_daemon::review::is_review_method(method) {
         return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
     }
+    let caller = mae_daemon::collab_handler::Caller::signed_in(principal);
     if let Some(read) =
-        mae_daemon::collab_handler::history_https_read(method, params, store, who).await
+        mae_daemon::collab_handler::history_https_read(method, params, store, caller).await
     {
         return read;
     }
-    mae_daemon::kb_query::dispatch(method, params, store, Some(who), limits).await
+    mae_daemon::kb_query::dispatch(method, params, store, caller, limits).await
+}
+
+/// `kb/query.capabilities` with `home_node`: the node the operator declared
+/// as this KB's home page (`[oauth.site_home]`, ADR-119 Amendment 2 B3), only
+/// when it reads for this caller in its own view (`kb/query.get`, so a
+/// reader of a review-enabled KB gets it only once published). Otherwise
+/// the key is absent and a client falls back to the index: the answer never
+/// names a node the caller cannot open.
+async fn with_home_node(
+    mut caps: serde_json::Value,
+    params: &serde_json::Value,
+    (config, store, principal, limits): (
+        &ResourceServerConfig,
+        &DocStore,
+        &ValidatedPrincipal,
+        mae_daemon::kb_query::KbQueryLimits,
+    ),
+) -> serde_json::Value {
+    let Some(node) = params["kb_id"]
+        .as_str()
+        .and_then(|kb| config.site_home.get(kb).map(|n| (kb, n)))
+    else {
+        return caps;
+    };
+    let get = serde_json::json!({"kb_id": node.0, "node_id": node.1});
+    if answer_rpc("kb/query.get", &get, store, principal, limits)
+        .await
+        .is_ok()
+    {
+        caps["home_node"] = serde_json::json!(node.1);
+    }
+    caps
 }
 
 /// The bare probe's answer: who the token resolved to, and how they signed in.

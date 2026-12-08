@@ -18,7 +18,10 @@ import type { Filters } from "../selection";
 import {
   cameraPose,
   placeInstances,
+  rectCorners,
   slabCorners,
+  rectCentre,
+  regionBlocks,
   slabTop,
   stackBounds,
   type Bounds,
@@ -31,7 +34,6 @@ import {
   collapsedLinks,
   collapsedScene,
   crowdedRegions,
-  FOLD_ALIKE,
   foldSeen,
   hiddenRegion,
   isFolded,
@@ -41,7 +43,7 @@ import {
   type Collapse,
 } from "./collapse";
 import { countLabels, type CountLabel } from "./counts";
-import { convexHull, placeLayerLabel } from "./layer-place";
+import { edgeAlong, labelAxis, turnedBox, type EdgeAnchor } from "./edge-label";
 import {
   clampCamera,
   dragMode,
@@ -50,7 +52,7 @@ import {
   isDrag,
   pixelsPerUnit,
   step,
-  ZOOM_MAX,
+  zoomMax,
   type CameraView,
   type Gesture,
 } from "./camera-step";
@@ -77,12 +79,16 @@ import { MIN_BLOCK_HIT, parallelogram, zoomToClick, type Parallelogram } from ".
 import { paintFor } from "./lit";
 import {
   LEAF_PITCH,
+  packFloor,
   packFloors,
-  REGION_HEADER,
   REGION_PADDING,
   SLAB_MARGIN,
+  type FloorPack,
   type Rect,
 } from "./pack";
+import { splitAway } from "./away";
+import { DEFAULT_MERGE, mergeLayers, type Merge } from "./l2merge";
+import { revealRegion } from "./reveal";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -182,6 +188,12 @@ export interface StackOptions {
   onCamera?: (camera: StackCamera) => void;
   onSelect?: (id: string | null) => void;
   onFocus?: (floor: string | null) => void;
+  /**
+   * The floor to open focused on (a floor id), framed at Home; the others are
+   * drawn as faint context. An id the model does not hold is ignored. Default:
+   * no floor focused, Home framing the whole stack.
+   */
+  focus?: string;
   /** Where a document the host lists sits on screen, for its tie lines; null when not visible. */
   anchorFor?: (id: string) => DOMRect | null;
   /**
@@ -202,6 +214,23 @@ export interface StackOptions {
   /** Words for the view's own faceplate panel, instead of the locale's. */
   faceplateStrings?: Partial<FaceplateStrings>;
   /**
+   * A floor folded into another (Amendment 5): its nodes drawn on the other,
+   * and it gone. Default: the data link floor into the network floor, each
+   * VLAN drawn as a region enclosing the subnet it holds (from the port
+   * tables), when the model has both floors; `vlans: "links"` draws those as
+   * links instead. Null keeps every floor (the owner's decision, 2026-12-07:
+   * the two floors held nearly the same things twice).
+   */
+  merge?: Merge | null;
+  /**
+   * Whether a region whose contents are too small on screen to click
+   * collapses into a chip with their count, hiding them (B11). Default false:
+   * every element is drawn at every zoom, and only names drop out where they
+   * would overlap (the owner's decision, 2026-12-07: elements and colours that
+   * vanish on zooming out were distracting). True restores B11.
+   */
+  collapseSmall?: boolean;
+  /**
    * Experimental (B13): how far apart, as a multiple of a target's size, two
    * targets' centres must be on screen before a region stays open; plus a
    * pixel a browser may snap. Default 0.5, today's rule. Larger collapses
@@ -211,8 +240,10 @@ export interface StackOptions {
   /**
    * At Home and further out, a room holding this many leaves of one kind or
    * more is folded into its count (`crowdedRegions`); zooming in past Home
-   * opens it. Default FOLD_ALIKE (4); 0 folds nothing this way. A value that
-   * is not a whole number from 0 up is the default.
+   * opens it. Default 0: nothing folds this way, and a region folds only when
+   * what it holds is too small on screen to click (the owner's decision,
+   * 2026-12-07: folding hid too much at Home). FOLD_ALIKE (4) is the value
+   * that was the default. A value that is not a whole number from 0 up is 0.
    */
   foldAlike?: number;
   /** The renderer; a test passes a fake. Default: three.js (throws FloorsWebGLUnavailable without WebGL). */
@@ -239,6 +270,17 @@ export interface StackHandle {
    * faceplate (B12). An unknown id does nothing.
    */
   centreOn(id: string): void;
+  /**
+   * Take the reader to an element (Amendment 6): focus the floor it is drawn
+   * on (in the merged model), select it, and frame at the Home angles its own
+   * region, or else the innermost region around it (its room or rack), and
+   * then centre on the element itself when it is inside that region. On a
+   * stage too small for that framing to open the element's collapsed region,
+   * it zooms in further until it opens (or the zoom's limit). It never opens
+   * a faceplate. An id the view does not draw does nothing: the selection and
+   * the camera stay as they were.
+   */
+  reveal(id: string): void;
   /**
    * Open a device's faceplate (B12), or close it with null: in the view's
    * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
@@ -296,9 +338,14 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
   slab: ["--floors-slab", "#e9ebef"],
   rim: ["--floors-rim", "#9aa3b0"],
   linkRest: ["--floors-link-rest", "#56606e"],
-  linkRestOpacity: ["--floors-link-rest-opacity", "0.35"],
+  linkRestOpacity: ["--floors-link-rest-opacity", "0.1"],
   linkSelected: ["--floors-link-selected", "#d9480f"],
   conflict: ["--floors-conflict", "#c2255c"],
+  regionOpacity: ["--floors-region-opacity", "0.8"],
+  regionPlace: ["--floors-region-place", "#7f93a8"],
+  regionRoom: ["--floors-region-room", "#2f9e94"],
+  regionRack: ["--floors-region-rack", "#a88c5c"],
+  regionGroup: ["--floors-region-group", "#8467c4"],
 };
 
 /** The opening angles (Home): the ISO view. */
@@ -333,24 +380,11 @@ const LABEL_MIN_W = 96;
 const HIT = 22;
 /** Opening a collapsed region (B11) zooms in by this factor until it opens. */
 const OPEN_STEP = 1.25;
-/** Between a slab's leftmost corner and its layer label, in CSS px. */
-const LAYER_GAP = 10;
-/**
- * The most of the stage's width Home keeps clear for the floor labels. Past
- * it a label stands just inside its slab's rim (placeLayerLabel's fallback),
- * so a long floor name never shrinks a narrow stage's Home by more than about
- * a sixth: uncapped, a 250 px name on a 600 px stage cost it some 40%.
- */
-export const HOME_LABEL_SHARE = 0.15;
-
-/**
- * The room Home leaves at the stage's left for the floor labels: the widest
- * label with its padding and gap, up to HOME_LABEL_SHARE of the stage's width.
- */
-export function homeLabelRoom(widestLabel: number, stageWidth: number): number {
-  const room = Math.max(0, widestLabel) + 2 * LABEL_PAD + LAYER_GAP;
-  return Math.min(room, HOME_LABEL_SHARE * Math.max(0, stageWidth));
-}
+/** How far in from its block's corner a region's label starts along the edge, in CSS px. */
+const EDGE_INSET = 4;
+/** A floor's label: how far in from its slab's front-left corner, and above its front edge, in px. */
+const LAYER_EDGE_INSET = 10;
+const LAYER_EDGE_GAP = 4;
 /**
  * Label priorities (B8): layer labels, then the selection, a collapsed
  * region lit because what it hides is tied (its chip is the only sign of the
@@ -403,8 +437,14 @@ function regionsOf(t: FloorTree): TreeRegion[] {
  * an outline, not a solid; a link to it ends at the centre of its rectangle.
  */
 export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupTree(model)): Scene {
-  const packs = packFloors(trees);
-  const treeOf = new Map(trees.map((t) => [t.floor, t]));
+  const ext = new Set(model.nodes.filter((n) => n.external === true).map((n) => n.id));
+  const split = new Map(trees.map((t) => [t.floor, splitAway(t, (id) => ext.has(id))]));
+  const packs = packFloors([...split.values()].map((s) => s.estate));
+  const awayPacks = new Map(
+    [...split.values()].flatMap((s) =>
+      s.away ? [[s.away.floor, packFloor(s.away)] as const] : [],
+    ),
+  );
   const floors = [...model.floors].sort((a, b) => a.order - b.order);
   const y = new Map(floors.map((f, i) => [f.id, (i - (floors.length - 1) / 2) * FLOOR_GAP]));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
@@ -421,11 +461,41 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
     const pack = packs.get(f.id);
     const width = pack?.width ?? 2 * SLAB_MARGIN;
     const depth = pack?.depth ?? 2 * SLAB_MARGIN;
-    scene.floors.push({ id: f.id, label: f.label, y: fy, width, depth });
-    const tree = treeOf.get(f.id);
-    if (!pack || !tree) continue;
-    const ox = -width / 2;
-    const oz = -depth / 2;
+    const awayPack = awayPacks.get(f.id);
+    // beside the slab's right edge, centred on its depth
+    const away = awayPack && {
+      x: width / 2 + AWAY_GAP,
+      z: -awayPack.depth / 2,
+      w: awayPack.width,
+      d: awayPack.depth,
+    };
+    scene.floors.push({ id: f.id, label: f.label, y: fy, width, depth, ...(away ? { away } : {}) });
+    const parts = split.get(f.id);
+    if (pack && parts)
+      addPack(scene, f.id, fy, pack, parts.estate, -width / 2, -depth / 2, byId, false);
+    if (awayPack && away && parts?.away)
+      addPack(scene, f.id, fy, awayPack, parts.away, away.x, away.z, byId, true);
+  }
+  return scene;
+}
+
+/** How far the away pad stands from its slab's edge, in world units. */
+export const AWAY_GAP = 3 * SLAB_MARGIN;
+
+/** One pack's regions and leaves into the scene, its min corner at (ox, oz). */
+function addPack(
+  scene: Scene,
+  floor: string,
+  fy: number,
+  pack: FloorPack,
+  tree: FloorTree,
+  ox: number,
+  oz: number,
+  byId: ReadonlyMap<string, FloorModel["nodes"][number]>,
+  external: boolean,
+): void {
+  const f = { id: floor };
+  {
     const top = slabTop(fy);
     for (const r of regionsOf(tree)) {
       const rect = pack.regions.get(r.key);
@@ -436,10 +506,12 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
         role: r.role,
         id: r.id,
         label: r.label,
+        ...(byId.get(r.id)?.kind !== undefined ? { kind: byId.get(r.id)!.kind } : {}),
         x: rect.x + ox,
         z: rect.z + oz,
         w: rect.w,
         d: rect.d,
+        ...(external ? { external: true as const } : {}),
       };
       scene.regions.push(region);
       if (r.role === "region" && !scene.regionEnds.has(r.id))
@@ -472,7 +544,6 @@ export function sceneFor(model: FloorModel, trees: readonly FloorTree[] = groupT
     for (const r of pack.rackRows)
       scene.rackRows.push({ ...onSlab(r.rect), kind: r.kind, u: r.u, ids: r.ids });
   }
-  return scene;
 }
 
 /**
@@ -559,7 +630,10 @@ function measurer(font: string): (s: string) => number {
 let viewCount = 0;
 
 export function mount(root: HTMLElement, json: unknown, options: StackOptions = {}): StackHandle {
-  const model = parseModel(json);
+  const model = mergeLayers(
+    parseModel(json),
+    options.merge === undefined ? DEFAULT_MERGE : options.merge,
+  );
   const own = options.controls !== "host";
   const locale = options.locale ?? document.documentElement.lang ?? "en";
   const words = stringsFor(locale, options.strings);
@@ -623,16 +697,23 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // ---- state ------------------------------------------------------------------
   const trees = groupTree(model);
   const scene = sceneFor(model, trees);
+  /** How high each region's block stands (Amendment 5), by floor and tree key: its label sits on it. */
+  const blockHeight = new Map(
+    regionBlocks(scene.regions).map((b) => [`${b.floor}\u0000${b.key}`, b.h]),
+  );
   const bounds: Bounds = stackBounds(scene);
   let selected: string | null = null;
-  let focused: string | null = null;
+  let focused: string | null =
+    options.focus !== undefined && model.floors.some((f) => f.id === options.focus)
+      ? options.focus
+      : null;
   let camera: StackCamera = clampCamera(options.camera, bounds);
   let highlighted = new Set<string>();
   /** The nodes on the path of the port picked in the view's faceplate panel. */
   let onPath = new Set<string>();
   let here: string[] = options.here ?? [];
   let hereOn = options.showHere ?? (own ? loadHere(true) : true);
-  let paint: Paint = paintFor(model, trees, null, null, options.filters);
+  let paint: Paint = paintFor(model, trees, null, focused, options.filters);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const sceneNode = new Map<string, SceneNode>(scene.nodes.map((n) => [n.id, n]));
   /** The nodes with a faceplate (B12): a port table with a cell or a logical row. */
@@ -662,18 +743,23 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   // Home keeps the floor labels' room clear at the left, up to a share of the
   // stage: each stands left of its slab's leftmost corner, and the lowest
   // slab's is the hull's (a); one that does not fit stands inside its rim.
-  const widestLayer = Math.max(0, ...scene.floors.map((f) => measure.layer(f.label)));
+  /** What Home frames: the focused floor's slab, else every slab (the stack's hull). */
+  const framed = (): Bounds => {
+    const f = focused === null ? undefined : floorById.get(focused);
+    return f ? { ...bounds, hull: slabCorners(f) } : bounds;
+  };
   const cameraView = (): CameraView => ({
     width: stage.clientWidth,
     height: stage.clientHeight,
-    bounds,
-    inset: { left: homeLabelRoom(widestLayer, stage.clientWidth), right: 0, top: 0, bottom: 0 },
+    bounds: framed(),
+    // the floors' labels are on their slabs: Home keeps no room beside the stack
+    inset: { left: 0, right: 0, top: 0, bottom: 0 },
   });
   // Home, framed, once the stage has a size; until the reader moves the
   // camera, a resize (a host's panel opening) frames it again.
   let atHome = options.camera === undefined;
   if (stage.clientWidth > 0 && stage.clientHeight > 0)
-    camera = clampCamera(options.camera, bounds, cameraView());
+    camera = clampCamera(options.camera, framed(), cameraView());
   /** Where a node or region stands: a solid's base, or a region's centre on its slab. */
   const standsAt = (id: string): P3 | undefined =>
     sceneNode.get(id)?.base ?? scene.regionEnds.get(id)?.base;
@@ -697,33 +783,38 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const clearanceOf = (k: unknown) =>
     (typeof k === "number" && Number.isFinite(k) && k > 0 ? k : DEFAULT_CLEARANCE) * HIT + SNAP_PX;
   let clear = clearanceOf(options.collapseClearance);
-  /** The rooms folded at Home and further out: FOLD_ALIKE leaves or more of one kind. */
+  /** The rooms folded at Home and further out: `foldAlike` leaves or more of one kind (none by default). */
   const alike = options.foldAlike;
   const crowded =
-    alike === 0
-      ? new Set<string>()
-      : crowdedRegions(
-          trees,
-          (id) => byId.get(id)?.kind,
-          typeof alike === "number" && Number.isInteger(alike) && alike > 0 ? alike : FOLD_ALIKE,
-        );
+    typeof alike === "number" && Number.isInteger(alike) && alike > 0
+      ? crowdedRegions(trees, (id) => byId.get(id)?.kind, alike)
+      : new Set<string>();
   /**
-   * What a camera at `zoom`, at the current angles, collapses; nothing before
-   * the stage has a size. At Home's zoom or below, the crowded rooms fold too.
+   * What a camera at `zoom` collapses: what is too small to click with
+   * `collapseSmall`, and at Home's zoom or below the crowded rooms
+   * (`foldAlike`); nothing before the stage has a size.
+   *
+   * Sizes are measured at the camera's yaw but never at a tilt past Home's:
+   * tilting toward side-on squashes a slab's depth toward nothing, and
+   * measured there every floor folded to its chips at any zoom (seen on the
+   * real map). Toward top-down, sizes only grow, so less folds.
    */
   const collapseAt = (zoom: number): Collapse => {
     const v = cameraView();
-    if (v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
+    const small = options.collapseSmall === true;
+    if ((!small && crowded.size === 0) || v.width <= 0 || v.height <= 0) return NOTHING_COLLAPSED;
     const home = homeCamera(bounds, v).zoom;
     const k = pixelsPerUnit(zoom, v);
-    const { right, up } = cameraPose(camera, bounds);
+    const measured = { ...camera, tilt: Math.min(camera.tilt, HOME_ANGLES.tilt) };
+    const { right, up } = cameraPose(measured, bounds);
     return collapseFloors(
       trees,
       (f, key) => regionRect.get(`${f}\u0000${key}`),
       (p) => ({ x: k * dot(p, right), y: -k * dot(p, up) }),
-      HIT,
+      // without collapseSmall, no size is too small: only the crowded fold
+      small ? HIT : 0,
       targetCentre,
-      clear,
+      small ? clear : 0,
       crowded.size > 0 && zoom <= home * (1 + 1e-9) ? crowded : undefined,
     );
   };
@@ -732,7 +823,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (!folded(collapseAt(from))) return undefined;
     // zooming in only ever shows more (a test holds it), so the first open step is the least
     let z = from;
-    while (z < ZOOM_MAX && folded(collapseAt(z))) z = Math.min(ZOOM_MAX, z * OPEN_STEP);
+    while (z < zoomMax(bounds) && folded(collapseAt(z)))
+      z = Math.min(zoomMax(bounds), z * OPEN_STEP);
     return z;
   };
   const floorOf = (id: string) => sceneNode.get(id)?.floor ?? scene.regionEnds.get(id)?.floor;
@@ -837,16 +929,24 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     if (e instanceof HTMLButtonElement) {
       e.type = "button";
       e.setAttribute("aria-label", r.label);
+      // A pointer's click on the label or chip takes a node drawn under it: it
+      // may lie over a node (only its centre is kept clear, Amendment 5), and
+      // what is seen there is the node. The keyboard's (detail 0) takes the region.
+      const under = (ev: MouseEvent) => {
+        if (ev.detail === 0) return r.id;
+        const hit = pickAt(ev);
+        return hit?.on === "node" ? hit.id : r.id;
+      };
       e.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const next = clickSelects(r.id, selected, ev.detail);
+        const next = clickSelects(under(ev), selected, ev.detail);
         if (next !== undefined) handle.select(next);
       });
       e.addEventListener("dblclick", (ev) => {
         ev.stopPropagation();
         // collapsed, it opens where it stands (a group's parent is elsewhere)
         if (collapse.regions.has(collapsedEnd(r.floor, r.key))) openRegion(r);
-        else handle.centreOn(r.id);
+        else handle.centreOn(under(ev));
       });
     } else {
       e.setAttribute("aria-hidden", "true");
@@ -874,7 +974,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const end = collapsedEnd(r.floor, r.key);
     const inner = `${r.floor}\u0000${r.key}`;
     const zoom = zoomUntilOpen((c) => c.regions.has(end) || c.hidden.has(inner), camera.zoom);
-    const point: P3 = [r.x, slabTop(f.y), r.z];
+    const [cx, cz] = rectCentre(r);
+    const point: P3 = [cx, slabTop(f.y), cz];
     gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
   }
   // A link's count (B10): ×N at the middle of its curve, for a link standing
@@ -896,7 +997,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     }
   };
   buildCounts();
-  // A layer label per floor, beside its slab (B2): it focuses that floor.
+  // A layer label per floor, on its slab's front edge: it focuses that floor.
   const layerLabels = new Map<string, HTMLButtonElement>();
   for (const f of scene.floors) {
     const b = h("button", "mae-floors3d-layer", f.label);
@@ -949,12 +1050,12 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   }
 
   /**
-   * A rack item's hit target (B9): its top block's section at mid-height, on
-   * screen, so it never covers a neighbour's (hit-box.ts).
+   * A rack item's target (B9): its top block's top face on screen, the part
+   * a reader sees, so it never covers a neighbour's (hit-box.ts).
    */
   function blockHit(sn: SceneNode): Parallelogram | null {
     const [cx, , cz] = sn.base;
-    const y = sn.base[1] + BLOCK_HEIGHT / 2;
+    const y = sn.base[1] + BLOCK_HEIGHT;
     const b0 = sn.blocks![0]!;
     const c = renderer.project([cx, y, cz]);
     const a = renderer.project([cx, y, cz + b0.d / 2]);
@@ -980,47 +1081,88 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     const hgt = stage.clientHeight;
     const scale = pixelsPerUnit(camera.zoom, cameraView());
     const candidates: LabelCandidate[] = [];
-    const where = new Map<string, { e: HTMLElement; x: number; y: number }>();
+    /**
+     * Where each label goes; a region's runs along its block's edge, turned
+     * by `angle`, at its own place or one of `alts` (the label pass says which).
+     */
+    type At = { x: number; y: number; angle?: number | undefined };
+    const where = new Map<
+      string,
+      { e: HTMLElement; x: number; y: number; angle?: number; alts?: At[] }
+    >();
     /** Each visible node's hit target: its centre and half sizes. */
     const targets = new Map<string, { x: number; y: number; hx: number; hy: number }>();
 
-    // layer labels: on the row of the slab's leftmost projected top corner,
-    // clear of every floor's outline (layer-place.ts)
-    const outlines = scene.floors.map((f) =>
-      convexHull(
-        slabCorners(f)
-          .map((p) => renderer.project(p))
-          .filter((p): p is { x: number; y: number } => p !== null),
-      ),
+    // one way for every region's and floor's label this frame (edge-label.ts)
+    const [ox, oy, oz] = bounds.centre;
+    const axis = labelAxis(
+      (
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ] as const
+      ).map(([x, z]) => renderer.project([ox + x, oy, oz + z])),
     );
+
+    // Floor labels: written on the slab, along its front edge from the left
+    // end, as a region's is on its block (Amendment 5). Set beside the stack
+    // and moved apart, they drifted away from the slab they name ("way
+    // detached", the owner, 2026-12-07).
     for (const f of scene.floors) {
       const b = layerLabels.get(f.id)!;
       b.dataset.focused = String(focused === f.id);
       const top = slabTop(f.y);
-      const corners = [
-        [-f.width / 2, -f.depth / 2],
-        [f.width / 2, -f.depth / 2],
-        [f.width / 2, f.depth / 2],
-        [-f.width / 2, f.depth / 2],
-      ]
-        .map(([x, z]) => renderer.project([x!, top, z!]))
-        .filter((p): p is { x: number; y: number } => p !== null);
-      if (corners.length === 0) {
+      const edge =
+        axis === undefined
+          ? undefined
+          : edgeAlong(
+              (
+                [
+                  [-f.width / 2, -f.depth / 2],
+                  [f.width / 2, -f.depth / 2],
+                  [f.width / 2, f.depth / 2],
+                  [-f.width / 2, f.depth / 2],
+                ] as const
+              ).map(([x, z]) => renderer.project([x, top, z])),
+              axis,
+            );
+      if (!edge) {
         b.hidden = true;
         continue;
       }
-      const left = corners.reduce((a, c) => (c.x < a.x ? c : a));
       const lw = measure.layer(f.label) + 2 * LABEL_PAD;
-      // Clear of every slab when there is room, else just inside its own
-      // slab's rim. A slab whose corner is off screen has its label off
-      // screen too, so the label pass drops it rather than pinning it to an
-      // edge. Which side it took is on the label: a host may style on it, and
-      // Home leaves room for "outside" (a).
-      const { x, y, side } = placeLayerLabel(left, lw, LABEL_H, outlines, LAYER_GAP);
-      b.dataset.side = side;
+      const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
+      // On the front edge, never over a node's target: inside the rim (its
+      // bottom LAYER_EDGE_GAP above the edge) at the left end, then the
+      // right, then hanging from the edge (its top on it) at either end.
+      const at = (inside: boolean, end: boolean) => {
+        const up = inside ? LABEL_H + LAYER_EDGE_GAP : 0;
+        const from = end
+          ? Math.max(LAYER_EDGE_INSET, edge.length - LAYER_EDGE_INSET - lw)
+          : LAYER_EDGE_INSET;
+        const x = edge.x + from * cos + up * sin;
+        const y = edge.y + from * sin - up * cos;
+        return { x, y, angle: edge.angle, box: turnedBox(x, y, lw, LABEL_H, edge.angle) };
+      };
+      const [own, ...alts] = [at(true, false), at(true, true), at(false, false), at(false, true)];
+      b.dataset.side = "edge";
       const id = `layer\u0000${f.id}`;
-      candidates.push({ id, x, y, w: lw, h: LABEL_H, priority: PRIORITY.layer, force: true });
-      where.set(id, { e: b, x, y });
+      candidates.push({
+        id,
+        ...own!.box,
+        priority: PRIORITY.layer,
+        clickable: true,
+        alts: alts.map((a) => a.box),
+      });
+      where.set(id, {
+        e: b,
+        x: own!.x,
+        y: own!.y,
+        angle: edge.angle,
+        alts: alts.map(({ x, y, angle }) => ({ x, y, angle })),
+      });
     }
 
     // region labels: inside the region's header, cut to its width; a region
@@ -1062,37 +1204,92 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         if (rackItems.has(r.id)) rackHint(e, r.id, r.label);
       }
       const f = floorById.get(r.floor);
-      const top = f && slabTop(f.y);
+      const top = f && slabTop(f.y) + (blockHeight.get(key) ?? 0);
+      const seen = f && (focused === null || r.floor === focused || role === "selected" || glow);
+      // collapsed: one target at the region's centre; open: written along the
+      // front edge of its block's top, inside it (Amendment 5)
       const p =
-        f && (focused === null || r.floor === focused || role === "selected" || glow)
-          ? renderer.project(
-              folded ? [r.x, top!, r.z] : [r.x + REGION_PADDING, top!, r.z + REGION_HEADER / 2],
+        seen && folded ? renderer.project([rectCentre(r)[0], top!, rectCentre(r)[1]]) : null;
+      const edge =
+        seen && !folded && axis !== undefined
+          ? edgeAlong(
+              (
+                [
+                  [r.x, r.z],
+                  [r.x + r.w, r.z],
+                  [r.x + r.w, r.z + r.d],
+                  [r.x, r.z + r.d],
+                ] as const
+              ).map(([x, z]) => renderer.project([x, top!, z])),
+              axis,
             )
-          : null;
-      if (!p) {
+          : undefined;
+      if (!p && !edge) {
         e.hidden = true;
         continue;
       }
-      const room = Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
+      const room = edge
+        ? Math.max(LABEL_MIN_W, edge.length - 2 * EDGE_INSET)
+        : Math.max(LABEL_MIN_W, (r.w - 2 * REGION_PADDING) * scale);
       const m = e === label && r.role === "unplaced" ? measure.kind : measure.region;
       const tail = folded ? ` \u00b7 ${folded.count}` : "";
       const cut = cutLabel(r.label, room - 2 * LABEL_PAD - m(tail), m);
       e.textContent = cut.shown + tail;
       const lw = m(cut.shown + tail) + 2 * LABEL_PAD;
-      const x = folded ? p.x - lw / 2 : p.x;
-      const y = p.y - LABEL_H / 2;
       const id = `region\u0000${key}`;
+      let x: number, y: number, angle: number | undefined;
+      let bx: { x: number; y: number; w: number; h: number };
+      const alts: (At & { box: { x: number; y: number; w: number; h: number } })[] = [];
+      if (edge) {
+        // along the one edge, at one angle: EDGE_INSET in from its left end,
+        // inside the block (its bottom on the edge), then at its right end,
+        // then the same two outside it (its top on the edge). Never the other
+        // edge: a label that moved there ran at another angle than its
+        // neighbours' ("haphazard", the owner, 2026-12-07).
+        const along = (e: EdgeAnchor, inside: boolean, end: boolean) => {
+          const [cos, sin] = [Math.cos(e.angle), Math.sin(e.angle)];
+          const up = inside ? LABEL_H : 0;
+          const from = end ? Math.max(EDGE_INSET, e.length - EDGE_INSET - lw) : EDGE_INSET;
+          const at = {
+            x: e.x + from * cos + up * sin,
+            y: e.y + from * sin - up * cos,
+            angle: e.angle,
+          };
+          return { ...at, box: turnedBox(at.x, at.y, lw, LABEL_H, e.angle) };
+        };
+        const tries = [
+          along(edge, true, false),
+          along(edge, true, true),
+          along(edge, false, false),
+          along(edge, false, true),
+        ];
+        const own = tries[0]!;
+        ({ x, y, angle } = own);
+        bx = own.box;
+        alts.push(...tries.slice(1));
+      } else {
+        x = p!.x - lw / 2;
+        y = p!.y - LABEL_H / 2;
+        bx = { x, y, w: lw, h: LABEL_H };
+      }
       candidates.push({
         id,
-        x,
-        y,
-        w: lw,
-        h: LABEL_H,
+        ...bx,
+        ...(alts.length > 0 ? { alts: alts.map((a) => a.box) } : {}),
         ...rank,
-        // a region's label is a button: never over a node's hit target
-        clickable: e instanceof HTMLButtonElement,
+        // a region's label is a button drawn under the nodes' targets: they
+        // keep their clicks where it overlaps them, and its centre is kept
+        // clear so a click there is the region's. Kept off the targets
+        // wholly, a dense floor's regions lost every label (the real map's
+        // physical floor, 2026-12-07: 0 of 9 shown at Home).
+        clickable: e instanceof HTMLButtonElement ? ("centre" as const) : false,
       });
-      where.set(id, { e, x, y });
+      where.set(
+        id,
+        angle === undefined
+          ? { e, x, y }
+          : { e, x, y, angle, alts: alts.map(({ x, y, angle }) => ({ x, y, angle })) },
+      );
     }
 
     // node hit targets and labels
@@ -1104,6 +1301,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const role = paint.roles.get(sn.id) ?? "rest";
       b.dataset.selected = String(role === "selected");
       b.dataset.tied = String(role === "tied");
+      // faded by the selection or out of focus: its name fades with its solid
+      l.dataset.faded = String(role === "faded");
       b.dataset.highlighted = String(highlighted.has(sn.id) || onPath.has(sn.id));
       if (collapse.hidden.has(sn.id)) {
         b.hidden = true;
@@ -1127,8 +1326,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         const thin = !block || block.thickness < MIN_BLOCK_HIT;
         b.dataset.thin = String(thin);
         if (block) b.style.setProperty("transform", block.transform);
-        place(b, cx, cy);
-        if (block && !thin) targets.set(sn.id, { x: cx, y: cy, hx: block.hx, hy: block.hy });
+        // on its top face, the part a reader sees (hit-box.ts)
+        place(b, tip.x, tip.y);
+        if (block && !thin) targets.set(sn.id, { x: tip.x, y: tip.y, hx: block.hx, hy: block.hy });
       } else {
         place(b, cx - HIT / 2, cy - HIT / 2);
         targets.set(sn.id, { x: cx, y: cy, hx: HIT / 2, hy: HIT / 2 });
@@ -1176,11 +1376,16 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       h: 2 * t.hy,
     }));
     const placed = placeLabels(candidates, w, hgt, hitBoxes);
-    const shown = new Set(placed.map((p) => p.id));
+    const shown = new Map(placed.map((p) => [p.id, p.at]));
     for (const c of candidates) {
-      const at = where.get(c.id)!;
-      at.e.hidden = !shown.has(c.id);
-      if (!at.e.hidden) place(at.e, at.x, at.y);
+      const w0 = where.get(c.id)!;
+      w0.e.hidden = !shown.has(c.id);
+      if (w0.e.hidden) continue;
+      const k = shown.get(c.id);
+      const at: At = k === undefined ? w0 : (w0.alts?.[k - 1] ?? w0);
+      place(w0.e, at.x, at.y);
+      if (at.angle) w0.e.style.setProperty("transform", `rotate(${at.angle}rad)`);
+      else w0.e.style.removeProperty("transform");
     }
 
     // «Estás aquí»: a pin per here element, clear of the labels and hit targets.
@@ -1245,8 +1450,9 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
     frame = 0;
     if (dead) return;
     recollapse();
-    renderer.render();
+    const fading = renderer.render() === true;
     layoutOverlay();
+    if (fading) schedule();
   };
   const schedule = () => {
     if (!dead && frame === 0) frame = requestAnimationFrame(draw);
@@ -1260,7 +1466,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   const resize = () => {
     renderer.resize(stage.clientWidth, stage.clientHeight);
     if (atHome && stage.clientWidth > 0 && stage.clientHeight > 0) {
-      camera = homeCamera(bounds, cameraView());
+      camera = homeCamera(framed(), cameraView());
       renderer.setCamera(camera);
     }
     schedule();
@@ -1441,12 +1647,43 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  canvas.addEventListener("click", () => {
+  // A click picks what is drawn under it (Amendment 5): a solid, a rack item
+  // or a region's block, at any yaw and tilt, with a floor in focus asking
+  // that floor only. The nodes' DOM targets stay for the keyboard.
+  const pickAt = (e: MouseEvent) => {
+    const at = local(e.clientX, e.clientY);
+    return renderer.pick(at.x, at.y);
+  };
+  canvas.addEventListener("click", (e) => {
     if (dragged) {
       dragged = false;
       return;
     }
-    handle.select(null);
+    const id = pickAt(e)?.id ?? null;
+    if (id === null) return handle.select(null);
+    const next = clickSelects(id, selected, e.detail);
+    if (next !== undefined) handle.select(next);
+  });
+  canvas.addEventListener("dblclick", (e) => {
+    const id = pickAt(e)?.id;
+    if (id !== undefined) handle.centreOn(id);
+  });
+  // the pointer says what a click would take: at most one pick a frame
+  let hoverAt: MouseEvent | null = null;
+  canvas.addEventListener("pointermove", (e) => {
+    if (pointers.size > 0 || hoverAt !== null) {
+      hoverAt = pointers.size > 0 ? null : e;
+      return;
+    }
+    hoverAt = e;
+    requestAnimationFrame(() => {
+      const ev = hoverAt;
+      hoverAt = null;
+      if (ev === null) return;
+      const id = pickAt(ev)?.id ?? null;
+      canvas.style.cursor = id === null ? "" : "pointer";
+      canvas.title = id === null ? "" : byId.get(id) ? nameOf(byId.get(id)!) : "";
+    });
   });
   stage.addEventListener(
     "wheel",
@@ -1548,6 +1785,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       openFocus();
       repaint();
       resize();
+      // picking a floor frames it (and clearing the focus frames the stack)
+      gesture({ kind: "reset" }, true);
       options.onFocus?.(focused);
     },
     setTheme(vars) {
@@ -1584,11 +1823,33 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       if (!point) return;
       const t = thinnest(id);
       // finite: the camera drops a gesture holding Infinity, centring and all
-      const thin = t < MIN_BLOCK_HIT ? Math.min(ZOOM_MAX, zoomToClick(t, camera.zoom)) : undefined;
+      const thin =
+        t < MIN_BLOCK_HIT ? Math.min(zoomMax(bounds), zoomToClick(t, camera.zoom)) : undefined;
       const open = zoomUntilOpen((c) => isFolded(c, id), thin ?? camera.zoom);
       const zoom = open ?? thin;
       gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
       if (byId.has(id) && hasFaceplate(id)) openPlate(id);
+    },
+    reveal(id) {
+      const floor = floorOf(id);
+      const point = standsAt(id);
+      const slab = floor === undefined ? undefined : floorById.get(floor);
+      if (floor === undefined || point === undefined || slab === undefined) return;
+      handle.focus(floor);
+      handle.select(id);
+      const r = revealRegion(scene.regions, floor, id, point);
+      if (r)
+        useCamera(homeCamera({ ...bounds, hull: rectCorners(slab.y, r) }, cameraView()), false);
+      // a small stage can leave it folded into a count at that framing: zoom on until it opens.
+      // (A rack's devices need no such step: its own region fills the stage.)
+      const zoom = zoomUntilOpen((c) => isFolded(c, id), camera.zoom);
+      // inside its region (a machine in its rack or room), it ends in the middle of the stage
+      const centre = zoom !== undefined || r?.id !== id;
+      if (
+        !centre ||
+        !gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true)
+      )
+        useCamera(camera, true);
     },
     faceplate(id) {
       openPlate(id);
@@ -1636,6 +1897,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   applyTheme(options.theme);
   renderer.setCamera(camera);
   renderer.resize(stage.clientWidth, stage.clientHeight);
+  if (focused !== null) openFocus();
   repaint();
   return handle;
 }

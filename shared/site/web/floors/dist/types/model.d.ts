@@ -27,6 +27,8 @@ export interface MapNode {
     state?: State;
     people?: string[];
     proposed?: boolean;
+    /** Outside the estate: its kind declares `:EXTERNAL: true` (ADR-122 Amendment 5). */
+    external?: boolean;
     page?: Page;
     /** Where it sits in the rack it rests on (ADR-121 Amendment 2, E6). */
     position?: Position;

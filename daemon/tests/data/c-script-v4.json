@@ -1,6 +1,6 @@
 {
-  "format": "c-script-v3",
-  "description": "Frame script of the browser client against MAE's WebSocket (ADR-099, amendment 1, B1-B6): what the client sends and what it expects, scenario by scenario. HTTP refusals carry the listener's usual body {error, error_description} and kind: the client decides by kind. session/hello also carries limits.max_outbound_bytes, the most the daemon sends in one message (the example is the default: a node at MAE's 10 MB, in base64, plus 1 MiB of envelope); a response over it closes with 1011 and response_too_large. v3 is v2 in English, with the same scenarios, frames and assertions.",
+  "format": "c-script-v4",
+  "description": "Frame script of the browser client against MAE's WebSocket (ADR-099, amendment 1, B1-B6): what the client sends and what it expects, scenario by scenario. HTTP refusals carry the listener's usual body {error, error_description} and kind: the client decides by kind. session/hello also carries limits.max_outbound_bytes, the most the daemon sends in one message (the example is the default: a node at MAE's 10 MB, in base64, plus 1 MiB of envelope); a response over it closes with 1011 and response_too_large. v3 is v2 in English, with the same scenarios, frames and assertions. v4 is v3 plus session/hello's content_ops.signed: \"required\" when the daemon refuses unsigned content ops on this transport (require_signed_content_ops, ADR-036), \"optional\" otherwise; the example is the default, off.",
   "scenarios": [
     {
       "name": "ticket and connection",
@@ -52,6 +52,9 @@
                   "max_frame_bytes": 1048576,
                   "max_open_docs": 64,
                   "max_outbound_bytes": 15029592
+                },
+                "content_ops": {
+                  "signed": "optional"
                 }
               }
             }

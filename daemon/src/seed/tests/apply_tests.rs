@@ -113,9 +113,15 @@ pub(super) async fn query(
     params: Value,
 ) -> Value {
     let fp = owner.fingerprint();
-    kb_query::dispatch(method, &params, store, Some(&fp), KbQueryLimits::default())
-        .await
-        .unwrap_or_else(|e| panic!("{method}: {e:?}"))
+    kb_query::dispatch(
+        method,
+        &params,
+        store,
+        crate::collab_handler::Caller::keyed(Some(&fp)),
+        KbQueryLimits::default(),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{method}: {e:?}"))
 }
 
 pub(super) async fn get(store: &DocStore, owner: &Identity, id: &str) -> Value {
@@ -488,7 +494,7 @@ async fn an_authorized_member_can_write_a_seeded_node_and_a_stranger_cannot() {
         "kb/query.get",
         &json!({"kb_id": KB, "node_id": B}),
         &store,
-        Some(fp),
+        crate::collab_handler::Caller::keyed(Some(fp)),
         KbQueryLimits::default(),
     )
     .await
@@ -499,7 +505,7 @@ async fn an_authorized_member_can_write_a_seeded_node_and_a_stranger_cannot() {
         "kb/query.get",
         &json!({"kb_id": KB, "node_id": B}),
         &store,
-        Some("SHA256:stranger"),
+        crate::collab_handler::Caller::keyed(Some("SHA256:stranger")),
         KbQueryLimits::default(),
     )
     .await;

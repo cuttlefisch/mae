@@ -20,8 +20,8 @@ filter = "test(authors_agents_and_unlisted_people_are_refused)"
 ref = "D3: only a listed group acts"
 [[mutant.edit]]
 file = "daemon/src/review/acts.rs"
-find = '''        Performer::Group(g) => groups.iter().any(|x| x == g),'''
-replace = '''        Performer::Group(_) => !groups.is_empty(),'''
+find = '''        Performer::Group(g) => caller.groups.iter().any(|x| x == g),'''
+replace = '''        Performer::Group(_) => !caller.groups.is_empty(),'''
 
 [[mutant]]
 id = "daemon-review-pr5/requester-not-an-author"

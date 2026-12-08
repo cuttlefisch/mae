@@ -24,6 +24,39 @@
 use super::method_authz::Method;
 use super::*;
 
+/// Who asks, for the published-view decision: the principal and, when the
+/// request carries an IdP sign-in, the groups that sign-in holds. A draft-read
+/// grant may name a group (Amendment 6, by group): it is read from the caller's
+/// sign-in at each decision, never stored.
+///
+/// @ai-caution: [authz] Only [`Caller::signed_in`] carries groups. A caller
+/// with no IdP sign-in (mTLS, the Unix socket, a daemon-issued token) holds
+/// none, so a group grant gives it the published view: fail closed.
+#[derive(Debug, Clone, Copy)]
+pub struct Caller<'a> {
+    pub principal: Option<&'a str>,
+    pub groups: &'a [String],
+}
+
+impl<'a> Caller<'a> {
+    /// A caller whose principal a key or a daemon token established: no groups.
+    pub fn keyed(principal: Option<&'a str>) -> Self {
+        Self {
+            principal,
+            groups: &[],
+        }
+    }
+
+    /// A caller with a validated token: its principal, and its sign-in's
+    /// groups when the token is an IdP's.
+    pub fn signed_in(who: &'a crate::oauth_self_issue::ValidatedPrincipal) -> Self {
+        Self {
+            principal: Some(&who.principal),
+            groups: who.sign_in.as_ref().map_or(&[], |s| s.groups.as_slice()),
+        }
+    }
+}
+
 /// How a surface honours the published view for a reader (A5 P3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReaderView {
@@ -66,6 +99,8 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         // The join admits a reader but sends it no document (kb_membership).
         Method::KbJoin => Published,
         Method::KbNodeFetch | Method::KbQueryGet | Method::KbQueryList => Published,
+        // Searches in-force revisions only (`review::published_search`).
+        Method::KbQuerySearch => Published,
 
         Method::KbHistoryList
         | Method::KbHistoryGet
@@ -75,13 +110,12 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         | Method::KbFetchArtifact
         // Derived from the working copy until a published derivation exists
         // (the owner, 2026-11-28: refused in the first phase).
-        | Method::KbQuerySearch
         | Method::KbQueryGraph
         // the map reads every node of the KB and the KBs tied to it
         | Method::KbQueryFloorModel => Refused,
 
         // `kb/list` leaves a reader out of its draft-inclusive `node_count`;
-        // `capabilities` tells a reader search is off.
+        // `capabilities` describes the KB, not its content.
         Method::KbList
         | Method::KbLeave
         | Method::KbQueryCapabilities
@@ -129,7 +163,7 @@ pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
 
 /// Whether `principal` is a reader of `kb_id` now (A5 P1): a MEMBER below
 /// `editor` whom the KB admits to read over `transport`, on a plaintext KB
-/// with review on. Anyone the KB does not admit (a non-member, a blocked or
+/// with review on, and not on its draft-read list (A6 G3). Anyone the KB does not admit (a non-member, a blocked or
 /// expired member, a transport the KB refuses) is not a reader: the access
 /// gates refuse it with their own kind, and answering it
 /// `published_view_only` would tell it the KB has review on. The loopback operator (no principal) is
@@ -139,10 +173,10 @@ pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
 pub(crate) async fn is_reader(
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
 ) -> bool {
-    let Some(principal) = principal else {
+    let Some(principal) = caller.principal else {
         return false;
     };
     let Ok(coll) = load_collection(doc_store, kb_id).await else {
@@ -167,7 +201,24 @@ pub(crate) async fn is_reader(
     if kb_is_e2e(doc_store, kb_id, &coll).await {
         return false;
     }
-    review_on(doc_store, kb_id).await
+    published_only(doc_store, kb_id, caller).await
+}
+
+/// Whether review is on for `kb_id` and its draft-read list leaves `caller`
+/// off (A5 P1, A6 G3). A policy that cannot be read reads as on, with nobody
+/// on the list: fail closed.
+async fn published_only(doc_store: &DocStore, kb_id: &str, caller: Caller<'_>) -> bool {
+    let kb = kb_id.to_string();
+    let policy = doc_store
+        .review_read(move |c| crate::review::store::policy(c, &kb))
+        .await;
+    match policy {
+        Ok(p) => p.review_enabled && !p.reads_drafts(caller),
+        Err(e) => {
+            warn!(kb_id, error = %e, "published view: review policy unreadable; read as on");
+            true
+        }
+    }
 }
 
 /// The refusal a reader gets, whatever it asked for.
@@ -203,7 +254,7 @@ pub(super) async fn refuse_reader(
     doc_store: &DocStore,
     method: Method,
     params: &serde_json::Value,
-    (principal, transport): (Option<&str>, Transport),
+    (caller, transport): (Caller<'_>, Transport),
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     // Enforced where they are served, which the HTTPS listener shares: one
@@ -214,7 +265,6 @@ pub(super) async fn refuse_reader(
             | Method::KbHistoryGet
             | Method::KbHistoryDiff
             | Method::KbHistoryVerify
-            | Method::KbQuerySearch
             | Method::KbQueryGraph
             | Method::KbQueryFloorModel
     );
@@ -222,7 +272,7 @@ pub(super) async fn refuse_reader(
         return None;
     }
     for kb_id in kbs_named(params) {
-        if is_reader(doc_store, &kb_id, principal, transport).await {
+        if is_reader(doc_store, &kb_id, caller, transport).await {
             info!(method = ?method, kb_id = %kb_id, "published view: a reader refused");
             return Some(JsonRpcResponse::error(id.clone(), refusal(&kb_id)));
         }

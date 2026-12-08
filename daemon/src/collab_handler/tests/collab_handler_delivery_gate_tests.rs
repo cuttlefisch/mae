@@ -27,7 +27,7 @@ fn session(store: &Arc<DocStore>, bc: &SharedBroadcaster, principal: &str, gover
             quota: Arc::new(crate::quota::NoQuota),
             kb_query_limits: crate::kb_query::KbQueryLimits::default(),
         };
-        let (gov, _h) = governor::governor(0, u64::MAX);
+        let (gov, _h) = governor::governor(0, u64::MAX, Vec::new());
         tokio::spawn(handle_client_governed(reader, sw, peer, deps, gov));
     } else {
         tokio::spawn(handle_client_authenticated(

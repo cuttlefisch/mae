@@ -32,7 +32,7 @@ pub fn wants_published(params: &Value) -> Result<bool, McpError> {
 
 /// The gate, for the published view: `None` when the view is the working
 /// copy (review off, or an E2E KB, which review never serves).
-async fn published_gate(
+pub(super) async fn published_gate(
     store: &DocStore,
     kb_id: &str,
     principal: Option<&str>,
@@ -147,31 +147,33 @@ fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
     let mut m: Map<String, Value> = crate::kb_query::content_fields(&node, body_format, &r.kb_id);
     m.insert("id".into(), json!(r.node_id));
     m.insert("version".into(), json!(r.version));
-    m.insert(
-        "revision".into(),
-        json!({
-            "revision_id": r.revision_id,
-            "doc_code": r.doc_code,
-            "rev": r.rev_no,
-            "state": r.state,
-            "approved_at": r.approved_at.map(time),
-            "in_force_at": r.in_force_since.map(time),
-        }),
-    );
+    m.insert("revision".into(), revision_summary(r));
     Value::Object(m)
 }
 
-/// Whether `principal` may download blob `sha` of `kb_id`: always, unless it
-/// is a reader of the KB (ADR-113 Amendment 5), who may download only a blob
-/// a published revision references. A read that fails refuses: fail closed.
+/// A published revision as the published list and search summarise it.
+pub(super) fn revision_summary(r: &Revision) -> Value {
+    json!({
+        "revision_id": r.revision_id,
+        "doc_code": r.doc_code,
+        "rev": r.rev_no,
+        "state": r.state,
+        "approved_at": r.approved_at.map(time),
+        "in_force_at": r.in_force_since.map(time),
+    })
+}
+
+/// Whether `caller` may download blob `sha` of `kb_id`: always, unless it is
+/// a reader of the KB (ADR-113 Amendment 5), who may download only a blob a
+/// published revision references. A read that fails refuses: fail closed.
 pub async fn reader_may_fetch_blob(
     store: &DocStore,
     kb_id: &str,
-    principal: &str,
+    caller: crate::collab_handler::Caller<'_>,
     sha: &str,
 ) -> bool {
     use crate::collab_handler::published_view::is_reader;
-    if !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {
+    if !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {
         return true;
     }
     published_blob_set(store, kb_id)

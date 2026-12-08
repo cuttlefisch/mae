@@ -18,6 +18,7 @@
 //! deadline" (B3). The transport's own timer only closes the socket; frames
 //! already queued inside the session when it fires are stopped here, not there.
 
+use super::published_view::Caller;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -38,10 +39,16 @@ pub enum SessionControl {
     Reauthorize,
 }
 
+/// The groups of the session's IdP sign-in, with a version that moves on each
+/// renewal: what a draft-read grant by group is decided against (ADR-113
+/// Amendment 6). Empty for a session with no IdP sign-in.
+pub(crate) type SignInGroups = Arc<std::sync::RwLock<(u64, Arc<[String]>)>>;
+
 /// The session-side half: owned by `run_session`.
 pub struct SessionGovernor {
     max_open_docs: usize,
     deadline: Arc<AtomicU64>,
+    groups: SignInGroups,
     control: mpsc::Receiver<SessionControl>,
     /// The largest reply the transport delivers, when it caps replies itself
     /// (the WebSocket's `max_outbound_bytes`); `None` leaves the store's bound.
@@ -52,23 +59,32 @@ pub struct SessionGovernor {
 #[derive(Clone)]
 pub struct GovernorHandle {
     deadline: Arc<AtomicU64>,
+    groups: SignInGroups,
     control: mpsc::Sender<SessionControl>,
 }
 
 /// Build a governor pair. `deadline_unix` is the credential's expiry (unix
-/// seconds); `max_open_docs` of 0 means unlimited.
-pub fn governor(max_open_docs: usize, deadline_unix: u64) -> (SessionGovernor, GovernorHandle) {
+/// seconds); `max_open_docs` of 0 means unlimited; `groups` are the IdP
+/// sign-in's (empty without one).
+pub fn governor(
+    max_open_docs: usize,
+    deadline_unix: u64,
+    groups: Vec<String>,
+) -> (SessionGovernor, GovernorHandle) {
     let deadline = Arc::new(AtomicU64::new(deadline_unix));
+    let groups: SignInGroups = Arc::new(std::sync::RwLock::new((0, groups.into())));
     let (tx, rx) = mpsc::channel(4);
     (
         SessionGovernor {
             max_open_docs,
             deadline: Arc::clone(&deadline),
+            groups: Arc::clone(&groups),
             control: rx,
             reply_bound: None,
         },
         GovernorHandle {
             deadline,
+            groups,
             control: tx,
         },
     )
@@ -83,6 +99,14 @@ impl GovernorHandle {
     /// The current deadline, unix seconds.
     pub fn deadline(&self) -> u64 {
         self.deadline.load(Ordering::SeqCst)
+    }
+
+    /// Replace the sign-in's groups with a renewed credential's, moving the
+    /// version so every cached published-view decision is made again. Set
+    /// BEFORE [`GovernorHandle::reauthorize`], which reads them.
+    pub fn set_groups(&self, groups: Vec<String>) {
+        let mut g = self.groups.write().unwrap_or_else(|e| e.into_inner());
+        *g = (g.0 + 1, groups.into());
     }
 
     /// Ask the session to re-authorize its open documents. `false` when the
@@ -115,6 +139,20 @@ impl SessionGovernor {
     /// The transport's reply cap, if it has one.
     pub(crate) fn reply_bound(&self) -> Option<usize> {
         self.reply_bound
+    }
+
+    /// The session's sign-in groups now, and their version: none, at version
+    /// 0, for a session with no governor (no IdP sign-in).
+    pub(crate) fn sign_in_groups(governor: Option<&Self>) -> (u64, Arc<[String]>) {
+        governor.map_or_else(
+            || (0, Arc::from(Vec::new())),
+            |g| g.groups.read().unwrap_or_else(|e| e.into_inner()).clone(),
+        )
+    }
+
+    /// The shared cell, for the delivery gate.
+    pub(crate) fn groups_cell(&self) -> SignInGroups {
+        Arc::clone(&self.groups)
     }
 
     fn expired(&self, now_unix: u64) -> bool {
@@ -222,6 +260,26 @@ pub(crate) fn requested_doc(params: &serde_json::Value) -> Option<String> {
     })
 }
 
+/// Why a renewed session may no longer hold KB `kb_id`'s documents, if it may
+/// not: `not_member` (it lost read access), or `published_view_only` (it is now
+/// a reader, ADR-113 Amendment 5, for instance because the renewed sign-in no
+/// longer holds a draft-read group, Amendment 6). A reader is sent no KB
+/// document at all, so every one it holds is closed, as the delivery gate
+/// refuses them.
+async fn closed_by_renewal(
+    doc_store: &DocStore,
+    kb_id: &str,
+    caller: Caller<'_>,
+    transport: Transport,
+) -> Option<&'static str> {
+    if !delivery_gate::may_read(doc_store, kb_id, caller.principal, transport).await {
+        return Some("not_member");
+    }
+    super::published_view::is_reader(doc_store, kb_id, caller, transport)
+        .await
+        .then_some("published_view_only")
+}
+
 /// Re-authorize every open KB document for `principal` (B3), closing each one
 /// it can no longer read: unsubscribed, dropped from `session_docs`, and its
 /// connection count released. Returns the closed `(doc, kb_id)` pairs for the
@@ -233,24 +291,24 @@ pub(crate) fn requested_doc(params: &serde_json::Value) -> Option<String> {
 pub(crate) async fn reauthorize_open_docs(
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
-    (session_id, principal, transport): (u64, Option<&str>, Transport),
+    (session_id, caller, transport): (u64, Caller<'_>, Transport),
     session_docs: &mut HashSet<String>,
-) -> Vec<(String, String)> {
-    let mut decided: HashMap<String, bool> = HashMap::new();
+) -> Vec<(String, String, &'static str)> {
+    let mut decided: HashMap<String, Option<&'static str>> = HashMap::new();
     let mut lost = Vec::new();
     for doc in session_docs.iter() {
         let Some(kb_id) = delivery_gate::kb_of(doc) else {
             continue;
         };
         if !decided.contains_key(&kb_id) {
-            let allowed = delivery_gate::may_read(doc_store, &kb_id, principal, transport).await;
-            decided.insert(kb_id.clone(), allowed);
+            let why = closed_by_renewal(doc_store, &kb_id, caller, transport).await;
+            decided.insert(kb_id.clone(), why);
         }
-        if !decided[&kb_id] {
-            lost.push((doc.clone(), kb_id));
+        if let Some(why) = decided[&kb_id] {
+            lost.push((doc.clone(), kb_id, why));
         }
     }
-    let docs: Vec<String> = lost.iter().map(|(d, _)| d.clone()).collect();
+    let docs: Vec<String> = lost.iter().map(|(d, _, _)| d.clone()).collect();
     delivery_gate::close_docs(doc_store, broadcaster, session_id, session_docs, &docs).await;
     lost
 }
@@ -320,17 +378,17 @@ pub(crate) async fn apply_control<W: tokio::io::AsyncWrite + Unpin>(
     control: SessionControl,
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
-    who: (u64, Option<&str>, Transport),
+    who: (u64, Caller<'_>, Transport),
     session_docs: &mut HashSet<String>,
     (writer, timeout): (&mut W, std::time::Duration),
 ) -> Result<(), ()> {
     match control {
         SessionControl::Reauthorize => {
             let lost = reauthorize_open_docs(doc_store, broadcaster, who, session_docs).await;
-            for (doc, kb_id) in &lost {
+            for (doc, kb_id, reason) in &lost {
                 tracing::info!(session = who.0, doc = %doc, kb_id = %kb_id,
-                    "re-authorization: document closed (not_member)");
-                write_json(writer, &doc_closed(doc, "not_member"), timeout).await?;
+                    "re-authorization: document closed ({reason})");
+                write_json(writer, &doc_closed(doc, reason), timeout).await?;
             }
             Ok(())
         }

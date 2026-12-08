@@ -1,13 +1,13 @@
 //! Conformance with the browser client's scripted conversation (ADR-099
 //! Amendment 1, B1–B6).
 //!
-//! The web client is built against a mock that plays `c-script-v3`: per
+//! The web client is built against a mock that plays `c-script-v4`: per
 //! scenario, the frames and HTTP requests the client sends and exactly what it
 //! expects back. This test replays every scenario against a real daemon over
 //! the real TLS listener and checks each answer against the script's own
 //! template, so the daemon and the mock cannot drift apart unnoticed.
 //!
-//! The script is vendored byte for byte (`tests/data/c-script-v3.json`) and its
+//! The script is vendored byte for byte (`tests/data/c-script-v4.json`) and its
 //! hash is pinned: a changed script fails here first, and the new version is
 //! adopted deliberately. Its text is data: field names, values and placeholders
 //! are read from it, nothing else.
@@ -32,9 +32,9 @@ use ws_common::*;
 
 const SCRIPT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/data/c-script-v3.json"
+    "/tests/data/c-script-v4.json"
 ));
-const SCRIPT_SHA256: &str = "ed0efe2aab1bd042d52114d26c7d27c5b8dd2c75f213d2ecb1a37fefe0c2ea25";
+const SCRIPT_SHA256: &str = "daa76eab642f9e2a6bb9820dc2c12ff1703df446ae9c81af46102459db2cb4c3";
 
 /// The script's example ticket, replaced by a live one wherever it appears.
 const EXAMPLE_TICKET: &str = "TICKET-43-base64url-characters-of-256-bits";
@@ -48,10 +48,10 @@ fn script() -> Value {
     assert_eq!(
         hex::encode(digest),
         SCRIPT_SHA256,
-        "tests/data/c-script-v3.json is not the pinned copy of the client's script"
+        "tests/data/c-script-v4.json is not the pinned copy of the client's script"
     );
     let v: Value = serde_json::from_str(SCRIPT).unwrap();
-    assert_eq!(v["format"], "c-script-v3");
+    assert_eq!(v["format"], "c-script-v4");
     v
 }
 
