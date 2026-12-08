@@ -192,6 +192,19 @@ impl Editor {
         false
     }
 
+    /// True when a buffer of `kind` is a view of the buffer the user is in,
+    /// opened by the user, and so belongs in that same window even when the
+    /// window is a protected agent surface. The select buffer is that view of
+    /// a shell (`shell-select-mode`), and closing it returns the window to the
+    /// shell. Sending it to the agent's companion window instead left the
+    /// user's selection somewhere else (#1232). An AI-originated display is
+    /// not exempt: `with_ai_dispatch_scope` already moves an agent's dispatch
+    /// off the protected window before it runs, and this keeps the guard on
+    /// that path as well.
+    fn is_human_view_of_focused(&self, kind: crate::BufferKind) -> bool {
+        kind == crate::BufferKind::ShellSelect && !self.is_ai_originated_dispatch()
+    }
+
     /// Returns true if windows showing this buffer kind can be replaced by new content.
     pub fn is_kind_replaceable(&self, kind: crate::BufferKind) -> bool {
         self.replaceable_kinds.contains(&kind)
@@ -881,7 +894,9 @@ impl Editor {
         let action = self.display_policy.action_for(kind);
         match action {
             crate::display_policy::DisplayAction::ReplaceFocused => {
-                if self.is_conversation_buffer(self.active_buffer_idx()) {
+                if self.is_conversation_buffer(self.active_buffer_idx())
+                    && !self.is_human_view_of_focused(kind)
+                {
                     self.display_buffer_for_agent(buf_idx);
                 } else {
                     let win = self.window_mgr.focused_window_mut();

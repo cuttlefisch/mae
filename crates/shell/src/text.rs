@@ -9,6 +9,11 @@
 //! joins the next with nothing between them, and a line ends without its
 //! trailing blank cells. Every reader of shell text (select mode, a mouse
 //! selection, the AI's and Scheme's shell reads) goes through it.
+//!
+//! A tab is a third kind of padding. The terminal moves the cursor to the
+//! next tab stop and keeps the tab only in the cell it started from: the
+//! cells it skipped stay blank. [`Row::push_cell`] drops those blanks, as
+//! alacritty's own copy does, so a tab copies back as one tab.
 
 use alacritty_terminal::term::cell::{Cell, Flags};
 
@@ -18,12 +23,32 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 pub(crate) struct Row {
     pub text: String,
     pub wrapped: bool,
+    /// After a tab, until the next tab stop: blank cells here are the tab's.
+    in_tab: bool,
 }
 
+/// Columns between tab stops. alacritty_terminal keeps its tab stops
+/// private, and sets one every 8 columns (its `INITIAL_TABSTOPS`), the VT100
+/// default every shell assumes. A program that moves them (HTS, TBC) is not
+/// seen here: after one of its tabs, blanks are dropped up to the next
+/// multiple of 8, or the first character, whichever comes first.
+const TAB_STOP: usize = 8;
+
 impl Row {
-    /// Append `cell`: its character and any combining characters it carries.
-    /// The spacer half of a wide character is not text, and is skipped.
-    pub(crate) fn push_cell(&mut self, cell: &Cell) {
+    /// Append `cell`, at `column`: its character and any combining
+    /// characters it carries. The spacer half of a wide character is not
+    /// text, and is skipped, as are the blank cells a tab moved over.
+    pub(crate) fn push_cell(&mut self, cell: &Cell, column: usize) {
+        if self.in_tab {
+            if column.is_multiple_of(TAB_STOP) || cell.c != ' ' {
+                self.in_tab = false;
+            } else {
+                return;
+            }
+        }
+        if cell.c == '\t' {
+            self.in_tab = true;
+        }
         if cell
             .flags
             .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
@@ -72,6 +97,7 @@ mod tests {
         Row {
             text: text.to_string(),
             wrapped,
+            in_tab: false,
         }
     }
 
@@ -148,5 +174,67 @@ mod tests {
     fn a_trailing_wrapped_row_ends_the_last_line() {
         assert_eq!(logical_lines(&[row("abc", true)]), ["abc"]);
         assert!(logical_lines(&[]).is_empty());
+    }
+
+    /// A row of cells as a terminal leaves them: `cells` from column 0,
+    /// read back through `push_cell`.
+    fn read_cells(cells: &str) -> String {
+        let mut row = Row::default();
+        for (column, c) in cells.chars().enumerate() {
+            let cell = Cell {
+                c,
+                ..Cell::default()
+            };
+            row.push_cell(&cell, column);
+        }
+        row.text
+    }
+
+    /// The cells a terminal with a stop every 8 columns leaves for `line`:
+    /// a tab keeps its own cell and leaves blanks up to the next stop.
+    fn as_cells(line: &str) -> String {
+        let mut cells = String::new();
+        for c in line.chars() {
+            cells.push(c);
+            if c == '\t' {
+                while !cells.chars().count().is_multiple_of(TAB_STOP) {
+                    cells.push(' ');
+                }
+            }
+        }
+        cells
+    }
+
+    /// A tab copies back as one tab, not as the blanks it moved over; real
+    /// spaces after the tab stop, and a tab exactly at a stop, are kept.
+    #[test]
+    fn a_tab_copies_as_one_tab() {
+        assert_eq!(as_cells("a\tb"), "a\t      b");
+        assert_eq!(read_cells(&as_cells("a\tb")), "a\tb");
+        assert_eq!(read_cells(&as_cells("a\t   b")), "a\t   b");
+        assert_eq!(read_cells(&as_cells("abcdefg\tb")), "abcdefg\tb");
+        assert_eq!(read_cells(&as_cells("\t\tx")), "\t\tx");
+        // Not a tab: blanks are text until a line ends.
+        assert_eq!(read_cells("a       b"), "a       b");
+    }
+
+    /// The property: any line of tabs, spaces and letters, laid out on tab
+    /// stops as a terminal lays it out, reads back exactly.
+    #[test]
+    fn any_line_with_tabs_reads_back_as_written() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let alphabet: Vec<char> = "\t\t a-\u{e9}".chars().collect();
+        for _ in 0..1000 {
+            let line: String = (0..next(24))
+                .map(|_| alphabet[next(alphabet.len() as u64) as usize])
+                .collect();
+            assert_eq!(read_cells(&as_cells(&line)), line, "{line:?}");
+        }
     }
 }
