@@ -1,4 +1,4 @@
-import type { FloorModel, Link } from "../model";
+import type { FloorModel, Link, Position } from "../model";
 import { type RackElevation } from "./elevation";
 /** What a region in the tree is. */
 export type RegionRole = "region" | "group" | "unplaced";
@@ -50,6 +50,35 @@ export interface FloorTree {
 }
 /** The one order (see the header): label, then id. */
 export declare function byLabel(a: PathStep, b: PathStep): number;
+/**
+ * What `whereIs` answers for a node with two placement targets or on a
+ * placement cycle: the tree places it nowhere, and nothing picks one of its
+ * parents (ADR-121 Amendment 1, E4). Compare with `isAmbiguous`, never with a
+ * string of your own.
+ */
+export declare const AMBIGUOUS: "ambiguous";
+export type Ambiguity = typeof AMBIGUOUS;
+/** Where a node is physically, as the group tree draws it. */
+export interface Whereabouts {
+    /**
+     * Its containers, root first, ending with the one it rests in (never
+     * itself), across floors. Empty when it is placed in nothing.
+     */
+    path: PathStep[];
+    /** Its place in the rack it rests on, when the model gives one (E6). */
+    position?: Position;
+}
+/** Whether `whereIs` found the node's place ambiguous. */
+export declare function isAmbiguous(w: Whereabouts | Ambiguity | undefined): w is Ambiguity;
+/**
+ * Where `id` is (a sidebar's «where is it physically»), from the placement
+ * the view draws, never from link relations: a stack's members are inside
+ * the stack, and a stack that gathers them stands where they did.
+ * `AMBIGUOUS` for a node with two parents or on a cycle; `undefined` for an
+ * id that is not a node. A path stops at an ambiguous container: what lies
+ * above it is not known.
+ */
+export declare function whereIs(model: FloorModel, id: string): Whereabouts | Ambiguity | undefined;
 /** Per floor, in floor order: the nested regions, the unplaced and the ambiguous (B3). */
 export declare function groupTree(model: FloorModel): FloorTree[];
 /**

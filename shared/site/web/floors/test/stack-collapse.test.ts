@@ -230,18 +230,23 @@ describe("collapseFloors", () => {
     }
   });
 
-  it("keeps a region open while a collapsed region inside it can hold a target", () => {
-    // the leaves are too close, so every region holding them collapses; their
-    // parents stay open while each collapsed child is a target's size on screen
+  it("collapses the innermost region that cannot open, and keeps its parent open while the chips are apart", () => {
+    // the leaves are too close, so every region holding them collapses; a
+    // parent stays open while its collapsed children, each one chip at its
+    // centre, are apart on screen (aggregation, not culling: the owner's
+    // "fold only if tiny", 2026-12-07)
     const m = inventory();
     const k = (clearance(HIT) / LEAF_PITCH) * 0.9;
     const c = collapseAt(m, flat(k));
     const keys = [...c.regions.values()].map((x) => x.key);
-    // a host's hypervisor and its VMs collapse into the host's group on the
-    // hosts floor; the physical site itself stays open
-    expect(keys).toContain("g:dev:s1-1");
-    const hv = c.hidden.get("hv:s1-1");
-    expect(hv && c.regions.get(hv)?.key).toBe("g:dev:s1-1");
+    // a hypervisor's VMs collapse into the hypervisor's own region; the host's
+    // group around it on the hosts floor stays open, and the hypervisor is the
+    // chip, not hidden
+    expect(keys).toContain("r:hv:s1-1");
+    expect(keys).not.toContain("g:dev:s1-1");
+    expect(c.hidden.has("hv:s1-1")).toBe(false);
+    for (const vm of ["vm:db-1", "vm:web-1"])
+      expect(c.regions.get(c.hidden.get(vm) ?? "")?.key, vm).toBe("r:hv:s1-1");
     expect(keys).not.toContain("r:site:north");
     // an unplaced bucket's leaves are packed like any region's, so they close
     // up the same and collapse the same: a kind, counted
@@ -437,7 +442,9 @@ describe("what a collapse draws", () => {
       // the region itself is still drawn, its outline round nothing
       expect(shown.regions).toContain(r);
       const at = shown.regionEnds.get(end)!;
-      expect([at.floor, at.base[0], at.base[2]]).toEqual([r.floor, r.x, r.z]);
+      // a region's x and z are its corner: the centre is half its size in
+      // (this pinned the corner until 2026-12-07, against the test's own name)
+      expect([at.floor, at.base[0], at.base[2]]).toEqual([r.floor, r.x + r.w / 2, r.z + r.d / 2]);
     }
     // a rack inside a collapsed room loses its column and marks; others keep theirs
     expect(shown.rackColumns.length).toBeLessThan(scene.rackColumns.length);

@@ -5,22 +5,36 @@
    Links (Amendment 2, B7): every link is drawn in --floors-link-rest at
    --floors-link-rest-opacity (decoration); the selection's links are opaque in
    --floors-link-selected, which keeps 3:1 against --floors-slab (WCAG 1.4.11,
-   test/stack-link-paint.test.ts). A rack elevation's conflict mark
+   test/stack-link-paint.test.ts). The rest opacity is 0.1 in light and 0.15
+   in dark, chosen by eye on the real map (2026-12-07): at 0.35 the rest links
+   veiled the floors read through them; dark needs more to show at all. A rack elevation's conflict mark
    (Amendment 3, B9) is --floors-conflict, also 3:1 against the slab and never
-   the accent, which means the selection. */
+   the accent, which means the selection. A region's block (Amendment 5) is
+   tinted by what it is: --floors-region-place (a site, building or area),
+   -room, -rack and -group (named after a parent on another floor), at
+   --floors-region-opacity; none is the accent or the neighbour colour. */
 .mae-floors3d {
   --floors-background: #f7f7f5;
   --floors-ink: #56606e;
   --floors-accent: #d9480f;
   --floors-neighbour: #1c7ed6;
   --floors-slab: #e9ebef;
+  /* names' halo: a crisp 1 px ring in the slab's colour, which follows the theme */
+  --floors-halo:
+    -1px 0 var(--floors-slab), 1px 0 var(--floors-slab), 0 -1px var(--floors-slab),
+    0 1px var(--floors-slab);
   --floors-rim: #9aa3b0;
   --floors-text: #2b2f36;
   --floors-panel: #ffffff;
   --floors-link-rest: var(--floors-ink);
-  --floors-link-rest-opacity: 0.35;
+  --floors-link-rest-opacity: 0.1;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #c2255c;
+  --floors-region-opacity: 0.8;
+  --floors-region-place: #7f93a8;
+  --floors-region-room: #2f9e94;
+  --floors-region-rack: #a88c5c;
+  --floors-region-group: #8467c4;
   position: relative;
   display: flex;
   width: 100%;
@@ -40,9 +54,14 @@
   --floors-text: #e6e6e6;
   --floors-panel: #2b2b2b;
   --floors-link-rest: var(--floors-ink);
-  --floors-link-rest-opacity: 0.35;
+  --floors-link-rest-opacity: 0.15;
   --floors-link-selected: var(--floors-accent);
   --floors-conflict: #f06595;
+  --floors-region-opacity: 0.8;
+  --floors-region-place: #8da2b8;
+  --floors-region-room: #3fb5aa;
+  --floors-region-rack: #b99d6c;
+  --floors-region-group: #9d80d6;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode]) .mae-floors3d {
@@ -55,9 +74,14 @@
     --floors-text: #e6e6e6;
     --floors-panel: #2b2b2b;
     --floors-link-rest: var(--floors-ink);
-    --floors-link-rest-opacity: 0.35;
+    --floors-link-rest-opacity: 0.15;
     --floors-link-selected: var(--floors-accent);
     --floors-conflict: #f06595;
+    --floors-region-opacity: 0.8;
+    --floors-region-place: #8da2b8;
+    --floors-region-room: #3fb5aa;
+    --floors-region-rack: #b99d6c;
+    --floors-region-group: #9d80d6;
   }
 }
 .mae-floors3d-stage {
@@ -133,8 +157,14 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  pointer-events: auto;
-  cursor: pointer;
+  /*
+   * The keyboard's way in only: a pointer's click goes through to the canvas,
+   * which picks what is drawn under it (Amendment 5). A 22 px circle at a
+   * solid's middle missed most of the solid, and stood in the wrong place for
+   * a floor seen from below or edge on.
+   */
+  pointer-events: none;
+  z-index: 1;
 }
 /* A rack item's target: a 1 px square stretched onto its block by a transform (B9). */
 .mae-floors3d-node[data-block="true"] {
@@ -153,9 +183,13 @@
 .mae-floors3d-layer[hidden] {
   display: none;
 }
-/* A region's label, in its outline's header (B3); a button unless it names a kind. */
+/*
+ * A region's label, written along its block's front edge and turned to it
+ * about its top-left corner (Amendment 5); a button unless it names a kind.
+ */
 .mae-floors3d-region {
   position: absolute;
+  transform-origin: 0 0;
   margin: 0;
   padding: 0 8px;
   border: 0;
@@ -166,9 +200,9 @@
     600 12px/16px system-ui,
     sans-serif;
   color: var(--floors-ink);
-  text-shadow:
-    0 0 3px var(--floors-background),
-    0 0 2px var(--floors-background);
+  /* a crisp 1 px ring in the slab's colour, not a blur: the owner's pick of
+     four halos compared in the playground (07/12) */
+  text-shadow: var(--floors-halo);
   pointer-events: auto;
 }
 button.mae-floors3d-region {
@@ -213,9 +247,13 @@ button.mae-floors3d-region[data-lit="selected"] {
   outline: 2px solid var(--floors-accent);
   outline-offset: 1px;
 }
-/* A layer label, beside its slab (B2): it focuses its floor. */
+/*
+ * A layer label, written on its slab along the front edge and turned to it
+ * about its top-left corner, as a region's is: it focuses its floor.
+ */
 .mae-floors3d-layer {
   position: absolute;
+  transform-origin: 0 0;
   margin: 0;
   padding: 0 8px;
   border: 1px solid var(--floors-rim);
@@ -244,7 +282,7 @@ button.mae-floors3d-region[data-lit="selected"] {
  */
 .mae-floors3d-node:focus,
 .mae-floors3d-node[data-selected="true"] {
-  z-index: 1;
+  z-index: 2;
 }
 .mae-floors3d-node[data-highlighted="true"] {
   box-shadow: 0 0 0 3px var(--floors-neighbour);
@@ -294,6 +332,10 @@ button.mae-floors3d-region[data-lit="selected"] {
 .mae-floors3d-count[hidden] {
   display: none;
 }
+/* A name whose element is faded (by the selection, or out of focus) fades with it. */
+.mae-floors3d-label[data-faded="true"] {
+  opacity: 0.4;
+}
 .mae-floors3d-label {
   position: absolute;
   white-space: nowrap;
@@ -301,10 +343,7 @@ button.mae-floors3d-region[data-lit="selected"] {
     12px/16px system-ui,
     sans-serif;
   color: var(--floors-text);
-  text-shadow:
-    0 0 3px var(--floors-background),
-    0 0 3px var(--floors-background),
-    0 0 2px var(--floors-background);
+  text-shadow: var(--floors-halo);
   pointer-events: none;
 }
 .mae-floors3d-tie {

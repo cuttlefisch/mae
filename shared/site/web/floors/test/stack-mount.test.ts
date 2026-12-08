@@ -6,8 +6,10 @@
 // stack-batches, the camera's arithmetic in stack-camera-step.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  BLOCK_HEIGHT,
   FloorsWebGLUnavailable,
   type P3,
+  type Picked,
   type Renderer,
   type Scene,
   type Paint,
@@ -15,10 +17,8 @@ import {
   type StackCamera,
 } from "../src/stack/contract";
 import {
-  HOME_LABEL_SHARE,
   PRIORITY,
   clickSelects,
-  homeLabelRoom,
   mount,
   nodePriority,
   regionPriority,
@@ -28,10 +28,14 @@ import {
 } from "../src/stack/mount";
 import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
-import { cameraPose, stackBounds } from "../src/stack/batches";
-import { homeCamera } from "../src/stack/camera-step";
+import { cameraPose } from "../src/stack/batches";
+
+type XY = { x: number; y: number };
 import { groupTree } from "../src/stack/group-tree";
+import { FOLD_ALIKE } from "../src/stack/collapse";
+import { turnedBox } from "../src/stack/edge-label";
 import { parseModel } from "../src/model";
+import { DEFAULT_MERGE, mergeLayers } from "../src/stack/l2merge";
 import { portPath } from "../src/faceplate";
 import { exampleDoc } from "./fixture";
 import { inventory } from "./inventory";
@@ -55,6 +59,9 @@ interface Fake extends Renderer {
   cameras: StackCamera[];
   renders: number;
   destroys: number;
+  /** What `pick` answers, per point; null everywhere when unset. */
+  picks?: (x: number, y: number) => Picked | null;
+  picked: Array<[number, number]>;
 }
 
 /**
@@ -71,6 +78,11 @@ function fake(fit = false, zooms = false): Fake {
     cameras: [],
     renders: 0,
     destroys: 0,
+    picked: [],
+    pick: (x, y) => {
+      f.picked.push([x, y]);
+      return f.picks?.(x, y) ?? null;
+    },
     setScene: (s) => {
       f.scenes.push(s);
       if (fit) px = (W / 2 - 5) / Math.max(...s.floors.map((x) => x.width / 2));
@@ -142,12 +154,17 @@ const shiftEnter = (e: Element, more: KeyboardEventInit = {}) =>
   );
 const viewOf = () => root.querySelector(".mae-floors3d")!;
 /** A label's box as the mount sizes it in happy-dom (no canvas text metrics: 6.8 px a character). */
-const boxOf = (e: HTMLElement) => ({
-  x: parseFloat(e.style.left),
-  y: parseFloat(e.style.top),
-  w: (e.textContent ?? "").length * 6.8 + 16,
-  h: 16,
-});
+/** A label's box on screen: a region's label turned along its block's edge covers its turned box. */
+const boxOf = (e: HTMLElement) => {
+  const turn = /rotate\((-?[\d.e+-]+)rad\)/.exec(e.style.transform)?.[1];
+  return turnedBox(
+    parseFloat(e.style.left),
+    parseFloat(e.style.top),
+    (e.textContent ?? "").length * 6.8 + 16,
+    16,
+    turn === undefined ? 0 : Number(turn),
+  );
+};
 const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -182,16 +199,18 @@ describe("the solid view's overlay", () => {
   });
 
   // B10: the port links between two nodes are one link, marked ×N. Oracles
-  // from the inventory seeds: host-1's bond (2), the branch router to the
-  // core stack (3), and two links each from the cabling seeds' switch pair.
+  // from the inventory seeds: the branch router to the core stack (2: its LAG
+  // and SVI; its cable lands on a member, E8), and two links each from the
+  // cabling seeds' switch pair. host-1's bond is on two members: two links.
   it("marks a link standing for several port links with its count, decoration only", async () => {
     const { v } = open({}, inventoryDoc());
     await frame();
     const counts = () =>
       [...root.querySelectorAll<HTMLElement>(".mae-floors3d-count")].map((e) => e.textContent);
     const all = counts();
-    expect(all.length).toBeGreaterThanOrEqual(3);
-    expect(all.filter((t) => t === "×3")).toHaveLength(1); // rt:branch–stk:core
+    expect(all.length).toBeGreaterThanOrEqual(2);
+    expect(all).not.toContain("×3"); // rt:branch–stk:core, before its cable went to its member
+    expect(all).toContain("×2");
     expect(all.every((t) => /^×[2-9]\d*$/.test(t ?? ""))).toBe(true);
     for (const e of root.querySelectorAll<HTMLElement>(".mae-floors3d-count")) {
       expect(e.getAttribute("aria-hidden")).toBe("true");
@@ -210,9 +229,20 @@ describe("the solid view's overlay", () => {
     expect(shown()).toBeGreaterThan(0);
   });
 
+  it("folds data link into network by default; merge: null keeps every floor", async () => {
+    const floors = (opts: StackOptions) => {
+      const { r } = open(opts, inventoryDoc());
+      return r.scenes.at(-1)!.floors.map((f) => f.id);
+    };
+    const all = parseModel(inventoryDoc()).floors.map((f) => f.id);
+    expect(floors({})).toEqual(all.filter((f) => f !== "layer:datalink"));
+    expect(floors({ merge: null })).toEqual(all);
+  });
+
   it("has a named target for every element: a leaf's button or its region's label", async () => {
     for (const doc of [exampleDoc(), inventoryDoc()]) {
-      const m = parseModel(doc);
+      // what the view draws: data link folded into network by default
+      const m = mergeLayers(parseModel(doc), DEFAULT_MERGE);
       open({}, doc);
       await frame();
       const leaves = nodeButtons().map((b) => b.dataset.id!);
@@ -268,6 +298,42 @@ describe("the solid view's overlay", () => {
     expect(onSelect.mock.calls).toEqual([[null], [a], [null]]);
   });
 
+  it("a click on the canvas selects what the renderer picks there, wherever on the solid", async () => {
+    const onSelect = vi.fn();
+    const { v, r } = open({ onSelect });
+    await frame();
+    const [a, b] = nodeButtons().map((x) => x.dataset.id!);
+    // a point far from any target's circle: the renderer says B is drawn there
+    r.picks = (x, y) => (x === 7 && y === 9 ? { id: b!, on: "node" } : null);
+    const at = (x: number, y: number, more: MouseEventInit = {}) =>
+      canvasOf().dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1, clientX: x, clientY: y, ...more }),
+      );
+    at(7, 9);
+    expect(r.picked.at(-1)).toEqual([7, 9]);
+    expect(onSelect.mock.calls).toEqual([[b]]);
+    // the selection again clears it, as a target's click does
+    at(7, 9);
+    expect(onSelect.mock.calls).toEqual([[b], [null]]);
+    // a double click's second click selects nothing, and centres on what it hits
+    const centred = vi.spyOn(v, "centreOn");
+    v.select(a!);
+    onSelect.mockClear();
+    at(7, 9, { detail: 2 });
+    canvasOf().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 7, clientY: 9 }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(centred).toHaveBeenCalledWith(b);
+    // nothing drawn there: the selection clears
+    at(400, 400);
+    expect(onSelect.mock.calls).toEqual([[null]]);
+  });
+
+  it("leaves the pointer to the canvas: the node targets are for the keyboard", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/stack/floors3d.css"), "utf8");
+    const rule = /\.mae-floors3d-node \{([^}]*)\}/.exec(css)![1]!;
+    expect(rule).toMatch(/pointer-events:\s*none/);
+  });
+
   it("colours the selection's links, keeps the rest drawn, and never draws containment", async () => {
     const { v, r } = open({}, inventoryDoc());
     const atRest = r.paints.at(-1)!.links;
@@ -317,7 +383,7 @@ describe("the solid view's overlay", () => {
     }
   });
 
-  it("draws a layer label beside each slab, under either controls; a click focuses its floor", async () => {
+  it("writes a layer label on each slab along its edge, under either controls; a click focuses its floor", async () => {
     for (const controls of ["own", "host"] as const) {
       const onFocus = vi.fn();
       const { r } = open({ controls, onFocus }, inventoryDoc(), true);
@@ -325,43 +391,50 @@ describe("the solid view's overlay", () => {
       const scene = r.scenes[0]!;
       const layers = [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-layer")];
       expect(layers.map((b) => b.dataset.floor)).toEqual(scene.floors.map((f) => f.id));
-      let beside = 0;
-      let inside = 0;
-      let outside = 0;
+      let on = 0;
       for (const f of scene.floors) {
         const b = layers.find((x) => x.dataset.floor === f.id)!;
         expect(b.textContent).toBe(f.label);
-        // beside the slab: it ends left of the slab's leftmost projected corner,
-        // level with it; a slab whose corner is off screen has no label at an edge
-        const corner = (
+        if (b.hidden) continue;
+        on++;
+        // on its slab's edge, not beside the stack ("way detached", the
+        // owner, 2026-12-07): the label runs along one edge of the slab's
+        // projected top face, within its ends, and either sits on the face
+        // (its bottom-left corner inside, a few px from the edge) or hangs
+        // from the edge (its top-left corner on it)
+        const face = (
           [
             [-1, -1],
             [1, -1],
             [1, 1],
             [-1, 1],
           ] as const
-        )
-          .map(([sx, sz]) => r.project([(sx * f.width) / 2, f.y + 0.35, (sz * f.depth) / 2])!)
-          .reduce((a, c) => (c.x < a.x ? c : a));
-        // the label sits at least 10 px (LAYER_GAP) right of an off-screen corner
-        const onScreen = corner.y - 8 >= 0 && corner.y + 8 <= H && corner.x + 10 >= 0;
-        expect(b.hidden).toBe(!onScreen);
-        if (!onScreen) continue;
-        beside++;
-        const box = boxOf(b);
-        // left of the corner when it fits, else just inside it
-        if (corner.x - 10 - box.w >= 0) {
-          expect(box.x + box.w).toBeLessThanOrEqual(corner.x);
-          outside++;
-        } else {
-          expect(box.x).toBeGreaterThanOrEqual(corner.x);
-          inside++;
-        }
-        expect(box.y + box.h / 2).toBeCloseTo(corner.y, 6);
+        ).map(([sx, sz]) => r.project([(sx * f.width) / 2, f.y + 0.35, (sz * f.depth) / 2])!);
+        const angle = Number(/rotate\((-?[\d.e-]+)rad\)/.exec(b.style.transform)?.[1] ?? 0);
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        const top = { x: parseFloat(b.style.left), y: parseFloat(b.style.top) };
+        const bottom = { x: top.x - 16 * sin, y: top.y + 16 * cos };
+        const cross = (a: XY, c: XY, p: XY) =>
+          (c.x - a.x) * (p.y - a.y) - (c.y - a.y) * (p.x - a.x);
+        const onFace = (p: XY) => {
+          const sides = face.map((a, k) => cross(a, face[(k + 1) % 4]!, p));
+          return sides.every((v) => v > 0) || sides.every((v) => v < 0);
+        };
+        const fromEdge = (p: XY) =>
+          Math.min(
+            ...face.map((a, k) => {
+              const c = face[(k + 1) % 4]!;
+              const len = Math.hypot(c.x - a.x, c.y - a.y);
+              const along = Math.abs(((c.x - a.x) * sin - (c.y - a.y) * cos) / len) < 1e-6;
+              const t = ((p.x - a.x) * (c.x - a.x) + (p.y - a.y) * (c.y - a.y)) / len ** 2;
+              return along && t >= 0 && t <= 1 ? Math.abs(cross(a, c, p)) / len : Infinity;
+            }),
+          );
+        const sits = onFace(bottom) && fromEdge(bottom) <= 5;
+        const hangs = !onFace(bottom) && fromEdge(top) < 1e-6;
+        expect(sits || hangs, `${f.id}'s label is not on its slab's edge`).toBe(true);
       }
-      expect(beside).toBeGreaterThanOrEqual(2);
-      expect(inside, "the inventory's wide slabs exercise the inside case").toBeGreaterThan(0);
-      expect(outside, "and its narrow ones the beside case").toBeGreaterThan(0);
+      expect(on).toBeGreaterThanOrEqual(2);
       const second = layers.find((x) => !x.hidden && x !== layers.find((y) => !y.hidden))!;
       second.click();
       expect(onFocus).toHaveBeenLastCalledWith(second.dataset.floor);
@@ -695,7 +768,12 @@ describe("the camera (B6)", () => {
     views.forEach((x) => x.destroy());
     views = [];
     const again = open({ camera: kept });
-    expect(again.r.cameras.at(-1)).toEqual(kept);
+    // the same picture: settling the target onto the stack's plane again is
+    // not bitwise idempotent (a last-digit difference), so to 9 digits
+    const back = again.r.cameras.at(-1)!;
+    const k = kept as typeof back;
+    expect({ ...back, target: [] }).toEqual({ ...k, target: [] });
+    back.target.forEach((t, i) => expect(t).toBeCloseTo(k.target[i]!, 9));
   });
 
   it("Reset view and 0 go Home; double-click centres without toggling the selection", async () => {
@@ -719,6 +797,22 @@ describe("the camera (B6)", () => {
 });
 
 describe("the solid view's lifecycle", () => {
+  it("draws again while the renderer says a fade is running, and stops when it ends", async () => {
+    const { v, r } = open();
+    await frame();
+    let fading = 3;
+    const draw = r.render;
+    r.render = () => {
+      draw();
+      return fading-- > 0;
+    };
+    const before = r.renders;
+    v.focus("f:service");
+    for (let i = 0; i < 8; i++) await frame();
+    // the frame the focus asked for, then one per frame while it fades: 4 in all
+    expect(r.renders - before).toBe(4);
+  });
+
   it("is inert after destroy, and destroys its renderer once", async () => {
     const { v, r } = open();
     await frame();
@@ -851,6 +945,16 @@ describe("a rack whose devices are too small to click (B9)", () => {
     )!;
   const s1 = ["dev:s1-1", "dev:s1-2", "ups:s1"];
 
+  it("puts a rack item's target on its top face, the part a reader sees", async () => {
+    const { r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    const sn = r.scenes.at(-1)!.nodes.find((n) => n.id === "dev:s1-1")!;
+    const top = r.project([sn.base[0], sn.base[1] + BLOCK_HEIGHT, sn.base[2]])!;
+    const b = button("dev:s1-1");
+    expect(parseFloat(b.style.left)).toBeCloseTo(top.x, 6);
+    expect(parseFloat(b.style.top)).toBeCloseTo(top.y, 6);
+  });
+
   it("says so, and centring on it zooms in until they are clickable", async () => {
     const { v, r } = open({}, inventoryDoc(), true, true);
     await frame();
@@ -901,6 +1005,30 @@ describe("a rack whose devices are too small to click (B9)", () => {
     expect(r.cameras.at(-1)!.zoom).toBeGreaterThan(home);
     expect(v.thinIn("rack:s2")).toBe(false);
   });
+
+  it("a pointer's click on a label takes a node drawn under it; the keyboard's takes the region", async () => {
+    const picked: (string | null)[] = [];
+    const { r } = open({ onSelect: (id) => picked.push(id) }, inventoryDoc(), true, true);
+    await frame();
+    const label = rackLabel("rack:s2");
+    const click = (detail: number) =>
+      label.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail, clientX: 20, clientY: 30 }),
+      );
+    r.picks = () => ({ id: "dev:s2-1", on: "node" });
+    click(1);
+    expect(picked).toEqual(["dev:s2-1"]);
+    // its own block under it: the region
+    r.picks = () => ({ id: "rack:s2", on: "region" });
+    click(1);
+    expect(picked).toEqual(["dev:s2-1", "rack:s2"]);
+    // the keyboard's click asks nothing of the renderer
+    const asked = r.picked.length;
+    r.picks = () => ({ id: "dev:s2-1", on: "node" });
+    click(0);
+    expect(picked).toEqual(["dev:s2-1", "rack:s2", null]);
+    expect(r.picked.length).toBe(asked);
+  });
 });
 
 describe("a region label's place in the label pass (B8, B11)", () => {
@@ -939,50 +1067,41 @@ describe("a region label's place in the label pass (B8, B11)", () => {
   });
 });
 
-describe("Home's room for the floor labels", () => {
-  // The inventory's stack, framed at Home as the mount frames it.
-  const bounds = stackBounds(sceneFor(parseModel(inventoryDoc())));
-  const zoomAt = (width: number, height: number, left: number) =>
-    homeCamera(bounds, { width, height, inset: { left, right: 0, top: 0, bottom: 0 } }).zoom;
-
-  it("keeps a label's whole room when it fits, and never more than its share of the stage", () => {
-    for (const width of [320, 600, 1366])
-      for (const label of [0, 40, 120, 250, 600]) {
-        const room = homeLabelRoom(label, width);
-        expect(room).toBeLessThanOrEqual(HOME_LABEL_SHARE * width + 1e-9);
-        // 2 × the label's padding + the gap to the slab
-        if (label + 26 <= HOME_LABEL_SHARE * width) expect(room).toBe(label + 26);
-        else expect(room).toBeCloseTo(HOME_LABEL_SHARE * width, 9);
-      }
-  });
-
-  it("never costs a narrow stage's Home more than a sixth of its size, however long the name", () => {
-    for (const [width, height] of [
-      [400, 500],
-      [600, 500],
-      [1000, 600],
-      [1366, 700],
-    ] as const) {
-      const bare = zoomAt(width, height, 0);
-      for (const label of [60, 120, 250, 400])
-        expect(zoomAt(width, height, homeLabelRoom(label, width)) / bare).toBeGreaterThan(0.82);
+describe("region labels run one way (Amendment 5)", () => {
+  // the fake projection ignores the yaw: x runs across the page and z down it,
+  // so a label on a z edge stands upright. At each yaw the rule is the same.
+  it("every shown open region's label runs at one angle, at any yaw", async () => {
+    const { v } = open({}, inventoryDoc(), true, true);
+    await frame();
+    for (const yaw of [32, 45, 135, 200, 300]) {
+      v.setCamera({ yaw });
+      await frame();
+      const turns = [
+        ...root.querySelectorAll<HTMLElement>('.mae-floors3d-region:not([data-collapsed="true"])'),
+      ]
+        .filter((e) => !e.hidden && e.isConnected)
+        .map((e) => e.style.transform || "level");
+      expect(turns.length, `yaw ${yaw}`).toBeGreaterThan(1);
+      expect(new Set(turns).size, `yaw ${yaw}: ${[...new Set(turns)].join(" | ")}`).toBe(1);
     }
-    // what the share is for: uncapped, a 250 px name on a 600 px stage costs Home over a third
-    expect(zoomAt(600, 500, 250 + 26) / zoomAt(600, 500, 0)).toBeLessThan(0.67);
   });
 });
 
-describe("crowded rooms fold at Home", () => {
+describe("crowded rooms fold at Home when the host asks", () => {
   const press = (k: string) =>
     canvasOf().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
   const [floor, room] = ["layer:physical", "r:room:open-plan"];
 
   it("folds the room of desks at Home and further out, and opens it zoomed in past Home", async () => {
-    // the shipped default, mounted directly: `open` turns the fold off
+    // a host asking for the fold (the default folds nothing so: see below)
     root = document.createElement("div");
     document.body.append(root);
     const r = fake(true, true);
-    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    const v = mount(root, inventoryDoc(), {
+      renderer: () => r,
+      locale: "es",
+      foldAlike: FOLD_ALIKE,
+    });
     views.push(v);
     await frame();
     expect(v.regionFolded(floor, room)).toBe("self");
@@ -1018,9 +1137,55 @@ describe("crowded rooms fold at Home", () => {
     expect(await at(0)).toBe(false);
     expect(await at(4)).toBe("self");
     expect(await at(5)).toBe(false);
-    // a count that is not a whole number from 0 up is the default
-    expect(await at(4.5)).toBe("self");
-    expect(await at(-1)).toBe("self");
+    // a count that is not a whole number from 0 up folds nothing, as no count does
+    expect(await at(4.5)).toBe(false);
+    expect(await at(-1)).toBe(false);
+  });
+
+  it("folds no crowded room unless the host asks: what is clickable stays drawn at Home", async () => {
+    // the shipped default, mounted directly: `open` passes foldAlike itself
+    root = document.createElement("div");
+    document.body.append(root);
+    const r = fake(true, true);
+    const v = mount(root, inventoryDoc(), { renderer: () => r, locale: "es" });
+    views.push(v);
+    await frame();
+    expect(v.regionFolded(floor, room)).toBe(false);
+  });
+});
+
+describe("a region's label over a dense floor (Amendment 5)", () => {
+  it("may lie over a node's target, which it is drawn under", async () => {
+    // Kept wholly off the targets, a dense floor's regions lost their labels
+    // (the real map's physical floor showed 0 of 9 at Home). Only the centre
+    // is kept clear now (labels-grid's "centre"), and the targets are drawn
+    // over the labels (the browser test clicks them): so at Home some shown
+    // region label overlaps a shown target, which the old rule never allowed.
+    const { r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    expect(r.cameras.length).toBeGreaterThan(0);
+    const px = (e: HTMLElement, k: "left" | "top") => parseFloat(e.style.getPropertyValue(k));
+    // a node's target, 22 px square (floors3d.css), placed by its corner; a
+    // rack item's block target is placed by its centre and transformed: left out
+    const [HIT, LABEL_H] = [22, 16];
+    const targets = nodeButtons()
+      .filter((b) => !b.hidden && b.dataset.block !== "true")
+      .map((b) => ({ x: px(b, "left"), y: px(b, "top") }));
+    const labels = [...root.querySelectorAll<HTMLElement>("button.mae-floors3d-region")].filter(
+      (e) => !e.hidden && e.dataset.collapsed !== "true",
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    // a lower bound on the label's width: its padding (8 px a side) and 6 px
+    // a character, under any 12 px font's average. The old rule kept the whole
+    // box off every target, so no part of it could overlap one.
+    const over = labels.filter((e) => {
+      const [x, y] = [px(e, "left"), px(e, "top")];
+      const w = 16 + 6 * (e.textContent ?? "").length;
+      return targets.some(
+        (t) => x < t.x + HIT && t.x < x + w && y < t.y + HIT && t.y < y + LABEL_H,
+      );
+    });
+    expect(over.length).toBeGreaterThan(0);
   });
 });
 
@@ -1087,8 +1252,8 @@ describe("regions too small to click collapse to a count (B11)", () => {
     ),
   ];
   /** Out to a third of Home, where the estate's hosts close up (stack-collapse). */
-  async function zoomedOut() {
-    const opened = open({}, inventoryDoc(), true, true);
+  async function zoomedOut(more: StackOptions = {}) {
+    const opened = open({ collapseSmall: true, ...more }, inventoryDoc(), true, true);
     await frame();
     const home = opened.r.cameras.at(-1)!.zoom;
     opened.v.setCamera({ zoom: home / 3 });
@@ -1096,8 +1261,23 @@ describe("regions too small to click collapse to a count (B11)", () => {
     return { ...opened, home };
   }
 
-  it("draws nothing collapsed at Home", async () => {
+  it("by default never collapses: every element and region is drawn at any zoom", async () => {
     const { v, r } = open({}, inventoryDoc(), true, true);
+    await frame();
+    const home = r.cameras.at(-1)!.zoom;
+    const drawn = (sc: Scene) => [sc.nodes.map((n) => n.id), sc.regions.map((x) => x.key)];
+    const atHome = drawn(r.scenes.at(-1)!);
+    for (const z of [home / 3, home / 8]) {
+      v.setCamera({ zoom: z });
+      await frame();
+      expect(collapsedLabels()).toEqual([]);
+      expect(drawn(r.scenes.at(-1)!)).toEqual(atHome);
+      expect(nodeButtons().filter((b) => b.hidden)).toEqual([]);
+    }
+  });
+
+  it("draws nothing collapsed at Home", async () => {
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     expect(collapsedLabels()).toEqual([]);
     expect(r.scenes).toHaveLength(1);
@@ -1160,7 +1340,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("lights a collapsed region when what it hides is selected", async () => {
-    const { v, r } = await zoomedOut();
+    const { v, r, home } = await zoomedOut();
     const drawn = new Set(r.scenes.at(-1)!.nodes.map((n) => n.id));
     const member = nodeButtons().find((b) => !drawn.has(b.dataset.id!))!.dataset.id!;
     expect(collapsedLabels().some((e) => e.dataset.lit)).toBe(false);
@@ -1178,6 +1358,9 @@ describe("regions too small to click collapse to a count (B11)", () => {
       .map((e) => e.dataset.floor!)
       .find((f) => f !== floor)!;
     v.focus(other);
+    await frame();
+    // focusing frames the floor (a new zoom); back out to where the chip is one
+    v.setCamera({ zoom: home / 3 });
     await frame();
     expect(lit[0]!.hidden).toBe(false);
     const unlit = collapsedLabels().filter((e) => e.dataset.floor === floor && !e.dataset.lit);
@@ -1214,7 +1397,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
 
   it("a collapsed group opens where it stands, not at the parent it is named after", async () => {
     // at 0.6 of Home the server room collapses, and so does its group on another floor
-    const a = open({}, inventoryDoc(), true, true);
+    const a = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     const home = a.r.cameras.at(-1)!.zoom;
     a.v.setCamera({ zoom: home * 0.6 });
@@ -1226,7 +1409,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(group.dataset.collapsed).toBe("false");
     const mine = a.r.cameras.at(-1)!.target;
     // the parent's own centring, from the same camera, lands elsewhere
-    const b = open({}, inventoryDoc(), true, true);
+    const b = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     b.v.setCamera({ zoom: home * 0.6 });
     await frame();
@@ -1236,7 +1419,8 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("an unplaced bucket collapses to a chip that opens it; a single click does nothing", async () => {
-    const { v, r } = await zoomedOut();
+    // the floors kept apart: merged, the VLANs are regions, not a bucket
+    const { v, r } = await zoomedOut({ merge: null });
     const chip = collapsedLabels().find((e) => e.dataset.region === "u:vlan")!;
     expect(chip.dataset.role).toBe("unplaced");
     expect(chip.textContent).toMatch(/ · 3$/);
@@ -1279,7 +1463,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
 
   it("answers for what the reader sees of an id drawn on two floors", async () => {
     // a rack's node inside a collapsed room, its group (B3) open on another floor
-    const { v, r } = open({}, inventoryDoc(), true, true);
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     const home = r.cameras.at(-1)!.zoom;
     const floorOf = new Map(r.scenes[0]!.nodes.map((n) => [n.id, n.floor]));
@@ -1365,7 +1549,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(v.regionFolded(floor, region)).toBe(false);
     const byHandle = r.cameras.at(-1)!;
     // (open() points `root` at the new view)
-    const other = open({}, inventoryDoc(), true, true);
+    const other = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     other.v.setCamera({ zoom: home / 3 });
     await frame();
@@ -1385,7 +1569,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
     for (const e of labels) expect(v.regionFolded(e.dataset.floor!, e.dataset.region!)).toBe(false);
   });
 
-  it("a dropped chip shows when it hides the selection, and a dropped region when selected", async () => {
+  it("a dropped chip shows when it hides the selection, and a region's chip when selected", async () => {
     const { v } = await zoomedOut();
     const dropped = collapsedLabels().filter((e) => e.hidden);
     expect(dropped.length).toBeGreaterThan(0);
@@ -1405,7 +1589,11 @@ describe("regions too small to click collapse to a count (B11)", () => {
     expect(shown).toBeGreaterThan(0);
     v.select(null);
     await frame();
-    const regions = dropped.filter((e) => e.dataset.role === "region");
+    // a region's own chip, selected, is forced (regionPriority). Since chips
+    // stand at their region's centre (2026-12-07) none of the estate's region
+    // chips is dropped at a third of Home, so every one is checked: a dropped
+    // one would be among them.
+    const regions = collapsedLabels().filter((e) => e.dataset.role === "region");
     expect(regions.length).toBeGreaterThan(0);
     for (const e of regions) {
       v.select(e.dataset.id!);
@@ -1415,7 +1603,7 @@ describe("regions too small to click collapse to a count (B11)", () => {
   });
 
   it("keeps a hidden element's state current: selected, tied, highlighted", async () => {
-    const opened = open({}, inventoryDoc(), true, true);
+    const opened = open({ collapseSmall: true }, inventoryDoc(), true, true);
     const { v, r } = opened;
     await frame();
     const home = r.cameras.at(-1)!.zoom;
@@ -1485,14 +1673,14 @@ describe("regions too small to click collapse to a count (B11)", () => {
     const base = await zoomedOut();
     const baseScene = base.r.scenes.at(-1)!;
     for (const k of [0.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const o = open({ collapseClearance: k }, inventoryDoc(), true, true);
+      const o = open({ collapseSmall: true, collapseClearance: k }, inventoryDoc(), true, true);
       await frame();
       o.v.setCamera({ zoom: base.home / 3 });
       await frame();
       expect(o.r.scenes.at(-1), String(k)).toEqual(baseScene);
     }
     // one view, switched live: at Home nothing collapses until the clearance grows
-    const { v, r } = open({}, inventoryDoc(), true, true);
+    const { v, r } = open({ collapseSmall: true }, inventoryDoc(), true, true);
     await frame();
     expect(collapsedLabels()).toEqual([]);
     const scenes = r.scenes.length;

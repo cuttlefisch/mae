@@ -22,6 +22,7 @@ import {
   type Role,
   type Scene,
   type SceneFloor,
+  type SceneRegion,
   type SlabRect,
   type ShapeName,
   type StackCamera,
@@ -232,37 +233,72 @@ export function stairCurve(upperBase: P3, lowerTop: P3): P3[] {
 export interface LineBatches {
   selected: Float32Array;
   rest: Float32Array;
+  /**
+   * With a focused floor, the rest links with neither end on it: drawn
+   * fainter than `rest`, so they do not veil the floor read through them.
+   * Empty when no floor is focused.
+   */
+  away: Float32Array;
 }
 
 /**
- * A logical link (E7) is drawn dashed (B10): every other segment of its curve,
- * starting with the first, so it is never read as a cable. It stays in its
- * batch: dashes cost no material and no draw call.
+ * A logical link (E7) is drawn dotted (B10), so it is never read as a cable:
+ * a dot every DOT_GAP_PX along its curve. Dashes, every other segment of the
+ * curve, were as long as the link was ("a bit off", the owner, 2026-12-07):
+ * a long link's read as broken cable, a short one's as specks. The dots stay
+ * in their batch: no material and no draw call of their own.
  */
-export const DASH_SEGMENTS = CURVE_SEGMENTS / 2;
+export const DOT_GAP_PX = 7;
+/** A dot's segment, as a share of the gap: long enough to have a direction, drawn as its round caps. */
+const DOT_LENGTH_SHARE = 1e-3;
 
-/** How many segments a link writes: all of its curve's, or its dashes. */
-function segmentsOf(l: { logical?: boolean }): number {
-  return l.logical === true ? DASH_SEGMENTS : CURVE_SEGMENTS;
+/**
+ * The world distance between two dots: DOT_GAP_PX at `zoom`, on a canvas
+ * whose short side is `short` px, for a stack of radius `radius` (the
+ * orthographic frustum's scale, `orthoFrustum`).
+ */
+export function dotSpacing(radius: number, zoom: number, short: number): number {
+  const z = zoom > 0 && Number.isFinite(zoom) ? zoom : 1;
+  return (DOT_GAP_PX * 2 * radius) / (z * Math.max(1, short));
+}
+
+/** Push a sampled curve's segments onto `out`. */
+function pushSegments(out: number[], pts: readonly P3[]): void {
+  for (let i = 0; i + 1 < pts.length; i++) out.push(...(pts[i] as P3), ...(pts[i + 1] as P3));
 }
 
 /**
- * Write a sampled curve's segments into `out` at `at`, every `step`th one
- * from the first (1: all, 2: dashed); returns the next offset.
+ * Push a sampled curve as dots `spacing` apart along it, the first half a
+ * gap in: each a segment DOT_LENGTH_SHARE of a gap long, along the curve.
+ * At least one dot, at the middle, however short the curve.
  */
-function writeSegments(out: Float32Array, at: number, pts: readonly P3[], step = 1): number {
-  let o = at;
-  for (let i = 0; i + 1 < pts.length; i += step) {
-    const p = pts[i] as P3;
-    const q = pts[i + 1] as P3;
-    out[o++] = p[0];
-    out[o++] = p[1];
-    out[o++] = p[2];
-    out[o++] = q[0];
-    out[o++] = q[1];
-    out[o++] = q[2];
+export function pushDots(out: number[], pts: readonly P3[], spacing: number): void {
+  const lengths: number[] = [];
+  let total = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [p, q] = [pts[i] as P3, pts[i + 1] as P3];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    lengths.push(d);
+    total += d;
   }
-  return o;
+  if (!(total > 0) || !(spacing > 0)) return;
+  const count = Math.max(1, Math.floor(total / spacing));
+  // centred: the leftover length is shared by both ends
+  const first = (total - (count - 1) * spacing) / 2;
+  const eps = spacing * DOT_LENGTH_SHARE;
+  let seg = 0;
+  let start = 0;
+  for (let k = 0; k < count; k++) {
+    const at = first + k * spacing;
+    while (seg < lengths.length - 1 && start + lengths[seg]! < at) start += lengths[seg++]!;
+    const [p, q] = [pts[seg] as P3, pts[seg + 1] as P3];
+    const len = lengths[seg]!;
+    if (!(len > 0)) continue;
+    const t = Math.min(1, (at - start) / len);
+    const dir = [(q[0] - p[0]) / len, (q[1] - p[1]) / len, (q[2] - p[2]) / len];
+    const c = [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])];
+    out.push(...c, c[0]! + eps * dir[0]!, c[1]! + eps * dir[1]!, c[2]! + eps * dir[2]!);
+  }
 }
 
 /** A link's sampled curve between two ends: an arc on one slab, else a stair. */
@@ -276,9 +312,16 @@ function linkCurve(a: End, b: End): P3[] {
  * The link batches for a paint. Every link in `paint.links` is drawn (B7); a
  * link with an end the scene does not hold is skipped. A selected region's
  * outline joins the selected batch, so selecting a rack outlines it in the
- * accent on its own floor and on every floor that groups by it.
+ * accent on its own floor and on every floor that groups by it. A logical
+ * link's dots are `spacing` apart (`dotSpacing`), by default as they are at
+ * zoom 1 on a 1000 px canvas.
  */
-export function lineBatches(scene: Scene, paint: Paint, placement: Placement): LineBatches {
+export function lineBatches(
+  scene: Scene,
+  paint: Paint,
+  placement: Placement,
+  spacing = dotSpacing(stackBounds(scene).radius, 1, 1000),
+): LineBatches {
   const drawn = paint.links.filter(
     (l) => l.from !== l.to && placement.ends.has(l.from) && placement.ends.has(l.to),
   );
@@ -289,21 +332,27 @@ export function lineBatches(scene: Scene, paint: Paint, placement: Placement): L
     const y = floorY.get(r.floor);
     if (y !== undefined) pushRect(outline, r, slabTop(y) + CURVE_LIFT);
   }
-  // sized up front: a fixed number of floats per link, half for a dashed one
-  const floats = (style: DrawnLink["style"]) =>
-    drawn.reduce((k, l) => k + (l.style === style ? segmentsOf(l) * 6 : 0), 0);
-  const selected = new Float32Array(floats("selected") + outline.length);
-  const rest = new Float32Array(floats("rest"));
-  let oSel = 0;
-  let oRest = 0;
+  const floorOf = new Map<string, string>(scene.nodes.map((n) => [n.id, n.floor]));
+  for (const [id, e] of scene.regionEnds) if (!floorOf.has(id)) floorOf.set(id, e.floor);
+  const focus = paint.focus;
+  const batchOf = (l: DrawnLink): keyof LineBatches =>
+    l.style === "selected"
+      ? "selected"
+      : focus !== null && floorOf.get(l.from) !== focus && floorOf.get(l.to) !== focus
+        ? "away"
+        : "rest";
+  const out: Record<keyof LineBatches, number[]> = { selected: [], rest: [], away: [] };
   for (const l of drawn) {
     const pts = linkCurve(placement.ends.get(l.from) as End, placement.ends.get(l.to) as End);
-    const step = l.logical === true ? 2 : 1;
-    if (l.style === "selected") oSel = writeSegments(selected, oSel, pts, step);
-    else oRest = writeSegments(rest, oRest, pts, step);
+    if (l.logical === true) pushDots(out[batchOf(l)], pts, spacing);
+    else pushSegments(out[batchOf(l)], pts);
   }
-  selected.set(outline, oSel);
-  return { selected, rest };
+  out.selected.push(...outline);
+  return {
+    selected: new Float32Array(out.selected),
+    rest: new Float32Array(out.rest),
+    away: new Float32Array(out.away),
+  };
 }
 
 /** Everything a paint draws: the scene's instances with their roles, and the two link batches. */
@@ -373,23 +422,125 @@ function pushPolygon(out: number[], pts: readonly [number, number][], y: number)
   }
 }
 
+/** A rectangle's centre in world x and z: its x and z are its corner. */
+export function rectCentre(r: { x: number; z: number; w: number; d: number }): [number, number] {
+  return [r.x + r.w / 2, r.z + r.d / 2];
+}
+
 /** The slab's top face height for a floor whose slab is centred at `y`. */
 export function slabTop(y: number): number {
   return y + SLAB_THICKNESS / 2;
 }
 
 /**
- * One floor's line work, as segment pairs: the rim at the top and bottom
- * faces and every region's outline on the top (lifted a hair). One draw call.
+ * One floor's line work, as segment pairs: the rim of the top face, every
+ * flat region's outline on the top (lifted a hair), and each block's top
+ * outline and its four upright edges. One draw call. No rim at the bottom
+ * face: the top's helps a floor read, the bottom's was clutter (the owner,
+ * 2026-12-07).
  */
-export function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Float32Array {
+export function floorLines(
+  floor: SceneFloor,
+  regions: readonly SlabRect[],
+  blocks: readonly RegionBlock[] = [],
+): Float32Array {
   const out: number[] = [];
   const rim = slabOutline(floor.width, floor.depth);
   pushPolygon(out, rim, floor.y + SLAB_THICKNESS / 2);
-  pushPolygon(out, rim, floor.y - SLAB_THICKNESS / 2);
   const top = slabTop(floor.y) + CURVE_LIFT / 2;
+  // the away pad: an outline where a slab would be, for what is not the estate
+  if (floor.away) pushRect(out, floor.away, slabTop(floor.y));
   for (const r of regions) if (r.floor === floor.id) pushRect(out, r, top);
+  for (const b of blocks) {
+    if (b.floor !== floor.id) continue;
+    const y = slabTop(floor.y) + b.h;
+    pushRect(out, b, y);
+    for (const [x, z] of [
+      [b.x, b.z],
+      [b.x + b.w, b.z],
+      [b.x + b.w, b.z + b.d],
+      [b.x, b.z + b.d],
+    ] as const)
+      out.push(x, top, z, x, y, z);
+  }
   return new Float32Array(out);
+}
+
+// ---- regions as volumes (ADR-122 Amendment 5) --------------------------------
+
+/**
+ * How high a region's block stands on its slab, and how much higher for each
+ * region it sits inside, so a room steps up from its site and a rack's
+ * region from its room. The tallest stays under the lowest solid (a
+ * component, 0.5), so what a region holds stands out of it.
+ */
+export const REGION_RISE = 0.08;
+export const REGION_STEP = 0.05;
+export const REGION_RISE_MAX = 0.25;
+
+/** What a block is tinted as (Amendment 5): a place, a room, a rack, or a group named after a parent elsewhere. */
+export type RegionTint = "place" | "room" | "rack" | "group";
+
+/** A region's tint: a group's is "group"; else by its kind, a place for any kind but a room or a rack. */
+export function regionTint(r: Pick<SceneRegion, "role" | "kind">): RegionTint {
+  if (r.role === "group") return "group";
+  if (r.kind === "room") return "room";
+  if (r.kind === "rack") return "rack";
+  return "place";
+}
+
+/** A region drawn as a block: its rectangle, how high it stands, how deep it is nested, and its tint. */
+export interface RegionBlock extends SlabRect {
+  key: string;
+  h: number;
+  depth: number;
+  tint: RegionTint;
+}
+
+const within = (r: SlabRect, o: SlabRect, eps = 1e-9) =>
+  r.x >= o.x - eps &&
+  r.z >= o.z - eps &&
+  r.x + r.w <= o.x + o.w + eps &&
+  r.z + r.d <= o.z + o.d + eps;
+
+/**
+ * The blocks a scene's regions stand as: a place (`region`) or a group named
+ * after a parent on another floor (`group`), never an unplaced bucket, which
+ * names a kind rather than a place and stays an outline. A region's depth is
+ * how many other blocks on its floor hold it; equal rectangles hold each
+ * other, so each counts the other once and the later one steps up.
+ */
+export function regionBlocks(regions: readonly SceneRegion[]): RegionBlock[] {
+  const placed = regions.filter((r) => r.role !== "unplaced");
+  const byFloor = new Map<string, SceneRegion[]>();
+  for (const r of placed) {
+    const list = byFloor.get(r.floor);
+    if (list) list.push(r);
+    else byFloor.set(r.floor, [r]);
+  }
+  return placed.map((r) => {
+    const same = byFloor.get(r.floor) ?? [];
+    const i = same.indexOf(r);
+    let depth = 0;
+    same.forEach((o, j) => {
+      if (j === i || !within(r, o)) return;
+      // two equal rectangles: only the earlier one holds the later
+      if (within(o, r) && j > i) return;
+      depth++;
+    });
+    const h = Math.min(REGION_RISE_MAX, REGION_RISE + REGION_STEP * depth);
+    return {
+      floor: r.floor,
+      key: r.key,
+      x: r.x,
+      z: r.z,
+      w: r.w,
+      d: r.d,
+      h,
+      depth,
+      tint: regionTint(r),
+    };
+  });
 }
 
 // ---- colour by role (A5) ----------------------------------------------------
@@ -398,6 +549,12 @@ export function floorLines(floor: SceneFloor, regions: readonly SlabRect[]): Flo
 export const FADED_MIX = 0.78;
 /** How far a filtered solid's ink is mixed toward the background: nearly gone, still drawn. */
 export const FILTERED_MIX = 0.94;
+
+/** An opacity a CSS variable holds: a number above 0 and at most 1, else `fallback`. */
+export function unitOpacity(css: string, fallback: number): number {
+  const v = Number.parseFloat(css);
+  return Number.isFinite(v) && v > 0 && v <= 1 ? v : fallback;
+}
 
 /** A CSS colour as [r, g, b] in 0..255. Accepts #rgb, #rrggbb and rgb()/rgba(); refuses the rest. */
 export function parseColour(css: string): [number, number, number] {
@@ -486,9 +643,14 @@ const TALLEST = Math.max(...SHAPES.map((s) => SHAPE_DIMS[s].height));
  * solid that can stand on it. What Home frames, and what a floor's label
  * keeps clear of.
  */
-export function slabCorners(f: { y: number; width: number; depth: number }): P3[] {
+export function slabCorners(f: {
+  y: number;
+  width: number;
+  depth: number;
+  away?: { x: number; z: number; w: number; d: number } | undefined;
+}): P3[] {
   const out: P3[] = [];
-  for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST])
+  for (const y of [f.y - SLAB_THICKNESS / 2, f.y + SLAB_THICKNESS / 2 + TALLEST]) {
     for (const [x, z] of [
       [-1, -1],
       [1, -1],
@@ -496,6 +658,17 @@ export function slabCorners(f: { y: number; width: number; depth: number }): P3[
       [-1, 1],
     ] as const)
       out.push([(x * f.width) / 2, y, (z * f.depth) / 2]);
+    // the away pad (Amendment 5) is framed with its floor
+    const a = f.away;
+    if (a)
+      for (const [x, z] of [
+        [a.x, a.z],
+        [a.x + a.w, a.z],
+        [a.x + a.w, a.z + a.d],
+        [a.x, a.z + a.d],
+      ] as const)
+        out.push([x, y, z]);
+  }
   return out;
 }
 
@@ -517,8 +690,9 @@ export function stackBounds(scene: Scene): Bounds {
   for (const f of scene.floors) {
     lo = Math.min(lo, f.y - SLAB_THICKNESS / 2);
     hi = Math.max(hi, f.y + SLAB_THICKNESS / 2 + TALLEST);
-    half = Math.max(half, Math.hypot(f.width / 2, f.depth / 2));
-    hull.push(...slabCorners(f));
+    const corners = slabCorners(f);
+    for (const [x, , z] of corners) half = Math.max(half, Math.hypot(x, z));
+    hull.push(...corners);
   }
   return {
     centre: [0, (lo + hi) / 2, 0],

@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LABEL_CELL,
+  centreOf,
   overlaps,
   placeLabels,
   placeLabelsBrute,
@@ -139,10 +140,109 @@ describe("placeLabels", () => {
     expect(placeLabels([corner], W, H, [nan]).map((p) => p.id)).toEqual(["c"]);
   });
 
+  it("keeps a label drawn under the targets off them only at its centre", () => {
+    const target: PlacedLabel = { id: "t", x: 100, y: 100, w: 22, h: 22 };
+    // its centre (130, 118) is clear of the target, though its box covers part of it
+    const edge = { id: "edge", x: 90, y: 110, w: 80, h: 16, priority: 5 };
+    expect(placeLabels([{ ...edge, clickable: true }], W, H, [target])).toEqual([]);
+    expect(
+      placeLabels([{ ...edge, clickable: "centre" }], W, H, [target]).map((p) => p.id),
+    ).toEqual(["edge"]);
+    // its centre (111, 111) inside the target: not placed
+    const middle = {
+      id: "mid",
+      x: 71,
+      y: 103,
+      w: 80,
+      h: 16,
+      priority: 5,
+      clickable: "centre" as const,
+    };
+    expect(placeLabels([middle], W, H, [target])).toEqual([]);
+    // a centre on the target's edge is not inside it
+    const touch = { ...middle, id: "touch", x: 82.5, y: 114.5 };
+    expect(centreOf(touch).y).toBe(122);
+    expect(placeLabels([touch], W, H, [target]).map((p) => p.id)).toEqual(["touch"]);
+  });
+
+  it("takes the first free alternative when its own box is taken, and says which", () => {
+    const first = { id: "a", x: 100, y: 100, w: 80, h: 16, priority: 9 };
+    const alts = [
+      { x: 110, y: 104, w: 80, h: 16 }, // overlaps "a" too
+      { x: 100, y: 130, w: 80, h: 16 }, // free
+      { x: 100, y: 160, w: 80, h: 16 }, // free, but later
+    ];
+    const b = { id: "b", x: 120, y: 102, w: 80, h: 16, priority: 1, alts };
+    const placed = placeLabels([first, b], W, H);
+    expect(placed[1]).toEqual({ id: "b", x: 100, y: 130, w: 80, h: 16, at: 2 });
+    // its own box free: taken, with no `at`
+    expect(placeLabels([b], W, H)).toEqual([{ id: "b", x: 120, y: 102, w: 80, h: 16 }]);
+    // an alternative off-screen is skipped like an own box off-screen
+    const off = { ...b, x: -5, alts: [{ x: W - 10, y: 0, w: 80, h: 16 }, alts[2]!] };
+    expect(placeLabels([off], W, H)[0]?.at).toBe(2);
+    // a forced label takes its own box (placed first, so "a" then has no room), never an alternative
+    const forced = { ...b, force: true };
+    expect(placeLabels([first, forced], W, H)).toEqual([
+      {
+        id: "b",
+        x: 120,
+        y: 102,
+        w: 80,
+        h: 16,
+      },
+    ]);
+    // nothing free: not placed
+    const boxed = { ...b, alts: [alts[0]!] };
+    expect(placeLabels([first, boxed], W, H).map((p) => p.id)).toEqual(["a"]);
+  });
+
+  it("with alternatives, still equals the brute-force reference", () => {
+    for (let seed = 400; seed < 430; seed++) {
+      const r = rng(seed);
+      const cands = candidates(seed, 250).map((c) =>
+        r() < 0.6
+          ? {
+              ...c,
+              ...(r() < 0.5 ? { clickable: "centre" as const } : {}),
+              alts: Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({
+                x: c.x + (r() - 0.5) * 60,
+                y: c.y + (r() - 0.5) * 60,
+                w: c.w,
+                h: c.h,
+              })),
+            }
+          : c,
+      );
+      const targets: PlacedLabel[] = Array.from({ length: 80 }, (_, i) => ({
+        id: `t${i}`,
+        x: r() * W,
+        y: r() * H,
+        w: 22,
+        h: 22,
+      }));
+      const placed = placeLabels(cands, W, H, targets);
+      expect(placed).toEqual(placeLabelsBrute(cands, W, H, targets));
+      expect(placed.some((p) => p.at !== undefined)).toBe(true);
+      for (let i = 0; i < placed.length; i++)
+        for (let j = i + 1; j < placed.length; j++) {
+          const [a, b] = [placed[i]!, placed[j]!];
+          const forced = (id: string) => cands.find((c) => c.id === id)?.force === true;
+          if (!forced(a.id) && !forced(b.id)) expect(overlaps(a, b)).toBe(false);
+        }
+    }
+  });
+
   it("with targets and clickable labels, still equals the brute-force reference", () => {
     for (let seed = 300; seed < 330; seed++) {
       const r = rng(seed);
-      const cands = candidates(seed, 250).map((c) => (r() < 0.5 ? { ...c, clickable: true } : c));
+      const cands = candidates(seed, 250).map((c) => {
+        const k = r();
+        return k < 0.33
+          ? { ...c, clickable: true }
+          : k < 0.66
+            ? { ...c, clickable: "centre" as const }
+            : c;
+      });
       const targets: PlacedLabel[] = Array.from({ length: 150 }, (_, i) => ({
         id: `t${i}`,
         x: -40 + r() * (W + 80),
@@ -152,9 +252,14 @@ describe("placeLabels", () => {
       }));
       const placed = placeLabels(cands, W, H, targets);
       expect(placed).toEqual(placeLabelsBrute(cands, W, H, targets));
-      const clickable = new Set(cands.filter((c) => c.clickable && !c.force).map((c) => c.id));
-      for (const p of placed)
-        if (clickable.has(p.id)) expect(targets.some((t) => overlaps(p, t))).toBe(false);
+      const whole = new Set(cands.filter((c) => c.clickable === true && !c.force).map((c) => c.id));
+      const centre = new Set(
+        cands.filter((c) => c.clickable === "centre" && !c.force).map((c) => c.id),
+      );
+      for (const p of placed) {
+        if (whole.has(p.id)) expect(targets.some((t) => overlaps(p, t))).toBe(false);
+        if (centre.has(p.id)) expect(targets.some((t) => overlaps(centreOf(p), t))).toBe(false);
+      }
     }
   });
 
