@@ -10,7 +10,7 @@ use serde_json::{json, Value as Json};
 
 use crate::assemble::{
     assemble, looks_secret, parse_utc, sha256_hex, Actual, Capture, Claims, FileState, Files,
-    Listed, Log,
+    Listed, Log, WITHHELD,
 };
 use crate::assemble_fs::Store;
 use crate::model::Snapshot;
@@ -782,14 +782,67 @@ fn a_refused_credential_never_reaches_the_output() {
         assert_eq!(log.records, n);
         assert_eq!(log.evidence, 0, "{s}: {log:#?}");
         assert_eq!(log.refused.len() + log.unresolved.len(), n + 2, "{s}");
+        // A label is withheld, and only its capture refused.
+        let good = capture(json!([rec(
+            "a.txt",
+            "vm-1",
+            "version",
+            json!({"value": "8.0"})
+        )]));
+        let label = format!("store/{s}");
+        let caps = [
+            Capture {
+                label: &label,
+                manifest: &good,
+            },
+            Capture {
+                label: "store/read-2",
+                manifest: &good,
+            },
+        ];
+        let (snap, log) = assemble(&map(), &claims(), "source", &caps, &Good, "m").unwrap();
+        let out = format!("{snap}{}", serde_json::to_string(&log).unwrap());
+        assert!(!out.contains(s), "{s} leaked: {log:#?}");
+        assert_eq!(log.captures, 2, "{s}");
+        assert_eq!(log.records, 1, "{s}: only the other capture is read");
+        assert_eq!(evidence(&snap).len(), 1, "{s}");
+        assert_eq!(log.refused.len(), 1, "{s}");
+        assert_eq!(log.refused[0].capture, WITHHELD, "{s}");
+        assert_eq!(log.refused[0].record, None, "{s}");
+    }
+}
+
+/// A label's parts are checked one by one: the `/` joining a store root's
+/// name to a capture folder's is not part of either name, and joined they
+/// would read as one long base64 run. Each part is still checked whole, so
+/// a credential in any one of them is withheld.
+#[test]
+fn a_label_is_checked_part_by_part() {
+    let good = capture(json!([rec(
+        "a.txt",
+        "vm-1",
+        "version",
+        json!({"value": "8.0"})
+    )]));
+    let folder = "20261208T084224Z-SW_SYNTH";
+    let joined = format!("captures/{folder}");
+    assert!(looks_secret(&joined), "the joined label is the trap");
+    assert!(!looks_secret("captures") && !looks_secret(folder));
+    let key = "Zx9Qm2Lp8Rt4Vw6Yb1Nc3Kd5Hf7Jg0Ts";
+    for (label, refused) in [
+        (joined.clone(), false),
+        (format!("captures/nested/{folder}"), false),
+        (format!("{key}/{folder}"), true),
+        (format!("captures/{key}"), true),
+        (format!("captures/{key}/read"), true),
+    ] {
         let caps = [Capture {
-            label: s,
-            manifest: &bytes,
+            label: &label,
+            manifest: &good,
         }];
-        assert!(
-            assemble(&map(), &claims(), "source", &caps, &Good, "m").is_err(),
-            "a label that looks like a key"
-        );
+        let (snap, log) = assemble(&map(), &claims(), "source", &caps, &Good, "m").unwrap();
+        assert_eq!(log.refused.len(), usize::from(refused), "{label}: {log:#?}");
+        assert_eq!(evidence(&snap).len(), usize::from(!refused), "{label}");
     }
 }
 

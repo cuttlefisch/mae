@@ -215,6 +215,44 @@ fn what_may_be_a_capture_but_cannot_be_read_is_counted() {
     cleanup(&root);
 }
 
+/// A hidden folder is a capture not yet published: never read, so a sealed
+/// copy beside its published twin is not counted twice, and counted when
+/// it holds a `manifest.json` at any depth, so it is never lost silently.
+#[test]
+fn a_hidden_folder_is_unpublished_not_a_capture() {
+    let (root, cap) = store("hidden");
+    let copy = |to: &Path| {
+        std::fs::create_dir_all(to).unwrap();
+        for f in ["manifest.json", "a.txt", "SHA256SUMS"] {
+            if cap.join(f).exists() {
+                std::fs::copy(cap.join(f), to.join(f)).unwrap();
+            }
+        }
+    };
+    std::fs::create_dir_all(root.join(".empty.parcial")).unwrap();
+    let s = scan(&root);
+    assert_eq!(
+        (s.captures().count(), s.unpublished()),
+        (1, 0),
+        "no manifest, nothing held"
+    );
+    copy(&root.join(".cap.parcial"));
+    let s = scan(&root);
+    assert_eq!(s.captures().count(), 1, "the sealed copy is not a capture");
+    assert_eq!(s.unpublished(), 1);
+    copy(&root.join(".deep").join("x").join("cap"));
+    assert_eq!(scan(&root).unpublished(), 2, "a manifest at any depth");
+    copy(&cap.join(".inner"));
+    let s = scan(&root);
+    assert_eq!(s.unpublished(), 3, "inside a capture too");
+    assert!(
+        s.problems("r/cap") > 0,
+        "its files are still the capture's, unlisted"
+    );
+    assert_eq!(s.unread(), 0);
+    cleanup(&root);
+}
+
 #[test]
 fn a_manifest_json_swapped_for_a_link_after_the_scan_is_not_read() {
     let (root, cap) = store("swap");

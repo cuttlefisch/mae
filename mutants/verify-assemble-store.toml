@@ -1,0 +1,156 @@
+# The assembler's store hygiene (ADR-123 D7): a capture label checked one
+# folder name at a time, a credential-like label refusing only its own
+# capture, and hidden folders counted as unpublished, never read. One mutant
+# per property the tests pin, each named for the test that must catch it.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "verify-assemble-store/label-checked-joined"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_label_is_checked_part_by_part)"
+ref = "the / joining a store root to a folder is not part of a name"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''        if c.label.split('/').any(looks_secret) {'''
+replace = '''        if looks_secret(c.label) {'''
+
+[[mutant]]
+id = "verify-assemble-store/label-refuses-store"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_refused_credential_never_reaches_the_output)"
+ref = "a credential-like label refuses its capture, not the store"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            a.withheld_label(c);
+            continue;'''
+replace = '''            return Err("a capture's label looks like a credential".to_string());'''
+
+[[mutant]]
+id = "verify-assemble-store/label-unchecked"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_refused_credential_never_reaches_the_output)"
+ref = "a credential-like label is never copied into the output"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''        if c.label.split('/').any(looks_secret) {'''
+replace = '''        if c.label.split('/').any(|_| false) {'''
+
+[[mutant]]
+id = "verify-assemble-store/withheld-label-in-refusal"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_refused_credential_never_reaches_the_output)"
+ref = "the refusal names the capture by the withheld marker"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            capture: WITHHELD.to_string(),
+            record: None,
+            reason: "its label looks like a credential".to_string(),'''
+replace = '''            capture: c.label.to_string(),
+            record: None,
+            reason: "its label looks like a credential".to_string(),'''
+
+[[mutant]]
+id = "verify-assemble-store/withheld-label-in-closure"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(assemble_close_tests::)"
+ref = "a withheld capture voids closures without naming its label"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            label: WITHHELD.to_string(),
+            at: None,'''
+replace = '''            label: c.label.to_string(),
+            at: None,'''
+
+[[mutant]]
+id = "verify-assemble-store/withheld-capture-trusted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(assemble_close_tests::)"
+ref = "a capture refused whole may hold a later record of any pair"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''            unclean: Some("it was refused whole".to_string()),
+            manifest_sha256: sha256_hex(c.manifest),
+            trouble: Trouble::Unknown,
+        });
+    }
+
+    fn capture('''
+replace = '''            unclean: Some("it was refused whole".to_string()),
+            manifest_sha256: sha256_hex(c.manifest),
+            trouble: Trouble::None,
+        });
+    }
+
+    fn capture('''
+
+[[mutant]]
+id = "verify-assemble-store/hidden-folder-walked"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_hidden_folder_is_unpublished_not_a_capture)"
+ref = "a sealed copy beside its published twin is not read"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_fs.rs"
+find = '''            if ty.is_dir() && name.starts_with('.') {'''
+replace = '''            if ty.is_dir() && name.starts_with("\0") {'''
+
+[[mutant]]
+id = "verify-assemble-store/hidden-folder-uncounted"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_hidden_folder_is_unpublished_not_a_capture)"
+ref = "an unpublished capture is counted, never lost silently"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_fs.rs"
+find = '''                    self.unpublished += 1;'''
+replace = '''                    self.unpublished += 0;'''
+
+[[mutant]]
+id = "verify-assemble-store/hidden-folder-shallow"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_hidden_folder_is_unpublished_not_a_capture)"
+ref = "a manifest.json at any depth of a hidden folder counts"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_fs.rs"
+find = '''            || (e.file_type().map_or(true, |t| t.is_dir()) && holds_manifest(&e.path()))'''
+replace = '''            || (e.file_type().map_or(true, |t| t.is_dir()) && false)'''
+
+[[mutant]]
+id = "verify-assemble-store/unpublished-closes"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(assemble_close_tests::)"
+ref = "an unpublished capture may hold a later record: no closure"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_close.rs"
+find = '''    if scope.unpublished > 0 {'''
+replace = '''    if scope.unpublished > usize::MAX - 1 {'''
+
+[[mutant]]
+id = "verify-assemble-store/unpublished-not-logged"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(assemble_close_tests::)"
+ref = "the store's unpublished count reaches the log and the closures"
+[[mutant.edit]]
+file = "shared/verify/src/assemble.rs"
+find = '''        log: Log::empty(captures.len(), files.unread(), files.unpublished()),'''
+replace = '''        log: Log::empty(captures.len(), files.unread(), 0),'''
+
+[[mutant]]
+id = "verify-assemble-store/unpublished-clean"
+runner = "editor"
+targets = ["-p", "mae-verify", "--test", "cli_assemble"]
+filter = "test(a_capture_not_yet_published_is_status_2_and_not_read)"
+ref = "a run with an unpublished capture is not clean"
+[[mutant.edit]]
+file = "shared/verify/src/main.rs"
+find = '''        && report.unpublished == 0'''
+replace = '''        && report.unpublished < usize::MAX'''

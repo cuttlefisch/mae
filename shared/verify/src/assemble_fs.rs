@@ -27,6 +27,14 @@
 //! nothing) is counted as **unread**: it may hold a later record of any
 //! pair, so it voids every closure (`assemble_close`).
 //!
+//! A folder whose name starts with `.` is **unpublished**, never walked: a
+//! collector writes a capture under a hidden name and renames it once
+//! sealed, so a hidden folder is a capture not yet published, or one whose
+//! publication was cut short. One holding a `manifest.json` anywhere is
+//! counted, and voids every closure as unread does: it may hold a later
+//! record of any pair. Its records are never evidence, so a sealed copy
+//! beside its published twin is not read twice.
+//!
 //! Read and hashed: `manifest.json` files, manifests, the files records
 //! name, and, to decide whether a capture is clean (`assemble_close`), every
 //! file its folder holds or its manifests list.
@@ -52,6 +60,8 @@ pub struct Store {
     unreadable: Vec<String>,
     /// What may be a capture but cannot be read as one.
     unread: usize,
+    /// Hidden folders holding a `manifest.json`.
+    unpublished: usize,
 }
 
 /// A file found by the walk that may be a manifest.
@@ -59,6 +69,19 @@ struct Candidate {
     folder: String,
     name: String,
     path: PathBuf,
+}
+
+/// Whether `dir` holds an entry named `manifest.json` at any depth, links
+/// not followed. A folder that cannot be read may hold one.
+fn holds_manifest(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.into_iter().any(|e| {
+        let Ok(e) = e else { return true };
+        e.file_name() == "manifest.json"
+            || (e.file_type().map_or(true, |t| t.is_dir()) && holds_manifest(&e.path()))
+    })
 }
 
 /// A historical manifest's name, never read and never itself listed.
@@ -181,7 +204,11 @@ impl Store {
             if name == "manifest.json" && !ty.is_file() {
                 self.unread += 1;
             }
-            if ty.is_dir() {
+            if ty.is_dir() && name.starts_with('.') {
+                if holds_manifest(&path) {
+                    self.unpublished += 1;
+                }
+            } else if ty.is_dir() {
                 self.walk(&path, &format!("{rel}/{name}"), candidates)?;
             } else if name == "manifest.json" {
                 if ty.is_file() {
@@ -355,6 +382,10 @@ fn verifies(st: &FileState) -> bool {
 impl Files for Store {
     fn unread(&self) -> usize {
         self.unread
+    }
+
+    fn unpublished(&self) -> usize {
+        self.unpublished
     }
 
     fn problems(&self, capture: &str) -> usize {

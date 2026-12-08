@@ -430,6 +430,7 @@ fn assemble_evidence(
         "unresolved": log.unresolved.len(),
         "capture_unresolved": log.capture_unresolved.len(),
         "unread": log.unread,
+        "unpublished": log.unpublished,
         "contradictions": log.contradictions.len(),
         "closed": log.closed.len(),
         "not_closed": log.not_closed.len(),

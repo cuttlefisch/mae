@@ -421,6 +421,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
         && report.unverified.is_empty()
         && report.capture_unresolved.is_empty()
         && report.unread == 0
+        && report.unpublished == 0
         && report.not_closed.is_empty();
     Ok(if clean { 0 } else { 2 })
 }

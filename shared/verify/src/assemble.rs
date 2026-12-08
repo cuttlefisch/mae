@@ -229,6 +229,12 @@ pub trait Files {
     /// (or to nothing that can be read). What it holds may be a later record
     /// of any pair.
     fn unread(&self) -> usize;
+    /// How many hidden folders in the store hold a capture not yet
+    /// published (see `assemble_fs`). What they hold may be a later record
+    /// of any pair.
+    fn unpublished(&self) -> usize {
+        0
+    }
 }
 
 /// One capture to assemble: its label (unique in the store) and the bytes of
@@ -285,6 +291,9 @@ pub struct Log {
     /// What the store holds that may be a capture but could not be read
     /// as one (see [`Files::unread`]). Any voids every closure.
     pub unread: usize,
+    /// Hidden folders holding a capture not yet published (see
+    /// [`Files::unpublished`]). Never read; any voids every closure.
+    pub unpublished: usize,
     /// Every part of every kind that has domains, with how many map
     /// objects it holds; `domain` null counts those in no domain.
     pub domains: Vec<DomainCount>,
@@ -301,7 +310,7 @@ pub struct Log {
 
 impl Log {
     /// A log of `captures` captures, none read yet.
-    fn empty(captures: usize, unread: usize) -> Log {
+    fn empty(captures: usize, unread: usize, unpublished: usize) -> Log {
         Log {
             format: LOG_FORMAT.to_string(),
             integrity: INTEGRITY.to_string(),
@@ -314,6 +323,7 @@ impl Log {
             unresolved: Vec::new(),
             capture_unresolved: Vec::new(),
             unread,
+            unpublished,
             domains: Vec::new(),
             contradictions: Vec::new(),
             closed: Vec::new(),
@@ -910,15 +920,18 @@ pub fn assemble(
         claims,
         source_kind,
         files,
-        log: Log::empty(captures.len(), files.unread()),
+        log: Log::empty(captures.len(), files.unread(), files.unpublished()),
         added: Vec::new(),
         facts: Vec::new(),
         readings: Vec::new(),
     };
     let mut labels = BTreeSet::new();
     for c in captures {
-        if looks_secret(c.label) {
-            return Err("a capture's label looks like a credential".to_string());
+        // A label is a store-relative path, its parts joined by the `/` the
+        // store adds: a part is a name, and the join is not a credential.
+        if c.label.split('/').any(looks_secret) {
+            a.withheld_label(c);
+            continue;
         }
         if !labels.insert(c.label) {
             return Err(format!("the capture label {:?} is used twice", c.label));
@@ -938,6 +951,7 @@ pub fn assemble(
         in_scope: &in_scope,
         max_age: &max_age,
         unread: a.log.unread,
+        unpublished: a.log.unpublished,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
     a.log.contradictions = contradictions(&a.added);
@@ -1049,6 +1063,25 @@ impl Assembly<'_, '_> {
             Ok(cap) => return Some(cap),
         }
         None
+    }
+
+    /// A capture whose label looks like a credential: refused whole, its
+    /// label withheld everywhere, and, like any capture refused whole, it
+    /// may hold a later record of any pair.
+    fn withheld_label(&mut self, c: &Capture) {
+        self.log.refused.push(Refusal {
+            capture: WITHHELD.to_string(),
+            record: None,
+            reason: "its label looks like a credential".to_string(),
+        });
+        self.facts.push(CaptureFacts {
+            label: WITHHELD.to_string(),
+            at: None,
+            complete_for: BTreeSet::new(),
+            unclean: Some("it was refused whole".to_string()),
+            manifest_sha256: sha256_hex(c.manifest),
+            trouble: Trouble::Unknown,
+        });
     }
 
     fn capture(&mut self, c: &Capture) {
