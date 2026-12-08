@@ -830,3 +830,89 @@ fn agent_shell_opens_beside_conversation_group() {
         "Agent shell must be visible in its own window"
     );
 }
+
+// ---------------------------------------------------------------------------
+// shell-select-mode shows in place, in an agent shell too (#1232)
+// ---------------------------------------------------------------------------
+
+/// An editor focused on a shell buffer with output to select. `agent` marks
+/// it an AI agent shell (`*AI:…*`), the kind `is_conversation_buffer`
+/// protects. Returns the shell's buffer index.
+fn focused_shell_with_output(editor: &mut Editor, agent: bool) -> usize {
+    let mut shell = Buffer::new_shell(if agent { "*AI:claude*" } else { "*Terminal*" });
+    shell.agent_shell = agent;
+    editor.buffers.push(shell);
+    let idx = editor.buffers.len() - 1;
+    editor.switch_to_buffer(idx);
+    editor.shell.viewports.insert(
+        idx,
+        vec!["$ make".into(), "line one".into(), "line two".into()],
+    );
+    idx
+}
+
+fn select_idx(editor: &Editor) -> usize {
+    editor
+        .buffers
+        .iter()
+        .position(|b| b.kind == crate::BufferKind::ShellSelect)
+        .expect("*shell-select* exists")
+}
+
+#[test]
+fn shell_select_replaces_the_shell_in_its_own_window_in_every_shell() {
+    for agent in [false, true] {
+        for split_first in [false, true] {
+            let mut editor = Editor::new();
+            if split_first {
+                editor.dispatch_builtin("split-vertical");
+            }
+            let shell_idx = focused_shell_with_output(&mut editor, agent);
+            let win_before = editor.window_mgr.focused_id();
+            let count_before = editor.window_mgr.window_count();
+
+            editor.dispatch_builtin("shell-select-mode");
+
+            let case = format!("agent={agent} split={split_first}");
+            let sel = select_idx(&editor);
+            assert_eq!(editor.window_mgr.focused_id(), win_before, "{case}");
+            assert_eq!(editor.window_mgr.window_count(), count_before, "{case}");
+            assert_eq!(editor.active_buffer_idx(), sel, "{case}");
+            // The shell is not left showing in another window.
+            assert!(
+                editor
+                    .window_mgr
+                    .iter_windows()
+                    .all(|w| w.buffer_idx != shell_idx),
+                "{case}"
+            );
+            // The cursor lands on the last line of the select buffer.
+            assert_eq!(editor.window_mgr.focused_window().cursor_row, 2, "{case}");
+
+            editor.dispatch_builtin("close-shell-select");
+            assert_eq!(editor.window_mgr.focused_id(), win_before, "{case}");
+            assert_eq!(editor.active_buffer_idx(), shell_idx, "{case}");
+            assert_eq!(editor.window_mgr.window_count(), count_before, "{case}");
+        }
+    }
+}
+
+#[test]
+fn an_agent_opened_select_buffer_still_leaves_the_agent_shell_in_view() {
+    let mut editor = Editor::new();
+    let shell_idx = focused_shell_with_output(&mut editor, true);
+    let shell_win = editor.window_mgr.focused_id();
+
+    editor.with_ai_dispatch_scope(|e| e.dispatch_builtin("shell-select-mode"));
+
+    let sel = select_idx(&editor);
+    assert_eq!(
+        editor.window_mgr.window(shell_win).unwrap().buffer_idx,
+        shell_idx,
+        "an AI-originated display must not replace the agent shell"
+    );
+    assert!(editor
+        .window_mgr
+        .iter_windows()
+        .any(|w| w.buffer_idx == sel));
+}
