@@ -262,33 +262,6 @@ pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
     })
 }
 
-/// The OS user running this command (D1's `operator:<os user>`): the name
-/// of the effective uid, or the uid itself.
-pub(crate) fn os_user() -> String {
-    #[cfg(unix)]
-    {
-        let uid = unsafe { libc::geteuid() };
-        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut buf = vec![0 as libc::c_char; 4096];
-        let mut out: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r writes only into `pw` and `buf`, both owned here
-        // and sized as passed; `out` is null or points at `pw`.
-        let rc = unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) };
-        if rc == 0 && !out.is_null() && !pw.pw_name.is_null() {
-            // SAFETY: pw_name is a NUL-terminated string inside `buf`.
-            let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) };
-            if let Ok(n) = name.to_str() {
-                return n.to_string();
-            }
-        }
-        format!("uid{uid}")
-    }
-    #[cfg(not(unix))]
-    {
-        std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into())
-    }
-}
-
 /// D8: the export records its own run first, as a `read` by the operator,
 /// then reads the record and writes the file.
 fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
@@ -305,7 +278,7 @@ fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
         return 1;
     }
     let mut ev = Event::new(EventKind::Read, act::now_us(), Transport::Cli);
-    ev.principal = Principal::operator(&os_user());
+    ev.principal = Principal::operator(&mae_daemon::operator_user::name());
     ev.session = Some(session::random_id());
     ev.route = Some("activity export".into());
     ev.detail = json!({"filter": filter.to_value(), "no_proof": no_proof});

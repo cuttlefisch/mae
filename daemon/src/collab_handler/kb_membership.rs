@@ -4,6 +4,7 @@
 //! `collab_handler/mod.rs`'s `handle_doc_request_inner` match (pure code
 //! motion — see that module's doc comment).
 
+use super::published_view::Caller;
 use super::*;
 use crate::member_label;
 
@@ -97,10 +98,11 @@ pub(super) async fn handle_kb_register(
 /// sees exactly what it saw before, at no extra cost.
 pub(super) async fn handle_kb_list(
     doc_store: &DocStore,
-    auth_principal: Option<&str>,
+    caller: Caller<'_>,
     transport: Transport,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
+    let auth_principal = caller.principal;
     let kbs = doc_store.list_kb_metas().await;
     let mut visible = Vec::with_capacity(kbs.len());
     for meta in kbs {
@@ -120,9 +122,7 @@ pub(super) async fn handle_kb_list(
                 let mut meta = meta;
                 // ADR-113 Amendment 5: the stored count includes unapproved
                 // nodes, so a reader is not given it.
-                if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport)
-                    .await
-                {
+                if super::published_view::is_reader(doc_store, kb_id, caller, transport).await {
                     if let Some(m) = meta.as_object_mut() {
                         m.remove("node_count");
                     }
@@ -175,7 +175,7 @@ pub(super) async fn handle_kb_join(
     (session_id, auth_principal, auth_pubkey, transport): super::kb_content::KbCaller<'_>,
     auth_label: Option<&str>,
     session_docs: &mut HashSet<String>,
-    reply_bound: usize,
+    (reply_bound, sign_in_groups): (usize, &[String]),
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
@@ -257,7 +257,19 @@ pub(super) async fn handle_kb_join(
         }
     }
 
-    if let Some(answer) = reader_join(doc_store, &kb_id, (auth_principal, transport)).await {
+    if let Some(answer) = reader_join(
+        doc_store,
+        &kb_id,
+        (
+            Caller {
+                principal: auth_principal,
+                groups: sign_in_groups,
+            },
+            transport,
+        ),
+    )
+    .await
+    {
         return JsonRpcResponse::success(id, answer);
     }
 
@@ -373,9 +385,10 @@ async fn auto_join(
 async fn reader_join(
     doc_store: &DocStore,
     kb_id: &str,
-    (principal, transport): (Option<&str>, Transport),
+    (caller, transport): (Caller<'_>, Transport),
 ) -> Option<serde_json::Value> {
-    if !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {
+    let principal = caller.principal;
+    if !super::published_view::is_reader(doc_store, kb_id, caller, transport).await {
         return None;
     }
     let epoch = match load_collection(doc_store, kb_id).await {

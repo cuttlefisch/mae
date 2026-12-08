@@ -46,6 +46,10 @@ pub(super) struct SessionAuth {
     /// `session/renew` must have been minted for this same origin (ADR-099
     /// Amendment 3, F2), exactly as one presented at the upgrade must.
     pub origin: Option<String>,
+    /// The credential's IdP sign-in groups (none for a daemon-issued token):
+    /// what a draft-read grant by group is decided against (ADR-113
+    /// Amendment 6). A renewal replaces them.
+    pub groups: Vec<String>,
 }
 
 impl SessionAuth {
@@ -219,6 +223,7 @@ async fn bearer_auth(
 ) -> Result<SessionAuth, Refusal> {
     let vp = bearer_principal(token, listener).await?;
     Ok(SessionAuth {
+        groups: sign_in_groups(&vp),
         deadline: credential::session_deadline(&vp, listener),
         issuer: vp.issuer,
         subject: vp.subject,
@@ -274,7 +279,16 @@ pub(super) async fn spend_ticket(
         subject: g.subject,
         principal: g.principal,
         origin: g.origin,
+        groups: g.groups,
     })
+}
+
+/// A validated credential's IdP sign-in groups; none without a sign-in.
+pub(super) fn sign_in_groups(vp: &ValidatedPrincipal) -> Vec<String> {
+    vp.sign_in
+        .as_ref()
+        .map(|s| s.groups.clone())
+        .unwrap_or_default()
 }
 
 /// Exactly one credential: the bearer header, or one ticket (B1).
@@ -526,6 +540,7 @@ async fn mint_ticket(req: &Request<Incoming>, listener: &Listener, ws: &WsState)
     // The token's own `exp`, uncapped: a bound IdP ticket is capped when it
     // is spent (`spend_ticket`), from when its binding is read again.
     let grant = TicketGrant {
+        groups: sign_in_groups(&vp),
         actor: crate::oauth_activity::actor_kind(&vp),
         bound_idp: vp.credential == Credential::IdpBound,
         issuer: vp.issuer,

@@ -40,7 +40,7 @@ async fn ask(store: &DocStore, who: &Identity, kb: &str, id: &str) -> Result<Val
         "kb/query.get",
         &json!({"kb_id": kb, "node_id": id}),
         store,
-        Some(&fp),
+        crate::collab_handler::Caller::keyed(Some(&fp)),
         KbQueryLimits::default(),
     )
     .await
@@ -270,7 +270,7 @@ async fn an_anchor_reveals_nothing_outside_the_callers_kb() {
         "kb/query.get",
         &json!({"kb_id": OTHER, "node_id": "secret:1"}),
         &store,
-        Some(&fp),
+        crate::collab_handler::Caller::keyed(Some(&fp)),
         KbQueryLimits::default(),
     )
     .await

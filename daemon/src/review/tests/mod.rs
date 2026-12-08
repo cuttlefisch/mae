@@ -19,6 +19,7 @@ mod act_tests;
 mod approver_upload_tests;
 mod attach_tests;
 mod chain_store_tests;
+mod draft_reader_tests;
 mod fixture_shape_tests;
 mod freeze_race_tests;
 mod gate_tests;
@@ -27,6 +28,7 @@ mod in_force_tests;
 mod limits_tests;
 mod method_tests;
 mod operator_policy_tests;
+mod policy_read_tests;
 mod published_anchor_tests;
 mod published_view_tests;
 mod reader_view_tests;
@@ -138,7 +140,14 @@ pub(super) async fn call_on(
     if crate::review::is_review_method(method) {
         crate::review::dispatch(method, &params, store, &person(who), limits()).await
     } else {
-        kb_query::dispatch(method, &params, store, Some(who), limits()).await
+        kb_query::dispatch(
+            method,
+            &params,
+            store,
+            crate::collab_handler::Caller::keyed(Some(who)),
+            limits(),
+        )
+        .await
     }
 }
 

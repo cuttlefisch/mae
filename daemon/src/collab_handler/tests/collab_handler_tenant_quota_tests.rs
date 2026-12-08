@@ -44,6 +44,7 @@ async fn state_vector_as(
         0,
         Some("alice"),
         Some(&fp("alice")),
+        &[],
         None,
         docs,
         Transport::Hub,

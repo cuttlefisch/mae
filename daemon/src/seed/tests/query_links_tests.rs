@@ -161,7 +161,7 @@ async fn an_unknown_reading_is_refused_by_name() {
         "kb/query.graph",
         &json!({"kb_id": KB, "reading": "everything"}),
         &store,
-        Some(&fp),
+        crate::collab_handler::Caller::keyed(Some(&fp)),
         crate::kb_query::KbQueryLimits::default(),
     )
     .await

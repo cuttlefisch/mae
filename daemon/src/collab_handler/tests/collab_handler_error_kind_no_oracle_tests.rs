@@ -109,9 +109,15 @@ async fn a_non_member_cannot_tell_whether_a_node_exists_over_kb_query() {
         let mut answers = Vec::new();
         for node in [NODE, "concept:absent", THEIR_NODE] {
             let params = serde_json::json!({"kb_id": KB, "node_id": node});
-            let err = crate::kb_query::dispatch(method, &params, &f.store, Some(&who), limits)
-                .await
-                .expect_err(method);
+            let err = crate::kb_query::dispatch(
+                method,
+                &params,
+                &f.store,
+                crate::collab_handler::Caller::keyed(Some(&who)),
+                limits,
+            )
+            .await
+            .expect_err(method);
             answers.push(serde_json::to_value(&err).unwrap());
         }
         assert_eq!(answers[0]["data"]["kind"], "not_member", "{method}");

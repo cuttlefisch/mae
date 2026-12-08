@@ -65,7 +65,7 @@ async fn call(doc_store: &DocStore, method: &str, kb: &str) -> Value {
         method,
         &json!({"kb_id": kb, "node_id": "n1"}),
         doc_store,
-        Some(VIEWER),
+        crate::collab_handler::Caller::keyed(Some(VIEWER)),
         limits,
     )
     .await

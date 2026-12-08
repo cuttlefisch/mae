@@ -57,6 +57,10 @@ pub(crate) struct TicketGrant {
     /// Minted by a bound identity-provider token: redemption re-reads the
     /// binding (ADR-099 Amendment 2, E1).
     pub bound_idp: bool,
+    /// The minting token's IdP sign-in groups, which the session decides
+    /// draft-read grants by group against (ADR-113 Amendment 6). Empty for a
+    /// daemon-issued token.
+    pub groups: Vec<String>,
 }
 
 /// The principal already holds its quota of unused tickets.

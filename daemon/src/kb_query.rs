@@ -28,6 +28,7 @@
 //! either lib-crate-local or an external shared crate — this was a pure code
 //! move, no behavior change.
 
+use crate::collab_handler::published_view::Caller;
 use crate::collab_handler::{self, AccessDecision};
 use crate::doc_store::DocStore;
 use mae_mcp::protocol::McpError;
@@ -193,9 +194,10 @@ pub async fn dispatch(
     method: &str,
     params: &Value,
     doc_store: &DocStore,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     // The one method not about a single KB: answered before `kb_id` is required.
     if method == "kb/query.my_kbs" {
         return my_kbs(doc_store, principal).await;
@@ -203,11 +205,10 @@ pub async fn dispatch(
     let kb_id = required_str(params, "kb_id")?.to_string();
     // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
     // view only, whatever it asks for.
-    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await
-    {
-        return reader_dispatch(method, params, doc_store, &kb_id, principal, limits).await;
+    if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {
+        return reader_dispatch(method, params, doc_store, &kb_id, caller, limits).await;
     }
-    member_dispatch(method, params, doc_store, &kb_id, principal, limits).await
+    member_dispatch(method, params, doc_store, &kb_id, caller, limits).await
 }
 
 /// A member's `kb/query.get`: the published revision when it asked for that
@@ -216,10 +217,11 @@ async fn member_get(
     doc_store: &DocStore,
     kb_id: &str,
     params: &Value,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
     published: bool,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let node_id = required_node_id(params)?;
     let reading = reading_param(params)?;
     if published {
@@ -246,9 +248,10 @@ async fn member_dispatch(
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let kb_id = kb_id.to_string();
     // ADR-113 D5: `view` (`list` reads it in `dispatch_scanning`).
     let published = method == "kb/query.get" && crate::review::published::wants_published(params)?;
@@ -260,16 +263,16 @@ async fn member_dispatch(
             crate::review::query_get_revision(
                 doc_store,
                 &kb_id,
-                principal,
+                caller,
                 params,
                 limits.max_body_bytes,
             )
             .await
         }
         "kb/query.revisions" => {
-            crate::review::query_revisions(doc_store, &kb_id, principal, params).await
+            crate::review::query_revisions(doc_store, &kb_id, caller, params).await
         }
-        "kb/query.get" => member_get(doc_store, &kb_id, params, principal, limits, published).await,
+        "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
             // Clamped, not refused, below 1: the editor's hub client passes
@@ -289,7 +292,7 @@ async fn member_dispatch(
             graph(doc_store, &kb_id, principal, limits.max_scan_nodes, reading).await
         }
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, &kb_id, principal).await,
-        other => dispatch_scanning(other, params, doc_store, &kb_id, principal, limits).await,
+        other => dispatch_scanning(other, params, doc_store, &kb_id, caller, limits).await,
     }
 }
 
@@ -311,9 +314,10 @@ async fn reader_dispatch(
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let refused = || Err(collab_handler::published_view::refusal(kb_id));
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
@@ -326,13 +330,13 @@ async fn reader_dispatch(
         }
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
-            crate::review::query_revisions(doc_store, kb_id, principal, params).await
+            crate::review::query_revisions(doc_store, kb_id, caller, params).await
         }
         "kb/query.get" if names_revision(params) => {
             crate::review::query_get_revision(
                 doc_store,
                 kb_id,
-                principal,
+                caller,
                 params,
                 limits.max_body_bytes,
             )
@@ -375,9 +379,10 @@ async fn dispatch_scanning(
     params: &Value,
     doc_store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let n = limits.max_scan_nodes;
     match method {
         "kb/query.links" => {
@@ -431,7 +436,7 @@ async fn dispatch_scanning(
         "kb/query.health" => health(doc_store, kb_id, principal, n).await,
         // ADR-121 T11b: never partial, so its own cap, not the scan cap.
         "kb/query.floor_model" => {
-            crate::kb_floor_model::floor_model(doc_store, kb_id, params, principal, limits).await
+            crate::kb_floor_model::floor_model(doc_store, kb_id, params, caller, limits).await
         }
         other => Err(McpError::method_not_found(format!(
             "unknown kb/query method '{other}'"

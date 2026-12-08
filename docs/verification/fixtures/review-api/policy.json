@@ -1,0 +1,164 @@
+{
+  "$comment": "ADR-113 fixture. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, exactly as kb/query.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers are examples. Field names and kinds are normative; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/review.policy",
+  "description": "A plain read of a KB's review policy, for any member, whether review is on or off; it records nothing. A non-member and a KB that does not exist get one identical refusal. Who is on a list is the owner's to see (ADR-117 D1): the owner reads every group id and member fingerprint, and `group_labels`; any other member reads `\"group\": null` and `\"member\": null` with the entry's `label`. `label` is content the daemon holds (the owner's `group_labels`, a member's label in the KB); an entry with none (a group the owner gave no label, a member no longer in the KB) has no `label`, and the client words it in its own language. `owner_kind` is \"daemon\" for a KB this daemon's identity owns (its policy is set by the operator command, never over the listener) and \"person\" otherwise. `you` is decided by the same tests the gates use, from the same sign-in: `capacities` holds \"reviewer\" and \"approver\" for a person on that list (by a group its sign-in carries, or by name), \"draft_reader\" for a caller on the draft-read list, and \"document_control\" for the owner (codes, attachments, the event chain). Per-type policies are not built: `types` is absent until they are.",
+  "transport": {
+    "http": "POST /",
+    "headers": {
+      "Authorization": "Bearer <the member's IdP access token for this daemon's audience>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "name": "the owner reads it",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 90,
+        "method": "kb/review.policy",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 90,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "owner_kind": "person",
+          "policy": {
+            "review_enabled": true,
+            "in_force_on_approval": false,
+            "required_acts": [
+              "reviewed",
+              "approved"
+            ],
+            "reviewers": [
+              {
+                "group": "quality-reviewers",
+                "label": "Quality reviewers"
+              }
+            ],
+            "approvers": [
+              {
+                "group": "quality-approvers",
+                "label": "Quality approvers"
+              }
+            ],
+            "draft_readers": [
+              {
+                "member": "SHA256:cmVhZGVya2V5ZXhhbXBsZTAwMQ",
+                "label": "Ana Reader"
+              }
+            ],
+            "approval_requires_mfa": true,
+            "approval_requires_rendered_pdf": false,
+            "approval_record": "act",
+            "reauth_max_age_secs": 300,
+            "attachment_retention_days": null,
+            "code_prefixes": [
+              "PRO",
+              "IT"
+            ],
+            "group_labels": {
+              "quality-reviewers": "Quality reviewers",
+              "quality-approvers": "Quality approvers"
+            }
+          },
+          "you": {
+            "owner": true,
+            "may_set_policy": true,
+            "capacities": [
+              "document_control"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "an approver who is not the owner reads it",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "method": "kb/review.policy",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 91,
+        "result": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "owner_kind": "person",
+          "policy": {
+            "review_enabled": true,
+            "in_force_on_approval": false,
+            "required_acts": [
+              "reviewed",
+              "approved"
+            ],
+            "reviewers": [
+              {
+                "group": null,
+                "label": "Quality reviewers"
+              }
+            ],
+            "approvers": [
+              {
+                "group": null,
+                "label": "Quality approvers"
+              }
+            ],
+            "draft_readers": [
+              {
+                "member": null,
+                "label": "Ana Reader"
+              }
+            ],
+            "approval_requires_mfa": true,
+            "approval_requires_rendered_pdf": false,
+            "approval_record": "act",
+            "reauth_max_age_secs": 300,
+            "attachment_retention_days": null,
+            "code_prefixes": [
+              "PRO",
+              "IT"
+            ]
+          },
+          "you": {
+            "owner": false,
+            "may_set_policy": false,
+            "capacities": [
+              "approver"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "case": "not a member, or no such KB",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "method": "kb/review.policy",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 92,
+        "error": {
+          "code": -32603,
+          "message": "not a member of this KB",
+          "data": {
+            "kind": "not_member"
+          }
+        }
+      }
+    }
+  ]
+}

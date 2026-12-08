@@ -7,6 +7,7 @@
 //! is not (ADR-117 D1). `requested_by` carries the requester's label as a
 //! member of the KB (ADR-117 D8), `null` for anyone else; the chain itself, which names principals, is `events`, owner only.
 
+use crate::collab_handler::published_view::Caller;
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::history::decode_content;
 use mae_sync::kb::{KbNodeDoc, Role as SyncRole};
@@ -298,8 +299,9 @@ async fn reader_gate(
     who: &ValidatedPrincipal,
 ) -> Result<(super::Gated, bool), McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    let performer = g.reader() && performs(&g, who);
-    if g.reader() && !performer {
+    let reader = g.reader(Caller::signed_in(who));
+    let performer = reader && performs(&g, who);
+    if reader && !performer {
         return Err(crate::collab_handler::published_view::refusal(kb_id));
     }
     Ok((g, performer))
@@ -503,9 +505,10 @@ pub(super) async fn events(
 pub(super) async fn revisions(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let g = gate(store, kb_id, principal, false).await?;
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
@@ -519,7 +522,7 @@ pub(super) async fn revisions(
     } = node_record(store, kb_id, &node_id).await?;
     // ADR-113 Amendment 5: a reader sees published revisions only, and a node
     // with none answers as a missing one.
-    let reader = g.reader() && !g.names_member(principal);
+    let reader = g.reader(caller) && !g.lists_performer(caller);
     if reader {
         revs.retain(|r| super::PUBLISHED_STATES.contains(&r.state.as_str()));
     }
@@ -541,14 +544,15 @@ pub(super) async fn revisions(
 pub(super) async fn get_revision(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
     max_body_bytes: usize,
 ) -> Result<Value, McpError> {
+    let principal = caller.principal;
     let g = gate(store, kb_id, principal, false).await?;
     let revision_id = required_str(params, "revision")?;
     let named_node = optional_str(params, "node_id")?;
-    if g.reader() && !g.names_member(principal) {
+    if g.reader(caller) && !g.lists_performer(caller) {
         // ADR-113 Amendment 5: a draft's revision answers as an unknown one.
         let (kb, id) = (kb_id.to_string(), revision_id.to_string());
         let state = store
@@ -643,4 +647,101 @@ pub(super) async fn revision_reply(
         .unwrap_or_default(),
     );
     Ok(Value::Object(out))
+}
+
+/// `kb/review.policy {kb_id}`: the KB's review policy, for any member, and
+/// what the caller itself may do under it. A plain read: it records nothing,
+/// and a non-member or an unknown KB gets the gate's one refusal.
+///
+/// Who is on a list is the owner's to see (ADR-117 D1): a member who is not
+/// the owner gets each entry's label in place of its id (`member: null`,
+/// `group: null`). An entry with no label the daemon holds (a group the owner
+/// gave no `group_labels` entry, a member no longer in the KB or whose stored
+/// label is a key) has no `label`: the client supplies its own words, in its
+/// own language. `you` is decided by the functions the gates themselves
+/// use, from the same sign-in, so it never claims what an act would refuse.
+pub(super) async fn policy(
+    store: &DocStore,
+    kb_id: &str,
+    who: &ValidatedPrincipal,
+) -> Result<Value, McpError> {
+    let g = gate(store, kb_id, Some(&who.principal), false).await?;
+    let owner = g.coll.owner() == who.principal;
+    let daemon_owned = store
+        .signer()
+        .is_some_and(|s| g.coll.owner() == s.fingerprint());
+    let labels = super::in_force::Labels::of(&g.coll);
+    let p = &g.policy;
+    let entry = |x: &store::Performer| match x {
+        store::Performer::Group(id) => {
+            let mut e = json!({ "group": owner.then_some(id) });
+            if let Some(l) = p.group_labels.get(id) {
+                e["label"] = json!(l);
+            }
+            e
+        }
+        store::Performer::Member(m) => {
+            let mut e = json!({ "member": owner.then_some(m) });
+            if let Some(l) = labels.label(m) {
+                e["label"] = json!(l);
+            }
+            e
+        }
+    };
+    let list = |l: &[store::Performer]| l.iter().map(entry).collect::<Vec<_>>();
+    let mut policy = json!({
+        "review_enabled": p.review_enabled,
+        "in_force_on_approval": p.in_force_on_approval,
+        "required_acts": p.required_acts,
+        "reviewers": list(&p.reviewers),
+        "approvers": list(&p.approvers),
+        "draft_readers": list(&p.draft_readers),
+        "approval_requires_mfa": p.approval_requires_mfa,
+        "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
+        "approval_record": p.approval_record,
+        "reauth_max_age_secs": p.reauth_max_age_secs,
+        "attachment_retention_days": null,
+        "code_prefixes": p.code_prefixes,
+    });
+    if owner {
+        policy["group_labels"] = json!(p.group_labels);
+    }
+    Ok(json!({
+        "kb_id": kb_id,
+        "owner_kind": if daemon_owned { "daemon" } else { "person" },
+        "policy": policy,
+        "you": {
+            "owner": owner,
+            "may_set_policy": g.role == SyncRole::Owner,
+            "capacities": capacities(&g, who, owner),
+        },
+    }))
+}
+
+/// What `who` may do on this KB, by the gates' own tests. Nothing while review
+/// is off: every act and every document-control method refuses
+/// `review_not_enabled` then (only `set_policy` is served, `may_set_policy`).
+/// With it on: `reviewer` and
+/// `approver` as `act` and `approve` decide them (a person, on the list),
+/// `draft_reader` as every read surface does, and `document_control` (codes,
+/// attachments, the event chain) as the owner.
+fn capacities(g: &super::Gated, who: &ValidatedPrincipal, owner: bool) -> Vec<&'static str> {
+    if !g.policy.review_enabled {
+        return Vec::new();
+    }
+    let person = super::acts::person(who).is_ok();
+    let mut out = Vec::new();
+    if person && super::acts::listed(&g.policy.reviewers, who) {
+        out.push("reviewer");
+    }
+    if person && super::acts::listed(&g.policy.approvers, who) {
+        out.push("approver");
+    }
+    if g.policy.reads_drafts(Caller::signed_in(who)) {
+        out.push("draft_reader");
+    }
+    if owner {
+        out.push("document_control");
+    }
+    out
 }

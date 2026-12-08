@@ -82,12 +82,12 @@ pub(super) fn refusal(f: &Value, case: &str) -> Value {
         .clone()
 }
 
-fn data(r: Result<Value, McpError>) -> Value {
+pub(super) fn data(r: Result<Value, McpError>) -> Value {
     let e = r.expect_err("a refusal");
     e.data.as_deref().unwrap().clone()
 }
 
-fn assert_refusal(name: &str, expected: &Value, actual: &Value) {
+pub(super) fn assert_refusal(name: &str, expected: &Value, actual: &Value) {
     assert_eq!(expected["kind"], actual["kind"], "{name}");
     assert_shape(name, expected, actual);
 }
