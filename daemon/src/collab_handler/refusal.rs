@@ -181,6 +181,9 @@ pub(crate) fn storage_error(e: crate::storage::StorageError) -> McpError {
             undo_until,
             ..
         } => McpError::in_bin(e.to_string(), deleted_at, undo_until),
+        crate::storage::StorageError::Purged { purged_at, .. } => {
+            McpError::purged(e.to_string(), purged_at)
+        }
         crate::storage::StorageError::UnsignedNodeListChange { .. } => {
             McpError::signature_required(e.to_string())
         }

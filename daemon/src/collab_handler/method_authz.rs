@@ -95,6 +95,7 @@ pub(super) enum Method {
 
     // --- kb/bin.*: ADR-125's reads of the node bin ---
     KbBinList,
+    KbBinPurges,
 }
 
 impl Method {
@@ -162,6 +163,7 @@ impl Method {
             "kb/query.my_wrapped_key" => Self::KbQueryMyWrappedKey,
             "kb/query.self_token" => Self::KbQuerySelfToken,
             "kb/bin.list" => Self::KbBinList,
+            "kb/bin.purges" => Self::KbBinPurges,
 
             _ => return None,
         })
@@ -261,7 +263,8 @@ impl DocScope {
             | Method::KbQueryFloorModel
             | Method::KbQueryMyWrappedKey
             | Method::KbQuerySelfToken
-            | Method::KbBinList => Self::KbGated,
+            | Method::KbBinList
+            | Method::KbBinPurges => Self::KbGated,
         }
     }
 }

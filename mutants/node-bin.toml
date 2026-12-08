@@ -108,8 +108,10 @@ filter = "test(every_route_and_method_yields_exactly_one_classified_event)"
 ref = "ADR-120 P1a: a method without a class fails completeness"
 [[mutant.edit]]
 file = "daemon/src/oauth_activity.rs"
-find = '''        || mae_daemon::node_bin_reads::METHODS.contains(&method);'''
-replace = ''';'''
+find = '''        || mae_daemon::node_bin_reads::METHODS.contains(&method)
+'''
+replace = '''
+'''
 
 [[mutant]]
 id = "node-bin/rollback-rewrites-a-binned-node"
@@ -132,3 +134,237 @@ find = '''    if !want_from && !want_to {
         return Err(McpError::invalid_params('''
 replace = '''    if !want_from && !want_to && false {
         return Err(McpError::invalid_params('''
+
+# B2 (ADR-125 D5, D6, Amendment 2): purge, its record, and the purged id.
+
+[[mutant]]
+id = "node-bin/purge-keeps-history-content"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''        "UPDATE kb_node_history SET content = NULL
+         WHERE kb_id = ?1 AND node_id = ?2 AND content IS NOT NULL",'''
+replace = '''        "SELECT ?1, ?2",'''
+
+[[mutant]]
+id = "node-bin/purge-breaks-the-history-chain"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''        "UPDATE kb_node_history SET content = NULL
+'''
+replace = '''        "UPDATE kb_node_history SET content = NULL, content_hash = zeroblob(32)
+'''
+
+[[mutant]]
+id = "node-bin/purge-keeps-the-wal"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''        "DELETE FROM wal WHERE doc_name = ?1",'''
+replace = '''        "SELECT ?1",'''
+
+[[mutant]]
+id = "node-bin/purge-keeps-the-bin-row"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''        "DELETE FROM kb_bin WHERE kb_id = ?1 AND node_id = ?2",'''
+replace = '''        "SELECT ?1, ?2",'''
+
+[[mutant]]
+id = "node-bin/purge-hashes-the-raw-state"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        .filter(|n| n.id == node_id);'''
+replace = '''        .filter(|_| false);'''
+
+[[mutant]]
+id = "node-bin/purge-ignores-a-changed-row"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purge_whose_row_changed_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''        Some(row) if row != expect => return Ok(PurgeOutcome::Changed),'''
+replace = '''        Some(row) if row.node_id != expect.node_id => return Ok(PurgeOutcome::Changed),'''
+
+[[mutant]]
+id = "node-bin/purge-record-updatable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_purge_record_is_append_only)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''     BEFORE UPDATE ON kb_bin_purges
+'''
+replace = '''     BEFORE UPDATE ON kb_bin_purges WHEN 0
+'''
+
+[[mutant]]
+id = "node-bin/purge-without-confirm"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_purge.rs"
+find = '''    if optional_str(params, "confirm")? != Some(node_id) {'''
+replace = '''    if optional_str(params, "confirm")?.is_some_and(|c| c != node_id) {'''
+
+[[mutant]]
+id = "node-bin/purge-by-an-editor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_purge.rs"
+find = '''    if !reader.owner || who.kind != PrincipalKind::Person {'''
+replace = '''    if who.kind != PrincipalKind::Person {'''
+
+[[mutant]]
+id = "node-bin/purge-by-an-agent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_purge.rs"
+find = '''    if !reader.owner || who.kind != PrincipalKind::Person {'''
+replace = '''    if !reader.owner {'''
+
+[[mutant]]
+id = "node-bin/purge-without-second-factor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_purge.rs"
+find = '''    second_factor(store, kb_id, who, now).await?;'''
+replace = '''    let _ = second_factor(store, kb_id, who, now).await;'''
+
+[[mutant]]
+id = "node-bin/purge-before-retention"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_purge.rs"
+find = '''    if !store.bin_policy().may_purge(&row, true, now) {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "node-bin/retention-one-second-long"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_refusal_comes_first_and_purges_nothing)"
+[[mutant.edit]]
+file = "daemon/src/node_bin.rs"
+find = '''        owner && now >= self.purgeable_after(row)'''
+replace = '''        owner && now > self.purgeable_after(row)'''
+
+[[mutant]]
+id = "node-bin/purged-node-editable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purged_node_is_never_edited_or_listed_again_by_a_member)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''            None => self.refuse_purged(&kb_id, &[node_id]).await,'''
+replace = '''            None => Ok(()),'''
+
+[[mutant]]
+id = "node-bin/purged-node-relisted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purged_node_is_never_edited_or_listed_again_by_a_member)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''            self.refuse_purged(kb, &unbinned).await?;'''
+replace = '''            let _ = self.refuse_purged(kb, &unbinned).await;'''
+
+[[mutant]]
+id = "node-bin/refused-write-compacted-back"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purged_node_is_never_edited_or_listed_again_by_a_member)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "node-bin/purges-read-by-editors"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_reads_the_purge_record_and_may_purge_follows_the_rule)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''    if !who.owner {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "node-bin/may-purge-hard-coded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_reads_the_purge_record_and_may_purge_follows_the_rule)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''            "may_purge": policy.may_purge(r, who.owner, now),'''
+replace = '''            "may_purge": false,'''
+
+# B2 review fixes.
+
+[[mutant]]
+id = "node-bin/purge-leaves-a-reader-copy"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_during_a_purge_keeps_no_copy)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        if outcome == PurgeOutcome::Purged {
+            self.docs.write().await.remove(&doc_name);'''
+replace = '''        if outcome == PurgeOutcome::Purged {'''
+
+[[mutant]]
+id = "node-bin/compaction-guard-only-unwritten"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(compaction_never_stores_a_document_storage_no_longer_holds)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+replace = '''        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+
+[[mutant]]
+id = "node-bin/restore-overtaken-by-purge"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_overtaken_by_a_purge_fails)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin.rs"
+find = '''        if conn.change_count() == 0
+'''
+replace = '''        if false
+'''
+
+[[mutant]]
+id = "node-bin/purge-keeps-the-editor-origin"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''    super::editor_record::forget(conn, doc_name)?;'''
+replace = '''    let mut s = conn.prepare("DELETE FROM doc_editors WHERE doc_name = ?1")?;
+    s.bind((1, doc_name))?;
+    s.next()?;'''

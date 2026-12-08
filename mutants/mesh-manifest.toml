@@ -60,8 +60,8 @@ ref = "Hayden 2026-11-29: a refused node-list change ends the session"
 [[mutant.edit]]
 file = "daemon/src/dialer.rs"
 find = '''            | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }
-            | mae_daemon::storage::StorageError::InBin { .. }),'''
-replace = '''            | mae_daemon::storage::StorageError::InBin { .. }),'''
+            | mae_daemon::storage::StorageError::InBin { .. }'''
+replace = '''            | mae_daemon::storage::StorageError::InBin { .. }'''
 
 [[mutant]]
 id = "mesh-manifest/relayed-op-not-verified"
