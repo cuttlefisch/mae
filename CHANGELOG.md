@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.287] - 2026-12-08
+
+
+
+
+### Assets
+
+- Regenerate the ADR KB checksum after merging main ([b9dba4b](https://github.com/cuttlefisch/mae/commit/b9dba4b5b31ed720fac938eda8c935af129ad864))
+
+### Mutants
+
+- Re-anchor the reserved-ID mutants, declare one for "-" ([82a472b](https://github.com/cuttlefisch/mae/commit/82a472b39ca3fb318b71e3e58fa53276a99aa08d))
+
+### Site
+
+- Reserve "-", the browser client's views segment ([b7c5c55](https://github.com/cuttlefisch/mae/commit/b7c5c5595d2476c57ada9e62527650682c3adee9))
+
 ## [0.14.286] - 2026-12-08
 
 
@@ -10,6 +27,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - Periodic checks over assembled evidence, and coverage per run ([a32df8a](https://github.com/cuttlefisch/mae/commit/a32df8a53d7acb477348a1a3a724ec08f0195343))
+
+### Miscellaneous
+
+- Bump version to 0.14.286 ([fb8ef2b](https://github.com/cuttlefisch/mae/commit/fb8ef2b08846dfb6c0506bd337d0cbbe620de974))
 
 ### Verify
 
