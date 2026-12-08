@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.285] - 2026-12-08
+
+
+
+
+### Floors
+
+- Centre a rack on its devices; never lose a floor's name ([5af2539](https://github.com/cuttlefisch/mae/commit/5af25396a51155a5aa8f17783aba4b840c54967c))
+- Place a floor's name as wide as it is drawn ([0aa1175](https://github.com/cuttlefisch/mae/commit/0aa1175a7109e958d38f3554e6095347ad9444ff))
+
 ## [0.14.284] - 2026-12-08
 
 
@@ -10,6 +20,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - ADR-125, the node bin, and its API fixtures ([f1a0bcc](https://github.com/cuttlefisch/mae/commit/f1a0bccc51d930275af63bcec2ea3fe766b5e174))
+
+### Miscellaneous
+
+- Bump version to 0.14.284 ([1a13559](https://github.com/cuttlefisch/mae/commit/1a13559ec34a2ce7086540f5e3df1f07bea4efd1))
 
 ### Bin
 
@@ -185,11 +199,11 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
-- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 - ADR-124, attribution of changes to agents and attested people ([f63bc5d](https://github.com/cuttlefisch/mae/commit/f63bc5d8538710e91aff205799ca0e3a679700c0))
 - ADR-124, delegation bounds are set per deployment ([8ae8842](https://github.com/cuttlefisch/mae/commit/8ae88426a1123d761346af3c00eb26c8a86b7872))
 - ADR-124, attestation by a fresh second-factor sign-in ([bd06d37](https://github.com/cuttlefisch/mae/commit/bd06d375720f106cee5c514078ea3e5cbb6e98a7))
 - ADR-124 accepted (design) ([ef4c1e6](https://github.com/cuttlefisch/mae/commit/ef4c1e672909dfdbeea7ccfe5df460003996d51c))
+- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 
 ### Testing
 
@@ -205,12 +219,12 @@ All notable changes to this project will be documented in this file.
 
 ### Verify
 
+- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
+- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 - Assemble evidence from a store of captures ([a17d12c](https://github.com/cuttlefisch/mae/commit/a17d12c53acbdc2edd2588e8cb58a012a772e93a))
 - Close evidence kinds only where a capture enumerated ([49f8250](https://github.com/cuttlefisch/mae/commit/49f8250b3a9af16dda3ae485833d0b5c30bccba4))
 - Assembler review fixes — manifests, unreadable scopes, troubled captures ([acbb2ee](https://github.com/cuttlefisch/mae/commit/acbb2ee95c272264eb1008854e89eed92b88df4f))
 - What may hide a capture voids closures; stricter outputs ([a7f0296](https://github.com/cuttlefisch/mae/commit/a7f02969d951302a712f4675c684f61a57b17a83))
-- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
-- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 
 ## [0.14.276] - 2026-12-07
 
