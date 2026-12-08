@@ -54,49 +54,18 @@ impl Editor {
                 let buf_idx = self.active_buffer_idx();
                 if self.buffers[buf_idx].kind != crate::BufferKind::Shell {
                     self.set_status("Not a shell buffer");
+                } else if self.is_ai_originated_dispatch() {
+                    // An agent's request opens now, inside its dispatch scope
+                    // (which keeps it off the agent's own window), from the
+                    // screen cache: the agent reads history with its own
+                    // tools.
+                    let lines = self.shell.viewports.get(&buf_idx).cloned();
+                    self.open_shell_select(buf_idx, lines.unwrap_or_default());
                 } else {
-                    // Read scrollback from cached shell viewport data.
-                    let content = if let Some(viewport) = self.shell.viewports.get(&buf_idx) {
-                        viewport.join("\n")
-                    } else {
-                        String::new()
-                    };
-
-                    if content.is_empty() {
-                        self.set_status("No shell output to select");
-                    } else {
-                        // Reuse an existing *shell-select* buffer or create one.
-                        let existing = self.buffers.iter().position(|b| b.name == "*shell-select*");
-                        let new_idx = if let Some(i) = existing {
-                            self.buffers[i].replace_contents(&content);
-                            self.buffers[i].read_only = true;
-                            self.buffers[i].kind = crate::BufferKind::ShellSelect;
-                            i
-                        } else {
-                            let mut buf = crate::buffer::Buffer::new();
-                            buf.replace_contents(&content);
-                            buf.name = "*shell-select*".into();
-                            buf.kind = crate::BufferKind::ShellSelect;
-                            buf.modified = false;
-                            buf.read_only = true;
-                            self.buffers.push(buf);
-                            self.buffers.len() - 1
-                        };
-
-                        // Record the shell buffer as alternate so close returns to it.
-                        self.vi.alternate_buffer_idx = Some(buf_idx);
-                        self.display_buffer(new_idx);
-                        // Move cursor to end of buffer so user sees most recent output.
-                        let line_count = self.buffers[new_idx].display_line_count();
-                        if line_count > 0 {
-                            let win = self.window_mgr.focused_window_mut();
-                            win.cursor_row = line_count.saturating_sub(1);
-                        }
-                        self.mark_full_redraw();
-                        self.set_status(
-                            "Shell select mode — use v to select, y to yank, q/Esc to exit",
-                        );
-                    }
+                    // The event loop owns the terminal: it reads the whole
+                    // history, scrollback included, and opens the select
+                    // buffer with it (`open_shell_select`).
+                    self.shell.select = Some(buf_idx);
                 }
             }
             "close-shell-select" => {
@@ -166,5 +135,54 @@ impl Editor {
         }
         self.mark_full_redraw();
         Some(true)
+    }
+
+    /// Open `*shell-select*` over the shell at `shell_idx`, holding `lines`:
+    /// the shell's whole history, scrollback and screen, as the event loop
+    /// read it for a `shell-select-mode` request (#1234). The cursor starts
+    /// on the last line of output. Nothing opens if the user has moved to
+    /// another buffer since the request.
+    pub fn open_shell_select(&mut self, shell_idx: usize, mut lines: Vec<String>) {
+        if self.active_buffer_idx() != shell_idx
+            || self.buffers.get(shell_idx).map(|b| b.kind) != Some(crate::BufferKind::Shell)
+        {
+            return;
+        }
+        // The rows below the prompt that nothing was written to.
+        while lines.last().is_some_and(|l| l.is_empty()) {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            self.set_status("No shell output to select");
+            return;
+        }
+        let content = lines.join("\n");
+
+        // Reuse an existing *shell-select* buffer or create one.
+        let existing = self.buffers.iter().position(|b| b.name == "*shell-select*");
+        let new_idx = if let Some(i) = existing {
+            self.buffers[i].replace_contents(&content);
+            self.buffers[i].read_only = true;
+            self.buffers[i].kind = crate::BufferKind::ShellSelect;
+            i
+        } else {
+            let mut buf = Buffer::new();
+            buf.replace_contents(&content);
+            buf.name = "*shell-select*".into();
+            buf.kind = crate::BufferKind::ShellSelect;
+            buf.modified = false;
+            buf.read_only = true;
+            self.buffers.push(buf);
+            self.buffers.len() - 1
+        };
+
+        // Record the shell buffer as alternate so close returns to it.
+        self.vi.alternate_buffer_idx = Some(shell_idx);
+        self.display_buffer(new_idx);
+        let line_count = self.buffers[new_idx].display_line_count();
+        let win = self.window_mgr.focused_window_mut();
+        win.cursor_row = line_count.saturating_sub(1);
+        self.mark_full_redraw();
+        self.set_status("Shell select mode — use v to select, y to yank, q/Esc to exit");
     }
 }
