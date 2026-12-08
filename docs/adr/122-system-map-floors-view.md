@@ -1032,3 +1032,27 @@ region, which fills the stage, and with it removed every test still passed on ev
 `stack-mount`'s `reveal` tests: a device's floor focused, the device selected and on the line of sight; a room's
 own region centred and framed closer than its floor; a folded element opened on a 160 × 110 stage; an unknown id
 changing nothing. Each was shown to fail with the step it guards removed.
+
+## Amendment 7 (2026-12-08): a rack's devices, and floor names that are never lost
+
+A host embedding the stack view found two regressions from Amendment 5. Both came from putting things on the
+floor where they are drawn, and both are fixed without changing that.
+
+- **Centring on a rack lands on its devices.** In the merged stack a rack's items stand in its group on their own
+  floor (a switch on Network), not in its region on Physical. `thinIn(rack)` measured those items, but `centreOn`
+  centred on the rack's own place, so "Show its devices" zoomed to the devices' click size over empty space. A
+  rack is now centred on the middle of its drawn items on the floor of the thinnest. Its own place is used only
+  when it has none drawn. A second call stays on the same items.
+- **No floor name is lost.** Amendment 4 promised it. Amendment 5's front-edge placement kept floor names off
+  nodes' targets and dropped one when all four of its places were taken. On a dense model that dropped Services
+  at 1366 px and four of five names at 600 px. The label pass gains `keep`: a kept label with no free place takes
+  its first place on screen clear of other labels, and else its first place on screen. A floor name is kept, so
+  it can now cover a node's target. Only the screen's edge can still hide it.
+
+**Proven by:**
+- `stack-mount`'s cross-floor rack test, on the inventory estate with rack s1 holding only its switch: centring
+  lands within the target clamp of the switch. The previous centring missed by 11 units.
+- Every floor's name at Home at 1366, 900 and 600 px, under a fake that projects as the WebGL renderer does. It
+  fails without `keep`.
+- `stack-labels-grid`'s `keep` tests: a direct case, and a seeded property (never lost while a place is on screen,
+  over labels only when no place is clear of them, equal to the brute-force pass). It fails without the fallback.

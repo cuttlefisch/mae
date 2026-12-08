@@ -10,6 +10,12 @@ export interface LabelCandidate {
     /** Placed even over others (the selection, the pin). Still not placed off-screen. */
     force?: boolean;
     /**
+     * Never lost (a floor's name): when none of its places is free, it takes
+     * the first of them wholly on screen that overlaps no label placed before
+     * it, else the first wholly on screen, over the hit targets if it must.
+     */
+    keep?: boolean;
+    /**
      * Takes clicks, so it is not placed over a hit target (unless forced):
      * `true`, no part of it; `"centre"`, not its centre (it is drawn under the
      * targets, so they keep their clicks where it overlaps them).
@@ -50,7 +56,8 @@ export declare function overlaps(a: PlacedLabel, b: PlacedLabel): boolean;
 /**
  * Place labels greedily, in `order`: a candidate wholly inside the viewport
  * is placed when it is forced, or overlaps no label placed before it and,
- * when it is clickable, no box in `targets`. Returns the placed labels in
+ * when it is clickable, no box in `targets`; a kept one, with no such place,
+ * takes its first place on screen clear of labels, else its first on screen. Returns the placed labels in
  * placement order. Forced labels may overlap each other and any target.
  */
 export declare function placeLabels(candidates: readonly LabelCandidate[], width: number, height: number, targets?: readonly PlacedLabel[]): PlacedLabel[];

@@ -1050,6 +1050,31 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   }
 
   /**
+   * Where a rack's devices are drawn: the middle of its items on the floor of
+   * the thinnest. Since the stack view a rack's items stand in its group on
+   * their own floor (a switch on Network), not in its region on Physical, so
+   * centring on the rack's region would zoom in on neither. Undefined for a
+   * rack with no drawn items, or no rack.
+   */
+  function itemsCentre(rackId: string): P3 | undefined {
+    const drawn = (rackItems.get(rackId) ?? [])
+      .map((id) => sceneNode.get(id))
+      .filter((sn): sn is SceneNode => sn?.blocks !== undefined);
+    let thin: SceneNode | undefined;
+    let min = Number.POSITIVE_INFINITY;
+    for (const sn of drawn) {
+      const t = blockHit(sn)?.thickness ?? 0;
+      if (thin === undefined || t < min) [thin, min] = [sn, t];
+    }
+    if (thin === undefined) return undefined;
+    const on = drawn.filter((sn) => sn.floor === thin.floor);
+    const xs = on.map((sn) => sn.base[0]);
+    const zs = on.map((sn) => sn.base[2]);
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+    return [mid(xs), thin.base[1], mid(zs)];
+  }
+
+  /**
    * A rack item's target (B9): its top block's top face on screen, the part
    * a reader sees, so it never covers a neighbour's (hit-box.ts).
    */
@@ -1154,6 +1179,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         ...own!.box,
         priority: PRIORITY.layer,
         clickable: true,
+        // a floor's name is never lost (Amendment 4): over a target if it must
+        keep: true,
         alts: alts.map((a) => a.box),
       });
       where.set(id, {
@@ -1819,7 +1846,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       useCamera(clampCamera({ ...camera, ...c }, bounds), true);
     },
     centreOn(id) {
-      const point = standsAt(id);
+      // a rack: where its devices are drawn, which its region is not
+      const point = itemsCentre(id) ?? standsAt(id);
       if (!point) return;
       const t = thinnest(id);
       // finite: the camera drops a gesture holding Infinity, centring and all

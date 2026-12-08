@@ -97,3 +97,23 @@ export function tiny(
     links: links.map(([from, to]) => ({ from, to, rel: "uses" })),
   });
 }
+
+/**
+ * `doc` without the nodes `gone`: every array entry that names one (a node,
+ * a link, a port link, a member) and every key that is one (an anchor) is
+ * dropped, so the model still parses.
+ */
+export function withoutNodes(doc: unknown, gone: readonly string[]): unknown {
+  const names = (x: unknown) => gone.some((id) => JSON.stringify(x).includes(JSON.stringify(id)));
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.filter((x) => !names(x)).map(walk);
+    if (v && typeof v === "object")
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([k]) => !gone.includes(k))
+          .map(([k, x]) => [k, walk(x)]),
+      );
+    return v;
+  };
+  return walk(doc);
+}
