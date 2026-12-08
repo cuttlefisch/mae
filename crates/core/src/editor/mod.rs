@@ -320,6 +320,10 @@ pub struct ShellIntents {
     pub inputs: Vec<(usize, String)>,
     /// Pending scroll amount. Positive = up, negative = down, zero = bottom.
     pub scroll: Option<i32>,
+    /// Pending `shell-select-mode`: the shell buffer whose whole history the
+    /// event loop reads (it owns the terminal) and hands to
+    /// [`super::Editor::open_shell_select`].
+    pub select: Option<usize>,
     /// Pending mouse click: (row, col, button).
     pub click: Option<(usize, usize, crate::input::MouseButton)>,
     /// Pending mouse drag position: (row, col).

@@ -339,6 +339,8 @@ pub fn manage_shell_lifecycle(
         }
     }
 
+    drain_shell_select(editor, shell_terminals);
+
     // Drain pending shell mouse drag.
     if let Some((row, col)) = editor.shell.drag.take() {
         let buf_idx = editor.active_buffer_idx();
@@ -377,6 +379,28 @@ pub fn manage_shell_lifecycle(
         .shell
         .viewport_cwds
         .retain(|idx, _| shell_terminals.contains_key(idx));
+}
+
+/// A pending `shell-select-mode`: read the shell's whole history, scrollback
+/// included, once, here where the terminal lives, and open the select buffer
+/// with it (#1234). A shell with no terminal falls back to its cached screen.
+fn drain_shell_select(
+    editor: &mut Editor,
+    shell_terminals: &HashMap<usize, mae_shell::ShellTerminal>,
+) {
+    let Some(buf_idx) = editor.shell.select.take() else {
+        return;
+    };
+    let lines = match shell_terminals.get(&buf_idx) {
+        Some(shell) => shell.read_history(),
+        None => editor
+            .shell
+            .viewports
+            .get(&buf_idx)
+            .cloned()
+            .unwrap_or_default(),
+    };
+    editor.open_shell_select(buf_idx, lines);
 }
 
 /// Update theme colors on all live shell terminals.
