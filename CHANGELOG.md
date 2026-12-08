@@ -2,10 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.291] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-125 Amendment 3, what B3 built; the bin fixtures are built ([a5f189d](https://github.com/cuttlefisch/mae/commit/a5f189d4464914f932d198b78fc1c15ff43593a9))
+
+### Daemon
+
+- Check the E2E bin rows themselves; never ask for an empty bin page ([094b6fa](https://github.com/cuttlefisch/mae/commit/094b6fa0d7713cf8e29d8cfaaf9f0fe0ecd3d3e0))
+- Refuse a switch to E2E over a titled bin row or purge record ([7df9016](https://github.com/cuttlefisch/mae/commit/7df9016ee85fcda99bceadf96b9e58b279869b56))
+
 ## [0.14.290] - 2026-12-08
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.290 ([2341ed1](https://github.com/cuttlefisch/mae/commit/2341ed172dedbf50d05203f615c450898d2dbbf0))
 
 ### Verify
 
