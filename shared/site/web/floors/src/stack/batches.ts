@@ -639,6 +639,24 @@ export interface Bounds {
 const TALLEST = Math.max(...SHAPES.map((s) => SHAPE_DIMS[s].height));
 
 /**
+ * A rectangle's eight corners on a slab at height `y`: from the slab's
+ * underside to the top of the tallest solid, as slabCorners spans its floor.
+ * What `reveal` frames for a region (reveal.ts).
+ */
+export function rectCorners(y: number, r: { x: number; z: number; w: number; d: number }): P3[] {
+  const out: P3[] = [];
+  for (const h of [y - SLAB_THICKNESS / 2, y + SLAB_THICKNESS / 2 + TALLEST])
+    for (const [x, z] of [
+      [r.x, r.z],
+      [r.x + r.w, r.z],
+      [r.x + r.w, r.z + r.d],
+      [r.x, r.z + r.d],
+    ] as const)
+      out.push([x, h, z]);
+  return out;
+}
+
+/**
  * A floor's eight corners: its slab's underside, and the top of the tallest
  * solid that can stand on it. What Home frames, and what a floor's label
  * keeps clear of.

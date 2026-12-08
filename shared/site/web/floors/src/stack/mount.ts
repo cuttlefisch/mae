@@ -18,6 +18,7 @@ import type { Filters } from "../selection";
 import {
   cameraPose,
   placeInstances,
+  rectCorners,
   slabCorners,
   rectCentre,
   regionBlocks,
@@ -87,6 +88,7 @@ import {
 } from "./pack";
 import { splitAway } from "./away";
 import { DEFAULT_MERGE, mergeLayers, type Merge } from "./l2merge";
+import { revealRegion } from "./reveal";
 import { createThreeRenderer } from "./three-renderer";
 import { createHere } from "./here-dom";
 import { createHereToggle, loadHere, saveHere } from "./switches";
@@ -268,6 +270,17 @@ export interface StackHandle {
    * faceplate (B12). An unknown id does nothing.
    */
   centreOn(id: string): void;
+  /**
+   * Take the reader to an element (Amendment 6): focus the floor it is drawn
+   * on (in the merged model), select it, and frame at the Home angles its own
+   * region, or else the innermost region around it (its room or rack), and
+   * then centre on the element itself when it is inside that region. On a
+   * stage too small for that framing to open the element's collapsed region,
+   * it zooms in further until it opens (or the zoom's limit). It never opens
+   * a faceplate. An id the view does not draw does nothing: the selection and
+   * the camera stay as they were.
+   */
+  reveal(id: string): void;
   /**
    * Open a device's faceplate (B12), or close it with null: in the view's
    * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
@@ -1816,6 +1829,27 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const zoom = open ?? thin;
       gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true);
       if (byId.has(id) && hasFaceplate(id)) openPlate(id);
+    },
+    reveal(id) {
+      const floor = floorOf(id);
+      const point = standsAt(id);
+      const slab = floor === undefined ? undefined : floorById.get(floor);
+      if (floor === undefined || point === undefined || slab === undefined) return;
+      handle.focus(floor);
+      handle.select(id);
+      const r = revealRegion(scene.regions, floor, id, point);
+      if (r)
+        useCamera(homeCamera({ ...bounds, hull: rectCorners(slab.y, r) }, cameraView()), false);
+      // a small stage can leave it folded into a count at that framing: zoom on until it opens.
+      // (A rack's devices need no such step: its own region fills the stage.)
+      const zoom = zoomUntilOpen((c) => isFolded(c, id), camera.zoom);
+      // inside its region (a machine in its rack or room), it ends in the middle of the stage
+      const centre = zoom !== undefined || r?.id !== id;
+      if (
+        !centre ||
+        !gesture({ kind: "centre", point, ...(zoom !== undefined ? { zoom } : {}) }, true)
+      )
+        useCamera(camera, true);
     },
     faceplate(id) {
       openPlate(id);

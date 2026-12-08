@@ -136,6 +136,17 @@ export interface StackHandle {
      */
     centreOn(id: string): void;
     /**
+     * Take the reader to an element (Amendment 6): focus the floor it is drawn
+     * on (in the merged model), select it, and frame at the Home angles its own
+     * region, or else the innermost region around it (its room or rack), and
+     * then centre on the element itself when it is inside that region. On a
+     * stage too small for that framing to open the element's collapsed region,
+     * it zooms in further until it opens (or the zoom's limit). It never opens
+     * a faceplate. An id the view does not draw does nothing: the selection and
+     * the camera stay as they were.
+     */
+    reveal(id: string): void;
+    /**
      * Open a device's faceplate (B12), or close it with null: in the view's
      * panel, or by `onFaceplate` with `faceplate: "host"`. An id with no port
      * table closes it.

@@ -1004,3 +1004,31 @@ and Home view:
 `stack-l2merge`, `lit`, `inspect-node`, and `stack-where-home`, whose oracle for `whereIs` is
 written apart from the code and agrees with it on every node of 200 seeded random models; the browser test
 checks each click lands on its node. On the producer side, `floor_model_tests` covers `external`.
+
+## Amendment 6 (2026-12-08): taking the reader to an element
+
+A host's "Show on the map" (a node's page linking into the floors view) has to land on the machine itself.
+`select` does not move the camera, and `focus` frames a whole floor, where a host in a dense room is still a few
+pixels. The handle gains **`reveal(id)`**:
+
+- It **focuses the floor the element is drawn on**, in the merged model (a data link node is on the network floor
+  once Amendment 5 folds it), and **selects it**.
+- It **frames a region at the Home angles**: the element's own region when it has one on that floor (a room, a
+  rack), else the innermost region around where it stands (the rack or room a machine is in). The framing is
+  `homeCamera` with that region's corners, from the slab's underside to the tallest solid, in place of the
+  stack's. The smallest region holding the point is the innermost, because regions on one floor nest or stand
+  apart and never cross; a test holds that on every fixture scene, merged and not.
+- An element **inside** that region (a machine in its rack) then **ends in the middle of the stage**, at the
+  same zoom.
+- On a stage too small for that framing to open the element's collapsed region (B11, with `collapseSmall`), it
+  **zooms on until it opens**, up to the zoom's limit, as `centreOn` does.
+- It **never opens a faceplate**, and an id the view does not draw does **nothing**: the selection and the camera
+  stay as they were. A host offers the link only when the merged model draws the id.
+
+`centreOn`'s step that zooms until a rack's devices are clickable is not repeated: a rack revealed frames its own
+region, which fills the stage, and with it removed every test still passed on every stage size tried.
+
+**Proven by:** `stack-reveal` (the region choice as data, the nesting property, `rectCorners`) and
+`stack-mount`'s `reveal` tests: a device's floor focused, the device selected and on the line of sight; a room's
+own region centred and framed closer than its floor; a folded element opened on a 160 × 110 stage; an unknown id
+changing nothing. Each was shown to fail with the step it guards removed.
