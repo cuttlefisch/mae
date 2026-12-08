@@ -43,6 +43,7 @@ use crate::assemble_close::{
     closures, evidence_kind, CaptureFacts, Closed, Closures, NotClosed, Pair, Reading, Scope,
     Trouble, CHECK_ATTRS, CHECK_KIND,
 };
+use crate::assemble_domain::{check_domains, DomainCount, DomainDecl, Partition};
 use crate::model::{nfc, strict_json};
 
 /// The format tag of a capture's `manifest.json`.
@@ -93,6 +94,9 @@ pub struct ClaimDecl {
 pub struct Claims {
     pub format: String,
     pub claims: BTreeMap<String, ClaimDecl>,
+    /// Parts of map kinds a source may read alone (`assemble_domain`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub domains: BTreeMap<String, DomainDecl>,
 }
 
 /// One record as a capture states it.
@@ -256,6 +260,9 @@ pub struct Log {
     /// What the store holds that may be a capture but could not be read
     /// as one (see [`Files::unread`]). Any voids every closure.
     pub unread: usize,
+    /// Every part of every kind that has domains, with how many map
+    /// objects it holds; `domain` null counts those in no domain.
+    pub domains: Vec<DomainCount>,
     /// Evidence kinds closed, and the declared ones left open with why.
     pub closed: Vec<Closed>,
     pub not_closed: Vec<NotClosed>,
@@ -289,6 +296,8 @@ struct MapIndex<'m> {
     /// The schema's kinds that are not relations.
     entity_kinds: BTreeSet<&'m str>,
     objects: &'m [Json],
+    /// Each entity's part of its kind (`assemble_domain`).
+    part: Partition,
 }
 
 impl<'m> MapIndex<'m> {
@@ -322,20 +331,19 @@ impl<'m> MapIndex<'m> {
             relation,
             entity_kinds,
             objects,
+            part: Partition::default(),
         })
     }
 
-    /// How many objects each entity kind has.
-    fn counts(&self) -> BTreeMap<String, usize> {
-        let mut n = BTreeMap::new();
-        for k in self
-            .kind_of
-            .values()
-            .filter(|k| self.entity_kinds.contains(*k))
-        {
-            *n.entry(k.to_string()).or_insert(0) += 1;
-        }
-        n
+    /// Place every entity in its part of its kind.
+    fn partition(&mut self, domains: &BTreeMap<String, DomainDecl>) -> Result<(), String> {
+        self.part = Partition::new(domains, self.objects, &self.entity_kinds)?;
+        Ok(())
+    }
+
+    /// An entity's part of its kind: the kind, or `kind@domain`.
+    fn scope(&self, id: &str) -> &str {
+        self.part.scope(id).unwrap_or(self.kind_of[id])
     }
 
     /// The one entity whose attribute `attr` is the symbol `value`: `Ok`
@@ -682,7 +690,7 @@ impl Ctx<'_, '_> {
         }
         let (verified, why, sha) = self.integrity(&r.file);
         let id = format!("evidence:{}/{i}", self.label);
-        let kind = evidence_kind(self.map.kind_of[asset.as_str()], &r.claim);
+        let kind = evidence_kind(self.map.scope(&asset), &r.claim);
         let attrs = json!({
             "claim": r.claim, "holds": r.holds, "value": value, "method": method,
             "collected_at": at, "verified": verified, "integrity": INTEGRITY,
@@ -781,7 +789,8 @@ pub fn assemble(
     map_sha256: &str,
 ) -> Result<(Json, Log), String> {
     check_claims(claims)?;
-    let map = MapIndex::new(snapshot)?;
+    let mut map = MapIndex::new(snapshot)?;
+    map.partition(&claims.domains)?;
     let instant = snapshot
         .get("instant")
         .and_then(Json::as_i64)
@@ -803,6 +812,7 @@ pub fn assemble(
             unresolved: Vec::new(),
             capture_unresolved: Vec::new(),
             unread: files.unread(),
+            domains: Vec::new(),
             closed: Vec::new(),
             not_closed: Vec::new(),
             snapshot_sha256: None,
@@ -821,7 +831,8 @@ pub fn assemble(
         }
         a.capture(c);
     }
-    let in_scope = map.counts();
+    let in_scope = map.part.in_scope();
+    a.log.domains = map.part.counts();
     let max_age = claims
         .claims
         .iter()
@@ -835,7 +846,23 @@ pub fn assemble(
         unread: a.log.unread,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
-    let snapshot = with_evidence(snapshot, source_kind, a.added, &a.readings, &closing)?;
+    // Every part of a kind that has domains is declared for every claim,
+    // read or not: a family (`crate::family`) reaches the parts the
+    // snapshot declares, and must not skip one nobody read.
+    let parts: Vec<Pair> = map
+        .part
+        .parts()
+        .into_iter()
+        .flat_map(|p| claims.claims.keys().map(move |c| (p.clone(), c.clone())))
+        .collect();
+    let snapshot = with_evidence(
+        snapshot,
+        source_kind,
+        a.added,
+        &a.readings,
+        &closing,
+        &parts,
+    )?;
     a.log.closed = closing.closed;
     a.log.not_closed = closing.not_closed;
     Ok((snapshot, a.log))
@@ -850,12 +877,7 @@ fn check_claims(claims: &Claims) -> Result<(), String> {
         ));
     }
     for (name, d) in &claims.claims {
-        let ok = name.len() <= 64
-            && name.starts_with(|c: char| c.is_ascii_lowercase())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        if !ok {
+        if !plain_name(name) {
             return Err(format!(
                 "the claim name {name:?} is not lower-case letters, digits and _"
             ));
@@ -866,7 +888,17 @@ fn check_claims(claims: &Claims) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    check_domains(&claims.domains)
+}
+
+/// A name that can be part of a kind name: lower-case letters, digits and
+/// `_`, starting with a letter, at most 64 bytes.
+pub(crate) fn plain_name(name: &str) -> bool {
+    name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 /// Why a record that became evidence is not clean.
@@ -997,7 +1029,7 @@ impl Assembly<'_, '_> {
                 let to = obj["to"].as_str().unwrap_or_default();
                 self.readings.push(Reading {
                     pair: (
-                        self.map.kind_of[to].to_string(),
+                        self.map.scope(to).to_string(),
                         a["claim"].as_str().unwrap_or_default().to_string(),
                     ),
                     asset: to.to_string(),
@@ -1043,14 +1075,15 @@ impl Assembly<'_, '_> {
         }
         let mut pairs = BTreeSet::new();
         for d in &cap.complete_for {
+            let parts = self.map.part.over(&d.over, &self.map.entity_kinds);
             let why = if !self.claims.claims.contains_key(&d.claim) {
                 Some(format!(
                     "its complete_for names the unregistered claim {:?}",
                     d.claim
                 ))
-            } else if !self.map.entity_kinds.contains(d.over.as_str()) {
+            } else if parts.is_none() {
                 Some(format!(
-                    "its complete_for names {:?}, not an entity kind of the map",
+                    "its complete_for names {:?}, neither an entity kind of the map nor a domain",
                     d.over
                 ))
             } else if at.is_none() {
@@ -1062,7 +1095,9 @@ impl Assembly<'_, '_> {
                 self.refuse(label, None, why);
                 return (at, BTreeSet::new());
             }
-            pairs.insert((d.over.clone(), d.claim.clone()));
+            for part in parts.into_iter().flatten() {
+                pairs.insert((part, d.claim.clone()));
+            }
         }
         (at, pairs)
     }
@@ -1077,6 +1112,7 @@ fn with_evidence(
     evidence: Vec<Json>,
     readings: &[Reading],
     closing: &Closures,
+    parts: &[Pair],
 ) -> Result<Json, String> {
     let mut out = snapshot.clone();
     let kinds = out
@@ -1097,12 +1133,16 @@ fn with_evidence(
         .iter()
         .map(|r| &r.pair)
         .chain(&closing.declared)
+        .chain(parts)
         .collect();
     let mut new_kinds: Vec<(String, Json)> = pairs
         .into_iter()
-        .map(|(asset, claim)| {
+        .map(|(part, claim)| {
+            // A part (`kind@domain`) is of its kind; no entity kind's own
+            // name holds `@` (`Partition::new`).
+            let asset = part.split_once('@').map_or(part.as_str(), |(k, _)| k);
             let decl = json!({"from": source_kind, "to": asset, "attrs": attrs(&EVIDENCE_ATTRS)});
-            (evidence_kind(asset, claim), decl)
+            (evidence_kind(part, claim), decl)
         })
         .collect();
     if !closing.checks.is_empty() {

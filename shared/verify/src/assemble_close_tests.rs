@@ -15,10 +15,10 @@ use crate::model::Snapshot;
 use crate::report::{run, Catalogue, Requirement, Verdict};
 
 /// 2026-12-07T10:31:00Z; the map's instant is 60,540 s later.
-const T: i64 = 1_796_639_460;
-const INSTANT: i64 = 1_796_700_000;
+pub(crate) const T: i64 = 1_796_639_460;
+pub(crate) const INSTANT: i64 = 1_796_700_000;
 
-fn utc(t: i64) -> String {
+pub(crate) fn utc(t: i64) -> String {
     let (d, s) = (t.div_euclid(86_400), t.rem_euclid(86_400));
     // 2026-12-07 is day 20,794 since the epoch; these tests stay within it
     // and the next few days of December.
@@ -32,7 +32,7 @@ fn utc(t: i64) -> String {
 }
 
 /// A capture's manifest.json at time `at`, declaring `complete`.
-fn cap(at: i64, complete: Json, records: Json) -> Vec<u8> {
+pub(crate) fn cap(at: i64, complete: Json, records: Json) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "format": "maeverify-capture/1", "source": "src:vcenter", "method": "observed",
         "collected_at": utc(at), "records": records, "complete_for": complete
@@ -54,7 +54,7 @@ fn full(at: i64) -> Vec<u8> {
 
 /// Every file verifies; each capture's manifest.json is listed at the hash
 /// of its bytes, unless named in `bad`; `unlisted` counts per capture.
-struct Store<'a> {
+pub(crate) struct Store<'a> {
     manifests: BTreeMap<&'a str, String>,
     bad: Vec<&'a str>,
     unlisted: BTreeMap<&'a str, usize>,
@@ -63,7 +63,7 @@ struct Store<'a> {
 }
 
 impl<'a> Store<'a> {
-    fn of(caps: &[(&'a str, &[u8])]) -> Store<'a> {
+    pub(crate) fn of(caps: &[(&'a str, &[u8])]) -> Store<'a> {
         Store {
             manifests: caps.iter().map(|(l, b)| (*l, sha256_hex(b))).collect(),
             bad: Vec::new(),
@@ -98,7 +98,12 @@ impl Files for Store<'_> {
 /// Captures by label, with their manifest.json bytes.
 type Caps<'a> = Vec<(&'a str, &'a [u8])>;
 
-fn assemble_all(m: &Json, c: &Claims, caps: &[(&str, &[u8])], files: &dyn Files) -> (Json, Log) {
+pub(crate) fn assemble_all(
+    m: &Json,
+    c: &Claims,
+    caps: &[(&str, &[u8])],
+    files: &dyn Files,
+) -> (Json, Log) {
     let caps: Vec<Capture> = caps
         .iter()
         .map(|(label, manifest)| Capture { label, manifest })

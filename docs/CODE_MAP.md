@@ -658,10 +658,12 @@ Source: `shared/verify/src/lib.rs`
 | `api` | mod |
 | `assemble` | mod |
 | `assemble_close` | mod |
+| `assemble_domain` | mod |
 | `assemble_fs` | mod |
 | `basis` | mod |
 | `cert` | mod |
 | `define` | mod |
+| `family` | mod |
 | `formula` | mod |
 | `kb` | mod |
 | `kernel` | mod |
