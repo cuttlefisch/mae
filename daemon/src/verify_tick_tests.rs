@@ -191,6 +191,7 @@ async fn a_check_starts_when_due_and_never_twice_at_once() {
             catalogue,
             level: None,
             interval_secs: 60,
+            evidence: None,
         }],
     };
     assert_eq!(settings.issues(), Vec::<String>::new());

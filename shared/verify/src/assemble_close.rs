@@ -163,6 +163,8 @@ pub(crate) struct Scope<'a> {
     pub max_age: &'a BTreeMap<String, i64>,
     /// How many things in the store may be a capture but could not be read.
     pub unread: usize,
+    /// How many hidden folders hold a capture not yet published.
+    pub unpublished: usize,
 }
 
 pub(crate) fn closures(scope: &Scope, captures: &[CaptureFacts], readings: &[Reading]) -> Closures {
@@ -233,6 +235,12 @@ fn close(
         return Err(format!(
             "voided: {} thing(s) in the store may be a capture but could not be read as one",
             scope.unread
+        ));
+    }
+    if scope.unpublished > 0 {
+        return Err(format!(
+            "voided: {} hidden folder(s) in the store hold a capture not yet published",
+            scope.unpublished
         ));
     }
     if let Some(c) = captures.iter().find(|c| c.trouble.after(as_of)) {

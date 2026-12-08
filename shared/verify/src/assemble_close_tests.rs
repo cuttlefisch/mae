@@ -60,6 +60,7 @@ pub(crate) struct Store<'a> {
     unlisted: BTreeMap<&'a str, usize>,
     changed: Vec<(&'a str, &'a str)>,
     unread: usize,
+    unpublished: usize,
 }
 
 impl<'a> Store<'a> {
@@ -70,6 +71,7 @@ impl<'a> Store<'a> {
             unlisted: BTreeMap::new(),
             changed: Vec::new(),
             unread: 0,
+            unpublished: 0,
         }
     }
 }
@@ -80,6 +82,9 @@ impl Files for Store<'_> {
     }
     fn unread(&self) -> usize {
         self.unread
+    }
+    fn unpublished(&self) -> usize {
+        self.unpublished
     }
     fn state(&self, capture: &str, file: &str) -> FileState {
         let listed = match file {
@@ -294,6 +299,21 @@ fn each_reason_leaves_the_pair_open_and_says_why() {
             vec![("s/full", &full_t)],
             Box::new(|s| s.unread = 1),
             "may be a capture but could not be read",
+        ),
+        (
+            "withheld",
+            vec![
+                ("s/full", &full_t),
+                ("s/Zx9Qm2Lp8Rt4Vw6Yb1Nc3Kd5Hf7Jg0Ts", &spot),
+            ],
+            Box::new(|_| {}),
+            "voided by capture (withheld: it looks like a credential)",
+        ),
+        (
+            "unpublished",
+            vec![("s/full", &full_t)],
+            Box::new(|s| s.unpublished = 1),
+            "hold a capture not yet published",
         ),
     ];
     for (name, caps, setup, why) in cases {

@@ -390,6 +390,15 @@ for every run.
 - **The read is D10's.** The store is read whole by the same code `kb_verify` uses
   (`mae_verify::kb`, a feature of this crate, not a copy). A KB attached to its org files is read as
   incomplete. The run is decided at the time of the read, and its time is recorded.
+- **Evidence is assembled on every run** when a check names it (a claims registry and stores, as
+  for `mae-verify assemble`, by the same function). The projected map is the base, the run's instant
+  is the assembly's, and the stores are read again each time, so a record ages out between runs and a
+  file changed since it was listed stops verifying. Evidence that cannot be assembled is an error
+  record, never a decision over the bare map. This is how an item's done condition, a catalogue
+  entry, is re-decided every night (D7).
+- **Each decided run reports coverage** beside its verdicts: whether the records each requirement's
+  procedures must leave are present, stale or missing. A pass and full coverage together are what
+  "done" means; neither alone is.
 - **What the daemon cannot read, it does not judge.** A KB that is end-to-end encrypted, by its signed
   op-log or its collection's own flag, gives an error record, and so does a shared KB whose collection
   cannot be loaded. The daemon holds no key to such content, and a projection of ciphertext would be
