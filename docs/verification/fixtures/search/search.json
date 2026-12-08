@@ -6,8 +6,8 @@
   "Whitespace: in the text and in the query, any run of whitespace (line breaks and tabs included) is one space. mae-org's text writes a paragraph break as one line break, like a line break inside a paragraph, so a phrase across two paragraphs is not pinned here.",
   "S1, the query: text between a pair of double quotes is one phrase; the rest is split into words on whitespace; an unpaired quote is ignored; empty terms are dropped. A page matches when every term, folded, is a substring of its folded title or of its folded body text (a term within one of them; different terms may be in different ones). A query with no terms matches nothing.",
   "S3, ranking: the whole query is its terms, folded, joined by one space. Tier 1: the folded title (trimmed) equals it. Tier 2: the folded title starts with it. Tier 3: every term is in the title. Tier 4: the rest. Within a tier, by folded title (code point order), then by id. The limit (default_limit when a case has none) cuts after ranking.",
-  "S5: first_match is for the first expected page only: the earliest match of any term in its body text (the longer term on a tie), as the original text in NFC; null when the body has no match (the page matched by its title). The excerpt window is not pinned.",
-  "Each case's expected list was written by hand and checked against a separate reference implementation of these rules over mae-org's text; the two agree on every case, and each of twelve wrong readings of the rules (accents kept, ñ kept apart from n, simple lowercasing, no whitespace collapse, no phrases, empty query matching all, a term spanning title and body, no tiers, any-word title tier, unfolded or reversed ties, limit before ranking) fails at least one case, as does searching the raw org source. This file is the source of truth."
+  "S5: first_match is for the first expected page only. Of the terms found in its body text, take the longest by folded length (a quoted phrase is one term); its earliest occurrence, the earliest among terms of that length, is first_match, as the original text in NFC. Null when no term is in the body (the page matched by its title). A longer term found only in the title does not make it null. The excerpt window is not pinned.",
+  "Each case's expected list was written by hand and checked against a separate reference implementation of these rules over mae-org's text; the two agree on every case, and each of fourteen wrong readings of the rules (accents kept, ñ kept apart from n, simple lowercasing, no whitespace collapse, no phrases, empty query matching all, a term spanning title and body, no tiers, any-word title tier, unfolded or reversed ties, limit before ranking, first_match as the earliest of any term or as the longest term overall) fails at least one case, as does searching the raw org source. This file is the source of truth."
  ],
  "default_limit": 20,
  "pages": [
@@ -219,7 +219,7 @@
   {
    "id": "5e000000-0000-4000-8000-000000000054",
    "title": "Camino a la estación",
-   "body": "Diez minutos andando desde la plaza."
+   "body": "Diez minutos andando desde la plaza hasta la estación."
   },
   {
    "id": "5e000000-0000-4000-8000-000000000055",
@@ -448,7 +448,7 @@
     "5e000000-0000-4000-8000-000000000013"
    ],
    "first_match": "simulacro",
-   "why": "Each page has one word in its title and the other in its body: tier 4 for both, so by folded title (procedimiento… before simulacro…)."
+   "why": "Each page has one word in its title and the other in its body: tier 4 for both, so by folded title (procedimiento… before simulacro…). first_match is simulacro: procedimiento is longer but only in 14's title, and a longer term found only in the title does not make it null."
   },
   {
    "case": "word order does not matter",
@@ -470,8 +470,8 @@
     "5e000000-0000-4000-8000-000000000015",
     "5e000000-0000-4000-8000-000000000017"
    ],
-   "first_match": "fire",
-   "why": "Both words in each body; all tier 4, by folded title: alarm, monthly, yearly."
+   "first_match": "drill",
+   "why": "Both words in each body; all tier 4, by folded title: alarm, monthly, yearly. first_match is drill, the longer term, though fire comes first."
   },
   {
    "case": "a phrase needs the words together",
@@ -503,7 +503,7 @@
     "5e000000-0000-4000-8000-000000000015",
     "5e000000-0000-4000-8000-000000000017"
    ],
-   "first_match": "fire",
+   "first_match": "drill",
    "why": "Without its closing quote there is no phrase: two words."
   },
   {
@@ -764,8 +764,8 @@
     "5e000000-0000-4000-8000-000000000056",
     "5e000000-0000-4000-8000-000000000055"
    ],
-   "first_match": "a",
-   "why": "54's title equals the query once folded; 58's starts with it; 57's contains every word; 56 has camino in its title but estacion only in its body, like 55, so both are tier 4, by title. a and la match almost anything: only the ranking keeps the title match first. first_match is the a inside andando, the body's earliest match of any term: matching is by substring."
+   "first_match": "estación",
+   "why": "54's title equals the query once folded; 58's starts with it; 57's contains every word; 56 has camino in its title but estacion only in its body, like 55, so both are tier 4, by title. a and la match almost anything: only the ranking keeps the title match first. first_match is estación, the longest term in the body, not the earlier a inside andando."
   },
   {
    "case": "one word across tiers",
