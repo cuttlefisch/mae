@@ -225,6 +225,13 @@ impl Resolver {
         self
     }
 
+    /// Adds (or replaces) KB node `id` as one in the bin, with the title it
+    /// had ([`Resolver::deleted`], ADR-125 D6).
+    pub fn with_deleted(mut self, id: impl Into<String>, title: impl Into<String>) -> Self {
+        self.deleted.insert(id.into(), title.into());
+        self
+    }
+
     /// [`Resolver::placeholder`].
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();

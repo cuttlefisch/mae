@@ -317,3 +317,71 @@ async fn e2e_switch_cost() {
         }
     }
 }
+
+/// Unlist node `n` of `kb`: the bin hook writes its row, titled as its
+/// document is.
+async fn bin_n(s: &DocStore, kb: &str) -> crate::node_bin::BinRow {
+    let mut c = collection(s, kb).await;
+    let _ = c.remove_node("n");
+    s.apply_update(&kbc(kb), &c.encode_state(), None, BY)
+        .await
+        .unwrap();
+    let rows = s.bin_rows(kb, &["n".to_string()]).await.unwrap();
+    assert_eq!(rows[0].title, "N", "the row holds the plaintext title");
+    rows.into_iter().next().unwrap()
+}
+
+/// The owner's switch to E2E, then the anchor that makes it count: what was
+/// refused, or `None` when the KB is now E2E.
+async fn try_switch(s: &DocStore, kb: &str, owner: &Identity) -> Option<PlaintextHeld> {
+    let mut coll = collection(s, kb).await;
+    let switch = signed_switch_only(&mut coll, kb, owner);
+    s.apply_update(&kbc(kb), &switch, None, BY).await.unwrap();
+    match s
+        .record_kb_anchor_if_absent(kb, owner.public().to_bytes())
+        .await
+    {
+        Ok(true) => {
+            assert!(is_e2e(s, kb).await);
+            None
+        }
+        Err(StorageError::E2eSwitchRefused { held, .. }) => {
+            assert!(!is_e2e(s, kb).await, "refused, still plaintext");
+            Some(held)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// ADR-125 Amendment 3: a bin row and a purge record hold the title the
+/// node's document had, and kb/bin.list and kb/bin.purges serve it, so a
+/// switch to E2E over either is refused. Restoring the node clears the bin
+/// (the switch then covers its document); a purge record is kept for good.
+#[tokio::test]
+async fn a_switch_over_a_titled_bin_or_purge_record_is_refused() {
+    // In the bin: refused, then accepted once the node is restored.
+    let (s, owner) = (store("daemon"), Identity::generate("owner"));
+    share_kb(&s, "kb", &owner).await;
+    bin_n(&s, "kb").await;
+    assert_eq!(try_switch(&s, "kb", &owner).await, Some(PlaintextHeld::Bin));
+    let mut c = collection(&s, "kb").await;
+    let _ = c.add_node("n", "N");
+    s.apply_update(&kbc("kb"), &c.encode_state(), None, BY)
+        .await
+        .unwrap();
+    assert!(s.bin_rows("kb", &["n".into()]).await.unwrap().is_empty());
+    assert_eq!(try_switch(&s, "kb", &owner).await, None);
+
+    // Purged instead: the record keeps the title, and the switch stays refused.
+    let (s, owner) = (store("daemon"), Identity::generate("owner"));
+    share_kb(&s, "kb", &owner).await;
+    let row = bin_n(&s, "kb").await;
+    let now = row.deleted_at + 1;
+    s.purge_binned(&row, false, "owner-fp", now).await.unwrap();
+    assert!(s.bin_rows("kb", &["n".into()]).await.unwrap().is_empty());
+    assert_eq!(
+        try_switch(&s, "kb", &owner).await,
+        Some(PlaintextHeld::Purges)
+    );
+    assert_eq!(s.e2e_switches_refused(), 1);
+}

@@ -460,3 +460,41 @@ fn the_semantics_carry_the_attachment_directory() {
     assert_eq!(links[1]["attach_dir"], Value::Null);
     assert_eq!(links[1]["attach_id"], Value::Null);
 }
+
+/// `resolver.deleted` (ADR-125 D6): a node in the bin, with the title it
+/// had, renders as an unresolved link marked deleted; any other id stays
+/// plainly unresolved.
+#[test]
+fn resolver_deleted_reaches_the_renderer() {
+    let req = r##"{"text": "[[id:gone]] [[id:other]] [[id:e2e]]\n",
+        "resolver": {"deleted": {"gone": "Backup procedure", "e2e": ""}}}"##;
+    let html = ok(3, req);
+    let html = html["body"].as_str().unwrap();
+    assert!(
+        html.contains(
+            r#"<span class="org-unresolved" data-state="deleted">Backup procedure</span>"#
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<span class="org-unresolved" data-state="deleted">[?]</span>"#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<span class="org-unresolved">[?]</span>"#),
+        "the id not in the bin: {html}"
+    );
+}
+
+#[test]
+fn a_malformed_deleted_map_is_an_error() {
+    let bad = |deleted: &str, needle: &str| {
+        let e = err(2, &format!(r##"{{"resolver": {{"deleted": {deleted}}}}}"##));
+        assert!(e.contains(needle), "{deleted}: {e}");
+    };
+    bad(r#"[]"#, "resolver.deleted");
+    bad(r#""x""#, "resolver.deleted");
+    bad(r#"{"gone": 1}"#, "must be a string");
+    bad(r#"{"gone": null}"#, "must be a string");
+    bad(r#"{"gone": {"title": "x"}}"#, "must be a string");
+}

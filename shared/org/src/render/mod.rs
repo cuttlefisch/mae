@@ -12,7 +12,9 @@
 //!   Any other link renders as its description, or as
 //!   [`Resolver::placeholder`] when it has none — never as its target, but
 //!   for an attachment or file link the host has a state for
-//!   ([`Resolver::attachments`]), which shows its NAME (ADR-115 D6). An `src` is an
+//!   ([`Resolver::attachments`]), which shows its NAME (ADR-115 D6), and
+//!   for an `id:` link to a node in the bin ([`Resolver::deleted`]), which
+//!   shows the title it had (ADR-125 D6). An `src` is an
 //!   `http:`/`https:` URL, only with [`RenderOptions::images`], or a
 //!   [`ResolvedAttachment::url`] validated as a resolver href.
 //! - **Allowlist by construction.** Tags and attributes are the enums
@@ -343,6 +345,14 @@ pub struct Resolver {
     /// [`RenderOptions::images`], which is about `http(s)` images only: an
     /// entry here is the host's choice.
     pub attachments: HashMap<String, AttachmentState>,
+    /// KB node id → the title it had, for a node in the KB's bin (ADR-125
+    /// D6). An `id:` link that resolves nowhere else (not in
+    /// [`Resolver::targets`], not on this page) and whose target is here
+    /// renders `<span class="org-unresolved" data-state="deleted">` showing
+    /// its description, or this title, or the placeholder when the title is
+    /// empty (an E2E KB's). Only `id:` links are looked up: a fuzzy link is
+    /// no node id. A target in `targets` too is live, never deleted.
+    pub deleted: HashMap<String, String>,
     /// The text of a link that resolves nowhere and has no description.
     pub placeholder: String,
 }
@@ -355,6 +365,7 @@ impl Default for Resolver {
         Resolver {
             targets: HashMap::default(),
             attachments: HashMap::default(),
+            deleted: HashMap::default(),
             placeholder: DEFAULT_PLACEHOLDER.to_string(),
         }
     }

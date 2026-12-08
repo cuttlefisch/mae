@@ -494,6 +494,19 @@ async fn the_served_shapes_are_the_fixtures() {
         keys(&pinned["entries"][0]["deleted_by"])
     );
 
+    // B3: titles with its `deleted` list, each entry an [id, title] pair.
+    let p = serde_json::json!({"kb_id": KB});
+    let r = query(&env, "alice", "kb/query.titles", &p).await.unwrap();
+    let pinned = &fixture("titles_deleted")["cases"][0]["response"]["result"];
+    assert_eq!(keys(&r), keys(pinned));
+    let (got, want) = (&r["deleted"][0], &pinned["deleted"][0]);
+    assert_eq!(got[0], "a", "{r}");
+    assert!(got[1].is_string() && want[1].is_string(), "{r}");
+    assert_eq!(
+        got.as_array().unwrap().len(),
+        want.as_array().unwrap().len()
+    );
+
     let r = node_op(&mut env, "bob", "kb/collection_node_add", "a").await;
     let pinned = &fixture("restore")["cases"][0]["response"]["result"];
     assert_eq!(keys(ok(&r)), keys(pinned));

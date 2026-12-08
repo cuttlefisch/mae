@@ -89,6 +89,12 @@ impl StorageBackend for FailingBackend {
     async fn history_holds_content(&self, kb: &str) -> Result<bool, StorageError> {
         self.inner.history_holds_content(kb).await
     }
+    async fn bin_plaintext(
+        &self,
+        kb: &str,
+    ) -> Result<Option<crate::storage::PlaintextHeld>, StorageError> {
+        self.inner.bin_plaintext(kb).await
+    }
     async fn history_nodes(&self, kb: &str) -> Result<Vec<String>, StorageError> {
         self.inner.history_nodes(kb).await
     }

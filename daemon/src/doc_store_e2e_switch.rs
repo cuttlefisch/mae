@@ -306,10 +306,19 @@ impl DocStore {
             }
         }
         match self.storage.history_holds_content(kb_id).await {
-            Ok(false) => None,
-            Ok(true) => Some(PlaintextHeld::History),
+            Ok(false) => {}
+            Ok(true) => return Some(PlaintextHeld::History),
             Err(e) => {
                 warn!(kb_id, error = %e, "E2E switch: version history unreadable; refusing");
+                return Some(PlaintextHeld::Unreadable);
+            }
+        }
+        // ADR-125 Amendment 3: a bin row or purge record holds the title the
+        // node's document had, and kb/bin.list and kb/bin.purges serve it.
+        match self.storage.bin_plaintext(kb_id).await {
+            Ok(held) => held,
+            Err(e) => {
+                warn!(kb_id, error = %e, "E2E switch: bin unreadable; refusing");
                 Some(PlaintextHeld::Unreadable)
             }
         }

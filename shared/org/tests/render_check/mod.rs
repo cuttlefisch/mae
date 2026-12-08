@@ -376,7 +376,14 @@ fn value(tag: &str, a: &str, v: &str, c: &Contract, ids: &HashSet<String>) -> Re
                 || c.resolver_files.contains(v)
         }
         "width" | "height" => !v.is_empty() && v.len() <= 10 && v.parse::<u32>().is_ok(),
-        "data-state" => ["missing", "forbidden", "too_large", "unsupported"].contains(&v),
+        "data-state" => [
+            "missing",
+            "forbidden",
+            "too_large",
+            "unsupported",
+            "deleted",
+        ]
+        .contains(&v),
         "alt" => true,
         "value" => !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()),
         "scope" => v == "col",
