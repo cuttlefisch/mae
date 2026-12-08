@@ -1241,8 +1241,10 @@ async fn binned_titles(
     let mut out = Vec::new();
     let (mut after, mut scanned) = (None, 0usize);
     loop {
-        // One row past the cap, to know whether the bin holds more.
-        let want = (max_scan_nodes + 1 - scanned).min(PAGE);
+        // One row past the cap, to know whether the bin holds more. Never a
+        // page of no rows: it would end no page and read the bin again from
+        // its start (the cap check returns before `scanned` passes the cap).
+        let want = (max_scan_nodes + 1).saturating_sub(scanned).clamp(1, PAGE);
         let rows = doc_store
             .bin_page(kb_id, after.as_ref(), want as u32, None)
             .await

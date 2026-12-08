@@ -41,7 +41,7 @@ filter = "test(the_deleted_list_is_capped_and_says_so)"
 file = "daemon/src/kb_query.rs"
 find = '''            if scanned == max_scan_nodes {
                 return Ok((out, true));'''
-replace = '''            if scanned > max_scan_nodes {
+replace = '''            if scanned == max_scan_nodes + 1 {
                 return Ok((out, true));'''
 
 [[mutant]]

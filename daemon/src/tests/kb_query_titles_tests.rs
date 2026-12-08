@@ -300,4 +300,15 @@ async fn an_e2e_kb_lists_its_binned_nodes_without_titles() {
     for leaked in ["Secreto", "Fuga"] {
         assert!(!titles.to_string().contains(leaked), "{titles}");
     }
+    // The rows themselves, which kb/bin.list and any later reader serve:
+    // the answer above blanks titles again, so it alone would hide a row
+    // that stored one.
+    let rows = doc_store
+        .bin_rows(e2e, &["s1".into(), "s2".into()])
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    for r in &rows {
+        assert_eq!(r.title, "", "row {} stored a title", r.node_id);
+    }
 }
