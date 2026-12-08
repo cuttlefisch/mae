@@ -621,7 +621,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `rendered_pdf_required` | The KB requires an approval to name the revision's rendered PDF (`approval_requires_rendered_pdf`), and it has none. | `kb/review.approve` | — |
 | `rendered_pdf_mismatch` | The approval names another rendered PDF than the revision's current one. | `kb/review.approve` | `current` |
 | `unknown_request` | This KB holds no request with that id. | `kb/review.withdraw` | — |
-| `unknown_revision` | This KB holds no revision with that id (or it is another node's). | `kb/query.get` with `revision` | — |
+| `unknown_revision` | This KB holds no revision with that id (or it is another node's). | `kb/query.get` with `revision`, `kb/review.by_code` with `rev` | — |
+| `unknown_code` | This KB holds no document with that code, or holds one the caller may not see (a reader asking for a draft's code): the same answer for both. | `kb/review.by_code` | — |
 | `revisions_hold_plaintext` | Switching the KB to E2E is refused while it holds any publication-review revision, whose frozen source is plaintext and is kept for good (ADR-113 O17). Code `-32600`. A mesh peer's update that would switch it is refused whole and counted. | any write to the KB's collection: `kb/collection_op`, `sync/update`, `sync/share`, `kb/share` | — |
 | `doc_code_taken` | That document code is assigned to another node of the KB; a code once given is never given to another. | `kb/review.set_code` | `holder` |
 | `activity_record_unavailable` | The activity record (ADR-120) could not commit this request's event within `activity.commit_timeout_ms`, or its writer has failed: nothing of the answer was sent. HTTP `503`, `error: "temporarily_unavailable"`, with `Retry-After`. Retry; the health check is `503` until the record commits again. | every recorded route of the HTTPS listener, with `[activity] enabled` | — |

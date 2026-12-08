@@ -25,6 +25,7 @@
 mod acts;
 mod attach;
 pub(crate) mod attach_store;
+mod by_code;
 pub mod chain;
 pub mod import;
 mod import_check;
@@ -73,6 +74,7 @@ pub const METHODS: &[&str] = &[
     "kb/review.events",
     "kb/review.in_force",
     "kb/review.policy",
+    "kb/review.by_code",
     "kb/review.my_pending",
 ];
 
@@ -186,6 +188,7 @@ pub async fn dispatch(
         "kb/review.events" => reads::events(store, &kb_id, who, params, limits).await,
         "kb/review.in_force" => in_force::in_force(store, &kb_id, who, params, limits).await,
         "kb/review.policy" => reads::policy(store, &kb_id, who).await,
+        "kb/review.by_code" => by_code::by_code(store, &kb_id, who, params).await,
         other => Err(McpError::method_not_found(format!(
             "unknown kb/review method '{other}'"
         ))),

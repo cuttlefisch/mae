@@ -18,6 +18,7 @@ use crate::storage::SqliteBackend;
 mod act_tests;
 mod approver_upload_tests;
 mod attach_tests;
+mod by_code_tests;
 mod chain_store_tests;
 mod draft_reader_tests;
 mod fixture_shape_tests;
