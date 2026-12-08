@@ -227,6 +227,15 @@ async fn an_unbound_subject_is_denied_even_when_a_member_list_holds_its_text() {
     );
     let get = call(&store, &vp, "kb/query.capabilities", "kb-planted").await;
     assert!(get.contains("not_member"), "{get}");
+    // ADR-117 D1: the other caller-scoped list answers empty too, not refused,
+    // and as an agent: only a binding flagged `person` makes one (ADR-098 C3).
+    let mine: Value =
+        serde_json::from_str(&call(&store, &vp, "kb/review.my_pending", "").await).unwrap();
+    assert_eq!(
+        mine["result"],
+        mae_daemon::review::empty_pending("agent"),
+        "{mine}"
+    );
 }
 
 /// Unbinding takes effect on the next request: the same token, after a CLI
