@@ -197,8 +197,13 @@ them are formulas, so they are inside the proof rather than in glue code:
   Its first form is built (`mae-verify assemble`, 2026-12-07): `verified` means the record's raw
   file and its capture's metadata hash to what the store's `SHA256SUMS` manifests list, and every
   record names that check as `integrity: "manifest-sha256"`. That shows the bytes are the ones
-  listed, not who listed them. The collector's signature is still to come, as another `integrity`
-  value a catalogue can require. A value is compared only in the form its claim registers, and a
+  listed, not who listed them. A collector's signature is the second `integrity` value
+  (`collector-sshsig`, 2026-12-08): the collector signs its capture's own `SHA256SUMS` with
+  `ssh-keygen -Y sign` (OpenSSH `sshsig`, Ed25519, namespace `maeverify-capture`), and a record is
+  signed, with `signed_by` naming the collector, only when a key in an operator's collector list
+  signed that exact listing, the list lets that collector sign for the record's source, and the
+  listing names the record's file, its `manifest.json` and its document at the hashes they have. A
+  signature carries no trusted time, so the list has no validity window. A value is compared only in the form its claim registers, and a
   record in another form, or one that looks like a credential, is refused, never evidence.
   Evidence is one kind per asset kind and claim (`evidence-vm/version`), and a kind is closed only
   where a clean capture declares it enumerated that claim over that kind (`complete_for`), no later

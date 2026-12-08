@@ -235,6 +235,12 @@ pub trait Files {
     fn unpublished(&self) -> usize {
         0
     }
+    /// A capture's signature (see `assemble_sig`): the bytes of its own
+    /// `SHA256SUMS` as its listing was read, and its `SHA256SUMS.sig` or why
+    /// that cannot be read. `None` when the capture has no signature.
+    fn signature(&self, _capture: &str) -> Option<SignatureRead> {
+        None
+    }
 }
 
 /// One capture to assemble: its label (unique in the store) and the bytes of
@@ -242,6 +248,22 @@ pub trait Files {
 pub struct Capture<'a> {
     pub label: &'a str,
     pub manifest: &'a [u8],
+}
+
+/// A capture's signature as the store read it: the bytes of its own
+/// `SHA256SUMS`, and its `SHA256SUMS.sig` or why that cannot be read.
+pub type SignatureRead = (Vec<u8>, Result<Vec<u8>, String>);
+
+/// What a capture's signature came to (see `assemble_sig`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SignatureNote {
+    pub capture: String,
+    /// `signed`, `unchecked` (no collector list given) or `refused`.
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Why a record is not evidence.
@@ -294,6 +316,11 @@ pub struct Log {
     /// Hidden folders holding a capture not yet published (see
     /// [`Files::unpublished`]). Never read; any voids every closure.
     pub unpublished: usize,
+    /// Evidence records a listed collector signed (`integrity:
+    /// "collector-sshsig"`).
+    pub signed: usize,
+    /// Every capture that carries a signature, and what it came to.
+    pub signatures: Vec<SignatureNote>,
     /// Every part of every kind that has domains, with how many map
     /// objects it holds; `domain` null counts those in no domain.
     pub domains: Vec<DomainCount>,
@@ -324,6 +351,8 @@ impl Log {
             capture_unresolved: Vec::new(),
             unread,
             unpublished,
+            signed: 0,
+            signatures: Vec::new(),
             domains: Vec::new(),
             contradictions: Vec::new(),
             closed: Vec::new(),
@@ -334,7 +363,7 @@ impl Log {
 }
 
 /// The attributes of every evidence kind, and their types.
-const EVIDENCE_ATTRS: [(&str, &str); 16] = [
+const EVIDENCE_ATTRS: [(&str, &str); 17] = [
     ("claim", "sym"),
     ("holds", "bool"),
     ("value", "sym"),
@@ -351,6 +380,7 @@ const EVIDENCE_ATTRS: [(&str, &str); 16] = [
     ("collector_account", "sym"),
     ("document", "sym"),
     ("document_sha256", "sym"),
+    ("signed_by", "sym"),
 ];
 
 /// The map side: which objects exist, their kinds, and which kinds are
@@ -665,6 +695,10 @@ struct Ctx<'a, 'm> {
     label: &'a str,
     /// Why the capture's own `manifest.json` does not verify, if it does not.
     manifest_problem: Option<String>,
+    /// The SHA-256 of the capture's own `manifest.json`.
+    manifest_sha256: String,
+    /// The capture's signature, checked, if it has one.
+    signature: Option<crate::assemble_sig::Signature>,
 }
 
 /// Resolve `asset`/`asset_ref` (or `value`/`value_ref`): exactly one of the
@@ -758,16 +792,24 @@ impl Ctx<'_, '_> {
             return Err("its claim is not in NFC".to_string());
         }
         let (verified, why, sha) = self.integrity(&r.file);
-        let (verified, why) = (verified && p.doc_why.is_none(), why.or(p.doc_why));
+        let verified = verified && p.doc_why.is_none();
+        let signed_by = self.signed_by(verified, source, r, sha.as_deref(), p.doc_sha.as_deref());
+        let why = why.or(p.doc_why);
+        let integrity = if signed_by.is_some() {
+            crate::assemble_sig::SIGNED
+        } else {
+            INTEGRITY
+        };
         let id = format!("evidence:{}/{i}", self.label);
         let kind = evidence_kind(self.map.scope(&asset), &r.claim);
         let attrs = json!({
             "claim": r.claim, "holds": r.holds, "value": value, "method": method,
-            "collected_at": at, "verified": verified, "integrity": INTEGRITY,
+            "collected_at": at, "verified": verified, "integrity": integrity,
             "raw_sha256": sha, "collector": collector, "step": r.step,
             "capture": self.label, "file": r.file,
             "asserted_by": p.asserted_by, "collector_account": p.account,
             "document": r.document, "document_sha256": p.doc_sha,
+            "signed_by": signed_by,
         });
         let mut obj = json!({"id": id, "kind": kind, "from": source, "to": asset, "attrs": attrs});
         if p.asserted_by.as_deref() == Some(UNKNOWN) {
@@ -846,6 +888,28 @@ impl Ctx<'_, '_> {
         }))
     }
 
+    /// The collector whose signature vouches for a verified record: its
+    /// source, its file, its capture's `manifest.json` and its document,
+    /// each at the hash it was verified at.
+    fn signed_by(
+        &self,
+        verified: bool,
+        source: &str,
+        r: &RecordIn,
+        sha: Option<&str>,
+        doc_sha: Option<&str>,
+    ) -> Option<String> {
+        let sig = self.signature.as_ref().filter(|_| verified)?;
+        let mut files = vec![
+            (r.file.as_str(), sha?),
+            ("manifest.json", self.manifest_sha256.as_str()),
+        ];
+        if let Some(d) = &r.document {
+            files.push((d.as_str(), doc_sha?));
+        }
+        sig.vouches(source, &files).map(str::to_string)
+    }
+
     /// Whether the record's file verifies, why not, and the listed hash.
     fn integrity(&self, file: &str) -> (bool, Option<String>, Option<String>) {
         let st = self.files.state(self.label, file);
@@ -899,7 +963,8 @@ fn manifest_problem(files: &dyn Files, label: &str, bytes: &[u8]) -> Option<Stri
 /// source kind names the map's kind for sources (`source` in the documented
 /// model); `map_sha256` names the snapshot's bytes, recorded on every
 /// closure's basis. An `Err` means nothing could be assembled; a record's
-/// problem is reported in the log, never as an `Err`.
+/// problem is reported in the log, never as an `Err`. No collector list is
+/// given, so a signature is logged as unchecked and signs nothing.
 pub fn assemble(
     snapshot: &Json,
     claims: &Claims,
@@ -907,6 +972,28 @@ pub fn assemble(
     captures: &[Capture],
     files: &dyn Files,
     map_sha256: &str,
+) -> Result<(Json, Log), String> {
+    assemble_signed(
+        snapshot,
+        claims,
+        source_kind,
+        captures,
+        files,
+        map_sha256,
+        None,
+    )
+}
+
+/// [`assemble`], checking each capture's signature against `collectors`
+/// (`assemble_sig`).
+pub fn assemble_signed(
+    snapshot: &Json,
+    claims: &Claims,
+    source_kind: &str,
+    captures: &[Capture],
+    files: &dyn Files,
+    map_sha256: &str,
+    collectors: Option<&crate::assemble_sig::Collectors>,
 ) -> Result<(Json, Log), String> {
     check_claims(claims)?;
     let mut map = MapIndex::new(snapshot)?;
@@ -920,11 +1007,21 @@ pub fn assemble(
         claims,
         source_kind,
         files,
+        collectors,
+        copied: BTreeSet::new(),
         log: Log::empty(captures.len(), files.unread(), files.unpublished()),
         added: Vec::new(),
         facts: Vec::new(),
         readings: Vec::new(),
     };
+    // A signed manifest.json in two captures is one reading copied: a
+    // reading's own date makes a second one's bytes differ.
+    let mut seen = BTreeSet::new();
+    a.copied = captures
+        .iter()
+        .map(|c| sha256_hex(c.manifest))
+        .filter(|h| !seen.insert(h.clone()))
+        .collect();
     let mut labels = BTreeSet::new();
     for c in captures {
         // A label is a store-relative path, its parts joined by the `/` the
@@ -1028,6 +1125,9 @@ struct Assembly<'a, 'm> {
     claims: &'a Claims,
     source_kind: &'a str,
     files: &'a dyn Files,
+    collectors: Option<&'a crate::assemble_sig::Collectors>,
+    /// The hashes of manifest.json files that more than one capture holds.
+    copied: BTreeSet<String>,
     log: Log,
     added: Vec<Json>,
     facts: Vec<CaptureFacts>,
@@ -1065,6 +1165,44 @@ impl Assembly<'_, '_> {
         None
     }
 
+    /// A capture's signature, checked, and noted in the log. A signed
+    /// manifest.json that another capture also holds is a copy, and its
+    /// signature vouches for neither.
+    fn signature(&mut self, c: &Capture) -> Option<crate::assemble_sig::Signature> {
+        use crate::assemble_sig::{check, Signature};
+        let label = c.label;
+        let (sums, sig) = self.files.signature(label)?;
+        let mut checked = check(
+            self.collectors,
+            &sums,
+            sig.as_deref().map_err(String::as_str),
+        );
+        if matches!(checked, Signature::Signed { .. })
+            && self.copied.contains(&sha256_hex(c.manifest))
+        {
+            checked = Signature::Refused(
+                "its manifest.json is also another capture's: a signed reading is one capture"
+                    .to_string(),
+            );
+        }
+        let (status, signed_by, reason) = match &checked {
+            Signature::Signed { by, .. } => ("signed", Some(by.clone()), None),
+            Signature::Unchecked => (
+                "unchecked",
+                None,
+                Some("no collector list was given to check it".to_string()),
+            ),
+            Signature::Refused(why) => ("refused", None, Some(shown(why.clone()))),
+        };
+        self.log.signatures.push(SignatureNote {
+            capture: label.to_string(),
+            status: status.to_string(),
+            signed_by,
+            reason,
+        });
+        Some(checked)
+    }
+
     /// A capture whose label looks like a credential: refused whole, its
     /// label withheld everywhere, and, like any capture refused whole, it
     /// may hold a later record of any pair.
@@ -1085,6 +1223,9 @@ impl Assembly<'_, '_> {
     }
 
     fn capture(&mut self, c: &Capture) {
+        // Checked first, so a signature that does not hold is noted even on
+        // a capture refused whole.
+        let signature = self.signature(c);
         let Some(cap) = self.parse(c) else {
             self.facts.push(CaptureFacts {
                 label: c.label.to_string(),
@@ -1112,6 +1253,8 @@ impl Assembly<'_, '_> {
             files: self.files,
             label: c.label,
             manifest_problem: manifest_problem(self.files, c.label, c.manifest),
+            manifest_sha256: sha256_hex(c.manifest),
+            signature,
         };
         let mut unclean = ctx.manifest_problem.clone();
         let problems = self.files.problems(c.label);
@@ -1166,6 +1309,9 @@ impl Assembly<'_, '_> {
                     verified: why.is_none(),
                 });
                 let unverified = why.is_some();
+                if a["integrity"] == crate::assemble_sig::SIGNED {
+                    self.log.signed += 1;
+                }
                 match why {
                     None => self.log.verified += 1,
                     Some(reason) => self.log.unverified.push(Unverified {

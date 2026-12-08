@@ -6,7 +6,8 @@
 //! mae-verify run SNAPSHOT.json CATALOGUE.json [--level LEVEL] [REPORT.json] [--lean EXE]
 //! mae-verify oscal SNAPSHOT.json CATALOGUE.json [--level LEVEL] [RESULTS.json] [--lean EXE]
 //! mae-verify check SNAPSHOT.json FORMULA.json true|false CERT.json MAX_CLOSURE_AGE
-//! mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--source-kind KIND]
+//! mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--source-kind KIND] [--collectors COLLECTORS.json]
+//! mae-verify signers COLLECTORS.json
 //! mae-verify basis SNAPSHOT.json REPORT.json [BASIS.json] [--names NAMES.json]
 //! ```
 //!
@@ -14,8 +15,11 @@
 //! `assemble.rs`) and writes the new snapshot and a log of every record. Its
 //! exit status is 0 when every record became verified evidence and every
 //! kind declared complete was closed, 2 when any record was refused,
-//! unresolved or unverified or a declared kind was left open, and 3 when
-//! nothing could be assembled.
+//! unresolved or unverified, a capture's signature was refused or a
+//! declared kind was left open, and 3 when nothing could be assembled.
+//! `--collectors` names the collectors whose signatures it checks
+//! (`mae_verify::assemble_sig`); `signers` prints that list as an OpenSSH
+//! `allowed_signers` file, for `ssh-keygen -Y verify`.
 //!
 //! `--lean EXE` makes the Lean checker (`maeverify-check`) the gate
 //! (ADR-123 D1): every pass and fail stands only if it accepts the same
@@ -74,7 +78,7 @@ fn exact<T: serde::Serialize + serde::de::DeserializeOwned>(path: &str) -> Resul
     mae_verify::model::exact(v).map_err(|e| format!("{path}: {e}"))
 }
 
-const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE\n       mae-verify assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND]\n       mae-verify basis SNAPSHOT REPORT [BASIS] [--names NAMES]\n       mae-verify coverage CATALOGUE [--snapshot SNAPSHOT] [--level LEVEL] [COVERAGE]";
+const USAGE: &str = "usage: mae-verify run SNAPSHOT CATALOGUE [--level LEVEL] [REPORT] [--lean EXE]\n       mae-verify oscal SNAPSHOT CATALOGUE [--level LEVEL] [RESULTS] [--lean EXE]\n       mae-verify check SNAPSHOT FORMULA true|false CERT MAX_CLOSURE_AGE\n       mae-verify assemble SNAPSHOT CLAIMS OUT LOG STORE... [--source-kind KIND] [--collectors COLLECTORS]\n       mae-verify signers COLLECTORS\n       mae-verify basis SNAPSHOT REPORT [BASIS] [--names NAMES]\n       mae-verify coverage CATALOGUE [--snapshot SNAPSHOT] [--level LEVEL] [COVERAGE]";
 
 /// Remove `FLAG VALUE` from `args`, and return the value.
 fn take_flag(args: &mut Vec<String>, flag: &str, what: &str) -> Result<Option<String>, String> {
@@ -103,6 +107,14 @@ fn take_lean(args: &mut Vec<String>) -> Result<Option<LeanChecker>, String> {
 fn dispatch(mut args: Vec<String>) -> Result<u8, String> {
     if args.first().map(String::as_str) == Some("assemble") {
         return cmd_assemble(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("signers") {
+        let [_, path] = args.as_slice() else {
+            return Err(USAGE.to_string());
+        };
+        let list = mae_verify::assemble_sig::Collectors::parse(&read(path)?)?;
+        print!("{}", list.allowed_signers()?);
+        return Ok(0);
     }
     if args.first().map(String::as_str) == Some("coverage") {
         return cmd_coverage(args.split_off(1));
@@ -391,6 +403,9 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
         Some(_) => return Err("--source-kind needs a kind".to_string()),
         None => mae_verify::assemble::DEFAULT_SOURCE_KIND.to_string(),
     };
+    let collectors = take_flag(&mut args, "--collectors", "a collector list")?
+        .map(|p| read(&p).and_then(|t| mae_verify::assemble_sig::Collectors::parse(&t)))
+        .transpose()?;
     let [snap, claims, out, log, stores @ ..] = args.as_slice() else {
         return Err(USAGE.to_string());
     };
@@ -402,8 +417,13 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
     let claims: mae_verify::assemble::Claims = json(claims)?;
     let roots: Vec<std::path::PathBuf> = stores.iter().map(std::path::PathBuf::from).collect();
     // The assembled snapshot must load, or nothing is written.
-    let (snapshot, mut report) =
-        mae_verify::assemble_fs::assemble_stores(&map_text, &claims, &source_kind, &roots)?;
+    let (snapshot, mut report) = mae_verify::assemble_fs::assemble_stores(
+        &map_text,
+        &claims,
+        &source_kind,
+        &roots,
+        collectors.as_ref(),
+    )?;
     write_both(out, &snapshot, log, &mut report)?;
     println!(
         "{} capture(s), {} record(s): {} evidence ({} verified), {} refused, {} unresolved; {} kind(s) closed, {} left open",
@@ -416,7 +436,19 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
         report.closed.len(),
         report.not_closed.len()
     );
-    let clean = report.refused.is_empty()
+    let status = |s: &str| report.signatures.iter().filter(|n| n.status == s).count();
+    if !report.signatures.is_empty() {
+        println!(
+            "{} signed capture(s): {} by a listed collector, {} refused, {} unchecked; {} record(s) signed",
+            report.signatures.len(),
+            status("signed"),
+            status("refused"),
+            status("unchecked"),
+            report.signed
+        );
+    }
+    let clean = status("refused") == 0
+        && report.refused.is_empty()
         && report.unresolved.is_empty()
         && report.unverified.is_empty()
         && report.capture_unresolved.is_empty()
