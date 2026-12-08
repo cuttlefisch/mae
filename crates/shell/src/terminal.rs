@@ -639,6 +639,11 @@ impl ShellTerminal {
         };
 
         let term = self.term.lock();
+        // The selection is in screen rows, as the renderers draw them: row 0
+        // is the top of the screen, which is grid line `-display_offset` when
+        // scrolled back. Reading grid lines as rows copied the wrong rows,
+        // and nothing from the scrollback.
+        let display_offset = term.grid().display_offset() as i32;
         let content = term.renderable_content();
 
         // The selected cells, row by row, then the text as written: a row
@@ -647,7 +652,9 @@ impl ShellTerminal {
         let mut rows: Vec<crate::text::Row> = Vec::new();
         let mut last_line: Option<usize> = None;
         for cell in content.display_iter {
-            let row_idx = cell.point.line.0 as usize;
+            let Ok(row_idx) = usize::try_from(cell.point.line.0 + display_offset) else {
+                continue;
+            };
             let col_idx = cell.point.column.0;
 
             if row_idx < start.0 || row_idx > end.0 {
@@ -666,7 +673,7 @@ impl ShellTerminal {
                 last_line = Some(row_idx);
             }
             if let Some(row) = rows.last_mut() {
-                row.push_cell(cell.cell);
+                row.push_cell(cell.cell, col_idx);
                 row.wrapped = row_idx != end.0
                     && cell
                         .flags
@@ -709,18 +716,19 @@ impl ShellTerminal {
         }
     }
 
-    /// Read a line of text from the terminal grid (0-indexed from top of viewport).
-    /// Uses renderable_content to extract the line.
+    /// Read one screen row (0 = the top of the screen, scrolled back or
+    /// not), without its trailing blank cells.
     pub fn read_line(&self, line: usize) -> String {
         let term = self.term.lock();
+        let display_offset = term.grid().display_offset() as i32;
         let content = term.renderable_content();
-        let mut result = String::new();
+        let mut row = crate::text::Row::default();
         for cell in content.display_iter {
-            if cell.point.line.0 as usize == line {
-                result.push(cell.c);
+            if usize::try_from(cell.point.line.0 + display_offset) == Ok(line) {
+                row.push_cell(cell.cell, cell.point.column.0);
             }
         }
-        result.trim_end().to_string()
+        row.text.trim_end().to_string()
     }
 
     /// Read recent terminal output as a string (last N lines of the viewport).
@@ -741,7 +749,7 @@ impl ShellTerminal {
                 current_line_idx = Some(line_idx);
             }
             if let Some(row) = rows.last_mut() {
-                row.push_cell(cell.cell);
+                row.push_cell(cell.cell, cell.point.column.0);
                 row.wrapped = cell
                     .flags
                     .contains(alacritty_terminal::term::cell::Flags::WRAPLINE);
@@ -834,6 +842,55 @@ mod tests {
             "{copied:?} / {viewport}"
         );
         assert!(copied.lines().all(|l| !l.ends_with(' ')), "{copied:?}");
+        term.shutdown();
+    }
+
+    /// #1231, tabs: a tab leaves blank cells up to the next tab stop, and a
+    /// copy that kept them pasted padding. Through a real terminal, both
+    /// readers give a tabbed line back with its tabs, and real spaces after
+    /// a tab stop are kept.
+    #[test]
+    fn tabbed_output_copies_with_its_tabs() {
+        let mut term = ShellTerminal::spawn(40, 24, None).expect("failed to spawn terminal");
+        wait_for_prompt(&mut term);
+        // printf's argument holds `\t` as two characters, so only the
+        // output line holds real tabs.
+        term.write_str("printf 'T1\\tT2\\t   T3\\n'\n");
+        let want = "T1\tT2\t   T3";
+        wait_for_viewport(&mut term, "the tabbed line", |v| v.contains(want));
+        let lines = term.read_viewport(100);
+        assert!(lines.iter().any(|l| l == want), "{lines:?}");
+        term.start_selection(0, 0);
+        term.update_selection(23, 39);
+        let copied = term.finish_selection().expect("a selection");
+        assert!(copied.lines().any(|l| l == want), "{copied:?}");
+        term.shutdown();
+    }
+
+    /// #1231, scrolled back: a selection is in screen rows, as the
+    /// renderers draw them. Scrolled back, it must copy the rows on screen,
+    /// scrollback included, not the grid lines with the same numbers.
+    #[test]
+    fn a_selection_while_scrolled_back_copies_the_rows_on_screen() {
+        let mut term = ShellTerminal::spawn(20, 6, None).expect("failed to spawn terminal");
+        wait_for_prompt(&mut term);
+        term.write_str("seq -f 'R%02g' 1 40\n");
+        wait_for_viewport(&mut term, "the last numbered row", |v| {
+            v.lines().any(|l| l == "R40")
+        });
+        term.scroll_display(alacritty_terminal::grid::Scroll::Delta(10));
+        assert_eq!(term.display_offset(), 10);
+        let screen = term.read_viewport(6);
+        assert_eq!(screen.len(), 6, "{screen:?}");
+        assert!(
+            screen.iter().all(|l| l.len() == 3 && l.starts_with('R')),
+            "the screen should show numbered rows only: {screen:?}"
+        );
+        term.start_selection(0, 0);
+        term.update_selection(2, 19);
+        let copied = term.finish_selection().expect("a selection");
+        assert_eq!(copied, screen[..3].join("\n"));
+        assert_eq!(term.read_line(4), screen[4]);
         term.shutdown();
     }
 
