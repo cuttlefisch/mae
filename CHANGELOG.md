@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.294] - 2026-12-08
+
+
+
+
+### Verify
+
+- Claims that hold several values at once ([79ba4be](https://github.com/cuttlefisch/mae/commit/79ba4bea7a620f08233f3df54c2f4d61277e5d2c))
+
 ## [0.14.293] - 2026-12-08
 
 
@@ -14,6 +23,10 @@ All notable changes to this project will be documented in this file.
 ### Refactor
 
 - *(shell)* The select drain is its own function ([2ad8404](https://github.com/cuttlefisch/mae/commit/2ad8404f75ec407d436de7b3143967047fcec2a6))
+
+### Miscellaneous
+
+- Bump version to 0.14.293 ([a9b077e](https://github.com/cuttlefisch/mae/commit/a9b077eff3cc02816118b345dc740e19ad63fd09))
 
 ## [0.14.292] - 2026-12-08
 
