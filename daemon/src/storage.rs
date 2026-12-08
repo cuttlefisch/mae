@@ -268,10 +268,9 @@ pub trait StorageBackend: Send + Sync {
 
     /// What plaintext titles KB `kb_id`'s bin holds (ADR-125 Amendment 3):
     /// `Purges` when its purge record holds one (checked first: it is kept
-    /// for good), else `Bin` when a bin row does, else `None`.
-    async fn bin_plaintext(&self, _kb_id: &str) -> Result<Option<PlaintextHeld>, StorageError> {
-        Ok(None)
-    }
+    /// for good), else `Bin` when a bin row does, else `None`. No default:
+    /// a backend that did not answer would let the E2E switch through.
+    async fn bin_plaintext(&self, kb_id: &str) -> Result<Option<PlaintextHeld>, StorageError>;
 
     /// ADR-125 D6: a page of `kb_id`'s bin in node-id order (see `bin_rows`
     /// for the default).

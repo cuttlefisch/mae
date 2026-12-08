@@ -177,6 +177,7 @@ const REFUSED_BEFORE_APPLYING: &[&str] = &[
     "not_author",
     "history_holds_plaintext",
     "revisions_hold_plaintext",
+    "bin_holds_plaintext",
 ];
 
 fn refused_before_applying(err: &serde_json::Value) -> bool {
@@ -717,4 +718,24 @@ pub(super) async fn flush_outbox<W: tokio::io::AsyncWrite + Unpin>(
         }
     }
     slot.pending = None;
+}
+
+#[cfg(test)]
+mod refused_kinds_tests {
+    use super::REFUSED_BEFORE_APPLYING;
+    use mae_mcp::protocol::ERROR_KINDS;
+
+    /// Every kind listed is one the daemon can send, and every refusal of a
+    /// switch to E2E over plaintext (`*_plaintext`) is listed: that write is
+    /// refused whole before anything applies. The list is a copy of kinds
+    /// from another crate, and `bin_holds_plaintext` was missed once.
+    #[test]
+    fn the_refused_kinds_track_the_protocol() {
+        for k in REFUSED_BEFORE_APPLYING {
+            assert!(ERROR_KINDS.contains(k), "{k} is no protocol kind");
+        }
+        for k in ERROR_KINDS.iter().filter(|k| k.ends_with("_plaintext")) {
+            assert!(REFUSED_BEFORE_APPLYING.contains(k), "{k} is not listed");
+        }
+    }
 }

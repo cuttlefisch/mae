@@ -108,3 +108,14 @@ file = "shared/org/src/render/links.rs"
 find = '''            None if self.resolver.targets.contains_key(&target) => Target::None,
 '''
 replace = ''''''
+
+[[mutant]]
+id = "node-bin-titles/rotation-misses-bin-plaintext"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(the_refused_kinds_track_the_protocol)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/rotation.rs"
+find = '''    "bin_holds_plaintext",
+];'''
+replace = '''];'''
