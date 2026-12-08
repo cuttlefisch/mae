@@ -66,6 +66,17 @@ fn a_live_target_is_never_deleted() {
 }
 
 #[test]
+fn a_live_target_with_a_refused_href_is_unresolved_not_deleted() {
+    let r = Resolver::default()
+        .with_target("n1", Resolved::new("javascript:alert(1)"))
+        .with_deleted("n1", "Gone");
+    let out = html("[[id:n1]]\n", &r);
+    assert!(out.contains(UNRESOLVED), "{out}");
+    assert!(!out.contains("data-state"), "{out}");
+    assert!(!out.contains("javascript"), "{out}");
+}
+
+#[test]
 fn a_node_on_this_page_is_never_deleted() {
     let doc = "* Here\n:PROPERTIES:\n:ID: here\n:END:\n\nSee [[id:here]].\n";
     let r = Resolver::default().with_deleted("here", "Gone");

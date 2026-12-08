@@ -278,7 +278,7 @@ above, or settle what it left open.
 ## Amendment 3 (2026-12-08): what B3 built, where it differs
 
 B3 is built: `deleted` in `kb/query.titles`, and mae-org's `deleted` link state (mae-org 0.15.0).
-Five points differ from the text above, or settle what it left open.
+Six points differ from the text above, or settle what it left open.
 
 1. **A bin row's title is the one the node's document held, as D1 says.** B1 took the listing's
    title, which is written once, when a node is added, and which no rename refreshes. So a node
@@ -291,7 +291,8 @@ Five points differ from the text above, or settle what it left open.
    rows whose id matches `prefix`, newest first, and never an id the collection lists, whatever a
    row says. At most `max_scan_nodes` rows are read. A bin holding more sets the answer's one
    `truncated`, as a longer listing does: either way, a resolver built from the answer may show a
-   deleted node as missing. An E2E KB's titles are blanked when the answer is built too.
+   deleted node as missing. Rows the prefix leaves out count toward the cap too, so a prefixed
+   query over a large bin can say `truncated` early; it never says complete when it is not. An E2E KB's titles are blanked when the answer is built too.
 3. **Any member reads `deleted`, viewers included**, as they read `pairs`. It says which ids are
    in the bin and the titles they had, which a viewer could read before the deletion. It does not
    say who deleted them, or when: that stays `kb/bin.list`'s, which refuses a viewer. A reader in
@@ -307,3 +308,10 @@ Five points differ from the text above, or settle what it left open.
 5. **A purged node is missing, not deleted.** Its bin row is gone, so it is in neither list. The
    purge record says when it was purged. That record is the owner's (`kb/bin.purges`), so
    `titles` does not read it.
+6. **A switch to E2E is refused while the bin or the purge record holds a title** (new kind
+   `bin_holds_plaintext`). Both hold the title the node's document had, and `kb/bin.list` and
+   `kb/bin.purges` serve it, so a switch over them would leave plaintext readable, the case the
+   switch already refuses for history and revisions. Restoring the nodes clears the bin, and the
+   switch then covers their documents. The purge record is never deleted, as revisions are not, so
+   a KB that purged a titled node cannot switch. The owner who means to switch restores, rather
+   than purges, what is in the bin first.

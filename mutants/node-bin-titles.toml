@@ -97,3 +97,14 @@ file = "daemon/src/storage_bin.rs"
 find = '''        ("kb_bin_purges", super::PlaintextHeld::Purges),
 '''
 replace = ''''''
+
+[[mutant]]
+id = "node-bin-titles/org-refused-live-target-read-as-deleted"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "render_deleted"]
+filter = "test(a_live_target_with_a_refused_href_is_unresolved_not_deleted)"
+[[mutant.edit]]
+file = "shared/org/src/render/links.rs"
+find = '''            None if self.resolver.targets.contains_key(&target) => Target::None,
+'''
+replace = ''''''

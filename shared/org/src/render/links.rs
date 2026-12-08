@@ -456,6 +456,9 @@ impl Builder<'_> {
             }) {
             Some(h) => Target::Href(format!("#{h}"), Some(Box::new(l))),
             None if fuzzy => Target::None,
+            // A target the resolver lists is live, even when its href was
+            // refused: never read as deleted.
+            None if self.resolver.targets.contains_key(&target) => Target::None,
             None => match self.resolver.deleted.get(&target) {
                 Some(title) => Target::Deleted(title.clone()),
                 None => Target::None,
