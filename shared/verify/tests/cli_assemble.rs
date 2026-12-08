@@ -165,6 +165,40 @@ fn what_may_hide_a_capture_is_status_2() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// A sealed capture not yet renamed into place is unpublished: not read, so
+/// its records are not counted beside its published twin's, and the run is
+/// not clean while it is there.
+#[test]
+fn a_capture_not_yet_published_is_status_2_and_not_read() {
+    let d = dir("unpublished");
+    let store = setup(&d, "8.0");
+    let (out, log) = (d.join("out.json"), d.join("log.json"));
+    let args = || {
+        mae_verify(&[
+            &d.join("map.json"),
+            &d.join("claims.json"),
+            &out,
+            &log,
+            &store,
+        ])
+    };
+    let hidden = store.join(".read-1.partial");
+    std::fs::create_dir_all(&hidden).unwrap();
+    for f in ["manifest.json", "out.txt"] {
+        std::fs::copy(store.join("read-1").join(f), hidden.join(f)).unwrap();
+    }
+    assert_eq!(args().0, 2);
+    let l = read(&log);
+    assert_eq!(
+        (l["captures"].as_u64(), l["evidence"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(l["unpublished"], 1);
+    std::fs::remove_dir_all(&hidden).unwrap();
+    assert_eq!(args().0, 0, "once it is gone, the run is clean again");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn nothing_assembled_is_status_3_and_nothing_written() {
     let d = dir("broken");

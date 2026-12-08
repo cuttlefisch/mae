@@ -27,6 +27,14 @@
 //! nothing) is counted as **unread**: it may hold a later record of any
 //! pair, so it voids every closure (`assemble_close`).
 //!
+//! A folder whose name starts with `.` is **unpublished**, never walked: a
+//! collector writes a capture under a hidden name and renames it once
+//! sealed, so a hidden folder is a capture not yet published, or one whose
+//! publication was cut short. One holding a `manifest.json` anywhere is
+//! counted, and voids every closure as unread does: it may hold a later
+//! record of any pair. Its records are never evidence, so a sealed copy
+//! beside its published twin is not read twice.
+//!
 //! Read and hashed: `manifest.json` files, manifests, the files records
 //! name, and, to decide whether a capture is clean (`assemble_close`), every
 //! file its folder holds or its manifests list.
@@ -52,6 +60,8 @@ pub struct Store {
     unreadable: Vec<String>,
     /// What may be a capture but cannot be read as one.
     unread: usize,
+    /// Hidden folders holding a `manifest.json`.
+    unpublished: usize,
 }
 
 /// A file found by the walk that may be a manifest.
@@ -59,6 +69,26 @@ struct Candidate {
     folder: String,
     name: String,
     path: PathBuf,
+}
+
+/// Whether `dir` holds an entry named `manifest.json` at any depth, links
+/// not followed. What cannot be read may hold one, and so may a link to a
+/// folder or to nothing, as the walk counts it `unread`.
+fn holds_manifest(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.into_iter().any(|e| {
+        let Ok(e) = e else { return true };
+        let path = e.path();
+        e.file_name() == "manifest.json"
+            || match e.file_type() {
+                Err(_) => true,
+                Ok(t) if t.is_dir() => holds_manifest(&path),
+                Ok(t) if t.is_symlink() => std::fs::metadata(&path).map_or(true, |m| m.is_dir()),
+                Ok(_) => false,
+            }
+    })
 }
 
 /// A historical manifest's name, never read and never itself listed.
@@ -181,7 +211,11 @@ impl Store {
             if name == "manifest.json" && !ty.is_file() {
                 self.unread += 1;
             }
-            if ty.is_dir() {
+            if ty.is_dir() && name.starts_with('.') {
+                if holds_manifest(&path) {
+                    self.unpublished += 1;
+                }
+            } else if ty.is_dir() {
                 self.walk(&path, &format!("{rel}/{name}"), candidates)?;
             } else if name == "manifest.json" {
                 if ty.is_file() {
@@ -357,6 +391,10 @@ impl Files for Store {
         self.unread
     }
 
+    fn unpublished(&self) -> usize {
+        self.unpublished
+    }
+
     fn problems(&self, capture: &str) -> usize {
         let Some(dir) = self.captures.get(capture) else {
             // Not a capture of this store: nothing of it can be listed.
@@ -419,4 +457,83 @@ impl Files for Store {
             actual: hash(&path),
         }
     }
+}
+
+/// Assemble the captures under `roots` into the map whose JSON text is
+/// `map_text`: the sequence `mae-verify assemble` and the daemon's periodic
+/// checks (ADR-123 D11) both run, so the two cannot drift. The map's
+/// SHA-256 is of `map_text` exactly. An `Err` means nothing was assembled,
+/// including when the assembled snapshot does not load; a record's problem
+/// is in the log, never an `Err`.
+pub fn assemble_stores(
+    map_text: &str,
+    claims: &crate::assemble::Claims,
+    source_kind: &str,
+    roots: &[PathBuf],
+) -> Result<(serde_json::Value, crate::assemble::Log), String> {
+    let map_sha256 = crate::assemble::sha256_hex(map_text.as_bytes());
+    let map = crate::model::strict_json(map_text).map_err(|e| format!("the map: {e}"))?;
+    let store = Store::scan(roots)?;
+    let manifests: Vec<(String, Vec<u8>)> = store
+        .captures()
+        .map(|(label, _)| store.manifest(label).map(|b| (label.to_string(), b)))
+        .collect::<Result<_, _>>()?;
+    let captures: Vec<crate::assemble::Capture> = manifests
+        .iter()
+        .map(|(label, bytes)| crate::assemble::Capture {
+            label,
+            manifest: bytes,
+        })
+        .collect();
+    let (snapshot, log) =
+        crate::assemble::assemble(&map, claims, source_kind, &captures, &store, &map_sha256)?;
+    crate::Snapshot::from_value(&snapshot)
+        .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
+    Ok((snapshot, log))
+}
+
+/// What the stores under `roots` hold, cheaply: the SHA-256 over every
+/// entry's path, type, size and modification time, in path order. Two equal
+/// fingerprints taken around an assembly say nothing moved while it read;
+/// a copy still being written changes one. It hashes no content, and
+/// follows no link (a link is recorded as one).
+pub fn fingerprint(roots: &[PathBuf]) -> Result<String, String> {
+    let mut lines = Vec::new();
+    for (i, root) in roots.iter().enumerate() {
+        walk_meta(root, &format!("{i}"), &mut lines)?;
+    }
+    lines.sort();
+    let mut h = Sha256::new();
+    for l in &lines {
+        h.update(l.as_bytes());
+        h.update(b"\n");
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn walk_meta(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for e in entries {
+        let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = e.path();
+        let m = std::fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = format!("{rel}/{}", e.file_name().to_string_lossy());
+        let mtime = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let ty = if m.file_type().is_symlink() {
+            "link"
+        } else if m.is_dir() {
+            "dir"
+        } else {
+            "file"
+        };
+        out.push(format!("{name}\0{ty}\0{}\0{mtime}", m.len()));
+        if ty == "dir" {
+            walk_meta(&path, &name, out)?;
+        }
+    }
+    Ok(())
 }

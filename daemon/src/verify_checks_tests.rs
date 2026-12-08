@@ -10,7 +10,7 @@ use mae_kb::{CozoKbStore, Node};
 
 /// The stubs, written once: writing an executable while another test runs
 /// one is ETXTBSY.
-fn stubs() -> &'static PathBuf {
+pub(super) fn stubs() -> &'static PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("mae-daemon-verify-{}", std::process::id()));
@@ -28,14 +28,14 @@ fn stubs() -> &'static PathBuf {
     })
 }
 
-fn sha_of(path: &Path) -> String {
+pub(super) fn sha_of(path: &Path) -> String {
     Sha256::digest(std::fs::read(path).unwrap())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
 }
 
-fn node(id: &str, tags: &[&str], props: &[(&str, &str)]) -> Node {
+pub(super) fn node(id: &str, tags: &[&str], props: &[(&str, &str)]) -> Node {
     let mut n = Node::new(id, id, mae_kb::NodeKind::Note, "");
     n.tags = tags.iter().map(|t| t.to_string()).collect();
     n.properties = props
@@ -45,7 +45,7 @@ fn node(id: &str, tags: &[&str], props: &[(&str, &str)]) -> Node {
     n
 }
 
-const NOW: i64 = 1_796_000_000;
+pub(super) const NOW: i64 = 1_796_000_000;
 
 /// Two hosts, one without MFA, and a reconciliation a minute old that
 /// counted both: the catalogue's requirement is a decided fail.
@@ -96,6 +96,7 @@ fn env(checker: &str) -> Env {
         catalogue,
         level: None,
         interval_secs: 3600,
+        evidence: None,
     };
     Env {
         _tmp: tmp,
@@ -114,11 +115,11 @@ impl Env {
     }
 }
 
-fn read(p: &Path) -> Value {
+pub(super) fn read(p: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
-fn files(dir: &Path) -> Vec<String> {
+pub(super) fn files(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -136,6 +137,7 @@ fn a_decided_run_writes_what_it_decided_through_lean() {
     assert_eq!(
         files(&out.dir),
         [
+            "coverage.json",
             "oscal.json",
             "projection.json",
             "report.json",

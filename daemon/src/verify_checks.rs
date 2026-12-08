@@ -73,6 +73,67 @@ pub struct CheckSettings {
     /// Seconds between runs; at least [`MIN_INTERVAL_SECS`]. No default:
     /// how stale a result may be is the requirement owner's decision.
     pub interval_secs: u64,
+    /// Evidence assembled into the projected map before each decision
+    /// (ADR-123 D7): what the procedures left, re-read every run, so a
+    /// record ages as the runs go by.
+    #[serde(default)]
+    pub evidence: Option<EvidenceSettings>,
+}
+
+/// `[verify.check.evidence]`: the stores `mae-verify assemble` would read.
+///
+/// The paths are the daemon's own view of them (inside its container, if it
+/// runs in one). The daemon only reads them: nothing is written under a
+/// store, and a run's results go to `results_dir`. `--check-config` reading
+/// the claims and scanning the stores proves only that they were readable
+/// then; each run reads them again, and one that cannot is an error record.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceSettings {
+    /// The `maeverify-claims/1` registry, absolute; read on every run.
+    pub claims: PathBuf,
+    /// The evidence stores' roots, absolute, at least one.
+    pub stores: Vec<PathBuf>,
+    /// The map's kind for sources; by default the one `mae-verify assemble`
+    /// uses ([`mae_verify::assemble::DEFAULT_SOURCE_KIND`]).
+    #[serde(default = "default_source_kind")]
+    pub source_kind: String,
+}
+
+fn default_source_kind() -> String {
+    mae_verify::assemble::DEFAULT_SOURCE_KIND.to_string()
+}
+
+impl EvidenceSettings {
+    fn issues(&self, who: &str, out: &mut Vec<String>) {
+        if !self.claims.is_absolute() {
+            out.push(format!(
+                "{who}: evidence.claims must be absolute: {}",
+                self.claims.display()
+            ));
+        }
+        if self.stores.is_empty() {
+            out.push(format!("{who}: evidence.stores names no store"));
+        }
+        for s in self.stores.iter().filter(|s| !s.is_absolute()) {
+            out.push(format!(
+                "{who}: evidence.stores must be absolute: {}",
+                s.display()
+            ));
+        }
+        if self.source_kind.trim().is_empty() {
+            out.push(format!("{who}: evidence.source_kind is empty"));
+        }
+    }
+
+    /// The claims registry and the stores, read as a run reads them.
+    fn read(&self) -> Result<(String, mae_verify::assemble::Claims), String> {
+        let text = std::fs::read_to_string(&self.claims)
+            .map_err(|e| format!("the claims {}: {e}", self.claims.display()))?;
+        let claims = serde_json::from_str(&text)
+            .map_err(|e| format!("the claims {}: {e}", self.claims.display()))?;
+        Ok((text, claims))
+    }
 }
 
 impl VerifySettings {
@@ -132,6 +193,9 @@ impl VerifySettings {
                     "{who}: interval_secs must be at least {MIN_INTERVAL_SECS}"
                 ));
             }
+            if let Some(e) = &c.evidence {
+                e.issues(&who, &mut out);
+            }
         }
         out
     }
@@ -157,6 +221,14 @@ impl VerifySettings {
                         c.name,
                         p.display()
                     ));
+                }
+            }
+            if let Some(ev) = &c.evidence {
+                let scanned = ev
+                    .read()
+                    .and_then(|_| mae_verify::assemble_fs::Store::scan(&ev.stores).map(drop));
+                if let Err(e) = scanned {
+                    out.push(format!("verify.check {:?}: {e}", c.name));
                 }
             }
         }
@@ -274,27 +346,115 @@ fn decide(
     };
     let projection = mae_verify::kb::project_store(store, &mapping, instant, incomplete)?;
     let mut p: Value = serde_json::from_str(&projection).map_err(|e| e.to_string())?;
-    let snapshot = serde_json::to_string_pretty(&p["snapshot"]).map_err(|e| e.to_string())?;
+    let map = serde_json::to_string_pretty(&p["snapshot"]).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    let snapshot = match &check.evidence {
+        None => map,
+        Some(ev) => {
+            let (snapshot, log) = assemble_evidence(ev, &map, record)?;
+            files.push(("map.json", map));
+            files.push(("assembly.json", log));
+            snapshot
+        }
+    };
     record["inputs"]["snapshot_sha256"] = json!(sha256_hex(&snapshot));
-    let (report, oscal) =
-        mae_verify::api::oscal(&snapshot, &catalogue, check.level.as_deref(), Some(&lean))?;
+    let level = check.level.as_deref();
+    let (report, oscal) = mae_verify::api::oscal(&snapshot, &catalogue, level, Some(&lean))?;
     let report = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     record["gate"] = report["gate"].clone();
     record["counts"] = report["counts"].clone();
+    let coverage = coverage(&snapshot, &catalogue, level, record)?;
     let dropped = p["closures_dropped"].take();
     let diagnostics = p["diagnostics"].take();
     record["closures_dropped"] = json!(dropped.as_array().map_or(0, Vec::len));
     record["diagnostics"] = json!(diagnostics.as_array().map_or(0, Vec::len));
     let pretty = |v: &Value| serde_json::to_string_pretty(v).map_err(|e| e.to_string());
-    Ok(vec![
+    files.extend([
         ("snapshot.json", snapshot),
         ("report.json", pretty(&report)?),
         ("oscal.json", oscal),
+        ("coverage.json", coverage),
         (
             "projection.json",
             pretty(&json!({"diagnostics": diagnostics, "closures_dropped": dropped}))?,
         ),
-    ])
+    ]);
+    Ok(files)
+}
+
+/// Assemble the check's evidence into `map` (the projection's snapshot),
+/// recording in `record` what was read and what the assembly did; the
+/// snapshot to decide and the assembly log. A record's problem is in the
+/// log and its counts, never an error: an unverified record is still
+/// there, as unverified, for the catalogue to weigh.
+///
+/// Which evidence files fed a verdict is named through the decided
+/// snapshot, which `run.json` names by its SHA-256: every evidence record
+/// in it carries its capture and its file, a verified one also the hash its
+/// file was checked against (`raw_sha256`, and `document_sha256` for its
+/// document), and the assembly log says why any other is unverified.
+fn assemble_evidence(
+    ev: &EvidenceSettings,
+    map: &str,
+    record: &mut Value,
+) -> Result<(String, String), String> {
+    let (claims_text, claims) = ev.read()?;
+    let before = mae_verify::assemble_fs::fingerprint(&ev.stores)?;
+    let (snapshot, mut log) =
+        mae_verify::assemble_fs::assemble_stores(map, &claims, &ev.source_kind, &ev.stores)?;
+    #[cfg(test)]
+    tests_hook::after_read();
+    // A copy still being written while the stores were read would leave
+    // records unverified, which reads as tampering. Nothing is decided
+    // from a read that moved.
+    if mae_verify::assemble_fs::fingerprint(&ev.stores)? != before {
+        record["inconsistent"] = json!(true);
+        return Err(
+            "the evidence stores changed while they were read; the run decides nothing and \
+             the next one reads them again"
+                .to_string(),
+        );
+    }
+    let snapshot = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
+    log.snapshot_sha256 = Some(sha256_hex(&snapshot));
+    record["inputs"]["map_sha256"] = json!(sha256_hex(map));
+    record["inputs"]["claims_sha256"] = json!(sha256_hex(&claims_text));
+    record["inputs"]["stores"] = json!(ev.stores);
+    record["assembly"] = json!({
+        "captures": log.captures,
+        "records": log.records,
+        "evidence": log.evidence,
+        "verified": log.verified,
+        "unverified": log.unverified.len(),
+        "refused": log.refused.len(),
+        "unresolved": log.unresolved.len(),
+        "capture_unresolved": log.capture_unresolved.len(),
+        "unread": log.unread,
+        "unpublished": log.unpublished,
+        "contradictions": log.contradictions.len(),
+        "closed": log.closed.len(),
+        "not_closed": log.not_closed.len(),
+    });
+    let log = serde_json::to_string_pretty(&log).map_err(|e| e.to_string())?;
+    Ok((snapshot, log))
+}
+
+/// What the catalogue's verdicts speak for, and whether every record its
+/// requirements list is present: "done" means the evidence is there, which
+/// a pass alone does not say. Recorded in `record`; the report's text.
+fn coverage(
+    snapshot: &str,
+    catalogue: &str,
+    level: Option<&str>,
+    record: &mut Value,
+) -> Result<String, String> {
+    let cov = mae_verify::api::coverage(snapshot, catalogue, level)?;
+    record["coverage"] = json!({
+        "headline": cov.headline(),
+        "gaps": cov.has_gaps(),
+        "summary": cov.summary,
+    });
+    serde_json::to_string_pretty(&cov).map_err(|e| e.to_string())
 }
 
 /// The configured checker, time-limited, refused when it is not the pinned
@@ -396,6 +556,31 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+#[cfg(all(test, unix))]
+#[path = "verify_checks_evidence_tests.rs"]
+mod evidence_tests;
+
+/// A test's hook between reading the stores and checking they held still.
+#[cfg(test)]
+mod tests_hook {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static AFTER_READ: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    }
+
+    pub(super) fn set_after_read(f: Box<dyn Fn()>) {
+        AFTER_READ.with(|h| *h.borrow_mut() = Some(f));
+    }
+
+    pub(super) fn after_read() {
+        AFTER_READ.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}
 #[cfg(all(test, unix))]
 #[path = "verify_checks_tests.rs"]
 mod tests;
