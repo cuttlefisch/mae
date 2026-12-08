@@ -209,6 +209,15 @@ them are formulas, so they are inside the proof rather than in glue code:
   closes whole kinds and is unchanged; a quantifier over a **kind family**
   (`evidence-hypervisor@*/version`) is expanded against the snapshot's parts before type checking,
   so a requirement reaches a domain added later, and its hashed formula names every part.
+  A record names who **asserted** it (for a document, its author, who may be `unknown`), the
+  **account** it was read through, and the **document** it came from, checked like its file. An
+  unknown asserter is unknown to the kernel, so it is never a second source and weighs `stated`;
+  independence counts distinct asserters and distinct accounts with `at-least`, separately. The
+  assembly log lists every asset and claim whose records disagree, stated records included.
+  **Coverage** (`mae-verify coverage`) says how many applicable requirements are machine-checked,
+  how many only list the records their procedures must leave, and how many have neither; against a
+  snapshot it says whether each listed record is present, stale, unusable or missing. It decides
+  nothing.
 
 **What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
 over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the

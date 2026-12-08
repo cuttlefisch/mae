@@ -44,6 +44,9 @@ use crate::assemble_close::{
     Trouble, CHECK_ATTRS, CHECK_KIND,
 };
 use crate::assemble_domain::{check_domains, DomainCount, DomainDecl, Partition};
+use crate::assemble_provenance::{
+    contradictions, party, Contradiction, Provenance, Resolved, UNKNOWN,
+};
 use crate::model::{nfc, strict_json};
 
 /// The format tag of a capture's `manifest.json`.
@@ -124,6 +127,19 @@ struct RecordIn {
     collector: Option<String>,
     #[serde(default)]
     step: Option<String>,
+    /// Who asserted it, and the account it was read through
+    /// (`assemble_provenance`).
+    #[serde(default)]
+    asserted_by: Option<String>,
+    #[serde(default)]
+    asserted_by_ref: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    collector_account: Option<String>,
+    #[serde(default)]
+    collector_account_ref: Option<BTreeMap<String, String>>,
+    /// The file, in the capture, it was read out of.
+    #[serde(default)]
+    document: Option<String>,
 }
 
 /// A capture's `manifest.json`.
@@ -139,6 +155,10 @@ struct CaptureIn {
     collected_at: Option<String>,
     #[serde(default)]
     collector: Option<String>,
+    #[serde(default)]
+    asserted_by: Option<String>,
+    #[serde(default)]
+    collector_account: Option<String>,
     records: Vec<Json>,
     /// Ids the capture itself could not parse: reported, never evidence.
     #[serde(default)]
@@ -263,6 +283,8 @@ pub struct Log {
     /// Every part of every kind that has domains, with how many map
     /// objects it holds; `domain` null counts those in no domain.
     pub domains: Vec<DomainCount>,
+    /// Every asset and claim whose records disagree.
+    pub contradictions: Vec<Contradiction>,
     /// Evidence kinds closed, and the declared ones left open with why.
     pub closed: Vec<Closed>,
     pub not_closed: Vec<NotClosed>,
@@ -272,8 +294,32 @@ pub struct Log {
     pub snapshot_sha256: Option<String>,
 }
 
+impl Log {
+    /// A log of `captures` captures, none read yet.
+    fn empty(captures: usize, unread: usize) -> Log {
+        Log {
+            format: LOG_FORMAT.to_string(),
+            integrity: INTEGRITY.to_string(),
+            captures,
+            records: 0,
+            evidence: 0,
+            verified: 0,
+            unverified: Vec::new(),
+            refused: Vec::new(),
+            unresolved: Vec::new(),
+            capture_unresolved: Vec::new(),
+            unread,
+            domains: Vec::new(),
+            contradictions: Vec::new(),
+            closed: Vec::new(),
+            not_closed: Vec::new(),
+            snapshot_sha256: None,
+        }
+    }
+}
+
 /// The attributes of every evidence kind, and their types.
-const EVIDENCE_ATTRS: [(&str, &str); 12] = [
+const EVIDENCE_ATTRS: [(&str, &str); 16] = [
     ("claim", "sym"),
     ("holds", "bool"),
     ("value", "sym"),
@@ -286,11 +332,15 @@ const EVIDENCE_ATTRS: [(&str, &str); 12] = [
     ("step", "sym"),
     ("capture", "sym"),
     ("file", "sym"),
+    ("asserted_by", "sym"),
+    ("collector_account", "sym"),
+    ("document", "sym"),
+    ("document_sha256", "sym"),
 ];
 
 /// The map side: which objects exist, their kinds, and which kinds are
 /// relations (evidence may not be about an edge).
-struct MapIndex<'m> {
+pub(crate) struct MapIndex<'m> {
     kind_of: BTreeMap<&'m str, &'m str>,
     relation: BTreeSet<&'m str>,
     /// The schema's kinds that are not relations.
@@ -367,7 +417,7 @@ impl<'m> MapIndex<'m> {
     }
 
     /// An entity id, or how many entities it names (0).
-    fn entity(&self, id: &str) -> Result<&'m str, usize> {
+    pub(crate) fn entity(&self, id: &str) -> Result<&'m str, usize> {
         match self.kind_of.get_key_value(id) {
             Some((id, k)) if !self.relation.contains(k) => Ok(id),
             _ => Err(0),
@@ -604,7 +654,7 @@ struct Ctx<'a, 'm> {
 
 /// Resolve `asset`/`asset_ref` (or `value`/`value_ref`): exactly one of the
 /// two, naming exactly one entity.
-fn resolve_one(
+pub(crate) fn resolve_one(
     map: &MapIndex,
     direct: &Option<String>,
     by_ref: &Option<BTreeMap<String, String>>,
@@ -665,6 +715,10 @@ impl Ctx<'_, '_> {
             Ok(a) => a,
             Err((what, n)) => return Ok(Outcome::Unresolved(what, n)),
         };
+        let p = match self.provenance(cap, r)? {
+            Ok(p) => p,
+            Err((what, n)) => return Ok(Outcome::Unresolved(what, n)),
+        };
         let source = pick(&r.source, &cap.source).ok_or("it names no source")?;
         if self.map.kind_of.get(source) != Some(&self.source_kind) {
             return Err(format!(
@@ -689,6 +743,7 @@ impl Ctx<'_, '_> {
             return Err("its claim is not in NFC".to_string());
         }
         let (verified, why, sha) = self.integrity(&r.file);
+        let (verified, why) = (verified && p.doc_why.is_none(), why.or(p.doc_why));
         let id = format!("evidence:{}/{i}", self.label);
         let kind = evidence_kind(self.map.scope(&asset), &r.claim);
         let attrs = json!({
@@ -696,8 +751,17 @@ impl Ctx<'_, '_> {
             "collected_at": at, "verified": verified, "integrity": INTEGRITY,
             "raw_sha256": sha, "collector": collector, "step": r.step,
             "capture": self.label, "file": r.file,
+            "asserted_by": p.asserted_by, "collector_account": p.account,
+            "document": r.document, "document_sha256": p.doc_sha,
         });
-        let obj = json!({"id": id, "kind": kind, "from": source, "to": asset, "attrs": attrs});
+        let mut obj = json!({"id": id, "kind": kind, "from": source, "to": asset, "attrs": attrs});
+        if p.asserted_by.as_deref() == Some(UNKNOWN) {
+            // Unknown, not absent: the kernel then counts it as possibly
+            // any asserter, so it never makes two sources out of one.
+            if let Some(a) = obj["attrs"].as_object_mut() {
+                a.remove("asserted_by");
+            }
+        }
         Ok(Outcome::Evidence(obj, why))
     }
 
@@ -724,6 +788,47 @@ impl Ctx<'_, '_> {
                 Ok(Ok(Some(v.to_string())))
             }
         }
+    }
+
+    /// Who asserted the record, the account it was read through, and
+    /// whether its document verifies (`assemble_provenance`).
+    fn provenance(&self, cap: &CaptureIn, r: &RecordIn) -> Result<Resolved<Provenance>, String> {
+        let m = self.map;
+        let asserted_by = party(
+            m,
+            &r.asserted_by,
+            &r.asserted_by_ref,
+            &cap.asserted_by,
+            "asserted_by",
+        )?;
+        let account = party(
+            m,
+            &r.collector_account,
+            &r.collector_account_ref,
+            &cap.collector_account,
+            "collector_account",
+        )?;
+        let (asserted_by, account) = match (asserted_by, account) {
+            (Ok(a), Ok(c)) => (a, c),
+            (Err(e), _) | (_, Err(e)) => return Ok(Err(e)),
+        };
+        let (doc_why, doc_sha) = match &r.document {
+            Some(d) => {
+                safe_name(d)?;
+                if secret_file(d) || looks_secret(d) {
+                    return Err("its document's name suggests key material".to_string());
+                }
+                let (_, why, sha) = self.integrity(d);
+                (why, sha)
+            }
+            None => (None, None),
+        };
+        Ok(Ok(Provenance {
+            asserted_by,
+            account,
+            doc_why,
+            doc_sha,
+        }))
     }
 
     /// Whether the record's file verifies, why not, and the listed hash.
@@ -800,23 +905,7 @@ pub fn assemble(
         claims,
         source_kind,
         files,
-        log: Log {
-            format: LOG_FORMAT.to_string(),
-            integrity: INTEGRITY.to_string(),
-            captures: captures.len(),
-            records: 0,
-            evidence: 0,
-            verified: 0,
-            unverified: Vec::new(),
-            refused: Vec::new(),
-            unresolved: Vec::new(),
-            capture_unresolved: Vec::new(),
-            unread: files.unread(),
-            domains: Vec::new(),
-            closed: Vec::new(),
-            not_closed: Vec::new(),
-            snapshot_sha256: None,
-        },
+        log: Log::empty(captures.len(), files.unread()),
         added: Vec::new(),
         facts: Vec::new(),
         readings: Vec::new(),
@@ -846,6 +935,7 @@ pub fn assemble(
         unread: a.log.unread,
     };
     let closing = closures(&scope, &a.facts, &a.readings);
+    a.log.contradictions = contradictions(&a.added);
     // Every part of a kind that has domains is declared for every claim,
     // read or not: a family (`crate::family`) reaches the parts the
     // snapshot declares, and must not skip one nobody read.

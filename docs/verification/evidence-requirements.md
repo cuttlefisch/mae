@@ -150,7 +150,37 @@ evidence about a `vm`'s `version` is of kind `evidence-vm/version`, from the sou
 The assembler declares one such kind per asset kind and claim it adds evidence about, or that a
 capture declares complete, and refuses a snapshot that already declares one. A definition takes the
 evidence kind as a parameter where it needs one. Each record has the attributes of the table above,
-plus `value`, `integrity`, `collector`, `step`, `capture` and `file`.
+plus `value`, `integrity`, `collector`, `step`, `capture` and `file`, and the provenance below:
+`asserted_by`, `collector_account`, `document` and `document_sha256`.
+
+**Who asserted a record.** A record, or its capture as a default for all its records, may name:
+- `asserted_by` (or `asserted_by_ref`, resolved as `asset_ref` is): the map object whose statement
+  the record is. For a record read out of a document, that is the document's author, not whoever
+  fetched it. A document's own author field is often empty or wrong, so the collector may write
+  `"unknown"`. The snapshot then leaves the attribute out, which the kernel reads as unknown, so
+  an unknown author is never counted as a second, independent asserter, and its record weighs
+  `stated` whatever its method (below). A record that names no asserter has a null one: a probe
+  rests on nobody's word. A map with an object named `unknown` makes the word ambiguous, and such a
+  record is refused;
+- `collector_account` (or `collector_account_ref`): the technical account the read ran under. It
+  cannot be `unknown`;
+- `document`: the file in the capture the record was read out of. It is checked as the record's own
+  file is: if it does not verify, neither does the record, and `document_sha256` is its listed hash
+  only when it does.
+
+A party naming no map object, or several, leaves the record unresolved. Which asserters count is the
+catalogue's to say, in formulas over these attributes. **Independence** is counted with `at-least`'s
+distinct key: `(at-least 2 (e K) BODY asserted_by)` asks for two asserters, `… collector_account)`
+for two accounts, and a requirement may ask for both with `and`. Records by one asserter through two
+accounts are one asserter; records by two asserters through one account are one account.
+
+**Contradictions.** The log's `contradictions` lists every asset and claim whose records disagree
+(one value said to hold and not to hold, or two values said to hold), with each record's id, method,
+asserter, `verified` and `collected_at`, oldest first. "Is 8.0" and "is not 7.0" agree. Stated
+records are listed with measured ones: a document saying one thing and a probe another is the case a
+reviewer most needs to see. Dates are shown, never used to dismiss a side: a value that changed
+between two readings is listed too, as is a claim that may rightly hold two values (a machine on two
+networks). The list decides nothing; a catalogue's own consistency requirement does.
 
 **Closing evidence.** "No record shows X" is a fail only if someone looked for X: a complete log of
 captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed
@@ -283,6 +313,39 @@ Each lives in `catalogue.json`, and each is reached by a requirement there.
 A disagreement between usable records fails the requirement it touches, and also fails
 `evidence.consistent`. It is never resolved by picking one record.
 
+## Coverage: what the verdicts speak for
+
+A verdict says whether a requirement holds. `mae-verify coverage CATALOGUE [--snapshot SNAPSHOT]
+[--level LEVEL] [OUT]` says how much of the catalogue the verdicts can speak for
+(`maeverify-coverage/1`). Each requirement is **checked** (it has a formula, or is an "any of" group),
+**evidence only** (no formula, but it lists the records that show it is done) or **uncovered**. The
+headline reads "N of M applicable requirements machine-checked; K more have evidence listed; J have
+neither", and never "compliant".
+
+A requirement lists what its procedures must leave behind in `evidence`:
+
+```json
+{"id": "backup.restore-tested", "quote": "…", "evidence": [
+  {"procedure": "proc.backup-restore", "step": "restore test",
+   "kind": "evidence-vm/restored", "where": {"method": "observed"}, "max_age": 15724800},
+  {"procedure": "proc.backup-restore", "step": "sign-off"}
+]}
+```
+
+`procedure` and `step` are labels; a named procedure must be a map object, and the report says
+whether it is. `kind` is the record kind, or a kind family; `where` keeps only records whose
+attributes are those symbols; `dated_by` names the integer attribute that dates a record
+(`collected_at` by default). An entry with no `kind` is a step that names no record yet: a gap even
+without a snapshot.
+
+Against a snapshot, a record **counts** when it is verified (if its kind has `verified`) and dated no
+later than the instant. Each entry is then `present`, `stale` (its newest counting record is older
+than `max_age`), `unusable` (records exist, none counts), `missing`, `undated` (`max_age` is set but
+a kind lacks the `dated_by` attribute) or `unknown-kind`. The exit status is 0 with no gap, 2 with
+one (an uncovered requirement, or an entry short of `present`), and 3 when an input cannot be read.
+Coverage decides nothing: a present record may still fail a formula, and listing evidence changes no
+verdict (a test holds `run` to the same results with and without it).
+
 ## Each gap, and what it does to a verdict
 
 Starting from the example, where everything passes except `staff.trained`, which has no formula:
@@ -325,7 +388,8 @@ class:
 | `stated` | It rests on no record that counts: only on the snapshot's own attributes, such as a system map. |
 | `undecided` | The verdict is unknown, refused or not machine-checkable, so it rests on nothing. |
 
-A record that is `inferred`, or not known to be verified, is listed but counts for nothing.
+A record that is `inferred`, or not known to be verified, or whose asserter is unknown, is listed
+but counts for nothing.
 
 Each row also lists:
 - every object the verdict rests on;
@@ -347,7 +411,8 @@ record rests on that server and that record.
 Every kind named `evidence-…` is an evidence kind too, since an edge's ends are each of one kind
 and the snapshot assembler declares one evidence kind per asset kind and claim
 (`evidence-vm/version`). Each
-of them must carry the attribute names. The evidence kind and its attribute names are the ones in
+of them must carry the attribute names, except `asserted_by`: a kind without it weighs each record
+by its method, and one with it must declare it a symbol. The evidence kind and its attribute names are the ones in
 this document by default. A catalogue
 that chose its own passes them with `--names NAMES.json`. A name the snapshot's schema does not
 declare is refused, rather than quietly making every row `stated`. The command checks each
