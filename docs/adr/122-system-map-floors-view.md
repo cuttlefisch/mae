@@ -922,3 +922,85 @@ Looking at a full-size map turned up three problems. Home looked small on a narr
 
   Groups, unplaced buckets and racks given a height never fold this way. Zooming in past Home opens a folded room, so zooming in still only shows more.
   - The rule is deliberately narrower than "four leaves of one kind". Read literally, that would also fold a server room of switches, a switch stack, every hypervisor with four VMs, and B13's rack rooms (six patch panels each). It would hide the gear the first change puts first, and change the estate B13's protocol runs on. Under the rule as built, B13's estate folds nothing.
+
+## Amendment 5 (2026-12-07): blocks, edge labels, a picked click, places outside the estate, and where a node is
+
+Looking at a real map again turned up the problems this amendment answers: region labels hard to
+tie to their regions, clicks that took a neighbour at some angles, a data link floor that repeated the network
+floor, a provider's datacentre drawn as if it were the estate's own, and no answer to "where is this, physically"
+that agreed with the drawing. Every count below that came from a real map is a count only.
+
+**Drawing**
+- **A region is a block.** A place, a room, a rack, or a group named after a parent on another floor stands on its
+  slab as a low tinted block, a step higher for each block it sits inside, tinted by what it is from theme
+  variables (never the accent or the neighbour colour), at `--floors-region-opacity`. An unplaced bucket names a
+  kind and stays an outline. Blocks stay under the lowest solid. A slab's sides are drawn denser than its top, and
+  its rim at the top face only.
+- **Floors are painted bottom-up** (slab, then blocks, then rims; ghosts and marks over every floor, links last).
+  The camera never tilts below the horizon, so that order is back to front at every angle. three.js's own sort,
+  by distance to an object's position, put a floor's blocks behind their own slab at some angles.
+- **A floor fades as one.** Its slab, rims and blocks ease together over `FADE_MS` (240 ms). A context floor's
+  blocks keep a fifth of their colour. With an element selected, what it is not tied to is drawn see-through and
+  still takes its click.
+- **Logical port links are dotted**, a dot every `DOT_GAP_PX` (7) along the curve at any length, spaced for the
+  zoom snapped to steps of √2 so orbiting never rebuilds them. Dashing every other segment made a long link read
+  as a broken cable.
+- **Names get a crisp 1 px halo** in the slab's colour (`--floors-halo`), chosen by the owner over a blur.
+
+**Labels**
+- **A region's label is written along its block's front edge**, inside it, turned to the edge. Every region on
+  a frame uses the same axis (`labelAxis`, chosen once per frame from a reference square), so neighbours never run
+  at two angles near a 45° yaw. A label that is not free tries the edge's other end, then the same two places
+  outside the block; a forced label never moves. The label pass stays equal to its brute-force reference with
+  these alternatives. On a real map's densest floor this showed 7 of 9 region labels at Home, against 4 of 9
+  for the first edge placement.
+- **A floor's label is written along its slab's front edge**, turned with it, never over a node's target. Labels
+  beside the stack could end up far from the slab they name. Home no longer keeps room for them, so
+  `HOME_LABEL_SHARE` (Amendment 4, at full size) and the layer-place module are gone.
+
+**Picking and folding**
+- **A click picks what is drawn.** The renderer casts a ray through the pixel (`Renderer.pick`): the nearest node
+  solid or rack item, else the region block; with a floor in focus, only that floor. The DOM targets stay for
+  the keyboard and take no pointer events. A rack item's target is its top face, the part a reader sees.
+- **Nothing collapses by default.** Every element is drawn at every zoom and only names drop out.
+  `collapseSmall: true` restores B11's chips, and `foldAlike` now defaults to 0 (the owner's decision, 2026-12-07: Amendment
+  4's default of 4 hid too much at Home). A collapsed region stands at its centre, not its corner.
+- **`focus`** frames one floor at Home and draws the others as faint context.
+
+**Places outside the estate.** A kind may declare `:EXTERNAL: true` (a provider's datacentre, a provider
+network, an employee's home holding a backup copy). `floor_model/1` marks each node of such a kind `external`,
+written only when true, and the schema gains the field. The view packs a floor's external top-level regions, and
+buckets whose nodes are all external, on a pad beside the slab, drawn as an outline. The estate's slab is
+unchanged, and Home frames the pads with the stack.
+
+**The data link floor folded into the network floor** (`mergeLayers`, `DEFAULT_MERGE`). By default the view draws
+the data link floor's nodes on the network floor and drops the empty floor. A subnet that exactly one VLAN holds
+is placed in that VLAN, so the VLAN encloses it. The VLAN is read from port rows that name one VLAN and a subnet,
+never a trunk's `vlans`. A subnet on several VLANs, or already placed, is linked to each. `merge: { vlans:
+"links" }` draws every pair as a link, and `merge: null` keeps the floors apart. A host passes the merged model
+to anything that must agree with the drawing.
+
+**A cable on a stack's row is drawn to its member.** A switch stack has one port table (E8), each physical row
+naming the member it is on. A port link's end is drawn at that member; an end with no port, or on a row with no
+member (a LAG, an SVI), stays on the stack. One resolver (`endNode`) serves the drawing, the selection and the
+sidebar.
+
+**Where a node is, and where Home opens.** These are pure readings of the model, exported for a host's sidebar
+and Home view:
+- `whereIs(model, id)` gives the node's containers, root first and across floors, from the placement the group
+  tree draws (a gathered stack's member is inside the stack), with its rack position when the model gives one
+  (E6). A node with two parents or on a placement cycle is `AMBIGUOUS`, tested with `isAmbiguous`, and nothing
+  picks a parent for it (ADR-121 Amendment 1, E4). A path stops at an ambiguous container. An id that is not a
+  node gives `undefined`.
+- `inspectNode` (the sidebar's reading: where, contains, attached, links, cables, each by kind) takes its `where`
+  from `whereIs`. It previously followed the first placement target, which picked a parent for an ambiguous
+  node.
+- `homeFloor(model)` is the floor with the most racks given a height. On a tie, or with no such rack, there is
+  none and the view opens on the whole stack. It is derived each time, never a fixed id, order or label, so a
+  map that grows a second room of racks moves Home with it.
+
+**Proven by:** `stack-batches` (blocks, tints, opacity, dotted links), `stack-render-order`, `stack-fade`,
+`stack-edge-label`, `stack-labels-grid`, `stack-mount` (labels along one axis, a dense floor), `stack-away`,
+`stack-l2merge`, `lit`, `inspect-node`, and `stack-where-home`, whose oracle for `whereIs` is
+written apart from the code and agrees with it on every node of 200 seeded random models; the browser test
+checks each click lands on its node. On the producer side, `floor_model_tests` covers `external`.

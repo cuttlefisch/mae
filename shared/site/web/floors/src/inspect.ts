@@ -75,6 +75,45 @@ function names(c: PortConflict, node: string, port: string): boolean {
   });
 }
 
+/** Every node's port rows by port name. */
+export type RowsByPort = Map<string, Map<string, PortRow>>;
+
+/** A node's port rows by port name; the first row wins if a table repeats a name. */
+export function rowsByPort(ports: Readonly<Record<string, readonly PortRow[]>>): RowsByPort {
+  const out: RowsByPort = new Map();
+  for (const [node, rows] of Object.entries(ports)) {
+    const m = new Map<string, PortRow>();
+    for (const r of rows) if (!m.has(r.port)) m.set(r.port, r);
+    out.set(node, m);
+  }
+  return out;
+}
+
+/**
+ * The node a port link's end is drawn at: the stack member its port's row is
+ * on (E8: a stack has one table for all its members, each physical row
+ * naming its `member`), else the end's own node. So a server's cable to a
+ * switch stack lands on the member switch in its rack, not on the stack
+ * (the owner saw one run to an abstract "stack", 2026-12-07); an end with no
+ * port, or on a row with no member (a LAG, an SVI), stays on the stack.
+ */
+export function endNode(
+  end: { node: string; port?: string | undefined },
+  rows: RowsByPort,
+): string {
+  const row = end.port === undefined ? undefined : rows.get(end.node)?.get(end.port);
+  return row?.member ?? end.node;
+}
+
+/** Each port link's two drawn ends (`endNode`), index for index. */
+export function portLinkEnds(
+  portLinks: readonly PortLink[],
+  ports: Readonly<Record<string, readonly PortRow[]>>,
+): [string, string][] {
+  const rows = rowsByPort(ports);
+  return portLinks.map((l) => [endNode(l.a, rows), endNode(l.b, rows)]);
+}
+
 /** A node's ports as an inspector lists them; empty for a node with no table. */
 export function inspectPorts(model: FloorModel, id: string): InspectedPorts {
   const own = model.port_links.filter((l) => l.a.node === id || l.b.node === id);

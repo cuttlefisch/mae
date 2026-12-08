@@ -26,7 +26,7 @@
 // and the producer sorts them by id), so every order here is `byLabel`: label,
 // then id. It is the one comparator; change it here and every order follows.
 
-import type { FloorModel, Link, MapNode } from "../model";
+import type { FloorModel, Link, MapNode, Position } from "../model";
 import { elevationOf, type RackElevation } from "./elevation";
 
 /** What a region in the tree is. */
@@ -201,6 +201,48 @@ function pathOf(p: Placement, id: string): PathStep[] {
 }
 
 const step = (n: MapNode): PathStep => ({ id: n.id, label: n.label });
+
+/**
+ * What `whereIs` answers for a node with two placement targets or on a
+ * placement cycle: the tree places it nowhere, and nothing picks one of its
+ * parents (ADR-121 Amendment 1, E4). Compare with `isAmbiguous`, never with a
+ * string of your own.
+ */
+export const AMBIGUOUS = "ambiguous" as const;
+export type Ambiguity = typeof AMBIGUOUS;
+
+/** Where a node is physically, as the group tree draws it. */
+export interface Whereabouts {
+  /**
+   * Its containers, root first, ending with the one it rests in (never
+   * itself), across floors. Empty when it is placed in nothing.
+   */
+  path: PathStep[];
+  /** Its place in the rack it rests on, when the model gives one (E6). */
+  position?: Position;
+}
+
+/** Whether `whereIs` found the node's place ambiguous. */
+export function isAmbiguous(w: Whereabouts | Ambiguity | undefined): w is Ambiguity {
+  return w === AMBIGUOUS;
+}
+
+/**
+ * Where `id` is (a sidebar's «where is it physically»), from the placement
+ * the view draws, never from link relations: a stack's members are inside
+ * the stack, and a stack that gathers them stands where they did.
+ * `AMBIGUOUS` for a node with two parents or on a cycle; `undefined` for an
+ * id that is not a node. A path stops at an ambiguous container: what lies
+ * above it is not known.
+ */
+export function whereIs(model: FloorModel, id: string): Whereabouts | Ambiguity | undefined {
+  const p = placementOf(model);
+  const node = p.nodes.get(id);
+  if (!node) return undefined;
+  if (p.ambiguous.has(id)) return AMBIGUOUS;
+  const path = pathOf(p, id).slice(0, -1);
+  return node.position ? { path, position: node.position } : { path };
+}
 
 /** The same-floor children of every node that has any. */
 function childrenByParent(p: Placement): Map<string, string[]> {
