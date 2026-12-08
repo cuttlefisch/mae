@@ -299,7 +299,7 @@ targets = ["--lib"]
 filter = "test(a_purged_node_is_never_edited_or_listed_again_by_a_member)"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
 replace = '''        if false {'''
 
 [[mutant]]
@@ -321,3 +321,50 @@ filter = "test(the_owner_reads_the_purge_record_and_may_purge_follows_the_rule)"
 file = "daemon/src/node_bin_reads.rs"
 find = '''            "may_purge": policy.may_purge(r, who.owner, now),'''
 replace = '''            "may_purge": false,'''
+
+# B2 review fixes.
+
+[[mutant]]
+id = "node-bin/purge-leaves-a-reader-copy"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_during_a_purge_keeps_no_copy)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        if outcome == PurgeOutcome::Purged {
+            self.docs.write().await.remove(&doc_name);'''
+replace = '''        if outcome == PurgeOutcome::Purged {'''
+
+[[mutant]]
+id = "node-bin/compaction-guard-only-unwritten"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(compaction_never_stores_a_document_storage_no_longer_holds)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+replace = '''        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+
+[[mutant]]
+id = "node-bin/restore-overtaken-by-purge"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_overtaken_by_a_purge_fails)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin.rs"
+find = '''        if conn.change_count() == 0
+'''
+replace = '''        if false
+'''
+
+[[mutant]]
+id = "node-bin/purge-keeps-the-editor-origin"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owner_purges_after_the_period_and_nothing_of_the_node_is_left)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin_purge.rs"
+find = '''    super::editor_record::forget(conn, doc_name)?;'''
+replace = '''    let mut s = conn.prepare("DELETE FROM doc_editors WHERE doc_name = ?1")?;
+    s.bind((1, doc_name))?;
+    s.next()?;'''

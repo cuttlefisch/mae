@@ -67,12 +67,12 @@ pub(super) fn purge(
     for sql in [
         "DELETE FROM snapshots WHERE doc_name = ?1",
         "DELETE FROM wal WHERE doc_name = ?1",
-        "DELETE FROM doc_editors WHERE doc_name = ?1",
     ] {
         let mut stmt = conn.prepare(sql)?;
         stmt.bind((1, doc_name))?;
         stmt.next()?;
     }
+    super::editor_record::forget(conn, doc_name)?;
     let (kb, node) = (expect.kb_id.as_str(), expect.node_id.as_str());
     for sql in [
         "UPDATE kb_node_history SET content = NULL
@@ -178,4 +178,46 @@ pub(super) fn page(
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::node_bin::{BinChange, HashOf, PurgeRecord};
+
+    fn record(node: &str) -> PurgeRecord {
+        PurgeRecord {
+            kb_id: "kb".into(),
+            node_id: node.into(),
+            title: String::new(),
+            version: None,
+            deleted_by: "SHA256:bob".into(),
+            deleted_at: 1,
+            purged_by: "SHA256:alice".into(),
+            purged_at: 2,
+            content_sha256: "00".repeat(32),
+            content_hash_of: HashOf::Canonical,
+        }
+    }
+
+    fn restore(node: &str) -> BinChange {
+        BinChange {
+            kb_id: "kb".into(),
+            binned: vec![],
+            restored: vec![node.into()],
+        }
+    }
+
+    /// An owner's restore judged before a purge of the same node commits
+    /// after it: its write finds no row and the purge record, and fails
+    /// whole. A restore whose row is merely gone (restored twice) still
+    /// passes. Kills: the restore's missing-row check dropped.
+    #[test]
+    fn a_restore_overtaken_by_a_purge_fails() {
+        let b = super::super::SqliteBackend::open_memory().unwrap();
+        let conn = b.pool.lock_primary();
+        super::append(&conn, &record("b")).unwrap();
+        let e = super::super::bin::write(&conn, &restore("b")).unwrap_err();
+        assert!(e.to_string().contains("purged"), "{e}");
+        assert!(super::super::bin::write(&conn, &restore("c")).is_ok());
+    }
 }

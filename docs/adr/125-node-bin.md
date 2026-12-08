@@ -240,14 +240,20 @@ above, or settle what it left open.
 
    Unlike `in_bin`, nothing follows a `purged` refusal: the client drops what it holds for the
    node.
+
+   A purge reaches the daemon's store only. A restore of a backup or of a checkpoint, which is
+   that maintenance, brings back what it holds, purged nodes included, with no refusal and no
+   new record. The operator's backups are where a purge does not reach.
 4. **A purge never meets the seed's removal record** (Amendment 1, point 7). A seed update needs a
    daemon-owned collection, and a purge needs an owner who is a person, so no node a seed manages
    can be purged.
-5. **A refused write no longer creates a document.** A KB document is loaded into memory before
-   the write is checked, and a refused first write used to leave that empty entry behind, for the
-   next compaction (at shutdown, at the latest) to store. Compaction now skips a KB document that
-   nothing was logged to and that storage does not hold. Without this, a purged node's document
-   came back, empty, at the next restart.
+5. **Compaction never stores a KB document storage does not hold.** Writes reach the WAL first,
+   so such a document was never written, or was deleted after its copy was loaded. A refused first
+   write used to leave an empty entry behind for the next compaction (at shutdown, at the latest)
+   to store. And a reader may load a node between the purge dropping it from memory and the commit,
+   since the gate holds writers and compaction, not readers. So the purge drops the node from
+   memory again after it commits, and compaction skips such a document. Without both, a purged
+   node's document came back at the next restart.
 6. **What a purge keeps.** Each history version keeps its row, with `content_hash`, `summary` and
    `name`, because the chain hashes them; only `content` goes, and the version reads as pruned.
    The chain still verifies. The node's anchors and seed rows stay. ADR-037's scrub runs after a
@@ -257,7 +263,9 @@ above, or settle what it left open.
    `you.may_purge` in `kb/bin.list` is `owner && now >= purgeable_after`. The second factor is the
    request's own, so `may_purge` does not show it. A bin row that changes between the check and
    the purge's transaction (a restore, then a new delete) is judged again from the start, three
-   times at most.
+   times at most. The other order is closed too: an owner's restore judged before a purge of the
+   same node commits after it finds no row and the purge record, and fails whole, so no node is
+   listed without its document.
 8. **`kb/bin.purges` is the owner's until ADR-117 D9's auditor is built,** as `kb/review.events`
    is. Pages are newest first, with an opaque `next` (`p<seq>`). The record is append-only, by
    triggers on its table. A purge is an `Admin` event in the activity record (ADR-120).

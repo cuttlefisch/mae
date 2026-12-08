@@ -189,11 +189,16 @@ impl DocStore {
         };
         let hash = content_hash(&state, &row.node_id, e2e);
         let record = PurgeRecord::of(row, purged_by, now, hash);
-        // Out of memory first: under the gate nothing reloads it, and a failed
-        // purge only means the next reader loads it from storage again.
+        // Out of memory before and after: the gate keeps writers and
+        // compaction out, but not a reader, which may load the old state again
+        // until the purge commits. A failed purge only means the next reader
+        // loads it from storage again.
         self.docs.write().await.remove(&doc_name);
+        #[cfg(test)]
+        Self::pause_at(&self.pauses.purge).await;
         let outcome = self.storage.bin_purge(row, &doc_name, &record).await?;
         if outcome == PurgeOutcome::Purged {
+            self.docs.write().await.remove(&doc_name);
             self.note_kb_write(&doc_name);
             self.forget_ephemeral_editors(&doc_name).await;
         }

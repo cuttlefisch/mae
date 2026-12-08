@@ -240,6 +240,9 @@ pub(crate) struct Pauses {
     /// `derived_membership`, between reading its inputs and caching the
     /// result.
     pub derive: std::sync::Mutex<Option<Pause>>,
+    /// `purge_binned` (ADR-125 D5), between dropping the document from memory
+    /// and the purge's transaction.
+    pub purge: std::sync::Mutex<Option<Pause>>,
 }
 
 /// Number of [`DocStore::replace_gates`] stripes.
@@ -2478,11 +2481,13 @@ impl DocStore {
             doc.update_count = 0;
             (state, seq)
         };
-        // A KB document nothing was ever logged to and storage does not hold
-        // is an entry a refused first write left in memory: storing it would
-        // create the document out of a refusal (ADR-105's chokepoint), and
-        // for a purged node bring its document back (ADR-125 Amendment 2).
-        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {
+        // Writes are WAL-first, so a KB document storage does not hold (no
+        // snapshot, no WAL) was never written, or was deleted after this entry
+        // was loaded: a refused first write's empty entry, or a reader's copy
+        // of a node purged meanwhile. Storing it would create the document out
+        // of a refusal (ADR-105's chokepoint), or bring a purged node back
+        // (ADR-125 Amendment 2).
+        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {
             debug!(
                 doc = doc_name,
                 "compact_doc: never written, nothing to store"

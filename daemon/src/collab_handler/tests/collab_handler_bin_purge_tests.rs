@@ -184,6 +184,13 @@ async fn the_owner_purges_after_the_period_and_nothing_of_the_node_is_left() {
         b_doc()
     ));
     assert_eq!(wal, 0);
+    for table in ["doc_editors", "doc_editor_origin"] {
+        let n = env.backend.count_for_test(&format!(
+            "SELECT COUNT(*) FROM {table} WHERE doc_name = '{}'",
+            b_doc()
+        ));
+        assert_eq!(n, 0, "{table}");
+    }
     assert!(env
         .store
         .bin_rows(KB, &["b".into()])
@@ -469,11 +476,13 @@ async fn the_owner_reads_the_purge_record_and_may_purge_follows_the_rule() {
     assert_eq!(may_purge(&mut env, "alice").await, [true; 3]);
     assert_eq!(may_purge(&mut env, "bob").await, [false; 3]);
 
+    let mut hashes = std::collections::BTreeMap::new();
     for (i, n) in ["a", "b", "c"].iter().enumerate() {
         clock.set(PURGEABLE + i as u64);
-        purge(&env, &fresh("alice", PURGEABLE + i as u64), n, Some(n))
+        let v = purge(&env, &fresh("alice", PURGEABLE + i as u64), n, Some(n))
             .await
             .unwrap();
+        hashes.insert(n.to_string(), v["record"].clone());
     }
     let p1 = purges(
         &mut env,
@@ -496,7 +505,14 @@ async fn the_owner_reads_the_purge_record_and_may_purge_follows_the_rule() {
         (e["deleted_at"].as_u64(), e["purged_at"].as_u64()),
         (Some(DELETED), Some(PURGEABLE + 1))
     );
-    assert!(e["content_sha256"].as_str().is_some_and(|h| h.len() == 64));
+    for e in v["entries"].as_array().unwrap() {
+        let r = &hashes[e["node_id"].as_str().unwrap()];
+        assert_eq!(
+            (&e["content_sha256"], &e["content_hash_of"]),
+            (&r["content_sha256"], &r["content_hash_of"]),
+            "the record holds what the purge answered"
+        );
+    }
     let next = v["next"].as_str().expect("another page").to_string();
     let p2 = purges(
         &mut env,
@@ -577,4 +593,54 @@ async fn a_refused_write_to_a_purged_node_logs_nothing() {
         b_doc()
     ));
     assert_eq!(wal, 0);
+}
+
+/// A reader that loads the node between the purge dropping it from memory and
+/// the purge's commit (the replace gate does not hold readers) leaves no copy
+/// behind: after the purge the node is in neither memory nor storage, and a
+/// compaction stores nothing. Kills: the second removal from memory dropped.
+#[tokio::test]
+async fn a_reader_during_a_purge_keeps_no_copy() {
+    let (env, clock) = binned_b().await;
+    clock.set(PURGEABLE);
+    let pause = env.store.pause_next(|p| &p.purge);
+    let row = env
+        .store
+        .bin_rows(KB, &["b".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    let store = Arc::clone(&env.store);
+    let purging = tokio::spawn(async move {
+        store
+            .purge_binned(&row, false, &fp("alice"), PURGEABLE)
+            .await
+    });
+    pause.reached.notified().await;
+    let read = env.store.encode_state(&b_doc()).await.unwrap();
+    assert!(!read.is_empty(), "the reader loaded the old state");
+    pause.proceed.notify_one();
+    let (outcome, _) = purging.await.unwrap().unwrap();
+    assert_eq!(outcome, crate::node_bin::PurgeOutcome::Purged);
+    assert!(!env.store.has_doc(&b_doc()).await, "no copy in memory");
+    env.store.compact_all().await.unwrap();
+    assert!(!stored(&env).await, "nothing stored back");
+}
+
+/// Compaction never stores a KB document storage no longer holds, whatever
+/// the entry in memory says: here storage loses the document under a loaded
+/// entry with content. Kills: the guard narrowed to entries nothing was
+/// logged to.
+#[tokio::test]
+async fn compaction_never_stores_a_document_storage_no_longer_holds() {
+    let (env, _clock) = binned_b().await;
+    assert!(!env.store.encode_state(&b_doc()).await.unwrap().is_empty());
+    for table in ["snapshots", "wal"] {
+        env.backend.execute_for_test(&format!(
+            "DELETE FROM {table} WHERE doc_name = '{}'",
+            b_doc()
+        ));
+    }
+    env.store.compact_all().await.unwrap();
+    assert!(!stored(&env).await);
 }
