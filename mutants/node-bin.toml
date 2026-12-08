@@ -1,0 +1,134 @@
+# The node bin, B1 (ADR-125 D1, D3, D4, D6): stored data and authorization.
+# Each mutant removes one guard; the named test must catch it.
+
+[[mutant]]
+id = "node-bin/bin-write-failure-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_bin_write_that_fails_takes_the_delete_with_it)"
+[[mutant.edit]]
+file = "daemon/src/storage.rs"
+find = '''            bin::write(&conn, &by.bin)?;'''
+replace = '''            let _ = bin::write(&conn, &by.bin);'''
+
+[[mutant]]
+id = "node-bin/undo-window-one-second-short"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_deleter_may_undo_through_the_last_second_of_the_window_and_not_after)"
+[[mutant.edit]]
+file = "daemon/src/node_bin.rs"
+find = '''(*principal == row.deleted_by && now <= self.undo_until(row))'''
+replace = '''(*principal == row.deleted_by && now < self.undo_until(row))'''
+
+[[mutant]]
+id = "node-bin/any-editor-undoes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(another_editor_never_restores_even_inside_the_window)"
+[[mutant.edit]]
+file = "daemon/src/node_bin.rs"
+find = '''(*principal == row.deleted_by && now <= self.undo_until(row))'''
+replace = '''(!principal.is_empty() && now <= self.undo_until(row))'''
+
+[[mutant]]
+id = "node-bin/edit-refusal-stops-migrations"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_binned_node_is_not_edited_until_it_is_restored)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        | Scheduler | Seed | OperatorMembership | OperatorRename => true,'''
+replace = '''        | Scheduler | Seed | OperatorMembership | OperatorRename => false,'''
+
+[[mutant]]
+id = "node-bin/binned-node-editable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_binned_node_is_not_edited_until_it_is_restored)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''            Some(row) => Err(StorageError::InBin {
+                kb_id,
+                node_id,
+                deleted_at: row.deleted_at,
+                undo_until: None,
+            }),'''
+replace = '''            Some(_) => Ok(()),'''
+
+[[mutant]]
+id = "node-bin/editor-lists-every-delete"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_bin_list_shows_each_reader_what_it_may_see)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''        false => who.principal,'''
+replace = '''        false => None,'''
+
+[[mutant]]
+id = "node-bin/viewer-refusal-flattened"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_bin_list_shows_each_reader_what_it_may_see)"
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''        Ok(AccessDecision::Deny(r)) | Err(r) => return Err(refused(r)),'''
+replace = '''        Err(r) => return Err(refused(r)),'''
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''        Ok(AccessDecision::Pending | AccessDecision::AllowAutoJoin) => return Err(not_member()),'''
+replace = '''        Ok(_) => return Err(not_member()),'''
+
+[[mutant]]
+id = "node-bin/pages-in-id-order"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_bin_list_pages_newest_first_from_its_own_cursor)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin.rs"
+find = '''         ORDER BY deleted_at DESC, node_id DESC LIMIT ?5"'''
+replace = '''         ORDER BY node_id DESC LIMIT ?5"'''
+
+[[mutant]]
+id = "node-bin/cursor-repeats-a-tie"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_bin_list_pages_newest_first_from_its_own_cursor)"
+[[mutant.edit]]
+file = "daemon/src/storage_bin.rs"
+find = '''(deleted_at = ?2 AND node_id < ?3)'''
+replace = '''(deleted_at = ?2 AND node_id <= ?3)'''
+
+[[mutant]]
+id = "node-bin/bin-methods-unclassed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(every_route_and_method_yields_exactly_one_classified_event)"
+ref = "ADR-120 P1a: a method without a class fails completeness"
+[[mutant.edit]]
+file = "daemon/src/oauth_activity.rs"
+find = '''        || mae_daemon::node_bin_reads::METHODS.contains(&method);'''
+replace = ''';'''
+
+[[mutant]]
+id = "node-bin/rollback-rewrites-a-binned-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_in_the_bin_is_not_rolled_back)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        HistoryRollback => false,'''
+replace = '''        HistoryRollback => true,'''
+
+[[mutant]]
+id = "node-bin/links-direction-unchecked-on-e2e"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_e2e_kb_refuses_links_explicitly_instead_of_returning_empty)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if !want_from && !want_to {
+        return Err(McpError::invalid_params('''
+replace = '''    if !want_from && !want_to && false {
+        return Err(McpError::invalid_params('''

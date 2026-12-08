@@ -1,0 +1,45 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/bin.purges",
+  "description": "The purge record (ADR-125 D5, D6), append-only, newest first: the owner and the read-only auditor (ADR-117 D9). Anyone else gets role_forbidden; a non-member and an unknown KB, not_member.",
+  "cases": [
+    {
+      "case": "the owner",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 70,
+        "method": "kb/bin.purges",
+        "params": {
+          "kb_id": "kb-hv"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "entries": [
+            {
+              "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+              "title": "Backup procedure",
+              "version": "<node version>",
+              "deleted_by": {
+                "principal": "<fingerprint>",
+                "label": "Ana Ruiz",
+                "kind": "person"
+              },
+              "deleted_at": 1765100000,
+              "purged_by": {
+                "principal": "<fingerprint>",
+                "label": "Luis Prieto",
+                "kind": "person"
+              },
+              "purged_at": 1767700000,
+              "content_sha256": "<hex>",
+              "content_hash_of": "canonical"
+            }
+          ],
+          "next": null
+        }
+      }
+    }
+  ]
+}

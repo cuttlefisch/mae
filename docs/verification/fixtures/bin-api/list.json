@@ -1,0 +1,120 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/bin.list",
+  "description": "The bin (ADR-125 D6). The owner sees every entry; any other editor only the entries it deleted; a viewer is refused role_forbidden; a non-member and an unknown KB get one identical not_member. deleted_by is {label, kind} for anyone, with principal for the owner only (ADR-117 D1). undo_until appears on an entry only while the caller's own undo window is open. you is decided by the tests restore and purge apply. Ordered newest first (ties by node_id, descending); after is the previous page's next, an opaque cursor (ADR-125 Amendment 1).",
+  "cases": [
+    {
+      "case": "the owner",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 50,
+        "method": "kb/bin.list",
+        "params": {
+          "kb_id": "kb-hv",
+          "limit": 50
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "entries": [
+            {
+              "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+              "title": "Backup procedure",
+              "version": "<node version>",
+              "deleted_at": 1765100000,
+              "deleted_by": {
+                "principal": "<member fingerprint>",
+                "label": "Ana Ruiz",
+                "kind": "person"
+              },
+              "incoming_links": 3,
+              "purgeable_after": 1767692000,
+              "you": {
+                "may_restore": true,
+                "may_purge": false
+              }
+            }
+          ],
+          "next": null
+        }
+      }
+    },
+    {
+      "case": "the editor that deleted it, inside its undo window",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 51,
+        "method": "kb/bin.list",
+        "params": {
+          "kb_id": "kb-hv"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "entries": [
+            {
+              "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+              "title": "Backup procedure",
+              "version": "<node version>",
+              "deleted_at": 1765100000,
+              "deleted_by": {
+                "label": "Ana Ruiz",
+                "kind": "person"
+              },
+              "incoming_links": 3,
+              "purgeable_after": 1767692000,
+              "undo_until": 1765100600,
+              "you": {
+                "may_restore": true,
+                "may_purge": false
+              }
+            }
+          ],
+          "next": null
+        }
+      }
+    },
+    {
+      "case": "a viewer",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 52,
+        "method": "kb/bin.list",
+        "params": {
+          "kb_id": "kb-hv"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "the bin is for editors",
+          "data": {
+            "kind": "role_forbidden"
+          }
+        }
+      }
+    },
+    {
+      "case": "a non-member, or a KB that does not exist",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 53,
+        "method": "kb/bin.list",
+        "params": {
+          "kb_id": "kb-none"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "not a member of this KB",
+          "data": {
+            "kind": "not_member"
+          }
+        }
+      }
+    }
+  ]
+}

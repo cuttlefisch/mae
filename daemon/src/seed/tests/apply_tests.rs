@@ -96,10 +96,17 @@ pub(super) fn target<'a>(owner: &'a Identity, hash: &'a str) -> ApplyTarget<'a> 
 /// Plan the repo, apply it, and return the store (with the owner as its
 /// signer, as the serving daemon has), the owner and the plan.
 pub(super) async fn seeded(r: &Repo) -> (Arc<DocStore>, Arc<Identity>, SeedPlan) {
+    seeded_into(r, memory_store()).await
+}
+
+/// [`seeded`] into `store`, for a test that also holds its backend.
+pub(super) async fn seeded_into(
+    r: &Repo,
+    store: Arc<DocStore>,
+) -> (Arc<DocStore>, Arc<Identity>, SeedPlan) {
     let plan = r.plan("v1");
     let hash = plan.plan_hash().expect("the fixture plans cleanly");
     let owner = Arc::new(Identity::generate("daemon"));
-    let store = memory_store();
     let out = apply(&store, &plan, &target(&owner, &hash)).await.unwrap();
     assert!(matches!(out, ApplyOutcome::Applied { .. }), "{out:?}");
     store.set_signer(Arc::clone(&owner));
