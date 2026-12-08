@@ -145,7 +145,8 @@ says `vlan: "30"`, a capture reading `VLAN0030` writes `30`.
 The log counts each record exactly once. Nothing is dropped.
 
 **Evidence kinds.** An edge's ends are each one kind, and the kernel closes a whole kind, so the
-evidence about a `vm`'s `version` is of kind `evidence-vm/version`, from the source kind to `vm`.
+evidence about a `vm`'s `version` is of kind `evidence-vm/version`, from the source kind to `vm`
+(or `evidence-vm@<domain>/version`, for a `vm` in a declared domain: see below).
 The assembler declares one such kind per asset kind and claim it adds evidence about, or that a
 capture declares complete, and refuses a snapshot that already declares one. A definition takes the
 evidence kind as a parameter where it needs one. Each record has the attributes of the table above,
@@ -155,15 +156,41 @@ plus `value`, `integrity`, `collector`, `step`, `capture` and `file`.
 captures that never listed backup jobs says nothing about backup jobs. So an evidence kind is closed
 only where a capture declares that it enumerated: `complete_for: [{"claim": C, "over": K}]` says the
 collector read claim C for every object of map kind K at its source, not only the ones it reported.
-The declaration needs the capture's own `collected_at`; one naming an unregistered claim or something
-that is not an entity kind of the map is refused whole, and that capture closes nothing.
+The declaration needs the capture's own `collected_at`; one naming an unregistered claim, or something
+that is neither an entity kind of the map nor a declared domain (below), is refused whole, and that
+capture closes nothing.
 
-**Declare it only when the source enumerates the whole map kind.** The assembler cannot know a
-source's domain. If a map kind mixes objects one source manages with objects it cannot see (hosts of two
-platforms under one `hypervisor` kind, say), a complete reading from that source would close
-the kind for all of them, and every object it cannot see would fail "has a record". Until domains
-within a kind exist (a declared selector over a map attribute, with evidence partitioned by it),
-such a capture declares nothing, and its records are spot evidence.
+**Domains: a source that sees only part of a kind.** If a map kind mixes objects one source manages
+with objects it cannot see (hosts of two platforms under one `hypervisor` kind, say), a complete
+reading from that source must not close the kind for all of them: every object it cannot see would
+fail "has a record". So the claim registry may declare **domains**, parts of a map kind:
+
+```json
+"domains": {"vcenter": {"kind": "hypervisor", "where": {"managed_by": "src:vcenter"}}}
+```
+
+A map object of the kind whose attributes match every `where` entry (as symbols) is in the domain,
+and its evidence is of the kind `evidence-hypervisor@vcenter/version`; an object in no domain keeps
+`evidence-hypervisor/version`. A capture declares `"over": "hypervisor@vcenter"` to close that part
+only; `"over": "hypervisor"` still means the whole kind and closes every part, each with its own
+`assembly-check`. The domains of one kind must not overlap: an object in two refuses the assembly,
+named. A domain name is lower-case letters, digits and `_`, and a map whose entity kind has `@` in
+its name is refused, since it would read as a part. Every part of a kind that has domains is
+declared for every registered claim, read or not: an unread part is an open, empty kind, so its
+objects stay unknown rather than being missed by a family. The log's `domains` lists every part of every kind that has domains, with
+how many map objects it holds, the objects in no domain (`domain` null) included, so an empty or
+partial domain is visible rather than silently closing nothing.
+
+**Kind families.** A requirement about every host must look in every part, and must reach a domain
+added later without being rewritten. So a quantifier's kind may be a family, written with one `@*`:
+`(exists (e evidence-hypervisor@*/version) …)` stands for `evidence-hypervisor/version` and every
+`evidence-hypervisor@<domain>/version` the snapshot declares (the assembler declares every part,
+so none is skipped for want of a reading). Before type checking, an `exists` over
+a family becomes the `or` of one `exists` per member, a `forall` the `and`, in kind order; the
+formula decided, and hashed in the report, is that expansion, so a verdict names every part it
+looked in. A family with no member is refused, as an undeclared kind is, and `at-least` refuses a
+family, since it counts distinct objects within one kind. A catalogue definition written once over a
+family (`has-version`, say) is expanded where it is used, against that snapshot's parts.
 
 A declared pair is closed, as of the end of the newest declaring capture's reading (its
 `collected_at`, or its own last record of the pair if later), only when:

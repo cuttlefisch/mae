@@ -5,7 +5,7 @@
 //! a refusal by the kernel, is `Ok`.
 
 use crate::cert::Cert;
-use crate::formula::{parse, typecheck};
+use crate::formula::{parse, parse_sx, read_sx, typecheck};
 use crate::kernel::{check, Policy};
 use crate::lean::LeanChecker;
 use crate::model::{exact, strict_json, Snapshot};
@@ -46,7 +46,10 @@ pub fn check_json(
 /// snapshot's schema.
 pub fn formula_hash(snapshot: &str, formula: &str) -> Result<String, String> {
     let s = Snapshot::from_json(snapshot).map_err(|e| format!("snapshot: {e}"))?;
-    let f = parse(formula).map_err(|e| e.to_string())?;
+    // Kind families are expanded against the snapshot, as a report does.
+    let sx = read_sx(formula).map_err(|e| e.to_string())?;
+    let sx = crate::family::expand(&sx, &s.kinds).map_err(|e| e.to_string())?;
+    let f = parse_sx(&sx).map_err(|e| e.to_string())?;
     typecheck(&s.kinds, &f).map_err(|e| e.to_string())?;
     Ok(f.hash())
 }

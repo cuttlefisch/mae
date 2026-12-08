@@ -203,7 +203,12 @@ them are formulas, so they are inside the proof rather than in glue code:
   Evidence is one kind per asset kind and claim (`evidence-vm/version`), and a kind is closed only
   where a clean capture declares it enumerated that claim over that kind (`complete_for`), no later
   record voids it, and it is within the claim's `max_age`: "no record" is a fail only when someone
-  looked.
+  looked. A source that sees only part of a kind reads a **domain**: the claim registry declares
+  disjoint parts of a map kind by attribute, evidence about an object in one is of its own kind
+  (`evidence-hypervisor@vcenter/version`), and a capture closes that part only. The kernel still
+  closes whole kinds and is unchanged; a quantifier over a **kind family**
+  (`evidence-hypervisor@*/version`) is expanded against the snapshot's parts before type checking,
+  so a requirement reaches a domain added later, and its hashed formula names every part.
 
 **What a collector must provide** is specified in `docs/verification/evidence-requirements.md`,
 over a worked example in `shared/verify/examples/evidence/`. The example's catalogue carries the
