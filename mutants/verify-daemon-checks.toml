@@ -281,3 +281,44 @@ ref = "every store root must be absolute"
 file = "daemon/src/verify_checks.rs"
 find = '''for s in self.stores.iter().filter(|s| !s.is_absolute()) {'''
 replace = '''for s in self.stores.iter().filter(|_| false) {'''
+
+[[mutant]]
+id = "verify-daemon-checks/evidence-inconsistency-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_store_that_moves_while_read_is_inconsistent_not_unverified)"
+ref = "a store that moves while read decides nothing"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    if mae_verify::assemble_fs::fingerprint(&ev.stores)? != before {'''
+replace = '''    if false && mae_verify::assemble_fs::fingerprint(&ev.stores)? != before {'''
+
+[[mutant]]
+id = "verify-daemon-checks/latest-only-when-decided"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_store_gone_after_a_pass_leaves_the_error_current)"
+ref = "a failed run, not the last pass, is the check's current state"
+[[mutant.edit]]
+file = "daemon/src/verify_checks.rs"
+find = '''    let latest_tmp = check_dir.join(".latest.json.partial");
+    write_private(&latest_tmp, &run)?;
+'''
+replace = '''    let latest_tmp = check_dir.join(".latest.json.partial");
+    if record["outcome"] != "decided" {
+        return Ok(dir);
+    }
+    write_private(&latest_tmp, &run)?;
+'''
+
+[[mutant]]
+id = "verify-daemon-checks/fingerprint-shallow"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_fingerprint_changes_with_every_move_a_copy_makes)"
+ref = "a fingerprint reaches every folder under a root"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_fs.rs"
+find = '''            walk_meta(&path, &name, out)?;
+'''
+replace = ''''''

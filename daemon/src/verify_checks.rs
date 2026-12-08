@@ -81,6 +81,12 @@ pub struct CheckSettings {
 }
 
 /// `[verify.check.evidence]`: the stores `mae-verify assemble` would read.
+///
+/// The paths are the daemon's own view of them (inside its container, if it
+/// runs in one). The daemon only reads them: nothing is written under a
+/// store, and a run's results go to `results_dir`. `--check-config` reading
+/// the claims and scanning the stores proves only that they were readable
+/// then; each run reads them again, and one that cannot is an error record.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceSettings {
@@ -88,13 +94,14 @@ pub struct EvidenceSettings {
     pub claims: PathBuf,
     /// The evidence stores' roots, absolute, at least one.
     pub stores: Vec<PathBuf>,
-    /// The map's kind for sources.
+    /// The map's kind for sources; by default the one `mae-verify assemble`
+    /// uses ([`mae_verify::assemble::DEFAULT_SOURCE_KIND`]).
     #[serde(default = "default_source_kind")]
     pub source_kind: String,
 }
 
 fn default_source_kind() -> String {
-    "source".to_string()
+    mae_verify::assemble::DEFAULT_SOURCE_KIND.to_string()
 }
 
 impl EvidenceSettings {
@@ -380,14 +387,34 @@ fn decide(
 /// snapshot to decide and the assembly log. A record's problem is in the
 /// log and its counts, never an error: an unverified record is still
 /// there, as unverified, for the catalogue to weigh.
+///
+/// Which evidence files fed a verdict is named through the decided
+/// snapshot, which `run.json` names by its SHA-256: every evidence record
+/// in it carries its capture and its file, a verified one also the hash its
+/// file was checked against (`raw_sha256`, and `document_sha256` for its
+/// document), and the assembly log says why any other is unverified.
 fn assemble_evidence(
     ev: &EvidenceSettings,
     map: &str,
     record: &mut Value,
 ) -> Result<(String, String), String> {
     let (claims_text, claims) = ev.read()?;
+    let before = mae_verify::assemble_fs::fingerprint(&ev.stores)?;
     let (snapshot, mut log) =
         mae_verify::assemble_fs::assemble_stores(map, &claims, &ev.source_kind, &ev.stores)?;
+    #[cfg(test)]
+    tests_hook::after_read();
+    // A copy still being written while the stores were read would leave
+    // records unverified, which reads as tampering. Nothing is decided
+    // from a read that moved.
+    if mae_verify::assemble_fs::fingerprint(&ev.stores)? != before {
+        record["inconsistent"] = json!(true);
+        return Err(
+            "the evidence stores changed while they were read; the run decides nothing and \
+             the next one reads them again"
+                .to_string(),
+        );
+    }
     let snapshot = serde_json::to_string_pretty(&snapshot).map_err(|e| e.to_string())?;
     log.snapshot_sha256 = Some(sha256_hex(&snapshot));
     record["inputs"]["map_sha256"] = json!(sha256_hex(map));
@@ -531,6 +558,28 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
 #[cfg(all(test, unix))]
 #[path = "verify_checks_evidence_tests.rs"]
 mod evidence_tests;
+
+/// A test's hook between reading the stores and checking they held still.
+#[cfg(test)]
+mod tests_hook {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static AFTER_READ: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    }
+
+    pub(super) fn set_after_read(f: Box<dyn Fn()>) {
+        AFTER_READ.with(|h| *h.borrow_mut() = Some(f));
+    }
+
+    pub(super) fn after_read() {
+        AFTER_READ.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}
 #[cfg(all(test, unix))]
 #[path = "verify_checks_tests.rs"]
 mod tests;

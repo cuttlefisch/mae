@@ -228,3 +228,50 @@ fn a_manifest_json_swapped_for_a_link_after_the_scan_is_not_read() {
     assert!(s.manifest("r/no-such").is_err());
     cleanup(&root);
 }
+
+/// The fingerprint is stable while nothing moves, and changes with every
+/// kind of move a copy in progress makes: a file growing, a file appearing,
+/// one going away, a link put in place of a file.
+#[test]
+#[cfg(unix)]
+fn a_fingerprint_changes_with_every_move_a_copy_makes() {
+    use crate::assemble_fs::fingerprint;
+    let (root, cap) = store("fingerprint");
+    let roots = [root.clone()];
+    let before = fingerprint(&roots).unwrap();
+    assert_eq!(fingerprint(&roots).unwrap(), before, "nothing moved");
+    let mut seen = vec![before];
+    type Move<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let moves: Vec<Move> = vec![
+        (
+            "grows",
+            Box::new(|| std::fs::write(cap.join("a.txt"), b"a, and more").unwrap()),
+        ),
+        (
+            "appears",
+            Box::new(|| std::fs::write(cap.join("c.txt"), b"c").unwrap()),
+        ),
+        (
+            "goes",
+            Box::new(|| std::fs::remove_file(cap.join("b.txt")).unwrap()),
+        ),
+        (
+            "becomes a link",
+            Box::new(|| {
+                std::fs::remove_file(cap.join("c.txt")).unwrap();
+                std::os::unix::fs::symlink(cap.join("a.txt"), cap.join("c.txt")).unwrap();
+            }),
+        ),
+    ];
+    for (what, m) in moves {
+        m();
+        let now = fingerprint(&roots).unwrap();
+        assert!(
+            !seen.contains(&now),
+            "{what}: the fingerprint did not change"
+        );
+        seen.push(now);
+    }
+    assert!(fingerprint(&[root.join("absent")]).is_err());
+    cleanup(&root);
+}

@@ -57,6 +57,11 @@ pub const CLAIMS_FORMAT: &str = "maeverify-claims/1";
 pub const LOG_FORMAT: &str = "maeverify-assembly/1";
 /// What `verified` checked, recorded on every evidence record.
 pub const INTEGRITY: &str = "manifest-sha256";
+/// The map's kind for sources when none is named: the documented model's
+/// (docs/verification/evidence-requirements.md). The command line and the
+/// daemon's periodic checks both default to it, so a check reads a map the
+/// way `mae-verify assemble` does.
+pub const DEFAULT_SOURCE_KIND: &str = "source";
 /// The prefix of an evidence kind: `evidence-<asset kind>`.
 pub const EVIDENCE_KIND_PREFIX: &str = "evidence-";
 /// The methods a record may state (docs/verification/evidence-requirements.md).

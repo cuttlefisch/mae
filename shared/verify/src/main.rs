@@ -389,7 +389,7 @@ fn assemble_args(args: &[String]) -> Result<u8, String> {
             k
         }
         Some(_) => return Err("--source-kind needs a kind".to_string()),
-        None => "source".to_string(),
+        None => mae_verify::assemble::DEFAULT_SOURCE_KIND.to_string(),
     };
     let [snap, claims, out, log, stores @ ..] = args.as_slice() else {
         return Err(USAGE.to_string());

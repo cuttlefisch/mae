@@ -453,3 +453,49 @@ pub fn assemble_stores(
         .map_err(|e| format!("the assembled snapshot does not load: {e}"))?;
     Ok((snapshot, log))
 }
+
+/// What the stores under `roots` hold, cheaply: the SHA-256 over every
+/// entry's path, type, size and modification time, in path order. Two equal
+/// fingerprints taken around an assembly say nothing moved while it read;
+/// a copy still being written changes one. It hashes no content, and
+/// follows no link (a link is recorded as one).
+pub fn fingerprint(roots: &[PathBuf]) -> Result<String, String> {
+    let mut lines = Vec::new();
+    for (i, root) in roots.iter().enumerate() {
+        walk_meta(root, &format!("{i}"), &mut lines)?;
+    }
+    lines.sort();
+    let mut h = Sha256::new();
+    for l in &lines {
+        h.update(l.as_bytes());
+        h.update(b"\n");
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn walk_meta(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for e in entries {
+        let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = e.path();
+        let m = std::fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = format!("{rel}/{}", e.file_name().to_string_lossy());
+        let mtime = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let ty = if m.file_type().is_symlink() {
+            "link"
+        } else if m.is_dir() {
+            "dir"
+        } else {
+            "file"
+        };
+        out.push(format!("{name}\0{ty}\0{}\0{mtime}", m.len()));
+        if ty == "dir" {
+            walk_meta(&path, &name, out)?;
+        }
+    }
+    Ok(())
+}

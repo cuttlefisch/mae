@@ -265,6 +265,53 @@ fn evidence_that_cannot_be_assembled_is_an_error_not_a_bare_decision() {
     }
 }
 
+/// A store that goes away after a good run (a mount down) makes the
+/// failed run the check's current state: the last pass does not outlive
+/// the evidence it rested on.
+#[test]
+fn a_store_gone_after_a_pass_leaves_the_error_current() {
+    let e = env();
+    let s = store();
+    let latest = e
+        .settings
+        .results_dir
+        .clone()
+        .unwrap()
+        .join("done/latest.json");
+    assert_eq!(verdict(&e.run(&s, NOW)), "pass");
+    assert_eq!(read(&latest)["outcome"], "decided");
+    std::fs::remove_dir_all(e.store_root()).unwrap();
+    let out = e.run(&s, NOW + 86_400);
+    assert_eq!(out.record["outcome"], "error", "{}", out.record);
+    assert_eq!(read(&latest), out.record);
+    assert!(read(&latest).get("counts").is_none());
+}
+
+/// A store that moves while a run reads it (a copy still being written)
+/// gives an inconsistent run that decides nothing, not a verdict over
+/// records the half-written copy left unverified; the next run reads again.
+#[test]
+fn a_store_that_moves_while_read_is_inconsistent_not_unverified() {
+    let e = env();
+    let s = store();
+    let out_txt = e.store_root().join("read-1/out.txt");
+    super::tests_hook::set_after_read(Box::new(move || {
+        std::fs::write(&out_txt, b"alpha on\nbeta o").unwrap();
+    }));
+    let out = e.run(&s, NOW);
+    super::tests_hook::set_after_read(Box::new(|| {}));
+    assert_eq!(out.record["outcome"], "error", "{}", out.record);
+    assert_eq!(out.record["inconsistent"], true);
+    assert!(out.record["error"]
+        .as_str()
+        .unwrap()
+        .contains("changed while"));
+    assert_eq!(files(&out.dir), ["run.json"]);
+    // Restored, the next run decides.
+    evidence_store(&e.store_root());
+    assert_eq!(verdict(&e.run(&s, NOW + 60)), "pass");
+}
+
 /// `[check.evidence]` parses as written, refuses a misspelt key, and is
 /// checked like the rest of a check.
 #[test]
@@ -285,8 +332,10 @@ fn evidence_settings_are_checked_like_the_rest_of_a_check() {
     "#;
     let s: VerifySettings = toml::from_str(text).unwrap();
     assert_eq!(s.issues(), Vec::<String>::new());
+    // The default is the command line's, so a check reads a map as
+    // `mae-verify assemble` does.
     let ev = s.check[0].evidence.as_ref().unwrap();
-    assert_eq!(ev.source_kind, "source");
+    assert_eq!(ev.source_kind, mae_verify::assemble::DEFAULT_SOURCE_KIND);
     let typo = text.replace("stores =", "store =");
     assert!(toml::from_str::<VerifySettings>(&typo).is_err());
 
