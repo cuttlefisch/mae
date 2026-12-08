@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.281] - 2026-12-08
+
+
+
+
+### Floors
+
+- Reveal(id) takes the reader to an element ([7fbdf75](https://github.com/cuttlefisch/mae/commit/7fbdf75bd03424d4c02221e4b94e132ebf874821))
+
+### Home_node
+
+- Test the reviewed-KB reader the check exists for ([cd37e75](https://github.com/cuttlefisch/mae/commit/cd37e753ddfadcccc758bda5c611bf573bb688df))
+
+### Kb/query.capabilities
+
+- Home_node, the operator's declared home page ([e811b2d](https://github.com/cuttlefisch/mae/commit/e811b2d3148a0c2377db82950ebf1812f5274926))
+
 ## [0.14.280] - 2026-12-08
 
 
@@ -10,6 +27,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - ADR-122 Amendment 5, what the floors branch built ([e43a1be](https://github.com/cuttlefisch/mae/commit/e43a1be89ec31347c5427fe56a7b87f27e4e1698))
+
+### Miscellaneous
+
+- Bump version to 0.14.280 ([12b9be9](https://github.com/cuttlefisch/mae/commit/12b9be9748ebd51efcb766aa40426f0dc6ef9d2f))
 
 ### Floors
 
