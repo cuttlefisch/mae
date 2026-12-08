@@ -451,6 +451,31 @@ fn awaiting(required: &[String], acts: &[(String, String)], principal: &str) -> 
         .cloned()
 }
 
+/// The revision `approve` names, inside its transaction, if it may be
+/// approved by `i.principal` now: in review, no other act of its by the
+/// approver (C3: one person performs one act, as `act` refuses a second;
+/// `awaiting` alone missed it, since two reviewers leave one of them free),
+/// and every required act done by someone else.
+fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<Revision> {
+    let Some(r) = store::revision(c, &i.kb, &i.id)? else {
+        return Ok(Err(McpError::unknown_revision("no such revision".into())));
+    };
+    if r.state != "in_review" {
+        return Ok(Err(wrong_state(&r.state, "approve")));
+    }
+    let acts = store::acts_of(c, &i.id)?;
+    let refusal = if acts.iter().any(|(_, p)| *p == i.principal) {
+        "one person performs one act on a revision (C3)".to_string()
+    } else if let Some(missing) = awaiting(&i.required, &acts, &i.principal) {
+        format!("this revision is waiting for its {missing} act first")
+    } else {
+        return Ok(Ok(r));
+    };
+    Ok(Err(McpError::invalid_transition(
+        refusal, &r.state, "approve", None,
+    )))
+}
+
 /// `approve`'s write: the revision approved with its number, its act and
 /// event; and, when it completes a set that enters into force on approval
 /// with the act as its record, the whole set in force in the same
@@ -461,23 +486,10 @@ fn record_approval(
     i: ApproveInput,
     at: i64,
 ) -> TxnResult<Value> {
-    let Some(r) = store::revision(c, &i.kb, &i.id)? else {
-        return Ok(Err(McpError::unknown_revision("no such revision".into())));
+    let r = match approvable(c, &i)? {
+        Ok(r) => r,
+        Err(e) => return Ok(Err(e)),
     };
-    if r.state != "in_review" {
-        return Ok(Err(wrong_state(&r.state, "approve")));
-    }
-    // C3 needs no check of its own here: every required act must have been
-    // done by someone other than the approver (`awaiting`).
-    let acts = store::acts_of(c, &i.id)?;
-    if let Some(missing) = awaiting(&i.required, &acts, &i.principal) {
-        return Ok(Err(McpError::invalid_transition(
-            format!("this revision is waiting for its {missing} act first"),
-            &r.state,
-            "approve",
-            None,
-        )));
-    }
     let rendered = match super::attach::approval_binds(c, &i.id, &i.rendered, i.requires_rendered)?
     {
         Ok(b) => b,

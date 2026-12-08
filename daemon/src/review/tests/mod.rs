@@ -28,6 +28,8 @@ mod import_tests;
 mod in_force_tests;
 mod limits_tests;
 mod method_tests;
+mod my_pending_access_tests;
+mod my_pending_tests;
 mod operator_policy_tests;
 mod policy_read_tests;
 mod published_anchor_tests;

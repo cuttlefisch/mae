@@ -1171,7 +1171,7 @@ pub(crate) async fn route_authenticated_request(
             // C1: an unbound subject is a member of nothing, decided here and
             // never by comparing its string with a member list.
             if principal.credential == oauth_self_issue::Credential::IdpUnbound {
-                return unbound_answer(rpc.id, &rpc.method);
+                return unbound_answer(rpc.id, &rpc.method, principal.kind.as_str());
             }
             let answer = answer_rpc(&rpc.method, &params, store, principal, limits).await;
             let answer = match answer {
@@ -1304,12 +1304,15 @@ fn sign_in_report(
     })
 }
 
-/// What an unbound IdP subject gets from `kb/query.*` (ADR-098 Amendment 1,
-/// C1): `my_kbs` answers an empty list, and every other method the refusal a
+/// What an unbound IdP subject gets from `kb/query.*` and `kb/review.*`
+/// (ADR-098 Amendment 1, C1): the two caller-scoped lists (`my_kbs`,
+/// `my_pending`) answer empty, and every other method the refusal a
 /// non-member gets.
-fn unbound_answer(id: serde_json::Value, method: &str) -> serde_json::Value {
+fn unbound_answer(id: serde_json::Value, method: &str, kind: &str) -> serde_json::Value {
     let resp = if method == "kb/query.my_kbs" {
         mae_mcp::protocol::JsonRpcResponse::success(id, serde_json::json!({"kbs": []}))
+    } else if method == "kb/review.my_pending" {
+        mae_mcp::protocol::JsonRpcResponse::success(id, mae_daemon::review::empty_pending(kind))
     } else {
         mae_mcp::protocol::JsonRpcResponse::error(
             id,

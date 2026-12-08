@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.283] - 2026-12-08
+
+
+
+
+### Mutants
+
+- Declare my_pending's guards; follow approve's moved anchor ([4677a5c](https://github.com/cuttlefisch/mae/commit/4677a5c915fdead3cb1b9711fb4f00abd91954ea))
+
+### Review
+
+- Kb/review.my_pending, the caller's own review work ([ba8aa53](https://github.com/cuttlefisch/mae/commit/ba8aa53cb7a230f4f2918dfdf5ef96a2dd84b467))
+- My_pending bars an approval with no rendered PDF; ids by policy's rule ([62db094](https://github.com/cuttlefisch/mae/commit/62db094466bec8285c764afac010d85882128ca1))
+
+### Verify
+
+- Domains of a map kind, and kind families in formulas ([1e76eab](https://github.com/cuttlefisch/mae/commit/1e76eab1ec3361967e78b87737ac5d9292224867))
+- Declare every part of a kind with domains, so no family skips one ([dba6780](https://github.com/cuttlefisch/mae/commit/dba678016360f518b69d6cb1ec39d452e53e5fbf))
+
 ## [0.14.282] - 2026-12-08
 
 
@@ -10,6 +29,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - Published search notes capabilities' home_node on the listener ([cad53d8](https://github.com/cuttlefisch/mae/commit/cad53d8ad87b1bf689bc9c4deaf5e71bc0d99f72))
+
+### Miscellaneous
+
+- Bump version to 0.14.282 ([3867059](https://github.com/cuttlefisch/mae/commit/386705931e3708914ac9f2eccfac007d231feeac))
 
 ### Mutants
 
