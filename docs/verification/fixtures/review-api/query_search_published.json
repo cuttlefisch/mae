@@ -146,7 +146,8 @@
     "results[].revision": "The in-force revision the hit was read from, as kb/query.list {view: published} summarises it: revision_id (for kb/query.get {revision}), doc_code, rev, state, approved_at, in_force_at. `version` is that revision's node version.",
     "results[].title": "The frozen revision's title, never the working copy's.",
     "total": "Nodes with an in-force revision in this KB.",
-    "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable."
+    "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable.",
+    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise."
   },
   "refusals": [
     {
