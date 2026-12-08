@@ -752,6 +752,22 @@ impl McpError {
     /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
     /// `has_revisions`, on every delete path. A second constructor of an
     /// existing kind, so not in `every_kinded_error`.
+    /// ADR-125: the node is in the bin. `undo_until` is given to a writer
+    /// refused a restore (D4), absent on a refused edit (D3).
+    pub fn in_bin(message: String, deleted_at: u64, undo_until: Option<u64>) -> Self {
+        let mut extra = serde_json::json!({ "deleted_at": deleted_at });
+        if let Some(u) = undo_until {
+            extra["undo_until"] = serde_json::json!(u);
+        }
+        Self::kinded(-32603, message, "in_bin", extra)
+    }
+
+    /// ADR-125 D5: the node is not in the bin (a purge or a bin read of a
+    /// node that is listed, or unknown).
+    pub fn not_in_bin(message: String) -> Self {
+        Self::kinded(-32603, message, "not_in_bin", serde_json::json!({}))
+    }
+
     pub fn node_has_revisions(message: String) -> Self {
         Self::kinded(
             -32603,
@@ -972,6 +988,8 @@ impl McpError {
 /// `docs/DAEMON_ADMIN.md`; a daemon test fails if that table and this list
 /// disagree.
 pub const ERROR_KINDS: &[&str] = &[
+    "in_bin",
+    "not_in_bin",
     "invalid_params",
     "quota_exceeded",
     "kb_id_owned_by_another",

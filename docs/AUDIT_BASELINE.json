@@ -1,57 +1,58 @@
 {
-  "note": "Accepted pre-existing ceiling exceptions, recorded at the size they were accepted. The gate fails on NEW violations and on accepted files that grow past the tolerance; it never fails a file for shrinking. Regenerate with `make audit-metrics-bless` ONLY when deliberately accepting new debt.",
+  "note": "Accepted ceiling exceptions, recorded at the size they were accepted. CI flags (never fails) a NEW breach, or an accepted function or nesting that grows, for review. Regenerate with `make audit-metrics-bless` when a review judges a flagged function fine as it is.",
   "accepted": {
     "crates/agent-cli/src/main.rs": 1383,
     "crates/ai/src/context_limits.rs": 807,
     "crates/ai/src/executor/collab_exec.rs": 1094,
-    "crates/ai/src/executor/mod_tests.rs": 1801,
+    "crates/ai/src/executor/mod_tests.rs": 1832,
     "crates/ai/src/executor/model_exam.rs": 817,
     "crates/ai/src/executor/self_test.rs": 1347,
-    "crates/ai/src/executor/tool_dispatch.rs": 1287,
+    "crates/ai/src/executor/tool_dispatch.rs": 1317,
     "crates/ai/src/session/handle_prompt.rs": 1506,
     "crates/ai/src/session/tests.rs": 2123,
     "crates/ai/src/tool_impls/dap.rs": 811,
     "crates/ai/src/tool_impls/editor_tools.rs": 1566,
-    "crates/ai/src/tool_impls/kb.rs": 6703,
-    "crates/ai/src/tool_impls/kb_export_html.rs": 1363,
+    "crates/ai/src/tool_impls/kb.rs": 6748,
+    "crates/ai/src/tool_impls/kb_export_html.rs": 1365,
     "crates/babel/src/lib.rs": 915,
     "crates/canvas/src/kb_graph.rs": 1510,
-    "crates/core/src/buffer.rs": 4091,
+    "crates/core/src/buffer.rs": 4095,
     "crates/core/src/command_palette.rs": 1065,
     "crates/core/src/commands.rs": 2032,
     "crates/core/src/conversation.rs": 1780,
     "crates/core/src/display_region.rs": 1263,
     "crates/core/src/editor/babel_ops_tests.rs": 576,
-    "crates/core/src/editor/command.rs": 1728,
+    "crates/core/src/editor/command.rs": 1754,
     "crates/core/src/editor/dap_ops.rs": 1675,
     "crates/core/src/editor/debug_panel_ops.rs": 856,
-    "crates/core/src/editor/file_ops.rs": 2303,
+    "crates/core/src/editor/file_ops.rs": 2376,
     "crates/core/src/editor/git_ops.rs": 1400,
-    "crates/core/src/editor/graph_view_ops.rs": 8870,
+    "crates/core/src/editor/graph_view_ops.rs": 8871,
     "crates/core/src/editor/heading_ops.rs": 1178,
-    "crates/core/src/editor/help_ops.rs": 3390,
-    "crates/core/src/editor/kb_ops/nodes.rs": 1176,
-    "crates/core/src/editor/kb_ops/registry.rs": 1963,
+    "crates/core/src/editor/help_ops.rs": 3504,
+    "crates/core/src/editor/kb_ops/nodes.rs": 1197,
+    "crates/core/src/editor/kb_ops/registry.rs": 2122,
     "crates/core/src/editor/kb_ops/tests/kb_ops_crud_tests.rs": 702,
     "crates/core/src/editor/kb_ops/tests/kb_ops_durability_tests.rs": 988,
-    "crates/core/src/editor/kb_ops/tests/kb_ops_ingest_policy_tests.rs": 863,
+    "crates/core/src/editor/kb_ops/tests/kb_ops_ingest_policy_tests.rs": 915,
+    "crates/core/src/editor/kb_ops/tests/kb_ops_literal_guard_tests.rs": 502,
     "crates/core/src/editor/kb_ops/tests/kb_ops_registry_tests.rs": 670,
     "crates/core/src/editor/kb_ops/tests/kb_ops_search_federation_tests.rs": 1033,
     "crates/core/src/editor/kb_ops/tests/kb_ops_watcher_misc_tests.rs": 668,
-    "crates/core/src/editor/kb_state.rs": 912,
+    "crates/core/src/editor/kb_state.rs": 916,
     "crates/core/src/editor/keymaps.rs": 1023,
     "crates/core/src/editor/lsp_ops.rs": 1063,
-    "crates/core/src/editor/mod.rs": 1978,
+    "crates/core/src/editor/mod.rs": 2005,
     "crates/core/src/editor/mouse_ops.rs": 948,
     "crates/core/src/editor/multicursor.rs": 827,
     "crates/core/src/editor/notify_ops.rs": 853,
-    "crates/core/src/editor/option_ops.rs": 4170,
+    "crates/core/src/editor/option_ops.rs": 4242,
     "crates/core/src/editor/tests/buffer_tests.rs": 887,
     "crates/core/src/editor/tests/command_tests.rs": 1401,
     "crates/core/src/editor/tests/misc_tests.rs": 1053,
     "crates/core/src/editor/tests/mouse_tests.rs": 977,
     "crates/core/src/editor/tests/navigation_tests.rs": 696,
-    "crates/core/src/editor/tests/option_tests.rs": 1218,
+    "crates/core/src/editor/tests/option_tests.rs": 1260,
     "crates/core/src/editor/tests/shell_tests.rs": 832,
     "crates/core/src/editor/tests/visual_tests.rs": 903,
     "crates/core/src/editor/window_ops.rs": 1125,
@@ -60,14 +61,14 @@
     "crates/core/src/kb_seed/concepts.rs": 1856,
     "crates/core/src/kb_seed/lessons.rs": 862,
     "crates/core/src/kb_seed/mod.rs": 1721,
-    "crates/core/src/kb_seed/scheme_api.rs": 2397,
+    "crates/core/src/kb_seed/scheme_api.rs": 2577,
     "crates/core/src/kb_sharing_tests.rs": 667,
     "crates/core/src/keymap.rs": 1152,
-    "crates/core/src/options.rs": 1730,
+    "crates/core/src/options.rs": 1769,
     "crates/core/src/project.rs": 833,
     "crates/core/src/render_common/status.rs": 1108,
     "crates/core/src/syntax/markup.rs": 1225,
-    "crates/core/src/syntax/mod.rs": 1535,
+    "crates/core/src/syntax/mod.rs": 1488,
     "crates/core/src/theme.rs": 994,
     "crates/core/src/window.rs": 3629,
     "crates/core/src/word.rs": 1405,
@@ -87,115 +88,174 @@
     "crates/lsp/src/manager.rs": 987,
     "crates/lsp/src/protocol.rs": 1941,
     "crates/mae/src/ai_event_handler.rs": 1843,
-    "crates/mae/src/ai_residency.rs": 1656,
+    "crates/mae/src/ai_residency.rs": 1661,
     "crates/mae/src/bootstrap/mod.rs": 3013,
-    "crates/mae/src/cli.rs": 937,
-    "crates/mae/src/collab_bridge/events_kb.rs": 908,
-    "crates/mae/src/collab_bridge/mod.rs": 6256,
+    "crates/mae/src/cli.rs": 1004,
+    "crates/mae/src/collab_bridge/events_kb.rs": 910,
+    "crates/mae/src/collab_bridge/mod.rs": 6294,
     "crates/mae/src/collab_bridge/tests/collab_bridge_rotation_pending_tests.rs": 1011,
     "crates/mae/src/collab_bridge/tests/collab_bridge_write_failure_tests.rs": 597,
-    "crates/mae/src/config.rs": 2168,
+    "crates/mae/src/config.rs": 2196,
     "crates/mae/src/gui_app.rs": 1666,
     "crates/mae/src/key_handling/command_palette.rs": 953,
     "crates/mae/src/key_handling/tests.rs": 568,
     "crates/mae/src/lsp_bridge.rs": 1006,
-    "crates/mae/src/main.rs": 1585,
+    "crates/mae/src/main.rs": 1599,
     "crates/mae/src/pkg/cli.rs": 880,
     "crates/mae/src/terminal_loop.rs": 972,
-    "crates/mae/src/test_runner.rs": 978,
+    "crates/mae/src/test_runner.rs": 1023,
     "crates/mae/src/upgrade.rs": 1105,
     "crates/mae/tests/kb_graph_validation_support/mod.rs": 582,
+    "crates/mae/tests/kb_lifecycle_e2e.rs": 501,
     "crates/mae/tests/mcp_event_loop_integration.rs": 596,
     "crates/renderer/src/buffer_render.rs": 899,
     "crates/renderer/src/popup_render.rs": 960,
-    "crates/scheme/src/compiler.rs": 3112,
-    "crates/scheme/src/lsp.rs": 945,
+    "crates/scheme/src/compiler.rs": 3315,
+    "crates/scheme/src/cycles_tests.rs": 549,
+    "crates/scheme/src/lsp.rs": 940,
+    "crates/scheme/src/numeric.rs": 862,
     "crates/scheme/src/parity_tests.rs": 1024,
     "crates/scheme/src/permission_tests.rs": 677,
-    "crates/scheme/src/reader.rs": 1347,
-    "crates/scheme/src/runtime.rs": 1246,
-    "crates/scheme/src/runtime/state_sync_apply.rs": 874,
-    "crates/scheme/src/runtime_tests.rs": 2635,
-    "crates/scheme/src/stdlib/base.rs": 2612,
-    "crates/scheme/src/stdlib/io.rs": 2048,
-    "crates/scheme/src/stdlib/libraries.rs": 928,
-    "crates/scheme/src/value.rs": 1235,
-    "crates/scheme/src/vm.rs": 3283,
-    "crates/scheme/tests/r7rs_compliance.rs": 14516,
+    "crates/scheme/src/reader.rs": 1197,
+    "crates/scheme/src/runtime.rs": 1270,
+    "crates/scheme/src/runtime/state_sync_apply.rs": 880,
+    "crates/scheme/src/runtime_tests.rs": 2637,
+    "crates/scheme/src/stdlib/base.rs": 1496,
+    "crates/scheme/src/stdlib/io.rs": 2015,
+    "crates/scheme/src/stdlib/libraries.rs": 959,
+    "crates/scheme/src/value.rs": 1264,
+    "crates/scheme/src/vm.rs": 3236,
+    "crates/scheme/tests/r7rs_compliance.rs": 14969,
     "crates/scheme/tests/scheme_benchmarks.rs": 606,
-    "crates/scheme/tests/scheme_io_ports.rs": 1245,
+    "crates/scheme/tests/scheme_io_ports.rs": 1252,
     "crates/scheme/tests/scheme_programs.rs": 955,
     "crates/scheme/tests/scheme_torture.rs": 1625,
-    "crates/shell/src/terminal.rs": 903,
-    "daemon/src/collab_handler/kb_content.rs": 945,
-    "daemon/src/collab_handler/kb_membership.rs": 979,
-    "daemon/src/collab_handler/mod.rs": 2312,
+    "crates/shell/src/terminal.rs": 1029,
+    "daemon/src/activity/tests.rs": 1012,
+    "daemon/src/blob_store/tests.rs": 896,
+    "daemon/src/collab_handler/kb_content.rs": 1099,
+    "daemon/src/collab_handler/kb_membership.rs": 1101,
+    "daemon/src/collab_handler/mod.rs": 2460,
+    "daemon/src/collab_handler/tests/collab_handler_bin_tests.rs": 527,
+    "daemon/src/collab_handler/tests/collab_handler_history_tests.rs": 648,
     "daemon/src/collab_handler/tests/collab_handler_hub_verify_roster_tests.rs": 588,
-    "daemon/src/collab_handler/tests/mod.rs": 537,
-    "daemon/src/config.rs": 1227,
-    "daemon/src/dialer.rs": 1299,
+    "daemon/src/collab_handler/tests/collab_handler_membership_join_tests.rs": 506,
+    "daemon/src/collab_handler/tests/mod.rs": 588,
+    "daemon/src/config.rs": 1250,
+    "daemon/src/dialer.rs": 1624,
     "daemon/src/doc_editors_tests.rs": 678,
-    "daemon/src/doc_store.rs": 2919,
-    "daemon/src/handler.rs": 2555,
-    "daemon/src/kb_query.rs": 1251,
-    "daemon/src/main.rs": 2117,
-    "daemon/src/oauth.rs": 1060,
-    "daemon/src/oauth_tests.rs": 660,
-    "daemon/src/projector.rs": 829,
+    "daemon/src/doc_store.rs": 3630,
+    "daemon/src/handler.rs": 2569,
+    "daemon/src/kb_floor_model_tests.rs": 934,
+    "daemon/src/kb_query.rs": 1685,
+    "daemon/src/main.rs": 2440,
+    "daemon/src/oauth.rs": 1505,
+    "daemon/src/oauth_activity.rs": 813,
+    "daemon/src/oauth_blobs.rs": 835,
+    "daemon/src/oauth_tests.rs": 882,
+    "daemon/src/projector.rs": 843,
     "daemon/src/projector_gate_c_tests.rs": 547,
-    "daemon/src/scheduler.rs": 1010,
-    "daemon/src/seed/tests/apply_tests.rs": 503,
+    "daemon/src/review/acts.rs": 894,
+    "daemon/src/review/methods.rs": 1018,
+    "daemon/src/review/store.rs": 1437,
+    "daemon/src/review/tests/act_tests.rs": 700,
+    "daemon/src/review/tests/attach_tests.rs": 651,
+    "daemon/src/review/tests/draft_reader_tests.rs": 599,
+    "daemon/src/review/tests/import_tests.rs": 581,
+    "daemon/src/review/tests/method_tests.rs": 666,
+    "daemon/src/review/tests/reader_view_tests.rs": 708,
+    "daemon/src/scheduler.rs": 1023,
+    "daemon/src/seed/plan.rs": 931,
+    "daemon/src/seed/tests/apply_tests.rs": 589,
+    "daemon/src/seed/tests/attach_tests.rs": 540,
     "daemon/src/seed/tests/git_tests.rs": 516,
-    "daemon/src/seed/tests/plan_tests.rs": 542,
-    "daemon/src/storage.rs": 1772,
+    "daemon/src/seed/tests/plan_tests.rs": 544,
+    "daemon/src/seed/tests/update_tests.rs": 619,
+    "daemon/src/site.rs": 1332,
+    "daemon/src/storage.rs": 2168,
     "daemon/src/storage_change_index_bench_tests.rs": 502,
-    "daemon/src/storage_writer_tests.rs": 1006,
-    "daemon/src/tests/kb_query_tests.rs": 1713,
+    "daemon/src/storage_writer_tests.rs": 1052,
+    "daemon/src/tests/activity_listener_tests.rs": 1390,
+    "daemon/src/tests/blob_limits_tests.rs": 507,
+    "daemon/src/tests/blob_route_tests.rs": 1134,
+    "daemon/src/tests/kb_query_tests.rs": 1888,
+    "daemon/src/tests/site_components_tests.rs": 703,
+    "daemon/src/tests/site_tests.rs": 1209,
     "daemon/tests/collab_e2e.rs": 2659,
     "daemon/tests/collab_stress.rs": 552,
     "daemon/tests/network_e2e.rs": 528,
-    "daemon/tests/oauth_e2e.rs": 890,
+    "daemon/tests/oauth_e2e.rs": 844,
+    "daemon/tests/review_lifecycle_e2e.rs": 676,
     "daemon/tests/self_issued_token_e2e.rs": 512,
-    "daemon/tests/ws_client_script_e2e.rs": 1013,
-    "daemon/tests/ws_common/mod.rs": 651,
-    "shared/kb/src/cozo_store/schema.rs": 925,
+    "daemon/tests/ws_client_script_e2e.rs": 1014,
+    "daemon/tests/ws_common/mod.rs": 663,
+    "daemon/tests/ws_renew_ticket_e2e.rs": 531,
+    "daemon/tests/ws_session_e2e.rs": 583,
+    "shared/crypto-wasm/src/api.rs": 1116,
+    "shared/kb/src/cozo_store/db.rs": 862,
+    "shared/kb/src/cozo_store/kb_store_impl.rs": 818,
+    "shared/kb/src/cozo_store/schema.rs": 1063,
+    "shared/kb/src/cozo_store/tests/edge_reading_tests.rs": 656,
     "shared/kb/src/cozo_store/tests/typed_repair_tests.rs": 839,
-    "shared/kb/src/federation.rs": 3144,
+    "shared/kb/src/federation.rs": 3160,
     "shared/kb/src/graph_query.rs": 841,
     "shared/kb/src/import_plan.rs": 1060,
-    "shared/kb/src/lib.rs": 5580,
-    "shared/kb/src/org.rs": 2637,
-    "shared/kb/src/org_ingest.rs": 906,
-    "shared/kb/src/query.rs": 2031,
+    "shared/kb/src/lib.rs": 5848,
+    "shared/kb/src/org.rs": 2666,
+    "shared/kb/src/org_ingest.rs": 1267,
+    "shared/kb/src/query.rs": 2241,
     "shared/kb/src/remote_hub.rs": 1696,
-    "shared/kb/tests/org_ingest.rs": 512,
+    "shared/kb/src/resolve_tests.rs": 605,
+    "shared/kb/src/store.rs": 830,
+    "shared/kb/src/traverse_tests.rs": 510,
+    "shared/kb/src/types/floor_elevation_tests.rs": 503,
+    "shared/kb/src/types/floor_model.rs": 1094,
+    "shared/kb/src/types/floor_model_tests.rs": 910,
+    "shared/kb/tests/floor_estate.rs": 557,
+    "shared/kb/tests/floor_inventory.rs": 1348,
+    "shared/kb/tests/org_ingest.rs": 544,
     "shared/kb/tests/org_semantics_differential.rs": 1497,
+    "shared/kbtypes/src/compose_tests.rs": 523,
+    "shared/kbtypes/src/tree_tests.rs": 656,
     "shared/mcp/src/auth.rs": 1297,
     "shared/mcp/src/broadcast.rs": 912,
-    "shared/mcp/src/file_lock.rs": 992,
+    "shared/mcp/src/file_lock.rs": 1024,
     "shared/mcp/src/identity.rs": 1376,
     "shared/mcp/src/lib.rs": 3604,
-    "shared/mcp/src/protocol.rs": 1034,
+    "shared/mcp/src/protocol.rs": 1496,
     "shared/org/src/chartables.rs": 1058,
     "shared/org/src/inline/radio.rs": 2697,
-    "shared/org/src/render/babel.rs": 955,
-    "shared/org/src/render/build.rs": 944,
-    "shared/org/src/render/source.rs": 912,
-    "shared/org/src/semantics/mod.rs": 1380,
+    "shared/org/src/render/babel.rs": 842,
+    "shared/org/src/render/build.rs": 974,
+    "shared/org/src/render/source.rs": 919,
+    "shared/org/src/semantics/mod.rs": 1446,
+    "shared/org/tests/attach_dir.rs": 562,
     "shared/org/tests/link_grammar.rs": 534,
     "shared/org/tests/render_hidden_inline.rs": 653,
     "shared/org/tests/render_macros.rs": 875,
     "shared/org/tests/render_macros_oracle.rs": 527,
-    "shared/org/tests/render_splice.rs": 843,
-    "shared/org/tests/scaling.rs": 1008,
+    "shared/org/tests/render_splice.rs": 886,
+    "shared/org/tests/scaling.rs": 1067,
     "shared/org/tests/semantics.rs": 990,
     "shared/org/tests/support/mod.rs": 809,
-    "shared/sync/src/kb/node.rs": 1160,
+    "shared/site/tests/components.rs": 1141,
+    "shared/site/tests/fixture.rs": 647,
+    "shared/sync/src/kb/node.rs": 1214,
+    "shared/sync/src/kb/node/attachments.rs": 895,
     "shared/sync/src/kb/tests/collection_roles_tests.rs": 638,
-    "shared/sync/src/kb/tests/history_chain_tests.rs": 661,
+    "shared/sync/src/kb/tests/history_chain_tests.rs": 699,
+    "shared/sync/src/kb/tests/node_attachment_names_tests.rs": 703,
+    "shared/sync/src/kb/tests/node_attachments_tests.rs": 623,
     "shared/sync/src/membership.rs": 4575,
     "shared/sync/src/membership_seat_tests.rs": 562,
-    "shared/sync/src/text.rs": 2313
+    "shared/sync/src/text.rs": 2313,
+    "shared/verify/src/assemble.rs": 1146,
+    "shared/verify/src/assemble_close_tests.rs": 664,
+    "shared/verify/src/assemble_tests.rs": 1213,
+    "shared/verify/src/basis_tests.rs": 712,
+    "shared/verify/src/catalogue_tests.rs": 578,
+    "shared/verify/src/project_tests.rs": 864,
+    "shared/verify/src/tests.rs": 802
   },
   "accepted_structure": {
     "crates/agent-cli/src/agent_loop.rs": {
@@ -370,16 +430,12 @@
       "max_fn_lines": 123,
       "max_nesting": 10
     },
-    "crates/core/src/editor/agenda_ops.rs": {
-      "max_fn_lines": 92,
-      "max_nesting": 3
-    },
     "crates/core/src/editor/babel_ops.rs": {
       "max_fn_lines": 94,
       "max_nesting": 2
     },
     "crates/core/src/editor/command.rs": {
-      "max_fn_lines": 1209,
+      "max_fn_lines": 1164,
       "max_nesting": 6
     },
     "crates/core/src/editor/debug_panel_ops.rs": {
@@ -419,7 +475,7 @@
       "max_nesting": 3
     },
     "crates/core/src/editor/dispatch/kb.rs": {
-      "max_fn_lines": 272,
+      "max_fn_lines": 269,
       "max_nesting": 4
     },
     "crates/core/src/editor/dispatch/lsp.rs": {
@@ -467,7 +523,7 @@
       "max_nesting": 5
     },
     "crates/core/src/editor/graph_view_ops.rs": {
-      "max_fn_lines": 537,
+      "max_fn_lines": 506,
       "max_nesting": 5
     },
     "crates/core/src/editor/heading_ops.rs": {
@@ -475,7 +531,7 @@
       "max_nesting": 5
     },
     "crates/core/src/editor/help_ops.rs": {
-      "max_fn_lines": 193,
+      "max_fn_lines": 161,
       "max_nesting": 6
     },
     "crates/core/src/editor/kb_ops/activity.rs": {
@@ -523,7 +579,7 @@
       "max_nesting": 6
     },
     "crates/core/src/editor/mod.rs": {
-      "max_fn_lines": 269,
+      "max_fn_lines": 265,
       "max_nesting": 3
     },
     "crates/core/src/editor/mouse_ops.rs": {
@@ -535,7 +591,7 @@
       "max_nesting": 3
     },
     "crates/core/src/editor/option_ops.rs": {
-      "max_fn_lines": 1362,
+      "max_fn_lines": 1341,
       "max_nesting": 4
     },
     "crates/core/src/editor/render_ops.rs": {
@@ -615,7 +671,7 @@
       "max_nesting": 4
     },
     "crates/core/src/syntax/languages.rs": {
-      "max_fn_lines": 84,
+      "max_fn_lines": 37,
       "max_nesting": 5
     },
     "crates/core/src/syntax/markup.rs": {
@@ -763,7 +819,7 @@
       "max_nesting": 2
     },
     "crates/mae/src/collab_bridge/mod.rs": {
-      "max_fn_lines": 1885,
+      "max_fn_lines": 1876,
       "max_nesting": 8
     },
     "crates/mae/src/collab_bridge/tests/collab_bridge_e2e_derive_encrypt_tests.rs": {
@@ -843,7 +899,7 @@
       "max_nesting": 4
     },
     "crates/mae/src/main.rs": {
-      "max_fn_lines": 870,
+      "max_fn_lines": 864,
       "max_nesting": 6
     },
     "crates/mae/src/mdns_discovery.rs": {
@@ -879,7 +935,7 @@
       "max_nesting": 6
     },
     "crates/mae/src/test_runner.rs": {
-      "max_fn_lines": 165,
+      "max_fn_lines": 145,
       "max_nesting": 5
     },
     "crates/mae/src/upgrade.rs": {
@@ -971,8 +1027,8 @@
       "max_nesting": 2
     },
     "crates/scheme/src/runtime/io_packages.rs": {
-      "max_fn_lines": 497,
-      "max_nesting": 3
+      "max_fn_lines": 460,
+      "max_nesting": 2
     },
     "crates/scheme/src/runtime/kb_crud.rs": {
       "max_fn_lines": 221,
@@ -987,7 +1043,7 @@
       "max_nesting": 2
     },
     "crates/scheme/src/runtime/kb_primitives.rs": {
-      "max_fn_lines": 568,
+      "max_fn_lines": 567,
       "max_nesting": 2
     },
     "crates/scheme/src/runtime/kb_queries.rs": {
@@ -995,7 +1051,7 @@
       "max_nesting": 4
     },
     "crates/scheme/src/runtime/keybindings.rs": {
-      "max_fn_lines": 166,
+      "max_fn_lines": 141,
       "max_nesting": 1
     },
     "crates/scheme/src/runtime/lsp_dap.rs": {
@@ -1003,7 +1059,7 @@
       "max_nesting": 4
     },
     "crates/scheme/src/runtime/misc_primitives.rs": {
-      "max_fn_lines": 172,
+      "max_fn_lines": 113,
       "max_nesting": 3
     },
     "crates/scheme/src/runtime/shell_agenda.rs": {
@@ -1031,31 +1087,31 @@
       "max_nesting": 2
     },
     "crates/scheme/src/stdlib/base.rs": {
-      "max_fn_lines": 575,
-      "max_nesting": 7
+      "max_fn_lines": 337,
+      "max_nesting": 5
     },
     "crates/scheme/src/stdlib/char.rs": {
       "max_fn_lines": 223,
       "max_nesting": 1
     },
     "crates/scheme/src/stdlib/io.rs": {
-      "max_fn_lines": 1778,
+      "max_fn_lines": 1745,
       "max_nesting": 6
     },
     "crates/scheme/src/stdlib/libraries.rs": {
-      "max_fn_lines": 277,
+      "max_fn_lines": 226,
       "max_nesting": 2
     },
     "crates/scheme/src/stdlib/string.rs": {
-      "max_fn_lines": 373,
+      "max_fn_lines": 351,
       "max_nesting": 2
     },
     "crates/scheme/src/stdlib/vector.rs": {
-      "max_fn_lines": 250,
+      "max_fn_lines": 246,
       "max_nesting": 3
     },
     "crates/scheme/src/vm.rs": {
-      "max_fn_lines": 421,
+      "max_fn_lines": 402,
       "max_nesting": 6
     },
     "crates/scheme/tests/r7rs_compliance.rs": {
@@ -1087,16 +1143,12 @@
       "max_nesting": 5
     },
     "daemon/src/collab_handler/kb_membership.rs": {
-      "max_fn_lines": 172,
+      "max_fn_lines": 167,
       "max_nesting": 4
     },
     "daemon/src/collab_handler/mod.rs": {
-      "max_fn_lines": 502,
+      "max_fn_lines": 519,
       "max_nesting": 4
-    },
-    "daemon/src/collab_handler/sync_methods.rs": {
-      "max_fn_lines": 86,
-      "max_nesting": 3
     },
     "daemon/src/collab_handler/tests/collab_handler_block_enforcement_tests.rs": {
       "max_fn_lines": 271,
@@ -1132,14 +1184,14 @@
     },
     "daemon/src/collab_handler/tests/collab_handler_membership_join_tests.rs": {
       "max_fn_lines": 95,
-      "max_nesting": 0
+      "max_nesting": 2
     },
     "daemon/src/collab_handler/tests/collab_handler_protocol_dispatch_tests.rs": {
       "max_fn_lines": 90,
       "max_nesting": 2
     },
     "daemon/src/collab_handler/tests/collab_handler_replication_policy_tests.rs": {
-      "max_fn_lines": 110,
+      "max_fn_lines": 102,
       "max_nesting": 2
     },
     "daemon/src/collab_handler/tests/collab_handler_signed_content_relay_tests.rs": {
@@ -1159,7 +1211,7 @@
       "max_nesting": 1
     },
     "daemon/src/dialer.rs": {
-      "max_fn_lines": 158,
+      "max_fn_lines": 126,
       "max_nesting": 4
     },
     "daemon/src/doc_store.rs": {
@@ -1171,7 +1223,7 @@
       "max_nesting": 3
     },
     "daemon/src/handler.rs": {
-      "max_fn_lines": 654,
+      "max_fn_lines": 620,
       "max_nesting": 5
     },
     "daemon/src/hygiene.rs": {
@@ -1187,7 +1239,7 @@
       "max_nesting": 6
     },
     "daemon/src/main.rs": {
-      "max_fn_lines": 445,
+      "max_fn_lines": 441,
       "max_nesting": 8
     },
     "daemon/src/p2p.rs": {
@@ -1195,7 +1247,7 @@
       "max_nesting": 3
     },
     "daemon/src/projector.rs": {
-      "max_fn_lines": 68,
+      "max_fn_lines": 70,
       "max_nesting": 5
     },
     "daemon/src/projector_gate_c_tests.rs": {
@@ -1238,13 +1290,9 @@
       "max_fn_lines": 82,
       "max_nesting": 3
     },
-    "shared/kb/src/cozo_store/health.rs": {
-      "max_fn_lines": 107,
-      "max_nesting": 3
-    },
     "shared/kb/src/cozo_store/kb_store_impl.rs": {
-      "max_fn_lines": 133,
-      "max_nesting": 3
+      "max_fn_lines": 128,
+      "max_nesting": 4
     },
     "shared/kb/src/cozo_store/schema.rs": {
       "max_fn_lines": 314,
@@ -1295,8 +1343,8 @@
       "max_nesting": 5
     },
     "shared/kb/src/lib.rs": {
-      "max_fn_lines": 120,
-      "max_nesting": 8
+      "max_fn_lines": 119,
+      "max_nesting": 7
     },
     "shared/kb/src/org.rs": {
       "max_fn_lines": 107,

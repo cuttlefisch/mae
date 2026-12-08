@@ -68,8 +68,9 @@ A bin row holds:
 `kb/collection_node_remove` keeps its parameters and its signing. Its result gains:
 `binned: true`, `incoming_links` and `undo_until` (`deleted_at` plus the undo window).
 
-The count a confirmation shows *before* deleting is `kb/query.links` with `direction: "in"`, which
-exists today.
+The count a confirmation shows *before* deleting is `kb/query.links` with `direction: "to"`, which
+exists today. (Amendment 1 corrects an earlier `"in"`: the method does not recognise it and answers
+with no links, so a confirmation built on it would always show none.)
 
 A node holding any revision is refused as now (`invalid_transition`, `reason: "has_revisions"`),
 and a binned node cannot be given one: `kb/review.request` on a node that is not listed answers
@@ -165,3 +166,34 @@ could purge at once.
 - **B3 (target 16/12):** `deleted` in `kb/query.titles` and the mae-org `deleted` link state (D6).
 
 Fixtures: `docs/verification/fixtures/bin-api/`.
+
+## Amendment 1 (2026-12-08): what B1 built, where it differs
+
+B1 is built. Seven points differ from the text above, or settle what it left open.
+
+1. **`deleted_kind` is not stored.** The write path that makes the bin row cannot read ADR-098's
+   binding table without taking a lock the delete does not hold. `kb/bin.list` reads the kind from
+   the bindings when it answers, as `kb/members.list` does (ADR-117 D1). A row records
+   `deleted_by`, the principal, which is the record; the kind shown follows the principal's current
+   binding.
+2. **`incoming_links` is counted on the hub delete only.** `kb/collection_node_remove` counts the
+   links before it writes, under the same scan limit as `kb/query.links`. A delete that arrives as a
+   raw sync of the collection, or from a mesh peer, stores `null`: counting there would read other
+   nodes' documents while the collection is locked. So does an E2E KB, and a scan the limit cut
+   short.
+3. **Who D3 refuses.** The refusal covers every write to a binned node's document: `kb/node_update`
+   and a raw `sync/update` alike. It does not cover the daemon's own writes (an address migration
+   moves binned documents too). Its `data` carries `deleted_at` and never `undo_until`: an edit is
+   not an undo.
+4. **`kb/bin.list` pages newest first.** Entries are ordered by `deleted_at`, newest first, ties
+   by `node_id` descending. `next` is an opaque cursor (`<deleted_at>:<node_id>`); clients hand it
+   back as `after` and never build one. A cursor stays valid when the entry it names is restored,
+   and `after` that no page handed out is `invalid_params`.
+5. **`you.may_purge` is `false` until B2** builds the purge.
+6. **A seed update's removal is a delete like any other.** It bins the node (`deleted_by` names
+   the daemon's own writer), so members cannot edit it while it is gone. A later release that
+   returns the node restores it, since the daemon is trusted. A store edited before B1 can still
+   hold a removed node with outside edits, and the seed's returning-node check still refuses
+   those. B2 decides how a purge meets the seed's own removal record.
+7. **`deleted_at` is the write's own time**, the time its WAL record carries. The undo test and the
+   restore rule read the same time, so one write never reads the clock twice.

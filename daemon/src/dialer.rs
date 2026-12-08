@@ -853,7 +853,8 @@ async fn apply_doc_as(
         Err(
             e @ (mae_daemon::storage::StorageError::E2eSwitchRefused { .. }
             | mae_daemon::storage::StorageError::NodeHasRevisions { .. }
-            | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }),
+            | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }
+            | mae_daemon::storage::StorageError::InBin { .. }),
         ) => return Err(Diverged(e.to_string())),
         Err(e) => warn!(doc = %doc_name, error = %e, "mesh: failed to apply remote update"),
     }

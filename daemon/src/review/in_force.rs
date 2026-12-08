@@ -116,10 +116,10 @@ fn row(r: &Row, labels: &Labels) -> Value {
 
 /// Members' labels by fingerprint (ADR-117 D8): what a reader may see of who
 /// approved and who published.
-pub(super) struct Labels(HashMap<String, String>);
+pub(crate) struct Labels(HashMap<String, String>);
 
 impl Labels {
-    pub(super) fn of(coll: &KbCollectionDoc) -> Self {
+    pub(crate) fn of(coll: &KbCollectionDoc) -> Self {
         let mut m: HashMap<String, String> = coll
             .member_roles()
             .into_iter()
@@ -137,7 +137,7 @@ impl Labels {
     }
 
     /// `principal`'s label, `None` for anyone who is not a labelled member.
-    pub(super) fn label(&self, principal: &str) -> Option<String> {
+    pub(crate) fn label(&self, principal: &str) -> Option<String> {
         self.0.get(principal).cloned()
     }
 }

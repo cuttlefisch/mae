@@ -30,6 +30,7 @@ pub mod chain;
 pub mod import;
 mod import_check;
 mod in_force;
+pub(crate) use in_force::Labels;
 mod methods;
 pub mod published;
 pub(crate) mod published_anchors;

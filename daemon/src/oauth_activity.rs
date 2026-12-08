@@ -322,7 +322,8 @@ fn rpc_code_kind(code: i64) -> String {
 /// own lists (`kb_query::METHODS`, `review::METHODS`) through this.
 pub(crate) fn classify_method(method: &str) -> Option<EventKind> {
     let known = mae_daemon::kb_query::METHODS.contains(&method)
-        || mae_daemon::review::METHODS.contains(&method);
+        || mae_daemon::review::METHODS.contains(&method)
+        || mae_daemon::node_bin_reads::METHODS.contains(&method);
     if !known {
         return None;
     }

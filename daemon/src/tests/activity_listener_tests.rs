@@ -456,7 +456,8 @@ async fn every_route_and_method_yields_exactly_one_classified_event() {
     }
     let methods = mae_daemon::kb_query::METHODS
         .iter()
-        .chain(mae_daemon::review::METHODS);
+        .chain(mae_daemon::review::METHODS)
+        .chain(mae_daemon::node_bin_reads::METHODS);
     for method in methods {
         let kind = classify_method(method).unwrap_or_else(|| panic!("{method} is not classed"));
         let params = json!({"kb_id": "kb-a", "node_id": "n1", "query": "Title"});
@@ -488,6 +489,11 @@ fn the_method_lists_are_the_dispatchers_own_arms() {
             include_str!("../review/mod.rs"),
             mae_daemon::review::METHODS,
             "kb/review.",
+        ),
+        (
+            include_str!("../node_bin_reads.rs"),
+            mae_daemon::node_bin_reads::METHODS,
+            "kb/bin.",
         ),
     ] {
         let mut arms: Vec<String> = Vec::new();

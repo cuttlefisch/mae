@@ -1225,6 +1225,10 @@ async fn answer_rpc(
         return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
     }
     let caller = mae_daemon::collab_handler::Caller::signed_in(principal);
+    if mae_daemon::node_bin_reads::METHODS.contains(&method) {
+        let hub = mae_sync::kb::Transport::Hub;
+        return mae_daemon::node_bin_reads::dispatch(method, params, store, caller, hub).await;
+    }
     if let Some(read) =
         mae_daemon::collab_handler::history_https_read(method, params, store, caller).await
     {

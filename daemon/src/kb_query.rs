@@ -956,6 +956,42 @@ async fn links_to_node(
     (out, truncated)
 }
 
+/// ADR-125 D2: how many other nodes link to `node_id`, counted as
+/// `kb/query.links` counts `links_to` (distinct linking nodes), for a delete's
+/// result and its bin row. `None` when it is not known: an E2E KB, whose links
+/// the daemon cannot read, or a scan stopped at `max_scan_nodes`.
+pub(crate) async fn incoming_link_count(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    coll: &KbCollectionDoc,
+    max_scan_nodes: usize,
+) -> Option<u64> {
+    if matches!(
+        trusted_encryption(doc_store, kb_id, coll).await,
+        Encryption::E2e
+    ) {
+        return None;
+    }
+    let candidates: Vec<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
+    // kb/query.links' own default reading, so the two counts agree
+    let reading = mae_kb::PropertyEdgeReading::Declared;
+    let (to, truncated) = links_to_node(
+        doc_store,
+        kb_id,
+        node_id,
+        &candidates,
+        max_scan_nodes,
+        reading,
+    )
+    .await;
+    if truncated {
+        return None;
+    }
+    let sources: HashSet<&String> = to.iter().map(|(src, _)| src).collect();
+    Some(sources.len() as u64)
+}
+
 /// ADR-053 / D1: `kb/query.links` -- the backlink and forward-link surface a
 /// `QueryOnly` member had no way to reach.
 ///
