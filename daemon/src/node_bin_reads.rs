@@ -7,18 +7,22 @@
 //! `not_member` refusal. `deleted_by` shows a principal to the owner only
 //! (ADR-117 D1), and its kind is read from the identity bindings at read time,
 //! as `kb/members.list` reads it.
+//!
+//! `kb/bin.purges`: the purge record (D5), newest first, for the owner only;
+//! ADR-117 D9's auditor joins when it is built, as for `kb/review.events`.
+//! Any other editor is refused `role_forbidden`.
 
 use serde_json::{json, Value};
 
 use crate::collab_handler::{kb_access, AccessDecision, Caller, KbOp, Refusal, RefusalKind};
 use crate::doc_store::DocStore;
-use crate::node_bin::{BinCursor, BinPolicy, BinRow, Restorer};
+use crate::node_bin::{BinCursor, BinPolicy, BinRow, PurgeCursor, PurgeRecord, Restorer};
 use crate::review::{optional_str, required_str};
 use mae_mcp::protocol::McpError;
 use mae_sync::kb::{Role, Transport};
 
 /// Every method [`dispatch`] serves.
-pub const METHODS: &[&str] = &["kb/bin.list"];
+pub const METHODS: &[&str] = &["kb/bin.list", "kb/bin.purges"];
 
 /// The most entries one page holds; a larger `limit` is clamped, not refused.
 pub const MAX_PAGE: u32 = 200;
@@ -35,6 +39,7 @@ pub async fn dispatch(
     let kb_id = required_str(params, "kb_id")?;
     match method {
         "kb/bin.list" => list(store, kb_id, caller, params, transport).await,
+        "kb/bin.purges" => purges(store, kb_id, caller, params, transport).await,
         other => Err(McpError::method_not_found(format!(
             "unknown kb/bin method '{other}'"
         ))),
@@ -42,15 +47,15 @@ pub async fn dispatch(
 }
 
 /// Who may read the bin, and as whom: the owner, or an editor reading its own.
-struct Reader<'a> {
-    principal: Option<&'a str>,
-    owner: bool,
+pub(crate) struct Reader<'a> {
+    pub(crate) principal: Option<&'a str>,
+    pub(crate) owner: bool,
 }
 
 /// The gate: an editor or above, else `role_forbidden`; not a member (or no
 /// such KB), `not_member`, the same for both so the answer says nothing about
 /// whether the KB exists.
-async fn reader<'a>(
+pub(crate) async fn reader<'a>(
     store: &DocStore,
     kb_id: &str,
     caller: Caller<'a>,
@@ -128,6 +133,63 @@ async fn list(
     Ok(json!({ "kb_id": kb_id, "entries": entries, "next": next.flatten() }))
 }
 
+async fn purges(
+    store: &DocStore,
+    kb_id: &str,
+    caller: Caller<'_>,
+    params: &Value,
+    transport: Transport,
+) -> Result<Value, McpError> {
+    let after = match optional_str(params, "after")? {
+        None => None,
+        Some(s) => Some(PurgeCursor::parse(s).ok_or_else(|| {
+            McpError::invalid_params("after", "not a cursor this list handed out".into())
+        })?),
+    };
+    let limit = page_limit(params)?;
+    let (who, coll) = reader(store, kb_id, caller, transport).await?;
+    if !who.owner {
+        return Err(McpError::role_forbidden(
+            "the purge record is readable by the owner only".into(),
+            None,
+        ));
+    }
+    let mut rows = store
+        .bin_purges_page(kb_id, after, limit + 1)
+        .await
+        .map_err(crate::collab_handler::storage_error)?;
+    let next = (rows.len() > limit as usize).then(|| {
+        rows.truncate(limit as usize);
+        rows.last().map(|(c, _)| c.to_string())
+    });
+    let labels = crate::review::Labels::of(&coll);
+    let persons = persons(store)?;
+    let principal = |p: &str| {
+        let kind = match persons.contains(p) {
+            true => "person",
+            false => "agent",
+        };
+        json!({ "principal": p, "label": labels.label(p), "kind": kind })
+    };
+    let entries: Vec<Value> = rows
+        .iter()
+        .map(|(_, r): &(PurgeCursor, PurgeRecord)| {
+            json!({
+                "node_id": r.node_id,
+                "title": r.title,
+                "version": r.version,
+                "deleted_by": principal(&r.deleted_by),
+                "deleted_at": r.deleted_at,
+                "purged_by": principal(&r.purged_by),
+                "purged_at": r.purged_at,
+                "content_sha256": r.content_sha256,
+                "content_hash_of": r.content_hash_of.as_str(),
+            })
+        })
+        .collect();
+    Ok(json!({ "kb_id": kb_id, "entries": entries, "next": next.flatten() }))
+}
+
 /// `limit`: at least 1, clamped to [`MAX_PAGE`].
 fn page_limit(params: &Value) -> Result<u32, McpError> {
     match params.get("limit") {
@@ -191,8 +253,8 @@ fn entry(
         "purgeable_after": policy.purgeable_after(r),
         "you": {
             "may_restore": policy.may_restore(r, &restorer, now),
-            // B2: purge is not served yet; nobody may
-            "may_purge": false,
+            // the second factor is the purge request's own
+            "may_purge": policy.may_purge(r, who.owner, now),
         },
     });
     // the caller's own undo window, while it is open

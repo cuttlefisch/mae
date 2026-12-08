@@ -1232,6 +1232,10 @@ async fn answer_rpc(
         return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
     }
     let caller = mae_daemon::collab_handler::Caller::signed_in(principal);
+    // ADR-125 D5: purge here only, where the sign-in's claims were verified
+    if mae_daemon::node_bin_purge::METHODS.contains(&method) {
+        return mae_daemon::node_bin_purge::dispatch(method, params, store, principal).await;
+    }
     if mae_daemon::node_bin_reads::METHODS.contains(&method) {
         let hub = mae_sync::kb::Transport::Hub;
         return mae_daemon::node_bin_reads::dispatch(method, params, store, caller, hub).await;

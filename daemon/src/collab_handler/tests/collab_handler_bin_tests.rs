@@ -13,17 +13,17 @@ use crate::storage::StorageError;
 use mae_mcp::protocol::McpError;
 
 /// Daemon seconds the test moves (the store's clock is in ms).
-struct Clock(Arc<AtomicU64>);
+pub(super) struct Clock(Arc<AtomicU64>);
 
 impl Clock {
-    fn set(&self, secs: u64) {
+    pub(super) fn set(&self, secs: u64) {
         self.0.store(secs * 1000, Ordering::SeqCst);
     }
 }
 
-const T0: u64 = 1_765_100_000;
+pub(super) const T0: u64 = 1_765_100_000;
 
-async fn bin_kb() -> (Env, Clock) {
+pub(super) async fn bin_kb() -> (Env, Clock) {
     let secs = Arc::new(AtomicU64::new(T0 * 1000));
     let c = Arc::clone(&secs);
     let mut env = shared_kb_clocked(Some(Arc::new(move || c.load(Ordering::SeqCst)))).await;
@@ -37,12 +37,12 @@ async fn bin_kb() -> (Env, Clock) {
     (env, Clock(secs))
 }
 
-async fn as_(env: &mut Env, who: &str, msg: serde_json::Value) -> JsonRpcResponse {
+pub(super) async fn as_(env: &mut Env, who: &str, msg: serde_json::Value) -> JsonRpcResponse {
     let p = fp(who);
     dispatch_as(&env.store, &env.bc, Some(who), Some(&p), msg, &mut env.docs).await
 }
 
-async fn node_op(env: &mut Env, who: &str, method: &str, node: &str) -> JsonRpcResponse {
+pub(super) async fn node_op(env: &mut Env, who: &str, method: &str, node: &str) -> JsonRpcResponse {
     let msg = serde_json::json!({"jsonrpc":"2.0","id":1,"method":method,
         "params":{"kb_id":KB,"node_id":node,"title":format!("T-{node}")}});
     as_(env, who, msg).await
@@ -53,18 +53,18 @@ async fn bin_list(env: &mut Env, who: &str, params: serde_json::Value) -> JsonRp
     as_(env, who, msg).await
 }
 
-async fn listed(env: &Env) -> Vec<String> {
+pub(super) async fn listed(env: &Env) -> Vec<String> {
     let state = env.store.encode_state(&format!("kbc:{KB}")).await.unwrap();
     let c = KbCollectionDoc::from_bytes(&state).unwrap();
     c.list_nodes().into_iter().map(|(id, _)| id).collect()
 }
 
-fn ok(r: &JsonRpcResponse) -> &serde_json::Value {
+pub(super) fn ok(r: &JsonRpcResponse) -> &serde_json::Value {
     r.result.as_ref().unwrap_or_else(|| panic!("{:?}", r.error))
 }
 
 /// The collection as stored with `edit` applied: what a raw sync would send.
-async fn raw(env: &Env, edit: impl FnOnce(&mut KbCollectionDoc)) -> Vec<u8> {
+pub(super) async fn raw(env: &Env, edit: impl FnOnce(&mut KbCollectionDoc)) -> Vec<u8> {
     let state = env.store.encode_state(&format!("kbc:{KB}")).await.unwrap();
     let mut c = KbCollectionDoc::from_bytes(&state).unwrap();
     edit(&mut c);
@@ -73,7 +73,7 @@ async fn raw(env: &Env, edit: impl FnOnce(&mut KbCollectionDoc)) -> Vec<u8> {
 
 /// `who`'s retitle of `node` as a client sends it (its client id, epoch 0),
 /// by `method`: the hub's `kb/node_update` or a raw `sync/update`.
-async fn retitle(env: &mut Env, who: &str, node: &str, method: &str) -> JsonRpcResponse {
+pub(super) async fn retitle(env: &mut Env, who: &str, node: &str, method: &str) -> JsonRpcResponse {
     let cid = mae_sync::kb::derive_kb_client_id(&fp(who), 0);
     let name = mae_sync::kb_node_doc_name(KB, node);
     let state = env.store.encode_state(&name).await.unwrap();

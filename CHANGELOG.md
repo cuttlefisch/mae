@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.289] - 2026-12-08
+
+
+
+
+### Documentation
+
+- ADR-125 Amendment 2, what B2 built ([231164a](https://github.com/cuttlefisch/mae/commit/231164a912b10fec66cf4faa5cb6f49a694fa756))
+
+### Adr-kb
+
+- Regenerate the checksum after merging main ([1a840c2](https://github.com/cuttlefisch/mae/commit/1a840c2a76428f57393d2687f4959d38a87fde76))
+
+### Daemon
+
+- Storage for purging a node from the bin ([e5da49a](https://github.com/cuttlefisch/mae/commit/e5da49abe1fc3c67a2eff51e21d9be9d975e8c48))
+- Kb/bin.purge and kb/bin.purges (ADR-125 B2) ([ad9e090](https://github.com/cuttlefisch/mae/commit/ad9e0908bbee8d2914348d6b59a5cc9d2f750c40))
+- Close the purge's reader, restore and origin gaps ([cae7a92](https://github.com/cuttlefisch/mae/commit/cae7a9208ff0c3edab9720fa7e0517f3cbfc645f))
+
+### Mutants
+
+- Declare B2's (purge, its record, the purged id) ([62090c5](https://github.com/cuttlefisch/mae/commit/62090c52cd46bf29c682421003f394443f5d6e3e))
+
 ## [0.14.288] - 2026-12-08
 
 
@@ -11,6 +34,10 @@ All notable changes to this project will be documented in this file.
 
 - Build release binaries from the tagged tree, and check it ([3bd9dff](https://github.com/cuttlefisch/mae/commit/3bd9dff049d2a211a846eae59f7b06e57c419aca))
 - The -dirty release stamp dates from at least v0.14.122 ([f3e3492](https://github.com/cuttlefisch/mae/commit/f3e3492ec1f47416c9f79d675c2ffa6d5d526d5d))
+
+### Miscellaneous
+
+- Bump version to 0.14.288 ([99a4dad](https://github.com/cuttlefisch/mae/commit/99a4dad2d33fe7d55d11a7a576adb73cc7c88818))
 
 ## [0.14.287] - 2026-12-08
 

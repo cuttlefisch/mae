@@ -34,7 +34,9 @@ use mae_sync::text::TextSync;
 
 use super::DocStore;
 use crate::doc_editors::{Attribution, Writer};
-use crate::node_bin::{self, BinChange, BinRow, Restorer};
+use crate::node_bin::{
+    self, BinChange, BinRow, HashOf, PurgeCursor, PurgeOutcome, PurgeRecord, Restorer,
+};
 use crate::storage::StorageError;
 
 /// A collection's node list (id → listing title) before a write.
@@ -108,6 +110,15 @@ impl DocStore {
         now: u64,
     ) -> Result<Vec<String>, StorageError> {
         let rows = self.storage.bin_rows(kb, added).await?;
+        let maintainer = matches!(by.by, Attribution::Internal(w) if maintains_binned_documents(w));
+        if !maintainer {
+            let unbinned: Vec<String> = added
+                .iter()
+                .filter(|id| !rows.iter().any(|r| &r.node_id == *id))
+                .cloned()
+                .collect();
+            self.refuse_purged(kb, &unbinned).await?;
+        }
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -150,6 +161,60 @@ impl DocStore {
         self.storage.bin_page(kb, after, limit, deleted_by).await
     }
 
+    /// ADR-125 D5: purge `row`'s node, if `row` is still its bin row, recording
+    /// `purged_by` at `now`. The node's document is hashed for the record
+    /// (canonically, unless `e2e`, or unless it does not read as the node), then
+    /// dropped from memory and storage with its history content, in one
+    /// transaction with the record. The caller has decided who may purge.
+    ///
+    /// @ai-caution: [data-loss] Held under the document's replace gate, written:
+    /// an apply and a compaction take it read, so none is in flight, and none
+    /// can write a snapshot of the old content back after the purge.
+    pub async fn purge_binned(
+        &self,
+        row: &BinRow,
+        e2e: bool,
+        purged_by: &str,
+        now: u64,
+    ) -> Result<(PurgeOutcome, PurgeRecord), StorageError> {
+        let doc_name = mae_sync::kb_node_doc_name(&row.kb_id, &row.node_id);
+        let _gate = self.replace_gate(&doc_name).write().await;
+        let state = match self.has_durable_doc(&doc_name).await {
+            false => Vec::new(),
+            true => {
+                let entry = self.get_or_create(&doc_name).await?;
+                let doc = entry.lock().await;
+                doc.sync.encode_state()
+            }
+        };
+        let hash = content_hash(&state, &row.node_id, e2e);
+        let record = PurgeRecord::of(row, purged_by, now, hash);
+        // Out of memory before and after: the gate keeps writers and
+        // compaction out, but not a reader, which may load the old state again
+        // until the purge commits. A failed purge only means the next reader
+        // loads it from storage again.
+        self.docs.write().await.remove(&doc_name);
+        #[cfg(test)]
+        Self::pause_at(&self.pauses.purge).await;
+        let outcome = self.storage.bin_purge(row, &doc_name, &record).await?;
+        if outcome == PurgeOutcome::Purged {
+            self.docs.write().await.remove(&doc_name);
+            self.note_kb_write(&doc_name);
+            self.forget_ephemeral_editors(&doc_name).await;
+        }
+        Ok((outcome, record))
+    }
+
+    /// A page of KB `kb`'s purge records (ADR-125 D6), newest first.
+    pub async fn bin_purges_page(
+        &self,
+        kb: &str,
+        after: Option<PurgeCursor>,
+        limit: u32,
+    ) -> Result<Vec<(PurgeCursor, PurgeRecord)>, StorageError> {
+        self.storage.bin_purges_page(kb, after, limit).await
+    }
+
     /// ADR-125 D3: refuse a write to the document of a node in the bin, by
     /// anyone but the daemon itself (a migration moves binned nodes too). A
     /// failed read refuses.
@@ -179,7 +244,27 @@ impl DocStore {
                 deleted_at: row.deleted_at,
                 undo_until: None,
             }),
+            None => self.refuse_purged(&kb_id, &[node_id]).await,
+        }
+    }
+
+    /// ADR-125 Amendment 2: refuse a write naming a purged node among `ids`
+    /// (an edit of its document, or a re-listing). The caller has already let
+    /// the daemon's own maintainers through. Decided by the purge record
+    /// alone, never by whether the document exists: a refused write can leave
+    /// an empty document in memory that a later compaction would store.
+    async fn refuse_purged(&self, kb: &str, ids: &[String]) -> Result<(), StorageError> {
+        match self.storage.purged_nodes(kb, ids).await?.into_iter().next() {
             None => Ok(()),
+            Some((node_id, purged_at)) => {
+                tracing::warn!(kb_id = %kb, node_id = %node_id,
+                    "refused a write to a purged node");
+                Err(StorageError::Purged {
+                    kb_id: kb.to_string(),
+                    node_id,
+                    purged_at,
+                })
+            }
         }
     }
 
@@ -256,6 +341,26 @@ fn removal_links(by: &Writer<'_>, node: &str) -> Option<u64> {
         // an unsigned hub delete (the switch is off) has no manifest op
         None => by.removal_links,
         Some(_) => None,
+    }
+}
+
+/// A purge record's hash of a node's stored `state` (ADR-125 D5): of its
+/// canonical `maenode/v1` encoding when it reads as `node_id` on a plaintext
+/// KB, the encoding a revision's `source_sha256` uses; else of the stored
+/// state itself, and the record says so.
+fn content_hash(state: &[u8], node_id: &str, e2e: bool) -> (String, HashOf) {
+    use sha2::{Digest, Sha256};
+    let node = (!e2e)
+        .then(|| mae_sync::kb::KbNodeDoc::from_bytes(state).ok())
+        .flatten()
+        .map(|n| n.materialize())
+        .filter(|n| n.id == node_id);
+    match node {
+        Some(n) => {
+            let bytes = mae_sync::kb::history::encode_content(&n);
+            (hex::encode(Sha256::digest(bytes)), HashOf::Canonical)
+        }
+        None => (hex::encode(Sha256::digest(state)), HashOf::Ciphertext),
     }
 }
 
