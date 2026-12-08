@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.279] - 2026-12-08
+
+
+
+
+### Review
+
+- Kb/review.by_code, open a document by its code ([0552d67](https://github.com/cuttlefisch/mae/commit/0552d6730c478604ad101f8d369cdd3cff21ac35))
+- By_code with rev answers a hidden code as a missing one ([01c495a](https://github.com/cuttlefisch/mae/commit/01c495a0bb461070fb7cb4253c5918746ade633f))
+- By_code decides drafts by the performer rule the reads use ([ae5b038](https://github.com/cuttlefisch/mae/commit/ae5b0381a60a72891d87ed25b8c8f8aa471990be))
+
 ## [0.14.278] - 2026-12-08
 
 
@@ -26,6 +37,10 @@ All notable changes to this project will be documented in this file.
 
 - *(daemon)* Operator e2e tests under SUDO_USER and groups-only ([40353ca](https://github.com/cuttlefisch/mae/commit/40353ca1cf7d0029d64a671068ef01c765712c97))
 - *(ws)* Pin the client script c-script-v4 ([af14798](https://github.com/cuttlefisch/mae/commit/af1479867072dd1aad753db485c739ea9c706891))
+
+### Miscellaneous
+
+- Bump version to 0.14.278 ([9c72c6e](https://github.com/cuttlefisch/mae/commit/9c72c6e4d59dfe7de170ae8718bd9ded67f3cbf6))
 
 ### Mutants
 
