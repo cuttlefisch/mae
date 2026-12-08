@@ -120,7 +120,7 @@ async fn kb_query_get_cannot_read_a_node_belonging_to_another_kb() {
             "kb/query.get",
             &json!({"kb_id": kb_a, "node_id": node_b}),
             &doc_store,
-            Some(&mallory),
+            crate::collab_handler::Caller::keyed(Some(&mallory)),
             generous_limits(),
         )
         .await;
@@ -169,7 +169,7 @@ async fn kb_query_get_cannot_read_a_node_belonging_to_another_kb() {
             "kb/query.get",
             &json!({"kb_id": kb_a, "node_id": phantom}),
             &doc_store,
-            Some(&mallory),
+            crate::collab_handler::Caller::keyed(Some(&mallory)),
             generous_limits(),
         )
         .await;
@@ -191,7 +191,7 @@ async fn kb_query_get_cannot_read_a_node_belonging_to_another_kb() {
             "kb/query.get",
             &json!({"kb_id": kb_a, "node_id": node_a}),
             &doc_store,
-            Some(&mallory),
+            crate::collab_handler::Caller::keyed(Some(&mallory)),
             generous_limits(),
         )
         .await;
@@ -206,7 +206,7 @@ async fn kb_query_get_cannot_read_a_node_belonging_to_another_kb() {
             "kb/query.get",
             &json!({"kb_id": kb_b, "node_id": node_b}),
             &doc_store,
-            Some(&victim),
+            crate::collab_handler::Caller::keyed(Some(&victim)),
             generous_limits(),
         )
         .await;
@@ -221,7 +221,7 @@ async fn kb_query_get_cannot_read_a_node_belonging_to_another_kb() {
             "kb/query.get",
             &json!({"kb_id": kb_b, "node_id": node_a}),
             &doc_store,
-            Some(&victim),
+            crate::collab_handler::Caller::keyed(Some(&victim)),
             generous_limits(),
         )
         .await;

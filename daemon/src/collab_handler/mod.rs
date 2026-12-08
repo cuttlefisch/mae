@@ -31,6 +31,7 @@ mod kb_governance;
 mod kb_history;
 mod kb_rename;
 pub use kb_history::https_read as history_https_read;
+pub use published_view::Caller;
 mod kb_id_guard;
 pub mod kb_lease;
 mod kb_membership;
@@ -478,7 +479,12 @@ async fn run_session<R, W>(
     // that document (which every doc method gates on access).
     let mut event_rx = register_session(&broadcaster, session_id);
     // Every KB document event is re-authorized as it is delivered.
-    let mut gate = delivery_gate::DeliveryGate::new(auth_principal.as_deref(), transport);
+    let mut gate = delivery_gate::DeliveryGate::new(auth_principal.as_deref(), transport)
+        .with_groups(
+            governor
+                .as_ref()
+                .map(governor::SessionGovernor::groups_cell),
+        );
 
     let tool_defs: Vec<ToolInfo> = vec![];
     let mut consecutive_write_failures: u32 = 0;
@@ -557,7 +563,8 @@ async fn run_session<R, W>(
                 }
 
                 let mut response = if is_doc {
-                    handle_doc_request_inner(&msg, &doc_store, quota.as_ref(), &broadcaster, start_time, session_id, auth_label.as_deref(), auth_principal.as_deref(), auth_pubkey.as_ref(), &mut session_docs, transport, reply_bound, artifact_store.as_ref(), kb_query_limits, self_issue.clone()).await
+                    let (_, groups) = governor::SessionGovernor::sign_in_groups(governor.as_ref());
+                    handle_doc_request_inner(&msg, &doc_store, quota.as_ref(), &broadcaster, start_time, session_id, auth_label.as_deref(), auth_principal.as_deref(), &groups, auth_pubkey.as_ref(), &mut session_docs, transport, reply_bound, artifact_store.as_ref(), kb_query_limits, self_issue.clone()).await
                 } else {
                     mae_mcp::handle_request(
                         &msg, &tool_defs, &tool_tx, &mut session, &broadcaster,
@@ -572,7 +579,9 @@ async fn run_session<R, W>(
             }
 
             control = governor::SessionGovernor::next_control(&mut governor) => {
-                let who = (session_id, auth_principal.as_deref(), transport);
+                let (_, groups) = governor::SessionGovernor::sign_in_groups(governor.as_ref());
+                let caller = Caller { principal: auth_principal.as_deref(), groups: &groups };
+                let who = (session_id, caller, transport);
                 if governor::apply_control(control, &doc_store, &broadcaster, who, &mut session_docs, (&mut writer, write_timeout)).await.is_err() {
                     break;
                 }
@@ -935,6 +944,7 @@ async fn handle_doc_request(
         session_id,
         None,
         None,
+        &[],
         None,
         session_docs,
         Transport::Hub,
@@ -1868,13 +1878,13 @@ async fn refused_up_front(
     doc_store: &DocStore,
     method: method_authz::Method,
     params: &serde_json::Value,
-    (session_id, principal, transport): (u64, Option<&str>, Transport),
+    (session_id, caller, transport): (u64, Caller<'_>, Transport),
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
     if let Some(resp) = method_authz::authorize_named_doc(session_id, method, params, id) {
         return Some(resp);
     }
-    published_view::refuse_reader(doc_store, method, params, (principal, transport), id).await
+    published_view::refuse_reader(doc_store, method, params, (caller, transport), id).await
 }
 
 /// Handle document-level methods directly (without editor tool dispatch).
@@ -1890,6 +1900,7 @@ async fn handle_doc_request_inner(
     session_id: u64,
     auth_label: Option<&str>,
     auth_principal: Option<&str>,
+    sign_in_groups: &[String],
     auth_pubkey: Option<&[u8; 32]>,
     session_docs: &mut HashSet<String>,
     transport: Transport,
@@ -1898,6 +1909,12 @@ async fn handle_doc_request_inner(
     kb_query_limits: crate::kb_query::KbQueryLimits,
     self_issue: Option<crate::oauth_self_issue::SelfIssueConfig>,
 ) -> JsonRpcResponse {
+    // Who asks, for every published-view decision this request makes: the
+    // principal and the groups of the session's IdP sign-in (none without one).
+    let caller = Caller {
+        principal: auth_principal,
+        groups: sign_in_groups,
+    };
     let request: JsonRpcRequest = match serde_json::from_str(msg) {
         Ok(r) => r,
         Err(e) => {
@@ -1964,7 +1981,7 @@ async fn handle_doc_request_inner(
     };
 
     // The chokepoints that run before any handler (see `refused_up_front`).
-    let who = (session_id, auth_principal, transport);
+    let who = (session_id, caller, transport);
     if let Some(resp) = refused_up_front(doc_store, method, &params, who, &id).await {
         return resp;
     }
@@ -2089,9 +2106,7 @@ async fn handle_doc_request_inner(
             .await
         }
 
-        Method::KbList => {
-            kb_membership::handle_kb_list(doc_store, auth_principal, transport, id).await
-        }
+        Method::KbList => kb_membership::handle_kb_list(doc_store, caller, transport, id).await,
 
         Method::KbUnregister => {
             let who = (session_id, auth_principal, transport);
@@ -2118,7 +2133,7 @@ async fn handle_doc_request_inner(
                 (session_id, auth_principal, auth_pubkey, transport),
                 auth_label,
                 session_docs,
-                reply_bound,
+                (reply_bound, sign_in_groups),
                 id,
                 &params,
             )
@@ -2130,7 +2145,7 @@ async fn handle_doc_request_inner(
                 doc_store,
                 broadcaster,
                 session_id,
-                auth_principal,
+                caller,
                 session_docs,
                 transport,
                 id,
@@ -2145,7 +2160,7 @@ async fn handle_doc_request_inner(
         | Method::KbHistoryDiff
         | Method::KbHistoryVerify
         | Method::KbHistoryRollback) => {
-            let who = (session_id, auth_principal, transport);
+            let who = (session_id, caller, transport);
             kb_history::dispatch(m, (doc_store, broadcaster), who, id, &params).await
         }
 
@@ -2331,7 +2346,7 @@ async fn handle_doc_request_inner(
                 &request.method,
                 &params,
                 doc_store,
-                auth_principal,
+                caller,
                 kb_query_limits,
             )
             .await

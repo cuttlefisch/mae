@@ -131,8 +131,6 @@ async fn bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner() {
         json!({"approvers": [{"member": "not-a-fingerprint"}]}),
         json!({"review_enabled": "yes"}),
         json!({"required_acts": ["dance"]}),
-        // well formed, but nobody bound as a person
-        json!({"approvers": [{"member": fp("unbound")}]}),
     ];
     for b in bad {
         let mut on_kb = b.clone();
@@ -152,6 +150,48 @@ async fn bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner() {
         );
     }
     assert!(policy_events(&env, OP_KB).await.is_empty());
+}
+
+/// A KB this daemon owns is an organisation's, and its directory is the one
+/// source of who may act or read drafts (owner, 2026-12-07): a named member on
+/// any list is refused `group_performer_required`, naming the list, before the
+/// person check, and nothing is recorded; the same lists in groups are
+/// accepted. The listener's owner, on a KB a person owns, may still name
+/// members. Kills dropping the rule, or applying it to a person's KB.
+#[tokio::test]
+async fn an_organisation_kb_names_groups_only() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    for list in ["reviewers", "approvers", "draft_readers"] {
+        let p = json!({"kb_id": OP_KB, list: [{"group": "g"}, {"member": fp("someone")}]});
+        let e = operator_set_policy(&env.store, OP_KB, &p, "alice")
+            .await
+            .unwrap_err();
+        assert_eq!(kind(&e), "group_performer_required", "{list}");
+        assert_eq!(e.data.as_deref().unwrap()["list"], json!(list));
+    }
+    assert!(
+        policy_events(&env, OP_KB).await.is_empty(),
+        "nothing recorded"
+    );
+    let groups = json!({"kb_id": OP_KB, "review_enabled": true,
+        "reviewers": [{"group": "r"}], "approvers": [{"group": "a"}],
+        "draft_readers": [{"group": "d"}]});
+    let out = operator_set_policy(&env.store, OP_KB, &groups, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["draft_readers"], json!([{"group": "d"}]));
+    assert_eq!(policy_events(&env, OP_KB).await.len(), 1);
+
+    let named = json!({"kb_id": KB, "approvers": [{"member": fp("someone")}]});
+    let e = call(&env, &env.owner, "kb/review.set_policy", named)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        kind(&e),
+        "performer_not_person",
+        "a person's KB keeps named members"
+    );
 }
 
 /// An operator act has no IdP sign-in to hold a second factor; switching the
@@ -267,7 +307,72 @@ async fn a_running_daemon_takes_it_on_the_operator_socket() {
         .await
         .unwrap_err();
     assert!(e.contains("os_user is required"), "{e}");
+    // A name no login name can be (it would forge or spoof the record) is
+    // refused like a missing one: the socket checks what the CLI sends.
+    for forged in [
+        "bob smith",
+        "bob\u{202E}x",
+        "operator:local",
+        "bob\nkind=person",
+    ] {
+        let req = json!({"kb_id": OP_KB, "os_user": forged, "policy": {"review_enabled": false}});
+        let e = crate::operator_socket::request(&path, "review.set_policy", req)
+            .await
+            .unwrap_err();
+        assert!(e.contains("as a login name"), "{forged:?}: {e}");
+    }
     assert_eq!(policy_events(&env, OP_KB).await.len(), 1, "nothing written");
     server.abort();
     let _ = server.await;
+}
+
+/// The writer judges an organisation's lists again on the row it holds, not
+/// only on the gate's earlier read: a row another change left holding a named
+/// member (here put there directly, as a concurrent write would) refuses a
+/// change that does not touch the lists, rather than carrying the member
+/// forward. On a person's KB the same row is no refusal. Kills the writer
+/// trusting the gate's snapshot.
+#[tokio::test]
+async fn the_writer_judges_an_organisations_lists_on_the_row_it_holds() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let row = crate::review::store::Policy {
+        approvers: vec![crate::review::store::Performer::Member(fp("someone"))],
+        ..Default::default()
+    };
+    let kb = OP_KB.to_string();
+    env.store
+        .review_write(move |c| {
+            crate::review::store::put_policy(c, &kb, &row).map(Ok::<(), McpError>)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    for (org, refused) in [(true, true), (false, false)] {
+        let (signer, op) = (Arc::clone(&env.daemon), env.store.step_up_rule());
+        let params = json!({"kb_id": OP_KB, "review_enabled": true});
+        let actor = crate::review::methods::PolicyActor::Operator {
+            os_user: "alice".into(),
+        };
+        let kb = OP_KB.to_string();
+        let r = env
+            .store
+            .review_write(move |c| {
+                crate::review::methods::write_policy(
+                    c,
+                    &signer,
+                    (&kb, &params, &actor, &op),
+                    (org, 1),
+                )
+            })
+            .await
+            .unwrap();
+        match r {
+            Err(e) => assert!(
+                refused && kind(&e) == "group_performer_required",
+                "{org}: {e:?}"
+            ),
+            Ok(v) => assert!(!refused, "{org}: written {v}"),
+        }
+    }
 }

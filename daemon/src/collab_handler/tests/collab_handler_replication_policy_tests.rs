@@ -103,7 +103,7 @@ async fn join_as(
         (session, Some(principal), None, Transport::Hub),
         Some(label),
         docs,
-        store.message_bound(),
+        (store.message_bound(), &[]),
         serde_json::json!(id),
         &kb_join_msg(kb)["params"],
     )

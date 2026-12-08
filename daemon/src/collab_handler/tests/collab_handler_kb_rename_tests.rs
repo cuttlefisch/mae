@@ -70,7 +70,7 @@ async fn listed(e: &Env, who: &str) -> (String, Option<String>) {
         "kb/query.my_kbs",
         &serde_json::json!({}),
         &e.store,
-        Some(who),
+        crate::collab_handler::Caller::keyed(Some(who)),
         crate::kb_query::KbQueryLimits::default(),
     )
     .await

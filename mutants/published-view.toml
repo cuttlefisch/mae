@@ -10,9 +10,9 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P1: a reader is recognised"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/published_view.rs"
-find = '''    review_on(doc_store, kb_id).await
+find = '''    published_only(doc_store, kb_id, caller).await
 }'''
-replace = '''    let _ = review_on(doc_store, kb_id).await;
+replace = '''    let _ = published_only(doc_store, kb_id, caller).await;
     false
 }'''
 
@@ -46,8 +46,8 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P4: a reader's join sends no document"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_membership.rs"
-find = '''    if !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {'''
-replace = '''    if true || !super::published_view::is_reader(doc_store, kb_id, principal, transport).await {'''
+find = '''    if !super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
+replace = '''    if true || !super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
 
 [[mutant]]
 id = "published-view/node-fetch-working"
@@ -57,8 +57,8 @@ filter = "test(a_reader_fetches_the_published_revision_only)"
 ref = "P4: node_fetch serves a reader the published revision"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_content.rs"
-find = '''    if super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, auth_principal, transport).await {'''
+find = '''    if super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {'''
+replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {'''
 
 [[mutant]]
 id = "published-view/history-served"
@@ -68,8 +68,8 @@ filter = "test(a_reader_is_refused_history)"
 ref = "P4: history is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_history.rs"
-find = '''    if super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, kb_id, auth_principal, transport).await {'''
+find = '''    if super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
+replace = '''    if false && super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
 
 [[mutant]]
 id = "published-view/query-working"
@@ -79,8 +79,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: kb/query serves a reader the published view"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await'''
-replace = '''    if false && collab_handler::published_view::is_reader(doc_store, &kb_id, principal, Transport::Hub).await'''
+find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {'''
+replace = '''    if false && collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {'''
 
 [[mutant]]
 id = "published-view/working-view-served"
@@ -134,8 +134,8 @@ filter = "test(review_reads_serve_a_reader_only_as_a_performer)"
 ref = "P4: status's draft flag is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''    if g.reader() && !performer {'''
-replace = '''    if false && !performer && g.reader() {'''
+find = '''    if reader && !performer {'''
+replace = '''    if false && reader && !performer {'''
 
 [[mutant]]
 id = "published-view/performer-sees-draft"
@@ -167,8 +167,8 @@ filter = "test(a_reader_fetches_only_published_blobs)"
 ref = "P4: a reader fetches only published blobs"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    if !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {'''
-replace = '''    if true || !is_reader(store, kb_id, Some(principal), mae_sync::kb::Transport::Hub).await {'''
+find = '''    if !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {'''
+replace = '''    if true || !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {'''
 
 [[mutant]]
 id = "published-view/delivery-not-closed"
@@ -200,8 +200,8 @@ filter = "test(review_switched_on_closes_a_viewers_documents_at_the_next_deliver
 ref = "P5: the reader verdict is decided again under a new generation"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/delivery_gate.rs"
-find = '''            Some(&(g, until, reader)) if g == generation && now_unix() < until => reader,'''
-replace = '''            Some(&(_, _, reader)) => reader,'''
+find = '''                if g == generation && v == version && now_unix() < until =>'''
+replace = '''                if (g == generation || true) && v == version && now_unix() < until =>'''
 
 [[mutant]]
 id = "published-view/one-named-kb-only"
@@ -259,3 +259,51 @@ ref = "review: the published blob set is decided again after a review event"
 file = "daemon/src/review/published.rs"
 find = '''    if let Some((_, set)) = cached.filter(|(seq, _)| *seq == head) {'''
 replace = '''    if let Some((_, set)) = cached.filter(|_| true) {'''
+
+[[mutant]]
+id = "published-view/group-performer-revisions"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_performer_reads_the_revision_it_is_asked_to_act_on)"
+ref = "A6: a group-listed performer lists the revisions it acts on"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    let reader = g.reader(caller) && !g.lists_performer(caller);'''
+replace = '''    let reader = g.reader(caller);'''
+
+[[mutant]]
+id = "published-view/group-performer-by-id"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_performer_reads_the_revision_it_is_asked_to_act_on)"
+ref = "A6: a group-listed performer gets the revision it acts on by id"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    if g.reader(caller) && !g.lists_performer(caller) {'''
+replace = '''    if g.reader(caller) {'''
+
+[[mutant]]
+id = "published-view/performer-members-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_performer_reads_the_revision_it_is_asked_to_act_on)"
+ref = "A6: a performer is matched by group as well as by key"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''        Performer::Group(g) => caller.groups.iter().any(|x| x == g),'''
+replace = '''        Performer::Group(g) => caller.groups.iter().any(|x| x == g) && false,'''
+
+[[mutant]]
+id = "published-view/performer-group-without-principal"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_needs_a_principal_and_a_member_its_own)"
+ref = "review: groups never stand in for an unauthenticated caller"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if caller.principal.is_none() {
+        return false;
+    }'''
+replace = '''    if caller.principal.is_none() && false {
+        return false;
+    }'''

@@ -256,7 +256,7 @@ async fn in_force_refuses_strangers_and_forged_cursors() {
 
 /// `who` relabelled `label` in the KB's collection, as a member added with
 /// no label (the daemon then stores the fingerprint) or a careless label.
-async fn relabel(env: &Env, who: &str, label: &str, role: mae_sync::kb::Role) {
+pub(super) async fn relabel(env: &Env, who: &str, label: &str, role: mae_sync::kb::Role) {
     let name = format!("kbc:{KB}");
     let state = env.store.encode_state(&name).await.unwrap();
     let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();

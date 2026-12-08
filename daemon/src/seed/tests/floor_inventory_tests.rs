@@ -70,7 +70,7 @@ async fn the_inventory_estate_seeds_as_committed_and_serves_its_golden() {
         "kb/query.floor_model",
         &json!({"kb_id": INVENTORY}),
         &store,
-        Some(&owner.fingerprint()),
+        crate::collab_handler::Caller::keyed(Some(&owner.fingerprint())),
         KbQueryLimits::default(),
     )
     .await

@@ -500,7 +500,7 @@ async fn kb_query_get_lists_each_attachment_with_its_blob_url() {
         "kb/query.get",
         &serde_json::json!({"kb_id": KB, "node_id": P1}),
         &store,
-        Some(&stranger),
+        crate::collab_handler::Caller::keyed(Some(&stranger)),
         crate::kb_query::KbQueryLimits::default(),
     )
     .await

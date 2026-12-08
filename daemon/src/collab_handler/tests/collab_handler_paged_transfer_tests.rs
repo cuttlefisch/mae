@@ -48,7 +48,7 @@ fn session_bounded(
     };
     let (client, server) = tokio::io::duplex(1 << 16);
     let (sr, sw) = tokio::io::split(server);
-    let (gov, _h) = governor(0, u64::MAX);
+    let (gov, _h) = governor(0, u64::MAX, Vec::new());
     let gov = match reply_bound {
         Some(max) => gov.with_reply_bound(max),
         None => gov,

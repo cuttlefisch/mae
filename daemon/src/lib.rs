@@ -24,6 +24,7 @@ pub mod message_limits;
 pub mod node_anchors;
 pub mod oauth_self_issue;
 pub mod operator_socket;
+pub mod operator_user;
 pub mod projector;
 pub mod quota;
 pub mod review;

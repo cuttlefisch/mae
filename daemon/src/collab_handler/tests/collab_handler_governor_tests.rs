@@ -18,7 +18,7 @@ fn open(docs: &[&str]) -> HashSet<String> {
 
 #[test]
 fn every_frame_is_refused_from_the_deadline_on_and_a_renewal_moves_it() {
-    let (gov, handle) = governor(0, 1_000);
+    let (gov, handle) = governor(0, 1_000, Vec::new());
     let msg = sync_update("shared:pad");
     assert!(matches!(
         gov.admit(&msg, &open(&[]), 999),
@@ -50,7 +50,7 @@ fn refused_kind(a: Admission) -> String {
 
 #[test]
 fn at_the_cap_only_a_new_document_is_refused() {
-    let (gov, _h) = governor(2, u64::MAX);
+    let (gov, _h) = governor(2, u64::MAX, Vec::new());
     let full = open(&["kbc:kra", "shared:pad"]);
     assert_eq!(
         refused_kind(gov.admit(&sync_update("shared:other"), &full, 0)),
@@ -137,9 +137,13 @@ async fn reauthorization_closes_only_the_kb_the_principal_lost() {
             .is_none()
     );
 
-    let who = (bob_session, Some(bob.as_str()), Transport::Hub);
+    let caller = crate::collab_handler::Caller::keyed(Some(bob.as_str()));
+    let who = (bob_session, caller, Transport::Hub);
     let lost = governor::reauthorize_open_docs(&store, &bc, who, &mut bob_docs).await;
-    assert_eq!(lost, vec![("kbc:kra".to_string(), "kra".to_string())]);
+    assert_eq!(
+        lost,
+        vec![("kbc:kra".to_string(), "kra".to_string(), "not_member")]
+    );
     assert_eq!(bob_docs, open(&["kbc:krb", "shared:pad"]));
 
     let update = |doc: &str| EditorEvent::SyncUpdate {
@@ -182,7 +186,7 @@ fn governed(
     };
     let (client, server) = tokio::io::duplex(1 << 16);
     let (sr, sw) = tokio::io::split(server);
-    let (gov, _h) = governor(0, deadline);
+    let (gov, _h) = governor(0, deadline, Vec::new());
     let peer = mae_mcp::identity::PeerIdentity::bearer(principal);
     let reader = tokio::io::BufReader::new(sr);
     let session = tokio::spawn(handle_client_governed(reader, sw, peer, deps, gov));
@@ -343,7 +347,7 @@ async fn a_document_closed_for_a_full_queue_is_reported_to_the_client() {
 /// node, which made a large KB block every later open.
 #[test]
 fn a_joined_kb_counts_once_against_the_cap() {
-    let (gov, _h) = governor(3, u64::MAX);
+    let (gov, _h) = governor(3, u64::MAX, Vec::new());
     let mut open: HashSet<String> = ["kbc:big".to_string()].into();
     for i in 0..2000 {
         open.insert(mae_sync::kb_node_doc_name("big", &format!("n{i}")));
