@@ -1,0 +1,331 @@
+{
+  "$comment": "ADR-117 D1 fixture (with ADR-113's review methods). JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, exactly as kb/query.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, hashes and times are examples; times are RFC 3339 UTC with milliseconds. Field names and kinds are normative.",
+  "method": "kb/review.my_pending",
+  "description": "The caller's own review work across every KB where kb_access allows them Read and review is enabled, in one paged list. It takes no kb_id and no principal: it answers only about the caller. Three lists. to_act: each act the caller may perform now, one entry per revision and capacity (per request for publish), with the method to call and why it is theirs (named on the list, or a group the current token carries). blocked: acts the caller is listed for but cannot perform now, each with its reason; shown, never hidden. waiting_on_others: revisions in requests the caller filed or authored, with the acts still outstanding as the policy names their performers; a group by its label (its id only to the KB's owner), a named member by nothing but the fact that it is one (its fingerprint only to the KB's owner). Never the members of a group. Group eligibility is read from this call's token, so a group gained or lost shows on the next token. An agent caller gets kind \"agent\", an empty to_act, and its listed acts in blocked as agent_forbidden. A KB the caller cannot read, whose review is off, or where the caller is a reader (below editor, on no performer list and not a draft reader) contributes nothing and is not named. An identity-provider subject with no binding is a member of nothing: it gets every list empty, with kind \"agent\" (ADR-098). Paged with an opaque cursor over open requests in (kb_id, request) order; limit counts requests and is clamped to the daemon's page maximum, which is also the default, as kb/review.pending's. Totals cover every page. Records nothing.",
+  "transport": {
+    "http": "POST /",
+    "headers": {
+      "Authorization": "Bearer <the person's IdP access token for this daemon's audience>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "name": "a person with work in two KBs",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "method": "kb/review.my_pending",
+        "params": {
+          "limit": 50
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "result": {
+          "kind": "person",
+          "to_act": [
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-01a7c2",
+              "set_name": "Purchasing procedures",
+              "revision_id": "rv-01a7c2-1",
+              "node_id": "20000101T000000-purchasing",
+              "doc_code": "PRO-1",
+              "title": "Purchasing",
+              "capacity": "approve",
+              "method": "kb/review.approve",
+              "because": {
+                "via": "group",
+                "group": "grp-approvers",
+                "label": "Approvers"
+              },
+              "requested_at": "2000-01-03T09:00:00.000Z",
+              "turn_since": "2000-01-04T10:00:00.000Z"
+            },
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-01a7c2",
+              "set_name": "Purchasing procedures",
+              "revision_id": "rv-01a7c2-2",
+              "node_id": "20000101T000000-invoicing",
+              "doc_code": "PRO-4",
+              "title": "Invoicing",
+              "capacity": "approve",
+              "method": "kb/review.approve",
+              "because": {
+                "via": "group",
+                "group": "grp-approvers",
+                "label": "Approvers"
+              },
+              "requested_at": "2000-01-03T09:00:00.000Z",
+              "turn_since": "2000-01-04T10:30:00.000Z"
+            },
+            {
+              "kb_id": "5d1e7f20-8a3b-4c9d-a1e2-f3b4c5d6e7f8",
+              "kb_title": "Operations",
+              "request_id": "rq-07c1e9",
+              "set_name": null,
+              "revision_id": null,
+              "node_id": null,
+              "doc_code": null,
+              "title": null,
+              "revisions": [
+                {
+                  "revision_id": "rv-07c1e9-1",
+                  "node_id": "20000101T000000-backups",
+                  "doc_code": "OPS-2",
+                  "title": "Backups"
+                },
+                {
+                  "revision_id": "rv-07c1e9-2",
+                  "node_id": "20000101T000000-restores",
+                  "doc_code": "OPS-3",
+                  "title": "Restores"
+                }
+              ],
+              "capacity": "publish",
+              "method": "kb/review.enter_into_force",
+              "because": {
+                "via": "named"
+              },
+              "requested_at": "2000-01-02T08:00:00.000Z",
+              "turn_since": "2000-01-05T12:00:00.000Z"
+            }
+          ],
+          "blocked": [
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-02b8d3",
+              "set_name": null,
+              "revision_id": "rv-02b8d3-1",
+              "node_id": "20000101T000000-returns",
+              "doc_code": "PRO-2",
+              "title": "Returns",
+              "capacity": "approve",
+              "method": "kb/review.approve",
+              "because": {
+                "via": "group",
+                "group": "grp-approvers",
+                "label": "Approvers"
+              },
+              "requested_at": "2000-01-05T09:00:00.000Z",
+              "reason": "author_of_revision",
+              "acknowledge": "acknowledge_self_approval"
+            },
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-04d0f5",
+              "set_name": null,
+              "revision_id": "rv-04d0f5-1",
+              "node_id": "20000101T000000-contracts",
+              "doc_code": "PRO-5",
+              "title": "Contracts",
+              "capacity": "approve",
+              "method": "kb/review.approve",
+              "because": {
+                "via": "group",
+                "group": "grp-approvers",
+                "label": "Approvers"
+              },
+              "requested_at": "2000-01-05T10:00:00.000Z",
+              "reason": "reauthentication_required",
+              "acknowledge": null
+            },
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-03c9e4",
+              "set_name": null,
+              "revision_id": "rv-03c9e4-1",
+              "node_id": "20000101T000000-suppliers",
+              "doc_code": "PRO-3",
+              "title": "Suppliers",
+              "capacity": "approve",
+              "method": "kb/review.approve",
+              "because": {
+                "via": "group",
+                "group": "grp-approvers",
+                "label": "Approvers"
+              },
+              "requested_at": "2000-01-05T11:00:00.000Z",
+              "reason": "awaiting_prior_act",
+              "awaiting": [
+                "reviewed"
+              ],
+              "acknowledge": null
+            }
+          ],
+          "waiting_on_others": [
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-02b8d3",
+              "set_name": null,
+              "revision_id": "rv-02b8d3-1",
+              "node_id": "20000101T000000-returns",
+              "doc_code": "PRO-2",
+              "title": "Returns",
+              "as": "requester",
+              "requested_at": "2000-01-05T09:00:00.000Z",
+              "waiting_for": [
+                {
+                  "capacity": "review",
+                  "performers": [
+                    {
+                      "group": null,
+                      "label": "Reviewers"
+                    }
+                  ],
+                  "since": "2000-01-05T09:00:00.000Z"
+                },
+                {
+                  "capacity": "approve",
+                  "performers": [
+                    {
+                      "group": null,
+                      "label": "Approvers"
+                    },
+                    {
+                      "member": null
+                    }
+                  ],
+                  "since": null
+                }
+              ]
+            }
+          ],
+          "totals": {
+            "to_act": 3,
+            "blocked": 3,
+            "waiting_on_others": 1,
+            "blocked_by_reason": {
+              "author_of_revision": 1,
+              "reauthentication_required": 1,
+              "awaiting_prior_act": 1
+            }
+          },
+          "next_cursor": null
+        }
+      }
+    },
+    {
+      "name": "an agent",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "method": "kb/review.my_pending",
+        "params": {}
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "result": {
+          "kind": "agent",
+          "to_act": [],
+          "blocked": [
+            {
+              "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+              "kb_title": "Procedures",
+              "request_id": "rq-01a7c2",
+              "set_name": "Purchasing procedures",
+              "revision_id": "rv-01a7c2-1",
+              "node_id": "20000101T000000-purchasing",
+              "doc_code": "PRO-1",
+              "title": "Purchasing",
+              "capacity": "review",
+              "method": "kb/review.act",
+              "because": {
+                "via": "group",
+                "group": "grp-reviewers",
+                "label": "Reviewers"
+              },
+              "requested_at": "2000-01-03T09:00:00.000Z",
+              "reason": "agent_forbidden",
+              "acknowledge": null
+            }
+          ],
+          "waiting_on_others": [],
+          "totals": {
+            "to_act": 0,
+            "blocked": 1,
+            "waiting_on_others": 0,
+            "blocked_by_reason": {
+              "agent_forbidden": 1
+            }
+          },
+          "next_cursor": null
+        }
+      }
+    }
+  ],
+  "fields": {
+    "to_act[].capacity": "review (a required act other than approved, through kb/review.act), approve (kb/review.approve), publish (kb/review.enter_into_force on an approved request, or kb/review.attach_signed_pdf on an approved revision when the KB records approval by signed PDF; one entry per request for enter_into_force, per revision for a signed PDF). accept comes with ADR-113 PR-9.",
+    "to_act[].method": "The method that performs the act.",
+    "to_act[].because": "{\"via\": \"named\"} when the policy names the caller, else {\"via\": \"group\", \"group\": <a group this token carries>, \"label\": <the owner's label for it, or null>}. Named wins when both apply.",
+    "to_act[].turn_since": "When the caller's turn began: the request for review (and for approve when no other act is required); the last required act for approve; the last approval for publish.",
+    "title": "The frozen revision's title.",
+    "blocked[].reason": "agent_forbidden; already_acted (one person performs one act on a revision: never clears); author_of_revision (the caller requested or edited it since the last approved revision, or, when the act would complete a set entering into force, any member of it); authors_unknown (they cannot be established); awaiting_prior_act (with awaiting: the required acts still to come first, each by someone other than the caller); reauthentication_required (this token's sign-in does not meet the KB's second-factor rule now); signed_pdf_required (publish: some member lacks its signed PDF). The first that applies, in that order: what never clears, then what an acknowledgement overrides, then what passes with time or an upload.",
+    "blocked[].acknowledge": "For author_of_revision and authors_unknown: the parameter that lets the caller act anyway with an override_reason (acknowledge_self_approval, acknowledge_unknown_authors); null otherwise.",
+    "waiting_on_others[].as": "requester (the caller filed the request) or author (an editor of the revision who did not file it).",
+    "waiting_on_others[].waiting_for": "The acts still outstanding, in the order the policy requires them, each with the performers as the policy names them: {\"group\": <id, only to the KB's owner, else null>, \"label\": <the owner's label, or null>} or {\"member\": <fingerprint, only to the KB's owner, else null>}. since: when that act became due (as turn_since); null while an earlier act is still outstanding.",
+    "next_cursor": "Opaque; null on the last page. A cursor is a position, so a KB the caller lost access to between pages is skipped, never refused.",
+    "to_act[].revisions": "Only on an entry that covers a whole request (publish through kb/review.enter_into_force): every member as {revision_id, node_id, doc_code, title}, in the request's order. Such an entry has revision_id, node_id, doc_code and title null; every other entry has them set and no revisions.",
+    "totals": "Counts over every page, not this one, on every page: a client may call with limit 1 to read them. blocked_by_reason counts blocked entries by reason, omitting reasons with none. Computed by the same classification as the lists, so the totals and a walk of every page agree, against the review state as this call read it.",
+    "order": "Entries in each list follow the paging order: KB id, then request (oldest first), then the request's revisions in its own order, then capacity (review, approve, publish). Not by turn_since: sort client-side when you need that.",
+    "readable": "Every revision an entry names (revision_id, or each of revisions) is one the caller may read now: kb/query.get {revision} and kb/review.status on its node succeed for the same token. An entry whose revision the caller could not read is left out, and not counted."
+  },
+  "refusals": [
+    {
+      "case": "a cursor this method did not issue",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "method": "kb/review.my_pending",
+        "params": {
+          "cursor": "not-a-cursor"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "error": {
+          "code": -32602,
+          "message": "cursor is not one this method issued",
+          "data": {
+            "kind": "invalid_params",
+            "param": "cursor"
+          }
+        }
+      }
+    },
+    {
+      "case": "a limit below 1",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "method": "kb/review.my_pending",
+        "params": {
+          "limit": 0
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "error": {
+          "code": -32602,
+          "message": "limit must be an integer of at least 1",
+          "data": {
+            "kind": "invalid_params",
+            "param": "limit"
+          }
+        }
+      }
+    }
+  ]
+}

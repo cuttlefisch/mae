@@ -1184,6 +1184,27 @@ pub(crate) fn acts_of(
     Ok(out)
 }
 
+/// The acts on a revision with their times, in order: `(act, principal, at)`
+/// (`kb/review.my_pending` dates a turn by the last act it waited for).
+pub(crate) fn timed_acts(
+    conn: &sqlite::Connection,
+    revision_id: &str,
+) -> Result<Vec<(String, String, i64)>, StorageError> {
+    let mut st = conn.prepare(
+        "SELECT act, principal, at FROM kb_review_acts WHERE revision_id = ?1 ORDER BY rowid",
+    )?;
+    st.bind((1, revision_id))?;
+    let mut out = Vec::new();
+    while st.next()? == sqlite::State::Row {
+        out.push((
+            st.read::<String, _>("act")?,
+            st.read::<String, _>("principal")?,
+            st.read::<i64, _>("at")?,
+        ));
+    }
+    Ok(out)
+}
+
 /// Record one act on a revision, with the event that recorded it and the
 /// acknowledged override, if any (`null` when none).
 #[allow(clippy::too_many_arguments)]

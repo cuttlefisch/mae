@@ -10,7 +10,7 @@ use crate::oauth_self_issue::PrincipalKind;
 use crate::sign_in::{SecondFactorRule, StepUpRule};
 
 /// The operator accepts `mfa`, with the default 300 s window.
-fn configure(env: &Env) {
+pub(super) fn configure(env: &Env) {
     env.store.set_step_up_rule(StepUpRule {
         rule: SecondFactorRule {
             amr: vec!["mfa".into()],
@@ -25,7 +25,13 @@ fn now_secs(env: &Env) -> u64 {
 }
 
 /// `p` in `groups`, signed in `age` seconds ago with `amr`, as a person.
-fn signed(env: &Env, p: &str, groups: &[&str], amr: &[&str], age: u64) -> ValidatedPrincipal {
+pub(super) fn signed(
+    env: &Env,
+    p: &str,
+    groups: &[&str],
+    amr: &[&str],
+    age: u64,
+) -> ValidatedPrincipal {
     let mut v = signed_in(p, groups, PrincipalKind::Person);
     let s = v.sign_in.as_mut().unwrap();
     s.amr = amr.iter().map(|a| a.to_string()).collect();
@@ -34,7 +40,7 @@ fn signed(env: &Env, p: &str, groups: &[&str], amr: &[&str], age: u64) -> Valida
     v
 }
 
-fn strong(env: &Env, p: &str, groups: &[&str]) -> ValidatedPrincipal {
+pub(super) fn strong(env: &Env, p: &str, groups: &[&str]) -> ValidatedPrincipal {
     signed(env, p, groups, &["pwd", "mfa"], 5)
 }
 

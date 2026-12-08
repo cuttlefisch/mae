@@ -133,6 +133,9 @@ pub fn collab_method_cost(method: &str) -> RequestCost {
         | "kb/review.set_code" => RequestCost::Mutation,
         // ADR-113: pages over a KB's requests and its event chain.
         "kb/review.pending" | "kb/review.events" | "kb/review.in_force" => RequestCost::Scan,
+        // ADR-117 D1: every open request of every KB the caller reads, for
+        // its totals.
+        "kb/review.my_pending" => RequestCost::Scan,
 
         // Everything else — bounded lookups (`sync/state_vector`, `sync/diff`,
         // `kb/node_fetch`, `docs/metadata`, `docs/stats`, `kb/list_pending`,
@@ -403,6 +406,16 @@ impl TenantRegistry {
 mod tests {
     use super::*;
     use crate::config::TenantQuotaConfig;
+
+    /// `kb/review.my_pending` classifies every open request of every KB the
+    /// caller reads, for its totals, so it costs what a KB's own page of
+    /// requests does, not a bounded lookup. Kills its arm falling to `Read`.
+    #[test]
+    fn the_caller_scoped_review_list_costs_a_scan() {
+        let pending = collab_method_cost("kb/review.pending");
+        assert_eq!(pending, RequestCost::Scan);
+        assert_eq!(collab_method_cost("kb/review.my_pending"), pending);
+    }
 
     fn tenant(name: &str, instances: &[&str], budget_per_minute: u32) -> TenantConfig {
         TenantConfig {
