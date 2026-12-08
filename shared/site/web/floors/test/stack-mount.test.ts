@@ -28,7 +28,13 @@ import {
 } from "../src/stack/mount";
 import { placeLabels } from "../src/stack/labels-grid";
 import type { FocusGraph } from "../src/stack/focus-graph";
-import { cameraPose, rectCorners } from "../src/stack/batches";
+import {
+  cameraPose,
+  orthoFrustum,
+  projectOrtho,
+  rectCorners,
+  stackBounds,
+} from "../src/stack/batches";
 
 type XY = { x: number; y: number };
 import { groupTree } from "../src/stack/group-tree";
@@ -38,7 +44,7 @@ import { parseModel } from "../src/model";
 import { DEFAULT_MERGE, mergeLayers } from "../src/stack/l2merge";
 import { portPath } from "../src/faceplate";
 import { exampleDoc } from "./fixture";
-import { inventory } from "./inventory";
+import { inventory, withoutNodes } from "./inventory";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -123,6 +129,25 @@ const inventoryDoc = (): unknown =>
  * (`foldAlike: 0`) unless `opts` says otherwise: these tests hold the grid
  * rule (B11) and the overlay on every node; the fold has its own tests.
  */
+/**
+ * A fake that projects as the WebGL renderer does (its pose and frustum, for
+ * the last camera), for what depends on where things land on a real stage.
+ */
+function ortho(w: number, h: number): Fake {
+  const f = fake();
+  let bounds = { centre: [0, 0, 0] as P3, radius: 6 };
+  f.setScene = (s) => {
+    f.scenes.push(s);
+    bounds = stackBounds(s);
+  };
+  f.project = (p: P3) => {
+    const c = f.cameras.at(-1);
+    if (!c) return null;
+    return projectOrtho(p, cameraPose(c, bounds), orthoFrustum(bounds.radius, c.zoom, w, h), w, h);
+  };
+  return f;
+}
+
 function open(opts: StackOptions = {}, doc: unknown = exampleDoc(), fit = false, zooms = false) {
   root = document.createElement("div");
   document.body.append(root);
@@ -383,6 +408,40 @@ describe("the solid view's overlay", () => {
     }
   });
 
+  it("shows every floor's name at Home on a real stage, over a node's target if it must", async () => {
+    // the names yield to nothing but the screen's edge (Amendment 4: no floor
+    // label is lost); on the front edge alone they lost to the dense floors'
+    // targets: Services at 1366 px, four of five at 600
+    const size = (v: number) => ({ configurable: true, get: () => v });
+    try {
+      for (const [w, h] of [
+        [1366, 768],
+        [900, 600],
+        [600, 500],
+      ] as const) {
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", size(w));
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", size(h));
+        root = document.createElement("div");
+        document.body.append(root);
+        const r = ortho(w, h);
+        views.push(mount(root, inventoryDoc(), { renderer: () => r, locale: "es" }));
+        await frame();
+        const ls = [...root.querySelectorAll<HTMLButtonElement>(".mae-floors3d-layer")];
+        expect(ls.length).toBe(5);
+        expect(
+          ls.filter((b) => b.hidden).map((b) => b.dataset.floor),
+          `${w}x${h}`,
+        ).toEqual([]);
+        views.forEach((x) => x.destroy());
+        views = [];
+        document.body.textContent = "";
+      }
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", size(W));
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", size(H));
+    }
+  });
+
   it("writes a layer label on each slab along its edge, under either controls; a click focuses its floor", async () => {
     for (const controls of ["own", "host"] as const) {
       const onFocus = vi.fn();
@@ -434,7 +493,8 @@ describe("the solid view's overlay", () => {
         const hangs = !onFace(bottom) && fromEdge(top) < 1e-6;
         expect(sits || hangs, `${f.id}'s label is not on its slab's edge`).toBe(true);
       }
-      expect(on).toBeGreaterThanOrEqual(2);
+      // every floor's name, over a node's target if it must (Amendment 4)
+      expect(on).toBe(scene.floors.length);
       const second = layers.find((x) => !x.hidden && x !== layers.find((y) => !y.hidden))!;
       second.click();
       expect(onFocus).toHaveBeenLastCalledWith(second.dataset.floor);
@@ -987,6 +1047,31 @@ describe("a rack whose devices are too small to click (B9)", () => {
     v.centreOn("dev:s1-1");
     await frame();
     expect(r.cameras.at(-1)!.zoom).toBe(after);
+  });
+
+  it("lands on its devices when they stand on another floor than the rack", async () => {
+    // a rack holding only its switch, which the stack view draws in the
+    // rack's group on Network: centring on the rack's own place zoomed in
+    // on nothing (a host's "Show its devices")
+    const doc = withoutNodes(inventoryDoc(), ["dev:s1-1", "dev:s1-2", "ups:s1"]);
+    const { v, r } = open({}, doc, true, true);
+    await frame();
+    const sw = r.scenes.at(-1)!.nodes.find((n) => n.id === "sw:s1")!;
+    expect(sw.blocks).toBeDefined();
+    expect(sw.floor).toBe("layer:network");
+    expect(v.thinIn("rack:s1")).toBe(true);
+    // on the line of sight, but for the clamp that keeps the camera's target
+    // in the stack's sphere (this switch is at the estate's edge): a few
+    // hundredths of a unit, where the rack's own place is units away
+    v.centreOn("rack:s1");
+    await frame();
+    expect(acrossScreen(r.cameras.at(-1)!, sw.base)).toBeLessThan(0.1);
+    expect(v.thinIn("rack:s1")).toBe(false);
+    // again: it stays on them, never back to the rack's own place
+    const cam = r.cameras.at(-1)!;
+    v.centreOn("rack:s1");
+    await frame();
+    expect(r.cameras.at(-1)!.target).toEqual(cam.target);
   });
 
   it("double-clicking its label does what centreOn does; one click still selects it", async () => {
@@ -1872,16 +1957,16 @@ describe("a device's faceplate (B12)", () => {
   });
 });
 
-describe("reveal (Amendment 6)", () => {
-  const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  /** How far `p` is from the camera's line of sight, across the screen (0: in the middle). */
-  const acrossScreen = (cam: StackCamera, p: P3) => {
-    const pose = cameraPose(cam, { centre: [0, 0, 0], radius: 1 });
-    const off = sub(p, cam.target);
-    return Math.hypot(dot(off, pose.right), dot(off, pose.up));
-  };
+const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** How far `p` is from the camera's line of sight, across the screen (0: in the middle). */
+const acrossScreen = (cam: StackCamera, p: P3) => {
+  const pose = cameraPose(cam, { centre: [0, 0, 0], radius: 1 });
+  const off = sub(p, cam.target);
+  return Math.hypot(dot(off, pose.right), dot(off, pose.up));
+};
 
+describe("reveal (Amendment 6)", () => {
   function opened(more: StackOptions = {}) {
     const calls: string[] = [];
     const o = open(
