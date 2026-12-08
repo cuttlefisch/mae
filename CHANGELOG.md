@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.293] - 2026-12-08
+
+
+
+
+### Bug Fixes
+
+- *(shell)* Select mode holds the scrollback, not only the screen (#1234) ([44b55a9](https://github.com/cuttlefisch/mae/commit/44b55a9fa9cfa229ca5f42330608729052d276db))
+
+### Refactor
+
+- *(shell)* The select drain is its own function ([2ad8404](https://github.com/cuttlefisch/mae/commit/2ad8404f75ec407d436de7b3143967047fcec2a6))
+
 ## [0.14.292] - 2026-12-08
 
 
@@ -10,6 +23,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(shell)* Select mode replaces the shell in its own window (#1232) ([0586aa3](https://github.com/cuttlefisch/mae/commit/0586aa33eb17bbc529fe0ecd6106dd555c0c3118))
+
+### Miscellaneous
+
+- Bump version to 0.14.292 ([340068a](https://github.com/cuttlefisch/mae/commit/340068a2f9e5c3ed81c02eebcc01749fff9e50c9))
 
 ### Shell
 
