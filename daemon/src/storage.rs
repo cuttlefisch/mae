@@ -105,6 +105,15 @@ pub enum StorageError {
         deleted_at: u64,
         undo_until: Option<u64>,
     },
+    /// ADR-125 Amendment 2: `node_id` of KB `kb_id` was purged at
+    /// `purged_at`. A member's write editing it or re-listing it is refused
+    /// whole, before it is logged, on every path: otherwise a client holding
+    /// the old document would quietly undo the purge.
+    Purged {
+        kb_id: String,
+        node_id: String,
+        purged_at: u64,
+    },
 }
 
 /// What a refused switch to E2E would have left readable.
@@ -145,6 +154,10 @@ impl std::fmt::Display for StorageError {
             Self::InBin { node_id, .. } => write!(
                 f,
                 "node {node_id} is in the bin; restore it before editing it"
+            ),
+            Self::Purged { node_id, .. } => write!(
+                f,
+                "node {node_id} was purged; it cannot be edited or listed again"
             ),
             Self::HistoryMoved { base_seq, latest } => write!(
                 f,
@@ -258,6 +271,16 @@ pub trait StorageBackend: Send + Sync {
         _record: &crate::node_bin::PurgeRecord,
     ) -> Result<crate::node_bin::PurgeOutcome, StorageError> {
         Ok(crate::node_bin::PurgeOutcome::NotInBin)
+    }
+
+    /// ADR-125 Amendment 2: the ids among `node_ids` of KB `kb_id` that were
+    /// purged, each with when. A backend that keeps no bin purged none.
+    async fn purged_nodes(
+        &self,
+        _kb_id: &str,
+        _node_ids: &[String],
+    ) -> Result<Vec<(String, u64)>, StorageError> {
+        Ok(Vec::new())
     }
 
     /// ADR-125 D6: a page of `kb_id`'s purge records, newest first.
@@ -812,6 +835,25 @@ impl SqliteBackend {
         self.pool.lock_primary().execute(sql).expect("test SQL");
     }
 
+    /// [`Self::execute_for_test`] for a statement the test expects to fail:
+    /// the error's text, or `Ok` if it ran.
+    #[cfg(test)]
+    pub(crate) fn try_execute_for_test(&self, sql: &str) -> Result<(), String> {
+        self.pool
+            .lock_primary()
+            .execute(sql)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The single integer `sql` selects (a count).
+    #[cfg(test)]
+    pub(crate) fn count_for_test(&self, sql: &str) -> i64 {
+        let conn = self.pool.lock_primary();
+        let mut stmt = conn.prepare(sql).expect("test SQL");
+        assert_eq!(stmt.next().expect("test SQL"), sqlite::State::Row);
+        stmt.read::<i64, _>(0).expect("an integer")
+    }
+
     /// Wait until no ADR-037 scrub is owed: what a test that reads the files at
     /// rest after a delete or compaction must do first.
     #[cfg(test)]
@@ -965,6 +1007,16 @@ impl StorageBackend for SqliteBackend {
             info!(doc = doc_name, "purged from the bin");
         }
         Ok(outcome)
+    }
+
+    async fn purged_nodes(
+        &self,
+        kb_id: &str,
+        node_ids: &[String],
+    ) -> Result<Vec<(String, u64)>, StorageError> {
+        let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
+        bin_purge::purged(&conn, kb_id, node_ids)
+            .map_err(|e| StorageError::Sqlite(format!("bin purged: {e}")))
     }
 
     async fn bin_purges_page(

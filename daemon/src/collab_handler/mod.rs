@@ -2358,7 +2358,7 @@ async fn handle_doc_request_inner(
         }
 
         // ADR-125 D6: the node bin's reads, gated in the module (Edit+).
-        Method::KbBinList => {
+        Method::KbBinList | Method::KbBinPurges => {
             match crate::node_bin_reads::dispatch(
                 &request.method,
                 &params,

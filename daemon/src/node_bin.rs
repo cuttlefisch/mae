@@ -135,6 +135,13 @@ impl BinPolicy {
         row.deleted_at.saturating_add(self.purge_after_secs)
     }
 
+    /// ADR-125 D5: whether the KB's owner (`owner`) may purge `row` at `now`:
+    /// from `purgeable_after` on, inclusive. Nobody else ever may. The second
+    /// factor is the request's, decided apart.
+    pub fn may_purge(&self, row: &BinRow, owner: bool, now: u64) -> bool {
+        owner && now >= self.purgeable_after(row)
+    }
+
     /// ADR-125 D4: whether `who` may re-list `row`'s node at `now`. The owner
     /// always; the principal that deleted it until `undo_until`, inclusive;
     /// nobody else.

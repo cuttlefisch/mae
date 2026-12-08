@@ -764,6 +764,29 @@ impl McpError {
         Self::kinded(-32603, message, "not_in_bin", serde_json::json!({}))
     }
 
+    /// ADR-125 D5: the node's retention period runs until `purgeable_after`
+    /// (unix seconds); the owner may purge it from then on.
+    pub fn retention_not_elapsed(message: String, purgeable_after: u64) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "retention_not_elapsed",
+            serde_json::json!({ "purgeable_after": purgeable_after }),
+        )
+    }
+
+    /// ADR-125 Amendment 2: the node was purged at `purged_at` (unix seconds).
+    /// Its id is never written again by a member: a client holding the old
+    /// document drops it, since no restore can follow.
+    pub fn purged(message: String, purged_at: u64) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "purged",
+            serde_json::json!({ "purged_at": purged_at }),
+        )
+    }
+
     /// A node holding a publication-review revision is never deleted, only
     /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
     /// `has_revisions`, on every delete path. A second constructor of an
@@ -1072,6 +1095,8 @@ pub const ERROR_KINDS: &[&str] = &[
     "internal",
     "in_bin",
     "not_in_bin",
+    "retention_not_elapsed",
+    "purged",
 ];
 
 /// JSON-RPC 2.0's "Invalid params". See [`McpError::invalid_params`].
@@ -1313,7 +1338,12 @@ mod tests {
     /// ADR-125's kinds, in `ERROR_KINDS` order, after ADR-113's.
     fn bin_kinded_errors() -> Vec<McpError> {
         let m = || "m".to_string();
-        vec![McpError::in_bin(m(), 1, Some(2)), McpError::not_in_bin(m())]
+        vec![
+            McpError::in_bin(m(), 1, Some(2)),
+            McpError::not_in_bin(m()),
+            McpError::retention_not_elapsed(m(), 3),
+            McpError::purged(m(), 4),
+        ]
     }
 
     #[test]

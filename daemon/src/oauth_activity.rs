@@ -323,7 +323,8 @@ fn rpc_code_kind(code: i64) -> String {
 pub(crate) fn classify_method(method: &str) -> Option<EventKind> {
     let known = mae_daemon::kb_query::METHODS.contains(&method)
         || mae_daemon::review::METHODS.contains(&method)
-        || mae_daemon::node_bin_reads::METHODS.contains(&method);
+        || mae_daemon::node_bin_reads::METHODS.contains(&method)
+        || mae_daemon::node_bin_purge::METHODS.contains(&method);
     if !known {
         return None;
     }
@@ -340,6 +341,8 @@ pub(crate) fn classify_method(method: &str) -> Option<EventKind> {
         | "kb/review.attach_signed_pdf"
         | "kb/review.annul_attachment" => EventKind::ReviewAct,
         "kb/review.set_policy" | "kb/review.set_code" => EventKind::Admin,
+        // ADR-125 D5: the owner destroys a node
+        "kb/bin.purge" => EventKind::Admin,
         // Everything else returns KB content, a key, or the review record.
         _ => EventKind::Read,
     })

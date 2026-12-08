@@ -110,6 +110,15 @@ impl DocStore {
         now: u64,
     ) -> Result<Vec<String>, StorageError> {
         let rows = self.storage.bin_rows(kb, added).await?;
+        let maintainer = matches!(by.by, Attribution::Internal(w) if maintains_binned_documents(w));
+        if !maintainer {
+            let unbinned: Vec<String> = added
+                .iter()
+                .filter(|id| !rows.iter().any(|r| &r.node_id == *id))
+                .cloned()
+                .collect();
+            self.refuse_purged(kb, &unbinned).await?;
+        }
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -230,7 +239,27 @@ impl DocStore {
                 deleted_at: row.deleted_at,
                 undo_until: None,
             }),
+            None => self.refuse_purged(&kb_id, &[node_id]).await,
+        }
+    }
+
+    /// ADR-125 Amendment 2: refuse a write naming a purged node among `ids`
+    /// (an edit of its document, or a re-listing). The caller has already let
+    /// the daemon's own maintainers through. Decided by the purge record
+    /// alone, never by whether the document exists: a refused write can leave
+    /// an empty document in memory that a later compaction would store.
+    async fn refuse_purged(&self, kb: &str, ids: &[String]) -> Result<(), StorageError> {
+        match self.storage.purged_nodes(kb, ids).await?.into_iter().next() {
             None => Ok(()),
+            Some((node_id, purged_at)) => {
+                tracing::warn!(kb_id = %kb, node_id = %node_id,
+                    "refused a write to a purged node");
+                Err(StorageError::Purged {
+                    kb_id: kb.to_string(),
+                    node_id,
+                    purged_at,
+                })
+            }
         }
     }
 
@@ -310,12 +339,6 @@ fn removal_links(by: &Writer<'_>, node: &str) -> Option<u64> {
     }
 }
 
-/// Whether daemon writer `w` may write a binned node's document. The
-/// operator's and the daemon's own maintenance move or reinstall documents
-/// whatever their state; a rollback is written by the daemon but asked for
-/// by a member, so it is refused like that member's own edit would be.
-/// Exhaustive, so a new writer is decided here rather than exempted by
-/// default.
 /// A purge record's hash of a node's stored `state` (ADR-125 D5): of its
 /// canonical `maenode/v1` encoding when it reads as `node_id` on a plaintext
 /// KB, the encoding a revision's `source_sha256` uses; else of the stored
@@ -336,6 +359,12 @@ fn content_hash(state: &[u8], node_id: &str, e2e: bool) -> (String, HashOf) {
     }
 }
 
+/// Whether daemon writer `w` may write a binned node's document. The
+/// operator's and the daemon's own maintenance move or reinstall documents
+/// whatever their state; a rollback is written by the daemon but asked for
+/// by a member, so it is refused like that member's own edit would be.
+/// Exhaustive, so a new writer is decided here rather than exempted by
+/// default.
 fn maintains_binned_documents(w: crate::doc_editors::InternalWriter) -> bool {
     use crate::doc_editors::InternalWriter::*;
     match w {

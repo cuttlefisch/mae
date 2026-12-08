@@ -2478,6 +2478,17 @@ impl DocStore {
             doc.update_count = 0;
             (state, seq)
         };
+        // A KB document nothing was ever logged to and storage does not hold
+        // is an entry a refused first write left in memory: storing it would
+        // create the document out of a refusal (ADR-105's chokepoint), and
+        // for a purged node bring its document back (ADR-125 Amendment 2).
+        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {
+            debug!(
+                doc = doc_name,
+                "compact_doc: never written, nothing to store"
+            );
+            return Ok(());
+        }
         #[cfg(test)]
         Self::pause_at(&self.pauses.compact).await;
         self.storage.compact(doc_name, &state, wal_seq).await?;

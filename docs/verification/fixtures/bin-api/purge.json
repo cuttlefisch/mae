@@ -64,11 +64,11 @@
       },
       "response": {
         "error": {
-          "code": -32603,
+          "code": -32602,
           "message": "confirm must repeat node_id",
           "data": {
             "kind": "invalid_params",
-            "field": "confirm"
+            "param": "confirm"
           }
         }
       }

@@ -38,6 +38,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_bin_purges (
      content_hash_of TEXT NOT NULL
  );
  CREATE INDEX IF NOT EXISTS kb_bin_purges_newest ON kb_bin_purges (kb_id, seq DESC);
+ CREATE INDEX IF NOT EXISTS kb_bin_purges_node ON kb_bin_purges (kb_id, node_id);
  CREATE TRIGGER IF NOT EXISTS kb_bin_purges_no_update
      BEFORE UPDATE ON kb_bin_purges
      BEGIN SELECT RAISE(ABORT, 'the purge record is append-only'); END;
@@ -86,6 +87,30 @@ pub(super) fn purge(
     }
     append(conn, record)?;
     Ok(PurgeOutcome::Purged)
+}
+
+/// The ids among `node_ids` of KB `kb_id` with a purge record, each with its
+/// latest purge time (a seed update may list a purged id again, and that copy
+/// may be purged in turn).
+pub(super) fn purged(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+    node_ids: &[String],
+) -> Result<Vec<(String, u64)>, sqlite::Error> {
+    let mut stmt =
+        conn.prepare("SELECT MAX(purged_at) FROM kb_bin_purges WHERE kb_id = ?1 AND node_id = ?2")?;
+    let mut out = Vec::new();
+    for id in node_ids {
+        stmt.reset()?;
+        stmt.bind((1, kb_id))?;
+        stmt.bind((2, id.as_str()))?;
+        if let sqlite::State::Row = stmt.next()? {
+            if let Some(at) = stmt.read::<Option<i64>, _>(0)? {
+                out.push((id.clone(), at.max(0) as u64));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn append(conn: &sqlite::Connection, r: &PurgeRecord) -> Result<(), sqlite::Error> {
