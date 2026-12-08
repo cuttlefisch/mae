@@ -222,3 +222,108 @@ impl std::fmt::Display for BinCursor {
         write!(f, "{}:{}", self.deleted_at, self.node_id)
     }
 }
+
+/// What a purge record's `content_sha256` is the hash of (ADR-125 D5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HashOf {
+    /// The node's last state in ADR-116's canonical `maenode/v1` encoding, the
+    /// encoding a revision's `source_sha256` uses, so an export or a revision
+    /// can be matched against it.
+    Canonical,
+    /// The stored document state: an E2E KB, whose content the daemon cannot
+    /// read.
+    Ciphertext,
+}
+
+impl HashOf {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HashOf::Canonical => "canonical",
+            HashOf::Ciphertext => "ciphertext",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "canonical" => Some(HashOf::Canonical),
+            "ciphertext" => Some(HashOf::Ciphertext),
+            _ => None,
+        }
+    }
+}
+
+/// One purge (ADR-125 D5), recorded append-only in the purge's own
+/// transaction. Daemon-local, as a bin row is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgeRecord {
+    pub kb_id: String,
+    pub node_id: String,
+    /// From the bin row: the title, version and deletion the purge ended.
+    pub title: String,
+    pub version: Option<String>,
+    pub deleted_by: String,
+    pub deleted_at: u64,
+    /// The principal that purged it: a person, the KB's owner.
+    pub purged_by: String,
+    /// Unix seconds, daemon clock.
+    pub purged_at: u64,
+    /// Lowercase hex SHA-256 of the node's last state; see [`HashOf`].
+    pub content_sha256: String,
+    pub content_hash_of: HashOf,
+}
+
+impl PurgeRecord {
+    /// The record for purging `row`, by `purged_by` at `purged_at`.
+    pub fn of(
+        row: &BinRow,
+        purged_by: &str,
+        purged_at: u64,
+        (content_sha256, content_hash_of): (String, HashOf),
+    ) -> Self {
+        PurgeRecord {
+            kb_id: row.kb_id.clone(),
+            node_id: row.node_id.clone(),
+            title: row.title.clone(),
+            version: row.version.clone(),
+            deleted_by: row.deleted_by.clone(),
+            deleted_at: row.deleted_at,
+            purged_by: purged_by.to_string(),
+            purged_at,
+            content_sha256,
+            content_hash_of,
+        }
+    }
+}
+
+/// What a purge's transaction found (ADR-125 D5). The caller judged a bin row;
+/// the transaction purges only if that row is still the one in the bin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PurgeOutcome {
+    Purged,
+    /// No row: restored, or purged by a concurrent call.
+    NotInBin,
+    /// A different row: restored and deleted again since it was judged, so
+    /// its retention starts again.
+    Changed,
+}
+
+/// Where a `kb/bin.purges` page resumes: newest first, by the record's own
+/// sequence number. Opaque to clients.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PurgeCursor(pub u64);
+
+impl PurgeCursor {
+    pub fn parse(s: &str) -> Option<Self> {
+        let n = s.strip_prefix('p')?;
+        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        n.parse().ok().map(PurgeCursor)
+    }
+}
+
+impl std::fmt::Display for PurgeCursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "p{}", self.0)
+    }
+}

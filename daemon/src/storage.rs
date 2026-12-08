@@ -18,6 +18,8 @@ use mae_sync::kb::history::{HistoryEntry, HistoryKey, SignedHead, Tip};
 
 #[path = "storage_bin.rs"]
 mod bin;
+#[path = "storage_bin_purge.rs"]
+mod bin_purge;
 #[path = "storage_editor_record.rs"]
 mod editor_record;
 #[path = "storage_history.rs"]
@@ -243,6 +245,29 @@ pub trait StorageBackend: Send + Sync {
         _limit: u32,
         _deleted_by: Option<&str>,
     ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    /// ADR-125 D5: purge `expect`'s node (its document `doc_name`) and append
+    /// `record`, in one transaction, if `expect` is still its bin row. A
+    /// backend that keeps no bin has nothing to purge.
+    async fn bin_purge(
+        &self,
+        _expect: &crate::node_bin::BinRow,
+        _doc_name: &str,
+        _record: &crate::node_bin::PurgeRecord,
+    ) -> Result<crate::node_bin::PurgeOutcome, StorageError> {
+        Ok(crate::node_bin::PurgeOutcome::NotInBin)
+    }
+
+    /// ADR-125 D6: a page of `kb_id`'s purge records, newest first.
+    async fn bin_purges_page(
+        &self,
+        _kb_id: &str,
+        _after: Option<crate::node_bin::PurgeCursor>,
+        _limit: u32,
+    ) -> Result<Vec<(crate::node_bin::PurgeCursor, crate::node_bin::PurgeRecord)>, StorageError>
+    {
         Ok(Vec::new())
     }
 
@@ -553,6 +578,7 @@ pub type ReviewOp = Box<dyn FnOnce(&sqlite::Connection) -> Result<ReviewOut, Sto
 fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
     editor_record::ensure_schema(conn)?;
     bin::ensure_schema(conn)?;
+    bin_purge::ensure_schema(conn)?;
     seed_record::ensure_schema(conn)?;
     seed_update::ensure_schema(conn)?;
     history::ensure_schema(conn)?;
@@ -904,6 +930,53 @@ impl StorageBackend for SqliteBackend {
         let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
         bin::page(&conn, kb_id, after, limit, deleted_by)
             .map_err(|e| StorageError::Sqlite(format!("bin: {e}")))
+    }
+
+    async fn bin_purge(
+        &self,
+        expect: &crate::node_bin::BinRow,
+        doc_name: &str,
+        record: &crate::node_bin::PurgeRecord,
+    ) -> Result<crate::node_bin::PurgeOutcome, StorageError> {
+        use crate::node_bin::PurgeOutcome;
+        // The bin row's shard; every shard is a connection to the one file, so
+        // the node's document, its history and the record are in reach.
+        let conn = self
+            .pool
+            .write_shard(&format!("kbc:{}", expect.kb_id))
+            .await;
+        conn.execute("BEGIN IMMEDIATE")?;
+        let outcome = match bin_purge::purge(&conn, expect, doc_name, record) {
+            Ok(PurgeOutcome::Purged) => conn.execute("COMMIT").map(|()| PurgeOutcome::Purged),
+            Ok(other) => conn.execute("ROLLBACK").map(|()| other),
+            Err(e) => Err(e),
+        };
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = conn.execute("ROLLBACK");
+                return Err(StorageError::Sqlite(format!("bin purge: {e}")));
+            }
+        };
+        if outcome == PurgeOutcome::Purged {
+            // ADR-037: `secure_delete` zeroed the pages in the main file; the
+            // WAL still holds their pre-images until it is truncated.
+            conn.mark_scrub();
+            info!(doc = doc_name, "purged from the bin");
+        }
+        Ok(outcome)
+    }
+
+    async fn bin_purges_page(
+        &self,
+        kb_id: &str,
+        after: Option<crate::node_bin::PurgeCursor>,
+        limit: u32,
+    ) -> Result<Vec<(crate::node_bin::PurgeCursor, crate::node_bin::PurgeRecord)>, StorageError>
+    {
+        let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
+        bin_purge::page(&conn, kb_id, after, limit)
+            .map_err(|e| StorageError::Sqlite(format!("bin purges: {e}")))
     }
 
     async fn editors_since_wal(
