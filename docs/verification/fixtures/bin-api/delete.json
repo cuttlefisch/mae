@@ -1,0 +1,62 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/collection_node_remove",
+  "description": "Delete sends the node to the bin (ADR-125 D1, D2). Parameters and signing are unchanged (maemanifest/v1, action remove, empty title). The result gains binned, incoming_links (null on an E2E KB) and undo_until (deleted_at + [bin] undo_minutes, daemon clock). The count a confirmation shows BEFORE deleting is kb/query.links with direction \"to\". A node holding any review revision is refused, derogated or not, and never reaches the bin.",
+  "cases": [
+    {
+      "case": "a node with no revision",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 30,
+        "method": "kb/collection_node_remove",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "added": false,
+          "binned": true,
+          "incoming_links": 3,
+          "undo_until": 1765100600
+        }
+      }
+    },
+    {
+      "case": "a node holding a revision, in any state",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 31,
+        "method": "kb/collection_node_remove",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "0b7e4d21-3c55-4f0a-8e19-6a2c9d7b5e40",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "node holds a publication-review revision",
+          "data": {
+            "kind": "invalid_transition",
+            "act": "delete",
+            "reason": "has_revisions"
+          }
+        }
+      }
+    }
+  ]
+}

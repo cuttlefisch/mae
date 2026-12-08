@@ -3,15 +3,20 @@
 //! each node against that update, a returning node is judged against its
 //! removal, and the plan must read the recorded repository.
 
-use super::apply_tests::{fixture_files, fixture_repo, seeded, target, KB, T};
+use super::apply_tests::{fixture_files, fixture_repo, seeded, seeded_into, target, KB, T};
 use super::git_tests::git_in;
 use super::plan_opts;
 use super::update_tests::{
     dry_run, edit_body, fresh, high_waters, node, release, remove, snapshot, update_to,
     update_with, v2, ALPHA, B,
 };
+use crate::doc_editors::Attribution;
+use crate::doc_store::DocStore;
 use crate::seed::update::crash::{Step, AT};
 use crate::seed::*;
+use crate::storage::StorageError;
+use mae_sync::kb::KbNodeDoc;
+use std::sync::Arc;
 
 const UNTOUCHED: &str = "0a000000-0000-4000-8000-000000000005";
 
@@ -179,11 +184,31 @@ async fn a_dry_run_mid_update_lists_no_false_edits() {
 #[tokio::test]
 async fn a_returning_node_edited_while_removed_is_an_outside_edit() {
     let r = fixture_repo(&fixture_files());
-    let (store, owner, _) = seeded(&r).await;
+    let backend = Arc::new(crate::storage::SqliteBackend::open_memory().unwrap());
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let (store, owner, _) = seeded_into(&r, store).await;
     let b_text = fixture_files()[1].1.clone();
     let gone = release(&r, 1, |r| remove(r, "notes/no-title.org"));
     update_to(&store, &owner, &r, &gone, false).await.unwrap();
     assert_eq!(store.seed_removed(KB).await.unwrap().len(), 1);
+    // ADR-125 D3: the removal binned the node, so a member's edit is refused
+    let name = mae_sync::kb_node_doc_name(KB, B);
+    let mut doc = KbNodeDoc::from_bytes(&store.encode_state(&name).await.unwrap()).unwrap();
+    let update = doc.set_body("Edited while removed.\n");
+    let refused = store
+        .apply_update(
+            &name,
+            &update,
+            None,
+            Attribution::Principal("SHA256:editor"),
+        )
+        .await;
+    assert!(
+        matches!(refused, Err(StorageError::InBin { .. })),
+        "{refused:?}"
+    );
+    // a store edited so before the bin existed: no bin row, the edit landed
+    backend.execute_for_test("DELETE FROM kb_bin");
     edit_body(&store, B, "Edited while removed.\n", "SHA256:editor").await;
     let back = release(&r, 2, |r| {
         r.write("notes/b.org", &b_text.replace("Plain body.", "Back."))

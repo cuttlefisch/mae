@@ -59,7 +59,8 @@
         "result": {
           "added": true,
           "kb_id": "kb-hv",
-          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "restored": false
         }
       }
     },
@@ -84,8 +85,11 @@
         "id": 23,
         "result": {
           "added": false,
+          "binned": true,
+          "incoming_links": 0,
           "kb_id": "kb-hv",
-          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "undo_until": 1765100600
         }
       }
     }

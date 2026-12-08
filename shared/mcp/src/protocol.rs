@@ -748,6 +748,22 @@ impl McpError {
         Self::kinded(-32603, message, "unknown_code", serde_json::json!({}))
     }
 
+    /// ADR-125: the node is in the bin. `undo_until` is given to a writer
+    /// refused a restore (D4), absent on a refused edit (D3).
+    pub fn in_bin(message: String, deleted_at: u64, undo_until: Option<u64>) -> Self {
+        let mut extra = serde_json::json!({ "deleted_at": deleted_at });
+        if let Some(u) = undo_until {
+            extra["undo_until"] = serde_json::json!(u);
+        }
+        Self::kinded(-32603, message, "in_bin", extra)
+    }
+
+    /// ADR-125 D5: the node is not in the bin (a purge or a bin read of a
+    /// node that is listed, or unknown).
+    pub fn not_in_bin(message: String) -> Self {
+        Self::kinded(-32603, message, "not_in_bin", serde_json::json!({}))
+    }
+
     /// A node holding a publication-review revision is never deleted, only
     /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
     /// `has_revisions`, on every delete path. A second constructor of an
@@ -1054,6 +1070,8 @@ pub const ERROR_KINDS: &[&str] = &[
     "rendered_pdf_mismatch",
     "attachments_disabled",
     "internal",
+    "in_bin",
+    "not_in_bin",
 ];
 
 /// JSON-RPC 2.0's "Invalid params". See [`McpError::invalid_params`].
@@ -1255,6 +1273,7 @@ mod tests {
         ]
         .into_iter()
         .chain(review_kinded_errors())
+        .chain(bin_kinded_errors())
         .collect()
     }
 
@@ -1289,6 +1308,12 @@ mod tests {
             McpError::attachments_disabled(m()),
             McpError::internal_fault(m()),
         ]
+    }
+
+    /// ADR-125's kinds, in `ERROR_KINDS` order, after ADR-113's.
+    fn bin_kinded_errors() -> Vec<McpError> {
+        let m = || "m".to_string();
+        vec![McpError::in_bin(m(), 1, Some(2)), McpError::not_in_bin(m())]
     }
 
     #[test]

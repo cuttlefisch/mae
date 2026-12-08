@@ -187,6 +187,8 @@ pub struct DocStore {
     /// The clock the per-document editor record (ADR-113 D3) is stamped with.
     /// Wall clock in production; injectable so tests order edits without sleeping.
     clock: EditClock,
+    /// The operator's `[bin]` settings (ADR-125 D7).
+    bin_policy: crate::node_bin::BinPolicy,
     /// Striped per-document gates ordering every write against a
     /// whole-document replace (`share_doc`/`restore_doc`), which takes its
     /// stripe EXCLUSIVELY. A replace deletes storage, swaps the in-memory entry
@@ -452,6 +454,7 @@ impl DocStore {
             derive_cache: RwLock::new(HashMap::new()),
             authorized_keys_path: std::sync::OnceLock::new(),
             clock: crate::doc_editors::system_clock(),
+            bin_policy: crate::node_bin::BinPolicy::default(),
             replace_gates: (0..REPLACE_GATE_STRIPES).map(|_| RwLock::new(())).collect(),
             e2e_switch_gates: (0..e2e_switch::SWITCH_GATE_STRIPES)
                 .map(|_| Mutex::new(()))
@@ -520,6 +523,22 @@ impl DocStore {
     }
 
     /// Replace the editor-record clock (Unix ms). For tests.
+    /// The operator's `[bin]` settings (ADR-125 D7).
+    pub fn with_bin_policy(mut self, policy: crate::node_bin::BinPolicy) -> Self {
+        self.bin_policy = policy;
+        self
+    }
+
+    /// The bin settings in force.
+    pub fn bin_policy(&self) -> crate::node_bin::BinPolicy {
+        self.bin_policy
+    }
+
+    /// The daemon clock, Unix seconds (the bin's, ADR-125).
+    pub fn now_secs(&self) -> u64 {
+        (self.clock)() / 1000
+    }
+
     pub fn with_clock(mut self, clock: EditClock) -> Self {
         self.clock = clock;
         self
@@ -1818,16 +1837,29 @@ impl DocStore {
     ) -> Result<(bool, u64, Vec<u8>, Option<crate::storage::Listed>), StorageError> {
         // ADR-116 D2: decided before the update lands, since the version a
         // handoff cuts is the node as the previous session left it.
+        // ADR-125 D3: a node in the bin is not edited, on any path.
+        self.refuse_binned_edit(doc_name, &by).await?;
         let mut stamp = self.stamp(by);
         stamp.checkpoint = self.handoff(doc_name, &doc.sync, &stamp.editors).await?;
         let (update, after) = patch.resolve(doc_name, &doc.sync)?;
         let (before, pending_before) = (doc.sync.payload_bytes(), doc.sync.pending_digest());
         let removal = self.removal_baseline(kb, &doc.sync).await;
         let list = self.list_baseline(kb, &by, &doc.sync);
+        let binned = self.bin_baseline(kb, &doc.sync);
         let touched = apply_in_memory(doc, &update, kb.is_some())?;
         let coll_touched = kb.filter(|_| touched);
         self.refuse_applied(doc_name, doc, (before, coll_touched, removal), list)
             .await?;
+        // ADR-125 D1, D4: the rows this write makes, or the refusal of a
+        // re-listing it may not make (put back like any refused write).
+        let at = stamp.at_ms / 1000;
+        stamp.bin = match self.bin_change(binned, &doc.sync, &by, at).await {
+            Ok(change) => change,
+            Err(e) => {
+                self.restore_from_storage(doc_name, doc).await?;
+                return Err(e);
+            }
+        };
         stamp.after = match after {
             Some(a) => Some(self.restored_as_asked(doc_name, doc, a).await?),
             None => None,
@@ -2351,14 +2383,22 @@ impl DocStore {
         self.refuse_replacing(kb, state_before.as_deref(), &probe)
             .await?;
         self.refuse_replacing_list(kb, &by, state_before.as_deref(), &probe)?;
+        // ADR-125: a share replaces a binned node no more than an edit does,
+        // and a replaced collection bins and restores as an update would.
+        self.refuse_binned_edit(doc_name, &by).await?;
+        let mut stamp = self.stamp(by);
+        let at = stamp.at_ms / 1000;
+        let bin = self
+            .replacing_bin_change(kb, state_before.as_deref(), &probe, &by, at)
+            .await?;
         #[cfg(test)]
         Self::pause_at(&self.pauses.replace).await;
 
         self.remove_for_replace(doc_name).await;
 
         // WAL append first (durability), with the editor record (ADR-113 D3).
-        let mut stamp = self.stamp(by);
         stamp.resets_origin = resets_origin;
+        stamp.bin = bin;
         stamp.pending = PendingChange::replacing(probe.pending_digest().is_some());
         let wal_id = self
             .storage
@@ -2484,6 +2524,10 @@ mod delete_guard;
 // ADR-036 Amendment 2 G3: a session changes a node list only by a signed op.
 #[path = "doc_store_node_list_guard.rs"]
 mod node_list_guard;
+
+// ADR-125: the node bin's rows and restore rule, on every collection write.
+#[path = "doc_store_bin.rs"]
+mod bin;
 
 // ADR-113 D1/D2: the review tables, and the freeze of a node for a request.
 #[path = "doc_store_review.rs"]

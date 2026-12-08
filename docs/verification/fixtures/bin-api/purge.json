@@ -1,0 +1,145 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/bin.purge",
+  "description": "Purge (ADR-125 D5): the owner only, a person, with a fresh sign-in (the check approval uses), confirm repeating node_id, and only after purge_after (deleted_at + [bin] purge_after_days). It deletes the node's document, its WAL and its history content, releases its attachments to ADR-115's sweep, and records who, what, when and content_sha256 (the canonical maenode/v1 encoding's sha256; on an E2E KB the stored state's, content_hash_of \"ciphertext\"). Nothing is purged automatically.",
+  "cases": [
+    {
+      "case": "the owner, after the period",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 60,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "confirm": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "purged": true,
+          "record": {
+            "purged_at": 1767700000,
+            "content_sha256": "<hex>",
+            "content_hash_of": "canonical"
+          }
+        }
+      }
+    },
+    {
+      "case": "before the period",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 61,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "confirm": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "the retention period has not elapsed",
+          "data": {
+            "kind": "retention_not_elapsed",
+            "purgeable_after": 1767692000
+          }
+        }
+      }
+    },
+    {
+      "case": "without confirm, or confirm naming another node",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 62,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "confirm must repeat node_id",
+          "data": {
+            "kind": "invalid_params",
+            "field": "confirm"
+          }
+        }
+      }
+    },
+    {
+      "case": "a sign-in older than the approval check allows",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "confirm": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "sign in again to purge",
+          "data": {
+            "kind": "reauthentication_required",
+            "max_age": 300,
+            "auth_time": 1767690000
+          }
+        }
+      }
+    },
+    {
+      "case": "not the owner, or an agent",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "confirm": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "only the owner purges, as a person",
+          "data": {
+            "kind": "role_forbidden"
+          }
+        }
+      }
+    },
+    {
+      "case": "a node not in the bin",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 65,
+        "method": "kb/bin.purge",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "0b7e4d21-3c55-4f0a-8e19-6a2c9d7b5e40",
+          "confirm": "0b7e4d21-3c55-4f0a-8e19-6a2c9d7b5e40"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "node is not in the bin",
+          "data": {
+            "kind": "not_in_bin"
+          }
+        }
+      }
+    }
+  ]
+}

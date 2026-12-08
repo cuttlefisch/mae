@@ -5,7 +5,7 @@
 
 use super::collab_handler_history_tests::error_kind;
 use super::collab_handler_hub_verify_tests::{hv, Hv, Key, Keys, KB};
-use super::collab_handler_page_lifecycle_tests::node_update;
+use super::collab_handler_page_lifecycle_tests::{manifest, node_update};
 use super::*;
 use mae_sync::kb::KbNodeDoc;
 use mae_sync::rollback_op::RollbackOp;
@@ -239,6 +239,35 @@ async fn a_signed_restore_is_applied_broadcast_and_recorded() {
         "a replay names a stale base"
     );
     assert_eq!(versions(&h).await, 4);
+}
+
+/// ADR-125 D3: a rollback is written by the daemon but asked for by a
+/// member, so a node in the bin is not rolled back and nothing is written;
+/// once restored, the same request applies. Kills exempting every daemon
+/// writer from the bin's edit refusal.
+#[tokio::test]
+async fn a_node_in_the_bin_is_not_rolled_back() {
+    let (mut h, k, be, _) = page().await;
+    for step in [Some("Page"), None] {
+        let r = h
+            .call(k.bob.bearer(), manifest(&k.bob, PAGE, step, be))
+            .await;
+        assert!(r.error.is_none(), "{step:?}: {:?}", r.error);
+    }
+    let r = h
+        .call(k.bob.bearer(), request(&k.bob, be, 1, 3, now()))
+        .await;
+    assert_eq!(error_kind(&r), "in_bin", "{:?}", r.error);
+    assert_eq!((title(&h).await, versions(&h).await), ("C".to_string(), 3));
+
+    let undo = manifest(&k.bob, PAGE, Some("Page, back"), be);
+    let r = h.call(k.bob.bearer(), undo).await;
+    assert!(r.error.is_none(), "bob's undo: {:?}", r.error);
+    let r = h
+        .call(k.bob.bearer(), request(&k.bob, be, 1, 3, now()))
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert_eq!(title(&h).await, "A");
 }
 
 /// A pruned or tampered target is refused; nothing is written. The tamper is

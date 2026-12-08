@@ -508,6 +508,8 @@ async fn rollback(
             StorageError::HistoryMoved { latest, .. } => {
                 McpError::stale_version(e.to_string(), &node_id, &latest.to_string())
             }
+            // ADR-125 D3: the node is in the bin
+            e @ StorageError::InBin { .. } => super::storage_error(e),
             e => McpError::internal_fault(format!("rollback: {e}")),
         })?;
 

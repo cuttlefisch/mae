@@ -16,6 +16,8 @@ use tracing::{debug, info, warn};
 use crate::doc_editors::{EditStamp, EditorKind, EditorsSince};
 use mae_sync::kb::history::{HistoryEntry, HistoryKey, SignedHead, Tip};
 
+#[path = "storage_bin.rs"]
+mod bin;
 #[path = "storage_editor_record.rs"]
 mod editor_record;
 #[path = "storage_history.rs"]
@@ -91,6 +93,16 @@ pub enum StorageError {
         base_seq: u64,
         latest: u64,
     },
+    /// ADR-125: `node_id` of KB `kb_id` is in the bin. A write re-listing it
+    /// by a writer that may not restore it (D4: not the owner, nor its
+    /// deleter inside `undo_until`), or editing it (D3, `undo_until` `None`).
+    /// Refused whole, before it is logged.
+    InBin {
+        kb_id: String,
+        node_id: String,
+        deleted_at: u64,
+        undo_until: Option<u64>,
+    },
 }
 
 /// What a refused switch to E2E would have left readable.
@@ -122,6 +134,15 @@ impl std::fmt::Display for StorageError {
                 f,
                 "KB '{kb_id}': a node could not be removed: whether it holds a \
                  publication-review revision could not be checked"
+            ),
+            Self::InBin {
+                node_id,
+                undo_until: Some(_),
+                ..
+            } => write!(f, "node {node_id} is in the bin; the owner restores it"),
+            Self::InBin { node_id, .. } => write!(
+                f,
+                "node {node_id} is in the bin; restore it before editing it"
             ),
             Self::HistoryMoved { base_seq, latest } => write!(
                 f,
@@ -201,6 +222,29 @@ pub trait StorageBackend: Send + Sync {
         client_id: Option<u64>,
         by: &EditStamp,
     ) -> Result<u64, StorageError>;
+
+    /// ADR-125: the bin rows of `kb_id` among `node_ids`. A backend that never
+    /// writes bin rows (its `wal_append` ignores `EditStamp::bin`) has none to
+    /// read, which is what the default answers.
+    async fn bin_rows(
+        &self,
+        _kb_id: &str,
+        _node_ids: &[String],
+    ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    /// ADR-125 D6: a page of `kb_id`'s bin in node-id order (see `bin_rows`
+    /// for the default).
+    async fn bin_page(
+        &self,
+        _kb_id: &str,
+        _after: Option<&crate::node_bin::BinCursor>,
+        _limit: u32,
+        _deleted_by: Option<&str>,
+    ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        Ok(Vec::new())
+    }
 
     /// Who edited `doc_name` after WAL id `after_wal_id` (ADR-113 D3): every
     /// editor whose latest update is after it, or `Incomplete` when the cutoff
@@ -508,6 +552,7 @@ pub type ReviewOp = Box<dyn FnOnce(&sqlite::Connection) -> Result<ReviewOut, Sto
 /// list, for the file store and the in-memory one alike.
 fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
     editor_record::ensure_schema(conn)?;
+    bin::ensure_schema(conn)?;
     seed_record::ensure_schema(conn)?;
     seed_update::ensure_schema(conn)?;
     history::ensure_schema(conn)?;
@@ -823,6 +868,8 @@ impl StorageBackend for SqliteBackend {
         let written = history::cut_for(&conn, doc_name, by).and_then(|()| {
             let id = editor_record::write_attributed(&conn, doc_name, update, client_id, by)?;
             history::cut_after(&conn, doc_name, by)?;
+            // ADR-125 D1: the bin rows the write's node-list change makes.
+            bin::write(&conn, &by.bin)?;
             Ok(id)
         });
         let id = match written {
@@ -835,6 +882,28 @@ impl StorageBackend for SqliteBackend {
         };
         debug!(doc = doc_name, wal_id = id, "WAL append");
         Ok(id)
+    }
+
+    async fn bin_rows(
+        &self,
+        kb_id: &str,
+        node_ids: &[String],
+    ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        // the collection's shard: where its WAL, and so its bin, is written
+        let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
+        bin::rows_for(&conn, kb_id, node_ids).map_err(|e| StorageError::Sqlite(format!("bin: {e}")))
+    }
+
+    async fn bin_page(
+        &self,
+        kb_id: &str,
+        after: Option<&crate::node_bin::BinCursor>,
+        limit: u32,
+        deleted_by: Option<&str>,
+    ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        let conn = self.pool.lock_shard(&format!("kbc:{kb_id}"));
+        bin::page(&conn, kb_id, after, limit, deleted_by)
+            .map_err(|e| StorageError::Sqlite(format!("bin: {e}")))
     }
 
     async fn editors_since_wal(

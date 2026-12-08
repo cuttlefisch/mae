@@ -124,6 +124,10 @@ pub struct Writer<'a> {
     /// the dialer's live path; the join snapshot is not one (ADR-036 Amendment
     /// 3's checkpoint covers it).
     pub mesh_push: bool,
+    /// The links into the node a hub delete counted before applying (ADR-125
+    /// D2), recorded on its bin row. Set only by `kb/collection_node_remove`
+    /// (see [`Writer::with_removal_links`]); `None` on every other path.
+    pub removal_links: Option<u64>,
 }
 
 /// The node-list change a verified manifest op signed: `title` for an add,
@@ -155,6 +159,7 @@ impl<'a> From<Attribution<'a>> for Writer<'a> {
             signer: None,
             manifest_op: None,
             mesh_push: false,
+            removal_links: None,
         }
     }
 }
@@ -166,6 +171,7 @@ impl<'a> Writer<'a> {
             signer: signer.filter(|s| !s.is_empty()),
             manifest_op: None,
             mesh_push: false,
+            removal_links: None,
         }
     }
 
@@ -176,6 +182,14 @@ impl<'a> Writer<'a> {
         Writer {
             manifest_op: Some(change),
             ..Writer::signed(by, Some(author))
+        }
+    }
+
+    /// This write with the hub delete's link count (see [`Writer::removal_links`]).
+    pub fn with_removal_links(self, links: Option<u64>) -> Self {
+        Writer {
+            removal_links: links,
+            ..self
         }
     }
 
@@ -339,6 +353,9 @@ pub struct EditStamp {
     /// A version cut in the same transaction, after this write (ADR-116
     /// Amendment 2: a rollback), only while its base is the latest version.
     pub after: Option<crate::storage::AfterCut>,
+    /// Bin rows this write adds or deletes, committed in its transaction
+    /// (ADR-125 D1): a node is never unlisted without one, or the reverse.
+    pub bin: crate::node_bin::BinChange,
 }
 
 impl EditStamp {
@@ -350,6 +367,7 @@ impl EditStamp {
             resets_origin: false,
             checkpoint: None,
             after: None,
+            bin: crate::node_bin::BinChange::default(),
         }
     }
 }
