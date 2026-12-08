@@ -1,0 +1,155 @@
+# ADR-113 D5: a reader searches the published view (kb/query.search).
+# One mutant per guard; each must be caught by published_search_tests.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-review-published-search/reader-gets-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a reader is never served the working view"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),'''
+replace = '''        "kb/query.get" | "kb/query.list" if working => refused(),'''
+
+[[mutant]]
+id = "daemon-review-published-search/approved-counts-as-published"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "only an in-force revision is published"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''WHERE kb_id = ?1 AND state = 'in_force' AND node_id > ?2'''
+replace = '''WHERE kb_id = ?1 AND state IN ('in_force', 'approved') AND node_id > ?2'''
+
+[[mutant]]
+id = "daemon-review-published-search/total-counts-drafts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "total is the published view's size"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
+replace = '''         WHERE kb_id = ?1",'''
+
+[[mutant]]
+id = "daemon-review-published-search/unavailable-not-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a failed verification is counted"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''        scan.unavailable += 1;'''
+replace = '''        scan.unavailable += 0;'''
+
+[[mutant]]
+id = "daemon-review-published-search/chunk-restarts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "each chunk resumes after the last node read"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''                scan.after.clone_from(&r.node_id);'''
+replace = '''                let _ = &r.node_id;'''
+
+[[mutant]]
+id = "daemon-review-published-search/first-chunk-ends-scan"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a full chunk is not the end"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''            scan.exhausted = page.len() < want;'''
+replace = '''            scan.exhausted = true;'''
+
+[[mutant]]
+id = "daemon-review-published-search/limit-not-held-in-chunk"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "limit stops a chunk"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''                if scan.results.len() >= scan.bounds.limit {'''
+replace = '''                if false {'''
+
+[[mutant]]
+id = "daemon-review-published-search/limit-reads-as-truncated"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "truncated means the cap ended the scan"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''    let truncated = scan.results.len() < bounds.limit && scan.scanned < total;'''
+replace = '''    let truncated = scan.scanned < total;'''
+
+[[mutant]]
+id = "daemon-review-published-search/collab-still-refused"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "the collab path declares search published"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''        Method::KbQuerySearch => Published,'''
+replace = '''        Method::KbQuerySearch => Refused,'''
+
+[[mutant]]
+id = "daemon-review-published-search/member-view-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a member's view published is served"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            if crate::review::published::wants_published(params)? {
+                let found = published_search('''
+replace = '''            if crate::review::published::wants_published(params)? && false {
+                let found = published_search('''
+
+[[mutant]]
+id = "daemon-review-published-search/review-off-served-as-published"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "with review off the published view is the working one"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    Ok(g.policy.review_enabled.then_some(g))'''
+replace = '''    Ok(Some(g))'''
+
+[[mutant]]
+id = "daemon-review-published-search/cap-zero-skips-count"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a scan cap of 0 still reads total"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''    loop {
+        scan = chunk(store, kb_id, scan).await?;
+        if !scan.wants_more() {
+            break;
+        }
+    }'''
+replace = '''    while scan.wants_more() {
+        scan = chunk(store, kb_id, scan).await?;
+    }'''
+
+[[mutant]]
+id = "daemon-review-published-search/derogated-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search/)"
+ref = "a derogated revision is not published"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
+replace = '''         WHERE kb_id = ?1 AND state IN ('in_force', 'derogated')",'''

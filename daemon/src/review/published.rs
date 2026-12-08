@@ -32,7 +32,7 @@ pub fn wants_published(params: &Value) -> Result<bool, McpError> {
 
 /// The gate, for the published view: `None` when the view is the working
 /// copy (review off, or an E2E KB, which review never serves).
-async fn published_gate(
+pub(super) async fn published_gate(
     store: &DocStore,
     kb_id: &str,
     principal: Option<&str>,
@@ -147,18 +147,20 @@ fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
     let mut m: Map<String, Value> = crate::kb_query::content_fields(&node, body_format, &r.kb_id);
     m.insert("id".into(), json!(r.node_id));
     m.insert("version".into(), json!(r.version));
-    m.insert(
-        "revision".into(),
-        json!({
-            "revision_id": r.revision_id,
-            "doc_code": r.doc_code,
-            "rev": r.rev_no,
-            "state": r.state,
-            "approved_at": r.approved_at.map(time),
-            "in_force_at": r.in_force_since.map(time),
-        }),
-    );
+    m.insert("revision".into(), revision_summary(r));
     Value::Object(m)
+}
+
+/// A published revision as the published list and search summarise it.
+pub(super) fn revision_summary(r: &Revision) -> Value {
+    json!({
+        "revision_id": r.revision_id,
+        "doc_code": r.doc_code,
+        "rev": r.rev_no,
+        "state": r.state,
+        "approved_at": r.approved_at.map(time),
+        "in_force_at": r.in_force_since.map(time),
+    })
 }
 
 /// Whether `caller` may download blob `sha` of `kb_id`: always, unless it is

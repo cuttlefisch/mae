@@ -34,6 +34,7 @@ pub(crate) use in_force::Labels;
 mod methods;
 pub mod published;
 pub(crate) mod published_anchors;
+pub mod published_search;
 mod reads;
 pub mod store;
 mod strength;

@@ -99,6 +99,8 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         // The join admits a reader but sends it no document (kb_membership).
         Method::KbJoin => Published,
         Method::KbNodeFetch | Method::KbQueryGet | Method::KbQueryList => Published,
+        // Searches in-force revisions only (`review::published_search`).
+        Method::KbQuerySearch => Published,
 
         Method::KbHistoryList
         | Method::KbHistoryGet
@@ -108,13 +110,12 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         | Method::KbFetchArtifact
         // Derived from the working copy until a published derivation exists
         // (the owner, 2026-11-28: refused in the first phase).
-        | Method::KbQuerySearch
         | Method::KbQueryGraph
         // the map reads every node of the KB and the KBs tied to it
         | Method::KbQueryFloorModel => Refused,
 
         // `kb/list` leaves a reader out of its draft-inclusive `node_count`;
-        // `capabilities` tells a reader search is off.
+        // `capabilities` describes the KB, not its content.
         Method::KbList
         | Method::KbLeave
         | Method::KbQueryCapabilities
@@ -266,7 +267,6 @@ pub(super) async fn refuse_reader(
             | Method::KbHistoryGet
             | Method::KbHistoryDiff
             | Method::KbHistoryVerify
-            | Method::KbQuerySearch
             | Method::KbQueryGraph
             | Method::KbQueryFloorModel
     );
