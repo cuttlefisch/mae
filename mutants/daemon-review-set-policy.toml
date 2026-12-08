@@ -69,10 +69,10 @@ filter = "test(a_running_daemon_takes_it_on_the_operator_socket)"
 ref = "an operator act always names the OS account it reports"
 [[mutant.edit]]
 file = "daemon/src/operator_socket.rs"
-find = '''                    .filter(|u| !u.trim().is_empty())
-                    .ok_or("os_user is required")?;'''
+find = '''                    .filter(|u| crate::operator_user::plausible(u))
+                    .ok_or("os_user is required, as a login name")?;'''
 replace = '''                    .or(Some(String::new()))
-                    .ok_or("os_user is required")?;'''
+                    .ok_or("os_user is required, as a login name")?;'''
 
 [[mutant]]
 id = "daemon-review-set-policy/offline-no-second-factors"

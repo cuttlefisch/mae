@@ -54,7 +54,9 @@ fn daemon(home: &Path, args: &[&str]) -> Output {
         .env("XDG_RUNTIME_DIR", home)
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_DATA_HOME", home.join("xdg-data"))
-        .env("USER", "ops-e2e")
+        // The operator as `sudo -u <daemon account>` reports them (and never
+        // the ambient SUDO_USER of whoever runs the tests).
+        .env("SUDO_USER", "ops-e2e")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -345,10 +347,13 @@ fn stderr(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-/// The stopped daemon's store accepts what the running one would: a named
-/// person and the second-factor requirement its `[oauth]` can meet, recorded
-/// as the operator. Kills the offline path judging with no configuration (a
-/// second factor never accepted, nobody a person).
+/// The stopped daemon's store judges as the running one would: on this KB,
+/// which the daemon owns, a named member is refused whether or not it is a
+/// bound person (an organisation's lists name groups only), and the
+/// second-factor requirement its `[oauth]` can meet is accepted, recorded as
+/// the operator `sudo` reported. Kills the offline path judging with no
+/// configuration (a second factor never accepted) or without knowing the
+/// daemon owns the KB.
 #[tokio::test(flavor = "multi_thread")]
 async fn set_policy_on_a_stopped_daemon_judges_as_the_running_one() {
     let tmp = tempfile::tempdir().unwrap();
@@ -363,13 +368,29 @@ async fn set_policy_on_a_stopped_daemon_judges_as_the_running_one() {
     );
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("not bound as a person"),
+        stderr(&out).contains("names directory groups only"),
         "{}",
         stderr(&out)
     );
+    let named = set_policy(
+        tmp.path(),
+        &cfg,
+        &json!({"approvers": [{"member": person}]}),
+    );
+    assert_eq!(
+        named.status.code(),
+        Some(1),
+        "a bound person too: {}",
+        stderr(&named)
+    );
+    assert!(
+        stderr(&named).contains("names directory groups only"),
+        "{}",
+        stderr(&named)
+    );
 
     let policy = json!({"review_enabled": true, "approval_requires_mfa": true,
-        "in_force_on_approval": true, "approvers": [{"member": person}],
+        "in_force_on_approval": true, "approvers": [{"group": "approvers"}],
         "reviewers": [{"group": "reviewers"}]});
     let text = ok(&set_policy(tmp.path(), &cfg, &policy), "set-policy");
     let shown: Value = serde_json::from_str(&text).unwrap();
@@ -378,7 +399,10 @@ async fn set_policy_on_a_stopped_daemon_judges_as_the_running_one() {
         json!(true),
         "{text}"
     );
-    assert_eq!(shown["policy"]["approvers"], json!([{"member": person}]));
+    assert_eq!(
+        shown["policy"]["approvers"],
+        json!([{"group": "approvers"}])
+    );
 
     // On the chain, as the operator, under the account the command reported.
     let export = tmp.path().join("chain.jsonl");

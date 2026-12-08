@@ -25,6 +25,7 @@
 mod acts;
 mod attach;
 pub(crate) mod attach_store;
+mod by_code;
 pub mod chain;
 pub mod import;
 mod import_check;
@@ -45,6 +46,7 @@ use mae_mcp::protocol::McpError;
 use mae_sync::kb::{KbCollectionDoc, Role as SyncRole, Transport};
 use serde_json::Value;
 
+use crate::collab_handler::published_view::Caller;
 use crate::collab_handler::{self, AccessDecision};
 use crate::doc_store::DocStore;
 use crate::kb_query::KbQueryLimits;
@@ -70,6 +72,8 @@ pub const METHODS: &[&str] = &[
     "kb/review.pending",
     "kb/review.events",
     "kb/review.in_force",
+    "kb/review.policy",
+    "kb/review.by_code",
 ];
 
 /// The principal an operator act (`kb import`, `kb review set-policy`) is
@@ -77,8 +81,9 @@ pub const METHODS: &[&str] = &[
 pub(crate) const OPERATOR_PRINCIPAL: &str = "operator:local";
 
 /// The actor of an operator act on the review log: the local operator and the
-/// OS account the command reports (`$USER`; a label, not proof: whoever can
-/// reach the operator socket is the daemon's own account), with no IdP sign-in
+/// operator the command names (`operator_user::name`: `SUDO_USER`, else the
+/// effective account; a claim the sudo log proves, and whoever can reach the
+/// operator socket is the daemon's own account), with no IdP sign-in
 /// (one shape for every operator act, so an audit reads them alike).
 pub(crate) fn operator_actor(os_user: &str) -> Value {
     serde_json::json!({ "principal": OPERATOR_PRINCIPAL, "kind": "operator", "os_user": os_user,
@@ -169,6 +174,8 @@ pub async fn dispatch(
         "kb/review.pending" => reads::pending(store, &kb_id, who, params, limits).await,
         "kb/review.events" => reads::events(store, &kb_id, who, params, limits).await,
         "kb/review.in_force" => in_force::in_force(store, &kb_id, who, params, limits).await,
+        "kb/review.policy" => reads::policy(store, &kb_id, who).await,
+        "kb/review.by_code" => by_code::by_code(store, &kb_id, who, params).await,
         other => Err(McpError::method_not_found(format!(
             "unknown kb/review method '{other}'"
         ))),
@@ -181,10 +188,10 @@ pub async fn dispatch(
 pub async fn query_revisions(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
 ) -> Result<Value, McpError> {
-    reads::revisions(store, kb_id, principal, params).await
+    reads::revisions(store, kb_id, caller, params).await
 }
 
 /// `kb/query.get` with `revision` (D5, E9): that revision's frozen content
@@ -192,11 +199,11 @@ pub async fn query_revisions(
 pub async fn query_get_revision(
     store: &DocStore,
     kb_id: &str,
-    principal: Option<&str>,
+    caller: Caller<'_>,
     params: &Value,
     max_body_bytes: usize,
 ) -> Result<Value, McpError> {
-    reads::get_revision(store, kb_id, principal, params, max_body_bytes).await
+    reads::get_revision(store, kb_id, caller, params, max_body_bytes).await
 }
 
 /// What the gate established about the caller and the KB.
@@ -212,23 +219,22 @@ pub(crate) struct Gated {
 pub(crate) const PUBLISHED_STATES: &[&str] = &["in_force", "superseded", "derogated"];
 
 impl Gated {
-    /// ADR-113 Amendment 5 P1: the caller is a reader of this KB (below
-    /// editor, with review on).
-    pub(crate) fn reader(&self) -> bool {
-        self.policy.review_enabled && !self.role.includes(SyncRole::Editor)
+    /// ADR-113 Amendment 5 P1: `principal`, the caller, is a reader of this
+    /// KB (below editor, with review on), unless the KB's draft-read list
+    /// names it (Amendment 6, G3).
+    pub(crate) fn reader(&self, caller: Caller<'_>) -> bool {
+        self.policy.review_enabled
+            && !self.role.includes(SyncRole::Editor)
+            && !self.policy.reads_drafts(caller)
     }
 
-    /// Whether `principal` is named on this KB's reviewer or approver list as
-    /// a member. A group performer is matched by the review methods, which
-    /// carry the caller's sign-in groups (`acts::listed`); `kb/query.*` does
-    /// not, so there a group-named reader sees published revisions only.
-    pub(crate) fn names_member(&self, principal: Option<&str>) -> bool {
-        let Some(p) = principal else { return false };
-        let named = |l: &[store::Performer]| {
-            l.iter()
-                .any(|x| matches!(x, store::Performer::Member(m) if m == p))
-        };
-        named(&self.policy.reviewers) || named(&self.policy.approvers)
+    /// Whether `caller` is on this KB's reviewer or approver list, by the
+    /// rule the acts use (`acts::listed`): a member named by principal, or a
+    /// group its sign-in carries. A performer reads the revisions it is asked
+    /// to act on, whatever the draft-read list says.
+    pub(crate) fn lists_performer(&self, caller: Caller<'_>) -> bool {
+        acts::on_list(&self.policy.reviewers, caller)
+            || acts::on_list(&self.policy.approvers, caller)
     }
 }
 

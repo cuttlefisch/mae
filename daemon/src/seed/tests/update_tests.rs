@@ -265,7 +265,7 @@ async fn the_reader_still_reads_the_new_kb(
                 "kb/query.get",
                 &json!({"kb_id": KB, "node_id": id}),
                 &store,
-                Some(&fp),
+                crate::collab_handler::Caller::keyed(Some(&fp)),
                 crate::kb_query::KbQueryLimits::default(),
             )
             .await

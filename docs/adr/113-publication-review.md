@@ -10,7 +10,9 @@ whole request; a per-KB policy makes the signed PDF the interim record of approv
 acts before #727; revisions never deleted; the second-factor check, the method shapes, the event-log
 export and every refusal kind pinned, with fixtures. Built so far (2026-11-25): PR-4 of the build
 sequence, the revision record, the request and the event chain; everything else is still proposed. Amendment 5 (2026-11-28, proposed): a reader of a review-enabled KB has the
-published view only, on every surface, deny-by-default per read method.
+published view only, on every surface, deny-by-default per read method. Amendment 6 (2026-12-07): the owner
+names on a KB's `draft_readers` list who reads drafts without the editor role: directory groups, read
+from the caller's sign-in, and on an organisation's KB groups only, on every list.
 **Relates to:** ADR-106 (node version history is a local audit trail — revisions follow the same
 placement), ADR-101 / ADR-103 (agent-made links held for human review — becomes a case of this
 ADR), ADR-098 (durable identity; its service-account binding is where an agent principal is
@@ -1116,7 +1118,8 @@ wire (storage column names are the build's to choose):
 | `kb/review.pending` (read) | `kb_id, cursor?, limit?` | `{kb_id, requests, next_cursor}` | a reader of the KB |
 | `kb/review.in_force` (read) | `kb_id, cursor?, limit?` | `{kb_id, rows:[{code, title, rev, state, since, approver, publisher, type, marking, node_id, revision_id, imported}], next_cursor}` | a reader of the KB |
 | `kb/review.events` (read) | `kb_id, cursor?, limit?` | `{kb_id, header, events, head, next_cursor}` (E10) | the owner and ADR-117 D9's auditor |
-| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, approval_requires_mfa, approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
+| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, draft_readers` (Amendment 6), `group_labels` (a group id's display name; the whole map), `approval_requires_mfa, approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
+| `kb/review.policy` (read) | `kb_id` | `{kb_id, owner_kind, policy, you:{owner, may_set_policy, capacities}}`: the policy as `set_policy` answers it, except that a member who is not the owner reads each entry's `label` with `group: null` / `member: null` and no `group_labels` (ADR-117 D1); an entry with no label the daemon holds has no `label`, for the client to word. `owner_kind` is `daemon` or `person`; `capacities` (`reviewer`, `approver`, `draft_reader`, `document_control`) are decided by the gates' own tests. Served with review off; records nothing. Clients ignore keys they do not know | any member |
 | `kb/review.set_code` | `kb_id, node_id, doc_code` | `{event_id, doc_code}` | the owner |
 
 Field notes:
@@ -1439,6 +1442,86 @@ client. A daemon cannot unsend it, any more than a removed member's earlier copy
 - **A declared mutant per path**, and one independent review before merge.
 - **A fixture for clients**, `docs/verification/fixtures/review-api/reader_view.json`: the reader's
   answer on each surface.
+
+## Amendment 6 (2026-12-07): the draft-read grant
+
+**The case.** A documentation KB holds procedures the approving committee has not approved yet. The
+people who carry out those procedures follow them from their task links, and must read them while
+they are drafts. Amendment 5 gives them two options, and both are wrong:
+- leave them viewers, so every link answers "not yet published";
+- make them editors, so they can change what they only need to read.
+
+The owner (2026-12-07) decided a third: **a grant to read drafts, without the right to edit them.** Two
+alternatives were rejected:
+- Counting a page as in force because it is published on today's site would record unapproved
+  procedures as in force, against the record of approval.
+- A "published for consultation" state would show unapproved text to every reader.
+
+**What changes.**
+
+- **G1. The list.** The review policy gains `draft_readers`: who reads this KB's drafts. It is set
+  through `kb/review.set_policy` like `reviewers` and `approvers`:
+  - by the owner only, under E8's second factor;
+  - each change is a `policy_changed` event in the chain;
+  - empty by default.
+- **G2. Who the list names (owner, 2026-12-07).** An entry is a directory group, `{"group": id}`, or
+  on a KB a person owns, a named member, `{"member": fingerprint}`, bound as a person
+  (`performer_not_person` otherwise). The grant is per KB: it reaches every draft of that KB and
+  nothing in another.
+  - **A group is read from the caller's sign-in at each request,** as `listed` already reads
+    reviewer and approver groups: the IdP sign-in's groups travel with the request (`Caller`), never
+    stored by the daemon. A caller with no IdP sign-in (mTLS, the Unix socket, a daemon-issued
+    token) holds no groups, so a group grant gives it the published view: fail closed. Removal from
+    the group in the directory takes effect within one access-token lifetime, and on a sync session
+    at its next renewal, when the delivery gate decides again.
+  - **A KB the daemon owns is an organisation's, and names groups only,** on every list: reviewers,
+    approvers and draft readers. A named member is refused `group_performer_required`, naming the
+    list. The directory is then the one record of who may act or read drafts, with nothing kept in
+    MAE to drift from it or to review twice (ENS op.acc.1). A group may hold a single
+    person.
+  - The first build (G2 as first written) accepted members only, because the read paths did not
+    carry sign-in groups. They now do, on every surface that serves a signed-in request.
+- **G3. The rule.** P1's reader becomes: a principal whose role is below `editor` on a KB with review
+  on, **and who is not on `draft_readers`.** Someone on the list is therefore served exactly as a
+  viewer on a KB with review off: the working copy on every read path, drafts included, and the
+  review status with its `draft` flag. A client can mark a draft «Borrador». Nothing else changes:
+  - writes stay role-gated, so the list gives no edit;
+  - the gates before P1 (membership, block, expiry, transport, E2E) still decide first, so the list
+    gives no access to a KB the person cannot already read;
+  - the list is read per request, like the role (P5). Removing someone takes effect at their next
+    read and their next delivery.
+- **G4. People and service accounts (owner, 2026-12-07).** Reading a draft is not an act, so the
+  list does not ask for a person. Any account the directory puts in a listed group reads drafts,
+  service accounts included (an IdP account not flagged a person: a preview renderer, a link
+  checker, an enrichment job), so the tools that help build documents see the work in progress. A
+  service account is given drafts through a group of its own (for example `mae-svc-draft-readers`),
+  never through a people group, so each such grant is a decision the directory records and the
+  quarterly review sees; the activity record (ADR-120) names the account and its kind on every read.
+  - **Acts still need a person.** Review and approval refuse anything but a person
+    (`agent_forbidden`), whatever groups it holds: an approval needs an accountable human.
+  - **A service that serves on what it reads must not read drafts**: a search index or export that
+    readers query would show them drafts. A publication or sync account, which copies a KB to a
+    site every reader sees, is never in a draft-reader group: if it were, drafts would publish. The
+    static export takes approved revisions only (ADR-119).
+  - **An AI agent acting for a person** (ADR-118, `agent:<id>`) holds no sign-in groups and is on no
+    list; it reads what that person may, through ADR-118's grant, and nothing more.
+- **G5. One place.** The rule is decided where P1 already is: `published_view::is_reader` for collab,
+  `kb/query.*`, the floor model and blobs, and `Gated::reader` for `kb/review.*`. No surface gains a
+  check of its own.
+
+**Proven by.** A reader and a draft reader on the same review-enabled KB, holding a draft newer than
+its published revision and a node never approved:
+- the draft reader gets the draft on `kb/query.get`, on the review status and on a draft-only blob;
+- the reader gets the published content or the refusal;
+- the draft reader's write is still refused;
+- a group grant follows the caller's sign-in on every surface, the sync session included, and grants
+  nothing in another KB;
+- a service account in a listed group reads drafts, and still cannot review or approve;
+- on a KB the daemon owns, a named member on any list is refused `group_performer_required`;
+- removing the draft reader returns them to the published view on their next read.
+
+Each test is shown to fail with the list ignored (a declared mutant). The change gets one independent
+review before merge.
 
 ## Build sequence (2026-11-16)
 

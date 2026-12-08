@@ -2,6 +2,56 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.279] - 2026-12-08
+
+
+
+
+### Review
+
+- Kb/review.by_code, open a document by its code ([0552d67](https://github.com/cuttlefisch/mae/commit/0552d6730c478604ad101f8d369cdd3cff21ac35))
+- By_code with rev answers a hidden code as a missing one ([01c495a](https://github.com/cuttlefisch/mae/commit/01c495a0bb461070fb7cb4253c5918746ade633f))
+- By_code decides drafts by the performer rule the reads use ([ae5b038](https://github.com/cuttlefisch/mae/commit/ae5b0381a60a72891d87ed25b8c8f8aa471990be))
+
+## [0.14.278] - 2026-12-08
+
+
+
+
+### Features
+
+- *(review)* A per-KB draft-read list (ADR-113 Amendment 6) ([0af8240](https://github.com/cuttlefisch/mae/commit/0af82400235428c6a54c8e97c6c806239c835cca))
+- *(review)* Draft readers and review lists by directory group ([61dfd4b](https://github.com/cuttlefisch/mae/commit/61dfd4b64da56ade5dc1b8286b9a0e3580679faf))
+- *(collab)* Draft readers by group on the sync connection ([d2a5ef3](https://github.com/cuttlefisch/mae/commit/d2a5ef3503234473fda461c23ad0689b8677a84d))
+- *(review)* Kb/review.policy, a plain read of the review policy ([c181aba](https://github.com/cuttlefisch/mae/commit/c181aba11d55df3af91cf3cab40ddc0487f99bdd))
+- *(daemon)* Operator acts name the sudo user ([ce59384](https://github.com/cuttlefisch/mae/commit/ce593848b5c434774a4fd6231c51ef9a70d56b63))
+- *(ws)* Session/hello announces the content-op signing policy ([087847c](https://github.com/cuttlefisch/mae/commit/087847ca33a8b2a0f9849c87d8735935247043da))
+
+### Bug Fixes
+
+- *(review)* No daemon-written label in the policy read ([6060c06](https://github.com/cuttlefisch/mae/commit/6060c0679239ee88a5e370f104a24d0691c66bb5))
+- *(review)* Findings of the independent review ([3bb84a2](https://github.com/cuttlefisch/mae/commit/3bb84a26d4b08cbf622474ab27a47101c5880b3c))
+- *(daemon)* The operator name's fallback passes the socket's check ([7cf4527](https://github.com/cuttlefisch/mae/commit/7cf452744ec2ddf699288134fbbfdbe2e46aad64))
+
+### Testing
+
+- *(daemon)* Operator e2e tests under SUDO_USER and groups-only ([40353ca](https://github.com/cuttlefisch/mae/commit/40353ca1cf7d0029d64a671068ef01c765712c97))
+- *(ws)* Pin the client script c-script-v4 ([af14798](https://github.com/cuttlefisch/mae/commit/af1479867072dd1aad753db485c739ea9c706891))
+
+### Miscellaneous
+
+- Bump version to 0.14.278 ([9c72c6e](https://github.com/cuttlefisch/mae/commit/9c72c6e4d59dfe7de170ae8718bd9ded67f3cbf6))
+
+### Mutants
+
+- Follow the draft-reader change's moved anchors ([83f7ecf](https://github.com/cuttlefisch/mae/commit/83f7ecf16b4bcba02de493fddb24292bb151bb8e))
+
+### Review
+
+- A group-listed performer reads the revisions it acts on ([886a2b1](https://github.com/cuttlefisch/mae/commit/886a2b1f2762b777096f032b1751941cd9c09745))
+- Pin a draft-read group on the two revision reads ([c8b9a3c](https://github.com/cuttlefisch/mae/commit/c8b9a3cdc1f1f5b5678a850196dac88ec0c8a831))
+- A performer group never matches without a principal ([c0a4a6b](https://github.com/cuttlefisch/mae/commit/c0a4a6b5f27bc66e9b379dbf0107d13d710f4402))
+
 ## [0.14.277] - 2026-12-07
 
 
@@ -9,15 +59,19 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
-- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 - ADR-124, attribution of changes to agents and attested people ([f63bc5d](https://github.com/cuttlefisch/mae/commit/f63bc5d8538710e91aff205799ca0e3a679700c0))
 - ADR-124, delegation bounds are set per deployment ([8ae8842](https://github.com/cuttlefisch/mae/commit/8ae88426a1123d761346af3c00eb26c8a86b7872))
 - ADR-124, attestation by a fresh second-factor sign-in ([bd06d37](https://github.com/cuttlefisch/mae/commit/bd06d375720f106cee5c514078ea3e5cbb6e98a7))
 - ADR-124 accepted (design) ([ef4c1e6](https://github.com/cuttlefisch/mae/commit/ef4c1e672909dfdbeea7ccfe5df460003996d51c))
+- Declare complete_for only over a source's whole map kind ([2d3f309](https://github.com/cuttlefisch/mae/commit/2d3f309440b8fefe1775e2e9dae886d5f2a805de))
 
 ### Testing
 
 - *(daemon)* A session-id test no longer fails one run in ~450 ([3613dbf](https://github.com/cuttlefisch/mae/commit/3613dbf5e6ba6d6903afbafe5d3ef39a9ad16cca))
+
+### Miscellaneous
+
+- Bump version to 0.14.277 ([5dd474f](https://github.com/cuttlefisch/mae/commit/5dd474f2da99674a8894854441ba8dee296d3211))
 
 ### Audit
 
@@ -25,12 +79,12 @@ All notable changes to this project will be documented in this file.
 
 ### Verify
 
+- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
+- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 - Assemble evidence from a store of captures ([a17d12c](https://github.com/cuttlefisch/mae/commit/a17d12c53acbdc2edd2588e8cb58a012a772e93a))
 - Close evidence kinds only where a capture enumerated ([49f8250](https://github.com/cuttlefisch/mae/commit/49f8250b3a9af16dda3ae485833d0b5c30bccba4))
 - Assembler review fixes — manifests, unreadable scopes, troubled captures ([acbb2ee](https://github.com/cuttlefisch/mae/commit/acbb2ee95c272264eb1008854e89eed92b88df4f))
 - What may hide a capture voids closures; stricter outputs ([a7f0296](https://github.com/cuttlefisch/mae/commit/a7f02969d951302a712f4675c684f61a57b17a83))
-- Report what each verdict rests on ([31c6e7c](https://github.com/cuttlefisch/mae/commit/31c6e7c1697796166039895b9fdc01e0620897c7))
-- Every evidence-<kind> is evidence in a basis ([04e3fef](https://github.com/cuttlefisch/mae/commit/04e3fef84dc0c5bc1b3c691bdb9bd85daa70dfe0))
 
 ## [0.14.276] - 2026-12-07
 

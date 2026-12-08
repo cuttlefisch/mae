@@ -50,7 +50,15 @@ async fn search(
     params: Value,
     limits: KbQueryLimits,
 ) -> Value {
-    match kb_query::dispatch("kb/query.search", &params, store, Some(who), limits).await {
+    match kb_query::dispatch(
+        "kb/query.search",
+        &params,
+        store,
+        crate::collab_handler::Caller::keyed(Some(who)),
+        limits,
+    )
+    .await
+    {
         Ok(result) => json!({ "result": result }),
         Err(e) => {
             let data = e.data.as_deref().cloned().unwrap_or(Value::Null);

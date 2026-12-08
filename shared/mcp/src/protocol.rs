@@ -742,6 +742,12 @@ impl McpError {
         Self::kinded(-32603, message, "unknown_revision", serde_json::json!({}))
     }
 
+    /// A document code that names nothing in this KB, or names a document
+    /// the caller may not see: the same answer for both (`kb/review.by_code`).
+    pub fn unknown_code(message: String) -> Self {
+        Self::kinded(-32603, message, "unknown_code", serde_json::json!({}))
+    }
+
     /// A node holding a publication-review revision is never deleted, only
     /// derogated (ADR-113 E7): `invalid_transition` with act `delete`, reason
     /// `has_revisions`, on every delete path. A second constructor of an
@@ -785,6 +791,17 @@ impl McpError {
             message,
             "performer_not_person",
             serde_json::json!({ "member": member }),
+        )
+    }
+
+    /// A KB this daemon owns names performers by directory group only: a named
+    /// member on any of its lists is refused (ADR-113 Amendment 6, by group).
+    pub fn group_performer_required(message: String, list: &str, member: &str) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "group_performer_required",
+            serde_json::json!({ "list": list, "member": member }),
         )
     }
 
@@ -1018,9 +1035,11 @@ pub const ERROR_KINDS: &[&str] = &[
     "not_approver",
     "unknown_request",
     "unknown_revision",
+    "unknown_code",
     "revisions_hold_plaintext",
     "doc_code_taken",
     "performer_not_person",
+    "group_performer_required",
     "not_reviewer",
     "author_cannot_approve",
     "authors_unknown",
@@ -1250,9 +1269,11 @@ mod tests {
             McpError::not_approver(m()),
             McpError::unknown_request(m()),
             McpError::unknown_revision(m()),
+            McpError::unknown_code(m()),
             McpError::revisions_hold_plaintext(m()),
             McpError::doc_code_taken(m(), "n"),
             McpError::performer_not_person(m(), "SHA256:x"),
+            McpError::group_performer_required(m(), "approvers", "SHA256:x"),
             McpError::not_reviewer(m()),
             McpError::author_cannot_approve(m()),
             McpError::authors_unknown(m()),
