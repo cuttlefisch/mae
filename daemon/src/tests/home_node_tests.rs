@@ -76,3 +76,31 @@ async fn home_node_is_named_only_when_the_caller_can_open_it() {
         "{declared}"
     );
 }
+
+/// The case the check exists for: a reader of a review-enabled KB has the
+/// published view only (ADR-113 Amendment 5), so a home never published is
+/// not named to it, while the owner, who has the working view, gets it.
+/// Kills a check that reads the home in the working view, or one that asks
+/// only whether the node exists.
+#[tokio::test]
+async fn an_unpublished_home_is_not_named_to_a_reader_of_a_reviewed_kb() {
+    let store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    let member = Some((VIEWER, Role::Viewer));
+    seed_unencrypted_kb(&store, &owner, "kb1", member, "n1", "Home", "B", &[]).await;
+    let review = json!({"kb_id": "kb1", "review_enabled": true});
+    let limits = mae_daemon::kb_query::KbQueryLimits::default();
+    let by = principal(&owner.fingerprint());
+    mae_daemon::review::dispatch("kb/review.set_policy", &review, &store, &by, limits)
+        .await
+        .unwrap();
+
+    let got = capabilities(&store, &[("kb1", "n1")], VIEWER).await;
+    assert!(got["result"].is_object(), "{got}");
+    assert!(got["result"].get("home_node").is_none(), "{got}");
+    let got = capabilities(&store, &[("kb1", "n1")], &owner.fingerprint()).await;
+    assert_eq!(
+        got["result"]["home_node"], "n1",
+        "the owner's working view: {got}"
+    );
+}
