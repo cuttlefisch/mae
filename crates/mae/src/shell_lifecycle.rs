@@ -339,6 +339,21 @@ pub fn manage_shell_lifecycle(
         }
     }
 
+    // Drain a pending shell-select-mode: the whole history, scrollback
+    // included, read once here because the terminal lives here (#1234).
+    if let Some(buf_idx) = editor.shell.select.take() {
+        let lines = match shell_terminals.get(&buf_idx) {
+            Some(shell) => shell.read_history(),
+            None => editor
+                .shell
+                .viewports
+                .get(&buf_idx)
+                .cloned()
+                .unwrap_or_default(),
+        };
+        editor.open_shell_select(buf_idx, lines);
+    }
+
     // Drain pending shell mouse drag.
     if let Some((row, col)) = editor.shell.drag.take() {
         let buf_idx = editor.active_buffer_idx();

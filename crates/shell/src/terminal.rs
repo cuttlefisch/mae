@@ -731,6 +731,39 @@ impl ShellTerminal {
         row.text.trim_end().to_string()
     }
 
+    /// The whole terminal as text: every scrollback line, then the screen,
+    /// oldest first, as written (soft wraps joined, no blank cells after a
+    /// line, a tab as one tab). Independent of where the display is scrolled
+    /// to. On the alternate screen (a full-screen program) there is no
+    /// scrollback, so this is the screen only.
+    ///
+    /// Walks the whole history, up to the terminal's scrollback limit, so it
+    /// is for an explicit request (`shell-select-mode`), never a per-frame
+    /// read: that is [`Self::read_viewport`].
+    pub fn read_history(&self) -> Vec<String> {
+        use alacritty_terminal::index::{Column, Line};
+        use alacritty_terminal::term::cell::Flags;
+        let term = self.term.lock();
+        let grid = term.grid();
+        let top = -(grid.history_size() as i32);
+        let bottom = grid.screen_lines() as i32;
+        let columns = grid.columns();
+        let mut rows: Vec<crate::text::Row> = Vec::with_capacity((bottom - top) as usize);
+        for line in top..bottom {
+            let grid_row = &grid[Line(line)];
+            let mut row = crate::text::Row::default();
+            for column in 0..columns {
+                row.push_cell(&grid_row[Column(column)], column);
+            }
+            row.wrapped = columns > 0
+                && grid_row[Column(columns - 1)]
+                    .flags
+                    .contains(Flags::WRAPLINE);
+            rows.push(row);
+        }
+        crate::text::logical_lines(&rows)
+    }
+
     /// Read recent terminal output as a string (last N lines of the viewport).
     pub fn read_viewport(&self, max_lines: usize) -> Vec<String> {
         let lock_start = std::time::Instant::now();
@@ -864,6 +897,41 @@ mod tests {
         term.update_selection(23, 39);
         let copied = term.finish_selection().expect("a selection");
         assert!(copied.lines().any(|l| l == want), "{copied:?}");
+        term.shutdown();
+    }
+
+    /// #1234: the history holds every line the shell printed, scrollback
+    /// included, in order and as written, wherever the display is scrolled.
+    #[test]
+    fn the_history_holds_the_scrollback_and_the_screen_as_written() {
+        let mut term = ShellTerminal::spawn(20, 6, None).expect("failed to spawn terminal");
+        wait_for_prompt(&mut term);
+        term.write_str("seq -f 'R%02g' 1 40; printf 'T1\\tT2\\n'\n");
+        wait_for_viewport(&mut term, "the tabbed line", |v| v.contains("T1\tT2"));
+        let numbered = |lines: &[String]| -> Vec<String> {
+            lines
+                .iter()
+                .filter(|l| l.len() == 3 && l.starts_with('R'))
+                .cloned()
+                .collect()
+        };
+        let want: Vec<String> = (1..=40).map(|n| format!("R{n:02}")).collect();
+
+        let history = term.read_history();
+        assert_eq!(numbered(&history), want, "{history:?}");
+        // In order, one per line, with the tabbed line after them.
+        let first = history.iter().position(|l| l == "R01").unwrap();
+        assert_eq!(history[first..first + 40], want[..]);
+        assert!(history[first + 40..].iter().any(|l| l == "T1\tT2"));
+        // No line keeps padding.
+        assert!(history.iter().all(|l| !l.ends_with(' ')), "{history:?}");
+        // The screen is a strict subset: most of the numbered rows are only
+        // in the scrollback.
+        assert!(numbered(&term.read_viewport(100)).len() < 6);
+
+        term.scroll_display(alacritty_terminal::grid::Scroll::Delta(10));
+        assert_eq!(term.display_offset(), 10);
+        assert_eq!(term.read_history(), history, "scrolling changes nothing");
         term.shutdown();
     }
 

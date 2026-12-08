@@ -211,6 +211,23 @@ fn clamp_all_cursors_clamps_last_visual_past_eof() {
 // shell-select-mode
 // ---------------------------------------------------------------------------
 
+/// `shell-select-mode` as the event loop completes it: the dispatch queues
+/// the request, and the loop opens the select buffer with the shell's
+/// history. Here the history is the cached viewport, the loop's fallback when
+/// no terminal is attached.
+fn shell_select(editor: &mut Editor) {
+    editor.dispatch_builtin("shell-select-mode");
+    if let Some(idx) = editor.shell.select.take() {
+        let lines = editor
+            .shell
+            .viewports
+            .get(&idx)
+            .cloned()
+            .unwrap_or_default();
+        editor.open_shell_select(idx, lines);
+    }
+}
+
 #[test]
 fn shell_select_mode_creates_temp_buffer() {
     let mut editor = Editor::new();
@@ -224,7 +241,7 @@ fn shell_select_mode_creates_temp_buffer() {
         vec!["$ echo hello".into(), "hello".into(), "$ ".into()],
     );
 
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
 
     // A *shell-select* buffer should now exist and be displayed.
     let select_idx = editor
@@ -256,7 +273,7 @@ fn shell_select_mode_creates_temp_buffer() {
 fn shell_select_non_shell_buffer_shows_error() {
     let mut editor = Editor::new();
     // Active buffer is [scratch] (Text), not a shell.
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
     assert!(editor.status_msg.contains("Not a shell buffer"));
 }
 
@@ -267,7 +284,7 @@ fn shell_select_empty_shows_error() {
     editor.buffers.push(shell_buf);
     editor.switch_to_buffer(1);
     // No viewport data inserted → empty content.
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
     assert!(editor.status_msg.contains("No shell output to select"));
 }
 
@@ -283,7 +300,7 @@ fn shell_select_mode_reuses_existing_buffer() {
         .viewports
         .insert(shell_idx, vec!["first".into()]);
 
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
     let count_after_first = editor.buffers.len();
 
     // Switch back to the shell buffer and run again with updated content.
@@ -292,7 +309,7 @@ fn shell_select_mode_reuses_existing_buffer() {
         .shell
         .viewports
         .insert(shell_idx, vec!["second".into()]);
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
 
     // Should reuse the buffer, not create another one.
     assert_eq!(editor.buffers.len(), count_after_first);
@@ -321,7 +338,7 @@ fn shell_select_q_closes_and_returns() {
         .viewports
         .insert(shell_idx, vec!["output".into()]);
 
-    editor.dispatch_builtin("shell-select-mode");
+    shell_select(&mut editor);
     assert!(editor.buffers.iter().any(|b| b.name == "*shell-select*"));
 
     editor.dispatch_builtin("close-shell-select");
@@ -871,7 +888,7 @@ fn shell_select_replaces_the_shell_in_its_own_window_in_every_shell() {
             let win_before = editor.window_mgr.focused_id();
             let count_before = editor.window_mgr.window_count();
 
-            editor.dispatch_builtin("shell-select-mode");
+            shell_select(&mut editor);
 
             let case = format!("agent={agent} split={split_first}");
             let sel = select_idx(&editor);
@@ -915,4 +932,57 @@ fn an_agent_opened_select_buffer_still_leaves_the_agent_shell_in_view() {
         .window_mgr
         .iter_windows()
         .any(|w| w.buffer_idx == sel));
+}
+
+// ---------------------------------------------------------------------------
+// shell-select-mode holds the scrollback (#1234)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_human_select_request_waits_for_the_history() {
+    let mut editor = Editor::new();
+    let shell_idx = focused_shell_with_output(&mut editor, false);
+    editor.dispatch_builtin("shell-select-mode");
+    // Queued for the event loop, which owns the terminal; nothing opens from
+    // the screen cache.
+    assert_eq!(editor.shell.select, Some(shell_idx));
+    assert!(!editor
+        .buffers
+        .iter()
+        .any(|b| b.kind == crate::BufferKind::ShellSelect));
+}
+
+#[test]
+fn the_select_buffer_holds_the_whole_history_with_the_cursor_on_the_last_output() {
+    let mut editor = Editor::new();
+    let shell_idx = focused_shell_with_output(&mut editor, false);
+    // 300 lines of history, then the empty rows below the prompt.
+    let mut history: Vec<String> = (1..=300).map(|n| format!("line {n}")).collect();
+    history.push("$ ".into());
+    history.extend(std::iter::repeat_n(String::new(), 5));
+
+    editor.open_shell_select(shell_idx, history.clone());
+
+    let sel = select_idx(&editor);
+    assert_eq!(editor.active_buffer_idx(), sel);
+    let text = editor.buffers[sel].rope().to_string();
+    assert_eq!(text, history[..301].join("\n"));
+    assert_eq!(editor.window_mgr.focused_window().cursor_row, 300);
+}
+
+#[test]
+fn a_select_request_opens_nothing_once_the_user_has_moved_on() {
+    let mut editor = Editor::new();
+    let shell_idx = focused_shell_with_output(&mut editor, false);
+    editor.dispatch_builtin("shell-select-mode");
+    editor.switch_to_buffer(0);
+    let before = editor.active_buffer_idx();
+    let idx = editor.shell.select.take().unwrap();
+    editor.open_shell_select(idx, vec!["out".into()]);
+    assert_eq!(editor.active_buffer_idx(), before);
+    assert_ne!(before, shell_idx);
+    assert!(!editor
+        .buffers
+        .iter()
+        .any(|b| b.kind == crate::BufferKind::ShellSelect));
 }
