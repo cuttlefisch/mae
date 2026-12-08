@@ -119,8 +119,8 @@ filter = "test(a_hidden_folder_is_unpublished_not_a_capture)"
 ref = "a manifest.json at any depth of a hidden folder counts"
 [[mutant.edit]]
 file = "shared/verify/src/assemble_fs.rs"
-find = '''            || (e.file_type().map_or(true, |t| t.is_dir()) && holds_manifest(&e.path()))'''
-replace = '''            || (e.file_type().map_or(true, |t| t.is_dir()) && false)'''
+find = '''                Ok(t) if t.is_dir() => holds_manifest(&path),'''
+replace = '''                Ok(t) if t.is_dir() => false,'''
 
 [[mutant]]
 id = "verify-assemble-store/unpublished-closes"
@@ -154,3 +154,14 @@ ref = "a run with an unpublished capture is not clean"
 file = "shared/verify/src/main.rs"
 find = '''        && report.unpublished == 0'''
 replace = '''        && report.unpublished < usize::MAX'''
+
+[[mutant]]
+id = "verify-assemble-store/hidden-link-ignored"
+runner = "editor"
+targets = ["-p", "mae-verify", "--lib"]
+filter = "test(a_hidden_folder_is_unpublished_not_a_capture)"
+ref = "a link to a folder inside a hidden folder may hide a capture"
+[[mutant.edit]]
+file = "shared/verify/src/assemble_fs.rs"
+find = '''                Ok(t) if t.is_symlink() => std::fs::metadata(&path).map_or(true, |m| m.is_dir()),'''
+replace = '''                Ok(t) if t.is_symlink() => false,'''

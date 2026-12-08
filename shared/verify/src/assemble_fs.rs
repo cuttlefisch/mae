@@ -72,15 +72,22 @@ struct Candidate {
 }
 
 /// Whether `dir` holds an entry named `manifest.json` at any depth, links
-/// not followed. A folder that cannot be read may hold one.
+/// not followed. What cannot be read may hold one, and so may a link to a
+/// folder or to nothing, as the walk counts it `unread`.
 fn holds_manifest(dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return true;
     };
     entries.into_iter().any(|e| {
         let Ok(e) = e else { return true };
+        let path = e.path();
         e.file_name() == "manifest.json"
-            || (e.file_type().map_or(true, |t| t.is_dir()) && holds_manifest(&e.path()))
+            || match e.file_type() {
+                Err(_) => true,
+                Ok(t) if t.is_dir() => holds_manifest(&path),
+                Ok(t) if t.is_symlink() => std::fs::metadata(&path).map_or(true, |m| m.is_dir()),
+                Ok(_) => false,
+            }
     })
 }
 

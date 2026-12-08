@@ -250,6 +250,14 @@ fn a_hidden_folder_is_unpublished_not_a_capture() {
         "its files are still the capture's, unlisted"
     );
     assert_eq!(s.unread(), 0);
+    // A link to a folder may hide a capture, hidden or not; a link to a
+    // file is only a raw output.
+    let linked = root.join(".linked");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(cap.join("a.txt"), linked.join("to-file")).unwrap();
+    assert_eq!(scan(&root).unpublished(), 3, "a link to a file");
+    std::os::unix::fs::symlink(&cap, linked.join("to-folder")).unwrap();
+    assert_eq!(scan(&root).unpublished(), 4, "a link to a folder");
     cleanup(&root);
 }
 
