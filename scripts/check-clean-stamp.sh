@@ -7,9 +7,10 @@
 # build must come from exactly the tagged tree, so `-dirty` fails it, and so
 # does `unknown` (no git at build time: nothing says which tree it was).
 #
-# v0.14.267 to v0.14.285 all shipped a `-dirty` mae-daemon: the ADR KB build
-# rewrote the tracked assets/mae-adr.cozo.sha256 (its store is not
-# byte-reproducible) between the editor's build and the daemon's.
+# Every Linux release from at least v0.14.122 to v0.14.285 shipped a `-dirty`
+# mae-daemon (#839, #1015, #1117): the ADR KB build rewrote the tracked
+# assets/mae-adr.cozo.sha256 (its store is not byte-reproducible) between the
+# editor's build and the daemon's.
 #
 # Usage: scripts/check-clean-stamp.sh BINARY...
 # Runs each with `--version` under an empty, throwaway HOME, so no binary can

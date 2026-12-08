@@ -47,7 +47,7 @@ jobs:
           # Built OUTSIDE the tracked tree. The builder also writes
           # `<output>.sha256`, and the store is not byte-reproducible, so
           # building into assets/ rewrote the tracked assets/mae-adr.cozo.sha256
-          # and the daemon built next was stamped `-dirty` (v0.14.267-285).
+          # and the daemon built next was stamped `-dirty` (#839, #1015, #1117).
           mkdir -p dist/adr-kb
           ./target/release/build-adr-kb dist/adr-kb/mae-adr.cozo
           # Strip sled lock files from bundled KBs
