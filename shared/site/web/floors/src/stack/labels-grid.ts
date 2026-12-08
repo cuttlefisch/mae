@@ -24,6 +24,12 @@ export interface LabelCandidate {
   /** Placed even over others (the selection, the pin). Still not placed off-screen. */
   force?: boolean;
   /**
+   * Never lost (a floor's name): when none of its places is free, it takes
+   * the first of them wholly on screen that overlaps no label placed before
+   * it, else the first wholly on screen, over the hit targets if it must.
+   */
+  keep?: boolean;
+  /**
    * Takes clicks, so it is not placed over a hit target (unless forced):
    * `true`, no part of it; `"centre"`, not its centre (it is drawn under the
    * targets, so they keep their clicks where it overlaps them).
@@ -163,7 +169,8 @@ const finite = (t: PlacedLabel) =>
 /**
  * Place labels greedily, in `order`: a candidate wholly inside the viewport
  * is placed when it is forced, or overlaps no label placed before it and,
- * when it is clickable, no box in `targets`. Returns the placed labels in
+ * when it is clickable, no box in `targets`; a kept one, with no such place,
+ * takes its first place on screen clear of labels, else its first on screen. Returns the placed labels in
  * placement order. Forced labels may overlap each other and any target.
  */
 export function placeLabels(
@@ -178,14 +185,15 @@ export function placeLabels(
   const placed: PlacedLabel[] = [];
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
-    const b = places(c).find(
-      (b) =>
-        inside(b, width, height) &&
-        (c.force === true ||
+    const on = places(c).filter((b) => inside(b, width, height));
+    const b =
+      on.find(
+        (b) =>
+          c.force === true ||
           (!labels.hits(b) &&
             !(c.clickable === true && hitTargets.hits(b)) &&
-            !(c.clickable === "centre" && hitTargets.hits(centreOf(b))))),
-    );
+            !(c.clickable === "centre" && hitTargets.hits(centreOf(b)))),
+      ) ?? (c.keep === true ? (on.find((b) => !labels.hits(b)) ?? on[0]) : undefined);
     if (!b) continue;
     placed.push(b);
     labels.add(b);
@@ -204,17 +212,16 @@ export function placeLabelsBrute(
   const ts = targets.filter(finite);
   for (const i of order(candidates)) {
     const c = candidates[i] as LabelCandidate;
-    for (const b of places(c)) {
-      if (!inside(b, width, height)) continue;
-      const free =
-        !placed.some((p) => overlaps(b, p)) &&
-        !(c.clickable === true && ts.some((t) => overlaps(b, t))) &&
-        !(c.clickable === "centre" && ts.some((t) => overlaps(centreOf(b), t)));
-      if (c.force === true || free) {
-        placed.push(b);
-        break;
-      }
-    }
+    const on = places(c).filter((b) => inside(b, width, height));
+    const clear = (b: PlacedLabel) => !placed.some((p) => overlaps(b, p));
+    const free = (b: PlacedLabel) =>
+      clear(b) &&
+      !(c.clickable === true && ts.some((t) => overlaps(b, t))) &&
+      !(c.clickable === "centre" && ts.some((t) => overlaps(centreOf(b), t)));
+    const b =
+      on.find((b) => c.force === true || free(b)) ??
+      (c.keep === true ? (on.find(clear) ?? on[0]) : undefined);
+    if (b) placed.push(b);
   }
   return placed;
 }

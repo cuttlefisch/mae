@@ -906,7 +906,8 @@ pub(super) async fn handle_kb_collection_op(
         Err(
             e @ (crate::storage::StorageError::E2eSwitchRefused { .. }
             | crate::storage::StorageError::NodeHasRevisions { .. }
-            | crate::storage::StorageError::UnsignedNodeListChange { .. }),
+            | crate::storage::StorageError::UnsignedNodeListChange { .. }
+            | crate::storage::StorageError::InBin { .. }),
         ) => JsonRpcResponse::error(id, super::storage_error(e)),
         Err(e) => JsonRpcResponse::error(
             id,
@@ -931,6 +932,7 @@ pub(super) async fn handle_kb_collection_node_add_remove(
     method: &str,
     id: serde_json::Value,
     params: &serde_json::Value,
+    max_scan_nodes: usize,
 ) -> JsonRpcResponse {
     let who = (session_id, Attribution::session(auth_principal, transport));
     let add = method == "kb/collection_node_add";
@@ -976,6 +978,23 @@ pub(super) async fn handle_kb_collection_node_add_remove(
         Ok(signer) => signer,
         Err(r) => return JsonRpcResponse::error(id, r.into()),
     };
+    // ADR-125 D2, D4: what the result reports about the bin, read before
+    // the write: whether an add re-lists a binned node (a restore), and a
+    // removal's incoming links (also recorded on its bin row).
+    let binned_before = match doc_store
+        .bin_rows(&kb_id, std::slice::from_ref(&node_id))
+        .await
+    {
+        Ok(rows) => !rows.is_empty(),
+        Err(e) => return JsonRpcResponse::error(id, super::storage_error(e)),
+    };
+    let links = match add {
+        true => None,
+        false => {
+            crate::kb_query::incoming_link_count(doc_store, &kb_id, &node_id, &coll, max_scan_nodes)
+                .await
+        }
+    };
     let update = if add {
         coll.add_node(&node_id, title)
     } else {
@@ -993,6 +1012,7 @@ pub(super) async fn handle_kb_collection_node_add_remove(
         }
         None => who.1.into(),
     };
+    let by = by.with_removal_links(links);
     // #727 part 3: a verified change goes out with its signed op, so a mesh
     // joiner can verify it; an unsigned one with none (a joiner refuses it).
     let header = signer.is_some().then(|| {
@@ -1009,12 +1029,40 @@ pub(super) async fn handle_kb_collection_node_add_remove(
     {
         Ok(_) => {
             info!(session = session_id, kb_id = %kb_id, node_id = %node_id, add, "kb collection-manifest change");
-            JsonRpcResponse::success(
-                id,
-                serde_json::json!({ "kb_id": kb_id, "node_id": node_id, "added": add }),
-            )
+            let mut result =
+                serde_json::json!({ "kb_id": kb_id, "node_id": node_id, "added": add });
+            match add {
+                true => result["restored"] = serde_json::json!(binned_before),
+                false => bin_result(doc_store, &mut result, &kb_id, &node_id, links).await,
+            }
+            JsonRpcResponse::success(id, result)
         }
         Err(e) => JsonRpcResponse::error(id, super::storage_error(e)),
+    }
+}
+
+/// ADR-125 D2: a removal's bin fields, from the row as storage now holds it
+/// (read back, not assumed): `binned` false when no row exists (the node was
+/// not listed, so nothing was removed).
+async fn bin_result(
+    doc_store: &DocStore,
+    result: &mut serde_json::Value,
+    kb_id: &str,
+    node_id: &str,
+    links: Option<u64>,
+) {
+    let row = match doc_store.bin_rows(kb_id, &[node_id.to_string()]).await {
+        Ok(rows) => rows.into_iter().next(),
+        Err(e) => {
+            // the delete stands; only its report is short
+            tracing::warn!(kb_id, node_id, error = %e, "bin: row could not be read back");
+            None
+        }
+    };
+    result["binned"] = serde_json::json!(row.is_some());
+    result["incoming_links"] = serde_json::json!(links);
+    if let Some(row) = row {
+        result["undo_until"] = serde_json::json!(doc_store.bin_policy().undo_until(&row));
     }
 }
 

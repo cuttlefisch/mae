@@ -82,6 +82,8 @@ pub struct DaemonConfig {
     pub enrichment: EnrichmentConfig,
     /// ADR-120: the activity record, off by default (D11).
     pub activity: mae_daemon::activity::ActivitySettings,
+    /// ADR-125 D7: the node bin's undo window and retention.
+    pub bin: mae_daemon::node_bin::BinSettings,
     /// ADR-123 D11: periodic checks through the Lean checker. None by
     /// default; each is named here, by the operator, and nowhere else.
     pub verify: mae_daemon::verify_checks::VerifySettings,
@@ -511,6 +513,7 @@ impl Default for DaemonConfig {
             tenant: Vec::new(),
             enrichment: EnrichmentConfig::default(),
             activity: Default::default(),
+            bin: Default::default(),
             verify: Default::default(),
         }
     }

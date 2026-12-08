@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LABEL_FONTS } from "../src/stack/mount";
+import { LABEL_FONTS, LABEL_HEIGHT, LABEL_WIDTH } from "../src/stack/mount";
 
 const css = readFileSync(resolve(process.cwd(), "src/stack/floors3d.css"), "utf8");
 
@@ -76,5 +76,60 @@ describe("label fonts", () => {
       "kind italic 400",
       "layer normal 600",
     ]);
+  });
+});
+
+/** One declaration's value in a rule, or undefined. */
+function decl(decls: string, prop: string): string | undefined {
+  return new RegExp(`(?:^|;|\\s)${prop}:\\s*([^;]+);`)
+    .exec(decls)?.[1]
+    ?.replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The first length of a value in px: `0` and `none` are 0. */
+function firstPx(v: string | undefined): number {
+  if (v === undefined || v === "0" || v.startsWith("none")) return 0;
+  const m = /^(\d+(?:\.\d+)?)px\b/.exec(v);
+  expect(m, v).not.toBeNull();
+  return Number(m![1]);
+}
+
+/** A rule's horizontal padding: `padding: V H` or `padding: A`. */
+function padX(decls: string): number {
+  const v = decl(decls, "padding") ?? "0";
+  const parts = v.split(" ");
+  return firstPx(parts[1] ?? parts[0]);
+}
+
+/** A rule's line height, from its font shorthand. */
+function lineHeight(decls: string): number {
+  const m = /\/(\d+)px/.exec(decl(decls, "font") ?? "");
+  expect(m, decls).not.toBeNull();
+  return Number(m![1]);
+}
+
+// A floor's label is drawn with a 1 px border outside its padding, and the
+// label pass placed it 2 px narrower than that, so a name placed flush
+// against it overlapped it (ADR-122 Amendment 7). Width and height are read
+// from the stylesheet: what the pass assumes is what is drawn.
+describe("label boxes", () => {
+  const cases = [
+    ["region", rule(".mae-floors3d-region")],
+    ["layer", rule(".mae-floors3d-layer")],
+  ] as const;
+
+  it.each(cases)("places the %s label as wide and as tall as it is drawn", (key, css) => {
+    const border = firstPx(decl(css, "border"));
+    const text = 123.25;
+    expect(LABEL_WIDTH[key](text)).toBe(text + 2 * padX(css) + 2 * border);
+    expect(LABEL_HEIGHT).toBe(lineHeight(css) + 2 * border);
+  });
+
+  it("reads the borders and padding the stylesheet draws", () => {
+    // the oracle above is only as good as the parse: pin what it read
+    expect(
+      cases.map(([k, c]) => `${k} pad ${padX(c)} border ${firstPx(decl(c, "border"))}`),
+    ).toEqual(["region pad 8 border 0", "layer pad 8 border 1"]);
   });
 });

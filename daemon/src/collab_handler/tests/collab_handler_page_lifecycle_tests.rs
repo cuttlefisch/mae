@@ -89,7 +89,12 @@ pub(super) fn node_update(
 
 /// `kb/collection_node_add` (with `title`) or `_remove` (`title` None), signed
 /// by `author` at `epoch`, as `signManifestOp`'s result is sent.
-fn manifest(author: &Key, node: &str, title: Option<&str>, epoch: u64) -> serde_json::Value {
+pub(super) fn manifest(
+    author: &Key,
+    node: &str,
+    title: Option<&str>,
+    epoch: u64,
+) -> serde_json::Value {
     let op = ManifestOp {
         kb_id: KB.to_string(),
         node_id: node.to_string(),
@@ -247,7 +252,13 @@ async fn a_browser_creates_renames_and_deletes_a_page() {
     let rm = manifest(&k.bob, PAGE, None, epoch);
     let r = h.call(k.bob.bearer(), rm).await;
     assert!(r.error.is_none(), "remove: {:?}", r.error);
-    assert_eq!(r.result.clone().unwrap(), step_result("delete"));
+    // the node goes to the bin (ADR-125 D2); its undo window is the daemon
+    // clock's, so only its type is pinned
+    let mut got = r.result.clone().unwrap();
+    let want = step_result("delete");
+    assert!(got["undo_until"].is_u64(), "{got}");
+    got["undo_until"] = want["undo_until"].clone();
+    assert_eq!(got, want);
     assert_eq!(title_of(&listed(&h).await, PAGE), None);
     assert_eq!(drain(&mut rx).len(), 1);
 }

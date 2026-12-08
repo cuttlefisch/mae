@@ -30,7 +30,9 @@ pub mod chain;
 pub mod import;
 mod import_check;
 mod in_force;
+pub(crate) use in_force::Labels;
 mod methods;
+mod my_pending;
 pub mod published;
 pub(crate) mod published_anchors;
 pub mod published_search;
@@ -75,6 +77,7 @@ pub const METHODS: &[&str] = &[
     "kb/review.in_force",
     "kb/review.policy",
     "kb/review.by_code",
+    "kb/review.my_pending",
 ];
 
 /// The principal an operator act (`kb import`, `kb review set-policy`) is
@@ -140,6 +143,12 @@ pub async fn approver_may_upload(store: &DocStore, kb_id: &str, who: &ValidatedP
     }
 }
 
+/// `kb/review.my_pending`'s answer with nothing in it, for a caller of
+/// `kind` that is a member of nothing (an unbound subject, ADR-098 C1).
+pub fn empty_pending(kind: &str) -> Value {
+    my_pending::empty(kind)
+}
+
 /// Whether `method` is one this module serves on the OAuth listener.
 pub fn is_review_method(method: &str) -> bool {
     method.starts_with("kb/review.")
@@ -153,6 +162,11 @@ pub async fn dispatch(
     who: &ValidatedPrincipal,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    // ADR-117 D1: the one method that names no KB; it answers about the
+    // caller across every KB the caller may read.
+    if method == "kb/review.my_pending" {
+        return my_pending::my_pending(store, who, params, limits).await;
+    }
     let kb_id = required_str(params, "kb_id")?.to_string();
     match method {
         "kb/review.request" => methods::request(store, &kb_id, who, params, limits).await,
@@ -227,6 +241,13 @@ impl Gated {
         self.policy.review_enabled
             && !self.role.includes(SyncRole::Editor)
             && !self.policy.reads_drafts(caller)
+    }
+
+    /// Whether `who` sees the group ids and member fingerprints a policy
+    /// names: only the collection's owner (`kb/review.policy`'s rule, which
+    /// `kb/review.my_pending` shares). A co-owner by role sees labels.
+    pub(crate) fn shows_ids_to(&self, who: &str) -> bool {
+        self.coll.owner() == who
     }
 
     /// Whether `caller` is on this KB's reviewer or approver list, by the

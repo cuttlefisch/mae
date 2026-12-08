@@ -350,7 +350,7 @@ export const THEME_VARS: Record<keyof StackTheme, [string, string]> = {
 
 /** The opening angles (Home): the ISO view. */
 export const ISO = HOME_ANGLES;
-/** A label's line height, as floors3d.css sets it. */
+/** A label's drawn height (line height plus border), as floors3d.css sets it. */
 const LABEL_H = 16;
 /**
  * Each label's font, as floors3d.css draws it, so a label is measured as wide
@@ -370,6 +370,23 @@ export const LABEL_FONTS = {
 } as const;
 /** A label's horizontal padding, in CSS px. */
 const LABEL_PAD = 8;
+/**
+ * A floor's label is drawn with a 1 px border outside its padding. Left out,
+ * the label pass placed every floor name 2 px narrower than it is drawn, and
+ * a name placed flush against one overlapped it (Amendment 7).
+ */
+const LAYER_BORDER = 1;
+/**
+ * How wide a region's or a floor's label is drawn, from its text's width:
+ * padding and border on both sides. A test holds these, and `LABEL_H`, to
+ * floors3d.css.
+ */
+export const LABEL_WIDTH = {
+  region: (text: number) => text + 2 * LABEL_PAD,
+  layer: (text: number) => text + 2 * (LABEL_PAD + LAYER_BORDER),
+} as const;
+/** A label's drawn height, for the same test. */
+export const LABEL_HEIGHT = LABEL_H;
 /**
  * The narrowest a label is cut to, in CSS px, however far the view is zoomed
  * out: about a dozen characters, so a cut name still reads. Labels that then
@@ -1050,6 +1067,31 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
   }
 
   /**
+   * Where a rack's devices are drawn: the middle of its items on the floor of
+   * the thinnest. Since the stack view a rack's items stand in its group on
+   * their own floor (a switch on Network), not in its region on Physical, so
+   * centring on the rack's region would zoom in on neither. Undefined for a
+   * rack with no drawn items, or no rack.
+   */
+  function itemsCentre(rackId: string): P3 | undefined {
+    const drawn = (rackItems.get(rackId) ?? [])
+      .map((id) => sceneNode.get(id))
+      .filter((sn): sn is SceneNode => sn?.blocks !== undefined);
+    let thin: SceneNode | undefined;
+    let min = Number.POSITIVE_INFINITY;
+    for (const sn of drawn) {
+      const t = blockHit(sn)?.thickness ?? 0;
+      if (thin === undefined || t < min) [thin, min] = [sn, t];
+    }
+    if (thin === undefined) return undefined;
+    const on = drawn.filter((sn) => sn.floor === thin.floor);
+    const xs = on.map((sn) => sn.base[0]);
+    const zs = on.map((sn) => sn.base[2]);
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+    return [mid(xs), thin.base[1], mid(zs)];
+  }
+
+  /**
    * A rack item's target (B9): its top block's top face on screen, the part
    * a reader sees, so it never covers a neighbour's (hit-box.ts).
    */
@@ -1132,7 +1174,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         b.hidden = true;
         continue;
       }
-      const lw = measure.layer(f.label) + 2 * LABEL_PAD;
+      const lw = LABEL_WIDTH.layer(measure.layer(f.label));
       const [cos, sin] = [Math.cos(edge.angle), Math.sin(edge.angle)];
       // On the front edge, never over a node's target: inside the rim (its
       // bottom LAYER_EDGE_GAP above the edge) at the left end, then the
@@ -1154,6 +1196,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
         ...own!.box,
         priority: PRIORITY.layer,
         clickable: true,
+        // a floor's name is never lost (Amendment 4): over a target if it must
+        keep: true,
         alts: alts.map((a) => a.box),
       });
       where.set(id, {
@@ -1235,7 +1279,7 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       const tail = folded ? ` \u00b7 ${folded.count}` : "";
       const cut = cutLabel(r.label, room - 2 * LABEL_PAD - m(tail), m);
       e.textContent = cut.shown + tail;
-      const lw = m(cut.shown + tail) + 2 * LABEL_PAD;
+      const lw = LABEL_WIDTH.region(m(cut.shown + tail));
       const id = `region\u0000${key}`;
       let x: number, y: number, angle: number | undefined;
       let bx: { x: number; y: number; w: number; h: number };
@@ -1819,7 +1863,8 @@ export function mount(root: HTMLElement, json: unknown, options: StackOptions = 
       useCamera(clampCamera({ ...camera, ...c }, bounds), true);
     },
     centreOn(id) {
-      const point = standsAt(id);
+      // a rack: where its devices are drawn, which its region is not
+      const point = itemsCentre(id) ?? standsAt(id);
       if (!point) return;
       const t = thinnest(id);
       // finite: the camera drops a gesture holding Infinity, centring and all

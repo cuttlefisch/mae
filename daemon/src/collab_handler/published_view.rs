@@ -128,6 +128,8 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
 
         Method::KbShare
         | Method::KbNodeUpdate
+        // ADR-125: the bin is an editor's (Edit gate in node_bin_reads)
+        | Method::KbBinList
         | Method::KbHistoryCheckpoint
         | Method::KbHistoryRollback
         | Method::KbCollectionOp

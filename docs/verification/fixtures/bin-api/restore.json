@@ -1,0 +1,88 @@
+{
+  "$comment": "ADR-125 fixture, proposed: the shapes are normative, nothing is built yet (B1 pins delete, edit_in_bin, restore and list with tests; B2 purge and purges; B3 titles). JSON-RPC 2.0 on the browser client's /ws session (ADR-099), as kb/collection_node_remove is; kb/bin.list, kb/bin.purges and kb/bin.purge are also POSTed to the OAuth listener with a bearer token, as kb/review.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, keys and signatures are examples; new keys may appear, and clients ignore keys they do not know.",
+  "method": "kb/collection_node_add",
+  "description": "Restore and undo are the add that re-lists the node with its own id (ADR-125 D4), signed like any add (maemanifest/v1, action add, the title). The owner may restore at any time before a purge; the principal that deleted it, until undo_until. Anyone else, and the deleter after the window, is refused in_bin. The same rule holds on a raw sync of the collection. The node returns with its id, document and links unchanged.",
+  "cases": [
+    {
+      "case": "the deleter, inside the undo window",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 40,
+        "method": "kb/collection_node_add",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "title": "Backup procedure",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "added": true,
+          "restored": true
+        }
+      }
+    },
+    {
+      "case": "the owner, at any time before a purge",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 41,
+        "method": "kb/collection_node_add",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "title": "Backup procedure",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "result": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "added": true,
+          "restored": true
+        }
+      }
+    },
+    {
+      "case": "another editor, or the deleter after the window",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 42,
+        "method": "kb/collection_node_add",
+        "params": {
+          "kb_id": "kb-hv",
+          "node_id": "5f0c2a9e-8d1b-4c3e-9a7f-2b6d4e8c1a03",
+          "title": "Backup procedure",
+          "author": "<member fingerprint>",
+          "author_pubkey": "<base64>",
+          "epoch": "3",
+          "issued_at": 1765100000,
+          "sig": "<base64>"
+        }
+      },
+      "response": {
+        "error": {
+          "code": -32603,
+          "message": "node is in the bin; the owner restores it",
+          "data": {
+            "kind": "in_bin",
+            "deleted_at": 1765100000,
+            "undo_until": 1765100600
+          }
+        }
+      }
+    }
+  ]
+}
