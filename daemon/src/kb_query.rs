@@ -1008,6 +1008,17 @@ async fn links(
     max_scan_nodes: usize,
     reading: mae_kb::PropertyEdgeReading,
 ) -> Result<Value, McpError> {
+    // Checked first, so every KB refuses it alike: an E2E KB answers before
+    // reading any link, and once answered an unknown direction with empty
+    // lists, which read as "no links" (ADR-125 Amendment 1).
+    let want_from = matches!(direction, "from" | "both");
+    let want_to = matches!(direction, "to" | "both");
+    if !want_from && !want_to {
+        return Err(McpError::invalid_params(
+            "direction",
+            format!("unknown direction '{direction}' (expected 'from', 'to' or 'both')"),
+        ));
+    }
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     if !coll.has_node(node_id) {
         return Err(McpError::node_not_in_kb(format!(
@@ -1030,15 +1041,6 @@ async fn links(
             "unavailable_reason":
                 "links are inside the encrypted node document; the daemon is key-blind (ADR-037)",
         }));
-    }
-
-    let want_from = matches!(direction, "from" | "both");
-    let want_to = matches!(direction, "to" | "both");
-    if !want_from && !want_to {
-        return Err(McpError::invalid_params(
-            "direction",
-            format!("unknown direction '{direction}' (expected 'from', 'to' or 'both')"),
-        ));
     }
 
     let from = if want_from {

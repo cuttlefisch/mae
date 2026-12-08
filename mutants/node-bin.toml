@@ -38,11 +38,8 @@ targets = ["--lib"]
 filter = "test(a_binned_node_is_not_edited_until_it_is_restored)"
 [[mutant.edit]]
 file = "daemon/src/doc_store_bin.rs"
-find = '''        if matches!(by.by, Attribution::Internal(_)) {
-            return Ok(());
-        }
-        let Some(mae_sync::DocAddress::KbNode'''
-replace = '''        let Some(mae_sync::DocAddress::KbNode'''
+find = '''        | Scheduler | Seed | OperatorMembership | OperatorRename => true,'''
+replace = '''        | Scheduler | Seed | OperatorMembership | OperatorRename => false,'''
 
 [[mutant]]
 id = "node-bin/binned-node-editable"
@@ -113,3 +110,25 @@ ref = "ADR-120 P1a: a method without a class fails completeness"
 file = "daemon/src/oauth_activity.rs"
 find = '''        || mae_daemon::node_bin_reads::METHODS.contains(&method);'''
 replace = ''';'''
+
+[[mutant]]
+id = "node-bin/rollback-rewrites-a-binned-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_in_the_bin_is_not_rolled_back)"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        HistoryRollback => false,'''
+replace = '''        HistoryRollback => true,'''
+
+[[mutant]]
+id = "node-bin/links-direction-unchecked-on-e2e"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_e2e_kb_refuses_links_explicitly_instead_of_returning_empty)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if !want_from && !want_to {
+        return Err(McpError::invalid_params('''
+replace = '''    if !want_from && !want_to && false {
+        return Err(McpError::invalid_params('''

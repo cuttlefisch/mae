@@ -158,8 +158,10 @@ impl DocStore {
         doc_name: &str,
         by: &Writer<'_>,
     ) -> Result<(), StorageError> {
-        if matches!(by.by, Attribution::Internal(_)) {
-            return Ok(());
+        if let Attribution::Internal(w) = by.by {
+            if maintains_binned_documents(w) {
+                return Ok(());
+            }
         }
         let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =
             mae_sync::DocAddress::parse(doc_name)
@@ -254,5 +256,20 @@ fn removal_links(by: &Writer<'_>, node: &str) -> Option<u64> {
         // an unsigned hub delete (the switch is off) has no manifest op
         None => by.removal_links,
         Some(_) => None,
+    }
+}
+
+/// Whether daemon writer `w` may write a binned node's document. The
+/// operator's and the daemon's own maintenance move or reinstall documents
+/// whatever their state; a rollback is written by the daemon but asked for
+/// by a member, so it is refused like that member's own edit would be.
+/// Exhaustive, so a new writer is decided here rather than exempted by
+/// default.
+fn maintains_binned_documents(w: crate::doc_editors::InternalWriter) -> bool {
+    use crate::doc_editors::InternalWriter::*;
+    match w {
+        CollectionMigration | DocAddressMigration | CheckpointRestore | ControlSocket
+        | Scheduler | Seed | OperatorMembership | OperatorRename => true,
+        HistoryRollback => false,
     }
 }

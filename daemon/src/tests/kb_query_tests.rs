@@ -1185,6 +1185,24 @@ async fn an_e2e_kb_refuses_links_explicitly_instead_of_returning_empty() {
         "the refusal must be stated (ADR-037's key-blind daemon), not implied by emptiness"
     );
     assert_eq!(result["links_from"].as_array().unwrap().len(), 0);
+
+    // an unknown direction is refused here as on any KB, never answered
+    // with the empty lists above (ADR-125 Amendment 1: "in" read as "none")
+    let err = kb_query::dispatch(
+        "kb/query.links",
+        &json!({"kb_id": "e2e-kb", "node_id": "n1", "direction": "in"}),
+        &doc_store,
+        crate::collab_handler::Caller::keyed(Some(principal)),
+        wide_limits(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err.data.as_ref().unwrap()["kind"],
+        "invalid_params",
+        "{err:?}"
+    );
+    assert_eq!(err.data.as_ref().unwrap()["param"], "direction", "{err:?}");
 }
 
 /// Node ids in the neighbourhood of `a` at a given depth, for `nb-kb`.

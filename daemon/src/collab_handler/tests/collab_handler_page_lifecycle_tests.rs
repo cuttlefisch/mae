@@ -89,7 +89,12 @@ pub(super) fn node_update(
 
 /// `kb/collection_node_add` (with `title`) or `_remove` (`title` None), signed
 /// by `author` at `epoch`, as `signManifestOp`'s result is sent.
-fn manifest(author: &Key, node: &str, title: Option<&str>, epoch: u64) -> serde_json::Value {
+pub(super) fn manifest(
+    author: &Key,
+    node: &str,
+    title: Option<&str>,
+    epoch: u64,
+) -> serde_json::Value {
     let op = ManifestOp {
         kb_id: KB.to_string(),
         node_id: node.to_string(),
