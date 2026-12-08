@@ -21,6 +21,7 @@ pub mod assemble_close;
 pub mod assemble_domain;
 pub mod assemble_fs;
 pub mod assemble_provenance;
+pub mod assemble_sig;
 pub mod basis;
 pub mod cert;
 pub mod coverage;
@@ -51,6 +52,8 @@ mod assemble_domain_tests;
 mod assemble_fs_tests;
 #[cfg(test)]
 mod assemble_provenance_tests;
+#[cfg(test)]
+mod assemble_sig_tests;
 #[cfg(test)]
 mod assemble_tests;
 #[cfg(test)]
