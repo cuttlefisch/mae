@@ -229,6 +229,17 @@ export interface Bounds {
     hull?: P3[];
 }
 /**
+ * A rectangle's eight corners on a slab at height `y`: from the slab's
+ * underside to the top of the tallest solid, as slabCorners spans its floor.
+ * What `reveal` frames for a region (reveal.ts).
+ */
+export declare function rectCorners(y: number, r: {
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+}): P3[];
+/**
  * A floor's eight corners: its slab's underside, and the top of the tallest
  * solid that can stand on it. What Home frames, and what a floor's label
  * keeps clear of.
