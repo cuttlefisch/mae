@@ -561,13 +561,15 @@ pub(crate) fn in_force_after(
 }
 
 /// How many of `kb_id`'s nodes have an in-force revision: the published
-/// view's size, which counts nothing still in review.
+/// view's size, which counts nothing still in review. Distinct nodes, as the
+/// published scan pages by node id.
 pub(crate) fn in_force_count(
     conn: &sqlite::Connection,
     kb_id: &str,
 ) -> Result<usize, StorageError> {
     let mut stmt = conn.prepare(
-        "SELECT COUNT(*) FROM kb_review_revisions WHERE kb_id = ?1 AND state = 'in_force'",
+        "SELECT COUNT(DISTINCT node_id) FROM kb_review_revisions \
+         WHERE kb_id = ?1 AND state = 'in_force'",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.next()?;

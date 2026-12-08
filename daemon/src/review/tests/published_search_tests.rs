@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
-use super::act_tests::policy;
+use super::act_tests::{approver, as_, policy, NOW};
 use super::fixture_shape_tests::{assert_shape, example_result, fixture, refusal};
 use super::published_view_tests::{approved, into_force};
 use super::*;
@@ -249,4 +249,80 @@ async fn published_search_answers_in_its_fixtures_shape() {
         let e = find(&env, who, "approved", Some(view)).await.unwrap_err();
         assert_eq!(*e.data.unwrap(), refusal(&f, case), "{case}");
     }
+}
+
+/// A scan cap of 0 examines nothing and says so, as the working search does.
+/// Kills a scan that never reads `total` and answers "nothing published".
+#[tokio::test]
+async fn a_scan_cap_of_zero_reads_as_truncated() {
+    let env = all_in_force().await;
+    let r = bounded(&env, "approved", 10, 0).await;
+    assert!(hits(&r).is_empty(), "{r}");
+    let counts = (
+        r["scanned"].clone(),
+        r["total"].clone(),
+        r["truncated"].clone(),
+    );
+    assert_eq!(counts, (json!(0), json!(3), json!(true)), "{r}");
+}
+
+/// A superseded revision and a derogated one are out of the view: the old
+/// text never matches and neither is counted. Kills counting or scanning a
+/// revision that is no longer in force.
+#[tokio::test]
+async fn superseded_and_derogated_revisions_are_not_published() {
+    let env = all_in_force().await;
+    retitle(&env, "n1", "Revised n1").await;
+    let r = request(&env, &env.editor, &["n1"]).await.unwrap();
+    for rev in r["revisions"].as_array().unwrap() {
+        let p = json!({"kb_id": KB, "revision_id": rev["revision_id"]});
+        as_(&env, &approver(&env), "kb/review.approve", p)
+            .await
+            .unwrap();
+    }
+    into_force(&env, r["request_id"].as_str().unwrap()).await;
+    let d = json!({"kb_id": KB, "node_id": "n3", "effective_at": NOW, "reason": "Retired."});
+    as_(&env, &approver(&env), "kb/review.derogate", d)
+        .await
+        .unwrap();
+
+    let old = bounded(&env, "approved", 10, 10).await;
+    assert_eq!(hits(&old), ["n2"], "{old}");
+    assert_eq!(
+        (old["total"].clone(), old["scanned"].clone()),
+        (json!(2), json!(2))
+    );
+    let new = bounded(&env, "revised", 10, 10).await;
+    assert_eq!(hits(&new), ["n1"], "{new}");
+}
+
+/// A stranger asking for the published view is refused as a non-member, the
+/// same refusal as without `view`, never told the KB has review on.
+#[tokio::test]
+async fn a_stranger_asking_for_the_published_view_is_refused_as_a_non_member() {
+    let env = estate().await;
+    let with = err_kind(find(&env, &env.stranger, "approved", Some("published")).await);
+    let without = err_kind(find(&env, &env.stranger, "approved", None).await);
+    assert_eq!(with, without);
+    assert_ne!(with, "published_view_only");
+}
+
+/// A member on the draft-read list is no reader: its search stays the
+/// working one. Kills routing every viewer to the published view.
+#[tokio::test]
+async fn a_draft_reader_gets_the_working_search() {
+    // That estate binds the viewer as a person, whom alone the list may name.
+    let env = super::draft_reader_tests::estate().await;
+    let named = find(&env, &env.viewer, "draft text", None).await.unwrap();
+    assert!(
+        hits(&named).is_empty(),
+        "a reader before it is named: {named}"
+    );
+    let list = json!({"kb_id": KB, "draft_readers": [{"member": env.viewer}]});
+    call(&env, &env.owner, "kb/review.set_policy", list)
+        .await
+        .unwrap();
+    let r = find(&env, &env.viewer, "draft text", None).await.unwrap();
+    assert_eq!(hits(&r), ["n1", "n2"], "{r}");
+    assert!(r.get("view").is_none(), "{r}");
 }

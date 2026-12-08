@@ -32,8 +32,8 @@ filter = "test(/review::tests::published_search_tests/)"
 ref = "total is the published view's size"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''"SELECT COUNT(*) FROM kb_review_revisions WHERE kb_id = ?1 AND state = 'in_force'",'''
-replace = '''"SELECT COUNT(*) FROM kb_review_revisions WHERE kb_id = ?1",'''
+find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
+replace = '''         WHERE kb_id = ?1",'''
 
 [[mutant]]
 id = "daemon-review-published-search/unavailable-not-counted"
@@ -124,3 +124,32 @@ ref = "with review off the published view is the working one"
 file = "daemon/src/review/published.rs"
 find = '''    Ok(g.policy.review_enabled.then_some(g))'''
 replace = '''    Ok(Some(g))'''
+
+[[mutant]]
+id = "daemon-review-published-search/cap-zero-skips-count"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search_tests/)"
+ref = "a scan cap of 0 still reads total"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''    loop {
+        scan = chunk(store, kb_id, scan).await?;
+        if !scan.wants_more() {
+            break;
+        }
+    }'''
+replace = '''    while scan.wants_more() {
+        scan = chunk(store, kb_id, scan).await?;
+    }'''
+
+[[mutant]]
+id = "daemon-review-published-search/derogated-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::published_search_tests/)"
+ref = "a derogated revision is not published"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
+replace = '''         WHERE kb_id = ?1 AND state IN ('in_force', 'derogated')",'''

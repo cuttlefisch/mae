@@ -71,8 +71,13 @@ pub async fn search(
         results: Vec::new(),
         exhausted: false,
     };
-    while scan.wants_more() {
+    // At least one chunk, so `total` is read even under a scan cap of 0,
+    // which then reports `truncated` as the working search does.
+    loop {
         scan = chunk(store, kb_id, scan).await?;
+        if !scan.wants_more() {
+            break;
+        }
     }
     let total = scan.total.unwrap_or(0);
     // As the working search: the cap, not `limit`, ended the scan early.
