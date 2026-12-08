@@ -53,6 +53,16 @@ export {
   type InspectedPorts,
   type InspectedRow,
 } from "../inspect";
+// The data link floor merged into the network one, as the view draws it by default.
+export { DEFAULT_MERGE, mergeLayers, type Merge } from "./l2merge";
+// What a sidebar shows of a selection: where it is, what it contains and links to.
+export {
+  inspectNode,
+  type InspectedItem,
+  type InspectedNode,
+  type KindGroup,
+  type RelGroup,
+} from "../inspect-node";
 // ADR-121 Amendment 3's fields, as the model carries them.
 export type {
   AddressConflict,
@@ -83,15 +93,22 @@ export type {
 // Amendment 2's pure parts: the group tree, the packing, the camera reducer,
 // the link paint and the label cut.
 export {
+  AMBIGUOUS,
   byLabel,
   drawnLinks,
   groupTree,
+  isAmbiguous,
+  whereIs,
+  type Ambiguity,
   type Ambiguous,
   type FloorTree,
   type PathStep,
   type RegionRole,
   type TreeRegion,
+  type Whereabouts,
 } from "./group-tree";
+// Where a Home view opens (Amendment 5).
+export { homeFloor } from "./home-floor";
 export {
   LEAF_COLUMNS,
   LEAF_PITCH,

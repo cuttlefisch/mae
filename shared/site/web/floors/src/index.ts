@@ -33,6 +33,14 @@ export {
   type InspectedPorts,
   type InspectedRow,
 } from "./inspect";
+// What a sidebar shows of a selection: where it is, what it contains and links to.
+export {
+  inspectNode,
+  type InspectedItem,
+  type InspectedNode,
+  type KindGroup,
+  type RelGroup,
+} from "./inspect-node";
 // ADR-121 Amendment 3's fields, as the model carries them.
 export type {
   AddressConflict,

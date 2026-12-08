@@ -98,7 +98,7 @@ export interface DrawnLink {
    * between two nodes are drawn as one, marked ×N when N is 2 or more.
    */
   ports?: number;
-  /** Every link it stands for is a logical port link (E7): drawn dashed, never as a cable. */
+  /** Every link it stands for is a logical port link (E7): drawn dotted, never as a cable. */
   logical?: boolean;
 }
 
@@ -144,6 +144,11 @@ export interface SceneFloor {
   y: number;
   width: number;
   depth: number;
+  /**
+   * Where what lies outside the estate stands (Amendment 5): a pad beside the
+   * slab, drawn as an outline, never a slab. Absent when nothing is external.
+   */
+  away?: { x: number; z: number; w: number; d: number };
 }
 
 /**
@@ -158,10 +163,20 @@ export interface SceneRegion {
   role: "region" | "group" | "unplaced";
   id: string;
   label: string;
+  /** The kind of the node it is named after (a room, a rack, a host…), when the model has it. */
+  kind?: string;
+  /** On its floor's away pad, outside the estate (Amendment 5). */
+  external?: true;
   x: number;
   z: number;
   w: number;
   d: number;
+}
+
+/** What a click meets: a node's solid or rack item, or a region's block (its region's id). */
+export interface Picked {
+  id: string;
+  on: "node" | "region";
 }
 
 /** Everything the renderer draws that does not change with the selection. */
@@ -201,6 +216,13 @@ export interface StackTheme {
   linkSelected: string;
   /** A rack elevation's conflict mark (B9). */
   conflict: string;
+  /** A region's block (Amendment 5): its opacity, 0..1, as the CSS variable holds it. */
+  regionOpacity: string;
+  /** A region block's tint by what it is: a place (site, building, area), a room, a rack, a group. */
+  regionPlace: string;
+  regionRoom: string;
+  regionRack: string;
+  regionGroup: string;
 }
 
 /**
@@ -224,7 +246,16 @@ export interface Renderer {
   project(p: P3): { x: number; y: number } | null;
   /** The height of a node's solid in world units (for placing its label above it). */
   solidHeight(shape: ShapeName, scale: number): number;
-  render(): void;
+  /**
+   * What is drawn at a canvas point (CSS px), for a click (Amendment 5): the
+   * nearest node solid or rack item the ray from the camera meets, else the
+   * nearest region block (its region's id), else null. With a floor in
+   * focus, only that floor's are asked: the others are ghosts the reader
+   * looks through. What is seen is what is clicked, at any yaw and tilt.
+   */
+  pick(x: number, y: number): Picked | null;
+  /** Draws a frame; true while something it draws is still fading, so the view asks for another. */
+  render(): boolean | void;
   destroy(): void;
 }
 

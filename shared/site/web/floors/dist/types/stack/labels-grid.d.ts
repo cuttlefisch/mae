@@ -9,8 +9,24 @@ export interface LabelCandidate {
     priority: number;
     /** Placed even over others (the selection, the pin). Still not placed off-screen. */
     force?: boolean;
-    /** Takes clicks, so it is not placed over a hit target (unless forced). */
-    clickable?: boolean;
+    /**
+     * Takes clicks, so it is not placed over a hit target (unless forced):
+     * `true`, no part of it; `"centre"`, not its centre (it is drawn under the
+     * targets, so they keep their clicks where it overlaps them).
+     */
+    clickable?: boolean | "centre";
+    /**
+     * Other places it may stand, tried in order when its own box is not free
+     * (the cartographer's preferred positions: a region's label inside its
+     * block's edge, then outside it, then along the other edge). A forced
+     * label takes its own box only.
+     */
+    alts?: readonly {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+    }[];
 }
 /** A placed label's box. */
 export interface PlacedLabel {
@@ -19,9 +35,16 @@ export interface PlacedLabel {
     y: number;
     w: number;
     h: number;
+    /** Which of its `alts` it took, from 1; absent when it took its own box. */
+    at?: number;
 }
 /** The grid's cell side in CSS px: about one short label wide. */
 export declare const LABEL_CELL = 64;
+/**
+ * A box's centre as a box: one CSS px square, so a target whose interior
+ * holds the centre overlaps it, and one whose edge only touches it does not.
+ */
+export declare function centreOf(b: PlacedLabel): PlacedLabel;
 /** Whether two boxes share interior area (touching edges do not collide). */
 export declare function overlaps(a: PlacedLabel, b: PlacedLabel): boolean;
 /**

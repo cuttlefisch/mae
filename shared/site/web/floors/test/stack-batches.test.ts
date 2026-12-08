@@ -2,12 +2,15 @@
 // The renderer's draw list as data (ADR-122 Amendment 1, A1, A3, A5;
 // Amendment 2, B3, B4, B7).
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   ARC_RISE,
   CORNER_SEGMENTS,
   CURVE_LIFT,
   CURVE_SEGMENTS,
-  DASH_SEGMENTS,
+  DOT_GAP_PX,
+  dotSpacing,
   FADED_MIX,
   FILTERED_MIX,
   SHAPE_DIMS,
@@ -28,8 +31,12 @@ import {
   solidHeight,
   stackBounds,
   stairCurve,
+  regionBlocks,
+  regionTint,
+  unitOpacity,
 } from "../src/stack/batches";
 import { BLOCK_HEIGHT, MARK_HEIGHT } from "../src/stack/contract";
+import { pixelsPerUnit } from "../src/stack/camera-step";
 import {
   FLOOR_GAP,
   NODE_FOOTPRINT,
@@ -208,7 +215,7 @@ describe("links", () => {
     expect(rest).toBeGreaterThan(0);
   });
 
-  it("a logical link is dashed: every other segment of the same curve, from the first", () => {
+  it("a logical link is dotted: dots a fixed spacing apart on its curve, however long it is", () => {
     const sc = scene(9, 2, 30);
     const pl = placeInstances(sc);
     const [a, b] = [
@@ -216,6 +223,28 @@ describe("links", () => {
       sc.nodes.find((n) => n.floor === "f1")!,
     ];
     const c = sc.nodes.filter((n) => n.floor === "f0")[1]!;
+    const pts = (f: Float32Array, k: number): [P3, P3] => [
+      [f[6 * k]!, f[6 * k + 1]!, f[6 * k + 2]!],
+      [f[6 * k + 3]!, f[6 * k + 4]!, f[6 * k + 5]!],
+    ];
+    const dist = (p: P3, q: P3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    /** Distance from p to segment [a, b]. */
+    const toSeg = (p: P3, [a, b]: [P3, P3]) => {
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const l2 = ab[0]! ** 2 + ab[1]! ** 2 + ab[2]! ** 2;
+      const t =
+        l2 === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                ((p[0] - a[0]) * ab[0]! + (p[1] - a[1]) * ab[1]! + (p[2] - a[2]) * ab[2]!) / l2,
+              ),
+            );
+      return dist(p, [a[0] + t * ab[0]!, a[1] + t * ab[1]!, a[2] + t * ab[2]!]);
+    };
+    const counts: number[] = [];
     for (const [from, to, sameFloor] of [
       [a.id, b.id, false],
       [a.id, c.id, true],
@@ -230,16 +259,32 @@ describe("links", () => {
         logical,
       });
       const solid = lineBatches(sc, paint([link(false)]), pl).rest;
-      const dashed = lineBatches(sc, paint([link(true)]), pl).rest;
       expect(solid.length).toBe(CURVE_SEGMENTS * 6);
-      expect(dashed.length).toBe(DASH_SEGMENTS * 6);
-      // dash k is the solid curve's segment 2k, both its ends
-      for (let k = 0; k < DASH_SEGMENTS; k++)
-        expect([...dashed.slice(k * 6, k * 6 + 6)]).toEqual([
-          ...solid.slice(2 * k * 6, 2 * k * 6 + 6),
-        ]);
+      const curve = Array.from({ length: CURVE_SEGMENTS }, (_, k) => pts(solid, k));
+      const arc = curve.reduce((n, [p, q]) => n + dist(p, q), 0);
+      for (const spacing of [arc / 40.5, arc / 13.5, arc / 3.2]) {
+        const dots = lineBatches(sc, paint([link(true)]), pl, spacing).rest;
+        const n = dots.length / 6;
+        // one dot per spacing of arc, the leftover shared by both ends
+        expect(n).toBe(Math.floor(arc / spacing));
+        for (let k = 0; k < n; k++) {
+          const [p, q] = pts(dots, k);
+          // a dot: a segment far shorter than the gap, on the curve
+          expect(dist(p, q)).toBeLessThan(spacing / 100);
+          expect(dist(p, q)).toBeGreaterThan(0);
+          expect(Math.min(...curve.map((s) => toSeg(p, s)))).toBeLessThan(1e-4);
+          // the next dot is a spacing further along: a chord no longer than that
+          if (k + 1 < n) {
+            const d = dist(p, pts(dots, k + 1)[0]);
+            expect(d).toBeLessThanOrEqual(spacing + 1e-6);
+            expect(d).toBeGreaterThan(spacing * 0.8);
+          }
+        }
+      }
+      counts.push(lineBatches(sc, paint([link(true)]), pl, 0.05).rest.length / 6);
+      expect(Math.abs(counts.at(-1)! - arc / 0.05)).toBeLessThan(1);
     }
-    // a mixed batch is sized for each link's own count, with no zeros left over
+    // a mixed batch: the logical links' dots, the others' whole curves
     const mixed = [a, b, c].flatMap((x, i) =>
       [true, false].map((logical): DrawnLink => ({
         from: x.id,
@@ -250,9 +295,25 @@ describe("links", () => {
         logical,
       })),
     );
-    const got = lineBatches(sc, paint(mixed), pl);
-    expect(got.selected.length).toBe(3 * DASH_SEGMENTS * 6);
+    const got = lineBatches(sc, paint(mixed), pl, 0.05);
     expect(got.rest.length).toBe(3 * CURVE_SEGMENTS * 6);
+    expect(got.selected.length % 6).toBe(0);
+    for (let k = 0; k < got.selected.length / 6; k++)
+      expect(dist(...pts(got.selected, k))).toBeLessThan(0.05 / 100);
+  });
+
+  it("dots are DOT_GAP_PX apart on screen at any zoom, canvas and stack size", () => {
+    for (const radius of [3, 40, 900])
+      for (const zoom of [0.5, 1, 2.7, 8])
+        for (const [width, height] of [
+          [640, 480],
+          [1920, 1080],
+          [500, 900],
+        ] as const) {
+          const view = { width, height, bounds: { centre: [0, 0, 0] as P3, radius } };
+          const px = dotSpacing(radius, zoom, Math.min(width, height)) * pixelsPerUnit(zoom, view);
+          expect(px).toBeCloseTo(DOT_GAP_PX, 9);
+        }
   });
 
   it("a selected region's outline joins the selected batch, on its slab, and only it", () => {
@@ -342,7 +403,8 @@ describe("links", () => {
       }
       const bt = buildBatches(sc, paint(links));
       expect(bt.shapes.size).toBe(SHAPES.length);
-      expect(Object.keys(bt.lines).sort()).toEqual(["rest", "selected"]);
+      // "away": rest links on no focused floor, drawn fainter (the floor focus)
+      expect(Object.keys(bt.lines).sort()).toEqual(["away", "rest", "selected"]);
       expect(bt.lines.selected).toBeInstanceOf(Float32Array);
     }
   });
@@ -361,6 +423,11 @@ describe("roles", () => {
       linkRestOpacity: "0.35",
       linkSelected: "#d9480f",
       conflict: "#c2255c",
+      regionOpacity: "0.3",
+      regionPlace: "#7f93a8",
+      regionRoom: "#2f9e94",
+      regionRack: "#a88c5c",
+      regionGroup: "#8467c4",
     },
     {
       background: "#16181c",
@@ -373,6 +440,11 @@ describe("roles", () => {
       linkRestOpacity: "0.35",
       linkSelected: "#ff8a4c",
       conflict: "#f06595",
+      regionOpacity: "0.3",
+      regionPlace: "#7f93a8",
+      regionRoom: "#2f9e94",
+      regionRack: "#a88c5c",
+      regionGroup: "#8467c4",
     },
   ];
   const d = (a: string, b: string) => {
@@ -449,7 +521,7 @@ describe("slabs and regions", () => {
     }
   });
 
-  it("a floor's lines are its rims at both faces and its own regions' outlines, on top", () => {
+  it("a floor's lines are its top face's rim, none at the bottom, and its own regions' outlines, on top", () => {
     const floor = { id: "f1", label: "F1", y: 2 * FLOOR_GAP, width: 14, depth: 9 };
     const reg = (key: string, fl: string): SceneRegion => ({
       key,
@@ -465,10 +537,9 @@ describe("slabs and regions", () => {
     const lines = floorLines(floor, [reg("a", "f1"), reg("b", "f1"), reg("c", "f0")]);
     const n = lines.length / 3;
     const rimPts = 2 * slabOutline(14, 9).length;
-    // each rim is a closed polygon: one segment (two points) per vertex
-    expect(n).toBe(2 * rimPts + 2 * 8);
+    // the top face's rim only, a closed polygon: one segment (two points) per vertex
+    expect(n).toBe(rimPts + 2 * 8);
     const top = floor.y + SLAB_THICKNESS / 2;
-    const bottom = floor.y - SLAB_THICKNESS / 2;
     let above = 0;
     for (let i = 0; i < n; i++) {
       const p = at(lines, i);
@@ -476,7 +547,7 @@ describe("slabs and regions", () => {
         above++;
         expect([-3, 2]).toContain(Math.round(p[0]));
         expect([-2, 2]).toContain(Math.round(p[2]));
-      } else expect([top, bottom].some((y) => Math.abs(p[1] - y) < 1e-4)).toBe(true);
+      } else expect(Math.abs(p[1] - top)).toBeLessThan(1e-4);
     }
     expect(above).toBe(2 * 8);
   });
@@ -596,5 +667,125 @@ describe("stairs as curves", () => {
     const pts = stairCurve(up, low);
     close(pts[0] as P3, up);
     close(pts[pts.length - 1] as P3, low);
+  });
+});
+
+describe("regions as volumes (Amendment 5)", () => {
+  const reg = (
+    key: string,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    role: SceneRegion["role"] = "region",
+    floor = "f",
+  ): SceneRegion => ({ key, floor, role, id: key, label: key, x, z, w, d });
+
+  it("steps each block up by how many blocks on its floor hold it", () => {
+    const site = reg("site", 0, 0, 20, 20);
+    const room = reg("room", 1, 1, 10, 10);
+    const rack = reg("rack", 2, 2, 2, 3);
+    const other = reg("other", 12, 1, 5, 5);
+    const elsewhere = reg("up", 0, 0, 30, 30, "region", "g");
+    const blocks = regionBlocks([rack, other, site, room, elsewhere]);
+    const by = new Map(blocks.map((b) => [b.key, b]));
+    expect([...by.keys()].sort()).toEqual(["other", "rack", "room", "site", "up"]);
+    expect(by.get("site")!.depth).toBe(0);
+    expect(by.get("room")!.depth).toBe(1);
+    expect(by.get("rack")!.depth).toBe(2);
+    expect(by.get("other")!.depth).toBe(1);
+    // another floor's region holds nothing here, however large
+    expect(by.get("up")!.depth).toBe(0);
+    expect(by.get("room")!.h).toBeGreaterThan(by.get("site")!.h);
+    expect(by.get("rack")!.h).toBeGreaterThan(by.get("room")!.h);
+  });
+
+  it("keeps an unplaced bucket an outline, and two equal rectangles a step apart", () => {
+    const a = reg("a", 0, 0, 4, 4, "group");
+    const b = reg("b", 0, 0, 4, 4, "region");
+    const u = reg("u", 0, 0, 4, 4, "unplaced");
+    const blocks = regionBlocks([a, b, u]);
+    expect(blocks.map((x) => x.key)).toEqual(["a", "b"]);
+    expect(blocks.map((x) => x.depth)).toEqual([0, 1]);
+  });
+
+  it("never stands as high as the lowest solid, however deep it is nested", () => {
+    const nest = Array.from({ length: 12 }, (_, i) => reg(`n${i}`, i, i, 40 - 2 * i, 40 - 2 * i));
+    const lowest = Math.min(...SHAPES.map((s) => SHAPE_DIMS[s].height));
+    for (const b of regionBlocks(nest)) {
+      expect(b.h).toBeGreaterThan(0);
+      expect(b.h).toBeLessThan(lowest);
+    }
+  });
+
+  it("draws a block's top outline and its four upright edges, from the slab's top", () => {
+    const floor = { id: "f", label: "F", y: 3, width: 14, depth: 9 };
+    const [b] = regionBlocks([reg("r", -3, -2, 5, 4)]);
+    const flat = floorLines(floor, []);
+    const lines = floorLines(floor, [], [b!]);
+    const extra = (lines.length - flat.length) / 3;
+    // a rectangle is four segments, the uprights four more: two points each
+    expect(extra).toBe(16);
+    const top = floor.y + SLAB_THICKNESS / 2;
+    const ys = new Set<number>();
+    for (let i = flat.length / 3; i < lines.length / 3; i++)
+      ys.add(Number(at(lines, i)[1].toFixed(4)));
+    expect([...ys].sort()).toEqual(
+      [Number((top + CURVE_LIFT / 2).toFixed(4)), Number((top + b!.h).toFixed(4))].sort(),
+    );
+  });
+});
+
+describe("block tints and opacity (Amendment 5)", () => {
+  const r = (role: SceneRegion["role"], kind?: string) => ({ role, ...(kind ? { kind } : {}) });
+
+  it("tints a group as a group whatever it is named after, a room and a rack by kind, the rest as places", () => {
+    expect(regionTint(r("group", "room"))).toBe("group");
+    expect(regionTint(r("group", "device"))).toBe("group");
+    expect(regionTint(r("region", "room"))).toBe("room");
+    expect(regionTint(r("region", "rack"))).toBe("rack");
+    for (const k of ["site", "building", "area", "external-site", undefined])
+      expect(regionTint(r("region", k)), String(k)).toBe("place");
+    // a switch is drawn as a rack, but holds no place: not a rack's tint
+    expect(regionTint(r("region", "switch"))).toBe("place");
+  });
+
+  it("carries each block's tint", () => {
+    const reg = (key: string, kind: string, x: number): SceneRegion => ({
+      key,
+      floor: "f",
+      role: "region",
+      id: key,
+      label: key,
+      kind,
+      x,
+      z: 0,
+      w: 2,
+      d: 2,
+    });
+    expect(regionBlocks([reg("a", "room", 0), reg("b", "rack", 5)]).map((b) => b.tint)).toEqual([
+      "room",
+      "rack",
+    ]);
+  });
+
+  it("reads an opacity from its variable, and falls back on anything but a number in (0, 1]", () => {
+    expect(unitOpacity("0.3", 0.5)).toBe(0.3);
+    expect(unitOpacity(" 1 ", 0.5)).toBe(1);
+    for (const bad of ["0", "-0.2", "1.5", "", "abc", "NaN"])
+      expect(unitOpacity(bad, 0.5), bad).toBe(0.5);
+  });
+
+  it("keeps every tint off the accent and the neighbour colour, in both themes", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/stack/floors3d.css"), "utf8");
+    const blocks = [...css.matchAll(/\{([^{}]*--floors-region-place[^{}]*)\}/g)].map((m) => m[1]!);
+    expect(blocks.length).toBe(3);
+    for (const b of blocks) {
+      const v = (name: string) => b.match(new RegExp(`--floors-${name}:\\s*([^;]+);`))?.[1]?.trim();
+      const tints = ["place", "room", "rack", "group"].map((t) => v(`region-${t}`));
+      for (const t of tints) expect(t).toMatch(/^#[0-9a-f]{6}$/);
+      expect(new Set(tints).size).toBe(4);
+      for (const t of tints) expect([v("accent"), v("neighbour")]).not.toContain(t);
+    }
   });
 });

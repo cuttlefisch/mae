@@ -62,6 +62,8 @@ export interface MapNode {
   state?: State;
   people?: string[];
   proposed?: boolean;
+  /** Outside the estate: its kind declares `:EXTERNAL: true` (ADR-122 Amendment 5). */
+  external?: boolean;
   page?: Page;
   /** Where it sits in the rack it rests on (ADR-121 Amendment 2, E6). */
   position?: Position;
@@ -262,6 +264,7 @@ function nodeOf(v: unknown, i: number): MapNode {
   Object.assign(n, opt("state", state(v.state, w)));
   if (v.people !== undefined) n.people = strings(v.people, `${w}.people`);
   if (v.proposed !== undefined) n.proposed = v.proposed === true;
+  if (v.external === true) n.external = true;
   Object.assign(n, opt("page", page(v.page, w)), nodeInventory(v, w));
   if (v.position !== undefined) n.position = positionOf(v.position, `${w}.position`);
   if (v.elevation !== undefined) {
@@ -407,7 +410,11 @@ function portConflictOf(v: unknown, i: number): PortConflict {
 }
 
 /** The port fields' references: port tables, ends and peers are map nodes. */
-function checkPortReferences(m: FloorModel, has: (id: string, where: string) => void): void {
+function checkPortReferences(
+  m: FloorModel,
+  has: (id: string, where: string) => void,
+  sourcesListed: boolean,
+): void {
   const nodes = new Set(m.nodes.map((n) => n.id));
   const node = (id: string, where: string) => {
     if (!nodes.has(id)) throw new ModelError(`${where}: no map node "${id}" in the model`);
@@ -429,11 +436,11 @@ function checkPortReferences(m: FloorModel, has: (id: string, where: string) => 
     [c.in, ...c.claims].forEach((x) => node(x, `position_conflicts[${i}]`)),
   );
   m.position_errors.forEach((e, i) => node(e.node, `position_errors[${i}]`));
-  checkInventory(m);
+  checkInventory(m, sourcesListed);
 }
 
 /** Every reference must name an id the model holds (via may name nodes outside it). */
-function checkReferences(m: FloorModel): void {
+function checkReferences(m: FloorModel, sourcesListed: boolean): void {
   const floors = new Set(m.floors.map((f) => f.id));
   const ids = new Set<string>([...floors]);
   const add = (id: string, where: string) => {
@@ -463,7 +470,7 @@ function checkReferences(m: FloorModel): void {
     if (!tied.has(t.src)) throw new ModelError(`tie_links[${i}]: no tied node "${t.src}"`);
     has(t.dst, `tie_links[${i}]`);
   });
-  checkPortReferences(m, has);
+  checkPortReferences(m, has, sourcesListed);
 }
 
 /** Admit a parsed JSON document as a floor model, or say why not. */
@@ -549,6 +556,9 @@ export function parseModel(doc: unknown): FloorModel {
     ...inventoryOf(doc),
   };
   if (m.floors.length === 0) throw new ModelError("the model has no floors");
-  checkReferences(m);
+  // a model from before E11 has no sources table: its citations are unchecked,
+  // not refused. An empty table counts as none, so a parsed model (which
+  // always carries one) parses again to itself.
+  checkReferences(m, Object.keys(m.sources).length > 0);
   return m;
 }
