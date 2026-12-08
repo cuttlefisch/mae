@@ -64,8 +64,8 @@ filter = "test(a_required_review_comes_first_and_by_someone_else)"
 ref = "D3: required acts come first"
 [[mutant.edit]]
 file = "daemon/src/review/acts.rs"
-find = '''    if let Some(missing) = awaiting(&i.required, &acts, &i.principal) {'''
-replace = '''    if let Some(missing) = awaiting(&i.required, &acts, &i.principal).filter(|_| false) {'''
+find = '''    } else if let Some(missing) = awaiting(&i.required, &acts, &i.principal) {'''
+replace = '''    } else if let Some(missing) = awaiting(&i.required, &acts, &i.principal).filter(|_| false) {'''
 
 [[mutant]]
 id = "daemon-review-pr5/one-person-two-acts"

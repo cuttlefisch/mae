@@ -1,0 +1,206 @@
+# ADR-117 D1: kb/review.my_pending, and C3 in approve. One mutant per guard;
+# each is caught by the my_pending tests. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-review-my-pending/reader-sees"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "ADR-113 A5: a reader learns nothing of drafts"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''if g.reader(caller) && !g.lists_performer(caller) {'''
+replace = '''if false {'''
+
+[[mutant]]
+id = "daemon-review-my-pending/gate-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "E9: review off contributes nothing"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''gate(store, kb_id, Some(&who.principal), true)'''
+replace = '''gate(store, kb_id, Some(&who.principal), false)'''
+
+[[mutant]]
+id = "daemon-review-my-pending/unbound"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "ADR-098 C1: an unbound subject is a member of nothing"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''if who.credential == Credential::IdpUnbound {'''
+replace = '''if false {'''
+
+[[mutant]]
+id = "daemon-review-my-pending/owner-any"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "ADR-117 D1: ids and fingerprints only to the owner"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''let owner = kb.g.shows_ids_to(&kb.who.principal);'''
+replace = '''let owner = true;'''
+
+[[mutant]]
+id = "daemon-review-my-pending/rendered-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "B7: an approval binds the rendered PDF"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''no_rendered: kb.g.policy.approval_requires_rendered_pdf && !m.rendered,'''
+replace = '''no_rendered: false,'''
+
+[[mutant]]
+id = "daemon-review-my-pending/owner-role"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "ADR-117 D1: the owner as kb/review.policy decides it"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        self.coll.owner() == who
+'''
+replace = '''        self.coll.owner() == who || self.role == SyncRole::Owner
+'''
+
+[[mutant]]
+id = "daemon-review-my-pending/because-any-group"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "ADR-117 D1: only a group the token carries"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''Performer::Group(g) if caller.groups.contains(g) => Some(g),'''
+replace = '''Performer::Group(g) => Some(g),'''
+
+[[mutant]]
+id = "daemon-review-my-pending/agent-acts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "D3, C3: an agent never acts"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''let agent = kb.who.kind != PrincipalKind::Person;'''
+replace = '''let agent = false;'''
+
+[[mutant]]
+id = "daemon-review-my-pending/already-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "C3: one person, one act"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''        already: acted(m, me),'''
+replace = '''        already: false,'''
+
+[[mutant]]
+id = "daemon-review-my-pending/outstanding-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "D8: a done act is no turn"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''    if !outstanding {
+        return;
+    }'''
+replace = ''''''
+
+[[mutant]]
+id = "daemon-review-my-pending/author-clear"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "D3: no author approves"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''        author: Some(author),'''
+replace = '''        author: Some(Verdict::Clear),'''
+
+[[mutant]]
+id = "daemon-review-my-pending/completes-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "D4, C2: completing a set checks every member"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''    let author = if completes_on_approval(o, m) {'''
+replace = '''    let author = if false {'''
+
+[[mutant]]
+id = "daemon-review-my-pending/stale-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "C4, E8: a fresh second factor"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''        stale: kb.stale,
+        no_pdf: o'''
+replace = '''        stale: false,
+        no_pdf: o'''
+
+[[mutant]]
+id = "daemon-review-my-pending/no-pdf-off"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "O19: signed PDFs before entry into force"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''            .any(|m| m.rev.approval_record == "signed_pdf" && !m.signed),'''
+replace = '''            .any(|_| false),'''
+
+[[mutant]]
+id = "daemon-review-my-pending/signed-kept"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "E3: a revision with its signed PDF needs none"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''if m.rev.approval_record != "signed_pdf" || m.signed {'''
+replace = '''if m.rev.approval_record != "signed_pdf" {'''
+
+[[mutant]]
+id = "daemon-review-my-pending/cursor-repeat"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "E9: a cursor is a position"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''(&w.kb_id, w.ord) > (kb, *ord)'''
+replace = '''(&w.kb_id, w.ord) >= (kb, *ord)'''
+
+[[mutant]]
+id = "daemon-review-my-pending/cursor-noncanonical"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "E9: only a cursor this method issued"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = ''' && !ord.starts_with('0');'''
+replace = ''';'''
+
+[[mutant]]
+id = "daemon-review-my-pending/c3-approve"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(/review::tests::my_pending/)"
+ref = "C3: one person, one act, in approve"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let refusal = if acts.iter().any(|(_, p)| *p == i.principal) {'''
+replace = '''    let refusal = if false {'''
