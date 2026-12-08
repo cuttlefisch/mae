@@ -771,8 +771,10 @@ mae-daemon token mint --config daemon.toml --sub 'SHA256:â€¦member-fingerprintâ€
   answer is `400`, `kind: "protocol_unsupported"`, with a `supported` list. The `101` selects
   `mae.v1` only.
 - **The session.** The first frame is the notification `session/hello {protocol, principal,
-  auth_deadline, limits: {max_frame_bytes, max_open_docs}}`; `auth_deadline`, everywhere it
-  appears, is an RFC 3339 UTC string. Every frame is then authorized against its own document's KB
+  auth_deadline, limits: {max_frame_bytes, max_open_docs}, content_ops: {signed}}`; `auth_deadline`,
+  everywhere it appears, is an RFC 3339 UTC string. `content_ops.signed` is `"required"` when
+  `[collab.auth] require_signed_content_ops` is on, so an unsigned content op is refused
+  `signature_required`, and `"optional"` otherwise: a client signs by it, with no list of its own. Every frame is then authorized against its own document's KB
   by the same checks as on the collab listener; the socket holds no grant of its own.
   `kb/query.self_token` is refused on a socket (`self_issue_disabled`): a bearer session must not
   mint its own successor. Requests are charged to the principal's tenant as on the other listeners.
