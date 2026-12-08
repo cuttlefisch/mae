@@ -1005,6 +1005,10 @@ small kernel re-checks.
   kind, and turns properties and links into objects and edges. Lost information is unknown, never a
   guess: an unplaceable edge drops its kind's closure claim, and every closure claim needs a
   reconciliation node stating its date and its count.
+- **Periodic checks (D11):** `daemon.toml`'s `[verify]` decides a catalogue against a KB on a
+  schedule through Lean. A check may name evidence, which is assembled into the projected map on
+  every run, so a done condition is re-decided as its records age; every decided run also writes
+  coverage.
 - **Tests:** a random-completion oracle checks every verdict the kernel accepts, both from the
   prover and from a certificate forger, against sampled completions.
 

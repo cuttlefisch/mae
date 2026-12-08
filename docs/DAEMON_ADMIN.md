@@ -1091,6 +1091,12 @@ mapping = "/etc/mae/verify/mapping.json"    # maeverify-map/1, read on every run
 catalogue = "/etc/mae/verify/catalogue.json"  # maeverify-catalogue/1, read on every run
 # level = "media"                           # when the catalogue has levels
 interval_secs = 86400                       # required, at least 60
+
+# Optional: what the procedures left, assembled into the map on every run.
+[verify.check.evidence]
+claims = "/etc/mae/verify/claims.json"      # maeverify-claims/1, read on every run
+stores = ["/srv/evidence"]                  # absolute, at least one; read on every run
+# source_kind = "source"                    # the map's kind for sources
 ```
 
 Neither the timeout nor the interval has a default: how long a catalogue takes on this host is a
@@ -1103,16 +1109,34 @@ checker still running is stopped with every process it started. If it exits but 
 holding its output, that process is stopped too. One that has left the checker's process group is
 abandoned, and the run records an error.
 
+**Evidence.** With `[verify.check.evidence]`, each run assembles the stores into the projected map at
+the run's own time, as `mae-verify assemble` would, and decides the assembled snapshot. This is what
+makes a done condition worth running every night: the stores are read again on every run, so a record
+that was recent enough yesterday ages out tonight, and a file changed after it was listed leaves its
+records unverified. A record's problem (unverified, refused, unresolved) is in the assembly log and its
+counts, and the catalogue weighs it. Evidence that cannot be assembled at all (an unreadable claims
+file or store, a map with no source kind) gives an error record, never a decision over the bare map.
+`--check-config` reads the claims file and scans every store, as a run would.
+
 **A run decides through Lean or records why it did not.** It never falls back to the Rust kernel
 alone. Each run is a directory, `<results_dir>/<check>/<UTC time>/`, written under a temporary name
 and renamed into place once complete:
 
 - `run.json`: the check, the KB, the time, the SHA-256 of the mapping, catalogue and snapshot, the
-  kernels and the Lean checker's SHA-256, and the counts. If the run did not decide, it holds
-  `"outcome": "error"` and the reason instead.
+  kernels and the Lean checker's SHA-256, the counts, and the coverage headline with whether any
+  record a requirement lists is missing or stale (`coverage.gaps`). With evidence, it also holds the
+  SHA-256 of the projected map and of the claims, the stores, and the assembly's counts. If the run
+  did not decide, it holds `"outcome": "error"` and the reason instead.
 - When the run decided: `snapshot.json` (the exact text the report names by its hash, so anyone can
-  re-check a verdict), `report.json`, `oscal.json`, and `projection.json` (the projection's
-  diagnostics and the closure claims it dropped).
+  re-check a verdict), `report.json`, `oscal.json`, `coverage.json` (`maeverify-coverage/1`), and
+  `projection.json` (the projection's diagnostics and the closure claims it dropped). With evidence,
+  also `map.json` (the projection, before assembly) and `assembly.json` (the assembly log, naming the
+  snapshot by its SHA-256).
+
+A done condition holds when its requirement passes in `report.json` **and** its row in
+`coverage.json` shows every record it lists as present: a pass says the formula holds over the records
+there are, and coverage says whether the records the procedures must leave are there at all.
+`coverage.gaps` is true when any applicable requirement falls short.
 
 `<results_dir>/<check>/latest.json` is the newest `run.json`. Nothing is ever deleted. Results hold
 the KB's facts, so directories are `0700` and files `0600`. The log line `verify check decided`

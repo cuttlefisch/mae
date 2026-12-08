@@ -69,8 +69,8 @@ mae-verify assemble SNAPSHOT.json CLAIMS.json OUT.json LOG.json STORE... [--sour
 It reads a snapshot (typically a system map's projection) and one or more stores of captures. It
 writes the same snapshot with evidence added, and a log of every record (`maeverify-assembly/1`).
 Exit status: 0 when every record became verified evidence and every kind declared complete was
-closed; 2 when any record was refused, unresolved or unverified, something in the store is `unread`,
-or a declared kind was left open; 3
+closed; 2 when any record was refused, unresolved or unverified, something in the store is `unread`
+or `unpublished`, or a declared kind was left open; 3
 when nothing could be assembled, and then nothing is written. SNAPSHOT, OUT and LOG must be three
 different files however spelled, and OUT and LOG must not be links. Each output is written to a new
 file beside it and renamed into place, the log first, so a reader never sees half of either; the log
@@ -92,6 +92,12 @@ leaving its folder) makes every file under its folder **unreadable**: none of th
 capture there is clean. The rest of the store is assembled. What may be a capture but cannot be read
 as one (a `manifest.json` that is not a regular file, a link to a folder or to nothing) is counted in
 the log's `unread`; any makes the run unclean and voids every closure.
+
+A folder whose name starts with `.` is **unpublished**: it is never read. A collector writes a capture
+under a hidden name and renames it once sealed, so a hidden folder is a capture not yet published, or
+one whose publication was cut short; a sealed copy beside its published twin is therefore not counted
+twice. A hidden folder holding a `manifest.json` at any depth is counted in the log's `unpublished`;
+like `unread`, any makes the run unclean and voids every closure, since it may hold a later record.
 
 **A capture's `manifest.json`** (`maeverify-capture/1`) states what each raw file says:
 
@@ -234,7 +240,7 @@ A declared pair is closed, as of the end of the newest declaring capture's readi
   unresolved, ids it could not parse, a refused declaration) unless every such part is dated no later
   than that time. What could not be read may be a later record of the pair; a part with no date that
   can be read voids every closure;
-- nothing in the store is `unread`;
+- nothing in the store is `unread` or `unpublished`;
 - the time is not after the snapshot's instant, nor older than the claim's `max_age`. An absence ages
   like a reading. The catalogue's `max_closure_age` still bounds every closure.
 
@@ -247,7 +253,11 @@ never a fail.
 **Credentials never enter.** A value, file name, label or reference that looks like a credential (a
 key or password marker, a PEM header, a long mixed base64 run, 40 or more hex digits) is refused, and
 every text the log quotes from a record passes through the same check: what looks like a credential
-is written as `(withheld: it looks like a credential)`. The check is a heuristic. A capture must
+is written as `(withheld: it looks like a credential)`. A capture whose label looks like one is
+refused whole under that withheld label, and the rest of the store is assembled. A label is checked
+one folder name at a time: the `/` the store puts between them is not part of a name, and a store
+named in lower case joined to a timestamped folder would otherwise read as one long base64 run. The
+check is a heuristic. A capture must
 still never list a file holding key material.
 
 ## Completeness: closure claims

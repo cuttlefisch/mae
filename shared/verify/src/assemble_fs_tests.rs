@@ -215,6 +215,52 @@ fn what_may_be_a_capture_but_cannot_be_read_is_counted() {
     cleanup(&root);
 }
 
+/// A hidden folder is a capture not yet published: never read, so a sealed
+/// copy beside its published twin is not counted twice, and counted when
+/// it holds a `manifest.json` at any depth, so it is never lost silently.
+#[test]
+fn a_hidden_folder_is_unpublished_not_a_capture() {
+    let (root, cap) = store("hidden");
+    let copy = |to: &Path| {
+        std::fs::create_dir_all(to).unwrap();
+        for f in ["manifest.json", "a.txt", "SHA256SUMS"] {
+            if cap.join(f).exists() {
+                std::fs::copy(cap.join(f), to.join(f)).unwrap();
+            }
+        }
+    };
+    std::fs::create_dir_all(root.join(".empty.parcial")).unwrap();
+    let s = scan(&root);
+    assert_eq!(
+        (s.captures().count(), s.unpublished()),
+        (1, 0),
+        "no manifest, nothing held"
+    );
+    copy(&root.join(".cap.parcial"));
+    let s = scan(&root);
+    assert_eq!(s.captures().count(), 1, "the sealed copy is not a capture");
+    assert_eq!(s.unpublished(), 1);
+    copy(&root.join(".deep").join("x").join("cap"));
+    assert_eq!(scan(&root).unpublished(), 2, "a manifest at any depth");
+    copy(&cap.join(".inner"));
+    let s = scan(&root);
+    assert_eq!(s.unpublished(), 3, "inside a capture too");
+    assert!(
+        s.problems("r/cap") > 0,
+        "its files are still the capture's, unlisted"
+    );
+    assert_eq!(s.unread(), 0);
+    // A link to a folder may hide a capture, hidden or not; a link to a
+    // file is only a raw output.
+    let linked = root.join(".linked");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(cap.join("a.txt"), linked.join("to-file")).unwrap();
+    assert_eq!(scan(&root).unpublished(), 3, "a link to a file");
+    std::os::unix::fs::symlink(&cap, linked.join("to-folder")).unwrap();
+    assert_eq!(scan(&root).unpublished(), 4, "a link to a folder");
+    cleanup(&root);
+}
+
 #[test]
 fn a_manifest_json_swapped_for_a_link_after_the_scan_is_not_read() {
     let (root, cap) = store("swap");
@@ -226,5 +272,52 @@ fn a_manifest_json_swapped_for_a_link_after_the_scan_is_not_read() {
     std::os::unix::fs::symlink(&decoy, cap.join("manifest.json")).unwrap();
     assert!(s.manifest("r/cap").is_err());
     assert!(s.manifest("r/no-such").is_err());
+    cleanup(&root);
+}
+
+/// The fingerprint is stable while nothing moves, and changes with every
+/// kind of move a copy in progress makes: a file growing, a file appearing,
+/// one going away, a link put in place of a file.
+#[test]
+#[cfg(unix)]
+fn a_fingerprint_changes_with_every_move_a_copy_makes() {
+    use crate::assemble_fs::fingerprint;
+    let (root, cap) = store("fingerprint");
+    let roots = [root.clone()];
+    let before = fingerprint(&roots).unwrap();
+    assert_eq!(fingerprint(&roots).unwrap(), before, "nothing moved");
+    let mut seen = vec![before];
+    type Move<'a> = (&'a str, Box<dyn Fn() + 'a>);
+    let moves: Vec<Move> = vec![
+        (
+            "grows",
+            Box::new(|| std::fs::write(cap.join("a.txt"), b"a, and more").unwrap()),
+        ),
+        (
+            "appears",
+            Box::new(|| std::fs::write(cap.join("c.txt"), b"c").unwrap()),
+        ),
+        (
+            "goes",
+            Box::new(|| std::fs::remove_file(cap.join("b.txt")).unwrap()),
+        ),
+        (
+            "becomes a link",
+            Box::new(|| {
+                std::fs::remove_file(cap.join("c.txt")).unwrap();
+                std::os::unix::fs::symlink(cap.join("a.txt"), cap.join("c.txt")).unwrap();
+            }),
+        ),
+    ];
+    for (what, m) in moves {
+        m();
+        let now = fingerprint(&roots).unwrap();
+        assert!(
+            !seen.contains(&now),
+            "{what}: the fingerprint did not change"
+        );
+        seen.push(now);
+    }
+    assert!(fingerprint(&[root.join("absent")]).is_err());
     cleanup(&root);
 }
