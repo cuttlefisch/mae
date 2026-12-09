@@ -156,6 +156,8 @@
         "result": {
           "fields": [
             "kb_id",
+            "matched",
+            "next_offset",
             "results",
             "scanned",
             "total",
