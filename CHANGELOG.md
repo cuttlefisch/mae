@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.296] - 2026-12-09
+
+
+
+
+### Bug Fixes
+
+- The reader view's search answer carries matched and next_offset ([4af96bc](https://github.com/cuttlefisch/mae/commit/4af96bcfc32731374aa4fe7a357df1ee7c0ed4a5))
+
+### Documentation
+
+- Expected answers for kb/query.search rules S1-S6 ([61564e9](https://github.com/cuttlefisch/mae/commit/61564e9bef0f10cf841f1467331a9ba30098cc8b))
+- Search fixture: ñ folds to n, bare web links are text, a ranking case ([ab5cf75](https://github.com/cuttlefisch/mae/commit/ab5cf75e4a80e27ca85d77c6e195b47ae79852c1))
+- Search fixture: first_match is the longest term found in the body ([4dd0d2f](https://github.com/cuttlefisch/mae/commit/4dd0d2f8978713842bfac48208c91a6f2b905e78))
+- ADR-053 Amendment 1, the search rules; the search bound in the admin guide ([84e1e2d](https://github.com/cuttlefisch/mae/commit/84e1e2d43194ddd1b6250a6b3b81cb38e1629d4a))
+
+### Daemon
+
+- Kb/query.search ranks the whole KB by the search rules ([e6dfb7f](https://github.com/cuttlefisch/mae/commit/e6dfb7fd151e44d5fb5032b1876d683b36c012ea))
+
+### Mutants
+
+- The search rules' guards replace the stop-at-limit and lowercase ones ([6826d7d](https://github.com/cuttlefisch/mae/commit/6826d7dc044bd8609142178bfaaa7ad6a938f3f6))
+
+### Org
+
+- The API contract pins mae-org 0.16.0 ([c92186a](https://github.com/cuttlefisch/mae/commit/c92186ac02a84a24ee461222e672c36d1a9fa5fb))
+
+### Search
+
+- The rules as pure functions, held to the search fixture ([9211241](https://github.com/cuttlefisch/mae/commit/92112415d4825669afaf52aea902a06ed0aa906f))
+- The index cache is keyed by KB too; an offset that is not a count is refused ([6f2509c](https://github.com/cuttlefisch/mae/commit/6f2509c16f5dd03f8167606a91dfaac899046404))
+- Review fixes: the cache bound counts allocations, a cut never empties its window, ranking holds ids only ([e9161d4](https://github.com/cuttlefisch/mae/commit/e9161d431241ddaa9f82a1596d441f0964b9f690))
+
 ## [0.14.295] - 2026-12-09
 
 
@@ -10,6 +44,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - A reader's capabilities say floor_map false ([cabb6b5](https://github.com/cuttlefisch/mae/commit/cabb6b571818eccc01493eb3e0d956593270249b))
+
+### Miscellaneous
+
+- Bump version to 0.14.295 ([1171762](https://github.com/cuttlefisch/mae/commit/11717627e28ab663aec1c82d59747efc8d178dfa))
 
 ### Daemon
 
