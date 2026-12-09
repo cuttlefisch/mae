@@ -3429,6 +3429,7 @@ dependencies = [
  "boon",
  "cozo",
  "hex",
+ "icu_properties",
  "lru 0.19.0",
  "mae-kbtypes",
  "mae-mcp",
@@ -3447,6 +3448,7 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+ "unicode-normalization",
  "walkdir",
 ]
 
@@ -3522,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "mae-org"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "html5ever",
  "markup5ever_rcdom",
@@ -3533,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "mae-org-wasm"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "mae-org",
  "proptest",

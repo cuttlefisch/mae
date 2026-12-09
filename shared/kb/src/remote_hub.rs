@@ -462,17 +462,17 @@ impl KbQueryLayer for RemoteHubQueryLayer {
             ));
             return Ok(Vec::new());
         };
-        // ADR-111 P1: the hub scans at most `max_scan_nodes` nodes and says so when
-        // that cap -- not `limit` -- ended the scan. The hits still come back; the
+        // ADR-111 P1: the hub scans at most its search bound
+        // (`kb_query_search_max_nodes`) and says so when that cap ended the scan. The hits still come back; the
         // layer is marked degraded so the merged result reads as partial.
         if truncated(&result) {
             self.set_outcome(LastOutcome::MalformedResponse(
-                "search hit the hub's max_scan_nodes cap; the result is partial".to_string(),
+                "search hit the hub's scan cap; the result is partial".to_string(),
             ));
         }
         // The hub's `kb/query.search` response carries no numeric relevance score (see
-        // `daemon/src/kb_query.rs::search` — it returns `{id, title, excerpt}`, ranked by
-        // scan order, not scored). A monotonically decreasing synthetic score preserves
+        // `daemon/src/kb_query.rs::search` — it returns `{id, title, excerpt, highlight}`,
+        // ranked in title tiers (ADR-053 Amendment 1), not scored). A monotonically decreasing synthetic score preserves
         // the hub's own rank order when merged with local FTS-scored hits by
         // `FederatedQuery::search`'s score-descending sort — but these synthetic values
         // are NOT comparable in magnitude to a real BM25-style local score, only in

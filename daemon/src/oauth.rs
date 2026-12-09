@@ -86,6 +86,8 @@ pub struct ResourceServerConfig {
     pub kb_query_max_scan_nodes: usize,
     /// Cap on the number of results a single `kb/query.search` call returns.
     pub kb_query_max_search_results: usize,
+    /// Most nodes one `kb/query.search` examines. See `config::OAuthConfig`.
+    pub kb_query_search_max_nodes: usize,
     pub kb_query_max_model_nodes: usize,
     pub kb_query_max_model_ports: usize,
     /// ADR-098, for ADR-113 B7: the `amr`/`acr` values the operator counts as
@@ -1151,6 +1153,7 @@ pub(crate) async fn route_authenticated_request(
             let limits = mae_daemon::kb_query::KbQueryLimits {
                 max_body_bytes: config.kb_query_max_body_bytes,
                 max_scan_nodes: config.kb_query_max_scan_nodes,
+                search_max_nodes: config.kb_query_search_max_nodes,
                 max_search_results: config.kb_query_max_search_results,
                 max_model_nodes: config.kb_query_max_model_nodes,
                 max_model_ports: config.kb_query_max_model_ports,

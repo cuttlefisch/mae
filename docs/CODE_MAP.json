@@ -901,6 +901,10 @@
           "kind": "mod"
         },
         {
+          "name": "text_search",
+          "kind": "mod"
+        },
+        {
           "name": "traverse",
           "kind": "mod"
         },

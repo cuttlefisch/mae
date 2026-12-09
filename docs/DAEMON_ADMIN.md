@@ -257,7 +257,8 @@ kb_query_enabled = true                         # the kb/query.* surface (needs 
 self_issued_tokens_enabled = true               # accept this daemon's own tokens (key mode only)
 self_issued_token_ttl_secs = 3600               # default lifetime of `token mint`
 self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` refuses to exceed
-# kb_query_max_scan_nodes = 500                 # search/agenda/health scan cap — see below
+# kb_query_max_scan_nodes = 500                 # links/titles/agenda/health scan cap — see below
+# kb_query_search_max_nodes = 10000            # kb/query.search scan bound — see below
 # kb_query_max_model_nodes = 25000              # kb/query.floor_model refuses above this — see below
 # kb_query_max_model_ports = 20000              # ... and above this many port rows — see below
 # site_enabled = true                          # the live KB site, GET /kb/<kb-id>/<id> (ADR-119)
@@ -290,10 +291,17 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   load — unparseable, empty, or a certificate that does not match the key, as mid-renewal — is
   **ignored with a warning** and the previous certificate stays in service; handshakes never fail
   because of it. The initial pair at startup must load.
-- **Scan caps are reported, not hidden.** `kb/query.search` (like `links`, `titles`, `agenda` and
-  `health`) examines at most `kb_query_max_scan_nodes` nodes and answers `"truncated": true` (plus
-  the KB's `"total"`) when that cap, rather than the caller's result limit, ended the scan. A
-  `RemoteHub` client reports such a result as partial. Raise the cap for KBs larger than it.
+- **Scan caps are reported, not hidden.** `links`, `titles`, `agenda` and `health` examine at most
+  `kb_query_max_scan_nodes` nodes and answer `"truncated": true` (plus the KB's `"total"`) when that
+  cap, rather than the caller's result limit, ended the scan. A `RemoteHub` client reports such a
+  result as partial. Raise the cap for KBs larger than it.
+- **Search has its own bound.** `kb/query.search` ranks every node it examines, up to
+  `kb_query_search_max_nodes` (default 10,000), and answers `"truncated": true` past it;
+  `kb_query_max_search_results` is one page of results, and `offset` reaches the rest (ADR-053
+  Amendment 1). Each page's search index is cached in memory (at most 64 MiB, keyed by content), so
+  the first search of a KB after a start or a large import is the slow one. Measured in release on a
+  2-core laptop over 10,000 nodes of 2 KB: 3.4 s for the first search, 0.24 s after. The default is
+  not a measured ceiling: set the bound your hardware answers in a time you accept.
 - **The same caps bound the live site.** A KB with more than `kb_query_max_scan_nodes` nodes, or one
   node over `kb_query_max_body_bytes`, is not served by the live site (ADR-119): every page answers
   `503` naming both settings. The site derives a KB once per change and holds it for later requests

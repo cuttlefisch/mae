@@ -69,15 +69,17 @@ find = '''            scan.exhausted = page.len() < want;'''
 replace = '''            scan.exhausted = true;'''
 
 [[mutant]]
-id = "daemon-review-published-search/limit-not-held-in-chunk"
+id = "daemon-review-published-search/limit-ends-the-scan"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(/review::tests::published_search/)"
-ref = "limit stops a chunk"
+ref = "a ranking examines every revision; limit is one page"
 [[mutant.edit]]
 file = "daemon/src/review/published_search.rs"
-find = '''                if scan.results.len() >= scan.bounds.limit {'''
-replace = '''                if false {'''
+find = '''        !self.exhausted && self.scanned < self.bounds.max_scan_nodes'''
+replace = '''        !self.exhausted
+            && self.scanned < self.bounds.max_scan_nodes
+            && self.cands.len() < self.bounds.limit'''
 
 [[mutant]]
 id = "daemon-review-published-search/limit-reads-as-truncated"
@@ -87,8 +89,8 @@ filter = "test(/review::tests::published_search/)"
 ref = "truncated means the cap ended the scan"
 [[mutant.edit]]
 file = "daemon/src/review/published_search.rs"
-find = '''    let truncated = scan.results.len() < bounds.limit && scan.scanned < total;'''
-replace = '''    let truncated = scan.scanned < total;'''
+find = '''    let truncated = !empty && scan.scanned < total;'''
+replace = '''    let truncated = !empty && scan.scanned <= total;'''
 
 [[mutant]]
 id = "daemon-review-published-search/collab-still-refused"

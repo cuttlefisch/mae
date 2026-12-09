@@ -1,24 +1,36 @@
-# kb/query.search matches by Unicode canonical caseless key, in node-id order
-# (daemon/src/seed/tests/search_tests.rs, and its fixture
-# docs/verification/fixtures/kb-search/query_search.json).
+# kb/query.search follows the search rules (mae_kb::text_search; ADR-053
+# Amendment 1): daemon/src/seed/tests/search_tests.rs, and its fixture
+# docs/verification/fixtures/kb-search/query_search.json.
 
 [[mutant]]
-id = "kb-search/lowercase-only"
+id = "kb-search/accents-kept"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(search_matches_by_canonical_caseless_key_and_the_fixture_holds)"
-ref = "a composed query matches decomposed text, and case folds fully"
+ref = "accents fold away: arbol finds árbol"
 [[mutant.edit]]
-file = "daemon/src/kb_query.rs"
-find = '''    let fold = mae_sync::portable_name::fold_key;'''
-replace = '''    let fold = |s: &str| s.to_lowercase();'''
+file = "shared/kb/src/text_search.rs"
+find = '''        .filter(|&m| gc.get(m) != GeneralCategory::NonspacingMark)'''
+replace = '''        .filter(|&m| gc.get(m) != GeneralCategory::NonspacingMark || true)'''
+
+[[mutant]]
+id = "kb-search/index-cache-shared-across-kbs"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_same_content_is_one_entry_and_an_edit_is_another)"
+ref = "the index cache never shares an entry between KBs"
+[[mutant.edit]]
+file = "daemon/src/search_index.rs"
+find = '''    let parts = [kb_id, title, body]'''
+replace = '''    let _ = kb_id;
+    let parts = [title, body]'''
 
 [[mutant]]
 id = "kb-search/scan-order-unsorted"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(search_matches_by_canonical_caseless_key_and_the_fixture_holds)"
-ref = "the scan and its results are in node-id order"
+ref = "the scan is in node-id order, so a cap stops at the same nodes"
 [[mutant.edit]]
 file = "shared/sync/src/kb/collection_core.rs"
 find = '''        nodes.sort_unstable_by(|a, b| a.0.cmp(&b.0));

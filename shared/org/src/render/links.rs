@@ -260,7 +260,16 @@ impl Builder<'_> {
         let no_desc = desc.is_empty() && link.description().is_none() && !self.in_link;
         let target = self.link_target(class, no_desc);
         let shown = match &target {
-            _ if !desc.is_empty() || self.mode == Mode::Text => desc,
+            _ if !desc.is_empty() => desc,
+            // Search text is what the page shows: a web link without a
+            // description shows its URL there (its address, for mailto), so
+            // it is text in its place. Every other link without one (a KB
+            // link, a file, a heading) shows what only a resolver or the
+            // page around it supplies, and is no text.
+            Target::Href(h, None) if self.mode == Mode::Text && !h.starts_with('#') => {
+                vec![text(h.strip_prefix("mailto:").unwrap_or(h))]
+            }
+            _ if self.mode == Mode::Text => desc,
             Target::Href(h, Some(l)) => self.resolved_text(h, l),
             // A same-page link shows what it lands on: the heading's title as
             // rendered (Org shows its number or title), never its own path.

@@ -146,6 +146,7 @@ async fn all_in_force() -> Env {
 async fn bounded(env: &Env, query: &str, limit: usize, max_scan_nodes: usize) -> Value {
     let b = Bounds {
         limit,
+        offset: 0,
         max_scan_nodes,
     };
     search(&env.store, KB, query, b, Some(&env.viewer))
@@ -155,10 +156,11 @@ async fn bounded(env: &Env, query: &str, limit: usize, max_scan_nodes: usize) ->
 }
 
 /// Three nodes cross a chunk boundary (two under test) once each, in
-/// node-id order; `limit` stops at its hits without calling that a
-/// truncation, and the scan cap stops early and says so. Kills: a chunk that
-/// re-reads or skips its boundary node, an off-by-one on either bound, and
-/// `truncated` set by the limit.
+/// node-id order; `limit` is one page of a ranking over every revision
+/// examined, never the end of the scan, and the scan cap stops early and says
+/// so. Kills: a chunk that re-reads or skips its boundary node, an off-by-one
+/// on either bound, a limit that ends the scan, and `truncated` set by the
+/// limit.
 #[tokio::test]
 async fn the_limit_and_the_scan_cap_bound_a_search() {
     let env = all_in_force().await;
@@ -174,6 +176,11 @@ async fn the_limit_and_the_scan_cap_bound_a_search() {
     assert_eq!(
         (hits(&one), one["truncated"].clone()),
         (vec!["n1".to_string()], json!(false))
+    );
+    assert_eq!(
+        (&one["scanned"], &one["matched"], &one["next_offset"]),
+        (&json!(3), &json!(3), &json!(1)),
+        "the limit is a page, not the end of the scan: {one}"
     );
     let capped = bounded(&env, "approved", 10, 2).await;
     assert_eq!(hits(&capped), ["n1", "n2"]);

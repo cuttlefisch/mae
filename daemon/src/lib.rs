@@ -32,6 +32,7 @@ pub mod projector;
 pub mod quota;
 pub mod review;
 pub mod rfc3339;
+pub mod search_index;
 pub mod seed;
 pub mod sign_in;
 pub mod site;

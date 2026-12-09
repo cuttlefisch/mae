@@ -1,7 +1,7 @@
 {
   "$comment": "ADR-113 D5 and Amendment 5, for kb/query.search: the published view, so a reader can search. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, as every kb/query.* method. Identifiers, hashes and times are examples; times are RFC 3339 UTC with milliseconds. Field names and kinds are normative. The working view's rules (docs/verification/fixtures/kb-search/query_search.json) are unchanged.",
   "method": "kb/query.search",
-  "description": "`view` is \"working\" (the default for a member who is not a reader, unchanged) or \"published\". The published view searches each node's in-force revision, by its frozen title and body, under the working view's matching rules (Unicode canonical caseless, accents count, node-id order, excerpt the body's first 200 characters, limit and max_scan_nodes as there). `query` matches title and body only, never a document code: a code is looked up with kb/review.by_code. A node with no in-force revision (never approved, approved and waiting, or derogated) is not in this view: it never matches and is not counted. A reader of a review-enabled KB is always served the published view: with no `view`, or with \"published\"; \"working\" is refused published_view_only, as on get and list. Every count describes the published view: total is the number of nodes with an in-force revision, scanned how many of those the scan examined, so nothing in the answer says whether drafts exist. With review off the published view is the working view, and the answer is the working search's, unchanged: no `view`, and no `revision` on a hit (example 2). An E2E KB is refused e2e_unsupported whatever the view. kb/query.capabilities answers a reader `searchable: true` on a plaintext KB (example 4). Records nothing beyond the activity record's read.",
+  "description": "`view` is \"working\" (the default for a member who is not a reader, unchanged) or \"published\". The published view searches each node's in-force revision, by its frozen title and body, under the working view's rules (docs/verification/fixtures/kb-search/query_search.json: words and phrases folded without case or accents, ranked, an excerpt around the first match, limit and offset paging, the search_max_nodes cap). `query` matches title and body only, never a document code: a code is looked up with kb/review.by_code. A node with no in-force revision (never approved, approved and waiting, or derogated) is not in this view: it never matches and is not counted. A reader of a review-enabled KB is always served the published view: with no `view`, or with \"published\"; \"working\" is refused published_view_only, as on get and list. Every count describes the published view: total is the number of nodes with an in-force revision, scanned how many of those the scan examined, so nothing in the answer says whether drafts exist. With review off the published view is the working view, and the answer is the working search's, unchanged: no `view`, and no `revision` on a hit (example 2). An E2E KB is refused e2e_unsupported whatever the view. kb/query.capabilities answers a reader `searchable: true` on a plaintext KB (example 4). Records nothing beyond the activity record's read.",
   "transport": {
     "http": "POST /",
     "headers": {
@@ -31,7 +31,12 @@
             {
               "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
               "title": "Purchasing procedure",
-              "excerpt": "Registering a new supplier and raising an order.\n",
+              "excerpt": "Registering a new supplier and raising an order.",
+              "highlight": {
+                "before": "Registering a new ",
+                "match": "supplier",
+                "after": " and raising an order."
+              },
               "revision": {
                 "revision_id": "rv-01a7c2-1",
                 "doc_code": "PRO-1",
@@ -43,6 +48,8 @@
               "version": "v-3f1c"
             }
           ],
+          "matched": 1,
+          "next_offset": null,
           "scanned": 4,
           "total": 4,
           "truncated": false,
@@ -71,9 +78,16 @@
             {
               "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
               "title": "Purchasing procedure",
-              "excerpt": "Registering a new supplier and raising an order.\n"
+              "excerpt": "Registering a new supplier and raising an order.",
+              "highlight": {
+                "before": "Registering a new ",
+                "match": "supplier",
+                "after": " and raising an order."
+              }
             }
           ],
+          "matched": 1,
+          "next_offset": null,
           "scanned": 4,
           "total": 4,
           "truncated": false
@@ -101,7 +115,12 @@
             {
               "id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
               "title": "Purchasing procedure",
-              "excerpt": "Registering a new supplier and raising an order.\n",
+              "excerpt": "Registering a new supplier and raising an order.",
+              "highlight": {
+                "before": "Registering a new ",
+                "match": "supplier",
+                "after": " and raising an order."
+              },
               "revision": {
                 "revision_id": "rv-01a7c2-1",
                 "doc_code": "PRO-1",
@@ -113,6 +132,8 @@
               "version": "v-3f1c"
             }
           ],
+          "matched": 1,
+          "next_offset": null,
           "scanned": 500,
           "total": 812,
           "truncated": true,
@@ -148,7 +169,11 @@
     "results[].title": "The frozen revision's title, never the working copy's.",
     "total": "Nodes with an in-force revision in this KB.",
     "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable.",
-    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise. `floor_map` is whether kb/query.floor_model would serve this caller a model of the KB: false for a reader, whom the model is refused."
+    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise. `floor_map` is whether kb/query.floor_model would serve this caller a model of the KB: false for a reader, whom the model is refused.",
+    "results[].excerpt": "Plain text around the first match in the body, cut at spaces, with … where it is cut; the body's start when the page matched by its title or a tag only.",
+    "results[].highlight": "The excerpt split as {before, match, after}; null when the page matched by its title or a tag only.",
+    "matched": "Hits among the revisions examined, over every page of the answer.",
+    "next_offset": "The offset of the next page of hits; null on the last."
   },
   "refusals": [
     {

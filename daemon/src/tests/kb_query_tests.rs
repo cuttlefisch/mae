@@ -33,6 +33,7 @@ pub(super) fn generous_limits() -> KbQueryLimits {
     KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 500,
+        search_max_nodes: 500,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -410,6 +411,7 @@ async fn unencrypted_kb_search_is_capped_and_cannot_full_dump() {
     let tight_limits = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 10, // « N
+        search_max_nodes: 10,
         max_search_results: 5,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -467,6 +469,7 @@ async fn kb_query_get_body_cap_is_enforced_in_bytes_not_chars() {
     let tight_limits = KbQueryLimits {
         max_body_bytes: 10, // deliberately not a multiple of 4
         max_scan_nodes: 500,
+        search_max_nodes: 500,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -528,6 +531,7 @@ async fn kb_query_graph_edge_count_is_capped_even_from_a_single_densely_linked_h
     let tight_limits = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 20, // « LINK_COUNT
+        search_max_nodes: 20,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -644,6 +648,7 @@ async fn kb_query_unreachable_when_disabled() {
         max_request_body_bytes: 1_048_576,
         kb_query_max_body_bytes: 65_536,
         kb_query_max_scan_nodes: 500,
+        kb_query_search_max_nodes: 500,
         kb_query_max_search_results: 20,
         kb_query_max_model_nodes: 20_000,
         kb_query_max_model_ports: 50_000,
@@ -704,6 +709,7 @@ async fn kb_query_enabled_but_no_doc_store_gets_a_distinct_jsonrpc_error() {
         max_request_body_bytes: 1_048_576,
         kb_query_max_body_bytes: 65_536,
         kb_query_max_scan_nodes: 500,
+        kb_query_search_max_nodes: 500,
         kb_query_max_search_results: 20,
         kb_query_max_model_nodes: 20_000,
         kb_query_max_model_ports: 50_000,
@@ -1034,6 +1040,7 @@ fn wide_limits() -> KbQueryLimits {
     KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 500,
+        search_max_nodes: 500,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -1128,6 +1135,7 @@ async fn a_truncated_backlink_scan_says_so_rather_than_reading_as_no_backlinks()
     let tight = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 5, // « the node count
+        search_max_nodes: 5,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -1147,6 +1155,70 @@ async fn a_truncated_backlink_scan_says_so_rather_than_reading_as_no_backlinks()
         "a scan that stopped at the cap MUST report it -- an unflagged empty backlink \
          list is indistinguishable from a node that genuinely has none"
     );
+}
+
+/// B4: a search ranks the whole KB up to its own bound, not the 500 the
+/// other scans stop at. 620 nodes in id order, and the only match is the
+/// last: the default limits find it, and only a bound below its position
+/// misses it, saying so.
+#[tokio::test]
+async fn search_reaches_a_match_past_the_five_hundredth_node() {
+    let doc_store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    let principal = "oauth:viewer@example.com";
+    const N: usize = 620;
+    let spec: Vec<(String, String)> = (0..N)
+        .map(|i| {
+            let title = if i == N - 1 {
+                "Quetzal tardío".to_string()
+            } else {
+                format!("Página {i}")
+            };
+            (format!("n{i:04}"), title)
+        })
+        .collect();
+    let nodes: Vec<(&str, &str, &[&str])> = spec
+        .iter()
+        .map(|(id, t)| (id.as_str(), t.as_str(), &[][..]))
+        .collect();
+    seed_multi_node_kb(&doc_store, &owner, "big-search", principal, &nodes).await;
+    let run = |limits: KbQueryLimits| {
+        let store = &doc_store;
+        async move {
+            extract_result(
+                kb_query::dispatch(
+                    "kb/query.search",
+                    &json!({"kb_id": "big-search", "query": "quetzal tardio"}),
+                    store,
+                    crate::collab_handler::Caller::keyed(Some(principal)),
+                    limits,
+                )
+                .await,
+            )
+        }
+    };
+    let d = KbQueryLimits::default();
+    assert!(
+        d.max_scan_nodes < N,
+        "the other scans' cap must sit below the match"
+    );
+    let found = run(d).await;
+    assert_eq!(
+        found["results"][0]["id"],
+        format!("n{:04}", N - 1),
+        "{found}"
+    );
+    assert_eq!(
+        (found["scanned"].as_u64(), &found["truncated"]),
+        (Some(N as u64), &json!(false))
+    );
+    let capped = run(KbQueryLimits {
+        search_max_nodes: N - 1,
+        ..d
+    })
+    .await;
+    assert_eq!(capped["results"], json!([]), "{capped}");
+    assert_eq!(capped["truncated"], true);
 }
 
 /// An E2E KB cannot answer this server-side, and must say so rather than
@@ -1311,6 +1383,7 @@ async fn titles_returns_the_manifest_in_one_call_and_caps_it() {
     let tight = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 1,
+        search_max_nodes: 1,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -1406,6 +1479,7 @@ async fn search_with(
     let limits = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes,
+        search_max_nodes: max_scan_nodes,
         max_search_results: 1_000,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -1463,26 +1537,28 @@ async fn a_search_that_stops_at_the_scan_cap_reports_truncated() {
     }
 }
 
-/// A search that stopped because it had found `limit` hits is COMPLETE for the
-/// question asked, even when the KB is larger than the cap -- flagging it would
-/// mark every well-served query on a big KB as degraded and teach callers to
-/// ignore the flag.
+/// A search ranks every node up to the cap, so its `limit` never ends the
+/// scan: the page holds `limit` hits, `matched` counts them all, and
+/// `next_offset` says where the rest start. Not truncated: the cap was not
+/// reached, so nothing went unexamined.
 #[tokio::test]
-async fn a_search_satisfied_by_its_limit_is_not_truncated() {
+async fn a_search_examines_past_its_limit_and_pages_the_rest() {
     let principal = "oauth:viewer@example.com";
     let doc_store = fresh_doc_store().await;
     seed_n_matching_nodes(&doc_store, "big-kb", principal, 9).await;
-    let result = search_with(&doc_store, "big-kb", principal, 4, 2).await;
-    assert_eq!(result["results"].as_array().unwrap().len(), 2);
+    let result = search_with(&doc_store, "big-kb", principal, 20, 2).await;
+    assert_eq!(result["results"].as_array().unwrap().len(), 2, "{result}");
+    assert_eq!(
+        result["scanned"],
+        json!(9),
+        "every node, not the first two: {result}"
+    );
+    assert_eq!(result["matched"], json!(9), "{result}");
+    assert_eq!(result["next_offset"], json!(2), "{result}");
     assert_eq!(
         result["truncated"],
         json!(false),
-        "limit reached inside the cap: {result}"
-    );
-    assert_eq!(
-        result["scanned"],
-        json!(2),
-        "scanned must count nodes actually examined, not min(total, cap): {result}"
+        "the cap was not reached: {result}"
     );
 }
 
@@ -1758,6 +1834,7 @@ async fn kb_query_list_page_size_is_capped_by_the_scan_limit() {
     let tight = KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 2,
+        search_max_nodes: 2,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
