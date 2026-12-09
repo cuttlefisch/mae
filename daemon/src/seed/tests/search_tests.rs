@@ -112,6 +112,11 @@ async fn run_cases(store: &crate::doc_store::DocStore, me: &str) -> Vec<Case> {
         ("scan cap reached", q("needle-word"), capped),
         ("an empty query finds nothing", q("  "), d()),
         ("missing query", json!({ "kb_id": KB }), d()),
+        (
+            "an offset that is not a count",
+            json!({ "kb_id": KB, "query": "árbol", "offset": -1 }),
+            d(),
+        ),
     ] {
         let answer = search(store, me, params.clone(), limits).await;
         cases.push((name, params, limits, answer));
@@ -168,6 +173,7 @@ fn assert_rules(cases: &[Case]) {
         (Some(0), &json!(false))
     );
     assert_eq!(at(13)["error"]["kind"], "invalid_params");
+    assert_eq!(at(14)["error"]["kind"], "invalid_params");
 }
 
 /// The fixture: the rules in words, every case, and the non-member's refusal.

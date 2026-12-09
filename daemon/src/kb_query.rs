@@ -805,7 +805,7 @@ async fn search(
                 continue;
             };
             let (title, body, tags) = (doc.title(), doc.body(), doc.tags());
-            let index = crate::search_index::indexed(&title, &body, &tags);
+            let index = crate::search_index::indexed(kb_id, &title, &body, &tags);
             cands.extend(Candidate::of(
                 &node_id,
                 &index,

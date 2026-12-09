@@ -163,7 +163,7 @@ fn examine(scan: &mut Scan, r: &Revision, src: Option<&[u8]>) {
         );
         return;
     };
-    let index = crate::search_index::indexed(&node.title, &node.body, &node.tags);
+    let index = crate::search_index::indexed(&r.kb_id, &node.title, &node.body, &node.tags);
     let found = Found {
         id: r.node_id.clone(),
         title: node.title,

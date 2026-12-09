@@ -4,8 +4,10 @@
 //! without the cache a search of 10,000 pages spends seconds on it every time.
 //!
 //! The key is a SHA-256 of exactly what the index is built from (title, body,
-//! tags), so a hit is the same content by construction: an edit is a new key,
-//! never a stale answer. Nothing invalidates; an old key just stops being
+//! tags), and of the KB it is in, so a hit is the same content by
+//! construction: an edit is a new key, never a stale answer. The KB is in the
+//! key so a search's timing never tells a caller that identical content was
+//! indexed in a KB they cannot read. Nothing invalidates; an old key just stops being
 //! asked for. That is why it is not keyed by the document's state vector,
 //! which a yrs delete does not advance.
 
@@ -33,13 +35,13 @@ fn cache() -> &'static Mutex<Cache> {
     CACHE.get_or_init(Mutex::default)
 }
 
-fn key(title: &str, body: &str, tags: &[String]) -> [u8; 32] {
+fn key(kb_id: &str, title: &str, body: &str, tags: &[String]) -> [u8; 32] {
     let mut h = Sha256::new();
     // Length-prefixed, so no two different inputs hash the same bytes.
-    for part in [title, body]
+    let parts = [kb_id, title, body]
         .into_iter()
-        .chain(tags.iter().map(String::as_str))
-    {
+        .chain(tags.iter().map(String::as_str));
+    for part in parts {
         h.update((part.len() as u64).to_le_bytes());
         h.update(part.as_bytes());
     }
@@ -47,9 +49,10 @@ fn key(title: &str, body: &str, tags: &[String]) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// The index of a page with this `title`, `body` (org source) and `tags`.
-pub fn indexed(title: &str, body: &str, tags: &[String]) -> Arc<Indexed> {
-    let k = key(title, body, tags);
+/// The index of a page of KB `kb_id` with this `title`, `body` (org source)
+/// and `tags`.
+pub fn indexed(kb_id: &str, title: &str, body: &str, tags: &[String]) -> Arc<Indexed> {
+    let k = key(kb_id, title, body, tags);
     // A poisoned lock holds a map that is still whole: every write below is
     // one insert or one clear.
     let lock = || cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -76,22 +79,32 @@ mod tests {
     #[test]
     fn the_same_content_is_one_entry_and_an_edit_is_another() {
         let tags = vec!["t".to_string()];
-        let a = indexed("Título", "Un cuerpo único 7f3a.", &tags);
-        let b = indexed("Título", "Un cuerpo único 7f3a.", &tags);
+        let body = "Un cuerpo único 7f3a.";
+        let a = indexed("kb", "Título", body, &tags);
+        let b = indexed("kb", "Título", body, &tags);
         assert!(
             Arc::ptr_eq(&a, &b),
             "the same content is served from the cache"
         );
-        let edited = indexed("Título", "Un cuerpo único 7f3b.", &tags);
+        let other_kb = indexed("kb2", "Título", body, &tags);
+        assert!(
+            !Arc::ptr_eq(&a, &other_kb),
+            "another KB never shares an entry"
+        );
+        let edited = indexed("kb", "Título", "Un cuerpo único 7f3b.", &tags);
         assert_eq!(edited.body_key, "un cuerpo unico 7f3b.");
-        let retagged = indexed("Título", "Un cuerpo único 7f3a.", &["u".to_string()]);
+        let retagged = indexed("kb", "Título", body, &["u".to_string()]);
         assert_eq!(retagged.tags, ["u"]);
     }
 
     #[test]
     fn fields_do_not_run_into_each_other() {
         let none: [String; 0] = [];
-        assert_ne!(key("ab", "c", &none), key("a", "bc", &none));
-        assert_ne!(key("a", "b", &["c".into()]), key("a", "bc", &none));
+        assert_ne!(key("k", "ab", "c", &none), key("k", "a", "bc", &none));
+        assert_ne!(
+            key("k", "a", "b", &["c".into()]),
+            key("k", "a", "bc", &none)
+        );
+        assert_ne!(key("ka", "b", "c", &none), key("k", "ab", "c", &none));
     }
 }

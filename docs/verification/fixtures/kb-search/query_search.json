@@ -380,6 +380,17 @@
       "params": {
         "kb_id": "seeded"
       }
+    },
+    {
+      "error": {
+        "kind": "invalid_params"
+      },
+      "name": "an offset that is not a count",
+      "params": {
+        "kb_id": "seeded",
+        "offset": -1,
+        "query": "árbol"
+      }
     }
   ],
   "method": "kb/query.search",
