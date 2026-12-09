@@ -1,0 +1,807 @@
+{
+ "$comment": [
+  "Expected answers for kb/query.search, rules S1-S6 of the search plan. Invented content.",
+  "Each page is {id, title, body}; body is org source. Search a page's title and the body's search text as mae-org renders it (mae_org::text): link descriptions but no targets, no drawers, keywords or comments; footnotes, source blocks and decoded entities included; emphasis markers removed. One addition (decided 2026-12-08): a web link (http, https or mailto; bracket, plain or angle) without a description contributes the text the rendered page shows for it, its URL, or its address for mailto, in its place. Any other link without a description (id:, file:, a heading) contributes nothing.",
+  "S2, folding: NFD, full Unicode case folding (mae-names fold_key), then strip every combining mark (Mn), then NFC. So arbol = árbol = ÁRBOL, pinguino = pingüino, strasse = straße, and nino = niño (decided 2026-12-08: ñ folds to n).",
+  "Whitespace: in the text and in the query, any run of whitespace (line breaks and tabs included) is one space. mae-org's text writes a paragraph break as one line break, like a line break inside a paragraph, so a phrase across two paragraphs is not pinned here.",
+  "S1, the query: text between a pair of double quotes is one phrase; the rest is split into words on whitespace; an unpaired quote is ignored; empty terms are dropped. A page matches when every term, folded, is a substring of its folded title or of its folded body text (a term within one of them; different terms may be in different ones). A query with no terms matches nothing.",
+  "S3, ranking: the whole query is its terms, folded, joined by one space. Tier 1: the folded title (trimmed) equals it. Tier 2: the folded title starts with it. Tier 3: every term is in the title. Tier 4: the rest. Within a tier, by folded title (code point order), then by id. The limit (default_limit when a case has none) cuts after ranking.",
+  "S5: first_match is for the first expected page only. Of the terms found in its body text, take the longest by folded length (a quoted phrase is one term); its earliest occurrence, the earliest among terms of that length, is first_match, as the original text in NFC. Null when no term is in the body (the page matched by its title). A longer term found only in the title does not make it null. The excerpt window is not pinned.",
+  "Each case's expected list was written by hand and checked against a separate reference implementation of these rules over mae-org's text; the two agree on every case, and each of fourteen wrong readings of the rules (accents kept, ñ kept apart from n, simple lowercasing, no whitespace collapse, no phrases, empty query matching all, a term spanning title and body, no tiers, any-word title tier, unfolded or reversed ties, limit before ranking, first_match as the earliest of any term or as the longest term overall) fails at least one case, as does searching the raw org source. This file is the source of truth."
+ ],
+ "default_limit": 20,
+ "pages": [
+  {
+   "id": "5e000000-0000-4000-8000-000000000001",
+   "title": "Árbol de decisiones",
+   "body": "Raíz y ramas."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000002",
+   "title": "Notas de campo",
+   "body": "Un a\u0301rbol junto al río."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000003",
+   "title": "Arbol sin tilde",
+   "body": "Escrito sin acento en el título."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000004",
+   "title": "Información pública",
+   "body": "Lo que se publica."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000005",
+   "title": "Atención al público",
+   "body": "Más información en la entrada."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000006",
+   "title": "El niño y la cometa",
+   "body": "Un niño juega en la playa."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000007",
+   "title": "Notas de radio",
+   "body": "La senal llega sin eñe desde el teclado."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000008",
+   "title": "Señal débil",
+   "body": "Hay que mover la antena."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000009",
+   "title": "Montaña alta",
+   "body": "Nieve todo el año."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000010",
+   "title": "Ruta de senderismo",
+   "body": "Subida a la montana, escrita sin eñe."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000011",
+   "title": "El pingüino emperador",
+   "body": "Vive en el hielo."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000012",
+   "title": "Stadtplan",
+   "body": "Die Hauptstraße ist lang."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000013",
+   "title": "Simulacro de incendio",
+   "body": "El procedimiento se repite cada trimestre."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000014",
+   "title": "Procedimiento general",
+   "body": "Cubre el simulacro anual."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000015",
+   "title": "Monthly notes",
+   "body": "We run a fire drill every month."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000016",
+   "title": "Alarm notes",
+   "body": "The fire alarm and the drill are separate things."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000017",
+   "title": "Yearly plan",
+   "body": "We hold a fire\ndrill twice a year."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000018",
+   "title": "Revisión de textos",
+   "body": "Es *muy* importante revisar la ortografía."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000019",
+   "title": "Firewall rules",
+   "body": "Only the listed ports are open."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000020",
+   "title": "Extintor",
+   "body": "Rojo y pesado."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000021",
+   "title": "Extintores del almacén",
+   "body": "Hay seis en total."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000022",
+   "title": "Revisión del extintor",
+   "body": "Cada año, con fecha."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000023",
+   "title": "Plan de planta",
+   "body": "Hay un extintor junto a la puerta."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000024",
+   "title": "EXTINTOR",
+   "body": "Otra página con el mismo título."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000025",
+   "title": "Agua del extintor",
+   "body": "Sirve para fuegos de papel."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000026",
+   "title": "Ánfora y extintor",
+   "body": "Una mezcla rara."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000027",
+   "title": "Zona del extintor",
+   "body": "Pasillo norte."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000028",
+   "title": "Revisión anual",
+   "body": "Incluye cada extintor del edificio."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000029",
+   "title": "Revisión extintor",
+   "body": "Título igual a la consulta."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000030",
+   "title": "Revisión extintor portátil",
+   "body": "El título empieza por la consulta."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000031",
+   "title": "Aves del parque",
+   "body": "Lee [[https://ejemplo.invalid/zorzal][la guía de aves]] antes de salir."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000032",
+   "title": "Fichas",
+   "body": "Ver [[id:5e000000-0000-4000-8000-000000000099][la ficha]] del caso."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000033",
+   "title": "Paleta",
+   "body": ":PROPERTIES:\n:COLOR: verdemar\n:END:\nTexto sin propiedades a la vista."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000034",
+   "title": "Etiquetas",
+   "body": "#+FILETAGS: :lirio:\n#+DESCRIPTION: lirio azul\nCuerpo sin flores."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000035",
+   "title": "Notas al pie",
+   "body": "Texto principal[fn:1].\n# gaviota en un comentario\n\n[fn:1] Nota sobre el albatros."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000036",
+   "title": "Enlaces sueltos",
+   "body": "Ver [[https://ejemplo.invalid/garza]] y https://ejemplo.invalid/garza2 ahora."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000037",
+   "title": "Script de prueba",
+   "body": "#+begin_src sh\necho tortuga\n#+end_src"
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000038",
+   "title": "Desayuno",
+   "body": "Un caf\\eacute{} con leche."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000051",
+   "title": "Mesa de la sala",
+   "body": "Roja y alta, junto a la ventana."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000052",
+   "title": "Referencias",
+   "body": "Ver también [[id:7c000000-0000-4000-8000-000000000001]] para más detalle."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000053",
+   "title": "Contacto",
+   "body": "Escribe a [[mailto:buzon@ejemplo.invalid]] si falta algo."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000054",
+   "title": "Camino a la estación",
+   "body": "Diez minutos andando desde la plaza hasta la estación."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000055",
+   "title": "Notas del barrio",
+   "body": "El camino a la estación está cortado por obras."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000056",
+   "title": "Camino del río",
+   "body": "Pasa cerca de la estación vieja."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000057",
+   "title": "Mapa: camino a la estación",
+   "body": "Con las calles principales."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000058",
+   "title": "Camino a la estación nueva",
+   "body": "Abre el mes que viene."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000059",
+   "title": "Camino",
+   "body": "Sin más."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000039",
+   "title": "Informe largo",
+   "body": "Este párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nLa palabra escondida al final: quetzal."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000040",
+   "title": "Quetzal",
+   "body": "El quetzal vive en el bosque.\n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. \n\nEste párrafo de relleno describe una jornada cualquiera en una oficina inventada: se revisan papeles, se archivan carpetas y se ordena el escritorio antes de salir. "
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000041",
+   "title": "Calendario",
+   "body": "Lunes, martes y miércoles."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000042",
+   "title": "Lista de la compra",
+   "body": "Pan, leche y huevos."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000043",
+   "title": "Meeting minutes",
+   "body": "Nothing was decided."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000044",
+   "title": "Teclado",
+   "body": "Las teclas están gastadas."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000045",
+   "title": "Garden",
+   "body": "Tomatoes and beans."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000046",
+   "title": "Biblioteca",
+   "body": "Libros ordenados por autor."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000047",
+   "title": "Weather",
+   "body": "Cloudy with some sun."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000048",
+   "title": "Cocina",
+   "body": "La receta lleva arroz."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000049",
+   "title": "Viaje",
+   "body": "Tren de las nueve."
+  },
+  {
+   "id": "5e000000-0000-4000-8000-000000000050",
+   "title": "Paint",
+   "body": "Blue walls and white doors."
+  }
+ ],
+ "cases": [
+  {
+   "case": "accent-free query finds every spelling",
+   "rule": "S2",
+   "query": "arbol",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000001",
+    "5e000000-0000-4000-8000-000000000003",
+    "5e000000-0000-4000-8000-000000000002"
+   ],
+   "first_match": null,
+   "why": "1 and 3 start with the folded query (tied, so by folded title); 2 has it only in its body, written decomposed (a + U+0301)."
+  },
+  {
+   "case": "accented query finds the unaccented word",
+   "rule": "S2",
+   "query": "árbol",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000001",
+    "5e000000-0000-4000-8000-000000000003",
+    "5e000000-0000-4000-8000-000000000002"
+   ],
+   "first_match": null,
+   "why": "Folding works both ways: árbol and arbol are the same after folding."
+  },
+  {
+   "case": "capitals fold",
+   "rule": "S2",
+   "query": "ÁRBOL",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000001",
+    "5e000000-0000-4000-8000-000000000003",
+    "5e000000-0000-4000-8000-000000000002"
+   ],
+   "first_match": null,
+   "why": "Case folds with the accent."
+  },
+  {
+   "case": "información without its accent",
+   "rule": "S2",
+   "query": "informacion",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000004",
+    "5e000000-0000-4000-8000-000000000005"
+   ],
+   "first_match": null,
+   "why": "4 in its title (starts with), 5 in its body."
+  },
+  {
+   "case": "ñ folds to n: nino finds niño",
+   "rule": "S2",
+   "query": "nino",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000006"
+   ],
+   "first_match": "niño",
+   "why": "ñ folds to n like any accented letter (decided 2026-12-08)."
+  },
+  {
+   "case": "ñ folds to n: niño finds niño",
+   "rule": "S2",
+   "query": "niño",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000006"
+   ],
+   "first_match": "niño",
+   "why": "Title contains it; the body has it too."
+  },
+  {
+   "case": "ñ both ways: senal",
+   "rule": "S2",
+   "query": "senal",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000008",
+    "5e000000-0000-4000-8000-000000000007"
+   ],
+   "first_match": null,
+   "why": "8's title (Señal débil) starts with it; 7 spells it without ñ in its body."
+  },
+  {
+   "case": "ñ both ways: señal",
+   "rule": "S2",
+   "query": "SEÑAL",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000008",
+    "5e000000-0000-4000-8000-000000000007"
+   ],
+   "first_match": null,
+   "why": "The same pages: Ñ folds to n."
+  },
+  {
+   "case": "ñ both ways: montana",
+   "rule": "S2",
+   "query": "montana",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000009",
+    "5e000000-0000-4000-8000-000000000010"
+   ],
+   "first_match": null,
+   "why": "9's title (Montaña alta) starts with it; 10 has it in its body, without ñ."
+  },
+  {
+   "case": "ñ both ways: montaña",
+   "rule": "S2",
+   "query": "montaña",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000009",
+    "5e000000-0000-4000-8000-000000000010"
+   ],
+   "first_match": null,
+   "why": "The same pages."
+  },
+  {
+   "case": "ü is an accent",
+   "rule": "S2",
+   "query": "pinguino",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000011"
+   ],
+   "first_match": null,
+   "why": "The diaeresis is stripped like any accent."
+  },
+  {
+   "case": "full case folding",
+   "rule": "S2",
+   "query": "HAUPTSTRASSE",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000012"
+   ],
+   "first_match": "Hauptstraße",
+   "why": "fold_key folds ß to ss (full Unicode case folding)."
+  },
+  {
+   "case": "words in any field, any order",
+   "rule": "S1",
+   "query": "simulacro procedimiento",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000014",
+    "5e000000-0000-4000-8000-000000000013"
+   ],
+   "first_match": "simulacro",
+   "why": "Each page has one word in its title and the other in its body: tier 4 for both, so by folded title (procedimiento… before simulacro…). first_match is simulacro: procedimiento is longer but only in 14's title, and a longer term found only in the title does not make it null."
+  },
+  {
+   "case": "word order does not matter",
+   "rule": "S1",
+   "query": "procedimiento simulacro",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000014",
+    "5e000000-0000-4000-8000-000000000013"
+   ],
+   "first_match": "simulacro",
+   "why": "The same set and the same order as the previous case."
+  },
+  {
+   "case": "words apart still match",
+   "rule": "S1",
+   "query": "fire drill",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000016",
+    "5e000000-0000-4000-8000-000000000015",
+    "5e000000-0000-4000-8000-000000000017"
+   ],
+   "first_match": "drill",
+   "why": "Both words in each body; all tier 4, by folded title: alarm, monthly, yearly. first_match is drill, the longer term, though fire comes first."
+  },
+  {
+   "case": "a phrase needs the words together",
+   "rule": "S1",
+   "query": "\"fire drill\"",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000015",
+    "5e000000-0000-4000-8000-000000000017"
+   ],
+   "first_match": "fire drill",
+   "why": "16 has both words apart. 17 has them across a line break inside one paragraph: a run of whitespace, line breaks included, is one space."
+  },
+  {
+   "case": "a phrase across a line break",
+   "rule": "S1",
+   "query": "\"fire drill\" twice",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000017"
+   ],
+   "first_match": "fire\ndrill",
+   "why": "Phrase and word together: only 17 has both. first_match is the original text, with its line break."
+  },
+  {
+   "case": "an unpaired quote is ignored",
+   "rule": "S1",
+   "query": "\"fire drill",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000016",
+    "5e000000-0000-4000-8000-000000000015",
+    "5e000000-0000-4000-8000-000000000017"
+   ],
+   "first_match": "drill",
+   "why": "Without its closing quote there is no phrase: two words."
+  },
+  {
+   "case": "an empty phrase is dropped",
+   "rule": "S1",
+   "query": "\"\" quetzal",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000040",
+    "5e000000-0000-4000-8000-000000000039"
+   ],
+   "first_match": "quetzal",
+   "why": "The same as quetzal alone."
+  },
+  {
+   "case": "a phrase does not span title and body",
+   "rule": "S1",
+   "query": "\"sala roja\"",
+   "expected": [],
+   "why": "51's title ends with sala and its body starts with Roja, but a term must lie within one of them: the title and the body are not one text."
+  },
+  {
+   "case": "words may be split between title and body",
+   "rule": "S1",
+   "query": "sala roja",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000051"
+   ],
+   "first_match": "Roja",
+   "why": "As words, sala is in the title and roja in the body."
+  },
+  {
+   "case": "emphasis markers are not text",
+   "rule": "S1",
+   "query": "\"muy importante\"",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000018"
+   ],
+   "first_match": "muy importante",
+   "why": "The body says *muy* importante; its text is «muy importante»."
+  },
+  {
+   "case": "a word matches inside a longer word",
+   "rule": "S1",
+   "query": "fire",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000019",
+    "5e000000-0000-4000-8000-000000000016",
+    "5e000000-0000-4000-8000-000000000015",
+    "5e000000-0000-4000-8000-000000000017"
+   ],
+   "first_match": null,
+   "why": "Matching is by substring, as today: fire finds Firewall (its title starts with it, tier 2)."
+  },
+  {
+   "case": "title tiers",
+   "rule": "S3",
+   "query": "extintor",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000020",
+    "5e000000-0000-4000-8000-000000000024",
+    "5e000000-0000-4000-8000-000000000021",
+    "5e000000-0000-4000-8000-000000000025",
+    "5e000000-0000-4000-8000-000000000026",
+    "5e000000-0000-4000-8000-000000000022",
+    "5e000000-0000-4000-8000-000000000029",
+    "5e000000-0000-4000-8000-000000000030",
+    "5e000000-0000-4000-8000-000000000027",
+    "5e000000-0000-4000-8000-000000000023",
+    "5e000000-0000-4000-8000-000000000028"
+   ],
+   "first_match": null,
+   "why": "Equal (20, 24: tied, so by id), starts with (21), contains (25, 26, 22, 29, 30, 27: by folded title, so Ánfora sorts as anfora, before revision and zona), body only (23, 28: plan before revision)."
+  },
+  {
+   "case": "the limit cuts after ranking, mid-tier",
+   "rule": "S3",
+   "query": "extintor",
+   "limit": 5,
+   "expected": [
+    "5e000000-0000-4000-8000-000000000020",
+    "5e000000-0000-4000-8000-000000000024",
+    "5e000000-0000-4000-8000-000000000021",
+    "5e000000-0000-4000-8000-000000000025",
+    "5e000000-0000-4000-8000-000000000026"
+   ],
+   "first_match": null,
+   "why": "The first five of the full ranking: the cut falls inside the title-contains tier."
+  },
+  {
+   "case": "limit one",
+   "rule": "S3",
+   "query": "extintor",
+   "limit": 1,
+   "expected": [
+    "5e000000-0000-4000-8000-000000000020"
+   ],
+   "first_match": null,
+   "why": "The best page only."
+  },
+  {
+   "case": "multi-word tiers",
+   "rule": "S3",
+   "query": "revision extintor",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000029",
+    "5e000000-0000-4000-8000-000000000030",
+    "5e000000-0000-4000-8000-000000000022",
+    "5e000000-0000-4000-8000-000000000028"
+   ],
+   "first_match": null,
+   "why": "29's title equals the folded query; 30's starts with it; 22 has both words in its title but not as its start; 28 has revision in its title and extintor only in its body, so tier 4."
+  },
+  {
+   "case": "a link's description is text",
+   "rule": "S6",
+   "query": "\"guia de aves\"",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000031"
+   ],
+   "first_match": "guía de aves",
+   "why": "The description is what a reader sees."
+  },
+  {
+   "case": "a described link's target is not text",
+   "rule": "S6",
+   "query": "zorzal",
+   "expected": [],
+   "why": "zorzal is only in the target of a link that has a description: the reader sees the description."
+  },
+  {
+   "case": "an id link's target is not text",
+   "rule": "S6",
+   "query": "5e000000",
+   "expected": [],
+   "why": "The target id is not text, and neither are the pages' own ids."
+  },
+  {
+   "case": "an id link's description is text",
+   "rule": "S6",
+   "query": "ficha",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000032"
+   ],
+   "first_match": "ficha",
+   "why": "Fichas (title) and la ficha (body)."
+  },
+  {
+   "case": "a drawer is not text",
+   "rule": "S6",
+   "query": "verdemar",
+   "expected": [],
+   "why": "verdemar is only a property value."
+  },
+  {
+   "case": "a drawer's key is not text",
+   "rule": "S6",
+   "query": "color",
+   "expected": [],
+   "why": "COLOR is only a property name, in 33's drawer."
+  },
+  {
+   "case": "keywords are not text",
+   "rule": "S6",
+   "query": "lirio",
+   "expected": [],
+   "why": "lirio is only in #+FILETAGS and #+DESCRIPTION."
+  },
+  {
+   "case": "a comment is not text",
+   "rule": "S6",
+   "query": "gaviota",
+   "expected": [],
+   "why": "gaviota is only in a comment line."
+  },
+  {
+   "case": "a footnote is text",
+   "rule": "S6",
+   "query": "albatros",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000035"
+   ],
+   "first_match": "albatros",
+   "why": "mae-org's text includes footnote definitions."
+  },
+  {
+   "case": "a word only in a bare URL matches",
+   "rule": "S6",
+   "query": "garza",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000036"
+   ],
+   "first_match": "garza",
+   "why": "A web link without a description is read as the page shows it: its URL (decided 2026-12-08)."
+  },
+  {
+   "case": "a description-less id link is no text",
+   "rule": "S6",
+   "query": "7c000000-0000-4000-8000-000000000001",
+   "expected": [],
+   "why": "An id: link without a description contributes nothing: its target is not text."
+  },
+  {
+   "case": "a mailto link without a description reads as its address",
+   "rule": "S6",
+   "query": "buzon",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000053"
+   ],
+   "first_match": "buzon",
+   "why": "The page shows the address, without mailto:."
+  },
+  {
+   "case": "a mailto link's scheme is not text",
+   "rule": "S6",
+   "query": "mailto",
+   "expected": [],
+   "why": "The page does not show mailto:, so neither does the search text."
+  },
+  {
+   "case": "source blocks are text",
+   "rule": "S6",
+   "query": "tortuga",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000037"
+   ],
+   "first_match": "tortuga",
+   "why": "mae-org's text includes a block's code."
+  },
+  {
+   "case": "entities are decoded",
+   "rule": "S6",
+   "query": "cafe",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000038"
+   ],
+   "first_match": "café",
+   "why": "\\eacute{} reads as é."
+  },
+  {
+   "case": "a match deep in a long body",
+   "rule": "S6",
+   "query": "quetzal",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000040",
+    "5e000000-0000-4000-8000-000000000039"
+   ],
+   "first_match": "quetzal",
+   "why": "40's title equals the query; 39 has the word after ~6,000 characters of body."
+  },
+  {
+   "case": "a title typed without its accent ranks first",
+   "rule": "S3",
+   "query": "camino a la estacion",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000054",
+    "5e000000-0000-4000-8000-000000000058",
+    "5e000000-0000-4000-8000-000000000057",
+    "5e000000-0000-4000-8000-000000000056",
+    "5e000000-0000-4000-8000-000000000055"
+   ],
+   "first_match": "estación",
+   "why": "54's title equals the query once folded; 58's starts with it; 57's contains every word; 56 has camino in its title but estacion only in its body, like 55, so both are tier 4, by title. a and la match almost anything: only the ranking keeps the title match first. first_match is estación, the longest term in the body, not the earlier a inside andando."
+  },
+  {
+   "case": "one word across tiers",
+   "rule": "S3",
+   "query": "camino",
+   "expected": [
+    "5e000000-0000-4000-8000-000000000059",
+    "5e000000-0000-4000-8000-000000000054",
+    "5e000000-0000-4000-8000-000000000058",
+    "5e000000-0000-4000-8000-000000000056",
+    "5e000000-0000-4000-8000-000000000057",
+    "5e000000-0000-4000-8000-000000000055"
+   ],
+   "first_match": null,
+   "why": "59 equals; 54, 58, 56 start with it (by folded title); 57 contains it; 55 only in its body."
+  },
+  {
+   "case": "an empty query finds nothing",
+   "rule": "S1",
+   "query": "",
+   "expected": [],
+   "why": "No terms: no results (not every page)."
+  },
+  {
+   "case": "a whitespace query finds nothing",
+   "rule": "S1",
+   "query": "   \t ",
+   "expected": [],
+   "why": "No terms after splitting."
+  },
+  {
+   "case": "only an empty phrase finds nothing",
+   "rule": "S1",
+   "query": "\"\"",
+   "expected": [],
+   "why": "An empty phrase is dropped: no terms."
+  }
+ ]
+}
