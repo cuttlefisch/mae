@@ -191,3 +191,42 @@ answers directly and more simply.
   `oauth::route_authenticated_request` gate directly, asserting a distinct "disabled"
   error (not "method not found") even with an otherwise-valid principal and a real
   `DocStore` available.
+
+## Amendment 1 (2026-12-09): what a search matches, in what order, and how far it looks
+
+`kb/query.search` matched one exact substring, accents counted, in node-id order, stopped at
+its `limit` inside the 500-node scan cap, and excerpted the body's first 200 characters. On a
+real KB of about 1,900 pages, searches people typed found nothing: an accent typed or left out,
+two words not adjacent, a page past position 500. The search rules S1–S6 (B1–B6) were approved
+on 2026-12-08, and `docs/verification/fixtures/search/search.json` is their source of truth.
+Both views (working and published, ADR-113 D5) follow them through one implementation,
+`mae_kb::text_search`.
+
+- **D3a, what matches.** Words and quoted phrases, each a substring of the title or of the
+  body's rendered text (`mae_org::text`: no markup, link targets, drawers, keywords or comments;
+  a web link without a description reads as the URL the page shows). Every term must match.
+  A word written `#name` matches a page tagged `name` (B11).
+- **D3b, folding reverses 64ccefa3.** NFD, full case folding, every nonspacing mark removed,
+  NFC: `arbol` = `árbol`, `nino` = `niño`. That fix kept accents significant ("`arbol` is not
+  `árbol`") on the grounds that it matched names exactly. A name is matched exactly; a search is
+  not. The owner decided ñ folds to n on 2026-12-08.
+- **D3c, ranking.** Title equal to the query, then starting with it, then holding every word,
+  then the rest; within each, folded title, then id.
+- **D3d, paging replaces the stop at `limit` (B10).** A search ranks every node it examines,
+  so `limit` is one page; `offset` moves through the ranking, and the answer gives `matched`
+  and `next_offset`. This does not widen decision 3's full-dump concern: the caller is a reader
+  of the KB, to whom `kb/query.get` and `kb/query.list` already give every node, and an
+  answer carries excerpts, never bodies.
+- **D3e, a bound of its own (B4).** A search examines at most `kb_query_search_max_nodes`
+  nodes, default 10,000, and answers `truncated` past it. The link walks and the live site
+  keep `kb_query_max_scan_nodes`. The default is not a measured ceiling: the owner asked
+  (2026-12-08) for guidance per hardware tier from a benchmark over node count, body size and
+  link count, which is still to be built.
+- **D3f, the excerpt (B5).** Plain text around the first match, with `highlight`
+  `{before, match, after}`; the body's start when the page matched by its title or a tag.
+
+**Cost.** Rendering a body is about 0.15 ms, so each page's folded index is cached by a SHA-256
+of what it was built from: an edit is a new key, never a stale answer. Measured in release on a
+2-core laptop over 10,000 nodes of 2 KB: 3.4 s for the first search, 0.24 s for the next ones.
+The first search's rendering runs on the request's task; moving it off the async workers, or
+warming the cache at startup, is left to the benchmark's findings.
