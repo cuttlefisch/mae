@@ -806,21 +806,25 @@ async fn search(
             };
             let (title, body, tags) = (doc.title(), doc.body(), doc.tags());
             let index = crate::search_index::indexed(kb_id, &title, &body, &tags);
-            cands.extend(Candidate::of(
-                &node_id,
-                &index,
-                &q,
-                (node_id.clone(), title, body, tags),
-            ));
+            cands.extend(Candidate::of(&node_id, &index, &q, node_id.clone()));
         }
     }
-    // Ranked on the index; only the page asked for is rendered for excerpts.
+    // Ranked on the index, holding ids only; the page asked for is read
+    // again and rendered for its excerpts. A node edited in between answers
+    // as it now reads, and drops out if it no longer matches.
     let ranked = mae_kb::text_search::page(cands, bounds.offset, bounds.limit);
-    let hits: Vec<_> = ranked
-        .items
-        .iter()
-        .filter_map(|(id, title, body, tags)| Page::new(id, title, body, tags).hit(&q, ()))
-        .collect();
+    let mut hits = Vec::new();
+    for id in &ranked.items {
+        let node_doc = mae_sync::kb_node_doc_name(kb_id, id);
+        let Ok((state, _sv)) = doc_store.encode_state_and_sv(&node_doc).await else {
+            continue;
+        };
+        let Ok(doc) = KbNodeDoc::from_bytes(&state) else {
+            continue;
+        };
+        let page = Page::new(id, &doc.title(), &doc.body(), &doc.tags());
+        hits.extend(page.hit(&q, ()));
+    }
     // ADR-111 P1: say when the CAP ended the scan with nodes unexamined: its
     // "no hits" must not read like "no hits in this KB". A query with no
     // terms examines nothing and is not truncated.

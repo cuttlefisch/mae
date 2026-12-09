@@ -216,8 +216,17 @@ impl Indexed {
         }
     }
 
-    /// Bytes this index holds, for a cache's bound.
+    /// Bytes this index holds, for a cache's bound: its text, and a
+    /// fixed allowance for the allocations around it (the entry, the
+    /// strings' and the vector's headers, a map slot), so many small pages
+    /// cannot hold far more than the bound counts.
     pub fn weight(&self) -> usize {
+        const PER_ENTRY: usize = 256;
+        const PER_TAG: usize = 32;
+        PER_ENTRY + PER_TAG * self.tags.len() + self.text_bytes()
+    }
+
+    fn text_bytes(&self) -> usize {
         self.title_key.len()
             + self.body_key.len()
             + self.tags.iter().map(String::len).sum::<usize>()
@@ -456,7 +465,8 @@ pub fn excerpt(body: &Folded, range: (usize, usize), context: usize) -> [String;
 }
 
 /// The start of a window that should begin near `at`: the character after
-/// the first space between `at` and `limit`, else `at`.
+/// the first space between `at` and `limit`, else `at`. Never `limit`
+/// itself, which would leave the window nothing before it.
 fn cut_before(o: &[char], at: usize, limit: usize) -> usize {
     if at == 0 {
         return 0;
@@ -464,11 +474,14 @@ fn cut_before(o: &[char], at: usize, limit: usize) -> usize {
     o[at..limit]
         .iter()
         .position(|c| c.is_whitespace())
-        .map_or(at, |p| at + p + 1)
+        .map(|p| at + p + 1)
+        .filter(|&s| s < limit)
+        .unwrap_or(at)
 }
 
 /// The end of a window that should stop near `at`: the last space between
-/// `limit` and `at`, else `at`.
+/// `limit` and `at`, else `at`. Never `limit` itself, which would leave the
+/// window nothing after it.
 fn cut_after(o: &[char], at: usize, limit: usize) -> usize {
     if at >= o.len() {
         return o.len();
@@ -476,16 +489,19 @@ fn cut_after(o: &[char], at: usize, limit: usize) -> usize {
     o[limit..at]
         .iter()
         .rposition(|c| c.is_whitespace())
-        .map_or(at, |p| limit + p)
+        .map(|p| limit + p)
+        .filter(|&e| e > limit)
+        .unwrap_or(at)
 }
 
 /// The first `n` characters of the body text, whitespace runs as one space:
 /// the excerpt of a page that matched by its title or a tag.
 pub fn lead(body: &Folded, n: usize) -> String {
     let o = &body.original;
-    let end = cut_after(o, n.min(o.len()), 0);
+    let start = o.iter().position(|c| !c.is_whitespace()).unwrap_or(o.len());
+    let end = cut_after(o, (start + n).min(o.len()), start);
     let mut out = String::new();
-    for &c in &o[..end] {
+    for &c in &o[start..end] {
         if c.is_whitespace() {
             if !out.is_empty() && !out.ends_with(' ') {
                 out.push(' ');

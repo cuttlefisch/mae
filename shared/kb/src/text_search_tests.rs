@@ -221,3 +221,27 @@ fn a_hit_highlights_its_first_match_or_leads_with_the_body() {
     assert_eq!(h.excerpt, "Sin la palabra.");
     assert!(Page::new("c", "x", "y", &[]).hit(&q, ()).is_none());
 }
+
+/// A window whose only space sits at its edge is cut at its size, never
+/// to nothing: a lead is never a bare "…".
+#[test]
+fn a_cut_never_empties_its_window() {
+    let p = Page::new("a", "t", &format!(" {}", "x".repeat(300)), &[]);
+    let l = lead(&p.body, 200);
+    assert!(l.chars().count() > 100, "{l:?}");
+    let body = format!("{} {} {}", "a".repeat(100), "ruta", "b".repeat(100));
+    let p = Page::new("b", "t", &body, &[]);
+    let m = p.first_match(&Query::parse("ruta")).unwrap();
+    let [before, hit, after] = excerpt(&p.body, m, 30);
+    assert_eq!(hit, "ruta");
+    assert!(
+        before.chars().count() > 20 && after.chars().count() > 20,
+        "{before:?} {after:?}"
+    );
+}
+
+#[test]
+fn an_index_weighs_more_than_its_text() {
+    let i = Indexed::new("", "", &["a".into()]);
+    assert!(i.weight() >= 256 + 32);
+}

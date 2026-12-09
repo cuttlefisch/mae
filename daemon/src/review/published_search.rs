@@ -31,13 +31,37 @@ pub struct Bounds {
     pub max_scan_nodes: usize,
 }
 
-/// A matching in-force revision, as the answer needs it once ranked.
-struct Found {
-    id: String,
-    title: String,
-    body: String,
-    tags: Vec<String>,
-    extra: Value,
+/// The results for `page`, ranked revisions, each read again from its
+/// frozen source (verified, as the scan verified it) and rendered for its
+/// excerpt. A source that fails verification now is left out, never served.
+async fn rendered(
+    store: &DocStore,
+    kb_id: &str,
+    page: Vec<Revision>,
+    q: Query,
+) -> Result<Vec<Value>, McpError> {
+    let kb = kb_id.to_string();
+    store
+        .review_read(move |c| {
+            let mut out = Vec::new();
+            for r in &page {
+                let src = store::source(c, &kb, &r.source_sha256)?;
+                let Some(node) = verified(&r.source_sha256, &r.version, src.as_deref()) else {
+                    continue;
+                };
+                let page = Page::new(&r.node_id, &node.title, &node.body, &node.tags);
+                let Some(hit) = page.hit(&q, ()) else {
+                    continue;
+                };
+                let mut res = crate::kb_query::search_result(&hit);
+                res.insert("version".into(), json!(r.version));
+                res.insert("revision".into(), revision_summary(r));
+                out.push(Value::Object(res));
+            }
+            Ok(out)
+        })
+        .await
+        .map_err(storage_fault)
 }
 
 /// Where a scan stands between read transactions.
@@ -48,9 +72,8 @@ struct Scan {
     total: Option<usize>,
     scanned: usize,
     unavailable: usize,
-    /// Matches waiting to be ranked: the node id, and the frozen title,
-    /// body and tags with the hit's revision fields.
-    cands: Vec<Candidate<Found>>,
+    /// Matches waiting to be ranked, as their revision records only.
+    cands: Vec<Candidate<Revision>>,
     exhausted: bool,
 }
 
@@ -97,21 +120,10 @@ pub async fn search(
     let total = scan.total.unwrap_or(0);
     // As the working search: the cap ended the scan with revisions unexamined.
     let truncated = !empty && scan.scanned < total;
-    // Ranked on the index; only the page asked for is rendered for excerpts.
+    // Ranked on the index, holding revision records only; the page asked for
+    // is read again from its frozen sources and rendered for its excerpts.
     let ranked = mae_kb::text_search::page(scan.cands, bounds.offset, bounds.limit);
-    let q = &scan.query;
-    let results: Vec<Value> = ranked
-        .items
-        .into_iter()
-        .filter_map(|f| Page::new(&f.id, &f.title, &f.body, &f.tags).hit(q, f.extra))
-        .map(|h| {
-            let mut r = crate::kb_query::search_result(&h);
-            if let Value::Object(extra) = &h.extra {
-                r.extend(extra.clone());
-            }
-            Value::Object(r)
-        })
-        .collect();
+    let results = rendered(store, kb_id, ranked.items, scan.query).await?;
     Ok(Some(json!({
         "kb_id": kb_id,
         "view": "published",
@@ -164,16 +176,6 @@ fn examine(scan: &mut Scan, r: &Revision, src: Option<&[u8]>) {
         return;
     };
     let index = crate::search_index::indexed(&r.kb_id, &node.title, &node.body, &node.tags);
-    let found = Found {
-        id: r.node_id.clone(),
-        title: node.title,
-        body: node.body,
-        tags: node.tags,
-        extra: json!({
-            "version": r.version,
-            "revision": revision_summary(r),
-        }),
-    };
     scan.cands
-        .extend(Candidate::of(&r.node_id, &index, &scan.query, found));
+        .extend(Candidate::of(&r.node_id, &index, &scan.query, r.clone()));
 }
