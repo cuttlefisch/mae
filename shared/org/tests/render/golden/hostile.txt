@@ -2,9 +2,10 @@ Hostile "<script>" heading
 Plain <script>alert(1)</script> & text.
 js  data vb
 entity space tab
-protocol-relative quote 
+protocol-relative quote https://x.org/a%3Eb
 newline bidi space in url
  snippet
+https://example.org/i.png
 caption
 code
 Confusable

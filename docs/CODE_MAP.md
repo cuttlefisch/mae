@@ -374,6 +374,7 @@ Source: `shared/kb/src/lib.rs`
 | `resolve` | mod |
 | `store` | mod |
 | `system_kb` | mod |
+| `text_search` | mod |
 | `traverse` | mod |
 | `types` | mod |
 | `watch` | mod |

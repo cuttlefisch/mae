@@ -43,6 +43,10 @@ mae-mcp = { path = "../mcp" }
 mae-org = { path = "../org" }
 # ADR-121: KB types are read by the pure type reader (mae-org + mae-names only).
 mae-kbtypes = { path = "../kbtypes" }
+# The text search's folding (`text_search`): NFD/NFC around a removal of
+# nonspacing marks (`Mn`). Both are already in the tree, through mae-names.
+unicode-normalization = "0.1.26"
+icu_properties = "2.2"
 cozo = { version = "0.7", default-features = false, features = ["rayon"] }
 # Same crate cozo's own `storage-sqlite` uses, so the versions unify and there is
 # no second `links = "sqlite3"` native library (the conflict ADR-012 records

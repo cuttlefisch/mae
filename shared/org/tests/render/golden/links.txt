@@ -2,12 +2,12 @@ Kinds
 KB resolved: Known and  and  and Store form
 KB metadata: Meta Frag Bad rel
 KB unresolved: Has desc and  and 
-Web: Example  
-Mail:  and 
-Images:    described
+Web: Example https://example.org/angle https://example.org/plain
+Mail: a@example.org and b@example.org
+Images: https://example.org/i.png   described
 Other: A file  Shell 
 Local: to kinds     
 Target: 
-Nested: see  known, see 
+Nested: see https://b.org known, see https://c.org
 Same page node
 Linked from itself and .

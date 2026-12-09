@@ -1,0 +1,373 @@
+//! The rules of a KB text search (`kb/query.search`), as pure functions: what
+//! a query means, what of a page is searched, how text folds, which pages
+//! match, in what order, and where the first match in a body is.
+//! `docs/verification/fixtures/search/search.json` is their source of truth.
+//!
+//! - **Text.** A page's title, and its body's search text as mae-org renders
+//!   it ([`mae_org::text`]): link descriptions but no targets, a web link
+//!   without one as the URL the page shows, no drawers, keywords or comments,
+//!   footnotes and source blocks included, entities decoded, markup removed.
+//! - **Folding.** NFD, full Unicode case folding ([`mae_sync::portable_name::fold_key`]),
+//!   every nonspacing mark (`Mn`) removed, NFC. So `arbol` = `árbol` =
+//!   `ÁRBOL`, `nino` = `niño`, `strasse` = `straße`. Any run of whitespace is
+//!   one space. Text folds one character at a time, so a match maps back to
+//!   the text it came from.
+//! - **Query.** Text between a pair of double quotes is one phrase; the rest
+//!   splits on whitespace into words; an unpaired quote is ignored; empty
+//!   terms are dropped. A word written `#name` is a tag term. No terms
+//!   matches nothing.
+//! - **Match.** Every text term is a substring of the folded title or of the
+//!   folded body text (each term within one of them), and every tag term
+//!   names one of the page's tags, folded.
+//! - **Order.** The query's text terms, folded and joined by one space, are
+//!   the whole query. Tier 1: the folded, trimmed title equals it; 2: starts
+//!   with it; 3: holds every text term; 4: the rest. Within a tier, by folded
+//!   title, then id.
+
+use std::cmp::Ordering;
+
+use icu_properties::props::GeneralCategory;
+use icu_properties::CodePointMapData;
+use unicode_normalization::UnicodeNormalization;
+
+/// One term of a query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    /// A word or a quoted phrase, folded.
+    Text(String),
+    /// `#name`: the page has a tag that folds to `name` folded.
+    Tag(String),
+}
+
+/// A parsed query: its terms, in the order written.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Query {
+    pub terms: Vec<Term>,
+}
+
+impl Query {
+    /// `q` read by the rules above.
+    pub fn parse(q: &str) -> Query {
+        fn words(w: &str, terms: &mut Vec<Term>) {
+            for part in w.split_whitespace() {
+                match part.strip_prefix('#') {
+                    Some(tag) => {
+                        let t = fold(tag);
+                        if !t.is_empty() {
+                            terms.push(Term::Tag(t));
+                        }
+                    }
+                    None => terms.push(Term::Text(fold(part))),
+                }
+            }
+        }
+        let mut terms = Vec::new();
+        // Quotes pair from the left; an unpaired last one is ignored.
+        let pieces: Vec<&str> = q.split('"').collect();
+        let paired = if pieces.len().is_multiple_of(2) {
+            pieces.len() - 1
+        } else {
+            pieces.len()
+        };
+        for (i, piece) in pieces.iter().enumerate() {
+            if i % 2 == 1 && i < paired {
+                let phrase = fold(piece);
+                if !phrase.trim().is_empty() {
+                    terms.push(Term::Text(phrase.trim().to_string()));
+                }
+            } else {
+                words(piece, &mut terms);
+            }
+        }
+        terms.retain(|t| !matches!(t, Term::Text(s) if s.is_empty()));
+        Query { terms }
+    }
+
+    /// The folded text terms.
+    pub fn text_terms(&self) -> impl Iterator<Item = &str> {
+        self.terms.iter().filter_map(|t| match t {
+            Term::Text(s) => Some(s.as_str()),
+            Term::Tag(_) => None,
+        })
+    }
+
+    /// The folded tag terms.
+    pub fn tag_terms(&self) -> impl Iterator<Item = &str> {
+        self.terms.iter().filter_map(|t| match t {
+            Term::Tag(s) => Some(s.as_str()),
+            Term::Text(_) => None,
+        })
+    }
+
+    /// The whole query: its text terms joined by one space.
+    pub fn whole(&self) -> String {
+        self.text_terms().collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// `c` folded: NFD, full case folding, nonspacing marks removed, NFC.
+fn fold_char(c: char, out: &mut String) {
+    // ASCII folds to its lowercase and has no marks.
+    if c.is_ascii() {
+        return out.push(c.to_ascii_lowercase());
+    }
+    let gc = CodePointMapData::<GeneralCategory>::new();
+    let folded = mae_sync::portable_name::fold_key(c.encode_utf8(&mut [0; 4]));
+    let kept: String = folded
+        .nfd()
+        .filter(|&m| gc.get(m) != GeneralCategory::NonspacingMark)
+        .collect();
+    out.extend(kept.nfc());
+}
+
+/// `s` folded, whitespace runs as one space.
+pub fn fold(s: &str) -> String {
+    Folded::of(s).text
+}
+
+/// Text folded one character at a time, with where each folded character
+/// came from: `from[i]` is the index, in the NFC text's characters, of the
+/// character folded character `i` belongs to.
+#[derive(Debug, Clone, Default)]
+pub struct Folded {
+    /// The text in NFC.
+    pub original: Vec<char>,
+    /// The folded text.
+    pub text: String,
+    /// Per folded character (not byte), its original character's index.
+    from: Vec<usize>,
+}
+
+impl Folded {
+    pub fn of(s: &str) -> Folded {
+        let original: Vec<char> = s.nfc().collect();
+        let mut text = String::with_capacity(s.len());
+        let mut from = Vec::with_capacity(original.len());
+        let mut in_space = false;
+        for (i, &c) in original.iter().enumerate() {
+            if c.is_whitespace() {
+                if !in_space {
+                    text.push(' ');
+                    from.push(i);
+                }
+                in_space = true;
+                continue;
+            }
+            in_space = false;
+            let before = text.len();
+            fold_char(c, &mut text);
+            let added = text[before..].chars().count();
+            from.extend(std::iter::repeat_n(i, added));
+        }
+        Folded {
+            original,
+            text,
+            from,
+        }
+    }
+
+    /// The original text (NFC) a folded byte range `[start, end)` came from.
+    pub fn original_of(&self, start: usize, end: usize) -> String {
+        let (s, e) = (self.char_index(start), self.char_index(end));
+        if s >= e || e > self.from.len() {
+            return String::new();
+        }
+        let (a, b) = (self.from[s], self.from[e - 1]);
+        self.original[a..=b].iter().collect()
+    }
+
+    /// The original character range a folded byte range covers.
+    pub fn original_range(&self, start: usize, end: usize) -> (usize, usize) {
+        let (s, e) = (self.char_index(start), self.char_index(end));
+        if s >= e || e > self.from.len() {
+            return (0, 0);
+        }
+        (self.from[s], self.from[e - 1] + 1)
+    }
+
+    fn char_index(&self, byte: usize) -> usize {
+        self.text[..byte].chars().count()
+    }
+}
+
+/// A page as the search reads it.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub id: String,
+    pub title: String,
+    /// The folded title, trimmed.
+    pub title_key: String,
+    /// The body's search text, folded, with its map back.
+    pub body: Folded,
+    /// The page's tags, folded.
+    pub tags: Vec<String>,
+}
+
+impl Page {
+    /// `id`, `title` and `body` (org source) read by the rules above.
+    pub fn new(id: &str, title: &str, body_org: &str, tags: &[String]) -> Page {
+        Page {
+            id: id.to_string(),
+            title: title.to_string(),
+            title_key: fold(title).trim().to_string(),
+            body: Folded::of(&body_text(body_org)),
+            tags: tags.iter().map(|t| fold(t)).collect(),
+        }
+    }
+
+    /// Whether every term of `q` matches, and `q` has a term.
+    pub fn matches(&self, q: &Query) -> bool {
+        !q.terms.is_empty()
+            && q.terms.iter().all(|t| match t {
+                Term::Text(s) => self.title_key.contains(s) || self.body.text.contains(s),
+                Term::Tag(s) => self.tags.iter().any(|t| t == s),
+            })
+    }
+
+    /// The tier of a matching page (1 best, 4 rest).
+    pub fn tier(&self, q: &Query) -> u8 {
+        let whole = q.whole();
+        let mut text = q.text_terms().peekable();
+        if text.peek().is_none() {
+            return 4;
+        }
+        if self.title_key == whole {
+            1
+        } else if self.title_key.starts_with(&whole) {
+            2
+        } else if text.all(|t| self.title_key.contains(t)) {
+            3
+        } else {
+            4
+        }
+    }
+
+    /// The first match in the body: of the text terms found in it, the
+    /// longest by folded length, at its earliest occurrence, the earliest
+    /// among terms of that length. As the folded byte range of the body.
+    /// `None` when no text term is in the body (the page matched by title or
+    /// tag only).
+    pub fn first_match(&self, q: &Query) -> Option<(usize, usize)> {
+        let mut best: Option<(usize, usize, usize)> = None; // (len, start, end)
+        for t in q.text_terms() {
+            let Some(at) = self.body.text.find(t) else {
+                continue;
+            };
+            let len = t.chars().count();
+            let better = match best {
+                None => true,
+                Some((l, s, _)) => len > l || (len == l && at < s),
+            };
+            if better {
+                best = Some((len, at, at + t.len()));
+            }
+        }
+        best.map(|(_, s, e)| (s, e))
+    }
+}
+
+/// The search text of a body written in org: mae-org's.
+pub fn body_text(body_org: &str) -> String {
+    let doc = mae_org::parse(body_org, &mae_org::ParseOptions::default());
+    let sem = mae_org::semantics(&doc);
+    mae_org::text(&doc, &sem)
+}
+
+/// `pages` that match `q`, best first.
+pub fn rank<'a>(pages: impl IntoIterator<Item = &'a Page>, q: &Query) -> Vec<&'a Page> {
+    let mut hits: Vec<(u8, &Page)> = pages
+        .into_iter()
+        .filter(|p| p.matches(q))
+        .map(|p| (p.tier(q), p))
+        .collect();
+    hits.sort_by(|(ta, a), (tb, b)| order(*ta, a, *tb, b));
+    hits.into_iter().map(|(_, p)| p).collect()
+}
+
+fn order(ta: u8, a: &Page, tb: u8, b: &Page) -> Ordering {
+    ta.cmp(&tb)
+        .then_with(|| a.title_key.cmp(&b.title_key))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
+/// A window of the body's text around `range` (a folded byte range), as
+/// `[before, match, after]` in the original text with whitespace runs as one
+/// space, at most `context` characters each side, cut at a space when one is
+/// near.
+pub fn excerpt(body: &Folded, range: (usize, usize), context: usize) -> [String; 3] {
+    let (s, e) = body.original_range(range.0, range.1);
+    let o = &body.original;
+    let start = cut_before(o, s.saturating_sub(context), s);
+    let end = cut_after(o, (e + context).min(o.len()), e);
+    let squash = |cs: &[char]| -> String {
+        let mut out = String::new();
+        for &c in cs {
+            if c.is_whitespace() {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let mut before = squash(&o[start..s]);
+    if start > 0 {
+        before = format!("…{}", before.trim_start());
+    }
+    let mut after = squash(&o[e..end]);
+    if end < o.len() {
+        after = format!("{}…", after.trim_end());
+    }
+    [before, squash(&o[s..e]), after]
+}
+
+/// The start of a window that should begin near `at`: the character after
+/// the first space between `at` and `limit`, else `at`.
+fn cut_before(o: &[char], at: usize, limit: usize) -> usize {
+    if at == 0 {
+        return 0;
+    }
+    o[at..limit]
+        .iter()
+        .position(|c| c.is_whitespace())
+        .map_or(at, |p| at + p + 1)
+}
+
+/// The end of a window that should stop near `at`: the last space between
+/// `limit` and `at`, else `at`.
+fn cut_after(o: &[char], at: usize, limit: usize) -> usize {
+    if at >= o.len() {
+        return o.len();
+    }
+    o[limit..at]
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(at, |p| limit + p)
+}
+
+/// The first `n` characters of the body text, whitespace runs as one space:
+/// the excerpt of a page that matched by its title or a tag.
+pub fn lead(body: &Folded, n: usize) -> String {
+    let o = &body.original;
+    let end = cut_after(o, n.min(o.len()), 0);
+    let mut out = String::new();
+    for &c in &o[..end] {
+        if c.is_whitespace() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    if end < o.len() {
+        out = format!("{}…", out.trim_end());
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "text_search_tests.rs"]
+mod tests;
