@@ -2,10 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.295] - 2026-12-09
+
+
+
+
+### Bug Fixes
+
+- A reader's capabilities say floor_map false ([cabb6b5](https://github.com/cuttlefisch/mae/commit/cabb6b571818eccc01493eb3e0d956593270249b))
+
+### Daemon
+
+- Kb/query.capabilities says floor_map, whether the floor model is served ([737a233](https://github.com/cuttlefisch/mae/commit/737a233ce56265e1782e2415368773fdff07c769))
+
 ## [0.14.294] - 2026-12-08
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.294 ([af7abcd](https://github.com/cuttlefisch/mae/commit/af7abcdf88e085a0f97dd69e51af178c6c9ada78))
 
 ### Verify
 
