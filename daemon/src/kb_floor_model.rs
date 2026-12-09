@@ -246,13 +246,44 @@ fn rejected(n: usize) -> String {
     }
 }
 
-/// The map type: the one named, or the KB's only `:MAP: in` type.
-fn map_type<'a>(map: &'a Loaded, named: Option<&str>) -> Result<&'a KbType, McpError> {
-    let maps: Vec<&KbType> = map
-        .types
+/// The KB's usable `:MAP: in` types: what [`map_type`] chooses among, and
+/// what [`declares_map`] asks about, so the two never disagree.
+fn map_types(map: &Loaded) -> Vec<&KbType> {
+    map.types
         .iter()
         .filter(|t| t.map == Some(MapRole::In))
-        .collect();
+        .collect()
+}
+
+/// `kb/query.capabilities`' `floor_map`: whether `kb_id` is a map this
+/// daemon serves a model of. It reads the KB as [`floor_model`] reads it
+/// (every node, the same type reading, under the same `max_model_nodes`
+/// cap) and asks for at least one usable `:MAP: in` type, so a KB is a map
+/// here exactly when the model can choose a map type (naming one, when it
+/// has several). The caller is already gated; an E2E KB and a reader of a
+/// review-enabled KB are never asked, as `floor_model` refuses both. A map
+/// above the cap is not offered, as its model would be refused; tied KBs
+/// still count against the model's cap when it is drawn.
+pub(crate) async fn declares_map(
+    doc_store: &DocStore,
+    kb_id: &str,
+    coll: &mae_sync::kb::KbCollectionDoc,
+    max_model_nodes: usize,
+) -> bool {
+    let ids: BTreeSet<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
+    let mut budget = Budget {
+        used: 0,
+        max: max_model_nodes,
+    };
+    match load(doc_store, kb_id, &ids, &mut budget).await {
+        Ok(map) => !map_types(&map).is_empty(),
+        Err(_) => false,
+    }
+}
+
+/// The map type: the one named, or the KB's only `:MAP: in` type.
+fn map_type<'a>(map: &'a Loaded, named: Option<&str>) -> Result<&'a KbType, McpError> {
+    let maps = map_types(map);
     match (named, maps.as_slice()) {
         (Some(n), _) => map.types.iter().find(|t| t.id == n).ok_or_else(|| {
             McpError::invalid_params(

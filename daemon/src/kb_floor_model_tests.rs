@@ -932,3 +932,167 @@ async fn measure_floor_model_ports_at_size() {
         hwm()
     );
 }
+
+// ---- `kb/query.capabilities`' `floor_map` never disagrees with the model ----
+
+async fn caps_as(
+    w: &World,
+    who: &str,
+    kb: &str,
+    max: usize,
+) -> Result<Value, mae_mcp::protocol::McpError> {
+    kb_query::dispatch(
+        "kb/query.capabilities",
+        &json!({"kb_id": kb}),
+        &w.store,
+        crate::collab_handler::Caller::keyed(Some(who)),
+        limits(max),
+    )
+    .await
+}
+
+/// `who`'s `floor_map` for `kb`, asserted to agree with whether the model
+/// is served to `who` (named `ty`, when the KB has several map types). A
+/// caller refused one is refused the other. `None` when both are refused.
+async fn floor_map_agrees(
+    w: &World,
+    who: &str,
+    kb: &str,
+    max: usize,
+    ty: Option<&str>,
+) -> Option<bool> {
+    let caps = caps_as(w, who, kb, max).await;
+    let params = match ty {
+        Some(t) => json!({"kb_id": kb, "type": t}),
+        None => json!({"kb_id": kb}),
+    };
+    let model = kb_query::dispatch(
+        "kb/query.floor_model",
+        &params,
+        &w.store,
+        crate::collab_handler::Caller::keyed(Some(who)),
+        limits(max),
+    )
+    .await;
+    let Ok(caps) = caps else {
+        assert!(
+            model.is_err(),
+            "capabilities refused, the model served: {model:?}"
+        );
+        return None;
+    };
+    let floor_map = caps["floor_map"].as_bool().expect("floor_map is a boolean");
+    assert_eq!(
+        floor_map,
+        model.is_ok(),
+        "floor_map {floor_map} for {kb}, the model {model:?}"
+    );
+    Some(floor_map)
+}
+
+#[tokio::test]
+async fn floor_map_says_exactly_when_the_model_is_served() {
+    let w = world(None).await;
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, MAP, 20_000, None).await,
+        Some(true)
+    );
+    // A KB that declares no map.
+    assert_eq!(
+        floor_map_agrees(&w, &w.owner, RESTRICTED, 20_000, None).await,
+        Some(false)
+    );
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, DESIGNS, 20_000, None).await,
+        Some(false)
+    );
+    // A stranger is refused both, and learns nothing of what the KB declares.
+    let stranger = fp("stranger");
+    assert_eq!(
+        floor_map_agrees(&w, &stranger, MAP, 20_000, None).await,
+        None
+    );
+    // Above the node cap the model is refused, so the map is not offered.
+    assert_eq!(floor_map_agrees(&w, &w.me, MAP, 3, None).await, Some(false));
+}
+
+#[tokio::test]
+async fn an_empty_map_is_still_a_map() {
+    let w = world(None).await;
+    let ty: Vec<Node> = nodes("map")
+        .into_iter()
+        .filter(|n| n.kind_str() == "kb-type")
+        .collect();
+    assert_eq!(ty.len(), 1, "the estate's map KB holds one type note");
+    const EMPTY: &str = "e5a70000-0000-4000-8000-0000000000e0";
+    put_kb(&w.store, EMPTY, &w.me, &[], &ty).await;
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, EMPTY, 20_000, None).await,
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn a_broken_map_type_is_no_map() {
+    let w = world(None).await;
+    let text = std::fs::read_to_string(estate_dir().join("map/type-estate-map.org"))
+        .unwrap()
+        .replace(":TYPE_VERSION: 1", ":TYPE_VERSION: one");
+    let mut map = nodes("map");
+    map.retain(|n| n.kind_str() != "kb-type");
+    map.push(whole_type_note(&text));
+    const BROKEN: &str = "e5a70000-0000-4000-8000-0000000000b0";
+    put_kb(&w.store, BROKEN, &w.me, &[], &map).await;
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, BROKEN, 30_000, None).await,
+        Some(false)
+    );
+}
+
+#[tokio::test]
+async fn a_reader_of_a_review_enabled_map_is_offered_no_map() {
+    let w = world(None).await;
+    let reader = fp("reader");
+    let mut coll = crate::collab_handler::load_collection(&w.store, MAP)
+        .await
+        .unwrap();
+    coll.upsert_member(&reader, "reader", Role::Viewer);
+    w.store
+        .share_doc(
+            &format!("kbc:{MAP}"),
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    enable_review(&w, MAP, &w.me).await;
+    assert_eq!(
+        floor_map_agrees(&w, &reader, MAP, 20_000, None).await,
+        Some(false)
+    );
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, MAP, 20_000, None).await,
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn two_map_types_are_a_map_whose_model_names_one() {
+    let w = world(None).await;
+    let text = std::fs::read_to_string(estate_dir().join("map/type-estate-map.org"))
+        .unwrap()
+        .replace(":ID: type:estate-map", ":ID: type:other-map");
+    let other = whole_type_note(&text);
+    let mut map = nodes("map");
+    map.push(other);
+    const TWO: &str = "e5a70000-0000-4000-8000-0000000000c0";
+    put_kb(&w.store, TWO, &w.me, &[], &map).await;
+    // The model needs one named; named, it is served, and the map is offered.
+    let model = model_as(&w, &w.me, TWO, 30_000).await.unwrap_err();
+    assert!(model.message.contains("name one"), "{}", model.message);
+    let named = Some("type:estate-map");
+    assert_eq!(
+        floor_map_agrees(&w, &w.me, TWO, 30_000, named).await,
+        Some(true)
+    );
+}
