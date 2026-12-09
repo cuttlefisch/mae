@@ -157,7 +157,8 @@
         "result": {
           "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
           "encryption": "none",
-          "searchable": true
+          "searchable": true,
+          "floor_map": false
         }
       }
     }
@@ -168,7 +169,7 @@
     "results[].title": "The frozen revision's title, never the working copy's.",
     "total": "Nodes with an in-force revision in this KB.",
     "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable.",
-    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise.",
+    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise. `floor_map` is whether kb/query.floor_model would serve this caller a model of the KB: false for a reader, whom the model is refused.",
     "results[].excerpt": "Plain text around the first match in the body, cut at spaces, with … where it is cut; the body's start when the page matched by its title or a tag only.",
     "results[].highlight": "The excerpt split as {before, match, after}; null when the page matched by its title or a tag only.",
     "matched": "Hits among the revisions examined, over every page of the answer.",

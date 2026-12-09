@@ -269,7 +269,10 @@ async fn member_dispatch(
     let published = method == "kb/query.get" && crate::review::published::wants_published(params)?;
 
     match method {
-        "kb/query.capabilities" => capabilities(doc_store, &kb_id, principal).await,
+        "kb/query.capabilities" => {
+            let map_cap = Some(limits.max_model_nodes);
+            capabilities(doc_store, &kb_id, principal, map_cap).await
+        }
         // ADR-113 D5: a revision, whatever its state, by its id.
         "kb/query.get" if names_revision(params) => {
             crate::review::query_get_revision(
@@ -353,8 +356,9 @@ async fn reader_dispatch(
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
     match method {
-        // A reader's search is the published view's, so `searchable` stands.
-        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal).await,
+        // A reader's search is the published view's, so `searchable` stands;
+        // the floor model is refused to a reader, so `floor_map` is false.
+        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal, None).await,
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, kb_id, caller, params).await
@@ -632,16 +636,27 @@ async fn my_kbs(doc_store: &DocStore, principal: Option<&str>) -> Result<Value, 
     Ok(json!({ "kbs": kbs }))
 }
 
+/// `floor_map` is true when `kb/query.floor_model` would serve this caller
+/// a model of this KB (`kb_floor_model::declares_map`). `map_cap` is the
+/// model's node cap, or `None` for a caller the model is refused to.
 async fn capabilities(
     doc_store: &DocStore,
     kb_id: &str,
     principal: Option<&str>,
+    map_cap: Option<usize>,
 ) -> Result<Value, McpError> {
-    let (_coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
+    let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
+    let floor_map = match map_cap {
+        Some(cap) if encryption != Encryption::E2e => {
+            crate::kb_floor_model::declares_map(doc_store, kb_id, &coll, cap).await
+        }
+        _ => false,
+    };
     Ok(json!({
         "kb_id": kb_id,
         "encryption": encryption.as_str(),
         "searchable": matches!(encryption, Encryption::None),
+        "floor_map": floor_map,
     }))
 }
 
