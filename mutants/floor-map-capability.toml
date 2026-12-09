@@ -1,0 +1,44 @@
+# `kb/query.capabilities`' `floor_map` (asked by mae-web, 2026-12-09): true
+# exactly when `kb/query.floor_model` would serve this caller a model. It
+# reports on an access-gated surface, so one mutant per guard, each caught by
+# the pairing tests in daemon/src/kb_floor_model_tests.rs. Format:
+# tools/mutate/README.md.
+
+[[mutant]]
+id = "floor-map-capability/any-kb-is-a-map"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(floor_map_says_exactly_when_the_model_is_served)"
+ref = "a KB without a :MAP: in type is no map"
+[[mutant.edit]]
+file = "daemon/src/kb_floor_model.rs"
+find = '''        Ok(map) => !map_types(&map).is_empty(),'''
+replace = '''        Ok(map) => !map_types(&map).is_empty() || true,'''
+
+[[mutant]]
+id = "floor-map-capability/reader-offered-a-map"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_of_a_review_enabled_map_is_offered_no_map)"
+ref = "a reader of a review-enabled KB is refused the model, so offered no map"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal, None).await,'''
+replace = '''        "kb/query.capabilities" => {
+            capabilities(doc_store, kb_id, principal, Some(limits.max_model_nodes)).await
+        }'''
+
+[[mutant]]
+id = "floor-map-capability/cap-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(floor_map_says_exactly_when_the_model_is_served)"
+ref = "a map above the model's node cap is not offered"
+[[mutant.edit]]
+file = "daemon/src/kb_floor_model.rs"
+find = '''        max: max_model_nodes,
+    };
+    match load(doc_store, kb_id, &ids, &mut budget).await {'''
+replace = '''        max: max_model_nodes.max(usize::MAX),
+    };
+    match load(doc_store, kb_id, &ids, &mut budget).await {'''
