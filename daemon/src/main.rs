@@ -715,6 +715,7 @@ async fn spawn_oauth_listener(
         max_request_body_bytes: config.oauth.max_request_body_bytes,
         kb_query_max_body_bytes: config.oauth.kb_query_max_body_bytes,
         kb_query_max_scan_nodes: config.oauth.kb_query_max_scan_nodes,
+        kb_query_search_max_nodes: config.oauth.kb_query_search_max_nodes,
         kb_query_max_search_results: config.oauth.kb_query_max_search_results,
         kb_query_max_model_nodes: config.oauth.kb_query_max_model_nodes,
         kb_query_max_model_ports: config.oauth.kb_query_max_model_ports,

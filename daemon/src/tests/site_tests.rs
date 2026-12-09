@@ -1185,6 +1185,7 @@ async fn a_review_enabled_kb_is_not_served() {
     let limits = mae_daemon::kb_query::KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 50,
+        search_max_nodes: 50,
         max_search_results: 20,
         max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,

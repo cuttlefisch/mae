@@ -35,7 +35,14 @@ fn corpus() -> Vec<(&'static str, String)> {
             page(NFD, "Notas", "Un a\u{301}rbol genealógico.\n"),
         ),
         ("c.org", page(SHARP_S, "Straße", "Ein Weg.\n")),
-        ("d.org", page(PLAIN, "Plain", "Un arbol sin tilde.\n")),
+        (
+            "d.org",
+            page(
+                PLAIN,
+                "Plain",
+                "#+filetags: :ruta:\nUn *arbol* sin tilde.\n",
+            ),
+        ),
         (
             "e.org",
             page(LONG, "Long", &format!("{filler}needle-word al final.\n")),
@@ -83,27 +90,27 @@ type Case = (&'static str, Value, KbQueryLimits, Value);
 async fn run_cases(store: &crate::doc_store::DocStore, me: &str) -> Vec<Case> {
     let d = KbQueryLimits::default;
     let capped = KbQueryLimits {
-        max_scan_nodes: 2,
+        search_max_nodes: 2,
         ..d()
     };
     let q = |query: &str| json!({ "kb_id": KB, "query": query });
+    let paged =
+        |offset: u64| json!({ "kb_id": KB, "query": "árbol", "limit": 1, "offset": offset });
     let mut cases: Vec<Case> = Vec::new();
     for (name, params, limits) in [
-        (
-            "composed query, composed and decomposed text",
-            q("árbol"),
-            d(),
-        ),
+        ("accents and case fold, ranked", q("árbol"), d()),
         ("case folds", q("ÁRBOL"), d()),
-        ("accents count", q("arbol"), d()),
+        ("a query without its accent", q("arbol"), d()),
         ("full case folding", q("STRASSE"), d()),
-        ("match past the excerpt", q("needle-word"), d()),
-        (
-            "limit",
-            json!({ "kb_id": KB, "query": "árbol", "limit": 1 }),
-            d(),
-        ),
+        ("the excerpt is around the match", q("needle-word"), d()),
+        ("a page of one", paged(0), d()),
+        ("the next page", paged(1), d()),
+        ("the last page", paged(2), d()),
+        ("a phrase", q("\"arbol genealogico\""), d()),
+        ("words in any field", q("genealogico notas"), d()),
+        ("a tag", q("#ruta"), d()),
         ("scan cap reached", q("needle-word"), capped),
+        ("an empty query finds nothing", q("  "), d()),
         ("missing query", json!({ "kb_id": KB }), d()),
     ] {
         let answer = search(store, me, params.clone(), limits).await;
@@ -116,33 +123,51 @@ async fn run_cases(store: &crate::doc_store::DocStore, me: &str) -> Vec<Case> {
 /// The rules, asserted on the answers before they become the fixture.
 fn assert_rules(cases: &[Case]) {
     let at = |i: usize| &cases[i].3;
-    assert_eq!(ids(at(0)), [ACCENT, NFD], "NFC query, NFC and NFD text");
-    assert_eq!(at(1)["result"], at(0)["result"], "case-insensitive");
-    assert_eq!(ids(at(2)), [PLAIN], "accent-sensitive");
+    let r = |i: usize| &at(i)["result"];
+    // Title start first, then the body matches by title: Notas, Plain.
+    assert_eq!(ids(at(0)), [ACCENT, NFD, PLAIN], "folded and ranked");
+    assert_eq!(r(1), r(0), "case-insensitive");
+    assert_eq!(r(2), r(0), "accent-insensitive");
     assert_eq!(ids(at(3)), [SHARP_S], "ß folds to ss");
-    let long = &at(4)["result"]["results"][0];
+    let long = &r(4)["results"][0];
     assert_eq!(long["id"], LONG);
+    assert_eq!(long["highlight"]["match"], "needle-word");
     let excerpt = long["excerpt"].as_str().unwrap();
-    assert_eq!(
-        excerpt.chars().count(),
-        200,
-        "the body's first 200 characters"
-    );
-    assert!(!excerpt.contains("needle-word"), "not the match's context");
-    assert_eq!(ids(at(5)), [ACCENT], "the first by node id");
-    assert_eq!(
-        at(5)["result"]["truncated"],
-        false,
-        "the limit, not the cap"
-    );
-    let cap = &at(6)["result"];
-    assert_eq!(ids(at(6)), Vec::<&str>::new());
+    assert!(excerpt.starts_with('…') && excerpt.contains("needle-word al final."));
+    // The decomposed body's match comes back as written, in NFC.
+    assert_eq!(r(0)["results"][1]["highlight"]["match"], "árbol");
+    // Markup is not text: `*arbol*` reads as `arbol`.
+    assert_eq!(r(0)["results"][2]["excerpt"], "Un arbol sin tilde.");
+    // A title-only match has no highlight.
+    assert_eq!(r(0)["results"][0]["highlight"], Value::Null);
+    // Paging walks the ranking, and says where the next page starts.
+    for (i, id, next) in [
+        (5, ACCENT, json!(1)),
+        (6, NFD, json!(2)),
+        (7, PLAIN, Value::Null),
+    ] {
+        assert_eq!(ids(at(i)), [id], "page {i}");
+        assert_eq!(r(i)["next_offset"], next, "page {i}");
+        assert_eq!(r(i)["matched"], 3, "page {i}");
+        assert_eq!(r(i)["truncated"], false, "page {i}");
+    }
+    assert_eq!(ids(at(8)), [NFD], "a phrase");
+    assert_eq!(ids(at(9)), [NFD], "one word in the title, one in the body");
+    assert_eq!(ids(at(10)), [PLAIN], "a tag");
+    assert_eq!(r(10)["results"][0]["highlight"], Value::Null);
+    let cap = r(11);
+    assert_eq!(ids(at(11)), Vec::<&str>::new());
     assert_eq!(
         (cap["scanned"].as_u64(), cap["total"].as_u64()),
         (Some(2), Some(5))
     );
     assert_eq!(cap["truncated"], true, "the cap ended the scan");
-    assert_eq!(at(7)["error"]["kind"], "invalid_params");
+    assert_eq!(ids(at(12)), Vec::<&str>::new());
+    assert_eq!(
+        (r(12)["scanned"].as_u64(), &r(12)["truncated"]),
+        (Some(0), &json!(false))
+    );
+    assert_eq!(at(13)["error"]["kind"], "invalid_params");
 }
 
 /// The fixture: the rules in words, every case, and the non-member's refusal.
@@ -151,18 +176,18 @@ fn fixture(cases: &[Case], refused: &Value) -> Value {
     json!({
         "method": "kb/query.search",
         "rules": [
-            "A node matches when its title or its body contains the query, both compared by Unicode canonical caseless matching (NFD, full case folding, NFC; no locale): case and normalization do not count, accents do.",
-            "Results are in node-id order, not ranked.",
-            "excerpt is the body's first 200 characters, not the text around the match.",
-            "limit defaults to and is clamped to the operator's max_search_results, and to at least 1.",
-            "The scan examines at most max_scan_nodes nodes, in node-id order. truncated is true only when that cap, not limit, ended the scan; scanned and total say how far it got.",
+            "Which pages match, and in what order, follows docs/verification/fixtures/search/search.json: words and quoted phrases, every one in the title or in the body's rendered text (no markup, link targets, drawers, keywords or comments); case, accents and ñ fold away (arbol = árbol, nino = niño); a word written #name matches a page tagged name.",
+            "Ranked over every node examined: the title equal to the query, then starting with it, then holding every word, then the rest; within each, by folded title, then id.",
+            "excerpt is plain text around the first match in the body, cut at spaces, with … where it is cut. highlight splits it as {before, match, after}; null when the page matched by its title or a tag only, and the excerpt is then the body's start.",
+            "limit is one page: it defaults to and is clamped to the operator's max_search_results, and to at least 1. offset (default 0) is where the page starts in the ranking; next_offset is the next page's, null on the last. matched counts every hit among the nodes examined.",
+            "The scan examines at most search_max_nodes nodes (the operator's kb_query_search_max_nodes, default 10,000), in node-id order. truncated is true when that cap ended the scan with nodes unexamined; scanned and total say how far it got. A query with no terms examines nothing and finds nothing.",
             "An E2E-encrypted KB is refused with kind e2e_unsupported before any node is read.",
             "A caller who cannot read the KB is refused, and the refusal names no node.",
         ],
         "cases": cases.iter().map(|(name, params, limits, answer)| {
             let mut c = json!({ "name": name, "params": params });
-            if limits.max_scan_nodes != d().max_scan_nodes {
-                c["max_scan_nodes"] = json!(limits.max_scan_nodes);
+            if limits.search_max_nodes != d().search_max_nodes {
+                c["search_max_nodes"] = json!(limits.search_max_nodes);
             }
             c.as_object_mut().unwrap().extend(answer.as_object().unwrap().clone());
             c

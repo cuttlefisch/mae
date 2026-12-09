@@ -62,6 +62,7 @@ pub(super) fn limits() -> KbQueryLimits {
     KbQueryLimits {
         max_body_bytes: 65_536,
         max_scan_nodes: 50,
+        search_max_nodes: 50,
         max_search_results: 20,
         max_model_nodes: crate::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
         max_model_ports: crate::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,

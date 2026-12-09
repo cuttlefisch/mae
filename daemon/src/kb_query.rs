@@ -133,12 +133,22 @@ pub(crate) use node_fields::{blob_url, content_fields};
 /// Was 64 KiB, which truncated real notes (the largest measured: 320 KB).
 pub const DEFAULT_MAX_BODY_BYTES: usize = 10_485_760;
 
+/// `KbQueryLimits::search_max_nodes`' default. Not a measured ceiling:
+/// an operator sets the bound their hardware holds (`docs/DAEMON_ADMIN.md`).
+pub const DEFAULT_SEARCH_MAX_NODES: usize = 10_000;
+
 /// Per-call caps (ADR-053 decision 3) — config-driven (principle #7), never
 /// hardcoded; threaded in from `OAuthConfig`'s `kb_query_*` fields.
 #[derive(Debug, Clone, Copy)]
 pub struct KbQueryLimits {
     pub max_body_bytes: usize,
     pub max_scan_nodes: usize,
+    /// Most nodes one `kb/query.search` examines (B4): a search ranks the
+    /// whole KB, so it reads every node up to this bound, and says
+    /// `truncated` past it. Its own bound, not `max_scan_nodes`, which also
+    /// caps the link walks and the site.
+    pub search_max_nodes: usize,
+    /// Most results one page of `kb/query.search` returns; `offset` pages on.
     pub max_search_results: usize,
     /// Most nodes `kb/query.floor_model` reads (the map's and its tied KBs'
     /// together) before it refuses: a model is never partial.
@@ -161,6 +171,7 @@ impl Default for KbQueryLimits {
         KbQueryLimits {
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             max_scan_nodes: 500,
+            search_max_nodes: DEFAULT_SEARCH_MAX_NODES,
             max_search_results: 20,
             max_model_nodes: crate::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
             max_model_ports: crate::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
@@ -283,8 +294,7 @@ async fn member_dispatch(
                     return Ok(v);
                 }
             }
-            let (limit, n) = (bounds.limit, bounds.max_scan_nodes);
-            search(doc_store, &kb_id, &query, limit, principal, n).await
+            search(doc_store, &kb_id, &query, bounds, principal).await
         }
         "kb/query.graph" => {
             let reading = reading_param(params)?;
@@ -295,7 +305,7 @@ async fn member_dispatch(
     }
 }
 
-/// A search's `limit`, clamped, and the scan cap.
+/// A search's `limit`, clamped, its `offset` (default 0), and the scan cap.
 fn search_bounds(
     params: &Value,
     limits: KbQueryLimits,
@@ -309,9 +319,11 @@ fn search_bounds(
         // instead of returning one result.
         .min(limits.max_search_results)
         .max(1);
+    let offset = optional_u64(params, "offset")?.map_or(0, saturating_usize);
     Ok(crate::review::published_search::Bounds {
         limit,
-        max_scan_nodes: limits.max_scan_nodes,
+        offset,
+        max_scan_nodes: limits.search_max_nodes,
     })
 }
 
@@ -759,10 +771,10 @@ async fn search(
     doc_store: &DocStore,
     kb_id: &str,
     query: &str,
-    limit: usize,
+    bounds: crate::review::published_search::Bounds,
     principal: Option<&str>,
-    max_scan_nodes: usize,
 ) -> Result<Value, McpError> {
+    use mae_kb::text_search::{Candidate, Page, Query};
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
 
     if !matches!(encryption, Encryption::None) {
@@ -774,53 +786,74 @@ async fn search(
         )));
     }
 
-    // Unicode canonical caseless matching, the same key everywhere MAE
-    // compares names: a query typed composed (NFC, as browsers send it)
-    // matches text stored decomposed (NFD, as macOS writes it), and case
-    // folds fully (`ß` matches `SS`). Accents still count: `arbol` is not
-    // `árbol`. `str::to_lowercase` did neither.
-    let fold = mae_sync::portable_name::fold_key;
-    let needle = fold(query);
+    // The search rules (`mae_kb::text_search`): words and phrases, folded
+    // without case or accents, over the title and the body's rendered text,
+    // ranked over every node examined. So the scan never stops at `limit`.
+    let q = Query::parse(query);
     let nodes = coll.list_nodes(); // Vec<(node_id, title)>
     let total = nodes.len();
     let mut scanned = 0usize;
-    let mut results = Vec::new();
-    for (node_id, _manifest_title) in nodes.into_iter().take(max_scan_nodes) {
-        if results.len() >= limit {
-            break;
-        }
-        scanned += 1;
-        let node_doc = mae_sync::kb_node_doc_name(kb_id, &node_id);
-        let Ok((state, _sv)) = doc_store.encode_state_and_sv(&node_doc).await else {
-            continue; // a manifest entry with no materialized doc yet -- skip, not an error
-        };
-        let Ok(doc) = KbNodeDoc::from_bytes(&state) else {
-            continue;
-        };
-        let title = doc.title();
-        let body = doc.body();
-        if fold(&title).contains(&needle) || fold(&body).contains(&needle) {
-            let excerpt: String = body.chars().take(200).collect();
-            results.push(json!({
-                "id": node_id,
-                "title": title,
-                "excerpt": excerpt,
-            }));
+    let mut cands = Vec::new();
+    if !q.terms.is_empty() {
+        for (node_id, _manifest_title) in nodes.into_iter().take(bounds.max_scan_nodes) {
+            scanned += 1;
+            let node_doc = mae_sync::kb_node_doc_name(kb_id, &node_id);
+            let Ok((state, _sv)) = doc_store.encode_state_and_sv(&node_doc).await else {
+                continue; // a manifest entry with no materialized doc yet -- skip, not an error
+            };
+            let Ok(doc) = KbNodeDoc::from_bytes(&state) else {
+                continue;
+            };
+            let (title, body, tags) = (doc.title(), doc.body(), doc.tags());
+            let index = crate::search_index::indexed(&title, &body, &tags);
+            cands.extend(Candidate::of(
+                &node_id,
+                &index,
+                &q,
+                (node_id.clone(), title, body, tags),
+            ));
         }
     }
-
-    // ADR-111 P1: say when the CAP -- not the caller's `limit` -- ended the scan.
-    // A search that found `limit` hits answered the question asked; one that ran
-    // out of scan budget with nodes left unexamined did not, and without this
-    // flag its "no hits" reads exactly like "no hits in this KB".
-    let truncated = results.len() < limit && scanned < total;
+    // Ranked on the index; only the page asked for is rendered for excerpts.
+    let ranked = mae_kb::text_search::page(cands, bounds.offset, bounds.limit);
+    let hits: Vec<_> = ranked
+        .items
+        .iter()
+        .filter_map(|(id, title, body, tags)| Page::new(id, title, body, tags).hit(&q, ()))
+        .collect();
+    // ADR-111 P1: say when the CAP ended the scan with nodes unexamined: its
+    // "no hits" must not read like "no hits in this KB". A query with no
+    // terms examines nothing and is not truncated.
+    let truncated = !q.terms.is_empty() && scanned < total;
+    let results: Vec<Value> = hits
+        .iter()
+        .map(|h| Value::Object(search_result(h)))
+        .collect();
     Ok(json!({
         "kb_id": kb_id,
         "results": results,
+        "matched": ranked.matched,
+        "next_offset": ranked.next_offset,
         "scanned": scanned,
         "total": total,
         "truncated": truncated,
     }))
+}
+
+/// One search result's common fields, either view: `excerpt` is plain text,
+/// `highlight` splits it around the match (null when the page matched by
+/// its title or a tag only).
+pub(crate) fn search_result<T>(h: &mae_kb::text_search::Hit<T>) -> serde_json::Map<String, Value> {
+    let highlight = h
+        .highlight
+        .as_ref()
+        .map(|[before, m, after]| json!({"before": before, "match": m, "after": after}));
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), json!(h.id));
+    out.insert("title".into(), json!(h.title));
+    out.insert("excerpt".into(), json!(h.excerpt));
+    out.insert("highlight".into(), highlight.unwrap_or(Value::Null));
+    out
 }
 
 /// ADR-067 Phase C: narrow, fingerprint-scoped E2E content-key delivery for a

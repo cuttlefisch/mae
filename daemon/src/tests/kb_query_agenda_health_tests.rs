@@ -208,6 +208,7 @@ async fn a_capped_agenda_reports_truncation() {
 
     let tight = KbQueryLimits {
         max_scan_nodes: 2,
+        search_max_nodes: 2,
         ..generous_limits()
     };
     let result = kb_query::dispatch(
@@ -270,6 +271,7 @@ async fn a_capped_health_report_withholds_orphans_instead_of_inventing_them() {
 
     let tight = KbQueryLimits {
         max_scan_nodes: 1,
+        search_max_nodes: 1,
         ..generous_limits()
     };
     let result = kb_query::dispatch(

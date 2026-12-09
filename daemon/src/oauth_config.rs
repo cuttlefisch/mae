@@ -190,8 +190,13 @@ pub struct OAuthConfig {
     /// `kb_query_max_search_results` below (a cap on the *scan*, not just
     /// the returned count).
     pub kb_query_max_scan_nodes: usize,
-    /// Cap on the number of results a single `kb/query.search` call returns.
+    /// Cap on the number of results one page of `kb/query.search` returns.
     pub kb_query_max_search_results: usize,
+    /// Most nodes one `kb/query.search` examines. A search ranks the whole
+    /// KB, so it reads every node up to this bound and answers `truncated`
+    /// past it. Separate from `kb_query_max_scan_nodes`, which also caps the
+    /// link walks and the live site. Default 10,000: not a measured ceiling.
+    pub kb_query_search_max_nodes: usize,
     /// Most nodes `kb/query.floor_model` reads, the map KB's and its tied
     /// KBs' together, before it refuses (never truncates: a partial map is
     /// drawn wrong). The default comes from a measurement
@@ -357,6 +362,7 @@ impl OAuthConfig {
         mae_daemon::kb_query::KbQueryLimits {
             max_body_bytes: self.kb_query_max_body_bytes,
             max_scan_nodes: self.kb_query_max_scan_nodes,
+            search_max_nodes: self.kb_query_search_max_nodes,
             max_search_results: self.kb_query_max_search_results,
             max_model_nodes: self.kb_query_max_model_nodes,
             max_model_ports: self.kb_query_max_model_ports,
@@ -403,6 +409,7 @@ impl Default for OAuthConfig {
             kb_query_max_body_bytes: mae_daemon::kb_query::DEFAULT_MAX_BODY_BYTES,
             kb_query_max_scan_nodes: 500,
             kb_query_max_search_results: 20,
+            kb_query_search_max_nodes: mae_daemon::kb_query::DEFAULT_SEARCH_MAX_NODES,
             kb_query_max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
             kb_query_max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
             max_connections: 256,

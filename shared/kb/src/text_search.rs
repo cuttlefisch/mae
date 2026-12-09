@@ -190,36 +190,44 @@ impl Folded {
     }
 }
 
-/// A page as the search reads it.
-#[derive(Debug, Clone)]
-pub struct Page {
-    pub id: String,
-    pub title: String,
+/// What matching and ranking read of a page: its folded title, body text
+/// and tags. Small enough to keep for a whole KB; built once per content.
+#[derive(Debug, Clone, Default)]
+pub struct Indexed {
     /// The folded title, trimmed.
     pub title_key: String,
-    /// The body's search text, folded, with its map back.
-    pub body: Folded,
+    /// The body's search text, folded.
+    pub body_key: String,
     /// The page's tags, folded.
     pub tags: Vec<String>,
 }
 
-impl Page {
-    /// `id`, `title` and `body` (org source) read by the rules above.
-    pub fn new(id: &str, title: &str, body_org: &str, tags: &[String]) -> Page {
-        Page {
-            id: id.to_string(),
-            title: title.to_string(),
+impl Indexed {
+    /// `title`, `body` (org source) and `tags` read by the rules above.
+    pub fn new(title: &str, body_org: &str, tags: &[String]) -> Indexed {
+        Indexed::with_body_key(title, fold(&body_text(body_org)), tags)
+    }
+
+    fn with_body_key(title: &str, body_key: String, tags: &[String]) -> Indexed {
+        Indexed {
             title_key: fold(title).trim().to_string(),
-            body: Folded::of(&body_text(body_org)),
+            body_key,
             tags: tags.iter().map(|t| fold(t)).collect(),
         }
+    }
+
+    /// Bytes this index holds, for a cache's bound.
+    pub fn weight(&self) -> usize {
+        self.title_key.len()
+            + self.body_key.len()
+            + self.tags.iter().map(String::len).sum::<usize>()
     }
 
     /// Whether every term of `q` matches, and `q` has a term.
     pub fn matches(&self, q: &Query) -> bool {
         !q.terms.is_empty()
             && q.terms.iter().all(|t| match t {
-                Term::Text(s) => self.title_key.contains(s) || self.body.text.contains(s),
+                Term::Text(s) => self.title_key.contains(s) || self.body_key.contains(s),
                 Term::Tag(s) => self.tags.iter().any(|t| t == s),
             })
     }
@@ -240,6 +248,40 @@ impl Page {
         } else {
             4
         }
+    }
+}
+
+/// A page as the search reads it: its index, and its body text with the map
+/// back to it, for the excerpt.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub id: String,
+    pub title: String,
+    pub index: Indexed,
+    /// The body's search text, folded, with its map back.
+    pub body: Folded,
+}
+
+impl Page {
+    /// `id`, `title`, `body` (org source) and `tags` read by the rules above.
+    pub fn new(id: &str, title: &str, body_org: &str, tags: &[String]) -> Page {
+        let body = Folded::of(&body_text(body_org));
+        Page {
+            id: id.to_string(),
+            title: title.to_string(),
+            index: Indexed::with_body_key(title, body.text.clone(), tags),
+            body,
+        }
+    }
+
+    /// Whether every term of `q` matches, and `q` has a term.
+    pub fn matches(&self, q: &Query) -> bool {
+        self.index.matches(q)
+    }
+
+    /// The tier of a matching page (1 best, 4 rest).
+    pub fn tier(&self, q: &Query) -> u8 {
+        self.index.tier(q)
     }
 
     /// The first match in the body: of the text terms found in it, the
@@ -264,6 +306,27 @@ impl Page {
         }
         best.map(|(_, s, e)| (s, e))
     }
+
+    /// This page as a hit for `q`, if it matches.
+    pub fn hit<T>(&self, q: &Query, extra: T) -> Option<Hit<T>> {
+        if !self.matches(q) {
+            return None;
+        }
+        let highlight = self
+            .first_match(q)
+            .map(|m| excerpt(&self.body, m, EXCERPT_CONTEXT));
+        let excerpt = match &highlight {
+            Some(parts) => parts.concat(),
+            None => lead(&self.body, EXCERPT_LEAD),
+        };
+        Some(Hit {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            excerpt,
+            highlight,
+            extra,
+        })
+    }
 }
 
 /// The search text of a body written in org: mae-org's.
@@ -275,19 +338,88 @@ pub fn body_text(body_org: &str) -> String {
 
 /// `pages` that match `q`, best first.
 pub fn rank<'a>(pages: impl IntoIterator<Item = &'a Page>, q: &Query) -> Vec<&'a Page> {
-    let mut hits: Vec<(u8, &Page)> = pages
+    let cands = pages
         .into_iter()
-        .filter(|p| p.matches(q))
-        .map(|p| (p.tier(q), p))
+        .filter_map(|p| Candidate::of(&p.id, &p.index, q, p))
         .collect();
-    hits.sort_by(|(ta, a), (tb, b)| order(*ta, a, *tb, b));
-    hits.into_iter().map(|(_, p)| p).collect()
+    page(cands, 0, usize::MAX).items
 }
 
-fn order(ta: u8, a: &Page, tb: u8, b: &Page) -> Ordering {
-    ta.cmp(&tb)
-        .then_with(|| a.title_key.cmp(&b.title_key))
-        .then_with(|| a.id.cmp(&b.id))
+/// Characters of body text kept on each side of a match in an excerpt.
+pub const EXCERPT_CONTEXT: usize = 80;
+/// Characters of body text in the excerpt of a page that matched by its
+/// title or a tag only.
+pub const EXCERPT_LEAD: usize = 200;
+
+/// One matching page, as an answer gives it.
+#[derive(Debug, Clone)]
+pub struct Hit<T> {
+    pub id: String,
+    pub title: String,
+    /// Plain text, whitespace runs as one space: around the first match, or
+    /// the body's start when the body holds no text term.
+    pub excerpt: String,
+    /// The excerpt split as `[before, match, after]`, when the body holds a
+    /// text term. Joined, they are `excerpt`.
+    pub highlight: Option<[String; 3]>,
+    /// What the caller's view adds to a result (a revision, say).
+    pub extra: T,
+}
+
+/// A matching page waiting to be ranked, carrying what the caller needs to
+/// answer for it once it is on the page asked for.
+#[derive(Debug, Clone)]
+pub struct Candidate<T> {
+    tier: u8,
+    title_key: String,
+    id: String,
+    pub item: T,
+}
+
+impl<T> Candidate<T> {
+    /// Page `id` as a candidate for `q`, if its index matches.
+    pub fn of(id: &str, index: &Indexed, q: &Query, item: T) -> Option<Candidate<T>> {
+        index.matches(q).then(|| Candidate {
+            tier: index.tier(q),
+            title_key: index.title_key.clone(),
+            id: id.to_string(),
+            item,
+        })
+    }
+}
+
+/// One page of an answer.
+#[derive(Debug, Clone)]
+pub struct Ranked<T> {
+    /// The items from `offset`, at most `limit`, best first.
+    pub items: Vec<T>,
+    /// How many pages matched, over every page examined.
+    pub matched: usize,
+    /// The `offset` of the next page, when there are more.
+    pub next_offset: Option<usize>,
+}
+
+/// `cands` ranked (tier, then folded title, then id), then
+/// `[offset, offset + limit)` of them.
+pub fn page<T>(mut cands: Vec<Candidate<T>>, offset: usize, limit: usize) -> Ranked<T> {
+    cands.sort_by(|a, b| order((a.tier, &a.title_key, &a.id), (b.tier, &b.title_key, &b.id)));
+    let matched = cands.len();
+    let end = offset.saturating_add(limit).min(matched);
+    let next_offset = (end < matched).then_some(end);
+    let items = if offset >= matched {
+        Vec::new()
+    } else {
+        cands.drain(offset..end).map(|c| c.item).collect()
+    };
+    Ranked {
+        items,
+        matched,
+        next_offset,
+    }
+}
+
+fn order(a: (u8, &str, &str), b: (u8, &str, &str)) -> Ordering {
+    a.cmp(&b)
 }
 
 /// A window of the body's text around `range` (a folded byte range), as

@@ -140,3 +140,84 @@ fn the_lead_cuts_at_a_space() {
     assert_eq!(lead(&p.body, 10), "uno dos…");
     assert_eq!(lead(&p.body, 100), "uno dos tres cuatro");
 }
+
+/// Paging walks the same ranked list the fixture pins, without gaps or
+/// repeats, and says when it is done.
+#[test]
+fn pages_cover_the_ranking_once_in_order() {
+    let d: Value = serde_json::from_str(include_str!(
+        "../../../docs/verification/fixtures/search/search.json"
+    ))
+    .unwrap();
+    let pages: Vec<Page> = d["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let s = |k: &str| p[k].as_str().unwrap();
+            Page::new(s("id"), s("title"), s("body"), &[])
+        })
+        .collect();
+    let q = Query::parse("extintor");
+    let want: Vec<&str> = rank(&pages, &q).iter().map(|p| p.id.as_str()).collect();
+    assert!(want.len() > 3, "the case must span pages");
+    let cands = || -> Vec<Candidate<&str>> {
+        pages
+            .iter()
+            .filter_map(|p| Candidate::of(&p.id, &p.index, &q, p.id.as_str()))
+            .collect()
+    };
+    for limit in 1..=want.len() + 1 {
+        let mut got = Vec::new();
+        let mut offset = Some(0);
+        while let Some(o) = offset {
+            let r = page(cands(), o, limit);
+            assert_eq!(r.matched, want.len());
+            assert!(r.items.len() <= limit);
+            got.extend(r.items);
+            offset = r.next_offset;
+        }
+        assert_eq!(got, want, "limit {limit}");
+    }
+    // Past the end: nothing, and no next page.
+    let r = page(cands(), want.len() + 5, 3);
+    assert!(r.items.is_empty() && r.next_offset.is_none());
+}
+
+/// The light index a cache keeps answers as the whole page does.
+#[test]
+fn the_index_alone_matches_and_ranks_as_the_page() {
+    let p = Page::new(
+        "a",
+        "Camino a la Auditoría",
+        "Un *texto* con [[https://x.org][enlace]].",
+        &["ruta".into()],
+    );
+    let i = Indexed::new(
+        "Camino a la Auditoría",
+        "Un *texto* con [[https://x.org][enlace]].",
+        &["ruta".into()],
+    );
+    assert_eq!(
+        (&i.title_key, &i.body_key, &i.tags),
+        (&p.index.title_key, &p.index.body_key, &p.index.tags)
+    );
+    assert_eq!(i.body_key, "un texto con enlace.");
+}
+
+#[test]
+fn a_hit_highlights_its_first_match_or_leads_with_the_body() {
+    let q = Query::parse("ruta");
+    let body = Page::new("a", "Otro", "La  RUTA\tnorte.", &[]);
+    let h = body.hit(&q, ()).unwrap();
+    assert_eq!(
+        h.highlight,
+        Some(["La ".into(), "RUTA".into(), " norte.".into()])
+    );
+    assert_eq!(h.excerpt, "La RUTA norte.");
+    let title = Page::new("b", "Ruta", "Sin la palabra.", &[]);
+    let h = title.hit(&q, ()).unwrap();
+    assert_eq!(h.highlight, None);
+    assert_eq!(h.excerpt, "Sin la palabra.");
+    assert!(Page::new("c", "x", "y", &[]).hit(&q, ()).is_none());
+}

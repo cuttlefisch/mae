@@ -146,6 +146,7 @@ async fn all_in_force() -> Env {
 async fn bounded(env: &Env, query: &str, limit: usize, max_scan_nodes: usize) -> Value {
     let b = Bounds {
         limit,
+        offset: 0,
         max_scan_nodes,
     };
     search(&env.store, KB, query, b, Some(&env.viewer))
