@@ -185,6 +185,7 @@ pub const METHODS: &[&str] = &[
     "kb/query.my_kbs",
     "kb/query.capabilities",
     "kb/query.get",
+    "kb/query.resolve",
     "kb/query.revisions",
     "kb/query.search",
     "kb/query.graph",
@@ -288,6 +289,16 @@ async fn member_dispatch(
             crate::review::query_revisions(doc_store, &kb_id, caller, params).await
         }
         "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
+        "kb/query.resolve" => {
+            let id = required_node_id(params)?;
+            if crate::review::published::wants_published(params)? {
+                let found = crate::review::published::resolve(doc_store, &kb_id, &id, principal);
+                if let Some(v) = found.await? {
+                    return Ok(v);
+                }
+            }
+            resolve(doc_store, &kb_id, &id, principal).await
+        }
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
             let bounds = search_bounds(params, limits)?;
@@ -373,7 +384,17 @@ async fn reader_dispatch(
             )
             .await
         }
-        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),
+        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {
+            refused()
+        }
+        "kb/query.resolve" => {
+            p?;
+            let id = required_node_id(params)?;
+            match crate::review::published::resolve(doc_store, kb_id, &id, principal).await? {
+                Some(v) => Ok(v),
+                None => refused(),
+            }
+        }
         "kb/query.get" => {
             p?;
             let node_id = required_node_id(params)?;
@@ -702,6 +723,29 @@ async fn get(
         o.insert("anchor".into(), Value::from(a));
     }
     Ok(out)
+}
+
+/// `kb/query.resolve` in the working view (G2.1): the node `id` names, by its
+/// own id or by a headline id inside it (ADR-121 D10), without its content:
+/// `{node_id, anchor}`, `anchor` being `id` when it named a place inside the
+/// node and null otherwise.
+///
+/// The same gates and the same refusals as [`get`], in the same order, so an
+/// id no node of the KB holds and an id the caller may not see (a node of
+/// another KB on this daemon) are one answer, byte for byte, and a caller
+/// refused the KB is refused whatever the id.
+async fn resolve(
+    doc_store: &DocStore,
+    kb_id: &str,
+    id: &str,
+    principal: Option<&str>,
+) -> Result<Value, McpError> {
+    let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
+    let (node_id, anchor) = through_anchor(doc_store, kb_id, id, &coll, encryption).await?;
+    collab_handler::require_node_in_kb(doc_store, kb_id, &node_id, Some(&coll))
+        .await
+        .map_err(McpError::from)?;
+    Ok(json!({ "node_id": node_id, "anchor": anchor }))
 }
 
 /// [`get`] for a KB `load_gated` already admitted the caller to.

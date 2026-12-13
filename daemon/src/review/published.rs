@@ -75,9 +75,7 @@ pub async fn get(
     }
     // #1148: no published node of that id; a headline id inside one may be.
     let Some((_, revision)) = super::published_anchors::locate(store, kb_id, node_id).await? else {
-        return Err(McpError::node_not_in_kb(format!(
-            "node '{node_id}' has no published revision in KB '{kb_id}'"
-        )));
+        return Err(not_published(kb_id, node_id));
     };
     let mut reply = revision_reply(store, &g, kb_id, &revision, None, max_body_bytes).await?;
     // As the working view answers it: present only when the id named a place
@@ -86,6 +84,42 @@ pub async fn get(
         o.insert("anchor".into(), json!(node_id));
     }
     Ok(Some(reply))
+}
+
+/// An id the published view does not hold: never published, a draft only,
+/// or no node at all are one answer, so it says nothing of what exists.
+fn not_published(kb_id: &str, node_id: &str) -> McpError {
+    McpError::node_not_in_kb(format!(
+        "node '{node_id}' has no published revision in KB '{kb_id}'"
+    ))
+}
+
+/// `kb/query.resolve` with the published view (G2.1): `{node_id, anchor}`
+/// for the node `id` names among the nodes with an in-force revision, by its
+/// own id or a headline id in that revision's source, as [`get`] finds it,
+/// and `get`'s refusal otherwise. `None` when the published view is the
+/// working copy.
+pub async fn resolve(
+    store: &DocStore,
+    kb_id: &str,
+    id: &str,
+    principal: Option<&str>,
+) -> Result<Option<Value>, McpError> {
+    if published_gate(store, kb_id, principal).await?.is_none() {
+        return Ok(None);
+    }
+    let (kb, wanted) = (kb_id.to_string(), id.to_string());
+    let in_force = store
+        .review_read(move |c| store::node_revisions_in(c, &kb, &wanted, &["in_force"]))
+        .await
+        .map_err(storage_fault)?;
+    if !in_force.is_empty() {
+        return Ok(Some(json!({ "node_id": id, "anchor": null })));
+    }
+    match super::published_anchors::locate(store, kb_id, id).await? {
+        Some((holder, _)) => Ok(Some(json!({ "node_id": holder, "anchor": id }))),
+        None => Err(not_published(kb_id, id)),
+    }
 }
 
 /// `kb/query.list` with `view: "published"`: the nodes with an in-force

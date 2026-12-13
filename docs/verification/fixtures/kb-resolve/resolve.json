@@ -1,0 +1,23 @@
+{
+  "description": "kb/query.resolve {kb_id, id} in the working view (a KB with review off, such as a seeded mirror): a node id, a headline id inside a node, an id no node holds, and an id the caller may not see (a node or headline of another KB on the same daemon). The last two are one answer: the same code and data, and the same message but for the id. A caller refused the KB gets that refusal whatever the id.",
+  "forbidden": {
+    "code": -32603,
+    "data": {
+      "kind": "node_not_in_kb"
+    }
+  },
+  "heading": {
+    "anchor": "step:1",
+    "node_id": "0c000000-0000-4000-8000-000000000001"
+  },
+  "missing": {
+    "code": -32603,
+    "data": {
+      "kind": "node_not_in_kb"
+    }
+  },
+  "node": {
+    "anchor": null,
+    "node_id": "0c000000-0000-4000-8000-000000000001"
+  }
+}

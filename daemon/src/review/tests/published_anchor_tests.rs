@@ -275,3 +275,62 @@ async fn review_off_leaves_the_working_view_s_anchors_alone() {
         (json!("n2"), json!("sec-draft"))
     );
 }
+
+/// G2.1: `kb/query.resolve` in the published view, a reader's only view and
+/// a member's on request. A published node and a published headline resolve;
+/// a headline only a draft holds and an id nothing holds are one answer,
+/// byte for byte but the id, and `kb/query.get`'s; a reader asking for the
+/// working view is refused it. A member resolves the draft headline in the
+/// working view. Kills: the published view answered from the working copy
+/// (`resolve-working-for-readers`).
+#[tokio::test]
+async fn a_reader_resolves_only_what_is_published() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    set_body(&env, "n1", &["sec-pub"]).await;
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    set_body(&env, "n2", &["sec-draft"]).await;
+    let resolve = |who: String, id: &str, view: Option<&str>| {
+        let mut p = json!({"kb_id": KB, "node_id": id});
+        if let Some(v) = view {
+            p["view"] = json!(v);
+        }
+        let env = &env;
+        async move { call(env, &who, "kb/query.resolve", p).await }
+    };
+    let bytes = |e: McpError, id: &str| serde_json::to_string(&e).unwrap().replace(id, "<id>");
+
+    for who in [env.viewer.clone(), env.editor.clone()] {
+        let view = (who == env.editor).then_some("published");
+        let r = resolve(who.clone(), "sec-pub", view).await.unwrap();
+        assert_eq!(r, json!({"node_id": "n1", "anchor": "sec-pub"}));
+        let r = resolve(who.clone(), "n1", view).await.unwrap();
+        assert_eq!(r, json!({"node_id": "n1", "anchor": null}));
+        let missing = resolve(who.clone(), "no-such", view).await.unwrap_err();
+        for draft_only in ["sec-draft", "n2"] {
+            let e = resolve(who.clone(), draft_only, view).await.unwrap_err();
+            let mut p = json!({"kb_id": KB, "node_id": draft_only});
+            if let Some(v) = view {
+                p["view"] = json!(v);
+            }
+            let g = call(&env, &who, "kb/query.get", p).await.unwrap_err();
+            assert_eq!(
+                serde_json::to_string(&e).unwrap(),
+                serde_json::to_string(&g).unwrap(),
+                "{draft_only}: resolve and get refuse alike"
+            );
+            assert_eq!(
+                bytes(e, draft_only),
+                bytes(missing.clone(), "no-such"),
+                "{draft_only} told apart from a missing id"
+            );
+        }
+    }
+    let working = resolve(env.viewer.clone(), "sec-draft", Some("working")).await;
+    assert!(working.is_err(), "a reader has no working view");
+    let r = resolve(env.editor.clone(), "sec-draft", None)
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"node_id": "n2", "anchor": "sec-draft"}));
+}

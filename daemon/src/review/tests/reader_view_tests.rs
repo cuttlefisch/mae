@@ -358,6 +358,7 @@ const COLLAB_METHODS: &[&str] = &[
     "kb/leave",
     "kb/query.capabilities",
     "kb/query.get",
+    "kb/query.resolve",
     "kb/query.list",
     "kb/query.search",
     "kb/query.graph",

@@ -2344,6 +2344,7 @@ async fn handle_doc_request_inner(
         // `psk:<keyid>` shape `dispatch`'s `principal` expects: no translation.
         Method::KbQueryCapabilities
         | Method::KbQueryGet
+        | Method::KbQueryResolve
         | Method::KbQueryList
         | Method::KbQuerySearch
         | Method::KbQueryGraph
