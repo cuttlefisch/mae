@@ -11,6 +11,7 @@ pub mod blob_store;
 pub mod checkpoint;
 pub mod collab_handler;
 pub mod content_op_policy;
+pub mod directory;
 pub mod doc_editors;
 pub mod doc_store;
 pub mod history_verify;

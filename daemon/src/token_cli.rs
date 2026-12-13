@@ -192,6 +192,16 @@ fn try_mint(config: &DaemonConfig, args: &MintArgs) -> Result<String, String> {
              exceeded -- ask for less, or raise it in daemon.toml"
         ));
     }
+    if args
+        .sub
+        .starts_with(mae_daemon::directory::PRINCIPAL_PREFIX)
+    {
+        return Err(format!(
+            "a sub beginning {} names a directory reader, which only the HTTPS listener \
+             makes from an identity-provider sign-in",
+            mae_daemon::directory::PRINCIPAL_PREFIX
+        ));
+    }
     let identity = load_identity(config)?;
     let token = mint_self_token(&identity, &args.sub, audience, ttl)?;
     eprintln!(

@@ -94,6 +94,11 @@ pub enum Credential {
     /// An external token with no binding: the principal is
     /// [`unbound_principal`], a member of nothing.
     IdpUnbound,
+    /// A read answered under a directory reader grant (G5.7): made by the
+    /// HTTPS listener from an `IdpUnbound` or person-bound token
+    /// (`directory::reader`), never by validating a token. Its principal is
+    /// `directory::principal`.
+    Directory,
 }
 
 /// Who a request counts as (ADR-098 Amendment 1, C3). A person only when the
@@ -329,6 +334,12 @@ pub fn validate_self_issued_token(
         .and_then(|v| v.as_str())
         .ok_or(TokenValidationError::MissingPrincipalClaim)?
         .to_string();
+    // G5.7: a directory principal reads through a grant without being any
+    // KB's member, so a token naming one would be a grant; only the listener
+    // makes one, from an identity-provider sign-in.
+    if principal.starts_with(crate::directory::PRINCIPAL_PREFIX) {
+        return Err(TokenValidationError::MissingPrincipalClaim);
+    }
     Ok(validated_from_claims(
         &claims,
         principal,
@@ -355,6 +366,22 @@ mod tests {
         let principal = result.expect("freshly minted token must validate");
         assert_eq!(principal.principal, "SHA256:member-fp");
         assert_eq!(principal.audience, vec![AUDIENCE.to_string()]);
+    }
+
+    /// G5.7: a directory principal reads through a grant without being a
+    /// member, so a self-issued token naming one, even one the daemon itself
+    /// signed, is refused rather than read as that reader.
+    #[test]
+    fn a_self_issued_token_never_names_a_directory_reader() {
+        let identity = daemon_identity();
+        let sub = crate::directory::principal("https://idp.example/", "alice");
+        let token = mint_self_token(&identity, &sub, AUDIENCE, 3600).unwrap();
+        let pubkey = identity.public().to_bytes();
+        let r = validate_self_issued_token(&token, &pubkey, AUDIENCE);
+        assert_eq!(
+            r.map(|_| ()),
+            Err(TokenValidationError::MissingPrincipalClaim)
+        );
     }
 
     /// Adversarial: a token minted for a DIFFERENT audience (a different
