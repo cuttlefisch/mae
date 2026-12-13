@@ -59,13 +59,20 @@ pub(crate) fn start(
             let now = directory::unix_now();
             let pass = tokio::task::spawn_blocking(move || {
                 let out = directory::run_pass(&g, &s, now);
-                (out, g.health(now))
+                let health = g.health(now).map(|mut h| {
+                    // What requests see: a pass whose record could not be
+                    // written leaves it stricter than the record.
+                    h.healthy = g.serving(now);
+                    h
+                });
+                (out, health)
             })
             .await;
             let (outcome, health) = match pass {
                 Ok((Ok(o), Ok(h))) => (o, h),
                 Ok((Err(e), _)) | Ok((_, Err(e))) => {
-                    error!(error = %e, "directory sync: the grants store failed");
+                    error!(error = %e, "directory sync: the grants store failed; \
+                           no directory grant counts until a good pass");
                     continue;
                 }
                 Err(e) => {
@@ -188,6 +195,15 @@ pub(crate) fn run_cli(config: &DaemonConfig, rest: &[String]) -> i32 {
     let path = config
         .resolve_collab_data_dir()
         .join(directory::GRANTS_FILE);
+    // Never created here: a file made by whoever runs this command could be
+    // one the daemon's account cannot open.
+    if !path.is_file() {
+        eprintln!(
+            "error: {} does not exist: the sync has never run here",
+            path.display()
+        );
+        return 1;
+    }
     let grants = match GrantStore::open(&path) {
         Ok(g) => g,
         Err(e) => {

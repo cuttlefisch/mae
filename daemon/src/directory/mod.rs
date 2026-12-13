@@ -2,7 +2,8 @@
 //!
 //! An organisation's directory says who belongs to which group. An infra job
 //! outside MAE exports the groups MAE cares about to a local file of
-//! `(iss, sub)` subjects (the identity provider's own identifiers), and this
+//! `(iss, sub)` subjects (the identity provider's own identifiers: the
+//! token's `iss`, and its subject as `oauth.principal_claim` names it), and this
 //! daemon's **directory sync** turns that file into **reader grants**: rows in
 //! a SQLite file of its own ([`GRANTS_FILE`]), outside every CRDT, keyed by
 //! the exact `(iss, sub)` and the KB. `[directory.kbs]` in `daemon.toml` says
@@ -23,14 +24,17 @@
 //!   place, so every write and administrative gate refuses it as it refuses
 //!   any viewer.
 //!
-//! **Fail closed.** A grant counts only while the source is healthy: the
-//! latest pass read the file successfully (present, regular, owned by the
+//! **Fail closed.** A grant counts only while the source is healthy: this
+//! process's latest pass read the file successfully (present, regular, owned by the
 //! daemon's user or root, writable by no one else, nor any directory above
 //! it; well-formed), the file was modified no more than
 //! `max_source_age_secs` ago, and not more than
 //! [`source::FUTURE_MTIME_TOLERANCE_SECS`] in the future. A pass that fails
-//! makes every directory grant stop counting at once; the rows are kept, for
-//! the record, and count again after the next good pass. Within a good file,
+//! makes every directory grant stop counting at once, even when its failure
+//! cannot be recorded; the rows are kept, for the record, and count again
+//! after the next good pass. After a restart, no grant counts until the new
+//! process's first good pass. A request reads an in-memory copy of the last
+//! good pass's grants, never the file and never the table. Within a good file,
 //! a mapped group the file does not contain applies nothing (and is logged),
 //! while a group present with no subject removes its readers.
 //!

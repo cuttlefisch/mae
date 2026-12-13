@@ -307,15 +307,6 @@ pub(crate) async fn handle(
         Ok(p) => p,
         Err(resp) => return boxed(*resp),
     };
-    // G5.7: a download from a KB a directory grant reaches is served under
-    // it; an upload never is.
-    let principal = match (op, listener.doc_store.as_ref()) {
-        (BlobOp::Read, Some(store)) => {
-            let reader = mae_daemon::directory::reader::read_as(store, &principal, &kb);
-            reader.await.unwrap_or(principal)
-        }
-        _ => principal,
-    };
     let quota_method = match op {
         BlobOp::Upload => "kb/blobs.upload",
         BlobOp::Read => "kb/blobs.get",
@@ -332,6 +323,16 @@ pub(crate) async fn handle(
                 McpError::tenant_quota_exceeded(msg),
             ))
         }
+    };
+    // G5.7: a download from a KB a directory grant reaches is served under
+    // it, after the quota is charged to the caller's own principal; an
+    // upload never is.
+    let principal = match (op, listener.doc_store.as_ref()) {
+        (BlobOp::Read, Some(store)) => {
+            let reader = mae_daemon::directory::reader::read_as(store, &principal, &kb);
+            reader.await.unwrap_or(principal)
+        }
+        _ => principal,
     };
     if let Err(denied) = gate(listener, &kb, &principal, op).await {
         return boxed(refusal(denied));

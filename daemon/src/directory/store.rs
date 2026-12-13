@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 use sha2::{Digest, Sha256};
 
@@ -151,7 +151,11 @@ impl LogEntry {
 /// The source as the latest pass found it, and whether grants count now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Health {
-    /// Whether directory grants count at `now`.
+    /// Whether the record shows the grants counting at `now`: its latest
+    /// pass was good and that file is still fresh. `directory status` reads
+    /// this; the access check reads [`GrantStore::serving`], which is never
+    /// looser (empty until this process's first good pass, and cleared before
+    /// a failure is recorded).
     pub healthy: bool,
     /// The latest pass: its run id, time, whether it read the file, and why
     /// not.
@@ -179,6 +183,20 @@ pub struct Applied<'a> {
 
 pub struct GrantStore {
     conn: Mutex<sqlite::Connection>,
+    /// What the access check reads: the grants as THIS process's latest
+    /// pass left them, or `None` before its first good pass and from the
+    /// moment a pass fails. Never the file and never the table: a request
+    /// waits on no transaction, a row written into the table by hand counts
+    /// only once a pass has re-read it, and after a restart the previous
+    /// process's grants count only once a pass of this one confirms them.
+    live: RwLock<Option<Live>>,
+}
+
+/// One good pass's grants, and the file they came from.
+struct Live {
+    grants: BTreeSet<(String, String, String)>,
+    source_mtime: i64,
+    max_source_age_secs: u64,
 }
 
 impl GrantStore {
@@ -200,7 +218,17 @@ impl GrantStore {
         conn.execute(SCHEMA)?;
         Ok(GrantStore {
             conn: Mutex::new(conn),
+            live: RwLock::new(None),
         })
+    }
+
+    fn live(&self) -> std::sync::RwLockReadGuard<'_, Option<Live>> {
+        self.live.read().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Stop every directory grant counting, until a good pass.
+    fn forget(&self) {
+        *self.live.write().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, sqlite::Connection> {
@@ -210,50 +238,35 @@ impl GrantStore {
     /// Whether `(issuer, subject)` reads `kb_id` at `now`: a grant row, and a
     /// healthy source. Any storage failure reads as no.
     pub fn reads(&self, kb_id: &str, issuer: &str, subject: &str, now: i64) -> bool {
-        let conn = self.conn();
-        let found = (|| -> Result<bool, StoreError> {
-            if !health_of(&conn, now)?.healthy {
-                return Ok(false);
-            }
-            let mut st = conn.prepare(
-                "SELECT 1 FROM directory_readers \
-                 WHERE kb_id = ?1 AND issuer = ?2 AND subject = ?3 LIMIT 1",
-            )?;
-            st.bind((1, kb_id))?;
-            st.bind((2, issuer))?;
-            st.bind((3, subject))?;
-            Ok(st.next()? == sqlite::State::Row)
-        })();
-        found.unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "directory grants unreadable: read as none");
-            false
-        })
+        let key = (kb_id.to_string(), issuer.to_string(), subject.to_string());
+        match &*self.live() {
+            Some(l) => counts(l, now) && l.grants.contains(&key),
+            None => false,
+        }
     }
 
     /// Every KB `(issuer, subject)` reads at `now`, sorted; none while the
-    /// source is unhealthy or the store unreadable.
+    /// grants do not count.
     pub fn kbs_for(&self, issuer: &str, subject: &str, now: i64) -> Vec<String> {
-        let conn = self.conn();
-        let found = (|| -> Result<Vec<String>, StoreError> {
-            if !health_of(&conn, now)?.healthy {
-                return Ok(Vec::new());
-            }
-            let mut st = conn.prepare(
-                "SELECT DISTINCT kb_id FROM directory_readers \
-                 WHERE issuer = ?1 AND subject = ?2 ORDER BY kb_id",
-            )?;
-            st.bind((1, issuer))?;
-            st.bind((2, subject))?;
-            let mut out = Vec::new();
-            while st.next()? == sqlite::State::Row {
-                out.push(st.read::<String, _>("kb_id")?);
-            }
-            Ok(out)
-        })();
-        found.unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "directory grants unreadable: read as none");
-            Vec::new()
-        })
+        let Some(l) = &*self.live() else {
+            return Vec::new();
+        };
+        if !counts(l, now) {
+            return Vec::new();
+        }
+        let kbs: BTreeSet<&String> = l
+            .grants
+            .iter()
+            .filter(|(_, i, s)| i == issuer && s == subject)
+            .map(|(kb, _, _)| kb)
+            .collect();
+        kbs.into_iter().cloned().collect()
+    }
+
+    /// Whether this process's grants count at `now`: [`Health`] is the
+    /// record's view, for `directory status`; this is the access check's.
+    pub fn serving(&self, now: i64) -> bool {
+        self.live().as_ref().is_some_and(|l| counts(l, now))
     }
 
     /// The source's health at `now`.
@@ -311,7 +324,18 @@ impl GrantStore {
             };
             insert_pass(&conn, &pass)
         })();
-        finish(&conn, result)
+        let applied = finish(&conn, result).and_then(|()| live_from_table(&conn, a));
+        drop(conn);
+        match applied {
+            Ok(live) => {
+                *self.live.write().unwrap_or_else(|p| p.into_inner()) = Some(live);
+                Ok(())
+            }
+            Err(e) => {
+                self.forget();
+                Err(e)
+            }
+        }
     }
 
     /// Record a pass that could not read or trust the file: from now on no
@@ -323,6 +347,9 @@ impl GrantStore {
         max_source_age_secs: u64,
         error: &source::SourceError,
     ) -> Result<(), StoreError> {
+        // First, and whatever the write below does: a failure that cannot be
+        // recorded still ends the grants.
+        self.forget();
         let conn = self.conn();
         conn.execute("BEGIN IMMEDIATE")?;
         let pass = Pass {
@@ -525,6 +552,25 @@ pub(super) fn select_grants(
         });
     }
     Ok(out)
+}
+
+/// Whether a good pass's grants still count at `now`: its file is no older
+/// than the bound and not dated too far ahead.
+fn counts(l: &Live, now: i64) -> bool {
+    source::fresh(l.source_mtime, now, l.max_source_age_secs).is_ok()
+}
+
+/// The grants as the table holds them after a good pass.
+fn live_from_table(conn: &sqlite::Connection, a: &Applied<'_>) -> Result<Live, StoreError> {
+    let grants = select_grants(conn, None)?
+        .into_iter()
+        .map(|g| (g.kb_id, g.issuer, g.subject))
+        .collect();
+    Ok(Live {
+        grants,
+        source_mtime: a.source.mtime,
+        max_source_age_secs: a.max_source_age_secs,
+    })
 }
 
 /// The latest pass, and the latest good one, as [`Health`] at `now`.

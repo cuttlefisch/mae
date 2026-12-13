@@ -918,14 +918,9 @@ async fn site_route(
     let Some(store) = listener.doc_store.as_ref() else {
         return not_found();
     };
-    // G5.7: a page of a KB a directory grant reaches is served under it.
-    let via = mae_daemon::directory::reader::read_as(store, principal, kb_id).await;
-    let principal = via.as_ref().unwrap_or(principal);
-    if principal.credential == oauth_self_issue::Credential::IdpUnbound {
-        return not_found();
-    }
-    // A page derivation reads the whole KB: charged as a scan.
-    // Held for the whole request, like kb/query.*'s lease.
+    // A page derivation reads the whole KB: charged as a scan, to the
+    // caller's own principal. Held for the whole request, like kb/query.*'s
+    // lease.
     let _lease = match mae_daemon::quota::charge_or_reject(
         listener.quota.as_ref(),
         Some(&principal.principal),
@@ -935,6 +930,12 @@ async fn site_route(
         Ok(lease) => lease,
         Err(_) => return site_response(StatusCode::TOO_MANY_REQUESTS, "quota exceeded".into()),
     };
+    // G5.7: a page of a KB a directory grant reaches is served under it.
+    let via = mae_daemon::directory::reader::read_as(store, principal, kb_id).await;
+    let principal = via.as_ref().unwrap_or(principal);
+    if principal.credential == oauth_self_issue::Credential::IdpUnbound {
+        return not_found();
+    }
     let view = with_declared_home(view, config, kb_id);
     // The site's title and home link (P-16): only on a page the reader can
     // read; every refusal below stays the one identical not-found (A5).

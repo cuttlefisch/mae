@@ -610,8 +610,10 @@ max_source_age_secs = 3600   # how old the file may be and still count; at least
 above, well-formed), its modification time is no older than `max_source_age_secs`, and no more than
 300 seconds ahead of the daemon's clock. The request path reads the pass's record, never the file,
 so a file that stops being refreshed ends every grant once it ages past `max_source_age_secs`, with
-no pass needed. A pass that fails stops every directory grant at once; the grants are kept and count
-again after the next good pass. A removed person stops reading within `interval_secs` of their
+no pass needed. A pass that fails stops every directory grant at once, even if its failure cannot be
+written down (a full disk); the grants are kept and count again after the next good pass. After a
+restart nothing counts until the restarted daemon's first pass, which runs at once. The file is at
+most 8 MiB; a larger one is refused before it is read. A removed person stops reading within `interval_secs` of their
 removal reaching the file.
 
 Within a good file:
@@ -634,8 +636,14 @@ and the file's age.
 mae-daemon directory status   # health, grants per KB, the log's check; exit 0 only while healthy
 ```
 
-`status` prints `since_last_ok_secs` and `source_age_secs` for a monitor, and exits `1` when grants
+`status` reads the passes as recorded, so on a disk that cannot be written it can be more
+optimistic than the serving daemon, which then logs an error on every pass. It prints
+`since_last_ok_secs` and `source_age_secs` for a monitor, and exits `1` when grants
 are not counting or the log fails its check (a row the log does not account for included).
+
+**Monitor with `status`, never with the absence of events.** A quiet pass records no event, so a
+stretch with no `directory.pass` event means nothing: the sync may be healthy, or may not be running
+at all. Only `directory status`'s exit code says the grants are counting.
 
 #### Error kinds
 

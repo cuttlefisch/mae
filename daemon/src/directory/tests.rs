@@ -601,3 +601,90 @@ fn every_kb_query_method_is_classed_for_directory_readers() {
         );
     }
 }
+
+/// After a restart, the grants the previous process left count only once a
+/// pass of this one confirms them: the file may have changed, or been made
+/// untrusted, while the daemon was down.
+#[test]
+fn after_a_restart_nothing_counts_until_a_pass() {
+    let dir = private_dir();
+    let db = dir.path().join(GRANTS_FILE);
+    let file = dir.path().join("groups.json");
+    write(&file, &groups(&[("readers", &["alice"])]));
+    let s = settings(&file, &[("kb-a", &["readers"])]);
+    let before = GrantStore::open(&db).unwrap();
+    run_pass(&before, &s, unix_now()).unwrap();
+    assert!(before.reads("kb-a", ISS, "alice", unix_now()));
+    drop(before);
+
+    let after = GrantStore::open(&db).unwrap();
+    assert!(
+        after.health(unix_now()).unwrap().healthy,
+        "the record is good"
+    );
+    assert!(!after.reads("kb-a", ISS, "alice", unix_now()));
+    assert!(after.kbs_for(ISS, "alice", unix_now()).is_empty());
+    write(&file, &groups(&[("readers", &[])]));
+    run_pass(&after, &s, unix_now()).unwrap();
+    assert!(!after.reads("kb-a", ISS, "alice", unix_now()));
+}
+
+/// A failed pass ends the grants even when its failure cannot be written
+/// down, so the record's latest pass is still the good one.
+#[test]
+fn a_failure_that_cannot_be_recorded_still_ends_the_grants() {
+    let dir = private_dir();
+    let db = dir.path().join(GRANTS_FILE);
+    let file = dir.path().join("groups.json");
+    write(&file, &groups(&[("readers", &["alice"])]));
+    let s = settings(&file, &[("kb-a", &["readers"])]);
+    let store = GrantStore::open(&db).unwrap();
+    run_pass(&store, &s, unix_now()).unwrap();
+    assert!(store.reads("kb-a", ISS, "alice", unix_now()));
+
+    let raw = sqlite::Connection::open(&db).unwrap();
+    raw.execute(
+        "CREATE TRIGGER full_disk BEFORE INSERT ON directory_passes \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(
+        run_pass(&store, &s, unix_now()).is_err(),
+        "the failure was recorded"
+    );
+    assert!(
+        store.health(unix_now()).unwrap().healthy,
+        "the record still reads good"
+    );
+    assert!(!store.reads("kb-a", ISS, "alice", unix_now()));
+    assert!(!store.serving(unix_now()));
+}
+
+/// An export gone wrong is refused before it is read, not after.
+#[test]
+fn a_file_over_the_cap_is_refused_before_it_is_read() {
+    let f = fixture(
+        &groups(&[("readers", &["alice"])]),
+        &[("kb-a", &["readers"])],
+    );
+    let file = std::fs::File::options().write(true).open(&f.file).unwrap();
+    file.set_len(source::MAX_SOURCE_BYTES + 1).unwrap();
+    drop(file);
+    let out = f.pass();
+    assert_eq!(out.error.as_ref().map(SourceError::kind), Some("too_large"));
+    assert!(!f.reads("kb-a", "alice"));
+    write(&f.file, &groups(&[("readers", &["alice"])]));
+    std::fs::File::options()
+        .write(true)
+        .open(&f.file)
+        .unwrap()
+        .set_len(source::MAX_SOURCE_BYTES)
+        .unwrap();
+    let at_cap = source::read(&f.file, unix_now(), MAX_AGE);
+    assert_eq!(
+        at_cap.err().map(|e| e.kind()),
+        Some("malformed"),
+        "the cap itself is read"
+    );
+}

@@ -7,7 +7,9 @@
 //! {"schema": 1, "groups": {"<group id>": [{"iss": "<issuer>", "sub": "<subject>"}]}}
 //! ```
 //!
-//! `iss` and `sub` are the token's own claims, compared byte for byte. Any
+//! `iss` is the token's `iss`, and `sub` the token's subject: the claim
+//! `oauth.principal_claim` names (`sub` unless set), which also keys the
+//! binding table. Both are compared byte for byte. Any
 //! other key, anywhere, a group named twice, an empty or control-character
 //! `iss`/`sub`, or another schema makes the whole file malformed: nothing is
 //! applied from it, and the grants stop counting until a good file is read.
@@ -36,9 +38,12 @@ use sha2::{Digest, Sha256};
 /// The `schema` this daemon reads.
 pub const SCHEMA: u64 = 1;
 
-/// The largest file read: far above any directory export of groups, and the
-/// bound on what one pass reads.
-pub const MAX_SOURCE_BYTES: u64 = 16 * 1024 * 1024;
+/// The largest file read. A pass holds the whole file and its parse in
+/// memory, so an export gone wrong (a loop writing the same group forever, a
+/// wrong query dumping the directory) must be refused before it is read, not
+/// after it has exhausted the daemon. 8 MiB is some 50,000 subjects at
+/// 150 bytes each, far above the groups a deployment maps to its KBs.
+pub const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// How far in the future a file's mtime may be and still count. A clock on
 /// the exporting host may run slightly ahead of this one; without a bound, a

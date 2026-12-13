@@ -197,9 +197,16 @@ filter = "test(iss_and_sub_match_exactly)"
 ref = "G5.7: iss and sub are compared byte for byte"
 [[mutant.edit]]
 file = "daemon/src/directory/store.rs"
-find = '''                 WHERE kb_id = ?1 AND issuer = ?2 AND subject = ?3 LIMIT 1",'''
-replace = '''                 WHERE kb_id = ?1 AND lower(rtrim(issuer, '/')) = lower(rtrim(?2, '/')) \\
-                 AND subject = ?3 COLLATE NOCASE LIMIT 1",'''
+find = '''        let key = (kb_id.to_string(), issuer.to_string(), subject.to_string());'''
+replace = '''        let loose = |s: &str| s.trim_end_matches('/').to_lowercase();
+        let key = (kb_id.to_string(), loose(issuer), loose(subject));'''
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''        .map(|g| (g.kb_id, g.issuer, g.subject))'''
+replace = '''        .map(|g| {
+            let loose = |s: &str| s.trim_end_matches('/').to_lowercase();
+            (g.kb_id, loose(&g.issuer), loose(&g.subject))
+        })'''
 
 [[mutant]]
 id = "directory-grants/unlogged-row-unnoticed"
@@ -211,3 +218,51 @@ ref = "G5.7: a grant row the log does not account for is found"
 file = "daemon/src/directory/store.rs"
 find = '''        if table != replayed {'''
 replace = '''        if false && table != replayed {'''
+
+[[mutant]]
+id = "directory-grants/unrecorded-failure-keeps-grants"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failure_that_cannot_be_recorded_still_ends_the_grants)"
+ref = "G5.7 review: a failed pass ends the grants even when it cannot be recorded"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''        // recorded still ends the grants.
+        self.forget();'''
+replace = '''        // recorded still ends the grants.'''
+
+[[mutant]]
+id = "directory-grants/restart-restores-grants"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(after_a_restart_nothing_counts_until_a_pass)"
+ref = "G5.7 review: after a restart nothing counts until this process's first pass"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''        Ok(GrantStore {
+            conn: Mutex::new(conn),
+            live: RwLock::new(None),
+        })'''
+replace = '''        let restored = Live {
+            grants: select_grants(&conn, None)?
+                .into_iter()
+                .map(|g| (g.kb_id, g.issuer, g.subject))
+                .collect(),
+            source_mtime: super::unix_now(),
+            max_source_age_secs: u64::MAX,
+        };
+        Ok(GrantStore {
+            conn: Mutex::new(conn),
+            live: RwLock::new(Some(restored)),
+        })'''
+
+[[mutant]]
+id = "directory-grants/size-cap-removed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_file_over_the_cap_is_refused_before_it_is_read)"
+ref = "G5.7: a file over 8 MiB is refused before it is read"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''pub const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;'''
+replace = '''pub const MAX_SOURCE_BYTES: u64 = u64::MAX / 4;'''
