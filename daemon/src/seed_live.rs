@@ -25,7 +25,7 @@ use mae_daemon::operator_socket::{SeedCall, SeedRunner};
 use serde_json::{json, Value};
 
 use crate::config::DaemonConfig;
-use crate::seed_apply_cli::{update_dry_run_on, update_on, Report};
+use crate::seed_apply_cli::{update_dry_run_on, update_on, Report, StoreAt};
 
 /// One live seed update per daemon.
 static LIVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -63,12 +63,16 @@ pub(crate) async fn run_live(
         );
     }
     if args.dry_run {
-        return Report::of_dry_run(update_dry_run_on(config, &args, &call.store).await);
+        return Report::of_dry_run(
+            update_dry_run_on(config, &args, StoreAt::Live(&call.store)).await,
+        );
     }
     let kb = args.kb_id.as_deref().unwrap_or_default();
-    match call.store.kb_read_only(kb).await {
-        Ok(true) => {}
-        Ok(false) => {
+    // The update writes through the pin, so it holds until the update
+    // returns: nothing makes the KB writable meanwhile.
+    let pin = match call.store.pin_read_only(kb).await {
+        Ok(Some(pin)) => pin,
+        Ok(None) => {
             return Report::error(
                 1,
                 &format!(
@@ -79,8 +83,8 @@ pub(crate) async fn run_live(
             )
         }
         Err(e) => return Report::error(1, &format!("whether KB '{kb}' is read-only: {e}")),
-    }
-    let result = update_on(config, &args, &call.store, &call.os_user).await;
+    };
+    let result = update_on(config, &args, StoreAt::Pinned(&pin), &call.os_user).await;
     Report::of_update(kb, result)
 }
 

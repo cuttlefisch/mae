@@ -151,11 +151,17 @@ async fn apply(config: &DaemonConfig, args: &SeedArgs) -> Result<ApplyOutcome, S
 /// `kb seed --update --dry-run`: the plan, and how it differs from the KB as
 /// applied. 0 when the apply would go ahead, 1 when it would refuse.
 async fn run_update_dry_run(config: &DaemonConfig, args: &SeedArgs) -> i32 {
-    let result = match open_exclusive(config) {
-        Ok(store) => update_dry_run_on(config, args, &store.doc_store).await,
-        Err(e) => Err(e),
-    };
-    Report::of_dry_run(result).print()
+    Report::of_dry_run(update_dry_run_on(config, args, StoreAt::Offline).await).print()
+}
+
+/// Where an update reads and writes the store: the running daemon's own, or
+/// opened here, exclusively, once the plan is made (so a plan that cannot be
+/// made says why without touching the store).
+pub(crate) enum StoreAt<'a> {
+    Live(&'a DocStore),
+    /// A running daemon's store, its KB held read-only for the update.
+    Pinned(&'a mae_daemon::doc_store::ReadOnlyPin),
+    Offline,
 }
 
 /// What a command prints and returns: the same whether it ran here or in
@@ -238,7 +244,7 @@ async fn plan_for(
 pub(crate) async fn update_dry_run_on(
     config: &DaemonConfig,
     args: &SeedArgs,
-    store: &DocStore,
+    at: StoreAt<'_>,
 ) -> Result<(String, bool), String> {
     let (plan, opts) = plan_for(config, args).await?;
     if !plan.ok() {
@@ -248,6 +254,15 @@ pub(crate) async fn update_dry_run_on(
         });
     }
     let identity = crate::token_cli::load_identity(config)?;
+    let held;
+    let store = match at {
+        StoreAt::Live(s) => s,
+        StoreAt::Pinned(pin) => pin.store(),
+        StoreAt::Offline => {
+            held = open_exclusive(config)?;
+            &*held.doc_store
+        }
+    };
     let kb_id = args.kb_id.as_deref().unwrap_or_default();
     let d = seed::update_diff(store, &plan, kb_id, &identity.fingerprint())
         .await
@@ -268,13 +283,8 @@ fn json_text(v: &serde_json::Value) -> String {
 /// `kb seed --update`: 0 updated (or already), 1 refused or failed.
 async fn run_update(config: &DaemonConfig, args: &SeedArgs) -> i32 {
     let kb = args.kb_id.as_deref().unwrap_or_default();
-    let result = match open_exclusive(config) {
-        Ok(store) => {
-            let operator = mae_daemon::operator_user::name();
-            update_on(config, args, &store.doc_store, &operator).await
-        }
-        Err(e) => Err(e),
-    };
+    let operator = mae_daemon::operator_user::name();
+    let result = update_on(config, args, StoreAt::Offline, &operator).await;
     Report::of_update(kb, result).print()
 }
 
@@ -282,11 +292,20 @@ async fn run_update(config: &DaemonConfig, args: &SeedArgs) -> i32 {
 pub(crate) async fn update_on(
     config: &DaemonConfig,
     args: &SeedArgs,
-    store: &DocStore,
+    at: StoreAt<'_>,
     operator: &str,
 ) -> Result<UpdateOutcome, String> {
     let (plan, _) = plan_for(config, args).await?;
     let identity = crate::token_cli::load_identity(config)?;
+    let held;
+    let store = match at {
+        StoreAt::Live(s) => s,
+        StoreAt::Pinned(pin) => pin.store(),
+        StoreAt::Offline => {
+            held = open_exclusive(config)?;
+            &*held.doc_store
+        }
+    };
     let target = ApplyTarget {
         kb_id: args.kb_id.as_deref().unwrap_or_default(),
         title: None, // an update never retitles (#1118)

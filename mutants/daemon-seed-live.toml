@@ -1,6 +1,7 @@
 # G1.1a: `kb seed --update` run by the running daemon over the operator
 # socket, only on a read-only KB, one at a time, never a first seed; and
-# `kb/query.capabilities` reporting what the KB was last seeded from (G1.1b).
+# `kb/query.capabilities` reporting what the KB was last seeded from (G1.1b),
+# to callers who see the working copy; the KB pinned read-only meanwhile.
 # Tests: daemon bin seed_live_tests and seed_live::tests. Format:
 # tools/mutate/README.md.
 
@@ -12,8 +13,11 @@ filter = "test(a_running_daemon_refreshes_a_read_only_mirror)"
 ref = "a running daemon updates only a read-only KB"
 [[mutant.edit]]
 file = "daemon/src/seed_live.rs"
-find = '''    match call.store.kb_read_only(kb).await {'''
-replace = '''    match Ok::<bool, mae_daemon::storage::StorageError>(true) {'''
+find = '''    let pin = match call.store.pin_read_only(kb).await {'''
+replace = '''    let pin = match {
+        let _ = call.store.set_kb_read_only(kb, true, "mutant").await;
+        call.store.pin_read_only(kb).await
+    } {'''
 
 [[mutant]]
 id = "daemon-seed-live/never-on-the-daemon"
@@ -67,5 +71,41 @@ filter = "test(a_running_daemon_refreshes_a_read_only_mirror)"
 ref = "capabilities reports what the KB was last seeded from"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''    let seed = seed_summary(doc_store, kb_id).await?;'''
-replace = '''    let seed = Value::Null;'''
+find = '''        false => seed_summary(doc_store, kb_id).await?,'''
+replace = '''        false => Value::Null,'''
+
+[[mutant]]
+id = "daemon-seed-live/pin-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_pinned_kb_cannot_be_made_writable_until_the_pin_ends)"
+ref = "a KB a live update holds read-only cannot be made writable until it finishes"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            if !read_only && self.pins().get(kb_id).is_some_and(|n| *n > 0) {'''
+replace = '''            if false && self.pins().get(kb_id).is_some_and(|n| *n > 0) {'''
+
+[[mutant]]
+id = "daemon-seed-live/pin-released-at-once"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_pinned_kb_cannot_be_made_writable_until_the_pin_ends)"
+ref = "a second pin keeps the KB read-only after the first ends"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            *n -= 1;
+            if *n == 0 {'''
+replace = '''            *n -= 1;
+            if true {'''
+
+[[mutant]]
+id = "daemon-seed-live/seed-shown-to-readers"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(published_search_answers_in_its_fixtures_shape)"
+ref = "a caller who sees only the published view is not told what the working copy was seeded from"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        true => Value::Null,
+        false => seed_summary(doc_store, kb_id).await?,'''
+replace = '''        true | false => seed_summary(doc_store, kb_id).await?,'''
