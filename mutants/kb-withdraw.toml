@@ -70,8 +70,9 @@ filter = "test(withdrawal_is_durable_idempotent_and_logged_append_only)"
 ref = "G3.3: the setting survives a restart"
 [[mutant.edit]]
 file = "daemon/src/storage_kb_withdrawn.rs"
-find = '''        Ok(changed) => conn.execute("COMMIT").map(|()| changed).map_err(Into::into),'''
-replace = '''        Ok(changed) => conn.execute("ROLLBACK").map(|()| changed).map_err(Into::into),'''
+find = '''    super::finish_txn(conn, done)'''
+replace = '''    let _ = conn.execute("ROLLBACK");
+    done'''
 
 [[mutant]]
 id = "kb-withdraw/unrecorded-act-runs"
@@ -117,3 +118,38 @@ ref = "G3.3: a reason is required, bounded, without control characters"
 file = "daemon/src/collab_handler/kb_withdraw.rs"
 find = '''        && !reason.chars().any(char::is_control)'''
 replace = ''''''
+
+[[mutant]]
+id = "kb-withdraw/failed-commit-left-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failed_commit_is_rolled_back)"
+ref = "G3.3 review: a failed COMMIT is rolled back, so a pooled connection carries no open transaction"
+[[mutant.edit]]
+file = "daemon/src/storage.rs"
+find = '''        Err(e) => {
+            let _ = conn.execute("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+impl From<sqlite::Error> for StorageError {'''
+replace = '''        Err(e) => Err(e),
+    }
+}
+
+impl From<sqlite::Error> for StorageError {'''
+
+[[mutant]]
+id = "kb-withdraw/restore-needs-the-kb"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_withdrawn_id_is_restorable_without_its_kb)"
+ref = "G3.3 review: a withdrawn id is restorable after its KB is gone"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_withdraw.rs"
+find = '''    if withdrawn {
+        load_collection(doc_store, kb_id)'''
+replace = '''    if withdrawn || !withdrawn {
+        load_collection(doc_store, kb_id)'''

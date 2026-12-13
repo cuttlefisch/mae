@@ -83,11 +83,30 @@ pub(super) fn set(
         log.next()?;
         Ok(true)
     })();
-    match done {
-        Ok(changed) => conn.execute("COMMIT").map(|()| changed).map_err(Into::into),
-        Err(e) => {
-            let _ = conn.execute("ROLLBACK");
-            Err(e)
-        }
+    super::finish_txn(conn, done)
+}
+
+#[cfg(test)]
+mod tests {
+    /// A COMMIT that fails leaves no transaction open and nothing written. A
+    /// deferred foreign key, violated by a trigger on the row `set` inserts,
+    /// fails the COMMIT and (in SQLite) keeps the transaction open.
+    #[test]
+    fn a_failed_commit_is_rolled_back() {
+        let conn = sqlite::open(":memory:").unwrap();
+        super::ensure_schema(&conn).unwrap();
+        conn.execute(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE trap_p (id TEXT PRIMARY KEY);
+             CREATE TABLE trap_c (pid TEXT REFERENCES trap_p(id) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER trap AFTER INSERT ON kb_withdrawn
+               BEGIN INSERT INTO trap_c VALUES ('absent'); END;",
+        )
+        .unwrap();
+        assert!(super::set(&conn, "k", true, "op", "why").is_err());
+        conn.execute("BEGIN IMMEDIATE")
+            .expect("no transaction left open on the connection");
+        conn.execute("ROLLBACK").unwrap();
+        assert!(super::load(&conn).unwrap().is_empty(), "nothing written");
     }
 }

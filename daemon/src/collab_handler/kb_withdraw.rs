@@ -40,9 +40,14 @@ pub async fn operator_set_withdrawn(
             "a reason is required: at most {MAX_REASON_CHARS} characters, no control characters"
         ));
     }
-    load_collection(doc_store, kb_id)
-        .await
-        .map_err(|e| format!("KB '{kb_id}': {}", McpError::from(e).message))?;
+    // Only a KB this daemon holds can be withdrawn. A restore needs nothing
+    // but the flag: a KB whose collection is gone or unreadable must still be
+    // restorable, or its id would stay withdrawn for any KB later made under it.
+    if withdrawn {
+        load_collection(doc_store, kb_id)
+            .await
+            .map_err(|e| format!("KB '{kb_id}': {}", McpError::from(e).message))?;
+    }
     let changed = doc_store
         .set_kb_withdrawn(kb_id, withdrawn, set_by, reason)
         .await

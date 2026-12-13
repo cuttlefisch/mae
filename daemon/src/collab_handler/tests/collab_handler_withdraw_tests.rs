@@ -56,6 +56,30 @@ async fn withdrawal_is_durable_idempotent_and_logged_append_only() {
     assert_eq!(log_rows(&path), 3);
 }
 
+/// Only a KB this daemon holds can be withdrawn, but a withdrawn id is always
+/// restorable: if its collection is later gone or unreadable, the flag must
+/// not outlive it and greet a KB made under the same id.
+#[tokio::test]
+async fn a_withdrawn_id_is_restorable_without_its_kb() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store = open(&tmp.path().join("state.db"));
+    let err = operator_set_withdrawn(&store, "ghost", true, "op", "why")
+        .await
+        .unwrap_err();
+    assert!(err.contains("ghost"), "{err}");
+    assert!(!store.kb_withdrawn("ghost").await.unwrap(), "nothing set");
+    // As if the KB existed when withdrawn and its collection is gone now.
+    assert!(store
+        .set_kb_withdrawn("ghost", true, "op", "r")
+        .await
+        .unwrap());
+    let out = operator_set_withdrawn(&store, "ghost", false, "op", "clear")
+        .await
+        .unwrap();
+    assert_eq!(out["changed"], true, "{out}");
+    assert!(!store.kb_withdrawn("ghost").await.unwrap());
+}
+
 /// Both acts move the KB's access generation, after the change is visible:
 /// a session that cached "admitted" decides again on its next event.
 #[tokio::test]

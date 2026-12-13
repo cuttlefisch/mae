@@ -240,6 +240,23 @@ impl std::fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
+/// Commit `done`'s transaction, or roll it back. A COMMIT that fails is rolled
+/// back too: SQLite can keep the transaction open after a failed COMMIT (on
+/// SQLITE_BUSY and on a deferred constraint), and a pooled connection left so
+/// would carry its writes into whichever transaction next uses it.
+fn finish_txn<T>(
+    conn: &sqlite::Connection,
+    done: Result<T, StorageError>,
+) -> Result<T, StorageError> {
+    match done.and_then(|v| conn.execute("COMMIT").map(|()| v).map_err(Into::into)) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let _ = conn.execute("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 impl From<sqlite::Error> for StorageError {
     fn from(e: sqlite::Error) -> Self {
         StorageError::Sqlite(e.to_string())
@@ -1161,17 +1178,7 @@ impl StorageBackend for SqliteBackend {
         let doc_name = mae_sync::kb_node_doc_name(&cp.kb_id, &cp.node_id);
         let conn = self.pool.write_shard(&doc_name).await;
         conn.execute("BEGIN IMMEDIATE")?;
-        let cut = history::cut_in_txn(&conn, &doc_name, cp, now);
-        match cut {
-            Ok(v) => {
-                conn.execute("COMMIT")?;
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = conn.execute("ROLLBACK");
-                Err(e)
-            }
-        }
+        finish_txn(&conn, history::cut_in_txn(&conn, &doc_name, cp, now))
     }
 
     async fn history_holds_content(&self, kb_id: &str) -> Result<bool, StorageError> {
@@ -1189,16 +1196,7 @@ impl StorageBackend for SqliteBackend {
             (Either::Read(self.pool.lock_primary()), "BEGIN")
         };
         conn.execute(begin)?;
-        match op(&conn) {
-            Ok(out) => {
-                conn.execute("COMMIT")?;
-                Ok(out)
-            }
-            Err(e) => {
-                let _ = conn.execute("ROLLBACK");
-                Err(e)
-            }
-        }
+        finish_txn(&conn, op(&conn))
     }
 
     async fn history_nodes(&self, kb_id: &str) -> Result<Vec<String>, StorageError> {

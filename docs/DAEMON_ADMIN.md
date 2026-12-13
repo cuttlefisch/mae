@@ -687,7 +687,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `signature_invalid` | A signed content op or its header does not verify. | `kb/node_update`, `sync/update` | — |
 | `signature_required` | An unsigned content op where signatures are required: always on the P2P mesh, and on the hub once `[collab.auth] require_signed_content_ops` is on. | `kb/node_update`, `sync/update` | — |
 | `kb_read_only` | A write to a KB the operator made read-only (`mae-daemon kb set-writers --none`): its content changes only through `kb seed --update`. Refused signed or unsigned, by any member, on every transport. | every KB write: `sync/update`, `kb/node_update`, `kb/collection_node_add`/`_remove`, `kb/history.rollback`, `kb/register`; on the blob routes, an upload by a member who could otherwise upload (an editor, or an approver during an open revision): HTTP `403`, `error: "access_denied"` | — |
-| `kb_withdrawn` | A request reaching a KB the operator withdrew from this server (`mae-daemon kb withdraw`). Told only to a caller the role check admits (its members and owner); any other caller gets the refusal it got before. | every request naming the KB, on every transport: `kb/query.*`, `kb/join` and every per-KB request on the WebSocket and the collab socket; on the blob routes, a download or upload: HTTP `403`, `error: "access_denied"` | — |
+| `kb_withdrawn` | A request reaching a KB the operator withdrew from this server (`mae-daemon kb withdraw`). Told only to a caller the role check lets through (members, the owner, a join the policy would admit or queue); any other caller gets the refusal it got before. | every request naming the KB: `kb/query.*`, `kb/join` and every per-KB request on the WebSocket and the collab socket; on the blob routes, a download or upload: HTTP `403`, `error: "access_denied"` | — |
 | `not_author` | A signed content op whose author is not the session that sent it (ADR-036 Amendment 1 F4). A session may send only ops it authored; ops a mesh peer relays are exempt. Checked after the signature and before membership. | `kb/node_update`, `sync/update` | — |
 | `rebirth_unverified` | A rebirth not bound to an owner-signed `Rebirth` op (ADR-107). | `kb/node_update` | — |
 | `doc_unavailable` | A KB document named on a raw method that cannot serve it (any node document; a collection on `sync/share` and `docs/*`). Use the `kb/*` methods. | `sync/*`, `docs/*` | — |
@@ -1874,15 +1874,18 @@ mae-daemon kb restore  --kb-id notes --reason "cleared"
 Takes a KB off this daemon without deleting anything, and puts it back. **Any KB on this daemon**,
 whoever owns it: it is the operator's control over what this server serves, not a property of the KB.
 
-- While withdrawn, every request that reaches the KB is refused with kind `kb_withdrawn`: by its
-  members and its owner alike, the unauthenticated local caller included, for every operation, on
-  every transport: `kb/query.*` over HTTPS, `kb/join` and every per-KB request on the sync
-  WebSocket and the collab socket, mesh peers, attachment downloads and uploads (HTTP `403`,
-  `error: "access_denied"`). The live site answers its one not-found, as for every refusal. A socket already open is refused at its next
-  request, and no longer receives the KB's updates. `kb/query.my_kbs` no longer lists it.
-- It is decided after the role check, in the one access check every path asks. So a caller who
-  could not read the KB gets exactly the answer they got before: whether a KB is withdrawn is told
-  only to a caller its role admits. `/ws/ticket` names no KB and is not refused.
+- While withdrawn, every request that reaches the KB is refused: by its members and its owner
+  alike, the unauthenticated local caller included, for every operation, on every transport. The
+  refusal's kind is `kb_withdrawn` on `kb/query.*` over HTTPS, on `kb/join` and every per-KB request
+  on the sync WebSocket and the collab socket, for mesh peers, and on attachment downloads and
+  uploads (HTTP `403`, `error: "access_denied"`). The review methods answer `not_admitted` and the
+  live site its one not-found, as for every refusal there. A socket already open is refused at its
+  next request and stops receiving the KB's updates (`session/doc_closed`, reason `not_member`).
+  `kb/query.my_kbs` no longer lists it.
+- It is decided after the role check, in the one access check every path asks. So a caller the role
+  check refuses gets exactly the answer it got before. Whether a KB is withdrawn is told only to a
+  caller the role check lets through: its members and owner, and a non-member whose join the KB's
+  policy would admit or queue (as `kb_read_only` is). `/ws/ticket` names no KB and is not refused.
 - Nothing is deleted: its documents, history, attachments, review records and membership are
   untouched. `restore` serves it again at once.
 - Both acts are idempotent. Repeating one answers `"changed": false` and logs nothing, so a restore
@@ -1896,7 +1899,12 @@ whoever owns it: it is the operator's control over what this server serves, not 
   `kb_withdrawn_log`, which refuses edits and deletions. With `[activity]` enabled, each act is
   committed to the activity record **before** it runs (`admin`, `kb.withdraw`/`kb.restore`, phase
   `requested`), and refused, changing nothing, if the record does not accept it. Its outcome
-  follows (phase `done` or `failed`).
+  follows (phase `done` or `failed`). The `mae-daemon kb` command writes these events; a program
+  that talks to the operator socket directly skips them, as it could skip any operator command
+  from the same account, but its change is still in `kb_withdrawn_log`, under the user name it
+  gave.
+- **Restoring needs only the flag.** Withdrawing needs a KB this daemon holds; restoring does not,
+  so the flag never outlives a KB whose collection is gone, to greet a KB made later under its id.
 - **The operator's own tools still read it**: withdrawal is about readers, not erasure.
   `kb export` writes it, says on its first line that the KB is withdrawn, and records the export
   in the activity record first. `backup create` carries it, and the flag with it, so a restored
@@ -1905,7 +1913,9 @@ whoever owns it: it is the operator's control over what this server serves, not 
 - **Per daemon:** the setting is local to this daemon's store and never synced. Another daemon
   holding the same KB keeps serving it: a read-only replica serving a publication from its git
   repository, or a mesh peer that joined the KB. Withdraw the KB on each daemon that serves it. A
-  copy a client or peer already replicated cannot be recalled.
+  copy a client or peer already replicated cannot be recalled. The other way round, a KB this
+  daemon joined from another daemon over the mesh keeps syncing with it while withdrawn here:
+  withdrawal stops this daemon serving the KB to its callers, not receiving the owner's updates.
 - Fixtures: `docs/verification/fixtures/kb-withdraw/member_refused.json` (the refusals, per
   transport) and `stranger_unchanged.json` (a non-member's answers, the same before and after).
 
