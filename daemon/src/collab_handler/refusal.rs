@@ -41,6 +41,8 @@ pub enum RefusalKind {
     SignatureRequired,
     /// G1.2: a write to a KB the operator made read-only.
     KbReadOnly,
+    /// G3.3: any request reaching a KB the operator withdrew.
+    KbWithdrawn,
     /// ADR-036 Amendment 1 F4: a session sent an op signed by someone else.
     NotAuthor,
     RebirthUnverified,
@@ -135,6 +137,7 @@ impl From<Refusal> for McpError {
             RefusalKind::SignatureInvalid => McpError::signature_invalid(m),
             RefusalKind::SignatureRequired => McpError::signature_required(m),
             RefusalKind::KbReadOnly => McpError::kb_read_only(m),
+            RefusalKind::KbWithdrawn => McpError::kb_withdrawn(m),
             RefusalKind::NotAuthor => McpError::not_author(m),
             RefusalKind::RebirthUnverified => McpError::rebirth_unverified(m),
             RefusalKind::DocUnavailable => McpError::doc_unavailable(m),

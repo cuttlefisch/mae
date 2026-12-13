@@ -340,6 +340,12 @@ impl McpError {
         Self::kinded(-32603, message, "kb_read_only", serde_json::json!({}))
     }
 
+    /// G3.3: a KB the daemon's operator withdrew. Answered only to a caller
+    /// the access check let through; one it refuses gets its own refusal.
+    pub fn kb_withdrawn(message: String) -> Self {
+        Self::kinded(-32603, message, "kb_withdrawn", serde_json::json!({}))
+    }
+
     /// A session sent a content op signed by another principal (ADR-036
     /// Amendment 1 F4): a session may send only ops it authored.
     pub fn not_author(message: String) -> Self {
