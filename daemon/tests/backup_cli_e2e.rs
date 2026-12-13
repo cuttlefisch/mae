@@ -120,7 +120,7 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines,
-        ["kb.daemon=9", "identity=0"],
+        ["kb.daemon=9", "db.state=0", "identity=0"],
         "no identity was configured"
     );
 }

@@ -11,3 +11,31 @@ ref = "a corrupt store is reported as not opened and gets no count (the oracle n
 file = "daemon/src/backup/verify.rs"
 find = '''        if bad.contains(store.file.as_str()) {'''
 replace = '''        if false && bad.contains(store.file.as_str()) {'''
+
+# A backup of a database being written to (2026-12-13): every plain SQLite
+# file is copied with VACUUM INTO, never a file copy, and verify compares each
+# table's rows with the count the manifest recorded.
+
+[[mutant]]
+id = "daemon-backup-verify/plain-copy-of-a-live-database"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_taken_during_writes_keeps_every_write_committed_before_it)"
+ref = "a live database is snapshotted, which carries what is still in its WAL"
+[[mutant.edit]]
+file = "daemon/src/backup/create.rs"
+find = '''            mae_kb::backup::snapshot(&source.src, &dst).map_err(|e| what(&e))?;
+            // Counted on the archived copy'''
+replace = '''            std::fs::copy(&source.src, &dst).map_err(|e| what(&e))?;
+            // Counted on the archived copy'''
+
+[[mutant]]
+id = "daemon-backup-verify/row-counts-not-compared"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(verify_fails_on_a_row_count_the_manifest_disagrees_with)"
+ref = "a restored table whose rows differ from the manifest's count fails verify"
+[[mutant.edit]]
+file = "daemon/src/backup/verify.rs"
+find = '''                Some(want) if want == rows => {}'''
+replace = '''                Some(_) => {}'''

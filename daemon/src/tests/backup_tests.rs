@@ -116,9 +116,15 @@ fn a_backup_round_trips_every_store_with_the_counts_that_were_inserted() {
     }
     assert!(got.contains(&"identity=1".to_string()), "{got:?}");
     assert_eq!(
-        got.len(),
-        f.expected.len() + 1,
+        got.iter().filter(|l| l.starts_with("kb.")).count(),
+        f.expected.len(),
         "no store beyond the fixture's: {got:?}"
+    );
+    // The collab store is counted by table too, so its restore is checked by
+    // more than its hash.
+    assert!(
+        got.iter().any(|l| l.starts_with("db.state=")),
+        "the collab store's tables are counted: {got:?}"
     );
     assert!(
         got.iter().any(|l| l.starts_with("kb.Notas_t")),
@@ -462,4 +468,152 @@ fn a_backup_carries_every_rowed_blob_and_nothing_else_of_the_blob_store() {
         .collect();
     assert_eq!(blob_files.len(), 3, "rowed files only: {blob_files:?}");
     assert!(!restored.join(TMP_DIR).exists());
+}
+
+/// A writer committing one row per transaction to `path` until told to stop,
+/// with automatic checkpoints off: every commit stays in the WAL, as every
+/// commit since the last automatic checkpoint does on a running daemon. The
+/// last committed sequence number is published after each commit.
+fn writer(
+    path: PathBuf,
+    committed: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::thread::JoinHandle<()> {
+    use std::sync::atomic::Ordering;
+    std::thread::spawn(move || {
+        let conn = sqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; \
+             CREATE TABLE ev (seq INTEGER PRIMARY KEY, body TEXT NOT NULL)",
+        )
+        .unwrap();
+        let mut seq = 0u64;
+        while !stop.load(Ordering::SeqCst) {
+            seq += 1;
+            conn.execute(format!("INSERT INTO ev VALUES ({seq}, 'event {seq}')"))
+                .unwrap();
+            committed.store(seq, Ordering::SeqCst);
+        }
+    })
+}
+
+/// `(rows, max seq)` of the writer's table in the database at `path`.
+fn ev_rows(path: &Path) -> (u64, u64) {
+    let flags = sqlite::OpenFlags::new().with_read_only();
+    let conn = sqlite::Connection::open_with_flags(path, flags).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT count(*), coalesce(max(seq), 0) FROM ev")
+        .unwrap();
+    assert_eq!(stmt.next().unwrap(), sqlite::State::Row);
+    (
+        stmt.read::<i64, _>(0).unwrap() as u64,
+        stmt.read::<i64, _>(1).unwrap() as u64,
+    )
+}
+
+/// A backup taken while a writer is committing to the activity record keeps
+/// every write committed before the backup began, as one consistent state
+/// (rows 1..n, none missing), and `verify` reports that count. A plain file
+/// copy fails this: the writes are in the WAL, which a copy of the database
+/// file does not carry.
+#[test]
+fn a_backup_taken_during_writes_keeps_every_write_committed_before_it() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::Arc;
+    let f = fixture();
+    let path = f
+        .config
+        .collab_data_dir()
+        .join(mae_daemon::activity::DB_FILE);
+    let committed = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let w = writer(path.clone(), Arc::clone(&committed), Arc::clone(&stop));
+    while committed.load(Ordering::SeqCst) < 500 {
+        std::thread::yield_now();
+    }
+    let before = committed.load(Ordering::SeqCst);
+    let archive = f.root.join("during.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let after = committed.load(Ordering::SeqCst);
+    stop.store(true, Ordering::SeqCst);
+    w.join().unwrap();
+    assert!(
+        after > before,
+        "the writer was committing while the backup ran ({before} then {after})"
+    );
+
+    let dir = f.root.join("during");
+    backup::run_restore(&archive, &dir).unwrap();
+    let got = lines(&dir);
+    let (rows, max) = ev_rows(&dir.join(format!("collab/{}", mae_daemon::activity::DB_FILE)));
+    assert!(
+        rows >= before,
+        "every write committed before the backup began is restored: {rows} < {before}"
+    );
+    assert!(
+        rows <= after,
+        "nothing the writer never committed: {rows} > {after}"
+    );
+    assert_eq!(
+        rows, max,
+        "one consistent state: rows 1..{max}, none missing"
+    );
+    assert!(
+        got.contains(&format!("db.activity={rows}")),
+        "verify reports the restored count: {got:?}"
+    );
+}
+
+/// A restored database whose rows changed fails verification even when its
+/// hash is re-blessed, and so does one whose table count disagrees with the
+/// manifest.
+#[test]
+fn verify_fails_on_a_row_count_the_manifest_disagrees_with() {
+    let f = fixture();
+    let path = f
+        .config
+        .collab_data_dir()
+        .join(mae_daemon::activity::DB_FILE);
+    let conn = sqlite::Connection::open(&path).unwrap();
+    conn.execute("CREATE TABLE ev (seq INTEGER PRIMARY KEY); INSERT INTO ev VALUES (1), (2), (3)")
+        .unwrap();
+    drop(conn);
+    let archive = f.root.join("b.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let file = format!("collab/{}", mae_daemon::activity::DB_FILE);
+
+    let dir = f.root.join("rows");
+    backup::run_restore(&archive, &dir).unwrap();
+    assert!(lines(&dir).contains(&"db.activity=3".to_string()));
+    let conn = sqlite::Connection::open(dir.join(&file)).unwrap();
+    conn.execute("PRAGMA journal_mode=DELETE; DELETE FROM ev WHERE seq = 2")
+        .unwrap();
+    drop(conn);
+    rebless(&dir, &file);
+    let report = crate::backup::verify_report(&dir).unwrap();
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("ev: 2 rows restored, 3 when backed up")),
+        "{:?}",
+        report.problems
+    );
+    assert_ne!(backup::run_verify(&dir), 0);
+
+    let dir = f.root.join("manifest");
+    backup::run_restore(&archive, &dir).unwrap();
+    let mut m = read_manifest(&dir);
+    let db = m.databases.iter_mut().find(|d| d.file == file).unwrap();
+    db.tables.insert("gone".into(), 1);
+    std::fs::write(dir.join(MANIFEST_PATH), serde_json::to_vec(&m).unwrap()).unwrap();
+    let report = crate::backup::verify_report(&dir).unwrap();
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("gone: in the backup, missing from the restore")),
+        "{:?}",
+        report.problems
+    );
 }

@@ -18,6 +18,7 @@ mod archive;
 mod blobs;
 mod create;
 mod manifest;
+mod rows;
 mod verify;
 
 #[cfg(test)]

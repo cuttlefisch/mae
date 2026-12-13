@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use mae_kb::{CozoKbStore, KbStore};
 
-use super::manifest::{self, FileEntry, Manifest, StoreEntry, IDENTITY_DIR};
+use super::manifest::{self, DatabaseEntry, FileEntry, Manifest, StoreEntry, IDENTITY_DIR};
 use crate::config::DaemonConfig;
 
 /// What a staged file is, which decides how it is copied.
@@ -20,7 +20,8 @@ use crate::config::DaemonConfig;
 pub(crate) enum Kind {
     /// A Cozo KB store: snapshotted, counted, then snapshotted clean.
     Store { key: String, uuid: Option<String> },
-    /// A plain SQLite database (the collab store): snapshotted.
+    /// A plain SQLite database (the collab store, the activity record, …):
+    /// snapshotted, and its rows counted per table.
     Sqlite,
     /// A file copied byte for byte.
     Plain,
@@ -182,8 +183,15 @@ fn sanitize_file(s: &str) -> String {
         .collect()
 }
 
-/// Copy one source into `staging`, returning its store entry if it is a store.
-pub(crate) fn stage(source: &Source, staging: &Path) -> Result<Option<StoreEntry>, String> {
+/// What staging one source recorded for the manifest, beyond its hash.
+pub(crate) enum Staged {
+    Store(StoreEntry),
+    Database(DatabaseEntry),
+    File,
+}
+
+/// Copy one source into `staging`, returning what the manifest records of it.
+pub(crate) fn stage(source: &Source, staging: &Path) -> Result<Staged, String> {
     let dst = staging.join(&source.archive_path);
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -191,14 +199,21 @@ pub(crate) fn stage(source: &Source, staging: &Path) -> Result<Option<StoreEntry
     let what = |e: &dyn std::fmt::Display| format!("{}: {e}", source.src.display());
     match &source.kind {
         Kind::Plain => std::fs::copy(&source.src, &dst)
-            .map(|_| None)
+            .map(|_| Staged::File)
             .map_err(|e| what(&e)),
-        Kind::Sqlite => mae_kb::backup::snapshot(&source.src, &dst)
-            .map(|_| None)
-            .map_err(|e| what(&e)),
+        Kind::Sqlite => {
+            mae_kb::backup::snapshot(&source.src, &dst).map_err(|e| what(&e))?;
+            // Counted on the archived copy, so the counts are of what a
+            // restore gets back, not of a live file still being written.
+            let tables = super::rows::count_rows(&dst).map_err(|e| what(&e))?;
+            Ok(Staged::Database(DatabaseEntry {
+                file: source.archive_path.clone(),
+                tables,
+            }))
+        }
         Kind::Store { key, uuid } => {
             let nodes = snapshot_counted(&source.src, &dst).map_err(|e| what(&e))?;
-            Ok(Some(StoreEntry {
+            Ok(Staged::Store(StoreEntry {
                 key: key.clone(),
                 file: source.archive_path.clone(),
                 nodes,
@@ -245,10 +260,13 @@ fn remove_with_sidecars(path: &Path) {
 /// Stage every source and build the manifest over what was staged.
 pub(crate) fn stage_all(sources: &[Source], staging: &Path, now: u64) -> Result<Manifest, String> {
     let mut stores = Vec::new();
+    let mut databases = Vec::new();
     let mut files = Vec::new();
     let mut staged = |source: &Source| -> Result<(), String> {
-        if let Some(store) = stage(source, staging)? {
-            stores.push(store);
+        match stage(source, staging)? {
+            Staged::Store(store) => stores.push(store),
+            Staged::Database(db) => databases.push(db),
+            Staged::File => {}
         }
         let (sha256, bytes) = manifest::hash_file(&staging.join(&source.archive_path))
             .map_err(|e| format!("hash {}: {e}", source.archive_path))?;
@@ -283,6 +301,7 @@ pub(crate) fn stage_all(sources: &[Source], staging: &Path, now: u64) -> Result<
         daemon_version: env!("CARGO_PKG_VERSION").into(),
         files,
         stores,
+        databases,
         identity,
     })
 }
