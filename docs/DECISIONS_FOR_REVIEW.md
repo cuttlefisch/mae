@@ -778,3 +778,53 @@ motivated the whole workstream.
 Note the diagnostic half of this is already fixed in the test harness: a denial is a well-formed
 result with `isError`, not a JSON-RPC error, so it slipped past the harness's error check and
 surfaced 20 seconds later as a bogus convergence timeout. Real clients will hit the same shape.
+
+## 16. Should a daemon backup leave the host with its identity key in the clear?
+
+**Status:** open. `mae-daemon backup create` writes one archive holding every store, the activity
+record and the daemon's Ed25519 identity key (`id_ed25519`), mode 0600 and **unencrypted**
+(`docs/DAEMON_ADMIN.md` §7). The key cannot be regenerated: it signs the daemon's records, and a
+lost key strands every KB whose membership names it. So a backup must carry it. But whoever holds
+the archive holds the key, and the archive is the thing that leaves the host.
+
+The key is not the only secret in it. The archive also carries the KB content, the identity
+bindings (who is which principal) and the activity record (who read what). Encrypting only the key
+file would leave the rest readable, so the choice is about the archive.
+
+**Prior art.**
+- restic always encrypts a repository; there is no unencrypted mode.
+- borg makes the operator choose an encryption mode at `borg init`, `none` included, so an
+  unencrypted repository is a decision someone typed, never a default.
+- `pg_dump` does not encrypt and leaves it to the pipeline. That is the shape MAE has today, and it
+  is the one that most often ends with a plaintext dump in an object store.
+
+**The options:**
+
+1. **Leave it as is and document it** (today). No new dependency. Encryption depends on every
+   operator remembering to add it to their pipeline.
+2. **Encrypt the archive to recipients at `create`, and make plaintext a typed choice.**
+   - `backup create <out> --recipient <public key>…` encrypts the whole archive to one or more
+     recipients' public keys.
+   - Without `--recipient`, `create` refuses unless given `--unencrypted`, as borg does.
+   - `restore` takes `--identity <file>` to decrypt, or reads an already-decrypted archive.
+   - The private key that decrypts is kept off the host (a password manager, a hardware token), so
+     a host compromise does not also open its own backups.
+3. **Encrypt to a passphrase** (scrypt). Simpler for one operator, but the passphrase has to reach
+   the scheduled job that runs `create`, so it ends up on the same host as the archive.
+
+**Recommendation: 2, using the `age` format** (age-encryption.org/v1; X25519 or `ssh-ed25519`
+recipients).
+- The format is specified and has independent implementations (the `age` and `rage` tools, and the
+  Rust `age` crate). An operator can decrypt with the stock `age` tool, so a restore does not depend
+  on the daemon binary that made the backup.
+- `ssh-ed25519` recipients let an operator reuse an SSH key they already hold.
+- Adopting it means one new dependency in the daemon (the `age` crate), which needs the usual
+  dependency review. MAE's own crypto (`mae-crypto`) has the primitives but no file format, and
+  inventing one for backups is the thing to avoid.
+- It is a breaking change for scripts that call `create` with no flags. Proposed rollout: one
+  release that warns when `create` runs without `--recipient` or `--unencrypted`, then one that
+  refuses.
+- `verify` and `install` are unchanged: they work on a restored, decrypted directory.
+
+**What it does not cover.** The restored directory on the target host is plaintext, as the live
+stores are. Encryption at rest on the host is the host's job (disk encryption), not the backup's.
