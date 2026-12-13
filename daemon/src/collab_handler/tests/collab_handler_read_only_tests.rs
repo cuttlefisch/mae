@@ -451,6 +451,15 @@ async fn a_kb_namespace_name_that_is_no_kb_address_is_refused_everywhere() {
                 expect_kind(&r, "doc_unavailable", &format!("{method} {doc} as {who:?}"));
             }
         }
+        // The notification form (no id) answers nothing, and must not
+        // subscribe the session to the name either.
+        let note = serde_json::json!({"jsonrpc": "2.0", "method": "sync/awareness",
+            "params": {"doc": doc, "update": update}});
+        let _ = f.call_as(Some(&me), note).await;
+        assert!(
+            !f.docs.contains(doc),
+            "{doc}: the awareness notification subscribed to it"
+        );
         assert!(!f.store.has_durable_doc(doc).await, "{doc} was stored");
     }
     let plain = rpc(

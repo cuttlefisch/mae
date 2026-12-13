@@ -171,3 +171,14 @@ ref = "the address migration never replaces a node that exists"
 file = "daemon/src/kb_doc_migration.rs"
 find = '''        if doc_store.has_durable_doc(scoped_name).await {'''
 replace = '''        if false && doc_store.has_durable_doc(scoped_name).await {'''
+
+[[mutant]]
+id = "daemon-kb-read-only/awareness-name-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_namespace_name_that_is_no_kb_address_is_refused_everywhere)"
+ref = "the awareness notification, which skips the up-front check, refuses a malformed KB name too"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''    if super::method_authz::malformed_kb_name(&doc_name) {'''
+replace = '''    if false && super::method_authz::malformed_kb_name(&doc_name) {'''

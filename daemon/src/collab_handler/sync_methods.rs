@@ -392,6 +392,15 @@ pub(super) async fn handle_sync_awareness(
         );
     }
     let doc_name = super::governor::requested_doc(params).unwrap_or_else(|| "default".to_string());
+    // Here as well as up front: the notification form does not pass
+    // `refused_up_front`, and a subscription to such a name would make a
+    // document of it when the session closes.
+    if super::method_authz::malformed_kb_name(&doc_name) {
+        return JsonRpcResponse::error(
+            id,
+            McpError::doc_unavailable(format!("document '{doc_name}' is not available")),
+        );
+    }
     // Relaying subscribes the session to the doc (a standing feed of its
     // updates): a KB doc needs read access to its KB first.
     if let Err(msg) = deny_kb_awareness(doc_store, &doc_name, auth_principal, transport).await {
