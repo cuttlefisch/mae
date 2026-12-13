@@ -661,26 +661,32 @@ fn a_failure_that_cannot_be_recorded_still_ends_the_grants() {
     assert!(!store.serving(unix_now()));
 }
 
-/// An export gone wrong is refused before it is read, not after.
+/// An export gone wrong is refused before it is read, not after. The bound
+/// is the decision: no file over 8 MiB is read whatever the constant says,
+/// and the sizes below are literals so that a looser constant fails here
+/// rather than reading a file the size it allows.
 #[test]
 fn a_file_over_the_cap_is_refused_before_it_is_read() {
+    const EIGHT_MIB: u64 = 8 * 1024 * 1024;
+    assert!(
+        // A runtime check, not a const one: a looser cap must fail this
+        // test, not stop the build.
+        std::hint::black_box(source::MAX_SOURCE_BYTES) <= EIGHT_MIB,
+        "the cap was raised past 8 MiB"
+    );
     let f = fixture(
         &groups(&[("readers", &["alice"])]),
         &[("kb-a", &["readers"])],
     );
-    let file = std::fs::File::options().write(true).open(&f.file).unwrap();
-    file.set_len(source::MAX_SOURCE_BYTES + 1).unwrap();
-    drop(file);
+    let sized = |len: u64| {
+        let file = std::fs::File::options().write(true).open(&f.file).unwrap();
+        file.set_len(len).unwrap();
+    };
+    sized(EIGHT_MIB + 1);
     let out = f.pass();
     assert_eq!(out.error.as_ref().map(SourceError::kind), Some("too_large"));
     assert!(!f.reads("kb-a", "alice"));
-    write(&f.file, &groups(&[("readers", &["alice"])]));
-    std::fs::File::options()
-        .write(true)
-        .open(&f.file)
-        .unwrap()
-        .set_len(source::MAX_SOURCE_BYTES)
-        .unwrap();
+    sized(EIGHT_MIB);
     let at_cap = source::read(&f.file, unix_now(), MAX_AGE);
     assert_eq!(
         at_cap.err().map(|e| e.kind()),
