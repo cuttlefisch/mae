@@ -1,0 +1,83 @@
+# G1.5: `kb seed --attachments-manifest`, the publication's registry of
+# downloads. Each mutant removes one check the plan makes before anything is
+# stored, and is named for the test that must catch it.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "seed-attachments-manifest/manifest-not-in-plan-hash"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_plan_reviewed_with_a_manifest_applies_with_that_manifest_only)"
+ref = "a plan reviewed with one manifest applies with that manifest only"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''    if let Some(sha) = manifest {
+        h.update(MANIFEST_TAG.to_le_bytes());'''
+replace = '''    if let Some(sha) = manifest.filter(|_| false) {
+        h.update(MANIFEST_TAG.to_le_bytes());'''
+
+[[mutant]]
+id = "seed-attachments-manifest/mismatch-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_registered_file_with_other_bytes_is_refused)"
+ref = "a registered file whose bytes are not the registered ones is refused"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''    if sha != registered {'''
+replace = '''    if false && sha != registered {'''
+
+[[mutant]]
+id = "seed-attachments-manifest/image-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_registered_image_is_refused_not_stored_unsanitised)"
+ref = "an image the manifest registers is refused, never stored unsanitised"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''    if is_image(*media) {'''
+replace = '''    if false && is_image(*media) {'''
+
+[[mutant]]
+id = "seed-attachments-manifest/stored-bytes-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_registered_file_processing_would_change_is_refused)"
+ref = "a registered file is stored byte for byte or refused"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''        Ok((stored, _, _)) if stored != registered => Some(Problem::new('''
+replace = '''        Ok((stored, _, _)) if false && stored != registered => Some(Problem::new('''
+
+[[mutant]]
+id = "seed-attachments-manifest/unused-hidden"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_registered_download_is_stored_byte_for_byte)"
+ref = "an entry no page links is listed in the dry run"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''        m.unused(&linked).into_iter().map(str::to_string).collect()'''
+replace = '''        m.unused(&BTreeSet::from_iter(m.entries.keys().cloned())).into_iter().map(str::to_string).collect()'''
+
+[[mutant]]
+id = "seed-attachments-manifest/manifest-never-planned"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_attachments_manifest_reaches_the_plan)"
+ref = "--attachments-manifest reaches the plan in every mode"
+[[mutant.edit]]
+file = "daemon/src/seed_cli.rs"
+find = '''        attachments_manifest: parsed.attachments_manifest.clone(),'''
+replace = '''        attachments_manifest: None,'''
+
+[[mutant]]
+id = "seed-attachments-manifest/manifest-path-left-relative"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(git_paths_are_made_absolute_and_nothing_else_changes)"
+ref = "--attachments-manifest is made absolute before the daemon reads it"
+[[mutant.edit]]
+file = "daemon/src/seed_live.rs"
+find = '''const PATH_FLAGS: &[&str] = &["--git", "--attachments-manifest"];'''
+replace = '''const PATH_FLAGS: &[&str] = &["--git"];'''

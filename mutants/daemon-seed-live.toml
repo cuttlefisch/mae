@@ -60,7 +60,7 @@ filter = "test(git_paths_are_made_absolute_and_nothing_else_changes)"
 ref = "--git is made absolute before the daemon, in another directory, reads it"
 [[mutant.edit]]
 file = "daemon/src/seed_live.rs"
-find = '''                out.push(abs(v)?);'''
+find = '''                out.push(abs(a, v)?);'''
 replace = '''                out.push(v.clone());'''
 
 [[mutant]]

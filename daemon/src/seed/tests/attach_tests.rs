@@ -19,16 +19,16 @@ use crate::doc_store::DocStore;
 use crate::seed::*;
 
 /// The first page's own `:ID:`, a headline's below it, and the second page's.
-const P1: &str = "0a000000-0000-4000-8000-0000000000f1";
-const H1: &str = "0b000000-0000-4000-8000-0000000000f2";
-const P2: &str = "0c000000-0000-4000-8000-0000000000f3";
+pub(super) const P1: &str = "0a000000-0000-4000-8000-0000000000f1";
+pub(super) const H1: &str = "0b000000-0000-4000-8000-0000000000f2";
+pub(super) const P2: &str = "0c000000-0000-4000-8000-0000000000f3";
 
 /// Pages and files of a repository, by path.
-type Pages = Vec<(String, String)>;
-type Files = Vec<(String, Vec<u8>)>;
+pub(super) type Pages = Vec<(String, String)>;
+pub(super) type Files = Vec<(String, Vec<u8>)>;
 
 /// org-attach's directory for `id`, relative to the page.
-fn dir_of(id: &str) -> String {
+pub(super) fn dir_of(id: &str) -> String {
     format!("data/{}/{}/", &id[..2], &id[2..])
 }
 
@@ -40,7 +40,7 @@ fn write_bytes(root: &Path, rel: &str, bytes: &[u8]) {
 
 /// A PNG with no metadata, every pixel from `seed`, so one changed pixel is
 /// one other file.
-fn plain_png(seed: u8) -> Vec<u8> {
+pub(super) fn plain_png(seed: u8) -> Vec<u8> {
     let img = RgbImage::from_fn(8, 4, |x, y| Rgb([seed, x as u8 * 20, y as u8 * 40]));
     png_of(&DynamicImage::ImageRgb8(img), false)
 }
@@ -49,7 +49,7 @@ fn plain_png(seed: u8) -> Vec<u8> {
 /// first page's own `:ID:`; a PDF below a headline with its own `:ID:`,
 /// linked from a sub-headline without one (inherited); the second page links
 /// a PNG of its own under the same NAME.
-fn fixture(png: &[u8]) -> (Pages, Files) {
+pub(super) fn fixture(png: &[u8]) -> (Pages, Files) {
     let pages = vec![
         (
             "notes/one.org".to_string(),
@@ -77,7 +77,7 @@ fn fixture(png: &[u8]) -> (Pages, Files) {
     (pages, files)
 }
 
-fn repo_of(pages: &Pages, files: &Files) -> Repo {
+pub(super) fn repo_of(pages: &Pages, files: &Files) -> Repo {
     let r = Repo::new();
     for (path, text) in pages {
         r.write(path, text);
@@ -91,7 +91,7 @@ fn repo_of(pages: &Pages, files: &Files) -> Repo {
 }
 
 /// A store with an attachment store, as the CLI opens one.
-fn store_with_blobs() -> (Arc<DocStore>, tempfile::TempDir) {
+pub(super) fn store_with_blobs() -> (Arc<DocStore>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = memory_store();
     store.set_blob_store(Arc::new(
@@ -100,7 +100,7 @@ fn store_with_blobs() -> (Arc<DocStore>, tempfile::TempDir) {
     (store, dir)
 }
 
-fn attach_from(r: &Repo, plan: &SeedPlan) -> SeedAttachments {
+pub(super) fn attach_from(r: &Repo, plan: &SeedPlan) -> SeedAttachments {
     SeedAttachments {
         reader: Arc::new(GitBlobs::open(r.path(), &plan.source.commit).unwrap()),
         limits: AttachmentLimits::default(),
