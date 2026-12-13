@@ -694,3 +694,27 @@ fn a_file_over_the_cap_is_refused_before_it_is_read() {
         "the cap itself is read"
     );
 }
+
+/// A pass that fails before it can apply (here, the table cannot be read)
+/// ends the grants, though no failure is recorded at all.
+#[test]
+fn a_pass_that_errors_before_applying_ends_the_grants() {
+    let dir = private_dir();
+    let db = dir.path().join(GRANTS_FILE);
+    let file = dir.path().join("groups.json");
+    write(&file, &groups(&[("readers", &["alice"])]));
+    let s = settings(&file, &[("kb-a", &["readers"])]);
+    let store = GrantStore::open(&db).unwrap();
+    run_pass(&store, &s, unix_now()).unwrap();
+    assert!(store.reads("kb-a", ISS, "alice", unix_now()));
+
+    let raw = sqlite::Connection::open(&db).unwrap();
+    raw.execute("ALTER TABLE directory_readers RENAME TO gone")
+        .unwrap();
+    assert!(
+        run_pass(&store, &s, unix_now()).is_err(),
+        "the pass read the table"
+    );
+    assert!(!store.reads("kb-a", ISS, "alice", unix_now()));
+    assert!(!store.serving(unix_now()));
+}

@@ -266,3 +266,16 @@ ref = "G5.7: a file over 8 MiB is refused before it is read"
 file = "daemon/src/directory/source.rs"
 find = '''pub const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;'''
 replace = '''pub const MAX_SOURCE_BYTES: u64 = u64::MAX / 4;'''
+
+[[mutant]]
+id = "directory-grants/errored-pass-keeps-grants"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_pass_that_errors_before_applying_ends_the_grants)"
+ref = "G5.7 second review: a pass that ends other than by a good apply ends the grants"
+[[mutant.edit]]
+file = "daemon/src/directory/sync.rs"
+find = '''        if !self.applied {
+            self.store.forget();
+        }'''
+replace = '''        let _ = self.applied;'''

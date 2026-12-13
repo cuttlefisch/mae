@@ -42,6 +42,12 @@ pub fn run_pass(
     settings: &DirectorySettings,
     now: i64,
 ) -> Result<PassOutcome, StoreError> {
+    // Whatever ends this pass other than a good apply (an early `?`, a
+    // panic) ends the grants: only `apply` disarms this.
+    let mut pending = Pending {
+        store,
+        applied: false,
+    };
     let mut id = [0u8; 16];
     rand::Rng::fill_bytes(&mut rand::rng(), &mut id);
     let run_id = hex::encode(id);
@@ -82,6 +88,7 @@ pub fn run_pass(
         revoke: &revoke,
         absent_groups: &absent_groups,
     })?;
+    pending.applied = true;
     let changes = grant
         .into_iter()
         .map(|g| Change {
@@ -138,4 +145,19 @@ fn desired(
         }
     }
     (wanted, kept, absent.into_iter().collect())
+}
+
+/// Clears the grants when dropped, unless the pass applied: a pass that ends
+/// any other way, by error or by panic, leaves no grant counting.
+struct Pending<'a> {
+    store: &'a GrantStore,
+    applied: bool,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if !self.applied {
+            self.store.forget();
+        }
+    }
 }

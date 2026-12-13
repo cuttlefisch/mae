@@ -227,7 +227,7 @@ impl GrantStore {
     }
 
     /// Stop every directory grant counting, until a good pass.
-    fn forget(&self) {
+    pub(super) fn forget(&self) {
         *self.live.write().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
