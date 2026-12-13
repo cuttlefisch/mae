@@ -185,6 +185,7 @@ pub const METHODS: &[&str] = &[
     "kb/query.my_kbs",
     "kb/query.capabilities",
     "kb/query.get",
+    "kb/query.resolve",
     "kb/query.revisions",
     "kb/query.search",
     "kb/query.graph",
@@ -288,6 +289,11 @@ async fn member_dispatch(
             crate::review::query_revisions(doc_store, &kb_id, caller, params).await
         }
         "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
+        "kb/query.resolve" => {
+            let published = crate::review::published::wants_published(params)?;
+            let got = member_get(doc_store, &kb_id, params, caller, limits, published);
+            Ok(resolved(&got.await?))
+        }
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
             let bounds = search_bounds(params, limits)?;
@@ -373,7 +379,18 @@ async fn reader_dispatch(
             )
             .await
         }
-        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),
+        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {
+            refused()
+        }
+        "kb/query.resolve" => {
+            p?;
+            let id = required_node_id(params)?;
+            let get = crate::review::published::get;
+            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
+                Some(v) => Ok(resolved(&v)),
+                None => refused(),
+            }
+        }
         "kb/query.get" => {
             p?;
             let node_id = required_node_id(params)?;
@@ -735,6 +752,22 @@ async fn get(
         o.insert("anchor".into(), Value::from(a));
     }
     Ok(out)
+}
+
+/// `kb/query.resolve` (G2.1): the node `kb/query.get` serves for the id,
+/// without its content. `{node_id, anchor}`, `anchor` being the id when it
+/// named a headline inside the node and null otherwise.
+///
+/// A projection of `get`'s own answer, in the caller's view, rather than a
+/// second lookup: every gate, every check of a published revision's frozen
+/// source and every refusal is `get`'s, so an id no node holds and an id the
+/// caller may not see answer alike, as they do for `get`, and the two
+/// methods cannot drift apart.
+fn resolved(got: &Value) -> Value {
+    json!({
+        "node_id": got["node_id"],
+        "anchor": got.get("anchor").cloned().unwrap_or(Value::Null),
+    })
 }
 
 /// [`get`] for a KB `load_gated` already admitted the caller to.

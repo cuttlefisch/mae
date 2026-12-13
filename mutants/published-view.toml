@@ -90,8 +90,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: view working is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),'''
-replace = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working && false => refused(),'''
+find = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {'''
+replace = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working && false => {'''
 
 [[mutant]]
 id = "published-view/derived-served"

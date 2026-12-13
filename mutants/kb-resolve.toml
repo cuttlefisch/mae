@@ -1,0 +1,43 @@
+# G2.1: `kb/query.resolve {kb_id, node_id}` is `kb/query.get`'s answer in the
+# caller's view, projected to `{node_id, anchor}`: every gate and refusal is
+# get's. A reader-access path, so one mutant per place resolve could part
+# from get, each named for the test that must catch it.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-resolve/resolve-working-for-readers"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_resolves_only_what_is_published)"
+ref = "a reader resolves among published revisions only"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            let get = crate::review::published::get;
+            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
+                Some(v) => Ok(resolved(&v)),
+                None => refused(),
+            }'''
+replace = '''            let reading = reading_param(params)?;
+            Ok(resolved(&get(doc_store, kb_id, &id, principal, limits.max_body_bytes, reading).await?))'''
+
+[[mutant]]
+id = "kb-resolve/published-ignored-for-members"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_resolves_only_what_is_published)"
+ref = "a member asking for the published view resolves in it"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            let got = member_get(doc_store, &kb_id, params, caller, limits, published);'''
+replace = '''            let got = member_get(doc_store, &kb_id, params, caller, limits, published && false);'''
+
+[[mutant]]
+id = "kb-resolve/anchor-dropped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_id_resolves_to_its_node_and_a_headline_id_to_the_node_holding_it)"
+ref = "a headline id resolves with the id as its anchor"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        "anchor": got.get("anchor").cloned().unwrap_or(Value::Null),'''
+replace = '''        "anchor": Value::Null,'''
