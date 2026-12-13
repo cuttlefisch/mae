@@ -522,7 +522,7 @@ async fn upload(
     let Some(docs) = listener.doc_store.as_ref() else {
         return boxed(refusal(Denied::Hidden));
     };
-    let _writable = match docs.hold_writable(kb).await {
+    let writable = match docs.hold_writable(kb).await {
         Ok(Some(hold)) => hold,
         Ok(None) => return boxed(refusal(Denied::ReadOnly)),
         Err(e) => {
@@ -536,6 +536,9 @@ async fn upload(
         routes.limits.default_storage_bytes,
     );
     let stored = process_and_commit(routes, kb, received, charge).await;
+    // Released before anything else reads the setting: the lock is fair, so
+    // this task reading it again while a change waits would never return.
+    drop(writable);
     boxed(match stored {
         Ok(meta) => {
             // ADR-120: the blob the upload stored, by the address the daemon chose.
