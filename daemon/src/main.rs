@@ -47,6 +47,7 @@ mod review_cli;
 mod scheduler;
 mod seed_apply_cli;
 mod seed_cli;
+mod seed_live;
 mod tenant;
 #[cfg(test)]
 mod tests;
@@ -617,6 +618,7 @@ async fn spawn_operator_socket(
                 listener,
                 doc_store,
                 broadcaster,
+                Some(seed_live::live_runner(config.clone())),
             ));
         }
         Err(e) => warn!(socket = %path.display(), error = %e, "operator socket not started"),

@@ -559,6 +559,13 @@ pub trait StorageBackend: Send + Sync {
         Err(no_seed_tables())
     }
 
+    /// A seeded KB's provenance record alone, without its node rows. A
+    /// backend without the seed tables answers "not seeded": this is read to
+    /// report, never to decide whether to apply.
+    async fn seed_head(&self, _kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        Ok(None)
+    }
+
     /// One seeded node's row.
     async fn seed_node(
         &self,
@@ -1257,6 +1264,10 @@ impl StorageBackend for SqliteBackend {
         kb_id: &str,
     ) -> Result<Option<(SeedRecord, Vec<SeedNodeRow>)>, StorageError> {
         seed_record::load(&self.pool.lock_primary(), kb_id)
+    }
+
+    async fn seed_head(&self, kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        seed_record::load_head(&self.pool.lock_primary(), kb_id)
     }
 
     async fn seed_node(

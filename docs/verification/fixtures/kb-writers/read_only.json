@@ -4,14 +4,16 @@
     "floor_map": false,
     "kb_id": "ek",
     "read_only": true,
-    "searchable": true
+    "searchable": true,
+    "seed": null
   },
   "capabilities_writable": {
     "encryption": "none",
     "floor_map": false,
     "kb_id": "ek",
     "read_only": false,
-    "searchable": true
+    "searchable": true,
+    "seed": null
   },
   "description": "kb/query.capabilities for one KB before and after `mae-daemon kb set-writers --kb-id <id> --none`, and the error any content write to it then gets (kb/node_update, sync/update, kb/collection_node_add/remove, kb/history.rollback, attachment upload), signed or unsigned, by any member.",
   "write_refused": {

@@ -643,6 +643,11 @@ impl DocStore {
         self.storage.seed_record(kb_id).await
     }
 
+    /// A seeded KB's provenance record, without its node rows.
+    pub async fn seed_head(&self, kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        self.storage.seed_head(kb_id).await
+    }
+
     /// One seeded node's row: its source path and git times.
     pub async fn seed_node(
         &self,

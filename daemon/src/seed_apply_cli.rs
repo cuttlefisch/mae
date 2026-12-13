@@ -94,8 +94,13 @@ fn now() -> i64 {
 /// Recompute the plan from git, then apply it (or, with `--update`, update
 /// the KB to it, or show how an update would). 0 applied (or already), 1
 /// refused or failed.
-pub(crate) async fn run_apply(config: &DaemonConfig, args: &SeedArgs) -> i32 {
+pub(crate) async fn run_apply(config: &DaemonConfig, args: &SeedArgs, raw: &[String]) -> i32 {
     if args.update {
+        // A running daemon runs the update itself (G1.1a); with none, it
+        // runs here on the stopped store, as before.
+        if let Some(code) = crate::seed_live::run_on_daemon(config, raw).await {
+            return code;
+        }
         return match args.dry_run {
             true => run_update_dry_run(config, args).await,
             false => run_update(config, args).await,
@@ -146,21 +151,96 @@ async fn apply(config: &DaemonConfig, args: &SeedArgs) -> Result<ApplyOutcome, S
 /// `kb seed --update --dry-run`: the plan, and how it differs from the KB as
 /// applied. 0 when the apply would go ahead, 1 when it would refuse.
 async fn run_update_dry_run(config: &DaemonConfig, args: &SeedArgs) -> i32 {
-    match update_dry_run(config, args).await {
-        Ok((text, would_apply)) => {
-            print!("{text}");
-            i32::from(!would_apply)
+    let result = match open_exclusive(config) {
+        Ok(store) => update_dry_run_on(config, args, &store.doc_store).await,
+        Err(e) => Err(e),
+    };
+    Report::of_dry_run(result).print()
+}
+
+/// What a command prints and returns: the same whether it ran here or in
+/// the daemon (`seed_live`).
+pub(crate) struct Report {
+    pub(crate) exit: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+impl Report {
+    pub(crate) fn error(exit: i32, e: &str) -> Self {
+        Report {
+            exit,
+            stdout: String::new(),
+            stderr: format!("error: {e}\n"),
         }
-        Err(e) => {
-            eprintln!("error: {e}");
-            1
+    }
+
+    pub(crate) fn print(&self) -> i32 {
+        print!("{}", self.stdout);
+        eprint!("{}", self.stderr);
+        self.exit
+    }
+
+    /// An update dry run: 0 when the update would go ahead, 1 when not.
+    pub(crate) fn of_dry_run(result: Result<(String, bool), String>) -> Self {
+        match result {
+            Ok((text, would_apply)) => Report {
+                exit: i32::from(!would_apply),
+                stdout: text,
+                stderr: String::new(),
+            },
+            Err(e) => Report::error(1, &e),
+        }
+    }
+
+    /// An update: 0 updated (or already), 1 refused or failed.
+    pub(crate) fn of_update(kb: &str, result: Result<UpdateOutcome, String>) -> Self {
+        let stdout = match result {
+            Ok(UpdateOutcome::Updated {
+                created,
+                written,
+                present,
+                removed,
+            }) => format!(
+                "updated: kb={kb} nodes_created={created} nodes_written={written} \
+                 nodes_already_present={present} nodes_removed={removed}\n"
+            ),
+            Ok(UpdateOutcome::AlreadyApplied) => {
+                "already at this plan: nothing was written\n".to_string()
+            }
+            Err(e) => return Report::error(1, &e),
+        };
+        Report {
+            exit: 0,
+            stdout,
+            stderr: String::new(),
         }
     }
 }
 
-async fn update_dry_run(config: &DaemonConfig, args: &SeedArgs) -> Result<(String, bool), String> {
+/// The plan `args` name, computed off the async workers: `seed::plan` runs
+/// git and reads the repository, which can take seconds.
+async fn plan_for(
+    config: &DaemonConfig,
+    args: &SeedArgs,
+) -> Result<(seed::SeedPlan, mae_daemon::seed::PlanOptions), String> {
     let opts = plan_options(args, crate::seed_cli::attachment_limits(config));
-    let plan = seed::plan(&opts).map_err(|e| e.to_string())?;
+    let o = opts.clone();
+    let plan = tokio::task::spawn_blocking(move || seed::plan(&o))
+        .await
+        .map_err(|e| format!("planning stopped: {e}"))?
+        .map_err(|e| e.to_string())?;
+    Ok((plan, opts))
+}
+
+/// `kb seed --update --dry-run` against `store`: the plan, and how it
+/// differs from the KB as applied, with whether the update would go ahead.
+pub(crate) async fn update_dry_run_on(
+    config: &DaemonConfig,
+    args: &SeedArgs,
+    store: &DocStore,
+) -> Result<(String, bool), String> {
+    let (plan, opts) = plan_for(config, args).await?;
     if !plan.ok() {
         return Ok(match args.json {
             true => (json_text(&seed::render_json(&plan, &opts.exclude)), false),
@@ -168,9 +248,8 @@ async fn update_dry_run(config: &DaemonConfig, args: &SeedArgs) -> Result<(Strin
         });
     }
     let identity = crate::token_cli::load_identity(config)?;
-    let store = open_exclusive(config)?;
     let kb_id = args.kb_id.as_deref().unwrap_or_default();
-    let d = seed::update_diff(&store.doc_store, &plan, kb_id, &identity.fingerprint())
+    let d = seed::update_diff(store, &plan, kb_id, &identity.fingerprint())
         .await
         .map_err(|e| format!("{} ({:?})", e.detail, e.kind))?;
     let token = args.discard_edits.as_deref();
@@ -189,38 +268,25 @@ fn json_text(v: &serde_json::Value) -> String {
 /// `kb seed --update`: 0 updated (or already), 1 refused or failed.
 async fn run_update(config: &DaemonConfig, args: &SeedArgs) -> i32 {
     let kb = args.kb_id.as_deref().unwrap_or_default();
-    match update(config, args).await {
-        Ok(UpdateOutcome::Updated {
-            created,
-            written,
-            present,
-            removed,
-        }) => {
-            println!(
-                "updated: kb={kb} nodes_created={created} nodes_written={written} \
-                 nodes_already_present={present} nodes_removed={removed}"
-            );
-            0
+    let result = match open_exclusive(config) {
+        Ok(store) => {
+            let operator = mae_daemon::operator_user::name();
+            update_on(config, args, &store.doc_store, &operator).await
         }
-        Ok(UpdateOutcome::AlreadyApplied) => {
-            println!("already at this plan: nothing was written");
-            0
-        }
-        Err(e) => {
-            eprintln!("error: {e}");
-            1
-        }
-    }
+        Err(e) => Err(e),
+    };
+    Report::of_update(kb, result).print()
 }
 
-async fn update(config: &DaemonConfig, args: &SeedArgs) -> Result<UpdateOutcome, String> {
-    let plan = seed::plan(&plan_options(
-        args,
-        crate::seed_cli::attachment_limits(config),
-    ))
-    .map_err(|e| e.to_string())?;
+/// `kb seed --update` against `store`, recorded as run by `operator`.
+pub(crate) async fn update_on(
+    config: &DaemonConfig,
+    args: &SeedArgs,
+    store: &DocStore,
+    operator: &str,
+) -> Result<UpdateOutcome, String> {
+    let (plan, _) = plan_for(config, args).await?;
     let identity = crate::token_cli::load_identity(config)?;
-    let store = open_exclusive(config)?;
     let target = ApplyTarget {
         kb_id: args.kb_id.as_deref().unwrap_or_default(),
         title: None, // an update never retitles (#1118)
@@ -228,17 +294,12 @@ async fn update(config: &DaemonConfig, args: &SeedArgs) -> Result<UpdateOutcome,
         owner: &identity,
         now: now(),
         author: args.author.as_deref(),
-        operator: &mae_daemon::operator_user::name(),
+        operator,
         attach: Some(seed_attachments(config, &plan)?),
     };
-    seed::update(
-        &store.doc_store,
-        &plan,
-        &target,
-        args.discard_edits.as_deref(),
-    )
-    .await
-    .map_err(|e| format!("{} ({:?})", e.detail, e.kind))
+    seed::update(store, &plan, &target, args.discard_edits.as_deref())
+        .await
+        .map_err(|e| format!("{} ({:?})", e.detail, e.kind))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

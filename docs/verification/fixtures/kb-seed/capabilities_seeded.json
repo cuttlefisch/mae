@@ -1,0 +1,16 @@
+{
+  "capabilities": {
+    "encryption": "none",
+    "floor_map": false,
+    "kb_id": "k",
+    "read_only": true,
+    "searchable": true,
+    "seed": {
+      "applied_at": "2026-12-13T16:03:22Z",
+      "commit": "af7d8523b836478cc41eba6136525c78dd8f6b15",
+      "plan_hash": "d50f8c0378277296da857b836c7ce91d09f89730d02821a499fd55988bc39cc1",
+      "rev": "v2"
+    }
+  },
+  "description": "kb/query.capabilities for a KB a seed made and the operator made read-only. `seed` changes when an apply or `kb seed --update` finishes: `plan_hash` is the plan the operator reviewed, `rev` the revision as they named it, `commit` what it resolved to, `applied_at` when the seed finished (RFC 3339 UTC). It is null for a KB no seed made."
+}

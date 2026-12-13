@@ -658,13 +658,40 @@ async fn capabilities(
         .kb_read_only(kb_id)
         .await
         .map_err(|e| McpError::internal_fault(format!("whether KB '{kb_id}' is read-only: {e}")))?;
+    let seed = seed_summary(doc_store, kb_id).await?;
     Ok(json!({
         "kb_id": kb_id,
         "encryption": encryption.as_str(),
         "searchable": matches!(encryption, Encryption::None),
         "floor_map": floor_map,
         "read_only": read_only,
+        "seed": seed,
     }))
+}
+
+/// G1.1b: what a seeded KB was last seeded from, completely: the reviewed
+/// `plan_hash`, the `rev` as the operator named it, the `commit` it resolved
+/// to and when the seed finished (RFC 3339). It changes only when an apply or
+/// an update finishes, so a reader never sees the plan of one still running.
+/// `null` for a KB no seed made, and while a first seed has not finished.
+/// The repository's path is the operator's and is not reported.
+async fn seed_summary(doc_store: &DocStore, kb_id: &str) -> Result<Value, McpError> {
+    let head = doc_store
+        .seed_head(kb_id)
+        .await
+        .map_err(|e| McpError::internal_fault(format!("KB '{kb_id}''s seed record: {e}")))?;
+    Ok(match head {
+        Some(r) => match r.applied_at {
+            Some(at) => json!({
+                "plan_hash": r.plan_hash,
+                "rev": r.rev,
+                "commit": r.commit,
+                "applied_at": crate::rfc3339::utc(at),
+            }),
+            None => Value::Null,
+        },
+        None => Value::Null,
+    })
 }
 
 /// Truncate `s` to at most `max_bytes` bytes without splitting a multi-byte

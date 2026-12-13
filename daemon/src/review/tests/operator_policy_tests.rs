@@ -279,6 +279,7 @@ async fn a_running_daemon_takes_it_on_the_operator_socket() {
         listener,
         std::sync::Arc::clone(&env.store),
         Default::default(),
+        None,
     ));
     let req = json!({"kb_id": OP_KB, "os_user": "bob",
         "policy": {"review_enabled": true, "approvers": [{"group": "approvers"}]}});

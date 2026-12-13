@@ -1463,8 +1463,9 @@ URL, and a link whose file it lacks as a labelled `missing` placeholder.
 ### Refreshing a seeded KB to a new revision: `kb seed --update`
 
 A seeded KB is a one-way replica of its repository at one revision. To move it to a newer one, plan
-the update against the KB as applied, review the difference, then apply exactly that plan. Both
-steps open the store, so the daemon is stopped for both.
+the update against the KB as applied, review the difference, then apply exactly that plan. Run
+offline, both steps open the store, so the daemon is stopped for both; a read-only KB can instead be
+updated while the daemon runs (below).
 
 ```bash
 systemctl --user stop mae-daemon
@@ -1530,6 +1531,35 @@ encrypted KB, a KB no seed made and a seed whose first apply never finished are 
 A page whose node holds a publication-review revision (ADR-113) is never removed: if the new revision
 drops its file, the update is refused before it writes anything, naming the node. Restore the file,
 or derogate the document through the review and keep the file.
+
+#### Without stopping the daemon: a read-only mirror
+
+When the daemon is running, `kb seed --update` (and its `--dry-run`) hands its arguments to it over
+the operator socket, and the daemon runs the update itself; readers keep reading throughout, and
+their next read answers from the new content. Same commands, same output, same exit status:
+
+```bash
+mae-daemon kb set-writers --kb-id notes --none          # once: nobody edits the mirror
+mae-daemon kb seed --update --dry-run --git /srv/notes --rev v1.2 --kb-id notes
+mae-daemon kb seed --update --git /srv/notes --rev v1.2 --kb-id notes --plan-hash <plan_hash>
+```
+
+- **Only a read-only KB** is updated while the daemon runs: nothing can then edit a node between the
+  update's check for edits outside the seed and its write. A writable KB is refused, naming both
+  ways out (make it read-only, or stop the daemon). A dry run needs neither.
+- **The repository is read by the daemon**, so its path must be the same for the daemon's process
+  (in a container: mounted there, at that path). A relative `--git` is made absolute against the
+  directory the command runs in before it is sent.
+- **One at a time**: a second update while one runs is refused. A first seed still runs with the
+  daemon stopped.
+- **The command waits up to two hours** for the answer. One it stops waiting for goes on in the
+  daemon; run it again to see it finish (`already at this plan`) or resume it.
+- **Collab sessions** connected to the KB are sent nothing: they get the new content when they next
+  sync. Readers over `kb/query` read the store, so they see it at once.
+- **What the KB was seeded from** is in `kb/query.capabilities` as `seed`: `plan_hash`, `rev`,
+  `commit` and `applied_at` (RFC 3339 UTC) of the last seed that finished, or `null`. Fixture:
+  `docs/verification/fixtures/kb-seed/capabilities_seeded.json`. The repository's path is not
+  reported.
 
 ### Who wrote the seeded content: `--author`
 
@@ -1626,7 +1656,7 @@ as the daemon.
 identity owns (its owner manages it), a role other than `viewer`/`editor` (ownership is not
 transferred here), the owner as the member, and a member that is not a key fingerprint. Like
 `token mint`, it acts as the KB's owner: it is a command for the operator only. The operator socket
-serves these three commands, `kb rename` and `kb set-writers` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
+serves these three commands, `kb rename`, `kb set-writers` and `kb seed --update` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
 no MCP tool or Scheme primitive reaches them (CLAUDE.md principle #16).
 
 ### Renaming a seeded KB: `mae-daemon kb rename`
