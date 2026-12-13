@@ -9,6 +9,9 @@ use crate::results::{self, Record, Results};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+#[path = "run_schemata.rs"]
+mod schemata_run;
+
 pub struct Run<'a> {
     pub root: &'a Path,
     pub state: PathBuf,
@@ -26,6 +29,7 @@ pub fn run(
     selected: &[&Mutant],
     only: &[String],
     fresh: bool,
+    schemata: bool,
 ) -> Result<u8, Stop> {
     let (equivalent, runnable): (Vec<&Mutant>, Vec<&Mutant>) =
         selected.iter().partition(|m| m.is_equivalent());
@@ -55,8 +59,9 @@ pub fn run(
     if !r.controls(&todo)? {
         return Ok(2);
     }
-    for (i, m) in todo.iter().enumerate() {
-        r.one(m, i + 1, todo.len())?;
+    let alone = if schemata { r.schemata(&todo)? } else { todo };
+    for (i, m) in alone.iter().enumerate() {
+        r.one(m, i + 1, alone.len())?;
     }
     Ok(r.summary(&runnable, &equivalent))
 }
@@ -226,17 +231,30 @@ impl Run<'_> {
         m: &Mutant,
         files: &[(String, String, String)],
     ) -> Result<(Result<(), (&'static str, Option<Done>)>, f64), Stop> {
+        self.build_step_as(m, files, &m.id, "build")
+    }
+
+    /// [`Run::build_step`], logged under `id` and `phase`: a schemata build
+    /// serves many mutants and is named for none of them.
+    #[allow(clippy::type_complexity)]
+    fn build_step_as(
+        &self,
+        m: &Mutant,
+        files: &[(String, String, String)],
+        id: &str,
+        phase: &str,
+    ) -> Result<(Result<(), (&'static str, Option<Done>)>, f64), Stop> {
         let runner = self.runner(m);
         let (mut secs, mut kills, mut bumped) = (0.0, 0, false);
         loop {
-            let d = self.exec(m, &runner.build, &m.id, "build")?;
+            let d = self.exec(m, &runner.build, id, phase)?;
             secs += d.secs;
             if d.success {
                 if runner.rebuilt.is_empty() || d.output.contains(&runner.rebuilt) {
                     return Ok((Ok(()), secs));
                 }
                 if bumped {
-                    println!("{}: the build recompiled nothing, twice", m.id);
+                    println!("{id}: the build recompiled nothing, twice");
                     return Ok((Err((results::NO_RESULT, Some(d))), secs));
                 }
                 for (path, _, _) in files {
