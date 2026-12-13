@@ -78,6 +78,7 @@ mod blob_bench_tests;
 mod blob_limits_tests;
 mod blob_route_tests;
 mod connection_observability_tests;
+mod directory_fixture_tests;
 mod directory_listener_tests;
 mod doctor_exit_code_tests;
 mod history_https_tests;

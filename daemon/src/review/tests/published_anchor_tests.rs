@@ -20,14 +20,14 @@ fn with_headlines(ids: &[&str]) -> String {
     s
 }
 
-async fn set_body(env: &Env, node: &str, ids: &[&str]) {
+pub(super) async fn set_body(env: &Env, node: &str, ids: &[&str]) {
     let editor = env.editor.clone();
     let body = with_headlines(ids);
     edit_with(&env.store, KB, node, &editor, |d| d.set_body(&body)).await;
 }
 
 /// `kb/query.get` for `id` as `who`, in the view `who` has.
-async fn get_as(env: &Env, who: &str, id: &str) -> Result<Value, McpError> {
+pub(super) async fn get_as(env: &Env, who: &str, id: &str) -> Result<Value, McpError> {
     call(
         env,
         who,

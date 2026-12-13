@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": "access_denied",
+    "error_description": "this identity-provider subject is not bound to a member key (ADR-099 Amendment 2, E1)",
+    "kind": "identity_not_bound"
+  },
+  "content_type": "application/json",
+  "description": "POST /ws/ticket with a valid identity-provider token, in an allowed group, whose login is bound to no key: a directory reader (G5.7) reads over HTTPS only. The upgrade (GET /ws with the same bearer) answers the same. Bind the login to a key (mae-daemon binding bind) to open a socket.",
+  "status": 403
+}
