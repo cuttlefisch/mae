@@ -99,6 +99,8 @@ pub(super) fn reader_view(m: Method) -> ReaderView {
         // The join admits a reader but sends it no document (kb_membership).
         Method::KbJoin => Published,
         Method::KbNodeFetch | Method::KbQueryGet | Method::KbQueryList => Published,
+        // Answers from in-force revisions only (`review::published::resolve`).
+        Method::KbQueryResolve => Published,
         // Searches in-force revisions only (`review::published_search`).
         Method::KbQuerySearch => Published,
 

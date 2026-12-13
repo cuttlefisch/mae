@@ -2,10 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.300] - 2026-12-13
+
+
+
+
+### Audit
+
+- Record kb/query.resolve's arm in the collab dispatcher ([77a931f](https://github.com/cuttlefisch/mae/commit/77a931fd359ad13bbf874e165d54ac9d89dece09))
+
+### Daemon
+
+- Kb/query.resolve names the node an id stands for (G2.1) ([e28130d](https://github.com/cuttlefisch/mae/commit/e28130deb2113b2ab0c69f7e88093197c1e31cfd))
+- Kb/query.resolve is get's answer, projected; reviewed cases pinned ([93ae0b6](https://github.com/cuttlefisch/mae/commit/93ae0b64cb6bf1d977533c92abdb6b0099c9c7e8))
+
 ## [0.14.299] - 2026-12-13
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.299 ([a0546fa](https://github.com/cuttlefisch/mae/commit/a0546fa8fc4e3c1f8170b133c5ebce4609e7fc65))
 
 ### Audit
 

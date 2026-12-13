@@ -275,3 +275,91 @@ async fn review_off_leaves_the_working_view_s_anchors_alone() {
         (json!("n2"), json!("sec-draft"))
     );
 }
+
+/// G2.1: `kb/query.resolve` in the published view, a reader's only view and
+/// a member's on request. A published node and a published headline resolve.
+/// Every other id gets exactly `kb/query.get`'s refusal:
+/// - a headline only a draft holds, and an id nothing holds, which are one
+///   answer but for the id;
+/// - a headline two published nodes hold, `ambiguous_anchor`;
+/// - a reader's request for the working view.
+/// A member resolves the draft headline in the working view. Kills: the
+/// published view answered from the working copy, for a reader
+/// (`resolve-working-for-readers`) or a member (`published-ignored-for-members`).
+#[tokio::test]
+async fn a_reader_resolves_only_what_is_published() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    set_body(&env, "n1", &["sec-pub", "sec-dup"]).await;
+    set_body(&env, "n3", &["sec-dup"]).await;
+    let rq = approved(&env, &["n1", "n3"]).await;
+    into_force(&env, &rq).await;
+    set_body(&env, "n2", &["sec-draft"]).await;
+    let ask = |method: &'static str, who: String, id: &str, view: Option<&str>| {
+        let mut p = json!({"kb_id": KB, "node_id": id});
+        if let Some(v) = view {
+            p["view"] = json!(v);
+        }
+        let env = &env;
+        async move { call(env, &who, method, p).await }
+    };
+    let text = |e: &McpError| serde_json::to_string(e).unwrap();
+
+    for who in [env.viewer.clone(), env.editor.clone()] {
+        let view = (who == env.editor).then_some("published");
+        let r = ask("kb/query.resolve", who.clone(), "sec-pub", view)
+            .await
+            .unwrap();
+        assert_eq!(r, json!({"node_id": "n1", "anchor": "sec-pub"}));
+        let r = ask("kb/query.resolve", who.clone(), "n1", view)
+            .await
+            .unwrap();
+        assert_eq!(r, json!({"node_id": "n1", "anchor": null}));
+        let missing = ask("kb/query.resolve", who.clone(), "no-such", view)
+            .await
+            .unwrap_err();
+        for id in ["sec-draft", "n2", "sec-dup", "no-such"] {
+            let e = ask("kb/query.resolve", who.clone(), id, view)
+                .await
+                .unwrap_err();
+            let g = ask("kb/query.get", who.clone(), id, view)
+                .await
+                .unwrap_err();
+            assert_eq!(text(&e), text(&g), "{id}: resolve and get refuse alike");
+            if id != "sec-dup" {
+                assert_eq!(
+                    text(&e).replace(id, "<id>"),
+                    text(&missing).replace("no-such", "<id>"),
+                    "{id} told apart from a missing id"
+                );
+            }
+        }
+        let dup = ask("kb/query.resolve", who.clone(), "sec-dup", view)
+            .await
+            .unwrap_err();
+        assert_eq!(err_kind(Err::<Value, _>(dup)), "ambiguous_anchor");
+    }
+    let r = ask(
+        "kb/query.resolve",
+        env.viewer.clone(),
+        "sec-draft",
+        Some("working"),
+    )
+    .await;
+    let g = ask(
+        "kb/query.get",
+        env.viewer.clone(),
+        "sec-draft",
+        Some("working"),
+    )
+    .await;
+    assert_eq!(
+        text(&r.unwrap_err()),
+        text(&g.unwrap_err()),
+        "no working view for a reader"
+    );
+    let r = ask("kb/query.resolve", env.editor.clone(), "sec-draft", None)
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"node_id": "n2", "anchor": "sec-draft"}));
+}

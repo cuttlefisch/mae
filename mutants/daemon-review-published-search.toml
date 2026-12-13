@@ -10,8 +10,8 @@ filter = "test(/review::tests::published_search/)"
 ref = "a reader is never served the working view"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        "kb/query.get" | "kb/query.list" | "kb/query.search" if working => refused(),'''
-replace = '''        "kb/query.get" | "kb/query.list" if working => refused(),'''
+find = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {'''
+replace = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" if working => {'''
 
 [[mutant]]
 id = "daemon-review-published-search/approved-counts-as-published"

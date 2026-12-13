@@ -16,6 +16,7 @@ mod object_tests;
 mod plan_tests;
 mod prop_tests;
 mod query_links_tests;
+mod resolve_tests;
 mod revision_guard_tests;
 mod search_tests;
 mod split_tests;

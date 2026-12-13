@@ -19,12 +19,12 @@ use crate::kb_query::{self, KbQueryLimits};
 use crate::node_anchors;
 use crate::seed::*;
 
-const A: &str = "0c000000-0000-4000-8000-000000000001";
+pub(super) const A: &str = "0c000000-0000-4000-8000-000000000001";
 const B: &str = "0c000000-0000-4000-8000-000000000002";
-const C: &str = "0c000000-0000-4000-8000-000000000003";
+pub(super) const C: &str = "0c000000-0000-4000-8000-000000000003";
 
 /// A seeded note: its own id, a title, and one headline per anchor.
-fn note(id: &str, title: &str, anchors: &[&str]) -> String {
+pub(super) fn note(id: &str, title: &str, anchors: &[&str]) -> String {
     let mut text = format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: {title}\nIntro.\n");
     for a in anchors {
         text.push_str(&format!(
