@@ -220,6 +220,23 @@ fn switched_on_a_wrapper_groups_as_the_mutant_alone_does() {
 }
 
 #[test]
+fn nothing_evaluated_at_compile_time_is_wrapped() {
+    for (src, find, replace) in [
+        ("const MAX: u64 = 8 * 1024;\n", "8 * 1024", "16 * 1024"),
+        ("static N: u8 = 3;\n", "3", "4"),
+        ("const fn f() -> u8 {\n    3\n}\n", "3", "4"),
+        ("fn f() -> [u8; 4] {\n    [0; 4]\n}\n", "[u8; 4]", "[u8; 5]"),
+        (
+            "struct S;\nimpl S {\n    const K: u8 = 1;\n}\n",
+            "= 1",
+            "= 2",
+        ),
+    ] {
+        assert!(wrap(src, find, replace).is_none(), "{src}");
+    }
+}
+
+#[test]
 fn a_column_counts_characters_not_bytes() {
     let text = "fn f() -> &'static str {\n    let _é = 1;\n    \"ñ\"\n}\n";
     let (region, _, _) = wrap(text, "\"ñ\"", "\"n\"").unwrap();

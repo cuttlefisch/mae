@@ -133,7 +133,9 @@ fn a_control_that_runs_no_test_aborts() {
 #[test]
 fn resume_skips_recorded_ids_and_only_reruns_the_named_one() {
     let fx = Fx::committed("resume", &(caught_a() + &survives_b()));
-    fx.mutate(&["run"]);
+    // Built alone, so the healthy control is recorded: a schemata run's
+    // control is its inert check, and records none.
+    fx.mutate(&["run", "--no-schemata"]);
     let first = fx.calls().len();
 
     let out = fx.mutate(&["run"]);

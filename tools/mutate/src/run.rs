@@ -56,10 +56,13 @@ pub fn run(
         todo.len(),
         runnable.len() - todo.len()
     );
-    if !r.controls(&todo)? {
+    // A mutant judged from a schemata build has its control there: its tests
+    // must pass, and run, with every switch off (`inert`). The healthy build
+    // is controlled only for the mutants that build alone, after.
+    let alone = if schemata { r.schemata(&todo)? } else { todo };
+    if !r.controls(&alone)? {
         return Ok(2);
     }
-    let alone = if schemata { r.schemata(&todo)? } else { todo };
     for (i, m) in alone.iter().enumerate() {
         r.one(m, i + 1, alone.len())?;
     }

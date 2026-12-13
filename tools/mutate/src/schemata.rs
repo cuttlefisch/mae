@@ -635,6 +635,29 @@ impl<'ast> Visit<'ast> for Collect<'_> {
     // An attribute's arguments are not code a mutant changes at run time.
     fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
 
+    // Nothing evaluated at compile time can read a switch: a `const` or
+    // `static` initializer, a `const fn`, an array length. A change there has
+    // no node to wrap, and builds alone, instead of costing a build round to
+    // find its wrapper does not compile.
+    fn visit_item_const(&mut self, _: &'ast syn::ItemConst) {}
+    fn visit_item_static(&mut self, _: &'ast syn::ItemStatic) {}
+    fn visit_impl_item_const(&mut self, _: &'ast syn::ImplItemConst) {}
+    fn visit_trait_item_const(&mut self, _: &'ast syn::TraitItemConst) {}
+    fn visit_expr_const(&mut self, _: &'ast syn::ExprConst) {}
+    fn visit_type_array(&mut self, _: &'ast syn::TypeArray) {}
+
+    fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+        if f.sig.constness.is_none() {
+            syn::visit::visit_item_fn(self, f);
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
+        if f.sig.constness.is_none() {
+            syn::visit::visit_impl_item_fn(self, f);
+        }
+    }
+
     fn visit_local(&mut self, l: &'ast syn::Local) {
         // `let x = e` moves `e` whole, wrapped or not. Any other pattern may
         // bind into `e` by reference (`ref`) or leave part of it unmoved
