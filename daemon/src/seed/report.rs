@@ -42,6 +42,11 @@ pub fn render_json(plan: &SeedPlan, exclude_requested: &[String]) -> Value {
         "not_selected": plan.not_selected,
         "received_times": plan.received_times,
         "missing_code": plan.missing_code,
+        "attachments_manifest": plan.attachments_manifest.as_ref().map(|m| json!({
+            "sha256": m.sha256,
+            "entries": m.entries.len(),
+            "unused": plan.manifest_unused,
+        })),
     })
 }
 
@@ -159,6 +164,14 @@ fn render(plan: &SeedPlan, update: Option<&UpdateDiff>) -> String {
     if let Some(key) = &plan.code_property {
         let title = format!("missing document code (--code-property {key})");
         section(&mut out, &title, plan.missing_code.iter().cloned());
+    }
+    if let Some(m) = &plan.attachments_manifest {
+        let title = format!(
+            "attachments manifest {} ({} entries): registered, linked by no page",
+            m.sha256,
+            m.entries.len()
+        );
+        section(&mut out, &title, plan.manifest_unused.iter().cloned());
     }
     out
 }

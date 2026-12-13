@@ -1,0 +1,55 @@
+{
+  "accepted": {
+    "attachments_manifest": {
+      "entries": 2,
+      "sha256": "b07878a7c4c99abcb9fbcd00dc8ea60d9df737e9e22fafd1ff6cdb2c0401f6ac",
+      "unused": [
+        "later.pdf"
+      ]
+    },
+    "ok": true
+  },
+  "description": "kb seed --dry-run --json with --attachments-manifest (G1.5). `registry` is the manifest given; `accepted` is the report's attachments_manifest block for it (its sha256 is of the registry file's bytes, and later.pdf, linked by no page, is listed, not refused); `mismatch` and `image` are the report's ok and refusals when spec.pdf is registered with other bytes, and when an image is registered with its own sha256.",
+  "image": {
+    "ok": false,
+    "plan_hash": null,
+    "refusals": [
+      {
+        "detail": "notes/data/0a/000000-0000-4000-8000-0000000000f1/diagram.png: the attachments manifest registers it, but it is an image (image/png): a registered download is stored byte for byte, and an image is always rewritten on the way in",
+        "kind": "attachment_manifest_image",
+        "path": "notes/one.org"
+      },
+      {
+        "detail": "notes/data/0c/000000-0000-4000-8000-0000000000f3/diagram.png: the attachments manifest registers it, but it is an image (image/png): a registered download is stored byte for byte, and an image is always rewritten on the way in",
+        "kind": "attachment_manifest_image",
+        "path": "notes/two.org"
+      }
+    ]
+  },
+  "mismatch": {
+    "ok": false,
+    "plan_hash": null,
+    "refusals": [
+      {
+        "detail": "notes/data/0b/000000-0000-4000-8000-0000000000f2/spec.pdf: its sha256 is 4e3fa972d69620ed656d8b80afe95816f7da8e65ae4369a392870096f70bdaed; the attachments manifest registers 6136f69471d5e82cd3046935c5c377ee305df9f5e1e1a5553e539f6a59cbec12",
+        "kind": "attachment_manifest_mismatch",
+        "path": "notes/one.org"
+      }
+    ]
+  },
+  "registry": {
+    "files": [
+      {
+        "file": "spec.pdf",
+        "sha256": "4e3fa972d69620ed656d8b80afe95816f7da8e65ae4369a392870096f70bdaed",
+        "title": "ignored"
+      },
+      {
+        "file": "later.pdf",
+        "sha256": "11a3b36dea44329109f1ffd0425fbd18c008877552415c3a035e3fc6183f1ee1",
+        "title": "ignored"
+      }
+    ],
+    "schema": 1
+  }
+}

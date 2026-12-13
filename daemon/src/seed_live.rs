@@ -3,8 +3,8 @@
 //! update itself, so a mirror KB is refreshed without stopping the daemon and
 //! every connected reader with it.
 //!
-//! - **One parser.** The CLI sends the arguments it was given, `--git` made
-//!   absolute; the daemon parses them with the command's own parser and
+//! - **One parser.** The CLI sends the arguments it was given, `--git` and
+//!   `--attachments-manifest` made absolute; the daemon parses them with the command's own parser and
 //!   checks, against its own configuration.
 //! - **Only an update, and only on a read-only KB.** A first seed still runs
 //!   with the daemon stopped. A live update needs the KB read-only (`kb
@@ -120,24 +120,30 @@ fn report_of(v: &Value) -> Report {
     }
 }
 
-/// `raw` with every `--git` value made absolute against this process's
-/// directory, which the daemon's is not.
+/// The arguments that name a path the daemon reads.
+const PATH_FLAGS: &[&str] = &["--git", "--attachments-manifest"];
+
+/// `raw` with every path argument ([`PATH_FLAGS`]) made absolute against
+/// this process's directory, which the daemon's is not.
 pub(crate) fn absolute_git(raw: &[String]) -> Result<Vec<String>, String> {
-    let abs = |v: &str| {
+    let abs = |flag: &str, v: &str| {
         std::path::absolute(v)
             .map(|p| p.to_string_lossy().into_owned())
-            .map_err(|e| format!("--git {v}: {e}"))
+            .map_err(|e| format!("{flag} {v}: {e}"))
     };
     let mut out = Vec::with_capacity(raw.len());
     let mut it = raw.iter();
     while let Some(a) = it.next() {
-        if a == "--git" {
+        let joined = PATH_FLAGS
+            .iter()
+            .find_map(|f| a.strip_prefix(&format!("{f}=")).map(|v| (*f, v)));
+        if PATH_FLAGS.contains(&a.as_str()) {
             out.push(a.clone());
             if let Some(v) = it.next() {
-                out.push(abs(v)?);
+                out.push(abs(a, v)?);
             }
-        } else if let Some(v) = a.strip_prefix("--git=") {
-            out.push(format!("--git={}", abs(v)?));
+        } else if let Some((flag, v)) = joined {
+            out.push(format!("{flag}={}", abs(flag, v)?));
         } else {
             out.push(a.clone());
         }
@@ -202,9 +208,9 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    /// Both forms of `--git` become absolute, against this process's
-    /// directory; every other argument, a `--git`-like value among them, is
-    /// sent as given.
+    /// Both forms of `--git` and `--attachments-manifest` become absolute,
+    /// against this process's directory; every other argument, a
+    /// `--git`-like value among them, is sent as given.
     #[test]
     fn git_paths_are_made_absolute_and_nothing_else_changes() {
         let here = std::env::current_dir().unwrap();
@@ -225,5 +231,20 @@ mod tests {
         );
         let out = absolute_git(&args(&["--git=/abs/repo", "--rev", "v1"])).unwrap();
         assert_eq!(out, args(&["--git=/abs/repo", "--rev", "v1"]));
+        let out = absolute_git(&args(&[
+            "--attachments-manifest",
+            "reg.json",
+            "--attachments-manifest=r2.json",
+        ]))
+        .unwrap();
+        let at = |p: &str| here.join(p).to_string_lossy().into_owned();
+        assert_eq!(
+            out,
+            vec![
+                "--attachments-manifest".to_string(),
+                at("reg.json"),
+                format!("--attachments-manifest={}", at("r2.json")),
+            ]
+        );
     }
 }
