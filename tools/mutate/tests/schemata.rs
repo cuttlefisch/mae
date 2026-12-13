@@ -55,6 +55,13 @@ fn schemata_give_the_verdicts_each_mutant_gets_built_alone() {
     let expected = ["SURVIVED b", "caught a", "caught d", "unviable c"];
     assert_eq!(verdicts(&classic), expected, "{}", classic.all());
     assert_eq!(verdicts(&wrapped), expected, "{}", wrapped.all());
+    // And schemata really judged them: a session sent back to building
+    // alone would give the same verdicts and prove nothing.
+    assert!(
+        wrapped.stdout().contains("schemata: 3 mutants built once"),
+        "{}",
+        wrapped.all()
+    );
     for fx in [&alone, &wrapped_fx] {
         assert_eq!(fx.read("src/lib.rs"), FIXTURE_LIB, "restored");
         assert_eq!(fx.read("src/other.rs"), OTHER, "restored");
@@ -106,7 +113,10 @@ fn a_wrapper_seen_by_a_test_while_off_sends_every_mutant_to_build_alone() {
     let fx = Fx::new("schemata-not-inert", &(caught_a() + &survives_b()));
     fx.write(
         "hook.sh",
-        "if [ \"$1\" = test ] && [ \"$MUTATE_ID\" = schemata-off ]; then exit 1; fi\n",
+        // The tests run, and pass, and the step still fails: a count of
+        // tests run alone would not notice.
+        "if [ \"$1\" = test ] && [ \"$MUTATE_ID\" = schemata-off ]; then\n\
+         cargo test -- \"$2\"; exit 1; fi\n",
     );
     fx.commit("fixture");
     let out = fx.mutate(&["run"]);

@@ -351,3 +351,25 @@ ref = "#1247: no switch survives a run"
 file = "tools/mutate/src/run_schemata.rs"
 find = '''            let _ = std::fs::remove_file(&switch);'''
 replace = ""
+
+[[mutant]]
+id = "tools-mutate/schemata-classic-grouping-unchecked"
+runner = "tools-mutate"
+filter = "test(switched_on_a_wrapper_groups_as_the_mutant_alone_does)"
+ref = "#1247: switched on, a wrapper groups as the mutant applied alone does"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''                kind.parses(mutated)
+                    && classic_index.is_node(&classic, *start, start + mutated.len(), *kind)'''
+replace = '''                kind.parses(mutated) && (classic_index.nodes.len(), *start).1 < usize::MAX'''
+
+[[mutant]]
+id = "tools-mutate/schemata-wrapper-after-a-comment"
+runner = "tools-mutate"
+filter = "test(every_case_renders_a_file_that_parses)"
+ref = "#1247: a wrapper starts on its own line, never inside a line comment"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''            self.text.push('\n');
+            let first = self.line();'''
+replace = '''            let first = self.line();'''

@@ -127,7 +127,96 @@ fn a_let_condition_is_never_wrapped_its_if_is() {
         region.starts_with("if let Some(x) = o {") && region.ends_with('}'),
         "{region}"
     );
-    assert_eq!(kind, Kind::Expr);
+    // The function's value: a block, which needs no `;` either.
+    assert_eq!(kind, Kind::Stmts);
+}
+
+#[test]
+fn a_block_like_statement_is_wrapped_as_a_block() {
+    // In `({ .. })` form the loop would need a `;` before the next statement.
+    let src = "fn f(n: u8) {\n    for _ in 0..n {\n        g();\n    }\n    h();\n}\n";
+    let (region, _, kind) = wrap(src, "for _ in", "for _i in").unwrap();
+    assert!(region.starts_with("for _ in 0..n {"), "{region}");
+    assert_eq!(kind, Kind::Stmts);
+}
+
+#[test]
+fn every_case_renders_a_file_that_parses() {
+    let dir = std::env::temp_dir().join(format!("schemata-parse-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let src = format!(
+        "{SRC}fn k(n: u8) {{\n    for _ in 0..n {{\n        g();\n    }}\n    h();\n}}\n\
+         fn j() {{\n    // note\n    g();\n}}\n"
+    );
+    std::fs::write(dir.join("src/lib.rs"), &src).unwrap();
+    let ms: Vec<Mutant> = [
+        ("x - 2 - 1", "x - 2 + 1"),
+        ("if y > 0 {", "if y >= 0 {"),
+        ("v.push(y);", "v.push(y + 1);"),
+        ("n += 1;", "n -= 1;"),
+        ("0..n", "0..n + 1"),
+        ("    h();\n}\n", "}\n"),
+        // The change starts where the comment's line ends.
+        ("// note\n    g();", "// note"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (f, r))| mutant(&format!("m{i}"), f, r))
+    .collect();
+    let refs: Vec<&Mutant> = ms.iter().collect();
+    let plan = plan(&dir, &refs, Path::new("/s"), &BTreeMap::new());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(plan.alone.is_empty(), "{:?}", plan.alone);
+    assert_eq!(plan.wrapped.len(), ms.len());
+    syn::parse_file(&plan.files[0].2).expect("parses");
+}
+
+#[test]
+fn an_else_branch_and_a_match_arm_wrap_in_forms_that_parse() {
+    let src = "fn f(a: bool, b: bool, m: u8) -> u8 {\n    let x = if a {\n        1\n    } else if b {\n        \
+               2\n    } else {\n        3\n    };\n    match m {\n        0 => {\n            x\n        }\n        \
+               _ => x + 1,\n    }\n}\n";
+    let (region, _, _) = wrap(src, "} else if b {", "} else if !b {").unwrap();
+    assert_eq!(region, "b", "the condition itself is wrapped");
+    let (region, _, _) = wrap(src, "        3\n", "        4\n").unwrap();
+    assert_eq!(region.trim(), "3");
+    // An insertion at a node's end stays with that node: `b && a` is one
+    // operand there.
+    let (region, mutated, _) = wrap(src, "} else if b {", "} else if b && a {").unwrap();
+    assert_eq!((region.trim(), mutated.trim()), ("b", "b && a"));
+    // The else branch itself is never offered: `else` takes only `if` or a
+    // block, and `else ({ .. })` does not parse.
+    let index = Index::of(src).unwrap();
+    let start = src.find("if b {").unwrap();
+    let end = src.find("\n    };").unwrap() + "\n    }".len();
+    assert!(src[start..end].ends_with("3\n    }"));
+    assert!(!index.exprs.contains(&(start, end)));
+    let (region, _, kind) = wrap(
+        src,
+        "        0 => {\n            x\n",
+        "        0 => {\n            x + 2\n",
+    )
+    .unwrap();
+    // The arm block's value: a block form, like any bare statement.
+    assert_eq!((region.as_str(), kind), ("x", Kind::Stmts));
+}
+
+#[test]
+fn switched_on_a_wrapper_groups_as_the_mutant_alone_does() {
+    // Inserting `w && ` before the path `f` holds the change in the node `f`,
+    // but `({ w && f })(d)` calls the conjunction: in the mutant's own file
+    // `w && f(d)` is the node. The call is wrapped instead.
+    let src = "fn g(w: bool, d: u8) -> bool {\n    if f(d) && !h() {\n        return true;\n    }\n    false\n}\n";
+    let mut dir = std::env::temp_dir();
+    dir.push(format!("schemata-group-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), src).unwrap();
+    let m = mutant("m", "if f(d) &&", "if w && f(d) &&");
+    let plan = plan(&dir, &[&m], Path::new("/s"), &BTreeMap::new());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(plan.alone.is_empty(), "{:?}", plan.alone);
+    let text = &plan.files[0].2;
+    assert!(text.contains("{\nw && f(d)\n} else {\nf(d)\n}"), "{text}");
 }
 
 #[test]

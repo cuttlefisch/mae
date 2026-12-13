@@ -103,7 +103,27 @@ pub fn plan(
             alone,
         };
     };
-    let (out_files, mut lines) = render(&files, &accepted, path);
+    // Every schemata file must parse: one that does not is a defect here,
+    // and its mutants build alone rather than fail the whole build.
+    let (out_files, mut lines) = loop {
+        let (out, lines) = render(&files, &accepted, path);
+        let bad: BTreeSet<&str> = out
+            .iter()
+            .filter(|(_, _, text)| syn::parse_file(text).is_err())
+            .map(|(f, _, _)| f.as_str())
+            .collect();
+        if bad.is_empty() {
+            break (out, lines);
+        }
+        let dropped = culprits_in(&files, &accepted, path, &bad);
+        accepted.retain(|s| !dropped.contains(&s.id));
+        ids.retain(|id| !dropped.contains(id));
+        alone.extend(
+            dropped
+                .into_iter()
+                .map(|id| (id, "its file's schemata text does not parse".to_string())),
+        );
+    };
     let wrapped = ids
         .into_iter()
         .map(|id| {
@@ -115,6 +135,40 @@ pub fn plan(
         files: out_files,
         wrapped,
         alone,
+    }
+}
+
+/// The mutants to drop from files whose schemata text does not parse:
+/// those whose wrappers alone break their file, or, when none does alone,
+/// every mutant in it.
+fn culprits_in(
+    files: &BTreeMap<String, Source>,
+    accepted: &[Site],
+    switch: &str,
+    bad: &BTreeSet<&str>,
+) -> BTreeSet<String> {
+    let in_bad: BTreeSet<&str> = accepted
+        .iter()
+        .filter(|s| bad.contains(s.file.as_str()))
+        .map(|s| s.id.as_str())
+        .collect();
+    let alone_breaks = |id: &str| {
+        let own: Vec<&Site> = accepted.iter().filter(|s| s.id == id).collect();
+        let own: Vec<Site> = own.iter().map(|s| (*s).clone()).collect();
+        render(files, &own, switch)
+            .0
+            .iter()
+            .any(|(_, _, text)| syn::parse_file(text).is_err())
+    };
+    let guilty: BTreeSet<String> = in_bad
+        .iter()
+        .filter(|id| alone_breaks(id))
+        .map(|id| id.to_string())
+        .collect();
+    if guilty.is_empty() {
+        in_bad.into_iter().map(str::to_string).collect()
+    } else {
+        guilty
     }
 }
 
@@ -189,6 +243,9 @@ impl Writer<'_> {
                 .take_while(|t| t.start < s.end)
                 .count();
             self.text.push_str(&self.original[at..s.start]);
+            // On a line of its own: a region may start where a `//`
+            // comment's line ends, and the wrapper would be commented out.
+            self.text.push('\n');
             let first = self.line();
             self.text.push_str(&format!(
                 "{open}if {on} {{\n{mutated}\n}} else {{\n",
@@ -260,6 +317,7 @@ impl Kind {
     }
 }
 
+#[derive(Clone)]
 struct Site {
     id: String,
     file: String,
@@ -309,6 +367,11 @@ fn sites(
         if candidates.is_empty() {
             return Err("its change is outside every node that can be wrapped".into());
         }
+        // Switched on, the wrapper must be the mutant applied alone: its
+        // mutated text a whole node in the mutant's own file too, or the
+        // parentheses would regroup it (`w && f` + `(x)` is not `w && f(x)`).
+        let classic = src.text.replacen(e.find.as_str(), &e.replace, 1);
+        let classic_index = Index::of(&classic).ok_or("the mutant alone does not parse")?;
         // The smallest node whose mutated text is still one of its kind: a
         // mutant that turns an expression into a `let` wraps its statement.
         let (start, end, kind, mutated) = candidates
@@ -321,7 +384,10 @@ fn sites(
                 );
                 (start, end, kind, mutated)
             })
-            .find(|(_, _, kind, mutated)| kind.parses(mutated))
+            .find(|(start, _, kind, mutated)| {
+                kind.parses(mutated)
+                    && classic_index.is_node(&classic, *start, start + mutated.len(), *kind)
+            })
             .ok_or("no node holding its change still parses mutated")?;
         let site = Site {
             id: m.id.clone(),
@@ -368,10 +434,25 @@ fn shared_ends(a: &str, b: &str) -> (usize, usize) {
     (p, s)
 }
 
+/// `[start, end)` without leading or trailing whitespace.
+fn trim(text: &str, start: usize, end: usize) -> (usize, usize) {
+    let t = &text[start..end];
+    let lead = t.len() - t.trim_start().len();
+    if lead == t.len() {
+        return (start, start);
+    }
+    (start + lead, end - (t.len() - t.trim_end().len()))
+}
+
 /// A file's wrappable nodes, as byte ranges.
 struct Index {
     /// Expressions that are not places.
     exprs: Vec<(usize, usize)>,
+    /// Every expression, places included.
+    nodes: BTreeSet<(usize, usize)>,
+    /// Expressions standing as a statement with no `;` (a block-like one,
+    /// or a block's value): wrapped as a block, which needs no `;` either.
+    bare: BTreeSet<(usize, usize)>,
     /// Per block, each statement's range and whether it declares anything.
     blocks: Vec<Vec<(usize, usize, bool)>>,
 }
@@ -383,14 +464,37 @@ impl Index {
             offsets: LineStarts::of(text),
             exprs: BTreeSet::new(),
             places: BTreeSet::new(),
+            bare: BTreeSet::new(),
             blocks: Vec::new(),
         };
         v.visit_file(&file);
         let exprs = v.exprs.difference(&v.places).copied().collect();
         Some(Index {
             exprs,
+            nodes: v.exprs.clone(),
+            bare: v.bare,
             blocks: v.blocks,
         })
+    }
+
+    /// Whether `[start, end)` (trimmed) is one node of `kind` here: a whole
+    /// expression, or for a statement run nothing, a run of statements or a
+    /// bare expression.
+    fn is_node(&self, text: &str, start: usize, end: usize, kind: Kind) -> bool {
+        let (s, e) = trim(text, start, end);
+        match kind {
+            Kind::Expr => self.nodes.contains(&(s, e)),
+            Kind::Stmts => {
+                s == e
+                    || self.bare.contains(&(s, e))
+                    || self.blocks.iter().any(|stmts| {
+                        let Some(i) = stmts.iter().position(|t| t.0 == s) else {
+                            return false;
+                        };
+                        stmts[i..].iter().any(|t| t.1 == e)
+                    })
+            }
+        }
     }
 
     /// Every node holding `change`, each widened only over whitespace, as
@@ -406,7 +510,12 @@ impl Index {
         let mut offer = |r: (usize, usize), k: Kind| found.push((r.0, r.1, k));
         for &e in &self.exprs {
             if let Some(r) = holds(e) {
-                offer(r, Kind::Expr);
+                let kind = if self.bare.contains(&e) {
+                    Kind::Stmts
+                } else {
+                    Kind::Expr
+                };
+                offer(r, kind);
             }
         }
         for stmts in &self.blocks {
@@ -460,6 +569,7 @@ struct Collect<'a> {
     offsets: LineStarts<'a>,
     exprs: BTreeSet<(usize, usize)>,
     places: BTreeSet<(usize, usize)>,
+    bare: BTreeSet<(usize, usize)>,
     blocks: Vec<Vec<(usize, usize, bool)>>,
 }
 
@@ -484,7 +594,22 @@ impl<'ast> Visit<'ast> for Collect<'_> {
             E::Index(i) => self.place(&i.expr),
             E::Assign(a) => self.place(&a.left),
             E::Binary(b) if is_compound_assign(&b.op) => self.place(&b.left),
-            E::Match(m) => self.place(&m.expr),
+            E::Match(m) => {
+                self.place(&m.expr);
+                // An arm's block-like body may omit its comma; wrapped as a
+                // block it still may.
+                for arm in &m.arms {
+                    if let Some(r) = self.offsets.range(arm.body.span()) {
+                        self.bare.insert(r);
+                    }
+                }
+            }
+            // `else` takes only `if` or a block: its `if` is wrapped instead.
+            E::If(i) => {
+                if let Some((_, other)) = &i.else_branch {
+                    self.place(other);
+                }
+            }
             // A `let` condition stands only in an `if` or `while`; and its
             // scrutinee may be bound into by reference.
             E::Let(l) => {
@@ -496,6 +621,9 @@ impl<'ast> Visit<'ast> for Collect<'_> {
         }
         syn::visit::visit_expr(self, e);
     }
+
+    // An attribute's arguments are not code a mutant changes at run time.
+    fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
 
     fn visit_local(&mut self, l: &'ast syn::Local) {
         // `let x = e` moves `e` whole, wrapped or not. Any other pattern may
@@ -515,6 +643,11 @@ impl<'ast> Visit<'ast> for Collect<'_> {
             .stmts
             .iter()
             .filter_map(|s| {
+                if let syn::Stmt::Expr(e, None) = s {
+                    if let Some(r) = self.offsets.range(e.span()) {
+                        self.bare.insert(r);
+                    }
+                }
                 let (start, end) = self.offsets.range(s.span())?;
                 let declares = matches!(s, syn::Stmt::Local(_) | syn::Stmt::Item(_));
                 Some((start, end, declares))
