@@ -1285,7 +1285,13 @@ layout. It refuses, and writes nothing, when:
 
 - the directory does not pass `verify`;
 - a daemon holds the store lock or answers on the control socket;
-- a target, or a `-wal`/`-shm`/`-journal` beside one, already exists and `--replace` was not given.
+- a target, or a `-wal`/`-shm`/`-journal` beside one, already exists and `--replace` was not given;
+- the archive holds a shape `create` never writes (a file named like a sidecar or a temporary, two
+  files for one target, two stores for one KB).
+
+Every registry row ends up pointing into this instance's `data_dir`: a row left at the backed-up
+host's path would have this daemon open that host's store. Only "no socket" or "connection
+refused" counts as no daemon running; any other error on the socket refuses.
 
 With `--replace`, each existing file and sidecar is moved aside to `<name>.pre-restore-<unix time>`
 (listed on stderr as `set aside: …`), never deleted. Moving the sidecars matters: a stale WAL left
@@ -1304,6 +1310,7 @@ back, stop the daemon and move them back.
 |---|---|
 | `stores/daemon-kb.cozo` | `<data_dir>/daemon-kb.cozo` |
 | `stores/<uuid>.sqlite` | `<data_dir>/<uuid>.sqlite`; the registry row's `db_path` is rewritten to it |
+| (a registry row with no store in the backup) | nothing installed; its `db_path` is rewritten to `<data_dir>/<its file name>`, and a file already there is set aside |
 | `kb-registry.toml` | `<data_dir>/kb-registry.toml` |
 | `collab/state.db` | `<collab data_dir>/state.db` |
 | `collab/identity-bindings.db` | `<collab data_dir>/identity-bindings.db` (ADR-098 bindings) |
