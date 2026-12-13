@@ -617,3 +617,217 @@ fn verify_fails_on_a_row_count_the_manifest_disagrees_with() {
         report.problems
     );
 }
+
+// ---- `backup install`: a verified restore put back where a config says ----
+
+/// A fixture backed up and restored, and a second, empty instance (its own
+/// root, so every path differs from the one backed up) to install into.
+struct Install {
+    f: Fixture,
+    restored: PathBuf,
+    target: DaemonConfig,
+    _target_tmp: tempfile::TempDir,
+}
+
+fn install_fixture() -> Install {
+    let f = fixture();
+    let archive = f.root.join("i.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let restored = f.root.join("restored");
+    backup::run_restore(&archive, &restored).unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let target = isolated(tmp.path());
+    Install {
+        f,
+        restored,
+        target,
+        _target_tmp: tmp,
+    }
+}
+
+/// Every file under `dir`, relative, sorted: what an install left behind.
+fn tree(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push(p.strip_prefix(dir).unwrap().display().to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Files an install may leave in a target that refused: the store lock only.
+fn written(config: &DaemonConfig) -> Vec<String> {
+    let root = config.effective_data_dir();
+    let mut all = tree(&root);
+    let collab = config.collab_data_dir();
+    if !collab.starts_with(&root) {
+        all.extend(tree(&collab));
+    }
+    all.retain(|p| !p.ends_with(".lock"));
+    all
+}
+
+#[test]
+fn an_install_into_a_fresh_instance_brings_back_every_store_database_and_the_key() {
+    let i = install_fixture();
+    let done = backup::run_install(&i.target, &i.restored, false).unwrap();
+    for (key, n) in &i.f.expected {
+        assert!(
+            done.lines.contains(&format!("{key}={n}")),
+            "{key}={n} read back: {:?}",
+            done.lines
+        );
+    }
+    assert!(done.lines.contains(&"identity=1".to_string()));
+    assert!(done.set_aside.is_empty());
+    // Through the target's own registry, every KB opens at its new path with
+    // the count that was inserted: what the daemon would open on start.
+    let data_dir = i.target.effective_data_dir();
+    let reg = KbRegistry::load(&data_dir);
+    for (name, n) in [("ops", 3u64), ("Notas técnicas", 11)] {
+        let row = reg.instances.iter().find(|r| r.name == name).unwrap();
+        assert!(row.db_path.starts_with(&data_dir), "{:?}", row.db_path);
+        assert_eq!(crate::backup::count_nodes_for_test(&row.db_path), n);
+    }
+    // The same identity, owner-only.
+    let ids = |c: &DaemonConfig| c.instance_paths().identity_dir.unwrap();
+    let before = Identity::load_secret(&ids(&i.f.config), "t").unwrap();
+    let after = Identity::load_secret(&ids(&i.target), "t").unwrap();
+    assert_eq!(before.fingerprint(), after.fingerprint());
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(ids(&i.target).join("id_ed25519"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "the key is owner-only: {mode:o}");
+    assert!(i.target.collab_data_dir().join("state.db").is_file());
+}
+
+#[test]
+fn an_install_refuses_while_the_store_is_locked_and_writes_nothing() {
+    let i = install_fixture();
+    let collab = i.target.collab_data_dir();
+    std::fs::create_dir_all(&collab).unwrap();
+    let held = mae_daemon::store_lock::StoreLock::acquire(&collab).unwrap();
+    assert!(backup::run_install(&i.target, &i.restored, true).is_err());
+    drop(held);
+    assert_eq!(written(&i.target), Vec::<String>::new());
+}
+
+#[test]
+fn an_install_refuses_a_restore_that_does_not_verify_and_writes_nothing() {
+    let i = install_fixture();
+    let m = read_manifest(&i.restored);
+    let store = i.restored.join(&m.stores[0].file);
+    let mut bytes = std::fs::read(&store).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&store, bytes).unwrap();
+    let e = backup::run_install(&i.target, &i.restored, true).unwrap_err();
+    assert!(e.contains("does not verify"), "{e}");
+    assert_eq!(written(&i.target), Vec::<String>::new());
+}
+
+/// A file already at a target refuses the install; `--replace` moves it and
+/// any WAL beside it aside, so a stale WAL is never replayed over the restore.
+#[test]
+fn existing_files_refuse_an_install_and_replace_sets_them_and_their_wal_aside() {
+    let i = install_fixture();
+    let data_dir = i.target.effective_data_dir();
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let main = data_dir.join("daemon-kb.cozo");
+    let wal = data_dir.join("daemon-kb.cozo-wal");
+    std::fs::write(&main, b"the old store").unwrap();
+    std::fs::write(&wal, b"a stale wal").unwrap();
+
+    let e = backup::run_install(&i.target, &i.restored, false).unwrap_err();
+    assert!(e.contains("daemon-kb.cozo-wal"), "both are named: {e}");
+    assert_eq!(std::fs::read(&main).unwrap(), b"the old store");
+    assert_eq!(written(&i.target).len(), 2, "nothing else was written");
+
+    let done = backup::run_install(&i.target, &i.restored, true).unwrap();
+    assert!(
+        done.lines.contains(&"kb.daemon=7".to_string()),
+        "{:?}",
+        done.lines
+    );
+    assert!(!wal.exists(), "no stale WAL beside the restored store");
+    let aside: Vec<Vec<u8>> = done
+        .set_aside
+        .iter()
+        .map(|p| std::fs::read(p).unwrap())
+        .collect();
+    assert!(
+        aside.contains(&b"the old store".to_vec()),
+        "{:?}",
+        done.set_aside
+    );
+    assert!(
+        aside.contains(&b"a stale wal".to_vec()),
+        "{:?}",
+        done.set_aside
+    );
+}
+
+/// A failure part way undoes everything: files installed are removed and
+/// files set aside are moved back.
+#[test]
+fn a_failed_install_undoes_every_file_it_wrote_and_moved() {
+    let mut i = install_fixture();
+    // An identity directory of its own (the test config shares the collab
+    // directory), so blocking it fails the install after the stores, the
+    // registry and the collab databases are in place.
+    let ids = i.target.effective_data_dir().parent().unwrap().join("ids");
+    i.target.collab.auth.identity_dir = Some(ids.to_string_lossy().into_owned());
+    let data_dir = i.target.effective_data_dir();
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let main = data_dir.join("daemon-kb.cozo");
+    std::fs::write(&main, b"the old store").unwrap();
+    // The identity files come after the stores and the registry: a file where
+    // their directory must be makes the install fail part way.
+    let id_dir = i.target.instance_paths().identity_dir.unwrap();
+    std::fs::create_dir_all(id_dir.parent().unwrap()).unwrap();
+    std::fs::write(&id_dir, b"not a directory").unwrap();
+    let before = written(&i.target);
+
+    let e = backup::run_install(&i.target, &i.restored, true).unwrap_err();
+    assert!(e.contains("every change was undone"), "{e}");
+    assert!(!e.contains("except"), "{e}");
+    assert_eq!(std::fs::read(&main).unwrap(), b"the old store");
+    assert_eq!(written(&i.target), before, "nothing installed is left");
+}
+
+/// `verify` leaves the directory it checks byte for byte as it was, so it
+/// can be run again, and `install` (which verifies first) can follow it.
+#[test]
+fn verify_leaves_every_file_it_checks_unchanged() {
+    let f = fixture();
+    let archive = f.root.join("v.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let dir = f.root.join("v");
+    backup::run_restore(&archive, &dir).unwrap();
+    let hashes = |dir: &Path| -> Vec<(String, String)> {
+        tree(dir)
+            .into_iter()
+            .map(|p| {
+                let (sha, _) = crate::backup::hash_file(&dir.join(&p)).unwrap();
+                (p, sha)
+            })
+            .collect()
+    };
+    let before = hashes(&dir);
+    let first = lines(&dir);
+    assert_eq!(hashes(&dir), before, "the first verify changed nothing");
+    assert_eq!(lines(&dir), first, "and a second one passes the same");
+}

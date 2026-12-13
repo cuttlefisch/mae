@@ -39,3 +39,63 @@ ref = "a restored table whose rows differ from the manifest's count fails verify
 file = "daemon/src/backup/verify.rs"
 find = '''                Some(want) if want == rows => {}'''
 replace = '''                Some(_) => {}'''
+
+# `backup install` (2026-12-13): puts a verified restore back where the
+# config says. It replaces the daemon's stored data, so every guard has a
+# mutant: the verify gate, the store lock, the stale sidecars, the undo, and
+# verify leaving the directory it checks unchanged.
+
+[[mutant]]
+id = "daemon-backup-verify/install-skips-verify"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_a_restore_that_does_not_verify_and_writes_nothing)"
+ref = "an install refuses a directory that does not verify"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    if !report.problems.is_empty() {'''
+replace = '''    if false && !report.problems.is_empty() {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-ignores-the-store-lock"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_while_the_store_is_locked_and_writes_nothing)"
+ref = "an install refuses while a daemon holds the store"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    let _lock = mae_daemon::store_lock::StoreLock::acquire(&paths.collab_data_dir)?;'''
+replace = '''    let _lock = mae_daemon::store_lock::StoreLock::acquire(&paths.collab_data_dir);'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-leaves-a-stale-wal"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(existing_files_refuse_an_install_and_replace_sets_them_and_their_wal_aside)"
+ref = "a WAL beside a target is set aside, never replayed over the restore"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    ["", "-wal", "-shm", "-journal"]'''
+replace = '''    [""]'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-does-not-undo"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_failed_install_undoes_every_file_it_wrote_and_moved)"
+ref = "a failed install removes what it installed and moves back what it set aside"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        let undo = done.undo();'''
+replace = '''        let undo = String::new();'''
+
+[[mutant]]
+id = "daemon-backup-verify/verify-counts-in-place"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(verify_leaves_every_file_it_checks_unchanged)"
+ref = "verify counts on a snapshot, so the files it checked stay as they were"
+[[mutant.edit]]
+file = "daemon/src/backup/verify.rs"
+find = '''        match count_nodes_unchanged(&dir.join(&store.file)) {'''
+replace = '''        match super::create::count_nodes(&dir.join(&store.file)) {'''

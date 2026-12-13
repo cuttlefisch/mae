@@ -249,6 +249,29 @@ pub(crate) fn count_nodes(path: &Path) -> Result<u64, String> {
     Ok(ids.len() as u64)
 }
 
+/// Node count of the store at `path`, leaving the file as it was: counted on
+/// a snapshot beside it, which is then removed. A Cozo open rewrites the file
+/// it opens (it switches it to WAL mode), so counting the file itself changes
+/// what `verify` has just hashed, and a second `verify`, or an `install` after
+/// one, would find every store changed.
+pub(crate) fn count_nodes_unchanged(path: &Path) -> Result<u64, String> {
+    if !path.is_file() {
+        return Err(format!("no store at {}", path.display()));
+    }
+    // A directory of its own beside the store, removed whole: an open leaves
+    // more than the copy itself (sidecars, a derive lock).
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let scratch = parent.join(format!(".counting-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let copy = scratch.join("store");
+    let nodes = mae_kb::backup::snapshot(path, &copy)
+        .map_err(|e| format!("snapshot: {e}"))
+        .and_then(|()| count_nodes(&copy));
+    let _ = std::fs::remove_dir_all(&scratch);
+    nodes
+}
+
 fn remove_with_sidecars(path: &Path) {
     for suffix in ["", "-wal", "-shm"] {
         let mut p = path.as_os_str().to_owned();

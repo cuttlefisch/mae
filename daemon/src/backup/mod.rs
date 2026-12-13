@@ -17,6 +17,7 @@
 mod archive;
 mod blobs;
 mod create;
+mod install;
 mod manifest;
 mod rows;
 mod verify;
@@ -36,7 +37,8 @@ use crate::config::DaemonConfig;
 
 const USAGE: &str = "Usage:\n  mae-daemon backup create <out.tar>\n  \
                      mae-daemon backup restore <archive.tar> <empty-dir>\n  \
-                     mae-daemon backup verify <restored-dir>";
+                     mae-daemon backup verify <restored-dir>\n  \
+                     mae-daemon backup install <restored-dir> [--replace]";
 
 /// Dispatch `mae-daemon backup <sub> …`. Returns the process exit code:
 /// 0 ok, 1 failure, 2 usage.
@@ -46,6 +48,8 @@ pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
         ["create", out] => run_create(config, Path::new(out)),
         ["restore", archive, dir] => run_restore(Path::new(archive), Path::new(dir)),
         ["verify", dir] => return run_verify(Path::new(dir)),
+        ["install", dir] => return install_cli(config, Path::new(dir), false),
+        ["install", dir, "--replace"] => return install_cli(config, Path::new(dir), true),
         _ => {
             eprintln!("{USAGE}");
             return 2;
@@ -133,4 +137,34 @@ pub(crate) fn run_verify(dir: &Path) -> i32 {
             1
         }
     }
+}
+
+/// `backup install`: prints the read-back `key=number` lines on stdout and
+/// every file `--replace` set aside on stderr. 0 installed and read back, 1
+/// refused, failed (undone) or read back wrong.
+pub(crate) fn install_cli(config: &DaemonConfig, dir: &Path, replace: bool) -> i32 {
+    match install::run_install(config, dir, replace) {
+        Ok(done) => {
+            for line in &done.lines {
+                println!("{line}");
+            }
+            for p in &done.set_aside {
+                eprintln!("set aside: {}", p.display());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) use install::run_install;
+
+/// A store's node count, for tests that check an installed store.
+#[cfg(test)]
+pub(crate) fn count_nodes_for_test(path: &Path) -> u64 {
+    create::count_nodes(path).unwrap()
 }

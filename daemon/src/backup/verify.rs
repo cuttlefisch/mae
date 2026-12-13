@@ -10,13 +10,16 @@
 //!
 //! Order matters: every file is hashed BEFORE any store is opened, because a
 //! Cozo open rewrites the file header (it switches the database to WAL mode).
+//! Nodes are counted on a scratch snapshot of each store for the same reason,
+//! so `verify` leaves every file as it found it and can be run again, and
+//! `install` (which verifies first) can follow it.
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use mae_mcp::identity::{Identity, PublicKey};
 
-use super::create::count_nodes;
+use super::create::count_nodes_unchanged;
 use super::manifest::{self, Manifest, IDENTITY_DIR, MANIFEST_PATH};
 
 /// What `verify` found: the lines to print and every disagreement.
@@ -49,7 +52,7 @@ pub(crate) fn verify(dir: &Path) -> Result<Report, String> {
             ));
             continue;
         }
-        match count_nodes(&dir.join(&store.file)) {
+        match count_nodes_unchanged(&dir.join(&store.file)) {
             Ok(n) => {
                 report.lines.push(format!("{}={n}", store.key));
                 if n != store.nodes {
