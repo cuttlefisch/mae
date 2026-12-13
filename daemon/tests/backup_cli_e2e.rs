@@ -120,9 +120,11 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines,
-        ["kb.daemon=9", "identity=0"],
+        ["kb.daemon=9", "db.state=0", "identity=0"],
         "no identity was configured"
     );
+
+    installs_into_a_second_instance(&dir);
 }
 
 #[test]
@@ -146,4 +148,42 @@ fn every_malformed_backup_invocation_exits_without_serving() {
     );
     assert_eq!(out.status.code(), Some(1), "verifying nothing fails");
     assert!(stdout(&out).is_empty(), "and prints no key=number line");
+}
+
+/// Install the verified restore `dir` into a second instance, as its operator
+/// would after verify; then, as its daemon would on start, open its store.
+fn installs_into_a_second_instance(dir: &Path) {
+    let other = tempfile::tempdir().unwrap();
+    let other_cfg = config(other.path());
+    let out = daemon(
+        other.path(),
+        &other_cfg,
+        &["backup", "install", &dir.display().to_string()],
+    );
+    assert!(
+        out.status.success(),
+        "install: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        stdout(&out).lines().collect::<Vec<_>>(),
+        ["kb.daemon=9", "db.state=0", "identity=0"],
+        "the read-back from where it was installed"
+    );
+    let installed =
+        CozoKbStore::open_with_engine(other.path().join("data/daemon-kb.cozo"), "sqlite").unwrap();
+    assert_eq!(installed.list_ids(None).unwrap().len(), 9);
+    drop(installed);
+
+    // A second install refuses: its files are there now.
+    let out = daemon(
+        other.path(),
+        &other_cfg,
+        &["backup", "install", &dir.display().to_string()],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "an install never overwrites without --replace"
+    );
 }

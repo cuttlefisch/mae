@@ -11,3 +11,161 @@ ref = "a corrupt store is reported as not opened and gets no count (the oracle n
 file = "daemon/src/backup/verify.rs"
 find = '''        if bad.contains(store.file.as_str()) {'''
 replace = '''        if false && bad.contains(store.file.as_str()) {'''
+
+# A backup of a database being written to (2026-12-13): every plain SQLite
+# file is copied with VACUUM INTO, never a file copy, and verify compares each
+# table's rows with the count the manifest recorded.
+
+[[mutant]]
+id = "daemon-backup-verify/plain-copy-of-a-live-database"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_taken_during_writes_keeps_every_write_committed_before_it)"
+ref = "a live database is snapshotted, which carries what is still in its WAL"
+[[mutant.edit]]
+file = "daemon/src/backup/create.rs"
+find = '''            mae_kb::backup::snapshot(&source.src, &dst).map_err(|e| what(&e))?;
+            // Counted on the archived copy'''
+replace = '''            std::fs::copy(&source.src, &dst).map_err(|e| what(&e))?;
+            // Counted on the archived copy'''
+
+[[mutant]]
+id = "daemon-backup-verify/row-counts-not-compared"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(verify_fails_on_a_row_count_the_manifest_disagrees_with)"
+ref = "a restored table whose rows differ from the manifest's count fails verify"
+[[mutant.edit]]
+file = "daemon/src/backup/verify.rs"
+find = '''                Some(want) if want == rows => {}'''
+replace = '''                Some(_) => {}'''
+
+# `backup install` (2026-12-13): puts a verified restore back where the
+# config says. It replaces the daemon's stored data, so every guard has a
+# mutant: the verify gate, the store lock, the stale sidecars, the undo, and
+# verify leaving the directory it checks unchanged.
+
+[[mutant]]
+id = "daemon-backup-verify/install-skips-verify"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_a_restore_that_does_not_verify_and_writes_nothing)"
+ref = "an install refuses a directory that does not verify"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    if !report.problems.is_empty() {'''
+replace = '''    if false && !report.problems.is_empty() {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-ignores-the-store-lock"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_while_the_store_is_locked_and_writes_nothing)"
+ref = "an install refuses while a daemon holds the store"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    let _lock = mae_daemon::store_lock::StoreLock::acquire(&paths.collab_data_dir)?;'''
+replace = '''    let _lock = mae_daemon::store_lock::StoreLock::acquire(&paths.collab_data_dir);'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-leaves-a-stale-wal"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(existing_files_refuse_an_install_and_replace_sets_them_and_their_wal_aside)"
+ref = "a WAL beside a target is set aside, never replayed over the restore"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    ["", "-wal", "-shm", "-journal"]'''
+replace = '''    [""]'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-does-not-undo"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_failed_install_undoes_every_file_it_wrote_and_moved)"
+ref = "a failed install removes what it installed and moves back what it set aside"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        let undo = done.undo();'''
+replace = '''        let undo = String::new();'''
+
+[[mutant]]
+id = "daemon-backup-verify/verify-counts-in-place"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(verify_leaves_every_file_it_checks_unchanged)"
+ref = "verify counts on a snapshot, so the files it checked stay as they were"
+[[mutant.edit]]
+file = "daemon/src/backup/verify.rs"
+find = '''        match count_nodes_unchanged(&dir.join(&store.file)) {'''
+replace = '''        match super::create::count_nodes(&dir.join(&store.file)) {'''
+
+# Review fixes to `backup install` (2026-12-13), one mutant each.
+
+[[mutant]]
+id = "daemon-backup-verify/install-aside-name-reused"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_set_aside_name_is_never_one_that_exists)"
+ref = "a set-aside name is never one that exists"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        .find(|p| p.symlink_metadata().is_err())'''
+replace = '''        .find(|_| true)'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-any-socket-error-means-no-daemon"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_when_it_cannot_rule_out_a_daemon_on_the_socket)"
+ref = "only NotFound and ConnectionRefused rule out a daemon"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused'''
+replace = '''                _'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-storeless-row-keeps-its-path"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_points_every_registry_row_into_its_own_data_dir)"
+ref = "a registry row without a store is pointed into this data dir, and a file there set aside"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''                    clear.push(data_dir.join(name));
+                    data_dir.join(name)'''
+replace = '''                    let _ = name;
+                    row.db_path.clone()'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-stale-restoring-kept"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_replaces_a_restoring_file_a_killed_one_left)"
+ref = "a .restoring file a killed install left does not block the next"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    match std::fs::remove_file(&tmp) {'''
+replace = '''    match Ok::<(), std::io::Error>(()) {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-duplicate-targets-allowed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_plan_refuses_archive_shapes_create_never_writes)"
+ref = "two files never install at one target"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if !targets.insert(t) {'''
+replace = '''        if !targets.insert(t) && false {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-sidecar-names-allowed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_plan_refuses_archive_shapes_create_never_writes)"
+ref = "an archive file named like a sidecar is never installed"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {'''
+replace = '''        if let Some(sfx) = REFUSED_SUFFIXES[..0].iter().find(|x| name.contains(*x)) {'''

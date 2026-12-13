@@ -2,7 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.297] - 2026-12-13
+
+
+
+
+### Documentation
+
+- Backup verify's db.<file> lines and what the counts guarantee ([f2fbe47](https://github.com/cuttlefisch/mae/commit/f2fbe475d085cc1645af18e54190cc56eccaf3e9))
+- Install in the admin guide; decision 16, encrypting the daemon backup ([ffdffba](https://github.com/cuttlefisch/mae/commit/ffdffbaa3f02ae9c9f3256e88c20473a0a16f257))
+- Install's registry rewrite and refusals ([497f49d](https://github.com/cuttlefisch/mae/commit/497f49d22e0430d3b7d4f4ca489476e1a990169e))
+
+### Daemon
+
+- Backup counts every database's rows and verify checks them ([7e203f9](https://github.com/cuttlefisch/mae/commit/7e203f933b62d6b024de8ee3973b208f70bca826))
+- Backup install puts a verified restore back in place ([3df27ee](https://github.com/cuttlefisch/mae/commit/3df27eeccf3b56faecff402feab2cd85e12b7a1d))
+- Backup install review fixes ([ec9143c](https://github.com/cuttlefisch/mae/commit/ec9143c35dc9820f20267b84c154e86cf3f30dc5))
+- Test set-aside names at a fixed stamp, not by run timing ([ddc3b90](https://github.com/cuttlefisch/mae/commit/ddc3b90b8057e113b22187931d07a993f27ccb22))
+- Name install's shape refusals and row placement ([c96c00f](https://github.com/cuttlefisch/mae/commit/c96c00fef1fbfb65de14f1c4640c3eaf811cddce))
+
 ## [0.14.296] - 2026-12-09
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.296 ([9c77257](https://github.com/cuttlefisch/mae/commit/9c77257e9845c7168ecfdbf8675734cf2e00b811))
+
+## [mae-org-v0.16.0] - 2026-12-09
 
 
 
