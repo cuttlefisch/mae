@@ -2,10 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.301] - 2026-12-13
+
+
+
+
+### Daemon
+
+- Kb seed --attachments-manifest checks registered downloads (G1.5) ([1a38f9b](https://github.com/cuttlefisch/mae/commit/1a38f9bbf03aa84d2e05281214b5d84324493ee4))
+
 ## [0.14.300] - 2026-12-13
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.300 ([4344107](https://github.com/cuttlefisch/mae/commit/43441079bc41ce3635daa2f9fa81e4c628075603))
 
 ### Audit
 

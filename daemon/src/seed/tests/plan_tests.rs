@@ -42,6 +42,7 @@ fn input(files: &[(&str, Vec<u8>)]) -> PlanInput {
         history,
         objects_verified: 0,
         received_at: 42,
+        attachments_manifest: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn opts() -> PlanOptions {
         code_property: None,
         allow_received_times: false,
         attachment_limits: AttachmentLimits::default(),
+        attachments_manifest: None,
     }
 }
 

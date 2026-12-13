@@ -10,6 +10,7 @@ mod git_tests;
 mod glob_tests;
 mod hardening_tests;
 mod integrity_tests;
+mod manifest_tests;
 mod member_tests;
 mod merge_tests;
 mod object_tests;
@@ -68,5 +69,6 @@ pub(super) fn plan_opts(repo: &std::path::Path, rev: &str) -> PlanOptions {
         code_property: None,
         allow_received_times: false,
         attachment_limits: AttachmentLimits::default(),
+        attachments_manifest: None,
     }
 }

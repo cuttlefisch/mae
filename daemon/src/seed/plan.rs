@@ -2,7 +2,7 @@
 //! plan hash. [`plan`] reads git; [`plan_entries`] is the same logic over
 //! entries and blob bytes already in hand, so it is testable without a repo.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,8 +14,11 @@ use super::attach::{self, AttachmentLimits, BlobReader, GitBlobs, PlannedAttachm
 use super::git::{GitRepo, TreeEntry};
 use super::glob::Glob;
 use super::history::{self, History};
+use super::manifest::AttachmentsManifest;
 use super::split::{regen, split, SplitFile};
 use super::{Problem, ProblemKind, SeedError, CONTRACT, DEFAULT_INCLUDE};
+use crate::blob_store::sniff::sniff;
+use crate::blob_store::MediaType;
 
 /// What to plan.
 #[derive(Debug, Clone)]
@@ -37,6 +40,9 @@ pub struct PlanOptions {
     /// The bounds attachment files are read and processed under (ADR-115
     /// D7): the daemon's own upload limits.
     pub attachment_limits: AttachmentLimits,
+    /// `--attachments-manifest`: the registry the files it names are checked
+    /// against ([`super::manifest`]). Read by [`plan`].
+    pub attachments_manifest: Option<PathBuf>,
 }
 
 impl PlanOptions {
@@ -87,6 +93,8 @@ pub struct PlanInput {
     pub objects_verified: usize,
     /// When the plan was made: both times of a file git has no history for.
     pub received_at: i64,
+    /// The `--attachments-manifest`, parsed.
+    pub attachments_manifest: Option<AttachmentsManifest>,
 }
 
 impl std::fmt::Debug for PlanInput {
@@ -194,6 +202,12 @@ pub struct SeedPlan {
     pub history_diff_entries: usize,
     /// How many tag, commit and tree objects were hash-checked.
     pub objects_verified: usize,
+    /// The `--attachments-manifest` the plan was checked against; its sha256
+    /// is in `plan_hash`.
+    pub attachments_manifest: Option<AttachmentsManifest>,
+    /// Its entries no page links, sorted: listed, not refused (a file may be
+    /// registered before the page that links it).
+    pub manifest_unused: Vec<String>,
 }
 
 impl SeedPlan {
@@ -206,7 +220,11 @@ impl SeedPlan {
     /// same content under the same contract; `None` for a refused plan, so a
     /// hash is never mistaken for a seedable one.
     pub fn plan_hash(&self) -> Option<String> {
-        self.ok().then(|| plan_hash(&self.nodes))
+        let manifest = self
+            .attachments_manifest
+            .as_ref()
+            .map(|m| m.sha256.as_str());
+        self.ok().then(|| plan_hash(&self.nodes, manifest))
     }
 
     pub fn anchor_count(&self) -> usize {
@@ -227,6 +245,10 @@ impl SeedPlan {
 /// Plan the seed of `opts.rev` in `opts.repo`. Reads git only.
 pub fn plan(opts: &PlanOptions) -> Result<SeedPlan, SeedError> {
     let globs = parse_globs(opts)?;
+    let attachments_manifest = match &opts.attachments_manifest {
+        Some(path) => Some(AttachmentsManifest::load(path)?),
+        None => None,
+    };
     let repo = GitRepo::new(&opts.repo);
     repo.preflight()?;
     let (commit, tree) = repo.resolve(&opts.rev)?;
@@ -283,6 +305,7 @@ pub fn plan(opts: &PlanOptions) -> Result<SeedPlan, SeedError> {
             history,
             objects_verified,
             received_at,
+            attachments_manifest,
         },
         opts,
     )
@@ -307,11 +330,11 @@ pub fn plan_entries(input: PlanInput, opts: &PlanOptions) -> Result<SeedPlan, Se
         Some(r) => r.as_ref(),
         None => &input.blobs,
     };
-    plan_attachments(
+    let manifest_unused = plan_attachments(
         &mut nodes,
         &input.entries,
         reader,
-        &opts.attachment_limits,
+        (&opts.attachment_limits, input.attachments_manifest.as_ref()),
         &mut refusals,
     )?;
     refusals.extend(duplicate_ids(&nodes));
@@ -345,6 +368,8 @@ pub fn plan_entries(input: PlanInput, opts: &PlanOptions) -> Result<SeedPlan, Se
         history_blobs_read: input.history.blobs_read,
         history_diff_entries: input.history.diff_entries,
         objects_verified: input.objects_verified,
+        attachments_manifest: input.attachments_manifest,
+        manifest_unused,
         nodes,
         excluded: selection.excluded,
         not_selected: selection.not_selected,
@@ -705,7 +730,7 @@ fn line_diff(a: &str, b: &str) -> (Vec<String>, Vec<String>) {
 /// keeps its hash. A node with some adds [`ATTACHMENTS_TAG`] first: eight
 /// bytes no field's length prefix can be, so the block cannot be read as the
 /// next node's path.
-fn plan_hash(nodes: &[PlannedNode]) -> String {
+fn plan_hash(nodes: &[PlannedNode], manifest: Option<&str>) -> String {
     let mut h = Sha256::new();
     field(&mut h, b"mae-seed-plan");
     field(&mut h, CONTRACT.as_bytes());
@@ -738,11 +763,20 @@ fn plan_hash(nodes: &[PlannedNode]) -> String {
             }
         }
     }
+    // After the counted nodes, so it is never read as one; absent, the hash
+    // is the one a plan without a manifest always had.
+    if let Some(sha) = manifest {
+        h.update(MANIFEST_TAG.to_le_bytes());
+        field(&mut h, sha.as_bytes());
+    }
     hex::encode(h.finalize())
 }
 
 /// Marks a node's attachment block in `plan_hash`: a length no field has.
 const ATTACHMENTS_TAG: u64 = u64::MAX;
+
+/// Marks the `--attachments-manifest` in `plan_hash`.
+const MANIFEST_TAG: u64 = u64::MAX - 1;
 
 fn time(h: &mut Sha256, t: i64, source: TimeSource) {
     match source {
@@ -792,18 +826,20 @@ fn plan_attachments(
     nodes: &mut [PlannedNode],
     entries: &[TreeEntry],
     reader: &dyn BlobReader,
-    limits: &AttachmentLimits,
+    (limits, manifest): (&AttachmentLimits, Option<&AttachmentsManifest>),
     refusals: &mut Vec<Refusal>,
-) -> Result<(), SeedError> {
+) -> Result<Vec<String>, SeedError> {
     let tree: HashMap<&str, &TreeEntry> = entries
         .iter()
         .filter_map(|e| e.path.as_ref().ok().map(|p| (p.as_str(), e)))
         .collect();
     let mut found: Vec<Found> = Vec::new();
+    let mut linked = BTreeSet::new();
     for (i, n) in nodes.iter().enumerate() {
         let (wanted, problems) = attach::wanted(&n.path, &regen(&n.file));
         refusals.extend(problems.into_iter().map(|p| at(&n.path, p)));
         for w in wanted.into_values() {
+            linked.insert(w.name.clone());
             match locate(&tree, &w) {
                 Ok(sha) => found.push((i, w, sha)),
                 Err(p) => refusals.push(at(&n.path, p)),
@@ -832,8 +868,18 @@ fn plan_attachments(
         }
         set.is_empty()
     });
-    let outcomes = describe_files(&found, reader, limits)?;
+    let (outcomes, originals) = describe_files(&found, reader, limits)?;
     for (i, w, sha) in found {
+        let registered = manifest.and_then(|m| m.entry_for(&w.name));
+        let original = originals.get(&sha);
+        if let Some(p) = registered.and_then(|r| manifest_problem(r, original?, &outcomes[&sha])) {
+            refusals.push(refusal(
+                &nodes[i].path,
+                p.kind,
+                &format!("{}: {}", w.path, p.detail),
+            ));
+            continue;
+        }
         match &outcomes[&sha] {
             Ok((sha256, size, media_type)) => nodes[i].attachments.push(PlannedAttachment {
                 name: w.name,
@@ -853,7 +899,53 @@ fn plan_attachments(
     for n in nodes.iter_mut() {
         n.attachments.sort_by(|a, b| a.name.cmp(&b.name));
     }
-    Ok(())
+    Ok(manifest.map_or_else(Vec::new, |m| {
+        m.unused(&linked).into_iter().map(str::to_string).collect()
+    }))
+}
+
+/// Why a file the manifest registers as `registered` cannot be seeded as it:
+/// an image (which is never stored as it arrived), other bytes than the
+/// registered ones, or bytes processing would change. `original` is the
+/// file's sha256 and sniffed type; `outcome`, what processing made of it.
+pub(super) fn manifest_problem(
+    registered: &str,
+    original: &(String, MediaType),
+    outcome: &attach::Outcome,
+) -> Option<Problem> {
+    let (sha, media) = original;
+    if is_image(*media) {
+        return Some(Problem::new(
+            ProblemKind::AttachmentManifestImage,
+            format!(
+                "the attachments manifest registers it, but it is an image ({}): a registered \
+                 download is stored byte for byte, and an image is always rewritten on the way \
+                 in",
+                media.as_str()
+            ),
+        ));
+    }
+    if sha != registered {
+        return Some(Problem::new(
+            ProblemKind::AttachmentManifestMismatch,
+            format!("its sha256 is {sha}; the attachments manifest registers {registered}"),
+        ));
+    }
+    match outcome {
+        Ok((stored, _, _)) if stored != registered => Some(Problem::new(
+            ProblemKind::AttachmentManifestMismatch,
+            format!(
+                "it would be stored as {stored}, not byte for byte as the attachments manifest \
+                 registers it"
+            ),
+        )),
+        _ => None,
+    }
+}
+
+/// A type processing rewrites: every raster image, and SVG.
+fn is_image(t: MediaType) -> bool {
+    !matches!(t, MediaType::Pdf | MediaType::Other)
 }
 
 /// The git blob of a wanted file, or why the tree has none the seed may read.
@@ -891,11 +983,19 @@ fn locate(tree: &HashMap<&str, &TreeEntry>, w: &Wanted) -> Result<String, Proble
 
 /// Each distinct blob of `found` described once: refused from its size
 /// alone when over the cap (it is never read), else read and processed.
+/// Also, for each blob read, the sha256 of its bytes and their sniffed type.
+#[allow(clippy::type_complexity)]
 fn describe_files(
     found: &[Found],
     reader: &dyn BlobReader,
     limits: &AttachmentLimits,
-) -> Result<HashMap<String, attach::Outcome>, SeedError> {
+) -> Result<
+    (
+        HashMap<String, attach::Outcome>,
+        HashMap<String, (String, MediaType)>,
+    ),
+    SeedError,
+> {
     let mut shas: Vec<String> = found.iter().map(|f| f.2.clone()).collect();
     shas.sort();
     shas.dedup();
@@ -919,7 +1019,9 @@ fn describe_files(
             readable.push(sha);
         }
     }
+    let mut originals = HashMap::new();
     reader.for_each(&readable, &mut |sha, bytes| {
+        originals.insert(sha.to_string(), (sha256_hex(bytes), sniff(bytes)));
         out.insert(sha.to_string(), attach::describe(bytes, limits));
     })?;
     for sha in readable {
@@ -927,5 +1029,5 @@ fn describe_files(
             return Err(SeedError(format!("no bytes were read for blob {sha}")));
         }
     }
-    Ok(out)
+    Ok((out, originals))
 }

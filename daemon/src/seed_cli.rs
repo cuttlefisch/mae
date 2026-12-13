@@ -42,7 +42,7 @@ const USAGE: &str = "usage: mae-daemon kb seed --dry-run --git <repo> --rev <tag
      \x20   [--max-body-bytes <n>] [--code-property <KEY>]\n\
      \x20   [--allow-received-times] [--json]\n\
      \x20   [--name <name>] [--owner <principal>] [--owner-label <label>] [--kb-id <id>]\n\
-     \x20   [--title <title>]\n\
+     \x20   [--title <title>] [--attachments-manifest <registry.json>]\n\
      \x20 --include: repo-relative glob, repeatable; `**` crosses directories, `*` does not\n\
      \x20            (default: **/*.org)\n\
      \x20 --exclude: an exact selected path to leave out, repeatable; always reported\n\
@@ -51,7 +51,9 @@ const USAGE: &str = "usage: mae-daemon kb seed --dry-run --git <repo> --rev <tag
      \x20 --title: the KB's title, set when the seed creates it (--kb-id stays its identity);\n\
      \x20            up to 200 characters, no control characters. Not with --update\n\
      \x20 --author: the member who wrote the seeded content, attested by the operator; recorded\n\
-     \x20            per write and in the review log, so a publication review knows its authors";
+     \x20            per write and in the review log, so a publication review knows its authors\n\
+     \x20 --attachments-manifest: the publication's registry of downloads; each linked file it\n\
+     \x20            names must have its sha256 and not be an image. Its own sha256 is in plan_hash";
 
 /// `mae-daemon kb <action> …`. Exit code: 0 OK, 1 refused or failed, 2 usage.
 pub(crate) async fn run_kb(config: &DaemonConfig, rest: &[String]) -> i32 {
@@ -112,6 +114,9 @@ pub(crate) struct SeedArgs {
     /// The member the operator attests wrote the seeded content (ADR-113 A3):
     /// a key fingerprint.
     pub(crate) author: Option<String>,
+    /// The publication's registry of downloads, each linked file it names
+    /// checked against it (G1.5, `mae_daemon::seed::AttachmentsManifest`).
+    attachments_manifest: Option<PathBuf>,
 }
 
 fn run_seed(args: &[String], limits: seed::AttachmentLimits) -> Step {
@@ -146,6 +151,7 @@ pub(crate) fn plan_options(parsed: &SeedArgs, limits: seed::AttachmentLimits) ->
         code_property: parsed.code_property.clone(),
         allow_received_times: parsed.allow_received_times,
         attachment_limits: limits,
+        attachments_manifest: parsed.attachments_manifest.clone(),
     }
 }
 
@@ -250,6 +256,7 @@ fn switch<'a>(a: &'a mut SeedArgs, flag: &str) -> Option<&'a mut bool> {
 fn set_value(a: &mut SeedArgs, flag: &str, value: String) -> Result<(), String> {
     match flag {
         "--git" => a.git = Some(PathBuf::from(value)),
+        "--attachments-manifest" => a.attachments_manifest = Some(PathBuf::from(value)),
         "--rev" => a.rev = Some(value),
         "--include" => a.include.push(value),
         "--exclude" => a.exclude.push(value),
@@ -379,6 +386,35 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// G1.5: `--attachments-manifest` reaches the plan, for a dry run, an
+    /// apply and an update alike (one `plan_options`). Kills:
+    /// `manifest-never-planned`.
+    #[test]
+    fn the_attachments_manifest_reaches_the_plan() {
+        let base = ["--git=/r", "--rev=v1", "--kb-id", "k"];
+        for mode in [
+            &["--dry-run"][..],
+            &["--plan-hash", "h"],
+            &["--update", "--dry-run"],
+        ] {
+            let mut v = base.to_vec();
+            v.extend_from_slice(mode);
+            v.extend_from_slice(&["--attachments-manifest", "/m/registry.json"]);
+            let parsed = parse_seed_args(&args(&v)).and_then(validate_mode).unwrap();
+            let opts = plan_options(&parsed, seed::AttachmentLimits::default());
+            assert_eq!(
+                opts.attachments_manifest.as_deref(),
+                Some(std::path::Path::new("/m/registry.json")),
+                "{mode:?}"
+            );
+        }
+        let none = parse_seed_args(&args(&["--git=/r", "--rev=v1", "--dry-run"])).unwrap();
+        assert_eq!(
+            plan_options(&none, seed::AttachmentLimits::default()).attachments_manifest,
+            None
+        );
     }
 
     /// `--title` (#1118): kept trimmed for an apply; refused empty, too long,

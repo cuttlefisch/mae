@@ -1564,6 +1564,44 @@ page no longer links stays in the store until the sweep (ADR-115 D5) finds no ve
 HTTPS listener, which checks the reader again. The live site shows an image the store holds at that
 URL, and a link whose file it lacks as a labelled `missing` placeholder.
 
+#### Checking downloads against the publication's registry: `--attachments-manifest`
+
+A publication that keeps a registry of its downloads can have the seed check every linked file the
+registry names, before anything is stored, with `--attachments-manifest <registry.json>` on the dry
+run and the apply (and on `--update`):
+
+```sh
+mae-daemon kb seed --dry-run --git /srv/notes --rev v1.0 --attachments-manifest /srv/notes/downloads/registry.json
+mae-daemon kb seed --git /srv/notes --rev v1.0 --kb-id notes --plan-hash <plan_hash> \
+    --attachments-manifest /srv/notes/downloads/registry.json
+```
+
+- **The file** is the registry as the publication's gate reads it:
+  `{"schema": 1, "files": [{"file": "<name>", "sha256": "<64 lowercase hex>"}, ...]}`. `sha256` is
+  of the file's original bytes. Other keys of an entry are ignored. It is refused whole, and nothing
+  is planned, when `schema` is not 1, an entry lacks a string `file` or `sha256`, a `file` is not a
+  plain relative path, a sha256 is not 64 lowercase hex digits, a `file` is listed twice, `files` is
+  empty, or the file is over 4 MiB.
+- **Which link an entry is:** the link `[[attachment:NAME]]` whose NAME equals the entry's `file`
+  exactly (case and all). An entry whose `file` has a `/` can never match a NAME, and is listed as
+  unused.
+- **What is checked**, for every linked file an entry names, wherever it is linked:
+  - the sha256 of its bytes in the commit is the entry's; otherwise the page is refused
+    (`attachment_manifest_mismatch`, naming both hashes);
+  - it is not an image or an SVG (`attachment_manifest_image`). Those are rewritten on the way in
+    (metadata stripped, orientation applied, SVG sanitised), so a registered image could not be
+    stored as registered, and is refused rather than stored unsanitised;
+  - it is stored byte for byte: the sha256 of what would be stored is the entry's. PDFs and other
+    files always are.
+  A linked file no entry names is seeded as any other.
+- **An entry no page links** is not refused: the dry run lists it under `attachments_manifest.unused`
+  (text: "registered, linked by no page"), since a file can be registered before its page.
+- **The manifest is part of what is reviewed.** Its own sha256 is in `plan_hash` and in the report
+  (`attachments_manifest.sha256`), so an apply without the manifest, or with any other file, gives
+  another hash and is refused. Without the option, `plan_hash` is what it always was.
+- When the daemon is running, `--attachments-manifest` is made absolute, like `--git`, before the
+  daemon reads it.
+
 ### Refreshing a seeded KB to a new revision: `kb seed --update`
 
 A seeded KB is a one-way replica of its repository at one revision. To move it to a newer one, plan

@@ -70,6 +70,7 @@ mod export;
 mod git;
 mod glob;
 mod history;
+mod manifest;
 mod plan;
 mod report;
 mod split;
@@ -88,6 +89,7 @@ pub use export::{export, render, ExportRefusal, ExportRefusalKind, ExportReport,
 pub use git::{GitRepo, TreeEntry};
 pub use glob::{Glob, GlobError};
 pub use history::{History, HISTORY_PREFIX_BYTES};
+pub use manifest::{AttachmentsManifest, MAX_MANIFEST_BYTES};
 pub use plan::{
     plan, plan_entries, CheckoutAttr, PlanInput, PlanOptions, PlannedNode, Refusal, SeedPlan,
     Source, TimeSource,
@@ -176,6 +178,10 @@ pub enum ProblemKind {
     AttachmentTooManyPixels,
     AttachmentUndecodable,
     AttachmentUnsupported,
+    /// G1.5: a file the `--attachments-manifest` registers that is an image.
+    AttachmentManifestImage,
+    /// G1.5: a file whose bytes are not the ones the manifest registers.
+    AttachmentManifestMismatch,
 }
 
 impl ProblemKind {
@@ -225,6 +231,8 @@ impl ProblemKind {
             AttachmentTooManyPixels => "attachment_too_many_pixels",
             AttachmentUndecodable => "attachment_undecodable",
             AttachmentUnsupported => "attachment_unsupported",
+            AttachmentManifestImage => "attachment_manifest_image",
+            AttachmentManifestMismatch => "attachment_manifest_mismatch",
         }
     }
 }
