@@ -76,19 +76,8 @@ pub(crate) fn start(
             let (outcome, health) = match failed {
                 Ok(pass) => pass,
                 Err((kind, error)) => {
-                    // The grants have ended (run_pass's guard), though the
-                    // grants store may hold no record of it: the activity
-                    // record and the flip say so.
-                    error!(error = %error, kind, "directory sync: the pass failed; \
-                           no directory grant counts until a good pass");
                     let flipped = was_healthy.replace(false) != Some(false);
-                    if let Some(record) = activity.as_ref() {
-                        let ev =
-                            failure_event(kind, &error, flipped, mae_daemon::activity::now_us());
-                        if record.commit(Entry::of(ev)).await.is_err() {
-                            warn!("directory sync: the activity record refused a failed pass");
-                        }
-                    }
+                    record_failed_pass(activity.as_deref(), kind, &error, flipped).await;
                     continue;
                 }
             };
@@ -147,6 +136,26 @@ async fn record_pass(
     entry.events.extend(events);
     if record.commit(entry).await.is_err() {
         warn!(run_id = %o.run_id, "directory sync: the activity record refused the pass's events");
+    }
+}
+
+/// Log and record a pass that ended before its outcome existed. The grants
+/// have already ended (run_pass's guard), though the grants store may hold
+/// no record of it: the activity record and the flip say so.
+async fn record_failed_pass(
+    activity: Option<&ActivityRecord>,
+    kind: &str,
+    error: &str,
+    flipped: bool,
+) {
+    error!(error = %error, kind, "directory sync: the pass failed; \
+           no directory grant counts until a good pass");
+    let Some(record) = activity else {
+        return;
+    };
+    let ev = failure_event(kind, error, flipped, mae_daemon::activity::now_us());
+    if record.commit(Entry::of(ev)).await.is_err() {
+        warn!("directory sync: the activity record refused a failed pass");
     }
 }
 
