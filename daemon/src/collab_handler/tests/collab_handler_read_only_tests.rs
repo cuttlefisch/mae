@@ -455,9 +455,10 @@ async fn a_kb_namespace_name_that_is_no_kb_address_is_refused_everywhere() {
         // subscribe the session to the name either.
         let note = serde_json::json!({"jsonrpc": "2.0", "method": "sync/awareness",
             "params": {"doc": doc, "state": {"user": "x"}}});
-        let _ = f.call_as(Some(&me), note).await;
+        let mut docs = HashSet::new();
+        handle_doc_notification(&note.to_string(), &f.store, &f.bc, 9, &mut docs).await;
         assert!(
-            !f.docs.contains(doc),
+            !docs.contains(doc),
             "{doc}: the awareness notification subscribed to it"
         );
         assert!(!f.store.has_durable_doc(doc).await, "{doc} was stored");
