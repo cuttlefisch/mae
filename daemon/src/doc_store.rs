@@ -115,6 +115,10 @@ pub struct DocStore {
     /// whether a KB holds a blob without a second handle being threaded
     /// through the listener. Absent: no attachment resolves.
     blob_store: std::sync::OnceLock<Arc<crate::blob_store::BlobStore>>,
+    /// G5.7: the directory reader grants, set once at startup when
+    /// `[directory]` is configured. Absent: no directory principal reads
+    /// anything.
+    directory_grants: std::sync::OnceLock<Arc<crate::directory::GrantStore>>,
     /// ADR-113 E8: the operator's second-factor values and window for
     /// controlled acts, set once at startup. Unset: no accepted value, so an
     /// act that needs one is refused (fail closed).
@@ -450,6 +454,7 @@ impl DocStore {
             signer: std::sync::OnceLock::new(),
             bindings: std::sync::OnceLock::new(),
             blob_store: std::sync::OnceLock::new(),
+            directory_grants: std::sync::OnceLock::new(),
             step_up: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
@@ -1157,6 +1162,16 @@ impl DocStore {
     /// The attachment store, if this daemon serves attachments.
     pub fn blob_store(&self) -> Option<&Arc<crate::blob_store::BlobStore>> {
         self.blob_store.get()
+    }
+
+    /// Wire the directory reader grants (G5.7). Called once at startup.
+    pub fn set_directory_grants(&self, grants: Arc<crate::directory::GrantStore>) {
+        let _ = self.directory_grants.set(grants);
+    }
+
+    /// The directory reader grants, if `[directory]` is configured.
+    pub fn directory_grants(&self) -> Option<&Arc<crate::directory::GrantStore>> {
+        self.directory_grants.get()
     }
 
     /// Wire the projector change feed (ADR-029 B2). Called once at startup; idempotent.

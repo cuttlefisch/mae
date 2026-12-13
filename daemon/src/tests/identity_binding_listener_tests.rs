@@ -25,7 +25,7 @@ use crate::oauth::{
 };
 
 /// The actor these tests change bindings as.
-fn op() -> mae_daemon::identity_binding::Actor {
+pub(super) fn op() -> mae_daemon::identity_binding::Actor {
     mae_daemon::identity_binding::Actor::Cli {
         os_user: "test".into(),
         command: "test".into(),
@@ -33,13 +33,13 @@ fn op() -> mae_daemon::identity_binding::Actor {
 }
 
 const KID: &str = "idp-key";
-const ISS: &str = "https://idp.example.com";
+pub(super) const ISS: &str = "https://idp.example.com";
 const AUD: &str = "https://mae.example.com/mcp";
 
 const BY: mae_daemon::doc_editors::Attribution<'static> =
     mae_daemon::doc_editors::Attribution::Principal("test-editor");
 
-fn config(allowed_groups: &[&str]) -> ResourceServerConfig {
+pub(super) fn config(allowed_groups: &[&str]) -> ResourceServerConfig {
     ResourceServerConfig {
         canonical_resource_uri: AUD.into(),
         principal_claim: "sub".into(),
@@ -67,7 +67,7 @@ fn config(allowed_groups: &[&str]) -> ResourceServerConfig {
 }
 
 /// A fresh RSA key per test: the signing PEM and the JWK the validator reads.
-fn idp_key() -> (String, JwkOwned) {
+pub(super) fn idp_key() -> (String, JwkOwned) {
     use base64::Engine;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::traits::PublicKeyParts;
@@ -86,7 +86,7 @@ fn idp_key() -> (String, JwkOwned) {
     (pem, jwk)
 }
 
-fn idp_token(pem: &str, sub: &str, groups: Value) -> String {
+pub(super) fn idp_token(pem: &str, sub: &str, groups: Value) -> String {
     let mut claims = idp_claims(sub);
     if !groups.is_null() {
         claims["groups"] = groups;
@@ -142,7 +142,7 @@ async fn call(store: &Arc<DocStore>, vp: &ValidatedPrincipal, method: &str, kb: 
     v.to_string()
 }
 
-fn kb_ids(body: &str) -> Vec<String> {
+pub(super) fn kb_ids(body: &str) -> Vec<String> {
     let v: Value = serde_json::from_str(body).unwrap();
     v["result"]["kbs"]
         .as_array()

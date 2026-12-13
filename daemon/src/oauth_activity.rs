@@ -97,7 +97,9 @@ fn with_draft(f: impl FnOnce(&mut Draft, &ActivityRecord)) {
 /// `person` are `service`.
 pub(crate) fn actor_kind(vp: &ValidatedPrincipal) -> ActorKind {
     match (vp.credential, vp.kind) {
-        (Credential::IdpUnbound, _) => ActorKind::Unbound,
+        // Recorded under the token it was made from; never reached today,
+        // since the listener records before it substitutes.
+        (Credential::IdpUnbound | Credential::Directory, _) => ActorKind::Unbound,
         (Credential::IdpBound, PrincipalKind::Person) => ActorKind::Person,
         (Credential::IdpBound, PrincipalKind::Agent) | (Credential::SelfIssued, _) => {
             ActorKind::Service

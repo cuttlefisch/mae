@@ -918,6 +918,9 @@ async fn site_route(
     let Some(store) = listener.doc_store.as_ref() else {
         return not_found();
     };
+    // G5.7: a page of a KB a directory grant reaches is served under it.
+    let via = mae_daemon::directory::reader::read_as(store, principal, kb_id).await;
+    let principal = via.as_ref().unwrap_or(principal);
     if principal.credential == oauth_self_issue::Credential::IdpUnbound {
         return not_found();
     }
@@ -1171,12 +1174,28 @@ pub(crate) async fn route_authenticated_request(
                 Ok(lease) => lease,
                 Err(resp) => return serde_json::to_value(&resp).unwrap_or(serde_json::Value::Null),
             };
+            // G5.7: a read of a KB a directory grant reaches, by a sign-in the
+            // KB does not otherwise admit, is answered under the grant.
+            let via = match mae_daemon::directory::reader::kb_of(&rpc.method, &params) {
+                Some(kb) => mae_daemon::directory::reader::read_as(store, principal, kb).await,
+                None => None,
+            };
+            let own = principal;
+            let principal = via.as_ref().unwrap_or(principal);
             // C1: an unbound subject is a member of nothing, decided here and
             // never by comparing its string with a member list.
             if principal.credential == oauth_self_issue::Credential::IdpUnbound {
-                return unbound_answer(rpc.id, &rpc.method, principal.kind.as_str());
+                let answer = unbound_answer(rpc.id, &rpc.method, principal.kind.as_str());
+                return with_directory_kbs(answer, &rpc.method, store, own, limits).await;
             }
             let answer = answer_rpc(&rpc.method, &params, store, principal, limits).await;
+            let answer = match answer {
+                Ok(own_kbs) if rpc.method == "kb/query.my_kbs" => {
+                    let grants = mae_daemon::directory::reader::with_directory_kbs;
+                    Ok(grants(store, own, own_kbs, limits).await)
+                }
+                other => other,
+            };
             let answer = match answer {
                 Ok(caps) if rpc.method == "kb/query.capabilities" => {
                     let home = (config, store.as_ref(), principal, limits);
@@ -1313,6 +1332,25 @@ fn sign_in_report(
         "groups": s.groups,
         "second_factor": s.second_factor(&config.second_factor),
     })
+}
+
+/// `my_kbs`'s answer to an unbound subject, with the KBs a directory grant
+/// reaches (G5.7); every other answer as it is.
+async fn with_directory_kbs(
+    answer: serde_json::Value,
+    method: &str,
+    store: &DocStore,
+    own: &ValidatedPrincipal,
+    limits: mae_daemon::kb_query::KbQueryLimits,
+) -> serde_json::Value {
+    if method != "kb/query.my_kbs" {
+        return answer;
+    }
+    let mut answer = answer;
+    let kbs = answer["result"].take();
+    answer["result"] =
+        mae_daemon::directory::reader::with_directory_kbs(store, own, kbs, limits).await;
+    answer
 }
 
 /// What an unbound IdP subject gets from `kb/query.*` and `kb/review.*`

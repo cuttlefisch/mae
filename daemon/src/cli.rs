@@ -72,6 +72,7 @@ subcommands:
   revoke <label|SHA256:fp>           revoke a peer key
   token mint --sub <principal> [--ttl <duration>]
   binding list|bind|unbind|set-kind ...
+  directory status                   directory reader grants: health, grants per KB, log check
   checkpoint <kb_id> <out-file> | restore <artifact-file>
   backup create <out.tar> | restore <archive.tar> <empty-dir> | verify <restored-dir>
          | install <restored-dir> [--replace]

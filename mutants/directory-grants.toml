@@ -1,0 +1,213 @@
+# G5.7: directory reader grants. Read only, from an identity-provider sign-in
+# only, never on an E2E KB, and only while the last pass read a trusted,
+# fresh, well-formed file. Tests: daemon directory::tests (lib),
+# oauth_self_issue::tests (lib) and tests::directory_listener_tests (bin).
+#
+# Not declared, because no test can tell it apart: a path stat before the
+# open, the descriptor then read being another file. The checks run on the
+# descriptor (`file.metadata()` after an O_NOFOLLOW open) and the bytes come
+# from the same descriptor; that is held by review.
+
+[[mutant]]
+id = "directory-grants/absent-group-treated-as-empty"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_absent_group_changes_nothing)"
+ref = "G5.7: a mapped group absent from a valid file applies nothing"
+[[mutant.edit]]
+file = "daemon/src/directory/sync.rs"
+find = '''                    kept.extend(
+                        current
+                            .iter()
+                            .filter(|g| &g.kb_id == kb && &g.group_id == group)
+                            .cloned(),
+                    );'''
+replace = '''                    let _ = current;'''
+
+[[mutant]]
+id = "directory-grants/agent-token-matches"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_sign_in_is_eligible)"
+ref = "G5.7: a binding flagged agent never reads through a grant"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''        Credential::IdpBound => vp.kind == PrincipalKind::Person,'''
+replace = '''        Credential::IdpBound => true,'''
+
+[[mutant]]
+id = "directory-grants/self-issued-directory-subject"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_self_issued_token_never_names_a_directory_reader)"
+ref = "G5.7: no token names a directory reader; only the listener makes one"
+[[mutant.edit]]
+file = "daemon/src/oauth_self_issue.rs"
+find = '''    if principal.starts_with(crate::directory::PRINCIPAL_PREFIX) {'''
+replace = '''    if principal.starts_with(crate::directory::PRINCIPAL_PREFIX) && false {'''
+
+[[mutant]]
+id = "directory-grants/e2e-not-refused"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_e2e_kb_is_refused)"
+ref = "G5.7: an E2E KB is never read through a grant"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if super::kb_is_e2e(doc_store, kb_id, coll).await {'''
+replace = '''    if false && super::kb_is_e2e(doc_store, kb_id, coll).await {'''
+
+[[mutant]]
+id = "directory-grants/grant-reaches-write"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_grant_never_writes)"
+ref = "G5.7: a grant is viewer, never more"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    Some(SyncRole::Viewer)
+}'''
+replace = '''    Some(SyncRole::Editor)
+}'''
+
+[[mutant]]
+id = "directory-grants/refusal-counted-as-admitted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_agent_never_matches_and_a_member_keeps_its_role)"
+ref = "G5.7: a read decision admits on Allow only; Deny is an Ok value"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''        Ok(AccessDecision::Allow)'''
+replace = '''        Ok(_)'''
+
+[[mutant]]
+id = "directory-grants/missing-file-read-as-empty"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_missing_file_stops_every_grant_and_keeps_the_rows)"
+ref = "G5.7: a missing file is a failed pass, not an empty directory"
+[[mutant.edit]]
+file = "daemon/src/directory/sync.rs"
+find = '''    let src = match read {
+        Ok(src) => src,'''
+replace = '''    let read = match read {
+        Err(SourceError::Unreadable(_)) => Ok(source::Source {
+            groups: Default::default(),
+            sha256: String::new(),
+            mtime: now,
+        }),
+        r => r,
+    };
+    let src = match read {
+        Ok(src) => src,'''
+
+[[mutant]]
+id = "directory-grants/failed-pass-keeps-grants"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_missing_file_stops_every_grant_and_keeps_the_rows)"
+ref = "G5.7: a failed pass stops every directory grant at once"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''        let result = insert_pass(&conn, &pass);'''
+replace = '''        let result = {
+            let _ = &pass;
+            Ok(())
+        };'''
+
+[[mutant]]
+id = "directory-grants/staleness-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(grants_end_when_the_file_ages_past_its_bound) | test(a_stale_file_is_refused_not_warned_about)"
+ref = "G5.7: a file older than max_source_age_secs grants nothing"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''    if age > i64::try_from(max_age).unwrap_or(i64::MAX) {'''
+replace = '''    if age > i64::MAX - i64::try_from(max_age).unwrap_or(0) * 0 {'''
+
+[[mutant]]
+id = "directory-grants/future-mtime-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_file_dated_a_year_ahead_grants_nothing)"
+ref = "G5.7: a file dated ahead beyond the tolerance grants nothing"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''    if mtime > now.saturating_add(FUTURE_MTIME_TOLERANCE_SECS) {'''
+replace = '''    if mtime > i64::MAX - FUTURE_MTIME_TOLERANCE_SECS * 0 {'''
+
+[[mutant]]
+id = "directory-grants/file-mode-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_file_others_can_write_is_refused)"
+ref = "G5.7: a file a group or others can write is refused"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''        return Err(writable(format!("owned by uid {uid}")));
+    }
+    if mode & 0o022 != 0 {
+        return Err(writable(format!(
+            "mode {:o} lets a group or others write it",'''
+replace = '''        return Err(writable(format!("owned by uid {uid}")));
+    }
+    if mode & 0 != 0 {
+        return Err(writable(format!(
+            "mode {:o} lets a group or others write it",'''
+
+[[mutant]]
+id = "directory-grants/file-owner-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_owner_other_than_the_daemon_or_root_is_refused)"
+ref = "G5.7: a file owned by anyone but the daemon's user or root is refused"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''pub(super) fn trusted_file(path: &Path, uid: u32, mode: u32) -> Result<(), SourceError> {
+    let writable = |why: String| SourceError::Writable {
+        path: path.to_path_buf(),
+        why,
+    };
+    if !trusted_owner(uid) {'''
+replace = '''pub(super) fn trusted_file(path: &Path, uid: u32, mode: u32) -> Result<(), SourceError> {
+    let writable = |why: String| SourceError::Writable {
+        path: path.to_path_buf(),
+        why,
+    };
+    if !trusted_owner(uid) && false {'''
+
+[[mutant]]
+id = "directory-grants/walk-stops-at-parent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_writable_grandparent_is_refused)"
+ref = "G5.7: every directory above the file is checked, to /"
+[[mutant.edit]]
+file = "daemon/src/directory/source.rs"
+find = '''    for dir in parent.ancestors() {'''
+replace = '''    for dir in parent.ancestors().take(1) {'''
+
+[[mutant]]
+id = "directory-grants/iss-compared-loosely"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(iss_and_sub_match_exactly)"
+ref = "G5.7: iss and sub are compared byte for byte"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''                 WHERE kb_id = ?1 AND issuer = ?2 AND subject = ?3 LIMIT 1",'''
+replace = '''                 WHERE kb_id = ?1 AND lower(rtrim(issuer, '/')) = lower(rtrim(?2, '/')) \\
+                 AND subject = ?3 COLLATE NOCASE LIMIT 1",'''
+
+[[mutant]]
+id = "directory-grants/unlogged-row-unnoticed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_log_refuses_edits_and_a_row_it_does_not_record_is_found)"
+ref = "G5.7: a grant row the log does not account for is found"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''        if table != replayed {'''
+replace = '''        if false && table != replayed {'''
