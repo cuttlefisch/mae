@@ -135,6 +135,9 @@ pub struct DocStore {
     /// offline command alike, so no process writes a KB without having read
     /// whether it may. A failed load stays `None` and refuses the write.
     read_only_kbs: RwLock<Option<std::collections::HashSet<String>>>,
+    /// G1.1a: KBs a live seed update holds read-only (how many hold each),
+    /// changed only under `read_only_kbs`'s write lock.
+    read_only_pins: std::sync::Mutex<HashMap<String, usize>>,
     /// ADR-036 Amendment 1 F6: whether unsigned content ops are refused, and how
     /// many were accepted while they were not.
     content_ops: crate::content_op_policy::ContentOpPolicy,
@@ -450,6 +453,7 @@ impl DocStore {
             step_up: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
+            read_only_pins: std::sync::Mutex::new(HashMap::new()),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
             anchors_clean: std::sync::Mutex::new(HashMap::new()),
@@ -641,6 +645,11 @@ impl DocStore {
         kb_id: &str,
     ) -> Result<Option<(SeedRecord, Vec<SeedNodeRow>)>, StorageError> {
         self.storage.seed_record(kb_id).await
+    }
+
+    /// A seeded KB's provenance record, without its node rows.
+    pub async fn seed_head(&self, kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        self.storage.seed_head(kb_id).await
     }
 
     /// One seeded node's row: its source path and git times.
@@ -1404,6 +1413,24 @@ impl DocStore {
         Ok(cache.as_ref().is_some_and(|set| set.contains(kb_id)))
     }
 
+    /// Hold `kb_id` writable for a write that lands outside its documents (an
+    /// attachment upload's commit): `None` if it is read-only. Making it
+    /// read-only waits for every hold to end, so nothing held commits after
+    /// the setting changes; hold it only for the commit's bounded work. While
+    /// a change waits, other reads of the setting wait too (the lock is
+    /// fair), daemon-wide, for at most that long.
+    pub async fn hold_writable(
+        &self,
+        kb_id: &str,
+    ) -> Result<Option<WritableHold<'_>>, StorageError> {
+        self.kb_read_only(kb_id).await?;
+        let guard = self.read_only_kbs.read().await;
+        if guard.as_ref().is_some_and(|set| set.contains(kb_id)) {
+            return Ok(None);
+        }
+        Ok(Some(WritableHold { _guard: guard }))
+    }
+
     /// Make `kb_id` read-only (`true`) or writable, durably and logged with
     /// `set_by`. Making it read-only returns only once every write that read
     /// the old setting has finished: each write checks it under its
@@ -1421,6 +1448,11 @@ impl DocStore {
             // Held across the storage write: two settings made at once end
             // with the store and the cache agreeing on whichever wrote last.
             let mut cache = self.read_only_kbs.write().await;
+            if !read_only && self.pins().get(kb_id).is_some_and(|n| *n > 0) {
+                return Err(StorageError::ReadOnlyPinned {
+                    kb_id: kb_id.to_string(),
+                });
+            }
             self.storage
                 .set_kb_read_only(kb_id, read_only, set_by)
                 .await?;
@@ -1436,6 +1468,34 @@ impl DocStore {
             }
         }
         Ok(())
+    }
+
+    fn pins(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
+        self.read_only_pins
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Hold `kb_id` read-only until the pin is dropped: `set_kb_read_only`
+    /// refuses to make it writable meanwhile (G1.1a, a live seed update,
+    /// whose check for edits and its writes are separate reads). `Ok(None)`:
+    /// the KB is not read-only, so there is nothing to hold. Decided under
+    /// the lock the setting is changed under, so no change slips between the
+    /// check and the pin.
+    pub async fn pin_read_only(
+        self: &Arc<Self>,
+        kb_id: &str,
+    ) -> Result<Option<ReadOnlyPin>, StorageError> {
+        self.kb_read_only(kb_id).await?;
+        let cache = self.read_only_kbs.write().await;
+        if !cache.as_ref().is_some_and(|s| s.contains(kb_id)) {
+            return Ok(None);
+        }
+        *self.pins().entry(kb_id.to_string()).or_insert(0) += 1;
+        Ok(Some(ReadOnlyPin {
+            store: Arc::clone(self),
+            kb_id: kb_id.to_string(),
+        }))
     }
 
     /// Refuse a write to a document of a read-only KB, unless `by` is one of
@@ -2639,6 +2699,37 @@ mod replace_race_tests;
 #[cfg(test)]
 #[path = "doc_store_rollback_tests.rs"]
 mod rollback_tests;
+
+/// A KB held writable (`DocStore::hold_writable`) until this is dropped.
+pub struct WritableHold<'a> {
+    _guard: tokio::sync::RwLockReadGuard<'a, Option<std::collections::HashSet<String>>>,
+}
+
+/// A KB held read-only (`DocStore::pin_read_only`) until this is dropped.
+pub struct ReadOnlyPin {
+    store: Arc<DocStore>,
+    kb_id: String,
+}
+
+impl ReadOnlyPin {
+    /// The store the KB is pinned in: a live update writes through its pin,
+    /// so the pin cannot end before the update does.
+    pub fn store(&self) -> &DocStore {
+        &self.store
+    }
+}
+
+impl Drop for ReadOnlyPin {
+    fn drop(&mut self) {
+        let mut pins = self.store.pins();
+        if let Some(n) = pins.get_mut(&self.kb_id) {
+            *n -= 1;
+            if *n == 0 {
+                pins.remove(&self.kb_id);
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

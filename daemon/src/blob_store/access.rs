@@ -8,12 +8,13 @@
 //! over the hub, a collection that cannot be read) is ONE answer,
 //! [`Denied::Hidden`], decided before any blob is looked up. So a caller who
 //! cannot read the KB learns nothing about whether a blob, or the KB, exists.
-//! Only a member can be told more: that their role cannot upload, or that the
-//! KB is end-to-end encrypted (D8).
+//! Only a member can be told more: that their role cannot upload, that the
+//! KB is end-to-end encrypted (D8), or that the operator made it read-only
+//! (`kb set-writers --none`), which no role and no exception overrides.
 
 use mae_sync::kb::{Encryption, Transport};
 
-use crate::collab_handler::{self, AccessDecision, KbOp};
+use crate::collab_handler::{self, AccessDecision, KbOp, RefusalKind};
 use crate::doc_store::DocStore;
 use crate::oauth_self_issue::ValidatedPrincipal;
 
@@ -35,6 +36,9 @@ pub enum Denied {
     /// D8: attachments are for plaintext KBs only, until client-side
     /// encryption is designed.
     E2eUnsupported,
+    /// An upload to a KB the operator made read-only, by a member who could
+    /// otherwise upload. Never told to a caller who cannot read the KB.
+    ReadOnly,
 }
 
 /// [`authorize`] for a caller the listener has authenticated, with the one
@@ -53,7 +57,12 @@ pub async fn authorize_caller(
             if op == BlobOp::Upload
                 && crate::review::approver_may_upload(doc_store, kb_id, who).await =>
         {
-            Ok(())
+            // The exception widens the role, never the operator's setting;
+            // a setting that cannot be read refuses.
+            match doc_store.kb_read_only(kb_id).await {
+                Ok(false) => Ok(()),
+                Ok(true) | Err(_) => Err(Denied::ReadOnly),
+            }
         }
         other => other,
     }
@@ -103,8 +112,12 @@ pub async fn authorize(
             Some(&coll),
         )
         .await;
-        if !matches!(edit, Ok(AccessDecision::Allow)) {
-            return Err(Denied::RoleForbidden);
+        match edit {
+            Ok(AccessDecision::Allow) => {}
+            Ok(AccessDecision::Deny(r)) if r.kind == RefusalKind::KbReadOnly => {
+                return Err(Denied::ReadOnly);
+            }
+            _ => return Err(Denied::RoleForbidden),
         }
     }
     Ok(())

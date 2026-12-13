@@ -117,3 +117,28 @@ async fn an_unbound_subject_is_never_an_approver_whatever_its_groups() {
     unbound.credential = Credential::IdpUnbound;
     assert!(!crate::review::approver_may_upload(&env.store, KB, &unbound).await);
 }
+
+/// G1.2: the approver's exception widens the role, never the operator's
+/// setting. While a revision is open, a listed approver uploads to a writable
+/// KB; made read-only, the KB takes no upload from the approver or the editor
+/// (`ReadOnly`, the route's 403 `kb_read_only`), and a read goes on; made
+/// writable again, the approver uploads. Kills the exception overriding
+/// read-only (`approver-bypasses-read-only`).
+#[tokio::test]
+async fn a_read_only_kb_takes_no_upload_from_an_approver() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    requested(&env, &["n1"]).await;
+    let a = approver(&env);
+    assert_eq!(upload(&env, &a).await, Ok(()), "in review, writable");
+    env.store.set_kb_read_only(KB, true, "op").await.unwrap();
+    assert_eq!(upload(&env, &a).await, Err(Denied::ReadOnly));
+    assert_eq!(
+        upload(&env, &person(&env.editor)).await,
+        Err(Denied::ReadOnly)
+    );
+    let read = authorize_caller(&env.store, KB, &a, BlobOp::Read).await;
+    assert_eq!(read, Ok(()));
+    env.store.set_kb_read_only(KB, false, "op").await.unwrap();
+    assert_eq!(upload(&env, &a).await, Ok(()), "writable again");
+}

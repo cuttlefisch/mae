@@ -117,6 +117,18 @@ pub(super) fn load(
     conn: &sqlite::Connection,
     kb_id: &str,
 ) -> Result<Option<(SeedRecord, Vec<SeedNodeRow>)>, StorageError> {
+    match load_head(conn, kb_id)? {
+        Some(record) => Ok(Some((record, load_nodes(conn, kb_id, None)?))),
+        None => Ok(None),
+    }
+}
+
+/// The record of `kb_id` alone, if it was seeded here: what it was seeded
+/// from, without the rows of its nodes.
+pub(super) fn load_head(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<Option<SeedRecord>, StorageError> {
     let mut st = conn.prepare(
         "SELECT plan_hash, contract, repo, rev, commit_sha, tree_sha, excluded_json, \
          started_at, applied_at FROM kb_seed WHERE kb_id = ?1",
@@ -139,7 +151,7 @@ pub(super) fn load(
         started_at: st.read("started_at")?,
         applied_at: st.read::<Option<i64>, _>("applied_at")?,
     };
-    Ok(Some((record, load_nodes(conn, kb_id, None)?)))
+    Ok(Some(record))
 }
 
 /// The node rows of `kb_id` (all of them, or the one `node_id`).

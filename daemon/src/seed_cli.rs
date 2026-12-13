@@ -58,7 +58,7 @@ pub(crate) async fn run_kb(config: &DaemonConfig, rest: &[String]) -> i32 {
     match rest.first().map(String::as_str) {
         Some("seed") => match run_seed(&rest[1..], attachment_limits(config)) {
             Step::Exit(code) => code,
-            Step::Store(args) => crate::seed_apply_cli::run_apply(config, &args).await,
+            Step::Store(args) => crate::seed_apply_cli::run_apply(config, &args, &rest[1..]).await,
         },
         Some("export") => crate::seed_apply_cli::run_export(config, &rest[1..]).await,
         Some("import") => crate::import_cli::run(config, &rest[1..]).await,
@@ -199,6 +199,11 @@ fn dry_run(parsed: &SeedArgs, limits: seed::AttachmentLimits) -> i32 {
 
 /// `--flag value`, `--flag=value`, and the three switches. Unknown flags are
 /// errors: a typo must not plan something other than what was asked.
+/// The arguments of `kb seed`, parsed and checked as the command checks them.
+pub(crate) fn parse(args: &[String]) -> Result<SeedArgs, String> {
+    parse_seed_args(args).and_then(validate_mode)
+}
+
 fn parse_seed_args(args: &[String]) -> Result<SeedArgs, String> {
     let mut a = SeedArgs::default();
     let mut i = 0;

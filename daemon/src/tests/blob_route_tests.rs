@@ -88,6 +88,8 @@ pub(super) struct Harness {
     daemon: Arc<Identity>,
     pub(super) routes: Arc<BlobRoutes>,
     pub(super) people: People,
+    /// The listener's own store, for a test that changes a KB's settings.
+    pub(super) docs: Arc<DocStore>,
     _dir: tempfile::TempDir,
 }
 
@@ -215,7 +217,7 @@ pub(super) async fn harness_limits(
     };
     let listener = Listener::new(
         config(),
-        Some(doc_store),
+        Some(Arc::clone(&doc_store)),
         Some(self_issue),
         Arc::new(quota),
         None,
@@ -229,6 +231,7 @@ pub(super) async fn harness_limits(
         daemon,
         routes,
         people,
+        docs: doc_store,
         _dir: dir,
     }
 }
@@ -528,6 +531,78 @@ async fn a_viewer_cannot_upload_and_a_stranger_is_not_told_the_kb_exists() {
     assert_eq!(s, nowhere);
     assert!(h.rows().is_empty());
     assert_eq!(h.body_bytes(), 0, "a refused caller's body is never read");
+}
+
+/// G1.2: an upload to a KB the operator made read-only is refused as such,
+/// to the editor who could otherwise upload, and stores nothing; a viewer is
+/// still told its role, a stranger still the one `not_member`; reads go on;
+/// made writable again, the editor uploads. The refusal's body is mae-web's
+/// fixture, and is the one the route gives any upload refused as read-only
+/// (an approver's during an open revision included: `approver_upload_tests`).
+#[tokio::test]
+async fn a_read_only_kb_refuses_an_upload_as_read_only_and_stores_nothing() {
+    let h = harness().await;
+    let first = h.upload(&h.people.editor, "kb-a", &png(4, 4, 6), "").await;
+    assert_eq!(first.status, 200);
+    let address = first.json()["sha256"].as_str().unwrap().to_string();
+    h.docs.set_kb_read_only("kb-a", true, "op").await.unwrap();
+    let (rows, bytes) = (h.rows(), h.body_bytes());
+
+    let up = h.upload(&h.people.editor, "kb-a", &png(4, 4, 7), "").await;
+    assert_eq!((up.status, up.kind().as_str()), (403, "kb_read_only"));
+    assert_eq!(up.json()["error"], "access_denied");
+    assert_eq!(
+        (h.rows(), h.body_bytes()),
+        (rows, bytes),
+        "nothing stored, nothing read"
+    );
+    let viewer = h.upload(&h.people.viewer, "kb-a", &png(4, 4, 7), "").await;
+    assert_eq!(
+        (viewer.status, viewer.kind().as_str()),
+        (403, "role_forbidden")
+    );
+    let s = h
+        .upload(&h.people.stranger, "kb-a", &png(4, 4, 7), "")
+        .await;
+    let nowhere = h
+        .upload(&h.people.stranger, "kb-nowhere", &png(4, 4, 7), "")
+        .await;
+    assert_eq!(s, nowhere, "a stranger learns nothing of the setting");
+    let get = h.fetch("GET", &h.people.viewer, "kb-a", &address, "").await;
+    assert_eq!(get.status, 200, "reads go on");
+
+    let fixture = serde_json::json!({
+        "description": "An attachment upload (POST /kb/{kb}/blobs) to a KB made read-only with \
+            `mae-daemon kb set-writers --none`, by a member who could otherwise upload: an editor, \
+            or a listed approver while a revision is open. HTTP 403; `kind` is at the top level of \
+            the body. A viewer still gets 403 role_forbidden and a caller who cannot read the KB \
+            the one 403 not_member, as on a writable KB. Made writable again, the upload is \
+            accepted.",
+        "status": up.status,
+        "editor_upload": up.json(),
+        "approver_upload": up.json(),
+    });
+    let path = format!(
+        "{}/../docs/verification/fixtures/kb-writers/upload_read_only.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if std::env::var_os("MAE_BLESS_FIXTURES").is_some() {
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+    let pinned: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        pinned, fixture,
+        "regenerate {path} with MAE_BLESS_FIXTURES=1"
+    );
+
+    h.docs.set_kb_read_only("kb-a", false, "op").await.unwrap();
+    let again = h.upload(&h.people.editor, "kb-a", &png(4, 4, 7), "").await;
+    assert_eq!(again.status, 200, "writable again");
 }
 
 #[tokio::test]

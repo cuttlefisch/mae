@@ -277,6 +277,47 @@ async fn read_only_survives_a_restart() {
     assert_eq!(s.read::<i64, _>("n").unwrap(), 3, "every change logged");
 }
 
+/// G1.1a: a live seed update pins its KB read-only. While it holds the pin,
+/// nothing makes the KB writable (its edit check and its writes are separate
+/// reads, safe only while the seed alone writes); the pin ends with it; a
+/// writable KB gives no pin; making it read-only again stays allowed.
+#[tokio::test]
+async fn a_pinned_kb_cannot_be_made_writable_until_the_pin_ends() {
+    let store = Arc::new(DocStore::new(
+        Arc::new(crate::storage::SqliteBackend::open_memory().unwrap()),
+        100,
+    ));
+    assert!(
+        store.pin_read_only("a").await.unwrap().is_none(),
+        "writable: no pin"
+    );
+    store.set_kb_read_only("a", true, "op").await.unwrap();
+    let pin = store
+        .pin_read_only("a")
+        .await
+        .unwrap()
+        .expect("read-only: pinned");
+    let second = store.pin_read_only("a").await.unwrap().expect("pins stack");
+    let refused = store.set_kb_read_only("a", false, "op").await.unwrap_err();
+    assert!(matches!(
+        refused,
+        crate::storage::StorageError::ReadOnlyPinned { .. }
+    ));
+    assert!(store.kb_read_only("a").await.unwrap(), "still read-only");
+    store.set_kb_read_only("a", true, "op").await.unwrap();
+    store.set_kb_read_only("b", true, "op").await.unwrap();
+    store.set_kb_read_only("b", false, "op").await.unwrap();
+    drop(pin);
+    let refused = store.set_kb_read_only("a", false, "op").await.unwrap_err();
+    assert!(matches!(
+        refused,
+        crate::storage::StorageError::ReadOnlyPinned { .. }
+    ));
+    drop(second);
+    store.set_kb_read_only("a", false, "op").await.unwrap();
+    assert!(!store.kb_read_only("a").await.unwrap());
+}
+
 /// mae-web's fixture: `kb/query.capabilities` for a writable KB and for the
 /// same KB read-only, and the refusal a write then gets.
 #[tokio::test]
@@ -304,7 +345,8 @@ async fn the_read_only_fixture_is_what_the_daemon_answers() {
         "description": "kb/query.capabilities for one KB before and after \
             `mae-daemon kb set-writers --kb-id <id> --none`, and the error any content write \
             to it then gets (kb/node_update, sync/update, kb/collection_node_add/remove, \
-            kb/history.rollback, attachment upload), signed or unsigned, by any member.",
+            kb/history.rollback), signed or unsigned, by any member. An attachment upload \
+            is refused over HTTP instead: kb-writers/upload_read_only.json.",
         "capabilities_writable": writable,
         "capabilities_read_only": read_only,
         "write_refused": {"code": err.code, "data": err.data.as_deref()},

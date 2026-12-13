@@ -271,7 +271,7 @@ async fn member_dispatch(
     match method {
         "kb/query.capabilities" => {
             let map_cap = Some(limits.max_model_nodes);
-            capabilities(doc_store, &kb_id, principal, map_cap).await
+            capabilities(doc_store, &kb_id, principal, (map_cap, false)).await
         }
         // ADR-113 D5: a revision, whatever its state, by its id.
         "kb/query.get" if names_revision(params) => {
@@ -358,7 +358,7 @@ async fn reader_dispatch(
     match method {
         // A reader's search is the published view's, so `searchable` stands;
         // the floor model is refused to a reader, so `floor_map` is false.
-        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal, None).await,
+        "kb/query.capabilities" => capabilities(doc_store, kb_id, principal, (None, true)).await,
         "kb/query.my_wrapped_key" => my_wrapped_key(doc_store, kb_id, principal).await,
         "kb/query.revisions" => {
             crate::review::query_revisions(doc_store, kb_id, caller, params).await
@@ -643,7 +643,7 @@ async fn capabilities(
     doc_store: &DocStore,
     kb_id: &str,
     principal: Option<&str>,
-    map_cap: Option<usize>,
+    (map_cap, published_only): (Option<usize>, bool),
 ) -> Result<Value, McpError> {
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     let floor_map = match map_cap {
@@ -658,13 +658,46 @@ async fn capabilities(
         .kb_read_only(kb_id)
         .await
         .map_err(|e| McpError::internal_fault(format!("whether KB '{kb_id}' is read-only: {e}")))?;
+    // The seed tracks the working copy: a caller who sees only published
+    // revisions is not told it moved past them.
+    let seed = match published_only {
+        true => Value::Null,
+        false => seed_summary(doc_store, kb_id).await?,
+    };
     Ok(json!({
         "kb_id": kb_id,
         "encryption": encryption.as_str(),
         "searchable": matches!(encryption, Encryption::None),
         "floor_map": floor_map,
         "read_only": read_only,
+        "seed": seed,
     }))
+}
+
+/// G1.1b: what a seeded KB was last seeded from, completely: the reviewed
+/// `plan_hash`, the `rev` as the operator named it, the `commit` it resolved
+/// to and when the seed finished (RFC 3339). It changes only when an apply or
+/// an update finishes, so a reader never sees the plan of one still running.
+/// `null` for a KB no seed made, while a first seed has not finished, and to
+/// a caller who sees only the published view.
+/// The repository's path is the operator's and is not reported.
+async fn seed_summary(doc_store: &DocStore, kb_id: &str) -> Result<Value, McpError> {
+    let head = doc_store
+        .seed_head(kb_id)
+        .await
+        .map_err(|e| McpError::internal_fault(format!("KB '{kb_id}''s seed record: {e}")))?;
+    Ok(match head {
+        Some(r) => match r.applied_at {
+            Some(at) => json!({
+                "plan_hash": r.plan_hash,
+                "rev": r.rev,
+                "commit": r.commit,
+                "applied_at": crate::rfc3339::utc(at),
+            }),
+            None => Value::Null,
+        },
+        None => Value::Null,
+    })
 }
 
 /// Truncate `s` to at most `max_bytes` bytes without splitting a multi-byte

@@ -7,7 +7,7 @@
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
 //! commands, the review-policy command (`mae-daemon kb review set-policy`),
-//! `kb rename` and `kb set-writers`, and nothing else. The KB socket the editor talks to does not serve them,
+//! `kb rename`, `kb set-writers` and `kb seed --update`, and nothing else. The KB socket the editor talks to does not serve them,
 //! and no MCP tool or Scheme primitive calls them (CLAUDE.md principle #16: a
 //! control that bounds who may read a KB, or who reviews it, is not on the
 //! agent's surface).
@@ -34,7 +34,34 @@ pub fn path(data_dir: &Path) -> PathBuf {
 }
 
 #[cfg(unix)]
-pub use unix::{bind, request, serve};
+pub use unix::{bind, request, request_waiting, serve};
+
+/// What `kb.seed_update` hands the daemon's seed runner (G1.1a): the
+/// arguments the operator's `kb seed` was given, `--git` made absolute, who
+/// ran it, and the live store.
+pub struct SeedCall {
+    pub args: Vec<String>,
+    pub os_user: String,
+    pub store: std::sync::Arc<crate::doc_store::DocStore>,
+}
+
+/// Runs a `kb seed --update` inside the daemon and answers
+/// `{"exit": code, "stdout": text, "stderr": text}`: what the command would
+/// have printed and returned. The binary supplies it, since the seed command
+/// lives there; a daemon given none refuses the method.
+pub type SeedRunner = std::sync::Arc<
+    dyn Fn(
+            SeedCall,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = serde_json::Value> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// How long `kb seed --update` waits for a running daemon to finish one. An
+/// update the command stops waiting for goes on in the daemon; it is
+/// resumable, and running the command again converges.
+pub const SEED_WAIT: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
 
 /// Not on this platform: the socket is a Unix socket with Unix permissions,
 /// and a daemon here does not open one. The command then works on the
@@ -44,6 +71,17 @@ pub async fn request(
     _path: &Path,
     _method: &str,
     _params: serde_json::Value,
+) -> Result<Option<serde_json::Value>, String> {
+    Ok(None)
+}
+
+/// As [`request`]; not on this platform either.
+#[cfg(not(unix))]
+pub async fn request_waiting(
+    _path: &Path,
+    _method: &str,
+    _params: serde_json::Value,
+    _wait: std::time::Duration,
 ) -> Result<Option<serde_json::Value>, String> {
     Ok(None)
 }
@@ -69,6 +107,9 @@ mod unix {
     /// The largest request the socket reads: a command is a few hundred bytes.
     const MAX_REQUEST: usize = 64 * 1024;
     const IO_TIMEOUT: Duration = Duration::from_secs(10);
+    /// The largest answer the CLI reads: a seed update's report lists every
+    /// node it changed.
+    const MAX_ANSWER: usize = 64 * 1024 * 1024;
 
     /// `dir`, created `0700` or narrowed to it; refused if it is a symlink or not
     /// a directory, so the socket's directory is never one another account chose.
@@ -119,6 +160,7 @@ mod unix {
         listener: UnixListener,
         doc_store: Arc<DocStore>,
         broadcaster: SharedBroadcaster,
+        seed: Option<super::SeedRunner>,
     ) {
         loop {
             let stream = match listener.accept().await {
@@ -131,8 +173,9 @@ mod unix {
                 }
             };
             let (store, bc) = (Arc::clone(&doc_store), broadcaster.clone());
+            let seed = seed.clone();
             tokio::spawn(async move {
-                if let Err(e) = answer(stream, &store, &bc).await {
+                if let Err(e) = answer(stream, &store, &bc, seed.as_ref()).await {
                     tracing::warn!(error = %e, "operator socket: a request failed");
                 }
             });
@@ -141,8 +184,9 @@ mod unix {
 
     async fn answer(
         stream: UnixStream,
-        store: &DocStore,
+        store: &Arc<DocStore>,
         bc: &SharedBroadcaster,
+        seed: Option<&super::SeedRunner>,
     ) -> std::io::Result<()> {
         let (r, mut w) = stream.into_split();
         let mut r = BufReader::new(r);
@@ -158,7 +202,11 @@ mod unix {
         let reply = match serde_json::from_str::<Value>(&body) {
             Ok(req) => {
                 let id = req.get("id").cloned().unwrap_or(Value::Null);
-                match handle(store, bc, &req).await {
+                let result = match req["method"].as_str() {
+                    Some("kb.seed_update") => seed_update(store, seed, &req["params"]).await,
+                    _ => handle(store, bc, &req).await,
+                };
+                match result {
                     Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
                     Err(message) => json!({"jsonrpc": "2.0", "id": id,
                         "error": {"code": -32603, "message": message}}),
@@ -240,6 +288,28 @@ mod unix {
         }
     }
 
+    /// `kb seed --update` run by this daemon (G1.1a), through the runner the
+    /// binary gave `serve`.
+    async fn seed_update(
+        store: &Arc<DocStore>,
+        seed: Option<&super::SeedRunner>,
+        p: &Value,
+    ) -> Result<Value, String> {
+        let run = seed.ok_or("this daemon does not run seed updates")?;
+        let args = p["args"]
+            .as_array()
+            .ok_or("args is required")?
+            .iter()
+            .map(|a| a.as_str().map(str::to_string).ok_or("args must be strings"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let call = super::SeedCall {
+            args,
+            os_user: os_user(p)?,
+            store: Arc::clone(store),
+        };
+        Ok(run(call).await)
+    }
+
     /// Who the CLI says is acting, recorded with the change: a plausible
     /// login name, never free text (`operator_user::plausible`).
     fn os_user(p: &Value) -> Result<String, &'static str> {
@@ -282,6 +352,17 @@ mod unix {
         method: &str,
         params: Value,
     ) -> Result<Option<Value>, String> {
+        request_waiting(path, method, params, IO_TIMEOUT).await
+    }
+
+    /// As [`request`], waiting up to `wait` for the answer: for a command
+    /// that runs longer than a membership change (`kb seed --update`).
+    pub async fn request_waiting(
+        path: &Path,
+        method: &str,
+        params: Value,
+        wait: Duration,
+    ) -> Result<Option<Value>, String> {
         let stream = match UnixStream::connect(path).await {
             Ok(s) => s,
             Err(e)
@@ -300,14 +381,11 @@ mod unix {
             .await
             .map_err(|e| format!("operator socket: {e}"))?;
         let mut r = BufReader::new(r);
-        let reply = tokio::time::timeout(
-            IO_TIMEOUT,
-            mae_mcp::read_message_limited(&mut r, MAX_REQUEST),
-        )
-        .await
-        .map_err(|_| "operator socket: no answer".to_string())?
-        .map_err(|e| format!("operator socket: {e}"))?
-        .ok_or("operator socket: closed without an answer")?;
+        let reply = tokio::time::timeout(wait, mae_mcp::read_message_limited(&mut r, MAX_ANSWER))
+            .await
+            .map_err(|_| "operator socket: no answer".to_string())?
+            .map_err(|e| format!("operator socket: {e}"))?
+            .ok_or("operator socket: closed without an answer")?;
         let v: Value = serde_json::from_str(&reply).map_err(|e| format!("operator socket: {e}"))?;
         match v.get("error") {
             Some(e) => Err(e["message"].as_str().unwrap_or("refused").to_string()),

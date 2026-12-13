@@ -169,7 +169,7 @@ pub async fn diff(
     owner_fp: &str,
 ) -> Result<UpdateDiff, ApplyError> {
     let applied = load_applied(store, kb_id, owner_fp).await?;
-    check_repo(plan, &applied.record)?;
+    check_repo(plan, &applied.record).await?;
     let progress = store.seed_update(kb_id).await.map_err(storage)?;
     // Mid-update, each node is judged against the update's own row: the
     // applied rows no longer describe the nodes it has written.
@@ -251,7 +251,7 @@ pub async fn update(
 ) -> Result<UpdateOutcome, ApplyError> {
     let hash = checked_hash(plan, t.plan_hash)?;
     let applied = load_applied(store, t.kb_id, &t.owner.fingerprint()).await?;
-    check_repo(plan, &applied.record)?;
+    check_repo(plan, &applied.record).await?;
     let nodes = match store.seed_update(t.kb_id).await.map_err(storage)? {
         Some((u, _)) if u.plan_hash != hash => {
             return Err(refuse(
@@ -323,11 +323,27 @@ async fn load_applied(
 /// directory, is the same history and is accepted (the record then takes
 /// the new path); an unrelated repository, or a history rewritten past the
 /// applied commit, is refused. Its recourse is a new kb-id.
-fn check_repo(plan: &SeedPlan, record: &SeedRecord) -> Result<(), ApplyError> {
+///
+/// Off the async workers: it runs git, and a running daemon runs the update
+/// too (G1.1a).
+async fn check_repo(plan: &SeedPlan, record: &SeedRecord) -> Result<(), ApplyError> {
     if plan.source.repo == record.repo && plan.source.commit == record.commit {
         return Ok(());
     }
-    let repo = super::git::GitRepo::new(&plan.source.repo);
+    let (source, record) = (plan.source.clone(), record.clone());
+    tokio::task::spawn_blocking(move || check_history(&source, &record))
+        .await
+        .map_err(|e| {
+            refuse(
+                ApplyRefusalKind::Storage,
+                format!("history check stopped: {e}"),
+            )
+        })?
+}
+
+fn check_history(source: &super::plan::Source, record: &SeedRecord) -> Result<(), ApplyError> {
+    let plan_source = source;
+    let repo = super::git::GitRepo::new(&plan_source.repo);
     let refused = |why: String| {
         Err(refuse(
             ApplyRefusalKind::DifferentRepo,
@@ -338,13 +354,13 @@ fn check_repo(plan: &SeedPlan, record: &SeedRecord) -> Result<(), ApplyError> {
             ),
         ))
     };
-    match repo.is_ancestor(&record.commit, &plan.source.commit) {
+    match repo.is_ancestor(&record.commit, &plan_source.commit) {
         Ok(true) => Ok(()),
         Ok(false) => refused(format!(
             "it is not in the history of {} in {:?}",
-            plan.source.commit, plan.source.repo
+            plan_source.commit, plan_source.repo
         )),
-        Err(e) => refused(format!("{:?} does not hold it: {e}", plan.source.repo)),
+        Err(e) => refused(format!("{:?} does not hold it: {e}", plan_source.repo)),
     }
 }
 
@@ -447,11 +463,13 @@ async fn begin(
 ) -> Result<Vec<SeedUpdateNode>, ApplyError> {
     // @ai-caution: [seed-update] The edit check, `place` and the writes are
     // separate reads of the documents. Nothing can write in between only
-    // because the whole update runs under `open_exclusive` (the store lock,
-    // and no daemon serving): an edit that landed after this check would be
-    // taken as the base and overwritten unreviewed. Keep the update an
-    // operator command under that lock, or carry the checked versions into
-    // `place` and compare them at the write.
+    // because the update runs either under `open_exclusive` (the store lock,
+    // and no daemon serving) or, on a running daemon, on a KB pinned
+    // read-only for the whole update (`seed_live`, `DocStore::pin_read_only`),
+    // where only the seed writes. An edit that landed after this check would
+    // be taken as the base and overwritten unreviewed. Keep one of the two,
+    // or carry the checked versions into `place` and compare them at the
+    // write.
     let edited = edits::fresh(store, t.kb_id, plan, &applied.rows).await?;
     edits::check_discard(&edited, discard_edits)?;
     let mut nodes = Vec::new();
