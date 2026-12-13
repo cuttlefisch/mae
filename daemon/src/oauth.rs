@@ -1152,7 +1152,7 @@ pub(crate) async fn route_authenticated_request(
     quota: &dyn mae_daemon::quota::QuotaCharger,
 ) -> serde_json::Value {
     match (rpc_request, config.kb_query_enabled, doc_store) {
-        (Some(rpc), true, Some(store)) => {
+        (Some(mut rpc), true, Some(store)) => {
             let limits = mae_daemon::kb_query::KbQueryLimits {
                 max_body_bytes: config.kb_query_max_body_bytes,
                 max_scan_nodes: config.kb_query_max_scan_nodes,
@@ -1161,7 +1161,7 @@ pub(crate) async fn route_authenticated_request(
                 max_model_nodes: config.kb_query_max_model_nodes,
                 max_model_ports: config.kb_query_max_model_ports,
             };
-            let params = rpc.params.unwrap_or(serde_json::Value::Null);
+            let params = rpc.params.take().unwrap_or(serde_json::Value::Null);
             // ADR-060 Phase C (#456): each listener charges at its OWN entry —
             // `kb_query::dispatch` is deliberately not the chokepoint, since the
             // collab path reaches it having already charged. See ADR-060's #456 note.
@@ -1174,40 +1174,7 @@ pub(crate) async fn route_authenticated_request(
                 Ok(lease) => lease,
                 Err(resp) => return serde_json::to_value(&resp).unwrap_or(serde_json::Value::Null),
             };
-            // G5.7: a read of a KB a directory grant reaches, by a sign-in the
-            // KB does not otherwise admit, is answered under the grant.
-            let via = match mae_daemon::directory::reader::kb_of(&rpc.method, &params) {
-                Some(kb) => mae_daemon::directory::reader::read_as(store, principal, kb).await,
-                None => None,
-            };
-            let own = principal;
-            let principal = via.as_ref().unwrap_or(principal);
-            // C1: an unbound subject is a member of nothing, decided here and
-            // never by comparing its string with a member list.
-            if principal.credential == oauth_self_issue::Credential::IdpUnbound {
-                let answer = unbound_answer(rpc.id, &rpc.method, principal.kind.as_str());
-                return with_directory_kbs(answer, &rpc.method, store, own, limits).await;
-            }
-            let answer = answer_rpc(&rpc.method, &params, store, principal, limits).await;
-            let answer = match answer {
-                Ok(own_kbs) if rpc.method == "kb/query.my_kbs" => {
-                    let grants = mae_daemon::directory::reader::with_directory_kbs;
-                    Ok(grants(store, own, own_kbs, limits).await)
-                }
-                other => other,
-            };
-            let answer = match answer {
-                Ok(caps) if rpc.method == "kb/query.capabilities" => {
-                    let home = (config, store.as_ref(), principal, limits);
-                    Ok(with_home_node(caps, &params, home).await)
-                }
-                other => other,
-            };
-            let rpc_response = match answer {
-                Ok(result) => mae_mcp::protocol::JsonRpcResponse::success(rpc.id, result),
-                Err(e) => mae_mcp::protocol::JsonRpcResponse::error(rpc.id, e),
-            };
-            serde_json::to_value(&rpc_response).unwrap_or(serde_json::Value::Null)
+            answer_charged(rpc, &params, (config, store, principal, limits)).await
         }
         // kb_query_enabled=true but no DocStore exists to serve from
         // (collab.enabled=false) — a DISTINCT condition from "disabled"
@@ -1332,6 +1299,56 @@ fn sign_in_report(
         "groups": s.groups,
         "second_factor": s.second_factor(&config.second_factor),
     })
+}
+
+/// A charged `kb/query.*` or `kb/review.*` request's answer: under a
+/// directory grant when one admits the read (G5.7); the unbound subject's
+/// answer (C1); otherwise the method's own, with `my_kbs`' directory KBs and
+/// `capabilities`' home node added.
+async fn answer_charged(
+    rpc: mae_mcp::protocol::JsonRpcRequest,
+    params: &serde_json::Value,
+    (config, store, principal, limits): (
+        &ResourceServerConfig,
+        &DocStore,
+        &ValidatedPrincipal,
+        mae_daemon::kb_query::KbQueryLimits,
+    ),
+) -> serde_json::Value {
+    // G5.7: a read of a KB a directory grant reaches, by a sign-in the
+    // KB does not otherwise admit, is answered under the grant.
+    let via = match mae_daemon::directory::reader::kb_of(&rpc.method, params) {
+        Some(kb) => mae_daemon::directory::reader::read_as(store, principal, kb).await,
+        None => None,
+    };
+    let own = principal;
+    let principal = via.as_ref().unwrap_or(principal);
+    // C1: an unbound subject is a member of nothing, decided here and
+    // never by comparing its string with a member list.
+    if principal.credential == oauth_self_issue::Credential::IdpUnbound {
+        let answer = unbound_answer(rpc.id, &rpc.method, principal.kind.as_str());
+        return with_directory_kbs(answer, &rpc.method, store, own, limits).await;
+    }
+    let answer = answer_rpc(&rpc.method, params, store, principal, limits).await;
+    let answer = match answer {
+        Ok(own_kbs) if rpc.method == "kb/query.my_kbs" => {
+            let grants = mae_daemon::directory::reader::with_directory_kbs;
+            Ok(grants(store, own, own_kbs, limits).await)
+        }
+        other => other,
+    };
+    let answer = match answer {
+        Ok(caps) if rpc.method == "kb/query.capabilities" => {
+            let home = (config, store, principal, limits);
+            Ok(with_home_node(caps, params, home).await)
+        }
+        other => other,
+    };
+    let rpc_response = match answer {
+        Ok(result) => mae_mcp::protocol::JsonRpcResponse::success(rpc.id, result),
+        Err(e) => mae_mcp::protocol::JsonRpcResponse::error(rpc.id, e),
+    };
+    serde_json::to_value(&rpc_response).unwrap_or(serde_json::Value::Null)
 }
 
 /// `my_kbs`'s answer to an unbound subject, with the KBs a directory grant
