@@ -274,8 +274,8 @@ facet is one of two kinds, and is never typed by hand:
 A shared type holds no Datalog and no Scheme: either would be KB-carried code (ADR-112 D6 layer 3),
 which needs a sandbox and owner signing that do not exist. Checks are parameterised instances of a
 closed set, over properties, field cells, record cells and headings alike. The set was tested against
-a real model KB's whole inventory (about forty rules across eleven scripts): every rule mapped to a
-check type below, or is listed as local.
+a complete inventory of the mechanical rules a real team enforces with scripts: every rule mapped to
+a check type below, or is listed as local.
 
 - **Presence:** `required`; `has-heading` (a heading path exists); `one-of` (exactly one of several
   groups); `location` (a property only in its declared location).
@@ -453,9 +453,9 @@ layer. A Rust walk versus Cozo recursive rules is chosen by measuring the real f
     MCP client cannot yet search a hub at all (ADR-111);
   - cross-KB views in the web core need an ADR-119 amendment (derivation and cache keyed by the KB
     set and the reader's access, authorised per KB per request), owned by ADR-119's owner;
-  - a shared cross-KB index stays deferred (ADR-102's rule). Its proposed bar is a typed traversal
-    of depth ≤ 3 across the federation at p95 < 200 ms for about 3,500 nodes in two to eight KBs,
-    and a faceted view at p95 < 500 ms. These are benchmarks, never gates.
+  - a shared cross-KB index stays deferred (ADR-102's rule). It is built only if a stated latency
+    bar for typed traversal and faceted views across the federation is missed. The structure
+    experiment sets the bar from its measurements. Latencies are benchmarks, never gates.
 
 ### D11. Versions are immutable; adoption and change propose, never rewrite
 
@@ -463,8 +463,8 @@ layer. A Rust walk versus Cozo recursive rules is chosen by measuring the real f
   never a default.
 - Migration runs **declared classifier rules** in order (file path, existing kind or role, id prefix,
   a field value, tags, title pattern, heading presence). The first match wins. A node no rule places
-  is reported as **residue** for a human, never guessed. In one measured KB, path alone placed 98.6%
-  of nodes.
+  is reported as **residue** for a human, never guessed. In practice a small, structural share (top-
+  level hub pages) is what no rule places.
 - Migration proposes:
   - kinds;
   - links for bare references;
@@ -742,8 +742,8 @@ from building the test KB (H). Each is answered as fixed, changed or rejected.
 
 **C: the whole ADR**
 
-- **C1 (H)**, property edges swamp type-unaware surfaces (measured: thousands of drawer links to
-  template pages). **Fixed:** D1's typed reading and option (since H15, a separate relation), and T1's explicit
+- **C1 (H)**, property edges swamp type-unaware surfaces (drawer links to shared template pages
+  would become the largest hubs). **Fixed:** D1's typed reading and option (since H15, a separate relation), and T1's explicit
   release gate.
 - **C2 (H)**, links to register rows break type-unaware surfaces. **Fixed:** D5.9, no links to rows,
   and migration proposes promotion.
