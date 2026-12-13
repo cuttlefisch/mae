@@ -86,6 +86,7 @@ pub(super) enum Method {
     // --- kb/query.*: the ADR-053 read-through surface ---
     KbQueryCapabilities,
     KbQueryGet,
+    KbQueryResolve,
     KbQueryList,
     KbQuerySearch,
     KbQueryGraph,
@@ -156,6 +157,7 @@ impl Method {
 
             "kb/query.capabilities" => Self::KbQueryCapabilities,
             "kb/query.get" => Self::KbQueryGet,
+            "kb/query.resolve" => Self::KbQueryResolve,
             "kb/query.list" => Self::KbQueryList,
             "kb/query.search" => Self::KbQuerySearch,
             "kb/query.graph" => Self::KbQueryGraph,
@@ -257,6 +259,7 @@ impl DocScope {
             | Method::KbLeave
             | Method::KbQueryCapabilities
             | Method::KbQueryGet
+            | Method::KbQueryResolve
             | Method::KbQueryList
             | Method::KbQuerySearch
             | Method::KbQueryGraph
@@ -395,6 +398,7 @@ mod tests {
     fn served_kb_query_methods_route_and_are_kb_gated() {
         for (name, want) in [
             ("kb/query.get", Method::KbQueryGet),
+            ("kb/query.resolve", Method::KbQueryResolve),
             ("kb/query.list", Method::KbQueryList),
             ("kb/query.floor_model", Method::KbQueryFloorModel),
         ] {

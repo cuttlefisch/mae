@@ -1147,7 +1147,7 @@
       "max_nesting": 4
     },
     "daemon/src/collab_handler/mod.rs": {
-      "max_fn_lines": 519,
+      "max_fn_lines": 520,
       "max_nesting": 4
     },
     "daemon/src/collab_handler/tests/collab_handler_block_enforcement_tests.rs": {

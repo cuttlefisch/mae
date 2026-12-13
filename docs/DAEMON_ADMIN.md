@@ -342,6 +342,15 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   be read; a client routes on it, but it is not what keeps drafts from a reader. A permissive KB the caller has not
   joined is not listed, and nothing about other members is returned. Unlike the mTLS `kb/list`,
   it reads the stored KB set, so it answers the same after a restart.
+- **`kb/query.resolve` names the node an id stands for, without its content.** It takes `kb_id`
+  and `node_id` and answers `{"node_id", "anchor"}`: a node's own id answers as itself with
+  `anchor: null`; a headline id inside a node (its `:ID:`) answers with the node holding it and the
+  id as `anchor`. It reads the caller's view, as `kb/query.get` does: the published view for a
+  reader of a KB with publication review on (or `view: "published"`), the working copy otherwise.
+  Every refusal is `kb/query.get`'s for the same id: an id no node holds and an id the caller may
+  not see (another KB's node or headline, or one only a draft holds in the published view) are
+  one answer, the same but for the id, and a caller the KB does not admit is refused whatever the
+  id. Shapes are the fixture in `docs/verification/fixtures/kb-resolve/`.
 - **A malformed parameter is refused, not ignored.** A `kb/query.*` parameter that is missing,
   of the wrong type or out of range gets JSON-RPC `-32602` with
   `data: {"kind": "invalid_params", "param": "<name>"}`; `null` counts as absent. Two ranges are
@@ -575,8 +584,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `replication_restricted` | A live-query-only member (ADR-067) asked to replicate the KB. Use `kb/query.*`. | `kb/join` | — |
 | `kb_not_found` | No KB with this id is hosted here. | as `not_member` | — |
 | `collection_unavailable` | The KB's collection document exists but cannot be read or decoded. | as `not_member`, `kb/share` | — |
-| `node_not_in_kb` | The caller may read the KB, and its manifest does not list the node. | `kb/node_fetch`, `kb/query.get`, `kb/query.links`, `kb/query.neighborhood` | — |
-| `ambiguous_anchor` | The caller may read the KB, it holds no node of that id, and two or more of its nodes hold the id as an anchor (a headline id inside them): it resolves to none of them. | `kb/query.get` | `nodes` |
+| `node_not_in_kb` | The caller may read the KB, and its manifest does not list the node. | `kb/node_fetch`, `kb/query.get`, `kb/query.resolve`, `kb/query.links`, `kb/query.neighborhood` | — |
+| `ambiguous_anchor` | The caller may read the KB, it holds no node of that id, and two or more of its nodes hold the id as an anchor (a headline id inside them): it resolves to none of them. | `kb/query.get`, `kb/query.resolve` | `nodes` |
 | `epoch_fenced` | The write carries an op from a stale authorization epoch (ADR-023). Adopt the authoritative state (`kb/node_fetch`) and re-author under `current_epoch`. | `kb/node_update`, `sync/update` | `current_epoch`; `caller_epoch` for a signed op |
 | `signature_invalid` | A signed content op or its header does not verify. | `kb/node_update`, `sync/update` | — |
 | `signature_required` | An unsigned content op where signatures are required: always on the P2P mesh, and on the hub once `[collab.auth] require_signed_content_ops` is on. | `kb/node_update`, `sync/update` | — |
