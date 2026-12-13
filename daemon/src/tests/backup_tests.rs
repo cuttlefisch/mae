@@ -831,3 +831,151 @@ fn verify_leaves_every_file_it_checks_unchanged() {
     assert_eq!(hashes(&dir), before, "the first verify changed nothing");
     assert_eq!(lines(&dir), first, "and a second one passes the same");
 }
+
+/// Every registry row is placed in this instance's data directory, including
+/// a KB whose store the backup did not have: a row left pointing at the
+/// backed-up host's path would have this daemon open that host's store.
+#[test]
+fn an_install_points_every_registry_row_into_its_own_data_dir() {
+    let i = install_fixture();
+    let data_dir = i.target.effective_data_dir();
+    // A stale store where the storeless KB's row will point: refused, then
+    // set aside, never opened under the restored registry.
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let archived = KbRegistry::load(&i.f.config.effective_data_dir());
+    let gone = archived
+        .instances
+        .iter()
+        .find(|r| r.name == "gone")
+        .unwrap();
+    let stale = data_dir.join(gone.db_path.file_name().unwrap());
+    std::fs::write(&stale, b"some other store").unwrap();
+    let e = backup::run_install(&i.target, &i.restored, false).unwrap_err();
+    assert!(e.contains(&stale.display().to_string()), "{e}");
+
+    let done = backup::run_install(&i.target, &i.restored, true).unwrap();
+    assert!(!stale.exists(), "the stale store was set aside");
+    assert_eq!(done.set_aside.len(), 1, "{:?}", done.set_aside);
+    let reg = KbRegistry::load(&data_dir);
+    assert_eq!(reg.instances.len(), archived.instances.len());
+    for row in &reg.instances {
+        assert_eq!(
+            row.db_path.parent(),
+            Some(data_dir.as_path()),
+            "{}",
+            row.name
+        );
+    }
+}
+
+/// A second `--replace` never renames over the first one's set-aside files,
+/// which hold the originals.
+#[test]
+fn a_second_replace_keeps_the_first_ones_originals() {
+    let i = install_fixture();
+    let data_dir = i.target.effective_data_dir();
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::write(data_dir.join("daemon-kb.cozo"), b"the old store").unwrap();
+    let first = backup::run_install(&i.target, &i.restored, true).unwrap();
+    let second = backup::run_install(&i.target, &i.restored, true).unwrap();
+    let mut all: Vec<&PathBuf> = first.set_aside.iter().chain(&second.set_aside).collect();
+    let n = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), n, "every set-aside name is its own");
+    assert!(
+        all.iter()
+            .any(|p| std::fs::read(p).ok().as_deref() == Some(b"the old store".as_slice())),
+        "the original is still kept: {all:?}"
+    );
+}
+
+/// Only "no socket" and "nobody listening" mean no daemon. A listener, or a
+/// socket this user cannot open, refuses the install.
+#[test]
+fn an_install_refuses_when_it_cannot_rule_out_a_daemon_on_the_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    let i = install_fixture();
+    let socket = i.target.instance_paths().socket;
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let e = backup::run_install(&i.target, &i.restored, true).unwrap_err();
+    assert!(e.contains("a daemon is answering"), "{e}");
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let e = backup::run_install(&i.target, &i.restored, true).unwrap_err();
+    assert!(e.contains("cannot tell whether a daemon"), "{e}");
+    drop(listener);
+    assert_eq!(written(&i.target), Vec::<String>::new());
+}
+
+/// A file a killed install left half written is its own and is replaced.
+#[test]
+fn an_install_replaces_a_restoring_file_a_killed_one_left() {
+    let i = install_fixture();
+    let data_dir = i.target.effective_data_dir();
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::write(data_dir.join("daemon-kb.cozo.restoring"), b"half").unwrap();
+    let done = backup::run_install(&i.target, &i.restored, false).unwrap();
+    assert!(
+        done.lines.contains(&"kb.daemon=7".to_string()),
+        "{:?}",
+        done.lines
+    );
+    assert!(!data_dir.join("daemon-kb.cozo.restoring").exists());
+}
+
+/// Shapes `create` never writes, refused before anything is written: a
+/// sidecar or temporary name, two files at one target, two stores for one KB,
+/// a database outside collab/.
+#[test]
+fn an_install_plan_refuses_archive_shapes_create_never_writes() {
+    let i = install_fixture();
+    let base = read_manifest(&i.restored);
+    let refused = |edit: &dyn Fn(&mut crate::backup::Manifest), want: &str| {
+        let mut m = base.clone();
+        edit(&mut m);
+        let e = crate::backup::install_plan(&i.target, &i.restored, &m)
+            .err()
+            .unwrap_or_else(|| panic!("planned, wanted a refusal naming {want}"));
+        assert!(e.contains(want), "{e}");
+    };
+    let file = |m: &crate::backup::Manifest, p: &str| {
+        let mut f = m.files[0].clone();
+        f.path = p.into();
+        f
+    };
+    for name in [
+        "collab/state.db-wal",
+        "collab/x.restoring",
+        "collab/y.pre-restore-1",
+    ] {
+        refused(&|m| m.files.push(file(m, name)), name);
+    }
+    refused(
+        &|m| {
+            let mut s = m.stores[1].clone();
+            s.file = format!("stores/other/{}", s.file.trim_start_matches("stores/"));
+            m.files.push(file(m, &s.file));
+            s.uuid = None;
+            m.stores.push(s);
+        },
+        "two files would be installed",
+    );
+    refused(
+        &|m| {
+            let mut s = m.stores.iter().find(|s| s.uuid.is_some()).unwrap().clone();
+            s.file = "stores/again.sqlite".into();
+            m.files.push(file(m, &s.file));
+            m.stores.push(s);
+        },
+        "two stores name KB",
+    );
+    refused(
+        &|m| {
+            let mut d = m.databases[0].clone();
+            d.file = "kb-registry.toml".into();
+            m.databases.push(d);
+        },
+        "a database outside collab/",
+    );
+}

@@ -99,3 +99,73 @@ ref = "verify counts on a snapshot, so the files it checked stay as they were"
 file = "daemon/src/backup/verify.rs"
 find = '''        match count_nodes_unchanged(&dir.join(&store.file)) {'''
 replace = '''        match super::create::count_nodes(&dir.join(&store.file)) {'''
+
+# Review fixes to `backup install` (2026-12-13), one mutant each.
+
+[[mutant]]
+id = "daemon-backup-verify/install-aside-name-reused"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_second_replace_keeps_the_first_ones_originals)"
+ref = "a set-aside name is never one that exists"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        .find(|p| p.symlink_metadata().is_err())'''
+replace = '''        .find(|_| true)'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-any-socket-error-means-no-daemon"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_refuses_when_it_cannot_rule_out_a_daemon_on_the_socket)"
+ref = "only NotFound and ConnectionRefused rule out a daemon"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused'''
+replace = '''                _'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-storeless-row-keeps-its-path"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_points_every_registry_row_into_its_own_data_dir)"
+ref = "a registry row without a store is pointed into this data dir, and a file there set aside"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''                    clear.push(data_dir.join(name));
+                    data_dir.join(name)'''
+replace = '''                    let _ = name;
+                    row.db_path.clone()'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-stale-restoring-kept"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_replaces_a_restoring_file_a_killed_one_left)"
+ref = "a .restoring file a killed install left does not block the next"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    match std::fs::remove_file(&tmp) {'''
+replace = '''    match Ok::<(), std::io::Error>(()) {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-duplicate-targets-allowed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_plan_refuses_archive_shapes_create_never_writes)"
+ref = "two files never install at one target"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if !targets.insert(t) {'''
+replace = '''        if !targets.insert(t) && false {'''
+
+[[mutant]]
+id = "daemon-backup-verify/install-sidecar-names-allowed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_plan_refuses_archive_shapes_create_never_writes)"
+ref = "an archive file named like a sidecar is never installed"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {'''
+replace = '''        if let Some(sfx) = REFUSED_SUFFIXES[..0].iter().find(|x| name.contains(*x)) {'''

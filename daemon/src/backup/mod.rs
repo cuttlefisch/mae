@@ -168,3 +168,9 @@ pub(crate) use install::run_install;
 pub(crate) fn count_nodes_for_test(path: &Path) -> u64 {
     create::count_nodes(path).unwrap()
 }
+
+/// `backup install`'s plan, for tests of what it refuses.
+#[cfg(test)]
+pub(crate) fn install_plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<(), String> {
+    install::plan(config, dir, m).map(|_| ())
+}

@@ -71,16 +71,35 @@ pub(crate) fn run_install(
     std::fs::create_dir_all(&paths.collab_data_dir)
         .map_err(|e| format!("{}: {e}", paths.collab_data_dir.display()))?;
     let _lock = mae_daemon::store_lock::StoreLock::acquire(&paths.collab_data_dir)?;
-    if std::os::unix::net::UnixStream::connect(&paths.socket).is_ok() {
-        return Err(format!(
-            "a daemon is answering on {}: stop it first; nothing installed",
-            paths.socket.display()
-        ));
+    // Only "nothing there" and "nobody listening" mean no daemon: any other
+    // error (a socket this user may not open, a path too long) could be one.
+    match std::os::unix::net::UnixStream::connect(&paths.socket) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Ok(_) => {
+            return Err(format!(
+                "a daemon is answering on {}: stop it first; nothing installed",
+                paths.socket.display()
+            ))
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot tell whether a daemon serves {} ({e}); nothing installed",
+                paths.socket.display()
+            ))
+        }
     }
-    let (steps, registry) = plan(config, dir, &m)?;
+    let Plan {
+        steps,
+        clear,
+        registry,
+    } = plan(config, dir, &m)?;
     let mut occupied = Vec::new();
-    for step in &steps {
-        occupied.extend(present(&step.target));
+    for target in steps.iter().map(|s| &s.target).chain(&clear) {
+        occupied.extend(present(target));
     }
     if !occupied.is_empty() && !replace {
         let list: Vec<String> = occupied.iter().map(|p| p.display().to_string()).collect();
@@ -90,7 +109,19 @@ pub(crate) fn run_install(
         ));
     }
     let mut done = Done::default();
-    if let Err(e) = apply(dir, &steps, registry.as_ref(), &paths.data_dir, &mut done) {
+    let targets: Vec<&Path> = steps
+        .iter()
+        .map(|s| s.target.as_path())
+        .chain(clear.iter().map(PathBuf::as_path))
+        .collect();
+    if let Err(e) = apply(
+        dir,
+        &steps,
+        &targets,
+        registry.as_ref(),
+        &paths.data_dir,
+        &mut done,
+    ) {
         let undo = done.undo();
         return Err(format!("{e}; every change was undone{undo}"));
     }
@@ -101,42 +132,88 @@ pub(crate) fn run_install(
     })
 }
 
-/// Every file's target, from this config. Returns the registry to write in
-/// place of the archived one when any store's path changed.
-pub(crate) fn plan(
-    config: &DaemonConfig,
-    dir: &Path,
-    m: &Manifest,
-) -> Result<(Vec<Step>, Option<KbRegistry>), String> {
+/// What an install writes and clears.
+pub(crate) struct Plan {
+    pub steps: Vec<Step>,
+    /// Store paths of registry rows the backup has no store for: nothing is
+    /// installed there, but a file already there is set aside, or the daemon
+    /// would open it under the restored registry.
+    pub clear: Vec<PathBuf>,
+    /// The registry to write in place of the archived one.
+    pub registry: Option<KbRegistry>,
+}
+
+/// Names `create` never writes and an install never places: a database's
+/// sidecars (a stale WAL would be replayed over the restore) and this
+/// command's own temporary names.
+const REFUSED_SUFFIXES: [&str; 5] = ["-wal", "-shm", "-journal", ".restoring", ".pre-restore-"];
+
+/// Every file's target, from this config, never from a path in the archive
+/// or the archived registry: every registry row's store is placed in
+/// `data_dir` under its own file name.
+pub(crate) fn plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<Plan, String> {
     let paths = config.instance_paths();
     let data_dir = &paths.data_dir;
+    for f in &m.files {
+        let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {
+            return Err(format!(
+                "{}: an install never places a `{sfx}` file",
+                f.path
+            ));
+        }
+    }
+    for db in &m.databases {
+        if !db.file.starts_with("collab/") {
+            return Err(format!("{}: a database outside collab/", db.file));
+        }
+    }
     let mut registry = read_registry(dir, m)?;
     let mut store_targets: BTreeMap<&str, PathBuf> = BTreeMap::new();
     for store in &m.stores {
         let name = Path::new(&store.file)
             .file_name()
             .ok_or_else(|| format!("store {} has no file name", store.key))?;
-        let target = data_dir.join(name);
-        if let Some(uuid) = &store.uuid {
-            let reg = registry.as_mut().ok_or_else(|| {
-                format!(
-                    "store {} names a KB but the backup has no registry",
-                    store.key
-                )
-            })?;
-            let row = reg
-                .instances
-                .iter_mut()
-                .find(|i| &i.uuid == uuid)
-                .ok_or_else(|| {
-                    format!(
-                        "store {} names KB {uuid}, which the registry lacks",
-                        store.key
-                    )
-                })?;
-            row.db_path = target.clone();
+        store_targets.insert(store.file.as_str(), data_dir.join(name));
+    }
+    let mut clear = Vec::new();
+    if let Some(reg) = registry.as_mut() {
+        let mut seen = std::collections::BTreeSet::new();
+        for row in &mut reg.instances {
+            if !seen.insert(row.uuid.clone()) {
+                return Err(format!("the registry lists KB {} twice", row.uuid));
+            }
+            if row.db_path.as_os_str().is_empty() {
+                continue; // a remote hub: no local store
+            }
+            let archived = m.stores.iter().find(|s| s.uuid.as_ref() == Some(&row.uuid));
+            row.db_path = match archived {
+                Some(store) => store_targets[store.file.as_str()].clone(),
+                None => {
+                    let name = row.db_path.file_name().ok_or_else(|| {
+                        format!("KB {}: its store path has no file name", row.uuid)
+                    })?;
+                    clear.push(data_dir.join(name));
+                    data_dir.join(name)
+                }
+            };
         }
-        store_targets.insert(store.file.as_str(), target);
+    }
+    let mut named = std::collections::BTreeSet::new();
+    for store in &m.stores {
+        let Some(uuid) = &store.uuid else { continue };
+        if !named.insert(uuid) {
+            return Err(format!("two stores name KB {uuid}"));
+        }
+        if !registry
+            .as_ref()
+            .is_some_and(|r| r.instances.iter().any(|i| &i.uuid == uuid))
+        {
+            return Err(format!(
+                "store {} names KB {uuid}, which the registry lacks",
+                store.key
+            ));
+        }
     }
     let mut steps = Vec::new();
     for f in &m.files {
@@ -160,7 +237,17 @@ pub(crate) fn plan(
             target,
         });
     }
-    Ok((steps, registry))
+    let mut targets = std::collections::BTreeSet::new();
+    for t in steps.iter().map(|s| &s.target).chain(&clear) {
+        if !targets.insert(t) {
+            return Err(format!("two files would be installed at {}", t.display()));
+        }
+    }
+    Ok(Plan {
+        steps,
+        clear,
+        registry,
+    })
 }
 
 fn identity_target(paths: &crate::config::InstancePaths, name: &str) -> Option<PathBuf> {
@@ -233,6 +320,7 @@ impl Done {
 fn apply(
     dir: &Path,
     steps: &[Step],
+    targets: &[&Path],
     registry: Option<&KbRegistry>,
     data_dir: &Path,
     done: &mut Done,
@@ -241,13 +329,14 @@ fn apply(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default();
-    for step in steps {
-        for existing in present(&step.target) {
-            let mut aside = existing.as_os_str().to_owned();
-            aside.push(format!(".pre-restore-{stamp}"));
-            let aside = PathBuf::from(aside);
+    for target in targets {
+        for existing in present(target) {
+            let aside = aside_name(&existing, stamp);
             std::fs::rename(&existing, &aside)
                 .map_err(|e| format!("move {} aside: {e}", existing.display()))?;
+            // Logged as it happens, so a crash part way still says where
+            // every original went.
+            eprintln!("set aside: {} -> {}", existing.display(), aside.display());
             done.set_aside.push((existing, aside));
         }
     }
@@ -269,6 +358,24 @@ fn apply(
     Ok(())
 }
 
+/// `<file>.pre-restore-<stamp>`, or with `-<n>` added: never a name that
+/// exists, because a rename over one would destroy the original it holds
+/// (a second `--replace` in the same second would otherwise do exactly that).
+fn aside_name(file: &Path, stamp: u64) -> PathBuf {
+    let base = |n: u32| {
+        let mut p = file.as_os_str().to_owned();
+        p.push(format!(".pre-restore-{stamp}"));
+        if n > 0 {
+            p.push(format!("-{n}"));
+        }
+        PathBuf::from(p)
+    };
+    (0..)
+        .map(base)
+        .find(|p| p.symlink_metadata().is_err())
+        .expect("an unused name")
+}
+
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -286,6 +393,11 @@ fn install_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
     tmp.push(".restoring");
     let tmp = PathBuf::from(tmp);
     let what = |e: std::io::Error| format!("{}: {e}", tmp.display());
+    // A `.restoring` file is this command's own, left by one that was killed.
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(what(e)),
+        _ => {}
+    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -314,7 +426,16 @@ fn read_back(config: &DaemonConfig, m: &Manifest) -> Result<Vec<String>, String>
     let paths = config.instance_paths();
     let mut lines = Vec::new();
     let mut problems = Vec::new();
-    let registry = KbRegistry::load(&paths.data_dir);
+    // Strictly: `KbRegistry::load` answers an unreadable file with an empty
+    // registry, which here would hide the very thing being checked.
+    let registry: KbRegistry =
+        match std::fs::read_to_string(paths.data_dir.join("kb-registry.toml")) {
+            Ok(text) => {
+                toml::from_str(&text).map_err(|e| format!("installed kb-registry.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => KbRegistry::default(),
+            Err(e) => return Err(format!("installed kb-registry.toml: {e}")),
+        };
     for store in &m.stores {
         let path = match &store.uuid {
             Some(uuid) => match registry.instances.iter().find(|i| &i.uuid == uuid) {
@@ -331,7 +452,9 @@ fn read_back(config: &DaemonConfig, m: &Manifest) -> Result<Vec<String>, String>
                 .data_dir
                 .join(Path::new(&store.file).file_name().unwrap_or_default()),
         };
-        match super::create::count_nodes(&path) {
+        // On a snapshot, so the installed file stays byte for byte what the
+        // manifest hashed.
+        match super::create::count_nodes_unchanged(&path) {
             Ok(n) if n == store.nodes => lines.push(format!("{}={n}", store.key)),
             Ok(n) => problems.push(format!(
                 "{}: {n} nodes installed, {} backed up",
