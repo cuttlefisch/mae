@@ -182,6 +182,8 @@ impl DocStore {
     ) -> Result<(PurgeOutcome, PurgeRecord), StorageError> {
         let doc_name = mae_sync::kb_node_doc_name(&row.kb_id, &row.node_id);
         let _gate = self.replace_gate(&doc_name).write().await;
+        // G1.2: a purge destroys content, which nobody does on a read-only KB.
+        self.refuse_if_read_only(&doc_name).await?;
         let state = match self.has_durable_doc(&doc_name).await {
             false => Vec::new(),
             true => {

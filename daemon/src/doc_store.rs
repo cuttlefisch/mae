@@ -1417,11 +1417,13 @@ impl DocStore {
         set_by: &str,
     ) -> Result<(), StorageError> {
         self.kb_read_only(kb_id).await?;
-        self.storage
-            .set_kb_read_only(kb_id, read_only, set_by)
-            .await?;
         {
+            // Held across the storage write: two settings made at once end
+            // with the store and the cache agreeing on whichever wrote last.
             let mut cache = self.read_only_kbs.write().await;
+            self.storage
+                .set_kb_read_only(kb_id, read_only, set_by)
+                .await?;
             let set = cache.get_or_insert_with(Default::default);
             match read_only {
                 true => set.insert(kb_id.to_string()),
@@ -1439,14 +1441,20 @@ impl DocStore {
     /// Refuse a write to a document of a read-only KB, unless `by` is one of
     /// the operator's own writers that keep working on one.
     async fn refuse_read_only(&self, doc_name: &str, by: &Writer<'_>) -> Result<(), StorageError> {
+        if crate::doc_editors::writes_read_only_kbs(&by.by) {
+            return Ok(());
+        }
+        self.refuse_if_read_only(doc_name).await
+    }
+
+    /// Refuse any change to a document of a read-only KB: for the acts no
+    /// writer is allowed on one (a purge, a delete).
+    pub(crate) async fn refuse_if_read_only(&self, doc_name: &str) -> Result<(), StorageError> {
         let kb_id = match mae_sync::DocAddress::parse(doc_name) {
             Some(mae_sync::DocAddress::KbNode { kb_id, .. })
             | Some(mae_sync::DocAddress::KbCollection { kb_id }) => kb_id,
             _ => return Ok(()),
         };
-        if crate::doc_editors::writes_read_only_kbs(&by.by) {
-            return Ok(());
-        }
         match self.kb_read_only(&kb_id).await? {
             true => Err(StorageError::KbReadOnly { kb_id }),
             false => Ok(()),
@@ -2057,6 +2065,7 @@ impl DocStore {
 
     /// Delete a document from memory and storage.
     pub async fn delete_doc(&self, doc_name: &str) -> Result<(), StorageError> {
+        self.refuse_if_read_only(doc_name).await?;
         // Remove from in-memory map.
         {
             let mut docs = self.docs.write().await;

@@ -157,6 +157,16 @@ pub async fn migrate_legacy_node_docs(
 
     let mut migrated = 0usize;
     for (legacy_name, scoped_name) in &plan {
+        // Never over a node that already exists: its content is the KB's own,
+        // while a legacy document's may have come from any client that once
+        // wrote that name. Both are left; the legacy one is evicted, and so
+        // deleted, when idle. This also leaves the duplicate a crash between
+        // the copy and the delete below would make: the copy is the KB's.
+        if doc_store.has_durable_doc(scoped_name).await {
+            warn!(from = %legacy_name, to = %scoped_name,
+                  "ADR-105 migration: the node already exists; the legacy document is left in place");
+            continue;
+        }
         let state = match doc_store.encode_state_and_sv_authorized(legacy_name).await {
             Ok((s, _sv)) => s,
             Err(e) => {
@@ -170,7 +180,8 @@ pub async fn migrate_legacy_node_docs(
             continue;
         }
         // Only after the scoped copy is durable. A crash between the two leaves a
-        // duplicate, which the next run resolves; the reverse order would lose it.
+        // duplicate, which the next run leaves alone (above); the reverse order
+        // would lose it.
         if let Err(e) = doc_store.delete_doc(legacy_name).await {
             warn!(doc = %legacy_name, error = %e,
                   "ADR-105 migration: copied but could not remove the legacy document");
@@ -438,6 +449,35 @@ mod tests {
         assert_eq!(
             migrate_legacy_node_docs(b.as_ref(), &ds).await.unwrap(),
             Migration::NothingToDo
+        );
+    }
+
+    /// A legacy document never replaces a node the KB already has: since
+    /// Stage 2 its content can only have come from a client that wrote that
+    /// name, and the node's own content is the KB's. Both stay; nothing is
+    /// counted as migrated.
+    #[tokio::test]
+    async fn a_legacy_document_never_replaces_an_existing_node() {
+        let (b, ds) = store();
+        seed_collection(&ds, "kb-a", &["note:n"]).await;
+        let scoped = mae_sync::kb_node_doc_name("kb-a", "note:n");
+        let node = mae_sync::kb::KbNodeDoc::new("note:n", "n", "THE-KB-OWN", &[]);
+        ds.share_doc(&scoped, &node.encode(), TEST_BY)
+            .await
+            .unwrap();
+        seed_legacy_node(&ds, "note:n", "PLANTED").await;
+
+        assert_eq!(
+            migrate_legacy_node_docs(b.as_ref(), &ds).await.unwrap(),
+            Migration::Migrated {
+                migrated: 0,
+                orphaned: 0
+            }
+        );
+        assert_eq!(
+            body_of(&ds.encode_state_and_sv_authorized(&scoped).await.unwrap().0),
+            "THE-KB-OWN",
+            "a legacy document replaced the node's content"
         );
     }
 

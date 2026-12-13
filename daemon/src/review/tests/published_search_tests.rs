@@ -237,7 +237,8 @@ async fn published_search_answers_in_its_fixtures_shape() {
     let caps = caps.await.unwrap();
     assert_eq!(
         caps,
-        json!({"kb_id": KB, "encryption": "none", "searchable": true, "floor_map": false})
+        json!({"kb_id": KB, "encryption": "none", "searchable": true, "floor_map": false,
+            "read_only": false})
     );
     assert_shape("capabilities", &example_result(&f, 3), &caps);
     let off = super::env().await;

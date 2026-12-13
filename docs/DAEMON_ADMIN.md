@@ -1663,11 +1663,19 @@ with `--none`, **no one writes its content**, while `kb seed --update` keeps it 
 
 - Every content write is refused with kind `kb_read_only`: signed or unsigned, by any member, the
   owner's own session and the unauthenticated local caller included, on every transport. It is
-  decided first, so the refusal says nothing about the op's epoch or signature. `Manage` acts
-  (rename, membership, rebirth) over collab are refused too.
+  decided after the role check and before the op's epoch or signature is read, so a caller who
+  could not have written gets the answer they always got, and learns nothing of the setting.
+  `Manage` acts over collab (rename, membership, rebirth, policy) are refused too, and so is a join
+  that would write: a member added under a permissive policy, a request recorded under an invite
+  one. Members change only through `kb member`.
 - The store refuses the same writes again where they land, for paths that do not pass the access
-  check (the control socket's share, a mesh peer). Only the seed, `kb member`, `kb rename` and the
-  daemon's own schema migrations write a read-only KB.
+  check (the control socket's share, a mesh peer), and refuses a purge or delete of any of the
+  KB's documents. Only the seed, `kb member`, `kb rename` and the migration that rewrites a
+  collection from its own state write a read-only KB.
+- Also stopped while it is read-only, by design: the enrichment sweep (its lease is refused; the
+  tick logs it and skips the KB), a checkpoint restore, a history rollback or checkpoint, and
+  every write a mesh peer relays. A legacy pre-ADR-105 `kb:<node>` document is not migrated into
+  it at startup; the migration logs it and leaves it.
 - Reads are unchanged. `kb/query.capabilities` reports `"read_only": true`; fixture:
   `docs/verification/fixtures/kb-writers/read_only.json`.
 - With the daemon running, the change goes through the operator socket and holds for every write

@@ -69,8 +69,8 @@ async fn every_write_to_a_read_only_kb_is_refused_signed_or_not_and_reads_go_on(
             Some(&me),
             signed_write(&editor, epoch),
         ),
-        // Decided first: a read-only KB answers nothing about an op's epoch
-        // or signature, and refuses it before either is checked.
+        // Decided before the handler's epoch and signature checks: a
+        // read-only KB refuses the op before either is read.
         (
             "a signed op at a stale epoch",
             Some(&me),
@@ -151,6 +151,11 @@ async fn the_store_refuses_writes_that_skip_the_gate_and_lets_the_seed_write() {
         (
             "a checkpoint restore",
             Attribution::Internal(InternalWriter::CheckpointRestore),
+        ),
+        // A legacy document's content came from a client.
+        (
+            "the address migration",
+            Attribution::Internal(InternalWriter::DocAddressMigration),
         ),
         ("a principal", Attribution::Principal("SHA256:someone")),
         ("an unauthenticated session", Attribution::Unauthenticated),
@@ -325,4 +330,133 @@ async fn the_read_only_fixture_is_what_the_daemon_answers() {
     assert_eq!(fixture["capabilities_writable"]["read_only"], false);
     assert_eq!(fixture["capabilities_read_only"]["read_only"], true);
     assert_eq!(fixture["write_refused"]["data"]["kind"], "kb_read_only");
+}
+
+/// Every answer a caller gets whom the role check refuses, as text.
+async fn answers(f: &mut Fixture, who: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for msg in [
+        unsigned_write(who, 0),
+        raw_sync_update(who, 0),
+        rpc("kb/rename", serde_json::json!({"kb_id": KB, "title": "x"})),
+        kb_join_msg(KB),
+    ] {
+        let r = f.call_as(Some(who), msg).await;
+        assert!(
+            r.error.is_some(),
+            "a stranger was let through: {:?}",
+            r.result
+        );
+        out.push(format!("{:?}", r.error));
+    }
+    out
+}
+
+/// No oracle: a caller the role check refuses gets the same answers, byte for
+/// byte, whether the KB is read-only or not. The setting is decided only for a
+/// caller who could have written.
+#[tokio::test]
+async fn a_caller_refused_on_role_learns_nothing_of_the_setting() {
+    let (mut f, owner, _editor) = anchored().await;
+    let owner_fp = owner.fingerprint();
+    let policy = f
+        .call_as(Some(&owner_fp), kb_policy_msg(KB, "restrictive"))
+        .await;
+    assert!(policy.error.is_none(), "{:?}", policy.error);
+    let stranger = Identity::generate("stranger").fingerprint();
+    let writable = answers(&mut f, &stranger).await;
+    set_writers(&f, &owner, true).await;
+    assert_eq!(answers(&mut f, &stranger).await, writable);
+}
+
+/// A join that would write (a member added under a permissive policy, a
+/// request recorded under an invite one) is refused on a read-only KB, and
+/// nothing is written: its members change only through the operator.
+#[tokio::test]
+async fn a_join_that_would_write_is_refused_and_writes_nothing() {
+    for policy in ["permissive", "invite"] {
+        let (mut f, owner, _editor) = anchored().await;
+        let owner_fp = owner.fingerprint();
+        let set = f.call_as(Some(&owner_fp), kb_policy_msg(KB, policy)).await;
+        assert!(set.error.is_none(), "{policy}: {:?}", set.error);
+        set_writers(&f, &owner, true).await;
+        let coll = format!("kbc:{KB}");
+        let before = f.store.state_vector(&coll).await.unwrap();
+        let stranger = Identity::generate("stranger").fingerprint();
+        let r = f.call_as(Some(&stranger), kb_join_msg(KB)).await;
+        expect_kind(&r, "kb_read_only", policy);
+        assert_eq!(
+            f.store.state_vector(&coll).await.unwrap(),
+            before,
+            "{policy}"
+        );
+    }
+}
+
+/// A purge and a delete destroy content: neither reaches a read-only KB, from
+/// any caller, at the store.
+#[tokio::test]
+async fn a_purge_or_a_delete_never_reaches_a_read_only_kb() {
+    let (f, owner, _editor) = anchored().await;
+    set_writers(&f, &owner, true).await;
+    let row = crate::node_bin::BinRow {
+        kb_id: KB.into(),
+        node_id: NODE.into(),
+        title: String::new(),
+        version: None,
+        deleted_by: "someone".into(),
+        deleted_at: 1,
+        incoming_links: None,
+    };
+    let r = f.store.purge_binned(&row, false, "owner", 2).await.err();
+    assert!(
+        matches!(r, Some(StorageError::KbReadOnly { .. })),
+        "purge: {r:?}"
+    );
+    let node = mae_sync::kb_node_doc_name(KB, NODE);
+    for doc in [node.as_str(), &format!("kbc:{KB}")] {
+        let r = f.store.delete_doc(doc).await;
+        assert!(
+            matches!(r, Err(StorageError::KbReadOnly { .. })),
+            "{doc}: {r:?}"
+        );
+    }
+}
+
+/// A name in the KB namespace that is no KB address (the pre-ADR-105
+/// `kb:<node>` above all) is refused on every method, to every caller, and
+/// never stored: the startup migration moves `kb:<node>` documents into a KB,
+/// so serving one as a plain document let any session plant a KB node.
+#[tokio::test]
+async fn a_kb_namespace_name_that_is_no_kb_address_is_refused_everywhere() {
+    let (mut f, _owner, editor) = anchored().await;
+    let me = editor.fingerprint();
+    let update = update_as(&me, 0, "planted");
+    for doc in [
+        "kb:concept:planted",
+        "kb:",
+        "kbn:no-node-part",
+        "kbn::x",
+        "kbc:",
+    ] {
+        for method in [
+            "sync/update",
+            "sync/share",
+            "sync/full_state",
+            "docs/content",
+        ] {
+            for who in [Some(me.as_str()), None] {
+                let msg = rpc(method, serde_json::json!({"doc": doc, "update": update}));
+                let r = f.call_as(who, msg).await;
+                expect_kind(&r, "doc_unavailable", &format!("{method} {doc} as {who:?}"));
+            }
+        }
+        assert!(!f.store.has_durable_doc(doc).await, "{doc} was stored");
+    }
+    let plain = rpc(
+        "sync/update",
+        serde_json::json!({"doc": "notes/plain.org", "update": update}),
+    );
+    let r = f.call_as(Some(&me), plain).await;
+    assert!(r.error.is_none(), "a plain document: {:?}", r.error);
 }

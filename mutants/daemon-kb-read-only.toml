@@ -8,11 +8,11 @@ id = "daemon-kb-read-only/gate-skipped"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(every_write_to_a_read_only_kb_is_refused_signed_or_not_and_reads_go_on)"
-ref = "kb_access refuses a write to a read-only KB before its epoch or signature is read"
+ref = "kb_access refuses a write to a read-only KB, before the handler reads its epoch or signature"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/access.rs"
-find = '''    if matches!(op, KbOp::Edit | KbOp::Manage) {'''
-replace = '''    if false && matches!(op, KbOp::Edit | KbOp::Manage) {'''
+find = '''    if !writes {'''
+replace = '''    if true || !writes {'''
 
 [[mutant]]
 id = "daemon-kb-read-only/manage-allowed"
@@ -22,8 +22,8 @@ filter = "test(every_write_to_a_read_only_kb_is_refused_signed_or_not_and_reads_
 ref = "Manage (rebirth, reseal, collection ops) is refused on a read-only KB too"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/access.rs"
-find = '''    if matches!(op, KbOp::Edit | KbOp::Manage) {'''
-replace = '''    if matches!(op, KbOp::Edit) {'''
+find = '''        AccessDecision::Allow => matches!(op, KbOp::Edit | KbOp::Manage),'''
+replace = '''        AccessDecision::Allow => matches!(op, KbOp::Edit),'''
 
 [[mutant]]
 id = "daemon-kb-read-only/store-apply-unguarded"
@@ -92,3 +92,82 @@ ref = "kb/query.capabilities says whether the KB takes writes"
 file = "daemon/src/kb_query.rs"
 find = '''        "read_only": read_only,'''
 replace = '''        "read_only": (false && read_only),'''
+
+[[mutant]]
+id = "daemon-kb-read-only/refused-caller-told"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_caller_refused_on_role_learns_nothing_of_the_setting)"
+ref = "a caller the role check refuses is not told the KB is read-only (no oracle)"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        AccessDecision::Deny(_) => false,'''
+replace = '''        AccessDecision::Deny(_) => true,'''
+
+[[mutant]]
+id = "daemon-kb-read-only/join-writes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_join_that_would_write_is_refused_and_writes_nothing)"
+ref = "a join that would add a member or record a request is refused on a read-only KB"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        AccessDecision::AllowAutoJoin | AccessDecision::Pending => true,'''
+replace = '''        AccessDecision::AllowAutoJoin | AccessDecision::Pending => false,'''
+
+[[mutant]]
+id = "daemon-kb-read-only/purge-unguarded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purge_or_a_delete_never_reaches_a_read_only_kb)"
+ref = "the store refuses a purge of a read-only KB's node"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        self.refuse_if_read_only(&doc_name).await?;'''
+replace = ''''''
+
+[[mutant]]
+id = "daemon-kb-read-only/delete-unguarded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purge_or_a_delete_never_reaches_a_read_only_kb)"
+ref = "the store refuses a delete of a read-only KB's document"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.refuse_if_read_only(doc_name).await?;
+        // Remove from in-memory map.'''
+replace = '''        // Remove from in-memory map.'''
+
+[[mutant]]
+id = "daemon-kb-read-only/address-migration-writes"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_writes_that_skip_the_gate_and_lets_the_seed_write)"
+ref = "the legacy-address migration, whose content came from a client, does not write a read-only KB"
+[[mutant.edit]]
+file = "daemon/src/doc_editors.rs"
+find = '''            | InternalWriter::CollectionMigration => true,'''
+replace = '''            | InternalWriter::CollectionMigration
+            | InternalWriter::DocAddressMigration => true,'''
+
+[[mutant]]
+id = "daemon-kb-read-only/legacy-name-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_namespace_name_that_is_no_kb_address_is_refused_everywhere)"
+ref = "a KB-namespace name that is no KB address is refused on every method"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/method_authz.rs"
+find = '''        if malformed_kb_name(doc_name) {'''
+replace = '''        if false && malformed_kb_name(doc_name) {'''
+
+[[mutant]]
+id = "daemon-kb-read-only/migration-overwrites"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_legacy_document_never_replaces_an_existing_node)"
+ref = "the address migration never replaces a node that exists"
+[[mutant.edit]]
+file = "daemon/src/kb_doc_migration.rs"
+find = '''        if doc_store.has_durable_doc(scoped_name).await {'''
+replace = '''        if false && doc_store.has_durable_doc(scoped_name).await {'''

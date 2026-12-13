@@ -247,7 +247,7 @@ pub fn verified_signer(header: Option<&serde_json::Value>) -> Option<&str> {
 /// Whether `by` may write a KB the operator made read-only (G1.2): only the
 /// KB's seed, the operator's own membership and rename commands (which change
 /// who may read it and what it is called, not its content) and the schema
-/// migrations that rewrite every document unchanged. Exhaustive, with no
+/// collection migration that rewrites a collection from its own state. Exhaustive, with no
 /// wildcard, so a new writer is a decision made here, never a default.
 pub fn writes_read_only_kbs(by: &Attribution<'_>) -> bool {
     match by {
@@ -255,9 +255,12 @@ pub fn writes_read_only_kbs(by: &Attribution<'_>) -> bool {
             InternalWriter::Seed
             | InternalWriter::OperatorMembership
             | InternalWriter::OperatorRename
-            | InternalWriter::CollectionMigration
-            | InternalWriter::DocAddressMigration => true,
-            InternalWriter::CheckpointRestore
+            | InternalWriter::CollectionMigration => true,
+            // A legacy document's content came from a client, not the seed:
+            // it stays where it is (the migration logs it) rather than
+            // reaching a read-only KB.
+            InternalWriter::DocAddressMigration
+            | InternalWriter::CheckpointRestore
             | InternalWriter::ControlSocket
             | InternalWriter::Scheduler
             | InternalWriter::HistoryRollback => false,
