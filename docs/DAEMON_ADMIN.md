@@ -1583,7 +1583,7 @@ as the daemon.
 identity owns (its owner manages it), a role other than `viewer`/`editor` (ownership is not
 transferred here), the owner as the member, and a member that is not a key fingerprint. Like
 `token mint`, it acts as the KB's owner: it is a command for the operator only. The operator socket
-serves these three commands, `kb rename` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
+serves these three commands, `kb rename` and `kb set-writers` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
 no MCP tool or Scheme primitive reaches them (CLAUDE.md principle #16).
 
 ### Renaming a seeded KB: `mae-daemon kb rename`
@@ -1606,6 +1606,33 @@ is never listed, however it reached the collection.
   everything else, membership included, as before.
 - An owner renames over collab with `kb/rename {kb_id, title}`, refused (`signer_unavailable`) unless
   this daemon is the KB's owner. Operator-only on the command line, like `kb member`.
+
+### A read-only KB: `mae-daemon kb set-writers`
+
+```bash
+mae-daemon kb set-writers --kb-id notes --none      # read-only: only the seed changes it
+mae-daemon kb set-writers --kb-id notes --members   # its members write again
+```
+
+For a KB that mirrors another source of truth (a seeded repository whose own review is the gate):
+with `--none`, **no one writes its content**, while `kb seed --update` keeps it current. A KB
+**this daemon owns** only; a KB a person owns is theirs to govern.
+
+- Every content write is refused with kind `kb_read_only`: signed or unsigned, by any member, the
+  owner's own session and the unauthenticated local caller included, on every transport. It is
+  decided first, so the refusal says nothing about the op's epoch or signature. `Manage` acts
+  (rename, membership, rebirth) over collab are refused too.
+- The store refuses the same writes again where they land, for paths that do not pass the access
+  check (the control socket's share, a mesh peer). Only the seed, `kb member`, `kb rename` and the
+  daemon's own schema migrations write a read-only KB.
+- Reads are unchanged. `kb/query.capabilities` reports `"read_only": true`; fixture:
+  `docs/verification/fixtures/kb-writers/read_only.json`.
+- With the daemon running, the change goes through the operator socket and holds for every write
+  from the moment it answers: it waits for any write already in flight to finish first. With the
+  daemon stopped, it is written to the store under its lock.
+- The setting is in `state.db` (`kb_read_only`), with every change logged in `kb_writers_log`
+  (who, when, which way). A process that cannot read it refuses KB writes rather than assume none
+  is read-only.
 
 ### A KB's content anchor: `mae-daemon kb anchor`
 
