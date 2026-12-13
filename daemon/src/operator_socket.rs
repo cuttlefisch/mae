@@ -6,8 +6,8 @@
 //! data directory: the directory `0700`, the socket `0600`, so only the
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
-//! commands and the review-policy command (`mae-daemon kb review set-policy`)
-//! and nothing else. The KB socket the editor talks to does not serve them,
+//! commands, the review-policy command (`mae-daemon kb review set-policy`),
+//! `kb rename` and `kb set-writers`, and nothing else. The KB socket the editor talks to does not serve them,
 //! and no MCP tool or Scheme primitive calls them (CLAUDE.md principle #16: a
 //! control that bounds who may read a KB, or who reviews it, is not on the
 //! agent's surface).
@@ -222,9 +222,7 @@ mod unix {
             // listener an agent can reach). `policy` is the object
             // `kb/review.set_policy` takes, validated the same way.
             "review.set_policy" => {
-                let os_user = text("os_user")
-                    .filter(|u| crate::operator_user::plausible(u))
-                    .ok_or("os_user is required, as a login name")?;
+                let os_user = os_user(p)?;
                 let mut params = p["policy"].clone();
                 let Some(obj) = params.as_object_mut() else {
                     return Err("policy must be a JSON object".into());
@@ -234,14 +232,45 @@ mod unix {
                     .await
                     .map_err(|e| e.message)
             }
-            // #1118: rename a KB this daemon owns (the owner's signed name).
-            "kb.rename" => {
-                let title = text("title").ok_or("title is required")?;
+            "kb.rename" | "kb.set_writers" => {
                 let id: Arc<mae_mcp::identity::Identity> = identity()?;
-                operator_rename_live(store, bc, &id, &kb_id, &title).await
+                kb_setting(store, bc, (&id, &kb_id), method, p).await
             }
             other => Err(format!("unknown operator method '{other}'")),
         }
+    }
+
+    /// Who the CLI says is acting, recorded with the change: a plausible
+    /// login name, never free text (`operator_user::plausible`).
+    fn os_user(p: &Value) -> Result<String, &'static str> {
+        p["os_user"]
+            .as_str()
+            .map(str::to_string)
+            .filter(|u| crate::operator_user::plausible(u))
+            .ok_or("os_user is required, as a login name")
+    }
+
+    /// A setting of a KB this daemon owns: its name (#1118, the owner's
+    /// signed name) or who writes it (G1.2; read-only takes effect for every
+    /// write once this answers).
+    async fn kb_setting(
+        store: &DocStore,
+        bc: &SharedBroadcaster,
+        (id, kb_id): (&Arc<mae_mcp::identity::Identity>, &str),
+        method: &str,
+        p: &Value,
+    ) -> Result<Value, String> {
+        if method == "kb.rename" {
+            let title = p["title"].as_str().ok_or("title is required")?;
+            return operator_rename_live(store, bc, id, kb_id, title).await;
+        }
+        let read_only = match p["writers"].as_str() {
+            Some("none") => true,
+            Some("members") => false,
+            _ => return Err("writers must be none or members".into()),
+        };
+        let os_user = os_user(p)?;
+        crate::collab_handler::operator_set_writers(store, id, kb_id, read_only, &os_user).await
     }
 
     /// Send one command to the daemon listening at `path`: `Ok(None)` only when

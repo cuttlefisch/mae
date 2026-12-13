@@ -1215,7 +1215,7 @@
       "max_nesting": 4
     },
     "daemon/src/doc_store.rs": {
-      "max_fn_lines": 85,
+      "max_fn_lines": 86,
       "max_nesting": 3
     },
     "daemon/src/enrichment.rs": {

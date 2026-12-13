@@ -269,6 +269,18 @@ impl DocScope {
     }
 }
 
+/// A name in the KB namespace (`kb:`, `kbc:`, `kbn:`) that is no KB address:
+/// the pre-ADR-105 `kb:<node>` shape above all. No client writes one, and one
+/// would be served as a plain document with no gate at all, while the startup
+/// migration (`kb_doc_migration`) moves `kb:<node>` documents into a KB. So
+/// every method refuses it, whatever it does with a document.
+pub(super) fn malformed_kb_name(doc_name: &str) -> bool {
+    ["kb:", "kbc:", "kbn:"]
+        .iter()
+        .any(|p| doc_name.starts_with(p))
+        && mae_sync::DocAddress::parse(doc_name).is_none()
+}
+
 /// Refuse a KB-addressed document to a method that cannot authorize one.
 ///
 /// Runs before the dispatch match, for the same reason
@@ -300,6 +312,15 @@ pub(super) fn authorize_named_doc(
     params: &serde_json::Value,
     id: &serde_json::Value,
 ) -> Option<JsonRpcResponse> {
+    if let Some(doc_name) = params.get("doc").and_then(|v| v.as_str()) {
+        if malformed_kb_name(doc_name) {
+            warn!(session = session_id, doc = %doc_name, "refused: a KB-namespace name that is no KB address");
+            return Some(JsonRpcResponse::error(
+                id.clone(),
+                McpError::doc_unavailable(format!("document '{doc_name}' is not available")),
+            ));
+        }
+    }
     if DocScope::of(method) != DocScope::NonKbDocOnly {
         return None;
     }

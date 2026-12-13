@@ -229,6 +229,48 @@ pub(crate) async fn kb_access_with_coll(
     transport: Transport,
     coll: Option<&KbCollectionDoc>,
 ) -> Result<AccessDecision, Refusal> {
+    let decision = role_decision(doc_store, kb_id, principal, op, transport, coll).await?;
+    // G1.2: a read-only KB takes no write from anyone the role check let
+    // through, the unauthenticated local caller and the owner included, and no
+    // join that would write a member or a request. Decided after the role
+    // check, so a caller it refuses learns nothing it could not learn already
+    // (no oracle for a KB's existence or its setting), and before any epoch or
+    // signature check, which the handlers run after this. The store refuses
+    // the same writes again where they land (`DocStore::refuse_read_only`),
+    // for the paths that do not come here.
+    let writes = match decision {
+        AccessDecision::Allow => matches!(op, KbOp::Edit | KbOp::Manage),
+        AccessDecision::AllowAutoJoin | AccessDecision::Pending => true,
+        AccessDecision::Deny(_) => false,
+    };
+    if !writes {
+        return Ok(decision);
+    }
+    match doc_store.kb_read_only(kb_id).await {
+        Ok(false) => Ok(decision),
+        Ok(true) => Ok(AccessDecision::Deny(Refusal::new(
+            RefusalKind::KbReadOnly,
+            format!(
+                "KB '{kb_id}' is read-only: its content changes only through its seed, \
+                 its members only through the operator"
+            ),
+        ))),
+        Err(e) => Err(Refusal::internal(format!(
+            "whether KB '{kb_id}' is read-only could not be read: {e}"
+        ))),
+    }
+}
+
+/// [`kb_access_with_coll`] before the read-only check: what the caller's
+/// role, the transport and the join policy allow.
+async fn role_decision(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: Option<&str>,
+    op: KbOp,
+    transport: Transport,
+    coll: Option<&KbCollectionDoc>,
+) -> Result<AccessDecision, Refusal> {
     let principal = match principal {
         Some(p) => p,
         None => return Ok(AccessDecision::Allow),
@@ -288,7 +330,7 @@ pub(crate) async fn kb_access_with_coll(
             // Hierarchical RBAC: owner ⊇ editor ⊇ viewer.
             let required = match op {
                 KbOp::Join | KbOp::Read => SyncRole::Viewer,
-                KbOp::Edit => SyncRole::Editor,
+                KbOp::EditorRead | KbOp::Edit => SyncRole::Editor,
                 KbOp::Manage => SyncRole::Owner,
             };
             if role.includes(required) {

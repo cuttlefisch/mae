@@ -130,6 +130,11 @@ pub struct DocStore {
     /// An in-memory cache written through to the durable `kb_anchors` table and
     /// hydrated at startup ([`DocStore::load_local_state`]).
     kb_anchors: RwLock<HashMap<String, ([u8; 32], AnchorSource)>>,
+    /// The read-only KBs (G1.2), from the durable `kb_read_only` table.
+    /// `None` until first read: loaded on demand, in the daemon and in every
+    /// offline command alike, so no process writes a KB without having read
+    /// whether it may. A failed load stays `None` and refuses the write.
+    read_only_kbs: RwLock<Option<std::collections::HashSet<String>>>,
     /// ADR-036 Amendment 1 F6: whether unsigned content ops are refused, and how
     /// many were accepted while they were not.
     content_ops: crate::content_op_policy::ContentOpPolicy,
@@ -444,6 +449,7 @@ impl DocStore {
             blob_store: std::sync::OnceLock::new(),
             step_up: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
+            read_only_kbs: RwLock::new(None),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
             anchors_clean: std::sync::Mutex::new(HashMap::new()),
@@ -1384,6 +1390,77 @@ impl DocStore {
         self.kb_anchor_record(kb_id).await.map(|(key, _)| key)
     }
 
+    /// Whether the operator made `kb_id` read-only (G1.2). An error when the
+    /// setting cannot be read: a caller deciding a write refuses on it.
+    pub async fn kb_read_only(&self, kb_id: &str) -> Result<bool, StorageError> {
+        if let Some(set) = self.read_only_kbs.read().await.as_ref() {
+            return Ok(set.contains(kb_id));
+        }
+        let mut cache = self.read_only_kbs.write().await;
+        if cache.is_none() {
+            let ids = self.storage.load_read_only_kbs().await?;
+            *cache = Some(ids.into_iter().collect());
+        }
+        Ok(cache.as_ref().is_some_and(|set| set.contains(kb_id)))
+    }
+
+    /// Make `kb_id` read-only (`true`) or writable, durably and logged with
+    /// `set_by`. Making it read-only returns only once every write that read
+    /// the old setting has finished: each write checks it under its
+    /// document's replace gate, and this takes every gate in turn after the
+    /// change. So from the return on, no write by anyone but the KB's seed
+    /// and the operator's membership and rename commands lands in it.
+    pub async fn set_kb_read_only(
+        &self,
+        kb_id: &str,
+        read_only: bool,
+        set_by: &str,
+    ) -> Result<(), StorageError> {
+        self.kb_read_only(kb_id).await?;
+        {
+            // Held across the storage write: two settings made at once end
+            // with the store and the cache agreeing on whichever wrote last.
+            let mut cache = self.read_only_kbs.write().await;
+            self.storage
+                .set_kb_read_only(kb_id, read_only, set_by)
+                .await?;
+            let set = cache.get_or_insert_with(Default::default);
+            match read_only {
+                true => set.insert(kb_id.to_string()),
+                false => set.remove(kb_id),
+            };
+        }
+        if read_only {
+            for gate in self.replace_gates.iter() {
+                drop(gate.write().await);
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a write to a document of a read-only KB, unless `by` is one of
+    /// the operator's own writers that keep working on one.
+    async fn refuse_read_only(&self, doc_name: &str, by: &Writer<'_>) -> Result<(), StorageError> {
+        if crate::doc_editors::writes_read_only_kbs(&by.by) {
+            return Ok(());
+        }
+        self.refuse_if_read_only(doc_name).await
+    }
+
+    /// Refuse any change to a document of a read-only KB: for the acts no
+    /// writer is allowed on one (a purge, a delete).
+    pub(crate) async fn refuse_if_read_only(&self, doc_name: &str) -> Result<(), StorageError> {
+        let kb_id = match mae_sync::DocAddress::parse(doc_name) {
+            Some(mae_sync::DocAddress::KbNode { kb_id, .. })
+            | Some(mae_sync::DocAddress::KbCollection { kb_id }) => kb_id,
+            _ => return Ok(()),
+        };
+        match self.kb_read_only(&kb_id).await? {
+            true => Err(StorageError::KbReadOnly { kb_id }),
+            false => Ok(()),
+        }
+    }
+
     /// The trust anchor for `kb_id` and where it came from (ADR-036 Amendment 1
     /// F2: only a hub-recorded anchor falls back to the member list).
     pub async fn kb_anchor_record(&self, kb_id: &str) -> Option<([u8; 32], AnchorSource)> {
@@ -1790,6 +1867,9 @@ impl DocStore {
         let switch = self.collection_switch_gate(doc_name).await;
         // Shared: wholly before or wholly after any replace (see `replace_gates`).
         let gate = self.replace_gate(doc_name).read().await;
+        // Under the gate, so making a KB read-only can wait out every write
+        // that read the setting before it changed (`set_kb_read_only`).
+        self.refuse_read_only(doc_name, &by).await?;
         // ADR-105: a peer's update may legitimately be the first thing that brings a
         // KB doc into existence here — join and mesh relay both deliver content before
         // the manifest entry that lists it (the reason D6 was withdrawn in Stage 2).
@@ -1985,6 +2065,7 @@ impl DocStore {
 
     /// Delete a document from memory and storage.
     pub async fn delete_doc(&self, doc_name: &str) -> Result<(), StorageError> {
+        self.refuse_if_read_only(doc_name).await?;
         // Remove from in-memory map.
         {
             let mut docs = self.docs.write().await;
@@ -2359,6 +2440,7 @@ impl DocStore {
         let switch = self.collection_switch_gate(doc_name).await;
         let kb = switch.as_ref().map(|(k, _)| k.as_str());
         let _gate = self.replace_gate(doc_name).write().await;
+        self.refuse_read_only(doc_name, &by).await?;
 
         // ADR-109 D6: a share is the document's whole state, so measure it on its
         // own before the old document is deleted — a refused share changes nothing.

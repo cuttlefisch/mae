@@ -39,6 +39,8 @@ pub enum RefusalKind {
     },
     SignatureInvalid,
     SignatureRequired,
+    /// G1.2: a write to a KB the operator made read-only.
+    KbReadOnly,
     /// ADR-036 Amendment 1 F4: a session sent an op signed by someone else.
     NotAuthor,
     RebirthUnverified,
@@ -132,6 +134,7 @@ impl From<Refusal> for McpError {
             } => McpError::epoch_fenced(m, current_epoch, caller_epoch),
             RefusalKind::SignatureInvalid => McpError::signature_invalid(m),
             RefusalKind::SignatureRequired => McpError::signature_required(m),
+            RefusalKind::KbReadOnly => McpError::kb_read_only(m),
             RefusalKind::NotAuthor => McpError::not_author(m),
             RefusalKind::RebirthUnverified => McpError::rebirth_unverified(m),
             RefusalKind::DocUnavailable => McpError::doc_unavailable(m),
@@ -187,6 +190,7 @@ pub(crate) fn storage_error(e: crate::storage::StorageError) -> McpError {
         crate::storage::StorageError::Purged { purged_at, .. } => {
             McpError::purged(e.to_string(), purged_at)
         }
+        crate::storage::StorageError::KbReadOnly { .. } => McpError::kb_read_only(e.to_string()),
         crate::storage::StorageError::UnsignedNodeListChange { .. } => {
             McpError::signature_required(e.to_string())
         }

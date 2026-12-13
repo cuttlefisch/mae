@@ -30,6 +30,7 @@ mod kb_content;
 mod kb_governance;
 mod kb_history;
 mod kb_rename;
+mod kb_writers;
 pub use kb_history::https_read as history_https_read;
 pub use published_view::Caller;
 mod kb_id_guard;
@@ -41,6 +42,7 @@ pub use kb_membership::{
     OperatorMemberOp,
 };
 pub use kb_rename::{listed_kb_name, operator_rename, operator_rename_live};
+pub use kb_writers::operator_set_writers;
 mod kb_share_ownership;
 mod method_authz;
 mod refusal;
@@ -961,6 +963,10 @@ async fn handle_doc_request(
 pub(crate) enum KbOp {
     Join,
     Read,
+    /// Needs the editor role and changes nothing, so a read-only KB allows
+    /// it (the bin's listing). Never for a write: a write is `Edit`, which a
+    /// read-only KB refuses, so a new write path is refused by default.
+    EditorRead,
     Edit,
     Manage,
 }

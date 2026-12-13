@@ -580,6 +580,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `epoch_fenced` | The write carries an op from a stale authorization epoch (ADR-023). Adopt the authoritative state (`kb/node_fetch`) and re-author under `current_epoch`. | `kb/node_update`, `sync/update` | `current_epoch`; `caller_epoch` for a signed op |
 | `signature_invalid` | A signed content op or its header does not verify. | `kb/node_update`, `sync/update` | — |
 | `signature_required` | An unsigned content op where signatures are required: always on the P2P mesh, and on the hub once `[collab.auth] require_signed_content_ops` is on. | `kb/node_update`, `sync/update` | — |
+| `kb_read_only` | A write to a KB the operator made read-only (`mae-daemon kb set-writers --none`): its content changes only through `kb seed --update`. Refused signed or unsigned, by any member, on every transport. | every KB write: `sync/update`, `kb/node_update`, `kb/collection_node_add`/`_remove`, `kb/history.rollback`, attachment upload, `kb/register` | — |
 | `not_author` | A signed content op whose author is not the session that sent it (ADR-036 Amendment 1 F4). A session may send only ops it authored; ops a mesh peer relays are exempt. Checked after the signature and before membership. | `kb/node_update`, `sync/update` | — |
 | `rebirth_unverified` | A rebirth not bound to an owner-signed `Rebirth` op (ADR-107). | `kb/node_update` | — |
 | `doc_unavailable` | A KB document named on a raw method that cannot serve it (any node document; a collection on `sync/share` and `docs/*`). Use the `kb/*` methods. | `sync/*`, `docs/*` | — |
@@ -1625,7 +1626,7 @@ as the daemon.
 identity owns (its owner manages it), a role other than `viewer`/`editor` (ownership is not
 transferred here), the owner as the member, and a member that is not a key fingerprint. Like
 `token mint`, it acts as the KB's owner: it is a command for the operator only. The operator socket
-serves these three commands, `kb rename` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
+serves these three commands, `kb rename` and `kb set-writers` (below) and `kb review set-policy`, and nothing else; the KB socket the editor uses does not serve them, and
 no MCP tool or Scheme primitive reaches them (CLAUDE.md principle #16).
 
 ### Renaming a seeded KB: `mae-daemon kb rename`
@@ -1648,6 +1649,41 @@ is never listed, however it reached the collection.
   everything else, membership included, as before.
 - An owner renames over collab with `kb/rename {kb_id, title}`, refused (`signer_unavailable`) unless
   this daemon is the KB's owner. Operator-only on the command line, like `kb member`.
+
+### A read-only KB: `mae-daemon kb set-writers`
+
+```bash
+mae-daemon kb set-writers --kb-id notes --none      # read-only: only the seed changes it
+mae-daemon kb set-writers --kb-id notes --members   # its members write again
+```
+
+For a KB that mirrors another source of truth (a seeded repository whose own review is the gate):
+with `--none`, **no one writes its content**, while `kb seed --update` keeps it current. A KB
+**this daemon owns** only; a KB a person owns is theirs to govern.
+
+- Every content write is refused with kind `kb_read_only`: signed or unsigned, by any member, the
+  owner's own session and the unauthenticated local caller included, on every transport. It is
+  decided after the role check and before the op's epoch or signature is read, so a caller who
+  could not have written gets the answer they always got, and learns nothing of the setting.
+  `Manage` acts over collab (rename, membership, rebirth, policy) are refused too, and so is a join
+  that would write: a member added under a permissive policy, a request recorded under an invite
+  one. Members change only through `kb member`.
+- The store refuses the same writes again where they land, for paths that do not pass the access
+  check (the control socket's share, a mesh peer), and refuses a purge or delete of any of the
+  KB's documents. Only the seed, `kb member`, `kb rename` and the migration that rewrites a
+  collection from its own state write a read-only KB.
+- Also stopped while it is read-only, by design: the enrichment sweep (its lease is refused; the
+  tick logs it and skips the KB), a checkpoint restore, a history rollback or checkpoint, and
+  every write a mesh peer relays. A legacy pre-ADR-105 `kb:<node>` document is not migrated into
+  it at startup; the migration logs it and leaves it.
+- Reads are unchanged. `kb/query.capabilities` reports `"read_only": true`; fixture:
+  `docs/verification/fixtures/kb-writers/read_only.json`.
+- With the daemon running, the change goes through the operator socket and holds for every write
+  from the moment it answers: it waits for any write already in flight to finish first. With the
+  daemon stopped, it is written to the store under its lock.
+- The setting is in `state.db` (`kb_read_only`), with every change logged in `kb_writers_log`
+  (who, when, which way). A process that cannot read it refuses KB writes rather than assume none
+  is read-only.
 
 ### A KB's content anchor: `mae-daemon kb anchor`
 
