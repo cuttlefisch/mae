@@ -182,3 +182,25 @@ ref = "the awareness notification, which skips the up-front check, refuses a mal
 file = "daemon/src/collab_handler/sync_methods.rs"
 find = '''    if super::method_authz::malformed_kb_name(&doc_name) {'''
 replace = '''    if false && super::method_authz::malformed_kb_name(&doc_name) {'''
+
+[[mutant]]
+id = "daemon-kb-read-only/upload-refused-as-role"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_read_only_kb_refuses_an_upload_as_read_only_and_stores_nothing)"
+ref = "an upload to a read-only KB is refused as read-only, not as the caller's role"
+[[mutant.edit]]
+file = "daemon/src/blob_store/access.rs"
+find = '''            Ok(AccessDecision::Deny(r)) if r.kind == RefusalKind::KbReadOnly => {'''
+replace = '''            Ok(AccessDecision::Deny(r)) if r.kind == RefusalKind::KbReadOnly && false => {'''
+
+[[mutant]]
+id = "daemon-kb-read-only/approver-bypasses-read-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_read_only_kb_takes_no_upload_from_an_approver)"
+ref = "the approver's upload exception never overrides a read-only KB"
+[[mutant.edit]]
+file = "daemon/src/blob_store/access.rs"
+find = '''                Ok(true) | Err(_) => Err(Denied::ReadOnly),'''
+replace = '''                Ok(true) | Err(_) => Ok(()),'''

@@ -385,6 +385,13 @@ fn refusal(denied: Denied) -> Response<Full<Bytes>> {
                 Some("editor"),
             ),
         ),
+        Denied::ReadOnly => kinded_response(
+            StatusCode::FORBIDDEN,
+            "access_denied",
+            McpError::kb_read_only(
+                "this KB is read-only: its content changes only through its seed".to_string(),
+            ),
+        ),
         Denied::E2eUnsupported => kinded_response(
             StatusCode::CONFLICT,
             "conflict",

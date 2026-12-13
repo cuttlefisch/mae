@@ -1,0 +1,14 @@
+{
+  "approver_upload": {
+    "error": "access_denied",
+    "error_description": "this KB is read-only: its content changes only through its seed",
+    "kind": "kb_read_only"
+  },
+  "description": "An attachment upload (POST /kb/{kb}/blobs) to a KB made read-only with `mae-daemon kb set-writers --none`, by a member who could otherwise upload: an editor, or a listed approver while a revision is open. HTTP 403; `kind` is at the top level of the body. A viewer still gets 403 role_forbidden and a caller who cannot read the KB the one 403 not_member, as on a writable KB. Made writable again, the upload is accepted.",
+  "editor_upload": {
+    "error": "access_denied",
+    "error_description": "this KB is read-only: its content changes only through its seed",
+    "kind": "kb_read_only"
+  },
+  "status": 403
+}

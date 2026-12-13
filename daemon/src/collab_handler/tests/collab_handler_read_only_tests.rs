@@ -345,7 +345,8 @@ async fn the_read_only_fixture_is_what_the_daemon_answers() {
         "description": "kb/query.capabilities for one KB before and after \
             `mae-daemon kb set-writers --kb-id <id> --none`, and the error any content write \
             to it then gets (kb/node_update, sync/update, kb/collection_node_add/remove, \
-            kb/history.rollback, attachment upload), signed or unsigned, by any member.",
+            kb/history.rollback), signed or unsigned, by any member. An attachment upload \
+            is refused over HTTP instead: kb-writers/upload_read_only.json.",
         "capabilities_writable": writable,
         "capabilities_read_only": read_only,
         "write_refused": {"code": err.code, "data": err.data.as_deref()},

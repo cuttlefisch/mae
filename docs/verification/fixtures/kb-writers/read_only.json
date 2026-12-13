@@ -15,7 +15,7 @@
     "searchable": true,
     "seed": null
   },
-  "description": "kb/query.capabilities for one KB before and after `mae-daemon kb set-writers --kb-id <id> --none`, and the error any content write to it then gets (kb/node_update, sync/update, kb/collection_node_add/remove, kb/history.rollback, attachment upload), signed or unsigned, by any member.",
+  "description": "kb/query.capabilities for one KB before and after `mae-daemon kb set-writers --kb-id <id> --none`, and the error any content write to it then gets (kb/node_update, sync/update, kb/collection_node_add/remove, kb/history.rollback), signed or unsigned, by any member. An attachment upload is refused over HTTP instead: kb-writers/upload_read_only.json.",
   "write_refused": {
     "code": -32603,
     "data": {

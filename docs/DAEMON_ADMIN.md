@@ -580,7 +580,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `epoch_fenced` | The write carries an op from a stale authorization epoch (ADR-023). Adopt the authoritative state (`kb/node_fetch`) and re-author under `current_epoch`. | `kb/node_update`, `sync/update` | `current_epoch`; `caller_epoch` for a signed op |
 | `signature_invalid` | A signed content op or its header does not verify. | `kb/node_update`, `sync/update` | — |
 | `signature_required` | An unsigned content op where signatures are required: always on the P2P mesh, and on the hub once `[collab.auth] require_signed_content_ops` is on. | `kb/node_update`, `sync/update` | — |
-| `kb_read_only` | A write to a KB the operator made read-only (`mae-daemon kb set-writers --none`): its content changes only through `kb seed --update`. Refused signed or unsigned, by any member, on every transport. | every KB write: `sync/update`, `kb/node_update`, `kb/collection_node_add`/`_remove`, `kb/history.rollback`, attachment upload, `kb/register` | — |
+| `kb_read_only` | A write to a KB the operator made read-only (`mae-daemon kb set-writers --none`): its content changes only through `kb seed --update`. Refused signed or unsigned, by any member, on every transport. | every KB write: `sync/update`, `kb/node_update`, `kb/collection_node_add`/`_remove`, `kb/history.rollback`, `kb/register`; on the blob routes, an upload by a member who could otherwise upload (an editor, or an approver during an open revision): HTTP `403`, `error: "access_denied"` | — |
 | `not_author` | A signed content op whose author is not the session that sent it (ADR-036 Amendment 1 F4). A session may send only ops it authored; ops a mesh peer relays are exempt. Checked after the signature and before membership. | `kb/node_update`, `sync/update` | — |
 | `rebirth_unverified` | A rebirth not bound to an owner-signed `Rebirth` op (ADR-107). | `kb/node_update` | — |
 | `doc_unavailable` | A KB document named on a raw method that cannot serve it (any node document; a collection on `sync/share` and `docs/*`). Use the `kb/*` methods. | `sync/*`, `docs/*` | — |
@@ -1547,6 +1547,8 @@ mae-daemon kb seed --update --git /srv/notes --rev v1.2 --kb-id notes --plan-has
 - **Only a read-only KB** is updated while the daemon runs: nothing can then edit a node between the
   update's check for edits outside the seed and its write. A writable KB is refused, naming both
   ways out (make it read-only, or stop the daemon). A dry run needs neither.
+- **It stays read-only until the update finishes**: `kb set-writers --members` on it is refused
+  meanwhile ("stays read-only while a seed update runs on it"); run it again afterwards.
 - **The repository is read by the daemon**, so its path must be the same for the daemon's process
   (in a container: mounted there, at that path). A relative `--git` is made absolute against the
   directory the command runs in before it is sent.
@@ -1559,7 +1561,8 @@ mae-daemon kb seed --update --git /srv/notes --rev v1.2 --kb-id notes --plan-has
 - **What the KB was seeded from** is in `kb/query.capabilities` as `seed`: `plan_hash`, `rev`,
   `commit` and `applied_at` (RFC 3339 UTC) of the last seed that finished, or `null`. Fixture:
   `docs/verification/fixtures/kb-seed/capabilities_seeded.json`. The repository's path is not
-  reported.
+  reported. A reader of a KB with publication review on gets `null`: the seed describes the
+  working copy, which that reader does not see.
 
 ### Who wrote the seeded content: `--author`
 
