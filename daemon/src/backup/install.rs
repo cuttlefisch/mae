@@ -154,20 +154,7 @@ const REFUSED_SUFFIXES: [&str; 5] = ["-wal", "-shm", "-journal", ".restoring", "
 pub(crate) fn plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<Plan, String> {
     let paths = config.instance_paths();
     let data_dir = &paths.data_dir;
-    for f in &m.files {
-        let name = f.path.rsplit('/').next().unwrap_or(&f.path);
-        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {
-            return Err(format!(
-                "{}: an install never places a `{sfx}` file",
-                f.path
-            ));
-        }
-    }
-    for db in &m.databases {
-        if !db.file.starts_with("collab/") {
-            return Err(format!("{}: a database outside collab/", db.file));
-        }
-    }
+    refuse_shapes(m)?;
     let mut registry = read_registry(dir, m)?;
     let mut store_targets: BTreeMap<&str, PathBuf> = BTreeMap::new();
     for store in &m.stores {
@@ -176,29 +163,7 @@ pub(crate) fn plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<Pl
             .ok_or_else(|| format!("store {} has no file name", store.key))?;
         store_targets.insert(store.file.as_str(), data_dir.join(name));
     }
-    let mut clear = Vec::new();
-    if let Some(reg) = registry.as_mut() {
-        let mut seen = std::collections::BTreeSet::new();
-        for row in &mut reg.instances {
-            if !seen.insert(row.uuid.clone()) {
-                return Err(format!("the registry lists KB {} twice", row.uuid));
-            }
-            if row.db_path.as_os_str().is_empty() {
-                continue; // a remote hub: no local store
-            }
-            let archived = m.stores.iter().find(|s| s.uuid.as_ref() == Some(&row.uuid));
-            row.db_path = match archived {
-                Some(store) => store_targets[store.file.as_str()].clone(),
-                None => {
-                    let name = row.db_path.file_name().ok_or_else(|| {
-                        format!("KB {}: its store path has no file name", row.uuid)
-                    })?;
-                    clear.push(data_dir.join(name));
-                    data_dir.join(name)
-                }
-            };
-        }
-    }
+    let clear = place_rows(registry.as_mut(), m, &store_targets, data_dir)?;
     let mut named = std::collections::BTreeSet::new();
     for store in &m.stores {
         let Some(uuid) = &store.uuid else { continue };
@@ -248,6 +213,62 @@ pub(crate) fn plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<Pl
         clear,
         registry,
     })
+}
+
+/// Shapes `create` never writes, refused before anything is planned: a file
+/// named like a sidecar or this command's temporaries, and a database entry
+/// outside `collab/`.
+fn refuse_shapes(m: &Manifest) -> Result<(), String> {
+    for f in &m.files {
+        let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {
+            return Err(format!(
+                "{}: an install never places a `{sfx}` file",
+                f.path
+            ));
+        }
+    }
+    for db in &m.databases {
+        if !db.file.starts_with("collab/") {
+            return Err(format!("{}: a database outside collab/", db.file));
+        }
+    }
+    Ok(())
+}
+
+/// Point every registry row's store into `data_dir`: an archived store's row
+/// at that store's target, any other row at its own file name there. Returns
+/// the paths of rows the backup has no store for, to be cleared.
+fn place_rows(
+    registry: Option<&mut KbRegistry>,
+    m: &Manifest,
+    store_targets: &BTreeMap<&str, PathBuf>,
+    data_dir: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let mut clear = Vec::new();
+    if let Some(reg) = registry {
+        let mut seen = std::collections::BTreeSet::new();
+        for row in &mut reg.instances {
+            if !seen.insert(row.uuid.clone()) {
+                return Err(format!("the registry lists KB {} twice", row.uuid));
+            }
+            if row.db_path.as_os_str().is_empty() {
+                continue; // a remote hub: no local store
+            }
+            let archived = m.stores.iter().find(|s| s.uuid.as_ref() == Some(&row.uuid));
+            row.db_path = match archived {
+                Some(store) => store_targets[store.file.as_str()].clone(),
+                None => {
+                    let name = row.db_path.file_name().ok_or_else(|| {
+                        format!("KB {}: its store path has no file name", row.uuid)
+                    })?;
+                    clear.push(data_dir.join(name));
+                    data_dir.join(name)
+                }
+            };
+        }
+    }
+    Ok(clear)
 }
 
 fn identity_target(paths: &crate::config::InstancePaths, name: &str) -> Option<PathBuf> {

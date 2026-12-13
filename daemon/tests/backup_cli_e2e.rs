@@ -124,8 +124,35 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
         "no identity was configured"
     );
 
-    // Install the verified restore into a second instance, as its operator
-    // would after verify; then, as its daemon would on start, open its store.
+    installs_into_a_second_instance(&dir);
+}
+
+#[test]
+fn every_malformed_backup_invocation_exits_without_serving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = config(tmp.path());
+    for args in [
+        vec!["backup"],
+        vec!["backup", "create"],
+        vec!["backup", "restore", "only-one-arg"],
+        vec!["backup", "bogus", "x"],
+    ] {
+        let out = daemon(tmp.path(), &cfg, &args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} is a usage error");
+    }
+    let missing = tmp.path().join("nothing-here");
+    let out = daemon(
+        tmp.path(),
+        &cfg,
+        &["backup", "verify", &missing.display().to_string()],
+    );
+    assert_eq!(out.status.code(), Some(1), "verifying nothing fails");
+    assert!(stdout(&out).is_empty(), "and prints no key=number line");
+}
+
+/// Install the verified restore `dir` into a second instance, as its operator
+/// would after verify; then, as its daemon would on start, open its store.
+fn installs_into_a_second_instance(dir: &Path) {
     let other = tempfile::tempdir().unwrap();
     let other_cfg = config(other.path());
     let out = daemon(
@@ -159,27 +186,4 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
         Some(1),
         "an install never overwrites without --replace"
     );
-}
-
-#[test]
-fn every_malformed_backup_invocation_exits_without_serving() {
-    let tmp = tempfile::tempdir().unwrap();
-    let cfg = config(tmp.path());
-    for args in [
-        vec!["backup"],
-        vec!["backup", "create"],
-        vec!["backup", "restore", "only-one-arg"],
-        vec!["backup", "bogus", "x"],
-    ] {
-        let out = daemon(tmp.path(), &cfg, &args);
-        assert_eq!(out.status.code(), Some(2), "{args:?} is a usage error");
-    }
-    let missing = tmp.path().join("nothing-here");
-    let out = daemon(
-        tmp.path(),
-        &cfg,
-        &["backup", "verify", &missing.display().to_string()],
-    );
-    assert_eq!(out.status.code(), Some(1), "verifying nothing fails");
-    assert!(stdout(&out).is_empty(), "and prints no key=number line");
 }
