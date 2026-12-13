@@ -561,7 +561,7 @@ reads that file on a timer.
 **What a grant gives, and nothing more.**
 - A **viewer's read** of the KB: its published view when publication review is on, its working copy
   otherwise. That covers the `kb/query.*` reads (`get`, `list`, `search`, `titles`, `links`, `graph`,
-  `neighborhood`, `agenda`, `health`, `capabilities`, `revisions`, `floor_model`), the live site
+  `neighborhood`, `resolve`, `agenda`, `health`, `capabilities`, `revisions`, `floor_model`), the live site
   and attachment downloads. `kb/query.my_kbs` lists the KB with `"via": "directory"` and the role
   `viewer`.
 - **Over HTTPS only.** `/ws` never takes a grant: `/ws/ticket` refuses an unbound subject

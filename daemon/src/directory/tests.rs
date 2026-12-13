@@ -581,3 +581,23 @@ fn only_a_sign_in_is_eligible() {
     );
     assert_eq!(r.principal, principal(ISS, "a"));
 }
+
+/// Every `kb/query.*` method is classed for directory readers on purpose: a
+/// new one is answered under a grant only once it is added to
+/// `READ_METHODS`, and this test names the two that never are.
+#[test]
+fn every_kb_query_method_is_classed_for_directory_readers() {
+    let never = ["kb/query.my_kbs", "kb/query.my_wrapped_key"];
+    for m in crate::kb_query::METHODS {
+        assert!(
+            reader::READ_METHODS.contains(m) ^ never.contains(m),
+            "{m} is neither a directory read nor excluded on purpose"
+        );
+    }
+    for m in reader::READ_METHODS {
+        assert!(
+            crate::kb_query::METHODS.contains(m),
+            "{m} is not a kb/query method"
+        );
+    }
+}

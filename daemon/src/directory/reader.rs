@@ -32,6 +32,7 @@ pub const READ_METHODS: &[&str] = &[
     "kb/query.links",
     "kb/query.list",
     "kb/query.neighborhood",
+    "kb/query.resolve",
     "kb/query.revisions",
     "kb/query.search",
     "kb/query.titles",

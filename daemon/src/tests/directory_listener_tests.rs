@@ -139,6 +139,9 @@ async fn an_unbound_subject_reads_on_its_first_request() {
     assert_eq!(vp.credential, Credential::IdpUnbound);
     let got = get(&w, &vp, "kb-open").await;
     assert_eq!(got["result"]["title"], "Hello", "{got}");
+    let p = json!({"kb_id": "kb-open", "node_id": NODE});
+    let resolved = call(&w.store, &vp, "kb/query.resolve", p).await;
+    assert_eq!(resolved["result"]["node_id"], NODE, "{resolved}");
     assert!(refused(&get(&w, &vp, "kb-other").await));
     let my = call(&w.store, &vp, "kb/query.my_kbs", json!({})).await;
     assert_eq!(kb_ids(&my.to_string()), vec!["kb-open"]);
