@@ -123,6 +123,17 @@ fn side_files(config: &DaemonConfig, data_dir: &Path) -> Vec<Source> {
             ),
             format!("collab/{}", mae_daemon::identity_binding::BINDINGS_FILE),
         ),
+        // G5.7: the directory reader grants and their log, the record of who
+        // could read which KB through the directory.
+        (
+            Kind::Sqlite,
+            Some(
+                paths
+                    .collab_data_dir
+                    .join(mae_daemon::directory::GRANTS_FILE),
+            ),
+            format!("collab/{}", mae_daemon::directory::GRANTS_FILE),
+        ),
         // ADR-120 D3: the activity record, snapshotted like the others.
         (
             Kind::Sqlite,

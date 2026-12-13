@@ -892,6 +892,9 @@ directory through a **local** operator sync that applies in daemon-owned KBs, on
 personal ones, and applies nothing when a group is missing; the binding table gains an append-only
 log and follows a verified `Rebind`; review lists accept people only and a request freezes its
 policy; a config-granted read-only auditor and a read-only notification outbox complete it.
+Its Amendment 1 (*built*) replaces D5 for readers only: local reader grants keyed by the IdP's
+`(iss, sub)`, outside the CRDT, from an infra-written file, read-only, HTTPS-only, never on E2E,
+fail-closed on a stale or untrusted file (`daemon/src/directory/`).
 
 **ADR-118** (*proposed, design; phased G1–G5*) — **an AI agent reaches the daemon as "agent A of
 person P", never as P, and MCP is served on the HTTPS listener.** The daemon issues its own agent

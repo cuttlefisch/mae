@@ -400,3 +400,15 @@ Enforcement on the hub is ADR-036 Amendment 1, already built behind
 `require_signed_content_ops`; it is turned on once the browser signs and the unsigned-op count
 stays at zero.
 
+
+## Amendment 3 (2026-12-13): a directory reader is no member and needs no key
+
+*(Owner, 2026-12-13.)* D1 says the membership subject is a stable member key. **It stays so for
+membership**: every write, review act, approval and administrative act still names a member
+fingerprint, and C1's typed principal still makes an unbound subject a member of nothing. ADR-117
+Amendment 1 adds one thing beside membership: a **reader grant**, keyed by the identity provider's
+`(iss, sub)` and held outside the CRDT, which lets a subject read a KB over HTTPS **before it has
+bound a key or signed in before**. The request is answered under a directory principal of the
+listener's own making, never one a token carries, whose role is `viewer` at most and whose kind is
+never `person`. A grant is therefore no exception to D1: it reaches no op-log, no epoch and no
+content key, and it is refused on every E2E KB, where reading needs a key D1's member holds.

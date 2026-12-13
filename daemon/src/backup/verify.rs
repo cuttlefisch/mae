@@ -159,6 +159,10 @@ fn check_sqlite_integrity<'m>(
                 .map(|f| f.path.as_str()),
         )
         .chain(
+            m.file(&format!("collab/{}", mae_daemon::directory::GRANTS_FILE))
+                .map(|f| f.path.as_str()),
+        )
+        .chain(
             m.file(&super::blobs::db_archive_path())
                 .map(|f| f.path.as_str()),
         )
