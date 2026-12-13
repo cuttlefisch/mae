@@ -1413,6 +1413,24 @@ impl DocStore {
         Ok(cache.as_ref().is_some_and(|set| set.contains(kb_id)))
     }
 
+    /// Hold `kb_id` writable for a write that lands outside its documents (an
+    /// attachment upload's commit): `None` if it is read-only. Making it
+    /// read-only waits for every hold to end, so nothing held commits after
+    /// the setting changes; hold it only for the commit's bounded work. While
+    /// a change waits, other reads of the setting wait too (the lock is
+    /// fair), daemon-wide, for at most that long.
+    pub async fn hold_writable(
+        &self,
+        kb_id: &str,
+    ) -> Result<Option<WritableHold<'_>>, StorageError> {
+        self.kb_read_only(kb_id).await?;
+        let guard = self.read_only_kbs.read().await;
+        if guard.as_ref().is_some_and(|set| set.contains(kb_id)) {
+            return Ok(None);
+        }
+        Ok(Some(WritableHold { _guard: guard }))
+    }
+
     /// Make `kb_id` read-only (`true`) or writable, durably and logged with
     /// `set_by`. Making it read-only returns only once every write that read
     /// the old setting has finished: each write checks it under its
@@ -2681,6 +2699,11 @@ mod replace_race_tests;
 #[cfg(test)]
 #[path = "doc_store_rollback_tests.rs"]
 mod rollback_tests;
+
+/// A KB held writable (`DocStore::hold_writable`) until this is dropped.
+pub struct WritableHold<'a> {
+    _guard: tokio::sync::RwLockReadGuard<'a, Option<std::collections::HashSet<String>>>,
+}
 
 /// A KB held read-only (`DocStore::pin_read_only`) until this is dropped.
 pub struct ReadOnlyPin {

@@ -204,3 +204,17 @@ ref = "the approver's upload exception never overrides a read-only KB"
 file = "daemon/src/blob_store/access.rs"
 find = '''                Ok(true) | Err(_) => Err(Denied::ReadOnly),'''
 replace = '''                Ok(true) | Err(_) => Ok(()),'''
+
+[[mutant]]
+id = "daemon-kb-read-only/upload-commits-after-read-only"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_kb_made_read_only_mid_upload_takes_nothing_from_it)"
+ref = "an upload commits only while its KB is writable, not on the gate's earlier reading"
+[[mutant.edit]]
+file = "daemon/src/oauth_blobs.rs"
+find = '''        Ok(None) => return boxed(refusal(Denied::ReadOnly)),'''
+replace = '''        Ok(None) => match docs.hold_writable("never-a-kb").await {
+            Ok(Some(hold)) => hold,
+            _ => return boxed(refusal(Denied::ReadOnly)),
+        },'''

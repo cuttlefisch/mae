@@ -158,6 +158,23 @@ fn assert_nothing_kept(h: &Harness) {
 // Receiving
 // ---------------------------------------------------------------------------
 
+/// G1.2: the gate reads the read-only setting before the body arrives. A KB
+/// made read-only while an upload streams takes nothing from it: the upload
+/// is refused as read-only once its body is in, and nothing is kept or
+/// charged. Kills an upload that commits on the gate's earlier reading
+/// (`daemon-kb-read-only/upload-commits-after-read-only`).
+#[tokio::test]
+async fn a_kb_made_read_only_mid_upload_takes_nothing_from_it() {
+    let h = harness_limits(TestQuota::none(), test_limits(), None).await;
+    let mut s = start_upload(&h, 1000, &[7u8; 500]).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    h.docs.set_kb_read_only("kb-a", true, "op").await.unwrap();
+    s.write_all(&[7u8; 500]).await.unwrap();
+    let r = read_reply(&mut s).await;
+    assert_eq!((r.status, r.kind().as_str()), (403, "kb_read_only"));
+    assert_nothing_kept(&h);
+}
+
 /// A body that stops arriving, with the connection left open, is refused at
 /// the idle timeout: nothing but the server's clock could end this request.
 #[tokio::test]

@@ -516,6 +516,20 @@ async fn upload(
             ),
         ));
     }
+    // The gate read the setting before the body arrived. Held from here to
+    // the commit: a KB made read-only meanwhile takes nothing, and one made
+    // read-only during the commit waits for it.
+    let Some(docs) = listener.doc_store.as_ref() else {
+        return boxed(refusal(Denied::Hidden));
+    };
+    let _writable = match docs.hold_writable(kb).await {
+        Ok(Some(hold)) => hold,
+        Ok(None) => return boxed(refusal(Denied::ReadOnly)),
+        Err(e) => {
+            tracing::warn!(kb, error = %e, "blob upload: read-only setting unreadable");
+            return boxed(internal_fault());
+        }
+    };
     let charge = charge_for(
         listener.quota.as_ref(),
         &principal.principal,
