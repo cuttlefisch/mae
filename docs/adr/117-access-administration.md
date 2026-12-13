@@ -502,3 +502,42 @@ Each is one PR, built on the previous, each with its tests from Verification.
   frozen policy, people-only lists, reassignment, `review list add` (D1, D3, D8).
 - **P8 — the auditor** (D9), then **P9 — the outbox and the notify credential** (D10), when the later
   notification phase is scheduled.
+
+## Amendment 1 (2026-12-13): readers follow the directory through local grants, not op-log membership
+
+*(Owner, 2026-12-13, design A, with the compliance review's refinements.)* D5's sync writes
+membership into the signed op-log, so it can admit nobody who has not bound a key: an unbound
+subject is "not admitted, counted as pending key". For a publication's readers that is the wrong
+way round. They are many, they never write, and most will never bind a key. **For the reader role
+only, D5 is replaced by local reader grants.** D5 stands, unbuilt, for every role above reader.
+This amendment is built (`daemon/src/directory/`); the rest of this ADR's status is unchanged.
+
+- **What a grant is.** A row `(kb, iss, sub, group)` in the daemon's own SQLite file
+  (`directory-grants.db`), outside every CRDT, keyed by the identity provider's `(iss, sub)` exactly
+  as the token carries them, compared byte for byte. It is no op-log entry and no member: membership
+  lists, epochs and content keys never see it.
+- **What it gives.** Read, as a `viewer`, through `member_role`'s one decision, so every write,
+  review, approval and administrative gate refuses it as any viewer. HTTPS only; `/ws` never takes
+  it. Only an identity-provider sign-in that is unbound or bound as a person matches; a daemon-issued
+  token never does, nor a binding flagged `agent` (D6, ADR-098 C3). Never on an E2E KB, decided at
+  the read, so a KB switched to E2E stops being readable through grants at once. A member keeps its
+  own role.
+- **Who writes it.** Only the daemon's sync, from a local file an infra job writes. The daemon reads
+  no directory service and holds no directory credential (as D5). No network method, MCP tool or
+  Scheme primitive writes the grants or the file (principle #16), and no token can name a directory
+  reader.
+- **The file's trust.** A regular file opened without following symlinks, owned by the daemon's user
+  or root and writable by nobody else, under directories, to `/`, that only the daemon's user or
+  root can write unless sticky; checked on the open descriptor, and parsed from it.
+- **Fail closed.** A grant counts only while the latest pass read a good file whose mtime is within
+  `max_source_age_secs` and at most 300 s ahead; a failed pass stops every grant at once and keeps
+  the rows. `interval_secs` and `max_source_age_secs` have no default. A malformed file is refused
+  whole. In a valid file a mapped group that is absent applies nothing (D5's fail-closed rule, scoped
+  to the group); a group present and empty removes its readers.
+- **The record.** Every grant and revocation is a hash-chained, append-only log entry with the pass's
+  run id and the file's sha256, and an activity event by `system:directory-sync` (`member.grant`,
+  `member.revoke`), which ADR-120 makes D7's operator log.
+- **What D5 keeps.** The mapping lives in `daemon.toml` (`[directory.kbs]`, KB → group ids; the role
+  is reader). D5's snapshot command, dry run, held changes and approvals apply to roles above reader
+  and are not built.
+- **D1.** `kb/query.my_kbs` lists a KB a grant reaches, with `"via": "directory"`.

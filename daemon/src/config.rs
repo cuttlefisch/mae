@@ -87,6 +87,9 @@ pub struct DaemonConfig {
     /// ADR-123 D11: periodic checks through the Lean checker. None by
     /// default; each is named here, by the operator, and nowhere else.
     pub verify: mae_daemon::verify_checks::VerifySettings,
+    /// G5.7: reader grants from an infra-written directory file. Off unless
+    /// set; once set, every field is required and has no default.
+    pub directory: mae_daemon::directory::DirectorySettings,
 }
 
 /// ADR-061 Phase C: background embedding-enrichment sweep settings. Disabled
@@ -515,6 +518,7 @@ impl Default for DaemonConfig {
             activity: Default::default(),
             bin: Default::default(),
             verify: Default::default(),
+            directory: Default::default(),
         }
     }
 }

@@ -38,6 +38,13 @@ pub(crate) async fn member_role(
     coll: &KbCollectionDoc,
     principal: &str,
 ) -> (Option<SyncRole>, ReplicationPolicy) {
+    // G5.7: a directory principal is no member of any KB's roster; its role
+    // comes from the grants alone, here, so every gate that asks a role gets
+    // the same answer.
+    if let Some((issuer, subject)) = crate::directory::parse_principal(principal) {
+        let role = directory_role(doc_store, kb_id, coll, &issuer, &subject).await;
+        return (role, ReplicationPolicy::Full);
+    }
     match signed_membership_anchor(doc_store, kb_id, coll).await {
         Some(anchor) => {
             // ADR-026 §A4: read the owner-declared governance from the op-log, then
@@ -59,6 +66,31 @@ pub(crate) async fn member_role(
         }
         None => (coll.role_of(principal), ReplicationPolicy::Full),
     }
+}
+
+/// G5.7: a directory principal's role in `kb_id`: `viewer` while a healthy
+/// grant names its exact `(iss, sub)` for this KB and the KB is not E2E; none
+/// otherwise. Never more than `viewer`, so every write, review and
+/// administrative gate refuses it as it refuses any viewer.
+///
+/// @ai-caution: [security] The E2E refusal is here, not in the sync: a KB that
+/// becomes E2E after its grants were written stops being readable through
+/// them at once.
+async fn directory_role(
+    doc_store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+    issuer: &str,
+    subject: &str,
+) -> Option<SyncRole> {
+    let grants = doc_store.directory_grants()?;
+    if !grants.reads(kb_id, issuer, subject, crate::directory::unix_now()) {
+        return None;
+    }
+    if super::kb_is_e2e(doc_store, kb_id, coll).await {
+        return None;
+    }
+    Some(SyncRole::Viewer)
 }
 
 /// Where a KB's membership is read from — the ONE decision every membership

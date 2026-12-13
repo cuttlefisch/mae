@@ -25,6 +25,7 @@ mod config_bind_tests;
 mod config_guards;
 mod conn_limit;
 mod dialer;
+mod directory_task;
 pub mod enrichment;
 mod handler;
 mod history_cli;
@@ -563,6 +564,15 @@ fn refuse_invalid_config(
         eprintln!("Error: invalid [[tenant]] configuration (see log for details)");
         std::process::exit(1);
     }
+    let directory = config.directory.issues();
+    if !directory.is_empty() {
+        eprintln!("Error: invalid [directory]; the daemon will not start:");
+        for p in &directory {
+            tracing::error!(problem = %p, "directory configuration error");
+            eprintln!("  - {p}");
+        }
+        std::process::exit(1);
+    }
     let verify = config.verify.issues();
     if !verify.is_empty() {
         eprintln!("Error: invalid [verify]; the daemon will not start:");
@@ -752,6 +762,8 @@ async fn spawn_oauth_listener(
         store.set_blob_store(Arc::clone(&routes.store));
     }
     if let Some(store) = doc_store.as_ref() {
+        // G5.7: only this listener reads the grants, so the sync starts here.
+        directory_task::start(config, store, activity.clone());
         store.site_cache().set_capacity(config.oauth.site_cache_kbs);
         // ADR-113 E8: what a controlled act's second-factor check reads.
         store.set_step_up_rule(config.oauth.step_up_rule());
@@ -1744,6 +1756,22 @@ fn run_check_config(config: &DaemonConfig) {
         }
         std::process::exit(1);
     }
+    // G5.7: the directory sync's settings have no defaults.
+    let directory = config.directory.issues();
+    if config.directory.configured() {
+        println!(
+            "Directory reader grants: {} KB(s), every {}s",
+            config.directory.kbs.len(),
+            config.directory.interval_secs.unwrap_or(0)
+        );
+    }
+    if !directory.is_empty() {
+        eprintln!("Directory configuration issues:");
+        for p in &directory {
+            eprintln!("  - {p}");
+        }
+        std::process::exit(1);
+    }
     // ADR-125 D7: the bin's retention has a floor.
     println!(
         "Bin: undo {} min, purge after {} days",
@@ -2020,6 +2048,7 @@ fn run_admin_subcommand(sub: &str, rest: &[String], config: &DaemonConfig) -> Op
         "ping" => run_ping(config),
         "token" => token_cli::run_token(config, rest),
         "binding" => binding_cli::run(config, rest),
+        "directory" => directory_task::run_cli(config, rest),
         _ => return None,
     })
 }

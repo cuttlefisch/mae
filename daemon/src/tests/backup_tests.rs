@@ -74,6 +74,8 @@ fn fixture() -> Fixture {
     let collab = config.collab_data_dir();
     std::fs::create_dir_all(&collab).unwrap();
     mae_daemon::storage::SqliteBackend::open_with_pool_size(&collab.join("state.db"), 1).unwrap();
+    mae_daemon::directory::GrantStore::open(&collab.join(mae_daemon::directory::GRANTS_FILE))
+        .unwrap();
     let paths = config.instance_paths();
     Identity::generate("fixture")
         .save(paths.identity_dir.as_ref().unwrap())
@@ -133,6 +135,7 @@ fn a_backup_round_trips_every_store_with_the_counts_that_were_inserted() {
     for side in [
         "kb-registry.toml",
         "collab/state.db",
+        "collab/directory-grants.db",
         "identity/authorized_keys",
     ] {
         assert!(dir.join(side).is_file(), "{side} was not restored");

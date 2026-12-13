@@ -551,6 +551,103 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
     into the daemon's own chain (ADR-117 D7's last step, not built yet). Until then, keep a copy of
     the printed head somewhere the daemon's account cannot write.
 
+#### Reader grants from the directory (`[directory]`, G5.7)
+
+People your directory puts in a group can read a KB over the HTTPS listener without being its
+members, and before they have ever signed in or bound a key. The daemon never talks to the
+directory: an export job you run writes the groups MAE cares about to a local file, and the daemon
+reads that file on a timer.
+
+**What a grant gives, and nothing more.**
+- A **viewer's read** of the KB: its published view when publication review is on, its working copy
+  otherwise. That covers the `kb/query.*` reads (`get`, `list`, `search`, `titles`, `links`, `graph`,
+  `neighborhood`, `resolve`, `agenda`, `health`, `capabilities`, `revisions`, `floor_model`), the live site
+  and attachment downloads. `kb/query.my_kbs` lists the KB with `"via": "directory"` and the role
+  `viewer`.
+- **Over HTTPS only.** `/ws` never takes a grant: `/ws/ticket` refuses an unbound subject
+  (`identity_not_bound`), and a bound one's session reads as its member key.
+- **Only to an identity-provider sign-in**, matched on the token's `iss` and subject byte for byte:
+  no trailing-slash or case folding, so `https://idp.example/` and `https://idp.example` are two
+  issuers. The subject is the claim `oauth.principal_claim` names (`sub` by default). A
+  daemon-issued token never matches, nor a binding flagged `agent`; one flagged `person` does. A
+  member keeps its own role: a grant never lowers an editor to a reader.
+- **Never on an E2E KB**, and never a write, an upload, a review act, an approval or
+  administration.
+
+**The file.** One JSON object, written by your export job:
+
+```json
+{"schema": 1,
+ "groups": {
+   "<group id>": [{"iss": "<the token's iss, exactly>", "sub": "<the token's subject, exactly>"}]
+ }}
+```
+
+Use the group's stable id, never its display name. A file with anything else — another key at any
+level, a group named twice, an empty `iss` or `sub`, a control character, another `schema` — is
+**refused whole**: nothing in it is applied.
+
+The file must be a regular file (a symlink is not followed), owned by the daemon's user or root,
+and not writable by its group or others; so must **every directory above it, to `/`**, unless the
+directory is sticky (as `/tmp` is). Whoever can write it, or rename it, can grant read access. Keep
+it, for example, at `/etc/mae/directory-groups.json`, mode `0644`, owned by root, written by a root
+timer.
+
+**The configuration.** Off unless `[directory]` is present. Once it is, every field is required and
+none has a default; the daemon (and `--check-config`) refuses to start otherwise:
+
+```toml
+[directory]
+file = "/etc/mae/directory-groups.json"
+interval_secs = 300          # how often a pass reads the file; at least 10
+max_source_age_secs = 3600   # how old the file may be and still count; at least interval_secs
+
+[directory.kbs]
+"<kb id>" = ["<group id>", "<group id>"]
+```
+
+**When grants count.** Only while the latest pass read the file successfully (present, trusted as
+above, well-formed), its modification time is no older than `max_source_age_secs`, and no more than
+300 seconds ahead of the daemon's clock. The request path reads the pass's record, never the file,
+so a file that stops being refreshed ends every grant once it ages past `max_source_age_secs`, with
+no pass needed. A pass that fails stops every directory grant at once, even if its failure cannot be
+written down (a full disk); the grants are kept and count again after the next good pass. After a
+restart nothing counts until the restarted daemon's first pass, which runs at once. The file is at
+most 8 MiB; a larger one is refused before it is read. A removed person stops reading within `interval_secs` of their
+removal reaching the file.
+
+Within a good file:
+- a mapped group the file **does not contain** changes nothing (logged as absent): an export that
+  lost one group must not read as that group emptied;
+- a group present with **no subjects** removes its readers;
+- a grant for a KB or group `[directory.kbs]` no longer names is removed.
+
+**The record.** Grants live in `<collab data_dir>/directory-grants.db`, outside every CRDT. Every
+grant and removal is an entry of `directory_grant_log` in the same transaction, with the pass's run
+id and the file's sha256; entries are hash-chained and the log and the pass record refuse `UPDATE`
+and `DELETE`, with the binding log's limit (tamper-evident against a partial edit, not against
+whoever can rewrite the whole file). With `[activity]` on, each is also an `admin` event by
+`system:directory-sync` (`member.grant` / `member.revoke`, with the KB, `iss`, `sub`, group, run id
+and sha256), and a `directory.pass` event records a pass that changed something, was refused, found
+a group absent, or started or stopped the grants counting, with the time since the last good pass
+and the file's age.
+
+```bash
+mae-daemon directory status   # health, grants per KB, the log's check; exit 0 only while healthy
+```
+
+`status` reads the passes as recorded, so on a disk that cannot be written it can be more
+optimistic than the serving daemon, which then logs an error on every pass. It prints
+`since_last_ok_secs` and `source_age_secs` for a monitor, and exits `1` when grants
+are not counting or the log fails its check (a row the log does not account for included).
+
+**Monitor with `status`, never with the absence of events.** A quiet pass records no event, so a
+stretch with no `directory.pass` event means nothing: the sync may be healthy, or may not be running
+at all. Only `directory status`'s exit code says the grants are counting. Infra's monitor runs it on
+an interval and alerts a person on any non-zero exit: that covers a stopped sync, a refused file, and
+a grant row written into the database by hand, which the log does not account for and which the
+next pass would otherwise load.
+
 #### Error kinds
 
 Every error the daemon returns on the collab listener's `kb/*`, `sync/*` and `docs/*` methods, and
@@ -1325,6 +1422,7 @@ back, stop the daemon and move them back.
 | `collab/state.db` | `<collab data_dir>/state.db` |
 | `collab/identity-bindings.db` | `<collab data_dir>/identity-bindings.db` (ADR-098 bindings) |
 | `collab/activity.db` | `<collab data_dir>/activity.db` (ADR-120 activity record) |
+| `collab/directory-grants.db` | `<collab data_dir>/directory-grants.db` (directory reader grants and their log) |
 | `collab/blobs/` | `<collab data_dir>/blobs/` (ADR-115 attachments: `blobs.db` and the files its rows name) |
 | `identity/*` | the identity dir / `authorized_keys` / `keystore` paths from `daemon.toml` |
 
