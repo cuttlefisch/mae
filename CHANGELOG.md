@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.298] - 2026-12-13
+
+
+
+
+### Documentation
+
+- Kb set-writers in the admin guide ([510571a](https://github.com/cuttlefisch/mae/commit/510571aa3ec93fc922d650d5c9b882e63d8cfcea))
+
+### Testing
+
+- The awareness case sends an awareness state ([b39649e](https://github.com/cuttlefisch/mae/commit/b39649efd4b315e55b17de5d7ad50683c26ca67c))
+- Send the awareness case as a notification ([51adcde](https://github.com/cuttlefisch/mae/commit/51adcded8df6dd9c6071cee86ec51edfcd2e9ff7))
+
+### Daemon
+
+- A KB the operator makes read-only takes no content write (G1.2) ([7001d27](https://github.com/cuttlefisch/mae/commit/7001d27303d028c96584888220bc62945a729cf5))
+- Test that Manage is refused first on a read-only KB ([7b3f9b0](https://github.com/cuttlefisch/mae/commit/7b3f9b07dba66baf619b5297cba76292a121e450))
+- Read-only after the role check, joins and purges refused, legacy KB names refused ([f1d89db](https://github.com/cuttlefisch/mae/commit/f1d89dba0704e2818369ad950c00bc43671ebcdf))
+- The awareness notification refuses a malformed KB name too ([35eb68f](https://github.com/cuttlefisch/mae/commit/35eb68faa41ecdf9983ab19aebe3a33f1a4094c1))
+- Name refusals, the migration's move and the KB settings as their own functions ([4e3de0e](https://github.com/cuttlefisch/mae/commit/4e3de0e0acf8f36f07cca9a798fc3954f779f7df))
+
 ## [0.14.297] - 2026-12-13
 
 
@@ -12,6 +34,10 @@ All notable changes to this project will be documented in this file.
 - Backup verify's db.<file> lines and what the counts guarantee ([f2fbe47](https://github.com/cuttlefisch/mae/commit/f2fbe475d085cc1645af18e54190cc56eccaf3e9))
 - Install in the admin guide; decision 16, encrypting the daemon backup ([ffdffba](https://github.com/cuttlefisch/mae/commit/ffdffbaa3f02ae9c9f3256e88c20473a0a16f257))
 - Install's registry rewrite and refusals ([497f49d](https://github.com/cuttlefisch/mae/commit/497f49d22e0430d3b7d4f4ca489476e1a990169e))
+
+### Miscellaneous
+
+- Bump version to 0.14.297 ([1abf0bd](https://github.com/cuttlefisch/mae/commit/1abf0bdd20a04c6fdfdc33adaea115f7b38e1cfb))
 
 ### Daemon
 
