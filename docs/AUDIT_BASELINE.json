@@ -1258,6 +1258,10 @@
       "max_fn_lines": 188,
       "max_nesting": 4
     },
+    "daemon/src/storage.rs": {
+      "max_fn_lines": 83,
+      "max_nesting": 3
+    },
     "daemon/src/tests/kb_query_cross_kb_isolation_tests.rs": {
       "max_fn_lines": 186,
       "max_nesting": 4
@@ -1268,6 +1272,10 @@
     },
     "daemon/src/tests/kb_socket_malformed_and_disconnect_tests.rs": {
       "max_fn_lines": 86,
+      "max_nesting": 1
+    },
+    "daemon/src/tests/seed_live_tests.rs": {
+      "max_fn_lines": 92,
       "max_nesting": 1
     },
     "daemon/tests/collab_e2e.rs": {
