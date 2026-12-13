@@ -1,5 +1,5 @@
 {
-  "description": "kb/query.resolve {kb_id, id} in the working view (a KB with review off, such as a seeded mirror): a node id, a headline id inside a node, an id no node holds, and an id the caller may not see (a node or headline of another KB on the same daemon). The last two are one answer: the same code and data, and the same message but for the id. A caller refused the KB gets that refusal whatever the id.",
+  "description": "kb/query.resolve {kb_id, node_id} in the working view (a KB with review off, such as a seeded mirror): a node id, a headline id inside a node, an id no node holds, and an id the caller may not see (a node or headline of another KB on the same daemon). The last two are one answer: the same code and data, and the same message but for the id. A caller refused the KB gets that refusal whatever the id.",
   "forbidden": {
     "code": -32603,
     "data": {

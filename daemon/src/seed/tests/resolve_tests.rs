@@ -1,4 +1,4 @@
-//! G2.1: `kb/query.resolve {kb_id, id}` names the node an id stands for in a
+//! G2.1: `kb/query.resolve {kb_id, node_id}` names the node an id stands for in a
 //! seeded KB, by the node's own id or a headline id inside it, without its
 //! content: `{node_id, anchor}`.
 //!
@@ -75,7 +75,7 @@ async fn two_kbs() -> (std::sync::Arc<DocStore>, std::sync::Arc<Identity>, Ident
 
 /// A node's own id resolves to itself with no anchor; a headline id to the
 /// node holding it, with the id as `anchor`; nothing else is in the answer.
-/// Kills: answering a missing id as itself (`no-node-check`).
+/// Kills: the anchor dropped from the answer (`anchor-dropped`).
 #[tokio::test]
 async fn an_id_resolves_to_its_node_and_a_headline_id_to_the_node_holding_it() {
     let (store, owner, _) = two_kbs().await;
@@ -135,7 +135,7 @@ async fn missing_and_forbidden_ids_are_one_answer() {
     assert_eq!(mine, json!({"node_id": C, "anchor": "secret:1"}));
 
     let fixture = json!({
-        "description": "kb/query.resolve {kb_id, id} in the working view (a KB with review off, \
+        "description": "kb/query.resolve {kb_id, node_id} in the working view (a KB with review off, \
             such as a seeded mirror): a node id, a headline id inside a node, an id no node \
             holds, and an id the caller may not see (a node or headline of another KB on the \
             same daemon). The last two are one answer: the same code and data, and the same \

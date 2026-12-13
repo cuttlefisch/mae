@@ -290,14 +290,9 @@ async fn member_dispatch(
         }
         "kb/query.get" => member_get(doc_store, &kb_id, params, caller, limits, published).await,
         "kb/query.resolve" => {
-            let id = required_node_id(params)?;
-            if crate::review::published::wants_published(params)? {
-                let found = crate::review::published::resolve(doc_store, &kb_id, &id, principal);
-                if let Some(v) = found.await? {
-                    return Ok(v);
-                }
-            }
-            resolve(doc_store, &kb_id, &id, principal).await
+            let published = crate::review::published::wants_published(params)?;
+            let got = member_get(doc_store, &kb_id, params, caller, limits, published);
+            Ok(resolved(&got.await?))
         }
         "kb/query.search" => {
             let query = required_str(params, "query")?.to_string();
@@ -390,8 +385,9 @@ async fn reader_dispatch(
         "kb/query.resolve" => {
             p?;
             let id = required_node_id(params)?;
-            match crate::review::published::resolve(doc_store, kb_id, &id, principal).await? {
-                Some(v) => Ok(v),
+            let get = crate::review::published::get;
+            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
+                Some(v) => Ok(resolved(&v)),
                 None => refused(),
             }
         }
@@ -725,27 +721,20 @@ async fn get(
     Ok(out)
 }
 
-/// `kb/query.resolve` in the working view (G2.1): the node `id` names, by its
-/// own id or by a headline id inside it (ADR-121 D10), without its content:
-/// `{node_id, anchor}`, `anchor` being `id` when it named a place inside the
-/// node and null otherwise.
+/// `kb/query.resolve` (G2.1): the node `kb/query.get` serves for the id,
+/// without its content. `{node_id, anchor}`, `anchor` being the id when it
+/// named a headline inside the node and null otherwise.
 ///
-/// The same gates and the same refusals as [`get`], in the same order, so an
-/// id no node of the KB holds and an id the caller may not see (a node of
-/// another KB on this daemon) are one answer, byte for byte, and a caller
-/// refused the KB is refused whatever the id.
-async fn resolve(
-    doc_store: &DocStore,
-    kb_id: &str,
-    id: &str,
-    principal: Option<&str>,
-) -> Result<Value, McpError> {
-    let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
-    let (node_id, anchor) = through_anchor(doc_store, kb_id, id, &coll, encryption).await?;
-    collab_handler::require_node_in_kb(doc_store, kb_id, &node_id, Some(&coll))
-        .await
-        .map_err(McpError::from)?;
-    Ok(json!({ "node_id": node_id, "anchor": anchor }))
+/// A projection of `get`'s own answer, in the caller's view, rather than a
+/// second lookup: every gate, every check of a published revision's frozen
+/// source and every refusal is `get`'s, so an id no node holds and an id the
+/// caller may not see answer alike, as they do for `get`, and the two
+/// methods cannot drift apart.
+fn resolved(got: &Value) -> Value {
+    json!({
+        "node_id": got["node_id"],
+        "anchor": got.get("anchor").cloned().unwrap_or(Value::Null),
+    })
 }
 
 /// [`get`] for a KB `load_gated` already admitted the caller to.

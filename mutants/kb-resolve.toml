@@ -1,21 +1,8 @@
-# G2.1: `kb/query.resolve {kb_id, id}` names the node an id stands for, in
-# the caller's view, and refuses what the caller may not see exactly as an id
-# nothing holds. A reader-access path, so one mutant per guard, each named for
-# the test that must catch it. Format: tools/mutate/README.md.
-
-[[mutant]]
-id = "kb-resolve/no-node-check"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(an_id_resolves_to_its_node_and_a_headline_id_to_the_node_holding_it)"
-ref = "an id no node of the KB holds is refused, not answered as itself"
-[[mutant.edit]]
-file = "daemon/src/kb_query.rs"
-find = '''    collab_handler::require_node_in_kb(doc_store, kb_id, &node_id, Some(&coll))
-        .await
-        .map_err(McpError::from)?;
-    Ok(json!({ "node_id": node_id, "anchor": anchor }))'''
-replace = '''    Ok(json!({ "node_id": node_id, "anchor": anchor }))'''
+# G2.1: `kb/query.resolve {kb_id, node_id}` is `kb/query.get`'s answer in the
+# caller's view, projected to `{node_id, anchor}`: every gate and refusal is
+# get's. A reader-access path, so one mutant per place resolve could part
+# from get, each named for the test that must catch it.
+# Format: tools/mutate/README.md.
 
 [[mutant]]
 id = "kb-resolve/resolve-working-for-readers"
@@ -25,11 +12,13 @@ filter = "test(a_reader_resolves_only_what_is_published)"
 ref = "a reader resolves among published revisions only"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''            match crate::review::published::resolve(doc_store, kb_id, &id, principal).await? {
-                Some(v) => Ok(v),
+find = '''            let get = crate::review::published::get;
+            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
+                Some(v) => Ok(resolved(&v)),
                 None => refused(),
             }'''
-replace = '''            resolve(doc_store, kb_id, &id, principal).await'''
+replace = '''            let reading = reading_param(params)?;
+            Ok(resolved(&get(doc_store, kb_id, &id, principal, limits.max_body_bytes, reading).await?))'''
 
 [[mutant]]
 id = "kb-resolve/published-ignored-for-members"
@@ -39,20 +28,16 @@ filter = "test(a_reader_resolves_only_what_is_published)"
 ref = "a member asking for the published view resolves in it"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''            if crate::review::published::wants_published(params)? {
-                let found = crate::review::published::resolve(doc_store, &kb_id, &id, principal);'''
-replace = '''            if false && crate::review::published::wants_published(params)? {
-                let found = crate::review::published::resolve(doc_store, &kb_id, &id, principal);'''
+find = '''            let got = member_get(doc_store, &kb_id, params, caller, limits, published);'''
+replace = '''            let got = member_get(doc_store, &kb_id, params, caller, limits, published && false);'''
 
 [[mutant]]
-id = "kb-resolve/published-node-not-itself"
+id = "kb-resolve/anchor-dropped"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_reader_resolves_only_what_is_published)"
-ref = "a published node's own id resolves to itself"
+filter = "test(an_id_resolves_to_its_node_and_a_headline_id_to_the_node_holding_it)"
+ref = "a headline id resolves with the id as its anchor"
 [[mutant.edit]]
-file = "daemon/src/review/published.rs"
-find = '''    if !in_force.is_empty() {
-        return Ok(Some(json!({ "node_id": id, "anchor": null })));'''
-replace = '''    if false {
-        return Ok(Some(json!({ "node_id": id, "anchor": null })));'''
+file = "daemon/src/kb_query.rs"
+find = '''        "anchor": got.get("anchor").cloned().unwrap_or(Value::Null),'''
+replace = '''        "anchor": Value::Null,'''
