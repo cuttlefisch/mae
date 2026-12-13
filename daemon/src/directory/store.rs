@@ -186,9 +186,12 @@ pub struct GrantStore {
     /// What the access check reads: the grants as THIS process's latest
     /// pass left them, or `None` before its first good pass and from the
     /// moment a pass fails. Never the file and never the table: a request
-    /// waits on no transaction, a row written into the table by hand counts
-    /// only once a pass has re-read it, and after a restart the previous
+    /// waits on no transaction, and after a restart the previous
     /// process's grants count only once a pass of this one confirms them.
+    /// A row written into the table by hand is not refused: the next pass
+    /// loads it (and keeps it while its group is absent from the file).
+    /// Writing here needs the daemon's own account, which is outside the
+    /// model; `directory status` reports such a row as a log mismatch.
     live: RwLock<Option<Live>>,
 }
 
@@ -226,13 +229,30 @@ impl GrantStore {
         self.live.read().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Panic holding the connection inside an open transaction, as a pass
+    /// that panics mid-apply would.
+    #[cfg(test)]
+    pub(super) fn poison_inside_a_transaction(&self) {
+        let conn = self.conn();
+        conn.execute("BEGIN IMMEDIATE").unwrap();
+        panic!("a pass panicked mid-transaction");
+    }
+
     /// Stop every directory grant counting, until a good pass.
     pub(super) fn forget(&self) {
         *self.live.write().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, sqlite::Connection> {
-        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+        self.conn.lock().unwrap_or_else(|p| {
+            // A pass panicked holding the connection, perhaps inside a
+            // transaction: end it, or every later BEGIN fails and the
+            // grants never count again until a restart.
+            let conn = p.into_inner();
+            let _ = conn.execute("ROLLBACK");
+            self.conn.clear_poison();
+            conn
+        })
     }
 
     /// Whether `(issuer, subject)` reads `kb_id` at `now`: a grant row, and a

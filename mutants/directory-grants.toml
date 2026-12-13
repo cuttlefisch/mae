@@ -223,7 +223,7 @@ replace = '''        if false && table != replayed {'''
 id = "directory-grants/unrecorded-failure-keeps-grants"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_failure_that_cannot_be_recorded_still_ends_the_grants)"
+filter = "test(recording_a_failure_ends_the_grants)"
 ref = "G5.7 review: a failed pass ends the grants even when it cannot be recorded"
 [[mutant.edit]]
 file = "daemon/src/directory/store.rs"
@@ -279,3 +279,15 @@ find = '''        if !self.applied {
             self.store.forget();
         }'''
 replace = '''        let _ = self.applied;'''
+
+[[mutant]]
+id = "directory-grants/poisoned-transaction-left-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_panic_inside_a_transaction_does_not_end_the_grants_for_good)"
+ref = "G5.7 second review: a panic inside a transaction must not end the grants for good"
+[[mutant.edit]]
+file = "daemon/src/directory/store.rs"
+find = '''            let _ = conn.execute("ROLLBACK");
+            self.conn.clear_poison();'''
+replace = '''            self.conn.clear_poison();'''

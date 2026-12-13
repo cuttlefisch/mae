@@ -718,3 +718,36 @@ fn a_pass_that_errors_before_applying_ends_the_grants() {
     assert!(!store.reads("kb-a", ISS, "alice", unix_now()));
     assert!(!store.serving(unix_now()));
 }
+
+/// Recording a failure ends the grants itself, before anything is written:
+/// the store's own contract, whoever calls it.
+#[test]
+fn recording_a_failure_ends_the_grants() {
+    let f = fixture(
+        &groups(&[("readers", &["alice"])]),
+        &[("kb-a", &["readers"])],
+    );
+    f.pass();
+    assert!(f.reads("kb-a", "alice"));
+    f.store
+        .record_failure("r", unix_now(), MAX_AGE, &SourceError::NotRegular)
+        .unwrap();
+    assert!(!f.reads("kb-a", "alice"));
+    assert!(!f.store.serving(unix_now()));
+}
+
+/// A pass that panicked inside a transaction leaves the store usable: the
+/// next good pass applies and the grants count again.
+#[test]
+fn a_panic_inside_a_transaction_does_not_end_the_grants_for_good() {
+    let f = fixture(
+        &groups(&[("readers", &["alice"])]),
+        &[("kb-a", &["readers"])],
+    );
+    let store = std::sync::Arc::new(f.store);
+    let s = std::sync::Arc::clone(&store);
+    let panicked = std::thread::spawn(move || s.poison_inside_a_transaction()).join();
+    assert!(panicked.is_err(), "the holder panicked");
+    run_pass(&store, &f.settings, unix_now()).unwrap();
+    assert!(store.reads("kb-a", ISS, "alice", unix_now()));
+}

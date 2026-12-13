@@ -68,15 +68,27 @@ pub(crate) fn start(
                 (out, health)
             })
             .await;
-            let (outcome, health) = match pass {
-                Ok((Ok(o), Ok(h))) => (o, h),
-                Ok((Err(e), _)) | Ok((_, Err(e))) => {
-                    error!(error = %e, "directory sync: the grants store failed; \
+            let failed = match pass {
+                Ok((Ok(o), Ok(h))) => Ok((o, h)),
+                Ok((Err(e), _)) | Ok((_, Err(e))) => Err(("store_failed", e.to_string())),
+                Err(e) => Err(("pass_panicked", e.to_string())),
+            };
+            let (outcome, health) = match failed {
+                Ok(pass) => pass,
+                Err((kind, error)) => {
+                    // The grants have ended (run_pass's guard), though the
+                    // grants store may hold no record of it: the activity
+                    // record and the flip say so.
+                    error!(error = %error, kind, "directory sync: the pass failed; \
                            no directory grant counts until a good pass");
-                    continue;
-                }
-                Err(e) => {
-                    error!(error = %e, "directory sync: the pass panicked");
+                    let flipped = was_healthy.replace(false) != Some(false);
+                    if let Some(record) = activity.as_ref() {
+                        let ev =
+                            failure_event(kind, &error, flipped, mae_daemon::activity::now_us());
+                        if record.commit(Entry::of(ev)).await.is_err() {
+                            warn!("directory sync: the activity record refused a failed pass");
+                        }
+                    }
                     continue;
                 }
             };
@@ -136,6 +148,23 @@ async fn record_pass(
     if record.commit(entry).await.is_err() {
         warn!(run_id = %o.run_id, "directory sync: the activity record refused the pass's events");
     }
+}
+
+/// A `directory.pass` refused as `kind` (`store_failed` or `pass_panicked`):
+/// a pass that ended before its outcome existed. Recorded on every such
+/// pass, like a refused file.
+fn failure_event(kind: &str, error: &str, flipped: bool, now: i64) -> Event {
+    let mut ev = Event::daemon(EventKind::Admin, now);
+    ev.principal = actor();
+    ev.result = OutcomeResult::Refused;
+    ev.outcome_kind = Some(kind.to_string());
+    ev.detail = json!({
+        "action": "directory.pass",
+        "healthy": false,
+        "flipped": flipped,
+        "error": error,
+    });
+    ev
 }
 
 /// One `member.grant` or `member.revoke` per change, and a
@@ -315,6 +344,16 @@ mod tests {
 
     /// A quiet pass records nothing; a refused one, or one that flips the
     /// grants on or off, records its pass.
+    #[test]
+    fn a_pass_that_failed_before_its_outcome_is_still_an_event() {
+        let ev = failure_event("store_failed", "disk full", true, 7);
+        assert_eq!(ev.detail["action"], "directory.pass");
+        assert_eq!(ev.detail["healthy"], false);
+        assert_eq!(ev.outcome_kind.as_deref(), Some("store_failed"));
+        assert!(matches!(ev.result, OutcomeResult::Refused));
+        assert_eq!(ev.principal.id.as_deref(), Some(directory::ACTOR));
+    }
+
     #[test]
     fn only_a_pass_worth_recording_is_recorded() {
         assert!(pass_events(&outcome(vec![], None), &health(true), false, 7).is_empty());
