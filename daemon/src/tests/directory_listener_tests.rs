@@ -25,21 +25,21 @@ use crate::oauth::{
     route_authenticated_request, validate_bearer_token, JwkOwned, ValidatedPrincipal,
 };
 
-const NODE: &str = "concept:hello";
+pub(super) const NODE: &str = "concept:hello";
 
-struct World {
-    store: Arc<DocStore>,
-    owner: Arc<Identity>,
+pub(super) struct World {
+    pub(super) store: Arc<DocStore>,
+    pub(super) owner: Arc<Identity>,
     pem: String,
     jwk: JwkOwned,
-    bindings: BindingStore,
-    _dir: tempfile::TempDir,
+    pub(super) bindings: BindingStore,
+    pub(super) _dir: tempfile::TempDir,
 }
 
 /// `kb-open` (plaintext) and `kb-other` (plaintext, mapped to no group),
 /// with the grants of one pass over a file naming `subs` in group `readers`,
 /// which reads `kb-open`.
-async fn world(subs: &[&str]) -> World {
+pub(super) async fn world(subs: &[&str]) -> World {
     let store = fresh_doc_store().await;
     let owner = Arc::new(Identity::generate("owner"));
     for kb in ["kb-open", "kb-other"] {
@@ -58,7 +58,11 @@ async fn world(subs: &[&str]) -> World {
 }
 
 /// A grants store attached to `store`, after one good pass.
-fn grants_for(store: &DocStore, subs: &[&str], kbs: &[(&str, &str)]) -> tempfile::TempDir {
+pub(super) fn grants_for(
+    store: &DocStore,
+    subs: &[&str],
+    kbs: &[(&str, &str)],
+) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let file = dir.path().join("groups.json");
@@ -86,14 +90,14 @@ fn grants_for(store: &DocStore, subs: &[&str], kbs: &[(&str, &str)]) -> tempfile
 }
 
 impl World {
-    fn token(&self, sub: &str) -> ValidatedPrincipal {
+    pub(super) fn token(&self, sub: &str) -> ValidatedPrincipal {
         let t = idp_token(&self.pem, sub, Value::Null);
         let vp = validate_bearer_token(&t, std::slice::from_ref(&self.jwk), &config(&[])).unwrap();
         resolve(vp, Some(&self.bindings)).unwrap()
     }
 }
 
-async fn call(
+pub(super) async fn call(
     store: &Arc<DocStore>,
     vp: &ValidatedPrincipal,
     method: &str,
@@ -115,7 +119,7 @@ async fn call(
     .await
 }
 
-async fn get(w: &World, vp: &ValidatedPrincipal, kb: &str) -> Value {
+pub(super) async fn get(w: &World, vp: &ValidatedPrincipal, kb: &str) -> Value {
     call(
         &w.store,
         vp,

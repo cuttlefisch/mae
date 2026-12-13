@@ -227,6 +227,38 @@ async fn an_unbound_token_is_refused_and_opens_no_socket() {
             "identity_not_bound".to_string()
         )
     );
+    pin_ticket_refusal(&mint_ticket(&p.d, &carol, None).await);
+}
+
+/// The ticket refusal mae-web shows a directory reader, as the client gets it:
+/// status, content type and body. A directory grant reads over HTTPS only; a
+/// login with no key binding never opens a socket, grants or not.
+fn pin_ticket_refusal(r: &Reply) {
+    let fixture = json!({
+        "description": "POST /ws/ticket with a valid identity-provider token, in an allowed \
+            group, whose login is bound to no key: a directory reader (G5.7) reads over HTTPS \
+            only. The upgrade (GET /ws with the same bearer) answers the same. Bind the login \
+            to a key (mae-daemon binding bind) to open a socket.",
+        "status": r.status,
+        "content_type": r.header("content-type"),
+        "body": r.json(),
+    });
+    let path = format!(
+        "{}/../docs/verification/fixtures/directory-readers/ws_ticket_refused.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if std::env::var_os("MAE_BLESS_FIXTURES").is_some() {
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        pinned, fixture,
+        "regenerate {path} with MAE_BLESS_FIXTURES=1"
+    );
 }
 
 /// E1: the group gate answers first. A token without an allowed group gets

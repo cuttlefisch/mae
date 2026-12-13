@@ -1,0 +1,26 @@
+{
+  "description": "kb/query.my_kbs for a person whose identity-provider login is bound to a key: kb-mine lists the key's own membership (no `via`); kb-open is read through a directory group, with \"via\": \"directory\" and role viewer. A grant never writes and never reaches an E2E KB. An unbound login lists only its grants.",
+  "response": {
+    "id": 1,
+    "jsonrpc": "2.0",
+    "result": {
+      "kbs": [
+        {
+          "encryption": "none",
+          "kb_id": "kb-mine",
+          "review_enabled": false,
+          "role": "editor",
+          "title": "kb-mine"
+        },
+        {
+          "encryption": "none",
+          "kb_id": "kb-open",
+          "review_enabled": false,
+          "role": "viewer",
+          "title": "kb-open",
+          "via": "directory"
+        }
+      ]
+    }
+  }
+}
