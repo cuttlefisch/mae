@@ -141,3 +141,40 @@ fn the_switch_is_left_off_after_a_run() {
         "a switch left on would turn a mutant on in the next build's tests"
     );
 }
+
+#[test]
+fn a_failing_test_on_healthy_code_stops_a_schemata_run_and_judges_nothing() {
+    // The inert check is a schemata run's control. A test that fails with
+    // every switch off is a broken harness or a broken test, never a catch:
+    // the session falls back, the healthy control fails, the run stops.
+    let fx = Fx::committed(
+        "schemata-control-fails",
+        &(mutant("a", "{ 1 }", "{ 2 }", "always_fails")
+            + &mutant("b", "{ 5 }", "{ 6 }", "always_fails")),
+    );
+    let out = fx.mutate(&["run"]);
+    assert_eq!(out.code(), Some(2), "{}", out.all());
+    assert!(
+        out.stdout().contains("with every mutant off"),
+        "{}",
+        out.all()
+    );
+    assert!(out.stdout().contains("CONTROL FAILED"), "{}", out.all());
+    assert_eq!(
+        verdicts(&out),
+        Vec::<String>::new(),
+        "nothing judged: {}",
+        out.all()
+    );
+    let calls = fx.calls();
+    for id in ["a", "b"] {
+        assert_eq!(count(&calls, &format!("{id} test")), 0, "{calls:?}");
+    }
+    assert_eq!(fx.read("src/lib.rs"), FIXTURE_LIB);
+    // And nothing is recorded as judged.
+    let results = fx.read(".git/mae-mutate/results.tsv");
+    assert!(
+        !results.contains("caught") && !results.contains("SURVIVED"),
+        "{results}"
+    );
+}

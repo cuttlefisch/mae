@@ -295,7 +295,7 @@ replace = '''slow-timeout = { period = "60s" }'''
 [[mutant]]
 id = "tools-mutate/schemata-inert-check-skipped"
 runner = "tools-mutate"
-filter = "test(a_wrapper_seen_by_a_test_while_off_sends_every_mutant_to_build_alone)"
+filter = "test(a_wrapper_seen_by_a_test_while_off_sends_every_mutant_to_build_alone) | test(a_failing_test_on_healthy_code_stops_a_schemata_run_and_judges_nothing)"
 ref = "#1247: nothing is judged from a build whose wrappers a test sees while off"
 [[mutant.edit]]
 file = "tools/mutate/src/run_schemata.rs"
