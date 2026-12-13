@@ -1244,12 +1244,21 @@ never sees half of one; an existing `<out>` is never overwritten.
 
 `restore` extracts only what the manifest lists: regular files, each once, all of them, never a
 `-wal`/`-shm`, a symlink or a path outside the directory. `verify` re-hashes every file, runs
-SQLite's `integrity_check`, re-counts each store's nodes, and prints
+SQLite's `integrity_check` on every database, re-counts each store's nodes and each other
+database's rows table by table, and prints
 
 ```
 kb.<name>=<nodes>     one line per store (the daemon's own store is kb.daemon unless a registry row names it)
+db.<file>=<rows>      one line per other database (state, identity-bindings, activity, blobs):
+                      its rows in all tables; each table is compared with the manifest on its own
 identity=<0|1>        1 when the private key loads and matches id_ed25519.pub
 ```
+
+The counts in the manifest are taken on the archived copy, so they are of what a restore gets back.
+A database being written while the backup runs is copied as one consistent state that includes
+every write committed before the copy began, including writes still in its WAL; a test holds this
+against a running writer, and a plain file copy fails it. Archives made before 0.14.297 carry no row
+counts: `verify` checks their databases' hashes and integrity only.
 
 It exits non-zero if any hash, count or integrity check disagrees with the manifest. The lines are
 printed even then, so a failure shows what WAS restored. This is the shape a scheduled restore
