@@ -9,8 +9,10 @@ targets = ["--bin", "mae-daemon"]
 filter = "test(a_non_reader_gets_one_identical_refusal_whatever_exists)"
 [[mutant.edit]]
 file = "daemon/src/blob_store/access.rs"
-find = '''    if !matches!(read, Ok(AccessDecision::Allow)) {'''
-replace = '''    if false && !matches!(read, Ok(AccessDecision::Allow)) {'''
+find = '''        _ => return Err(Denied::Hidden),
+    }'''
+replace = '''        _ => {}
+    }'''
 
 [[mutant]]
 id = "daemon-blob-store/cap-checked-after-reading"

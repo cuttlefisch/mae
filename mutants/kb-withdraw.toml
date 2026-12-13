@@ -1,0 +1,119 @@
+# G3.3: kb withdraw/restore. A withdrawn KB answers no caller its role admits,
+# on any transport; a caller it refuses learns nothing; the setting is
+# durable, logged append-only, and set only by the operator, each act recorded
+# before it runs. Tests: daemon tests/kb_withdraw_e2e.rs (a real daemon) and
+# collab_handler_withdraw_tests (lib).
+
+[[mutant]]
+id = "kb-withdraw/checked-on-https-only"
+runner = "daemon"
+targets = ["--test", "kb_withdraw_e2e"]
+filter = "test(a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again)"
+ref = "G3.3: withdrawal is decided in the one gate, so the WebSocket refuses too"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if !matches!(decision, AccessDecision::Deny(_)) {'''
+replace = '''    if false {'''
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        Ok(AccessDecision::Allow) | Ok(AccessDecision::AllowAutoJoin) => {}
+        Ok(AccessDecision::Deny(refusal)) | Err(refusal) => return Err(refusal.into()),'''
+replace = '''        Ok(AccessDecision::Allow) | Ok(AccessDecision::AllowAutoJoin)
+            if doc_store.kb_withdrawn(kb_id).await.unwrap_or(true) =>
+        {
+            return Err(McpError::kb_withdrawn(format!("KB '{kb_id}' is withdrawn")))
+        }
+        Ok(AccessDecision::Allow) | Ok(AccessDecision::AllowAutoJoin) => {}
+        Ok(AccessDecision::Deny(refusal)) | Err(refusal) => return Err(refusal.into()),'''
+
+[[mutant]]
+id = "kb-withdraw/told-to-a-stranger"
+runner = "daemon"
+targets = ["--test", "kb_withdraw_e2e"]
+filter = "test(a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again)"
+ref = "G3.3: decided after the role check, so a caller it refuses learns nothing"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if !matches!(decision, AccessDecision::Deny(_)) {'''
+replace = '''    if principal.is_some() || op != KbOp::Manage {'''
+
+[[mutant]]
+id = "kb-withdraw/open-sessions-keep-their-admission"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(each_act_moves_the_access_generation)"
+ref = "G3.3: each act moves the access generation, so an open socket is decided again"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.note_access_change(kb_id);
+        Ok(changed)'''
+replace = '''        Ok(changed)'''
+
+[[mutant]]
+id = "kb-withdraw/log-editable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(withdrawal_is_durable_idempotent_and_logged_append_only)"
+ref = "G3.3: the withdrawal log refuses edits and deletions"
+[[mutant.edit]]
+file = "daemon/src/storage_kb_withdrawn.rs"
+find = ''' CREATE TRIGGER IF NOT EXISTS kb_withdrawn_log_no_update
+     BEFORE UPDATE ON kb_withdrawn_log
+     BEGIN SELECT RAISE(ABORT, 'kb_withdrawn_log is append-only'); END;'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-withdraw/not-durable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(withdrawal_is_durable_idempotent_and_logged_append_only)"
+ref = "G3.3: the setting survives a restart"
+[[mutant.edit]]
+file = "daemon/src/storage_kb_withdrawn.rs"
+find = '''        Ok(changed) => conn.execute("COMMIT").map(|()| changed).map_err(Into::into),'''
+replace = '''        Ok(changed) => conn.execute("ROLLBACK").map(|()| changed).map_err(Into::into),'''
+
+[[mutant]]
+id = "kb-withdraw/unrecorded-act-runs"
+runner = "daemon"
+targets = ["--test", "kb_withdraw_e2e"]
+filter = "test(a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again)"
+ref = "G3.3: an act the activity record refuses does not run"
+[[mutant.edit]]
+file = "daemon/src/withdraw_cli.rs"
+find = '''        eprintln!("error: the activity record did not accept this act, so it does not run: {e}");
+        return 1;'''
+replace = '''        eprintln!("error: the activity record did not accept this act, so it does not run: {e}");'''
+
+[[mutant]]
+id = "kb-withdraw/blob-download-hidden"
+runner = "daemon"
+targets = ["--test", "kb_withdraw_e2e"]
+filter = "test(a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again)"
+ref = "G3.3: a member's attachment download is refused kb_withdrawn (403)"
+[[mutant.edit]]
+file = "daemon/src/blob_store/access.rs"
+find = '''            return Err(Denied::Withdrawn);'''
+replace = '''            return Err(Denied::Hidden);'''
+
+[[mutant]]
+id = "kb-withdraw/export-unrecorded"
+runner = "daemon"
+targets = ["--test", "kb_withdraw_e2e"]
+filter = "test(a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again)"
+ref = "G3.3: an export of a withdrawn KB says so and is recorded first"
+[[mutant.edit]]
+file = "daemon/src/seed_apply_cli.rs"
+find = '''            match crate::withdraw_cli::record_withdrawn_export(config, &args.kb_id, &args.out) {'''
+replace = '''            match Ok::<String, String>(String::new()) {'''
+
+[[mutant]]
+id = "kb-withdraw/reason-unchecked"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(arguments_are_parsed_strictly)"
+ref = "G3.3: a reason is required, bounded, without control characters"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_withdraw.rs"
+find = '''        && !reason.chars().any(char::is_control)'''
+replace = ''''''
