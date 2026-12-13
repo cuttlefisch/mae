@@ -369,6 +369,27 @@ fn empty_address(params: &serde_json::Value) -> Option<&'static str> {
         .find(|k| params.get(*k).and_then(|v| v.as_str()) == Some(""))
 }
 
+/// The document an awareness message names, or why it names none.
+///
+/// The malformed-name check runs here as well as up front: the notification
+/// form does not pass `refused_up_front`, and a subscription to such a name
+/// would make a document of it when the session closes.
+fn awareness_doc(params: &serde_json::Value) -> Result<String, McpError> {
+    if let Some(key) = empty_address(params) {
+        return Err(McpError::invalid_params(
+            key,
+            format!("{key} must not be empty"),
+        ));
+    }
+    let doc_name = super::governor::requested_doc(params).unwrap_or_else(|| "default".to_string());
+    if super::method_authz::malformed_kb_name(&doc_name) {
+        return Err(McpError::doc_unavailable(format!(
+            "document '{doc_name}' is not available"
+        )));
+    }
+    Ok(doc_name)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_sync_awareness(
     doc_store: &DocStore,
@@ -385,22 +406,10 @@ pub(super) async fn handle_sync_awareness(
     // No persistence — awareness is ephemeral. The document is named as any
     // other request names it (`doc`, or `kb_id` with or without `node_id`),
     // so it gets that document's access check.
-    if let Some(key) = empty_address(params) {
-        return JsonRpcResponse::error(
-            id,
-            McpError::invalid_params(key, format!("{key} must not be empty")),
-        );
-    }
-    let doc_name = super::governor::requested_doc(params).unwrap_or_else(|| "default".to_string());
-    // Here as well as up front: the notification form does not pass
-    // `refused_up_front`, and a subscription to such a name would make a
-    // document of it when the session closes.
-    if super::method_authz::malformed_kb_name(&doc_name) {
-        return JsonRpcResponse::error(
-            id,
-            McpError::doc_unavailable(format!("document '{doc_name}' is not available")),
-        );
-    }
+    let doc_name = match awareness_doc(params) {
+        Ok(name) => name,
+        Err(e) => return JsonRpcResponse::error(id, e),
+    };
     // Relaying subscribes the session to the doc (a standing feed of its
     // updates): a KB doc needs read access to its KB first.
     if let Err(msg) = deny_kb_awareness(doc_store, &doc_name, auth_principal, transport).await {

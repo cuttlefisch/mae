@@ -157,39 +157,46 @@ pub async fn migrate_legacy_node_docs(
 
     let mut migrated = 0usize;
     for (legacy_name, scoped_name) in &plan {
-        // Never over a node that already exists: its content is the KB's own,
-        // while a legacy document's may have come from any client that once
-        // wrote that name. Both are left; the legacy one is evicted, and so
-        // deleted, when idle. This also leaves the duplicate a crash between
-        // the copy and the delete below would make: the copy is the KB's.
-        if doc_store.has_durable_doc(scoped_name).await {
-            warn!(from = %legacy_name, to = %scoped_name,
-                  "ADR-105 migration: the node already exists; the legacy document is left in place");
-            continue;
+        if move_one(doc_store, legacy_name, scoped_name).await {
+            migrated += 1;
         }
-        let state = match doc_store.encode_state_and_sv_authorized(legacy_name).await {
-            Ok((s, _sv)) => s,
-            Err(e) => {
-                warn!(doc = %legacy_name, error = %e, "ADR-105 migration: could not read; left in place");
-                continue;
-            }
-        };
-        if let Err(e) = doc_store.restore_doc(scoped_name, &state, MIGRATION).await {
-            warn!(from = %legacy_name, to = %scoped_name, error = %e,
-                  "ADR-105 migration: write failed; the legacy document is left in place");
-            continue;
-        }
-        // Only after the scoped copy is durable. A crash between the two leaves a
-        // duplicate, which the next run leaves alone (above); the reverse order
-        // would lose it.
-        if let Err(e) = doc_store.delete_doc(legacy_name).await {
-            warn!(doc = %legacy_name, error = %e,
-                  "ADR-105 migration: copied but could not remove the legacy document");
-        }
-        migrated += 1;
     }
     info!(migrated, orphaned, "ADR-105 migration: complete");
     Ok(Migration::Migrated { migrated, orphaned })
+}
+
+/// Move one legacy document to its scoped name; whether it moved.
+async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) -> bool {
+    // Never over a node that already exists: its content is the KB's own,
+    // while a legacy document's may have come from any client that once
+    // wrote that name. Both are left; the legacy one is evicted, and so
+    // deleted, when idle. This also leaves the duplicate a crash between
+    // the copy and the delete below would make: the copy is the KB's.
+    if doc_store.has_durable_doc(scoped_name).await {
+        warn!(from = %legacy_name, to = %scoped_name,
+              "ADR-105 migration: the node already exists; the legacy document is left in place");
+        return false;
+    }
+    let state = match doc_store.encode_state_and_sv_authorized(legacy_name).await {
+        Ok((s, _sv)) => s,
+        Err(e) => {
+            warn!(doc = %legacy_name, error = %e, "ADR-105 migration: could not read; left in place");
+            return false;
+        }
+    };
+    if let Err(e) = doc_store.restore_doc(scoped_name, &state, MIGRATION).await {
+        warn!(from = %legacy_name, to = %scoped_name, error = %e,
+              "ADR-105 migration: write failed; the legacy document is left in place");
+        return false;
+    }
+    // Only after the scoped copy is durable. A crash between the two leaves a
+    // duplicate, which the next run leaves alone (above); the reverse order
+    // would lose it.
+    if let Err(e) = doc_store.delete_doc(legacy_name).await {
+        warn!(doc = %legacy_name, error = %e,
+              "ADR-105 migration: copied but could not remove the legacy document");
+    }
+    true
 }
 
 /// Run the migration at startup, or refuse to start.
