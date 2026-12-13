@@ -2,10 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.302] - 2026-12-13
+
+
+
+
+### G5.7
+
+- Back up the grants; document them; amend ADR-117 and ADR-098 ([2076328](https://github.com/cuttlefisch/mae/commit/2076328815f5810cb0386edd495a05d13bc23cd1))
+- A directory reader resolves; every kb/query method is classed for it ([4f5395b](https://github.com/cuttlefisch/mae/commit/4f5395b6b0bc9dd71a0ba4f2e4e7ad1a3b8d92a6))
+- The size-cap test pins 8 MiB with literals ([1c462d2](https://github.com/cuttlefisch/mae/commit/1c462d288bf10b7a0bf4ac938e340bcd14f35114))
+- A pass that ends other than by a good apply ends the grants ([87fdbfb](https://github.com/cuttlefisch/mae/commit/87fdbfb19518e1d71f1be750558d9b232152af29))
+
+### Daemon
+
+- Reader grants from a local directory file (G5.7) ([10c1b4b](https://github.com/cuttlefisch/mae/commit/10c1b4b5a70dfa25935617b73c2f3685c7373425))
+
+### Oauth
+
+- A charged kb/query request's answer in its own function ([5a461ec](https://github.com/cuttlefisch/mae/commit/5a461ecdab7f234efca0a593ce7aaabe55aba738))
+
 ## [0.14.301] - 2026-12-13
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.301 ([41c8e0c](https://github.com/cuttlefisch/mae/commit/41c8e0cce7e687301484a1ed94a4dc57ea1976a1))
 
 ### Daemon
 
