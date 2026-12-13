@@ -361,7 +361,7 @@ fn apply(
 /// `<file>.pre-restore-<stamp>`, or with `-<n>` added: never a name that
 /// exists, because a rename over one would destroy the original it holds
 /// (a second `--replace` in the same second would otherwise do exactly that).
-fn aside_name(file: &Path, stamp: u64) -> PathBuf {
+pub(super) fn aside_name(file: &Path, stamp: u64) -> PathBuf {
     let base = |n: u32| {
         let mut p = file.as_os_str().to_owned();
         p.push(format!(".pre-restore-{stamp}"));

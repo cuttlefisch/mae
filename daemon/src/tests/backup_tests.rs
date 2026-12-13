@@ -979,3 +979,20 @@ fn an_install_plan_refuses_archive_shapes_create_never_writes() {
         "a database outside collab/",
     );
 }
+
+/// The set-aside name is never one that exists, whatever the clock says: two
+/// `--replace` runs in one second must not rename over the first one's
+/// originals. Decided here at a fixed stamp, never by how fast a run was.
+#[test]
+fn a_set_aside_name_is_never_one_that_exists() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp.path().join("daemon-kb.cozo");
+    let first = crate::backup::install_aside_name(&file, 1_700_000_000);
+    std::fs::write(&first, b"the originals").unwrap();
+    let second = crate::backup::install_aside_name(&file, 1_700_000_000);
+    assert_ne!(second, first);
+    std::fs::write(&second, b"the first install").unwrap();
+    let third = crate::backup::install_aside_name(&file, 1_700_000_000);
+    assert!(third != first && third != second, "{third:?}");
+    assert!(third.symlink_metadata().is_err(), "a free name");
+}

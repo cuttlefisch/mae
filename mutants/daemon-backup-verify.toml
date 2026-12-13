@@ -106,7 +106,7 @@ replace = '''        match super::create::count_nodes(&dir.join(&store.file)) {'
 id = "daemon-backup-verify/install-aside-name-reused"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(a_second_replace_keeps_the_first_ones_originals)"
+filter = "test(a_set_aside_name_is_never_one_that_exists)"
 ref = "a set-aside name is never one that exists"
 [[mutant.edit]]
 file = "daemon/src/backup/install.rs"

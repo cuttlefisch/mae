@@ -174,3 +174,9 @@ pub(crate) fn count_nodes_for_test(path: &Path) -> u64 {
 pub(crate) fn install_plan(config: &DaemonConfig, dir: &Path, m: &Manifest) -> Result<(), String> {
     install::plan(config, dir, m).map(|_| ())
 }
+
+/// `backup install`'s set-aside name for `file` at `stamp`.
+#[cfg(test)]
+pub(crate) fn install_aside_name(file: &Path, stamp: u64) -> PathBuf {
+    install::aside_name(file, stamp)
+}
