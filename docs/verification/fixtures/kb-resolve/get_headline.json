@@ -1,0 +1,71 @@
+{
+  "description": "kb/query.get {kb_id, node_id[, view]} where node_id is a headline id inside a page (a headline's :ID: property). The answer is the page holding it, with `anchor` set to the id asked for: in the working view (a member's default) and with view \"published\" (a reader's only view; the in-force revision, with `revision`). Asked for a page's own id, the answer has no `anchor` key at all. kb/query.resolve (kb-resolve/resolve.json) answers the same ids with {node_id, anchor}, anchor null for a page's own id. Values that differ per run are placeholders: <time>, <fingerprint>, <revision-id>, <version>.",
+  "own_id_published_has_anchor": false,
+  "own_id_working_has_anchor": false,
+  "published": {
+    "aliases": [],
+    "anchor": "sec-pub",
+    "attachments": [],
+    "body": "Intro.\n* Part sec-pub\n:PROPERTIES:\n:ID: sec-pub\n:END:\nText.\n",
+    "body_truncated": false,
+    "created_at": "<time>",
+    "encryption": "none",
+    "kb_id": "kb-review",
+    "kind": null,
+    "links": [],
+    "node_id": "n1",
+    "org_header": null,
+    "priority": null,
+    "properties": {},
+    "property_order": null,
+    "revision": {
+      "acts": [
+        {
+          "act": "approved",
+          "at": "<time>",
+          "override": null,
+          "principal": "<fingerprint>"
+        }
+      ],
+      "approval_record": "act",
+      "approved_at": "<time>",
+      "attachments": [],
+      "doc_code": null,
+      "in_force_at": "<time>",
+      "rev": 0,
+      "revision_id": "<revision-id>",
+      "state": "in_force",
+      "superseded_at": null
+    },
+    "tags": [],
+    "title": "Approved n1",
+    "todo_state": null,
+    "version": "<version>"
+  },
+  "working": {
+    "aliases": [],
+    "anchor": "sec-pub",
+    "attachments": [],
+    "body": "Intro.\n* Part sec-pub\n:PROPERTIES:\n:ID: sec-pub\n:END:\nText.\n",
+    "body_truncated": false,
+    "created_at": "<time>",
+    "edges": [],
+    "encryption": "none",
+    "kb_id": "kb-review",
+    "kind": null,
+    "links": [],
+    "modified_at": "<time>",
+    "modified_at_basis": "edit",
+    "node_id": "n1",
+    "org_header": null,
+    "priority": null,
+    "properties": {},
+    "property_order": null,
+    "schema_v": 1,
+    "source_path": null,
+    "tags": [],
+    "title": "Approved n1",
+    "todo_state": null,
+    "version": "<version>"
+  }
+}

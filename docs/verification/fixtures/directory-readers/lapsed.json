@@ -1,0 +1,37 @@
+{
+  "description": "An unbound identity-provider login reading kb-open through a directory group, before and after its grant lapses. The lapse here is a stale groups file (older than max_source_age_secs, so the next pass refused it); a failed or unrecorded pass, a missing file, or a restart before the first pass ends every grant the same way. After: kb/query.get answers not_member, byte for byte what a KB never granted answers, and kb/query.my_kbs no longer lists the KB.",
+  "get_after": {
+    "error": {
+      "code": -32603,
+      "data": {
+        "kind": "not_member"
+      },
+      "message": "this identity-provider subject is not bound to a member key"
+    },
+    "id": 1,
+    "jsonrpc": "2.0"
+  },
+  "my_kbs_after": {
+    "id": 1,
+    "jsonrpc": "2.0",
+    "result": {
+      "kbs": []
+    }
+  },
+  "my_kbs_before": {
+    "id": 1,
+    "jsonrpc": "2.0",
+    "result": {
+      "kbs": [
+        {
+          "encryption": "none",
+          "kb_id": "kb-open",
+          "review_enabled": false,
+          "role": "viewer",
+          "title": "kb-open",
+          "via": "directory"
+        }
+      ]
+    }
+  }
+}
