@@ -91,4 +91,4 @@ ref = "kb/query.capabilities says whether the KB takes writes"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
 find = '''        "read_only": read_only,'''
-replace = '''        "read_only": false && read_only,'''
+replace = '''        "read_only": (false && read_only),'''

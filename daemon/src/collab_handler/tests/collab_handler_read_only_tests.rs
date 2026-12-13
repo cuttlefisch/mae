@@ -96,6 +96,16 @@ async fn every_write_to_a_read_only_kb_is_refused_signed_or_not_and_reads_go_on(
             None,
             unsigned_write("local", 0),
         ),
+        // Manage too, refused before its own checks run: without the gate
+        // a rename reaches the store, which refuses it as an internal fault.
+        (
+            "the owner renaming it over collab",
+            Some(&owner_fp),
+            rpc(
+                "kb/rename",
+                serde_json::json!({"kb_id": KB, "title": "renamed"}),
+            ),
+        ),
         (
             "a node added to the collection",
             Some(&me),
