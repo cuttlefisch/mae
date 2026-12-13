@@ -27,6 +27,8 @@ mod history;
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
+#[path = "storage_kb_writers.rs"]
+mod kb_writers;
 #[path = "storage_node_anchor.rs"]
 mod node_anchor;
 #[path = "storage_seed_record.rs"]
@@ -79,6 +81,12 @@ pub enum StorageError {
     NodeHasRevisions {
         kb_id: String,
         nodes: Vec<String>,
+    },
+    /// A write to a document of KB `kb_id`, which the operator made read-only
+    /// (G1.2), by a writer other than its seed or the operator's own
+    /// membership and rename commands. Refused whole, before it is logged.
+    KbReadOnly {
+        kb_id: String,
     },
     /// A session's write to `kbc:{kb_id}` would change the KB's node list while
     /// the hub requires signed ops: the node list changes only through a signed
@@ -168,6 +176,11 @@ impl std::fmt::Display for StorageError {
             Self::HistoryMoved { base_seq, latest } => write!(
                 f,
                 "the restore was asked from version {base_seq}, but the latest version is {latest}"
+            ),
+            Self::KbReadOnly { kb_id } => write!(
+                f,
+                "KB '{kb_id}' is read-only: its content changes only through its seed \
+                 (mae-daemon kb set-writers)"
             ),
             Self::UnsignedNodeListChange { kb_id } => write!(
                 f,
@@ -436,6 +449,25 @@ pub trait StorageBackend: Send + Sync {
         Ok(())
     }
 
+    /// Every read-only KB (G1.2). Default: none, for a backend without the
+    /// table (test doubles); every real store has it.
+    async fn load_read_only_kbs(&self) -> Result<Vec<String>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    /// Make `kb_id` read-only or writable, logged with `set_by`. A backend
+    /// without the table says so rather than pretending it did.
+    async fn set_kb_read_only(
+        &self,
+        _kb_id: &str,
+        _read_only: bool,
+        _set_by: &str,
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not persist read-only KBs".into(),
+        ))
+    }
+
     /// Every KB content anchor as `(kb_id, owner pubkey, source)` (ADR-036
     /// Amendment 1 F1/F2). Default: none (an in-memory-only backend has nothing).
     async fn load_kb_anchors(&self) -> Result<Vec<(String, [u8; 32], AnchorSource)>, StorageError> {
@@ -629,6 +661,7 @@ fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
     seed_update::ensure_schema(conn)?;
     history::ensure_schema(conn)?;
     kb_anchor::ensure_schema(conn)?;
+    kb_writers::ensure_schema(conn)?;
     node_anchor::ensure_schema(conn)?;
     crate::review::store::ensure_schema(conn)?;
     Ok(())
@@ -1509,6 +1542,20 @@ impl StorageBackend for SqliteBackend {
 
     async fn load_kb_anchors(&self) -> Result<Vec<(String, [u8; 32], AnchorSource)>, StorageError> {
         kb_anchor::load(&self.pool.lock_primary())
+    }
+
+    async fn load_read_only_kbs(&self) -> Result<Vec<String>, StorageError> {
+        kb_writers::load(&self.pool.lock_primary())
+    }
+
+    async fn set_kb_read_only(
+        &self,
+        kb_id: &str,
+        read_only: bool,
+        set_by: &str,
+    ) -> Result<(), StorageError> {
+        let conn = self.pool.write_primary().await;
+        kb_writers::set(&conn, kb_id, read_only, set_by)
     }
 
     async fn put_kb_anchor(

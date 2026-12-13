@@ -53,6 +53,7 @@ mod tests;
 mod ticket;
 mod token_cli;
 mod verify_tick;
+mod writers_cli;
 mod ws;
 
 use config::DaemonConfig;

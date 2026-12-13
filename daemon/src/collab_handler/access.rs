@@ -229,6 +229,26 @@ pub(crate) async fn kb_access_with_coll(
     transport: Transport,
     coll: Option<&KbCollectionDoc>,
 ) -> Result<AccessDecision, Refusal> {
+    // G1.2: before anything else, the unauthenticated local caller included:
+    // a read-only KB takes no write from anyone, signed or not, of any role.
+    // The store refuses the same writes again where they land
+    // (`DocStore::refuse_read_only`), for the paths that do not come here.
+    if matches!(op, KbOp::Edit | KbOp::Manage) {
+        match doc_store.kb_read_only(kb_id).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return Ok(AccessDecision::Deny(Refusal::new(
+                    RefusalKind::KbReadOnly,
+                    format!("KB '{kb_id}' is read-only: its content changes only through its seed"),
+                )))
+            }
+            Err(e) => {
+                return Err(Refusal::internal(format!(
+                    "whether KB '{kb_id}' is read-only could not be read: {e}"
+                )))
+            }
+        }
+    }
     let principal = match principal {
         Some(p) => p,
         None => return Ok(AccessDecision::Allow),
@@ -288,7 +308,7 @@ pub(crate) async fn kb_access_with_coll(
             // Hierarchical RBAC: owner ⊇ editor ⊇ viewer.
             let required = match op {
                 KbOp::Join | KbOp::Read => SyncRole::Viewer,
-                KbOp::Edit => SyncRole::Editor,
+                KbOp::EditorRead | KbOp::Edit => SyncRole::Editor,
                 KbOp::Manage => SyncRole::Owner,
             };
             if role.includes(required) {

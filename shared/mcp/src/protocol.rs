@@ -334,6 +334,12 @@ impl McpError {
         Self::kinded(-32603, message, "signature_required", serde_json::json!({}))
     }
 
+    /// A content write to a KB the operator made read-only (G1.2): its
+    /// content changes only through its seed. Signed or not, by anyone.
+    pub fn kb_read_only(message: String) -> Self {
+        Self::kinded(-32603, message, "kb_read_only", serde_json::json!({}))
+    }
+
     /// A session sent a content op signed by another principal (ADR-036
     /// Amendment 1 F4): a session may send only ops it authored.
     pub fn not_author(message: String) -> Self {
@@ -1037,6 +1043,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "epoch_fenced",
     "signature_invalid",
     "signature_required",
+    "kb_read_only",
     "not_author",
     "rebirth_unverified",
     "doc_unavailable",

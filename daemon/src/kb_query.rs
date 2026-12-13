@@ -652,11 +652,18 @@ async fn capabilities(
         }
         _ => false,
     };
+    // G1.2: whether the KB takes no content writes. Unreadable: say so,
+    // rather than answer `false` and invite a write that will be refused.
+    let read_only = doc_store
+        .kb_read_only(kb_id)
+        .await
+        .map_err(|e| McpError::internal_fault(format!("whether KB '{kb_id}' is read-only: {e}")))?;
     Ok(json!({
         "kb_id": kb_id,
         "encryption": encryption.as_str(),
         "searchable": matches!(encryption, Encryption::None),
         "floor_map": floor_map,
+        "read_only": read_only,
     }))
 }
 

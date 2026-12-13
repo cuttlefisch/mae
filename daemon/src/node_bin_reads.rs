@@ -61,7 +61,7 @@ pub(crate) async fn reader<'a>(
     caller: Caller<'a>,
     transport: Transport,
 ) -> Result<(Reader<'a>, mae_sync::kb::KbCollectionDoc), McpError> {
-    let decision = kb_access(store, kb_id, caller.principal, KbOp::Edit, transport).await;
+    let decision = kb_access(store, kb_id, caller.principal, KbOp::EditorRead, transport).await;
     let not_member = || McpError::not_member("not a member of this KB".into());
     // an unknown KB and a foreign one answer alike; any other refusal (a
     // viewer's `role_forbidden`) keeps its kind

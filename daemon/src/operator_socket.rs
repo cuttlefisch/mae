@@ -6,8 +6,8 @@
 //! data directory: the directory `0700`, the socket `0600`, so only the
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
-//! commands and the review-policy command (`mae-daemon kb review set-policy`)
-//! and nothing else. The KB socket the editor talks to does not serve them,
+//! commands, the review-policy command (`mae-daemon kb review set-policy`),
+//! `kb rename` and `kb set-writers`, and nothing else. The KB socket the editor talks to does not serve them,
 //! and no MCP tool or Scheme primitive calls them (CLAUDE.md principle #16: a
 //! control that bounds who may read a KB, or who reviews it, is not on the
 //! agent's surface).
@@ -180,6 +180,13 @@ mod unix {
         let p = &req["params"];
         let text = |k: &str| p[k].as_str().map(str::to_string);
         let kb_id = text("kb_id").ok_or("kb_id is required")?;
+        // Who the CLI says is acting, recorded with the change: a plausible
+        // login name, never free text (`operator_user::plausible`).
+        let os_user = || {
+            text("os_user")
+                .filter(|u| crate::operator_user::plausible(u))
+                .ok_or("os_user is required, as a login name")
+        };
         let identity = || {
             store
                 .signer()
@@ -222,9 +229,7 @@ mod unix {
             // listener an agent can reach). `policy` is the object
             // `kb/review.set_policy` takes, validated the same way.
             "review.set_policy" => {
-                let os_user = text("os_user")
-                    .filter(|u| crate::operator_user::plausible(u))
-                    .ok_or("os_user is required, as a login name")?;
+                let os_user = os_user()?;
                 let mut params = p["policy"].clone();
                 let Some(obj) = params.as_object_mut() else {
                     return Err("policy must be a JSON object".into());
@@ -239,6 +244,19 @@ mod unix {
                 let title = text("title").ok_or("title is required")?;
                 let id: Arc<mae_mcp::identity::Identity> = identity()?;
                 operator_rename_live(store, bc, &id, &kb_id, &title).await
+            }
+            // G1.2: make a KB this daemon owns read-only, or writable again.
+            // Read-only takes effect for every write once this answers.
+            "kb.set_writers" => {
+                let read_only = match p["writers"].as_str() {
+                    Some("none") => true,
+                    Some("members") => false,
+                    _ => return Err("writers must be none or members".into()),
+                };
+                let os_user = os_user()?;
+                let id: Arc<mae_mcp::identity::Identity> = identity()?;
+                crate::collab_handler::operator_set_writers(store, &id, &kb_id, read_only, &os_user)
+                    .await
             }
             other => Err(format!("unknown operator method '{other}'")),
         }

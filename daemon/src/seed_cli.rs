@@ -64,6 +64,7 @@ pub(crate) async fn run_kb(config: &DaemonConfig, rest: &[String]) -> i32 {
         Some("import") => crate::import_cli::run(config, &rest[1..]).await,
         Some("member") => crate::member_cli::run(config, &rest[1..]).await,
         Some("rename") => crate::rename_cli::run(config, &rest[1..]).await,
+        Some("set-writers") => crate::writers_cli::run(config, &rest[1..]).await,
         Some("anchor") => crate::anchor_cli::run(config, &rest[1..]).await,
         Some("history") => crate::history_cli::run(config, &rest[1..]).await,
         Some("review") => crate::review_cli::run(Some(config), &rest[1..]).await,

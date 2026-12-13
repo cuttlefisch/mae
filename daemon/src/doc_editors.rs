@@ -244,6 +244,30 @@ pub fn verified_signer(header: Option<&serde_json::Value>) -> Option<&str> {
     header?.get("author")?.as_str()
 }
 
+/// Whether `by` may write a KB the operator made read-only (G1.2): only the
+/// KB's seed, the operator's own membership and rename commands (which change
+/// who may read it and what it is called, not its content) and the schema
+/// migrations that rewrite every document unchanged. Exhaustive, with no
+/// wildcard, so a new writer is a decision made here, never a default.
+pub fn writes_read_only_kbs(by: &Attribution<'_>) -> bool {
+    match by {
+        Attribution::Internal(w) => match w {
+            InternalWriter::Seed
+            | InternalWriter::OperatorMembership
+            | InternalWriter::OperatorRename
+            | InternalWriter::CollectionMigration
+            | InternalWriter::DocAddressMigration => true,
+            InternalWriter::CheckpointRestore
+            | InternalWriter::ControlSocket
+            | InternalWriter::Scheduler
+            | InternalWriter::HistoryRollback => false,
+        },
+        Attribution::Principal(_) | Attribution::Unauthenticated | Attribution::MeshPeer(_) => {
+            false
+        }
+    }
+}
+
 /// A daemon-internal writer. Recorded (as [`EditorKind::Internal`]) rather than
 /// skipped: a migration or restore that rewrote a node since its last approval is
 /// something ADR-113's working-copy history (D7) must show, and recording it under
