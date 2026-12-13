@@ -1244,12 +1244,21 @@ never sees half of one; an existing `<out>` is never overwritten.
 
 `restore` extracts only what the manifest lists: regular files, each once, all of them, never a
 `-wal`/`-shm`, a symlink or a path outside the directory. `verify` re-hashes every file, runs
-SQLite's `integrity_check`, re-counts each store's nodes, and prints
+SQLite's `integrity_check` on every database, re-counts each store's nodes and each other
+database's rows table by table, and prints
 
 ```
 kb.<name>=<nodes>     one line per store (the daemon's own store is kb.daemon unless a registry row names it)
+db.<file>=<rows>      one line per other database (state, identity-bindings, activity, blobs):
+                      its rows in all tables; each table is compared with the manifest on its own
 identity=<0|1>        1 when the private key loads and matches id_ed25519.pub
 ```
+
+The counts in the manifest are taken on the archived copy, so they are of what a restore gets back.
+A database being written while the backup runs is copied as one consistent state that includes
+every write committed before the copy began, including writes still in its WAL; a test holds this
+against a running writer, and a plain file copy fails it. Archives made before 0.14.297 carry no row
+counts: `verify` checks their databases' hashes and integrity only.
 
 It exits non-zero if any hash, count or integrity check disagrees with the manifest. The lines are
 printed even then, so a failure shows what WAS restored. This is the shape a scheduled restore
@@ -1259,15 +1268,49 @@ rehearsal can check (`validar`-style `key=number` output, a minimum of `identity
 > whatever stores the archive holds the key. Encrypt it before it leaves the host if the storage is
 > not trusted to that level.
 
-**To restore for real:** stop the daemon, `backup restore` into a staging directory, `backup verify`
-it, then put each file back where the manifest's layout says. Delete any `-wal`/`-shm` beside a
-store BEFORE copying it in (a stale WAL is replayed over the restored file on the next open,
-silently re-applying writes the backup did not contain):
+**To restore for real:**
 
-| In the archive | Goes to |
+```bash
+systemctl --user stop mae-daemon                          # or stop the container
+mae-daemon backup restore /backups/mae-2026-06-30.tar /tmp/mae-restore
+mae-daemon backup verify  /tmp/mae-restore                # optional: install verifies again
+mae-daemon backup install /tmp/mae-restore                # onto an empty instance
+mae-daemon backup install /tmp/mae-restore --replace      # over an existing one
+systemctl --user start mae-daemon
+```
+
+`install` puts each file where THIS instance's config says it lives (the table below), never at a
+path recorded in the archive, so a backup from one host installs on another with a different
+layout. It refuses, and writes nothing, when:
+
+- the directory does not pass `verify`;
+- a daemon holds the store lock or answers on the control socket;
+- a target, or a `-wal`/`-shm`/`-journal` beside one, already exists and `--replace` was not given;
+- the archive holds a shape `create` never writes (a file named like a sidecar or a temporary, two
+  files for one target, two stores for one KB).
+
+Every registry row ends up pointing into this instance's `data_dir`: a row left at the backed-up
+host's path would have this daemon open that host's store. Only "no socket" or "connection
+refused" counts as no daemon running; any other error on the socket refuses.
+
+With `--replace`, each existing file and sidecar is moved aside to `<name>.pre-restore-<unix time>`
+(listed on stderr as `set aside: …`), never deleted. Moving the sidecars matters: a stale WAL left
+beside a restored database is replayed over it on the next open, silently re-applying writes the
+backup did not contain. Each file is written owner-only to `<target>.restoring`, synced, and renamed
+into place. If any step fails part way, every file installed so far is removed and every file set
+aside is moved back.
+
+Last, `install` reads back what it installed, from where it installed it: every store's nodes (KB
+stores through the installed registry, as the daemon opens them), every other database's rows, and
+the private key from the identity directory. It prints the same `key=number` lines as `verify` and
+exits 1 if any disagrees with the manifest. The set-aside files stay until you delete them; to roll
+back, stop the daemon and move them back.
+
+| In the archive | `install` puts it at |
 |---|---|
 | `stores/daemon-kb.cozo` | `<data_dir>/daemon-kb.cozo` |
-| `stores/<uuid>.sqlite` | the `db_path` of that uuid's row in the archived `kb-registry.toml` |
+| `stores/<uuid>.sqlite` | `<data_dir>/<uuid>.sqlite`; the registry row's `db_path` is rewritten to it |
+| (a registry row with no store in the backup) | nothing installed; its `db_path` is rewritten to `<data_dir>/<its file name>`, and a file already there is set aside |
 | `kb-registry.toml` | `<data_dir>/kb-registry.toml` |
 | `collab/state.db` | `<collab data_dir>/state.db` |
 | `collab/identity-bindings.db` | `<collab data_dir>/identity-bindings.db` (ADR-098 bindings) |

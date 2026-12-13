@@ -4,6 +4,7 @@
 //! It is the FIRST entry of the archive, so `restore` knows the complete list of
 //! files before it extracts any, and extracts nothing the manifest does not name.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,16 @@ pub(crate) struct StoreEntry {
     pub uuid: Option<String>,
 }
 
+/// A plain SQLite database in the archive (the collab store, the bindings,
+/// the activity record, the attachment index): everything but a KB store.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct DatabaseEntry {
+    /// Archive-relative path of the database (also listed in `files`).
+    pub file: String,
+    /// Rows per table of the archived copy, counted when the backup was taken.
+    pub tables: BTreeMap<String, u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) struct Manifest {
     pub format: String,
@@ -50,6 +61,12 @@ pub(crate) struct Manifest {
     pub files: Vec<FileEntry>,
     /// The KB stores among `files`.
     pub stores: Vec<StoreEntry>,
+    /// The other SQLite databases among `files`, with their row counts.
+    /// Absent from archives made before 0.14.297, which a reader of this
+    /// version still checks through its fixed list; a reader older than this
+    /// field ignores it, so the layout version is unchanged.
+    #[serde(default)]
+    pub databases: Vec<DatabaseEntry>,
     /// Whether the daemon's private identity key is among `files`.
     pub identity: bool,
 }
@@ -82,6 +99,18 @@ impl Manifest {
                     "store {} names a file the manifest does not list",
                     s.key
                 ));
+            }
+        }
+        let mut dbs = std::collections::HashSet::new();
+        for d in &m.databases {
+            if !seen.contains(d.file.as_str()) {
+                return Err(format!(
+                    "database {} is not a file the manifest lists",
+                    d.file
+                ));
+            }
+            if !dbs.insert(d.file.as_str()) || m.stores.iter().any(|s| s.file == d.file) {
+                return Err(format!("manifest lists database {} twice", d.file));
             }
         }
         Ok(m)

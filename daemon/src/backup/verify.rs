@@ -1,6 +1,8 @@
 //! `mae-daemon backup verify <dir>`: prove a restored backup is usable.
 //!
-//! Prints one `key=number` line per KB store (`kb.<name>=<nodes>`) and
+//! Prints one `key=number` line per KB store (`kb.<name>=<nodes>`), one per
+//! other database (`db.<file>=<rows in all its tables>`, every table compared
+//! on its own) and
 //! `identity=<0|1>`, the format a restore rehearsal reads. Exits non-zero if
 //! anything disagrees with the manifest the archive carried. A count that
 //! merely printed would let a truncated or corrupt store pass as long as it
@@ -8,13 +10,16 @@
 //!
 //! Order matters: every file is hashed BEFORE any store is opened, because a
 //! Cozo open rewrites the file header (it switches the database to WAL mode).
+//! Nodes are counted on a scratch snapshot of each store for the same reason,
+//! so `verify` leaves every file as it found it and can be run again, and
+//! `install` (which verifies first) can follow it.
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use mae_mcp::identity::{Identity, PublicKey};
 
-use super::create::count_nodes;
+use super::create::count_nodes_unchanged;
 use super::manifest::{self, Manifest, IDENTITY_DIR, MANIFEST_PATH};
 
 /// What `verify` found: the lines to print and every disagreement.
@@ -47,7 +52,7 @@ pub(crate) fn verify(dir: &Path) -> Result<Report, String> {
             ));
             continue;
         }
-        match count_nodes(&dir.join(&store.file)) {
+        match count_nodes_unchanged(&dir.join(&store.file)) {
             Ok(n) => {
                 report.lines.push(format!("{}={n}", store.key));
                 if n != store.nodes {
@@ -60,6 +65,7 @@ pub(crate) fn verify(dir: &Path) -> Result<Report, String> {
             Err(e) => report.problems.push(format!("{}: {e}", store.key)),
         }
     }
+    check_rows(&m, dir, &bad, &mut report);
     let identity = check_identity(&m, dir, &mut report.problems);
     report
         .lines
@@ -81,18 +87,65 @@ fn check_hashes<'m>(m: &'m Manifest, dir: &Path, problems: &mut Vec<String>) -> 
     bad
 }
 
+/// Every table of every database the manifest counted, against its count.
+/// A database that failed its hash or integrity check is not counted: its
+/// failure is already recorded.
+fn check_rows(m: &Manifest, dir: &Path, bad: &HashSet<&str>, report: &mut Report) {
+    for db in &m.databases {
+        if bad.contains(db.file.as_str()) {
+            report.problems.push(format!(
+                "{}: not counted (failed its hash or integrity check)",
+                db.file
+            ));
+            continue;
+        }
+        let got = match super::rows::count_rows(&dir.join(&db.file)) {
+            Ok(got) => got,
+            Err(e) => {
+                report.problems.push(format!("{}: {e}", db.file));
+                continue;
+            }
+        };
+        let total: u64 = got.values().sum();
+        report
+            .lines
+            .push(format!("{}={total}", super::rows::db_key(&db.file)));
+        for (table, rows) in &got {
+            match db.tables.get(table) {
+                Some(want) if want == rows => {}
+                Some(want) => report.problems.push(format!(
+                    "{} {table}: {rows} rows restored, {want} when backed up",
+                    db.file
+                )),
+                None => report.problems.push(format!(
+                    "{} {table}: a table the backup did not have",
+                    db.file
+                )),
+            }
+        }
+        for table in db.tables.keys().filter(|t| !got.contains_key(*t)) {
+            report.problems.push(format!(
+                "{} {table}: in the backup, missing from the restore",
+                db.file
+            ));
+        }
+    }
+}
+
 /// `PRAGMA integrity_check` on every SQLite file, read-only; the paths that
-/// fail it.
+/// fail it. The databases come from the manifest; the fixed paths after them
+/// cover archives made before the manifest listed its databases.
 fn check_sqlite_integrity<'m>(
     m: &'m Manifest,
     dir: &Path,
     problems: &mut Vec<String>,
 ) -> HashSet<&'m str> {
     let mut bad = HashSet::new();
-    let sqlite_files = m
+    let mut sqlite_files: Vec<&str> = m
         .stores
         .iter()
         .map(|s| s.file.as_str())
+        .chain(m.databases.iter().map(|d| d.file.as_str()))
         .chain(m.file("collab/state.db").map(|f| f.path.as_str()))
         .chain(
             m.file(&format!(
@@ -102,9 +155,16 @@ fn check_sqlite_integrity<'m>(
             .map(|f| f.path.as_str()),
         )
         .chain(
+            m.file(&format!("collab/{}", mae_daemon::activity::DB_FILE))
+                .map(|f| f.path.as_str()),
+        )
+        .chain(
             m.file(&super::blobs::db_archive_path())
                 .map(|f| f.path.as_str()),
-        );
+        )
+        .collect();
+    let mut once = HashSet::new();
+    sqlite_files.retain(|p| once.insert(*p));
     for path in sqlite_files {
         if let Err(e) = integrity_ok(&dir.join(path)) {
             problems.push(format!("{path}: {e}"));
