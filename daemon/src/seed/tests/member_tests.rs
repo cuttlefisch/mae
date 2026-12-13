@@ -239,6 +239,7 @@ async fn a_running_daemon_takes_membership_changes_on_its_operator_socket() {
         listener,
         std::sync::Arc::clone(&store),
         bc.clone(),
+        None,
     ));
 
     let editor_a = Identity::generate("editor-a");

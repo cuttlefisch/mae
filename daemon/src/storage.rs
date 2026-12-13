@@ -88,6 +88,11 @@ pub enum StorageError {
     KbReadOnly {
         kb_id: String,
     },
+    /// KB `kb_id` cannot be made writable now: a seed update is running on
+    /// it and relies on nothing else writing it until it finishes (G1.1a).
+    ReadOnlyPinned {
+        kb_id: String,
+    },
     /// A session's write to `kbc:{kb_id}` would change the KB's node list while
     /// the hub requires signed ops: the node list changes only through a signed
     /// manifest op (ADR-036 Amendment 2, G3). Refused whole, before it is
@@ -181,6 +186,11 @@ impl std::fmt::Display for StorageError {
                 f,
                 "KB '{kb_id}' is read-only: its content changes only through its seed \
                  (mae-daemon kb set-writers)"
+            ),
+            Self::ReadOnlyPinned { kb_id } => write!(
+                f,
+                "KB '{kb_id}' stays read-only while a seed update runs on it: try again \
+                 when it finishes"
             ),
             Self::UnsignedNodeListChange { kb_id } => write!(
                 f,
@@ -557,6 +567,13 @@ pub trait StorageBackend: Send + Sync {
         _kb_id: &str,
     ) -> Result<Option<(SeedRecord, Vec<SeedNodeRow>)>, StorageError> {
         Err(no_seed_tables())
+    }
+
+    /// A seeded KB's provenance record alone, without its node rows. A
+    /// backend without the seed tables answers "not seeded": this is read to
+    /// report, never to decide whether to apply.
+    async fn seed_head(&self, _kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        Ok(None)
     }
 
     /// One seeded node's row.
@@ -1257,6 +1274,10 @@ impl StorageBackend for SqliteBackend {
         kb_id: &str,
     ) -> Result<Option<(SeedRecord, Vec<SeedNodeRow>)>, StorageError> {
         seed_record::load(&self.pool.lock_primary(), kb_id)
+    }
+
+    async fn seed_head(&self, kb_id: &str) -> Result<Option<SeedRecord>, StorageError> {
+        seed_record::load_head(&self.pool.lock_primary(), kb_id)
     }
 
     async fn seed_node(

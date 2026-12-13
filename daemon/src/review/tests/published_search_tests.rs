@@ -238,9 +238,29 @@ async fn published_search_answers_in_its_fixtures_shape() {
     assert_eq!(
         caps,
         json!({"kb_id": KB, "encryption": "none", "searchable": true, "floor_map": false,
-            "read_only": false})
+            "read_only": false, "seed": null})
     );
     assert_shape("capabilities", &example_result(&f, 3), &caps);
+    // A seeded KB: the seed tracks the working copy, so its editor is told
+    // what it was seeded from and its reader, who sees only published
+    // revisions, is not.
+    let record = crate::storage::SeedRecord {
+        kb_id: KB.into(),
+        plan_hash: "p".repeat(64),
+        contract: "c".into(),
+        repo: "/r".into(),
+        rev: "v9".into(),
+        commit: "9".repeat(40),
+        tree: "t".repeat(40),
+        excluded: Vec::new(),
+        started_at: 1,
+        applied_at: None,
+    };
+    env.store.seed_insert(&record, &[]).await.unwrap();
+    env.store.seed_complete(KB, 2).await.unwrap();
+    let caps_of = |who| call(&env, who, "kb/query.capabilities", json!({"kb_id": KB}));
+    assert_eq!(caps_of(&env.viewer).await.unwrap()["seed"], json!(null));
+    assert_eq!(caps_of(&env.editor).await.unwrap()["seed"]["rev"], "v9");
     let off = super::env().await;
     let working = find(&off, &off.editor, "title", Some("published"))
         .await

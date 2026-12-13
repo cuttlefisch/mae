@@ -159,7 +159,8 @@
           "encryption": "none",
           "searchable": true,
           "floor_map": false,
-          "read_only": false
+          "read_only": false,
+          "seed": null
         }
       }
     }
@@ -170,7 +171,7 @@
     "results[].title": "The frozen revision's title, never the working copy's.",
     "total": "Nodes with an in-force revision in this KB.",
     "unavailable": "In-force revisions the scan examined whose frozen source no longer matches its record (a daemon fault, logged): counted in scanned, never matched. kb/query.list {view: published} lists the same ones as unavailable.",
-    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise. `floor_map` is whether kb/query.floor_model would serve this caller a model of the KB: false for a reader, whom the model is refused. `read_only` is whether the operator made the KB read-only (`mae-daemon kb set-writers --none`): every content write is then refused with kind kb_read_only; see docs/verification/fixtures/kb-writers/read_only.json.",
+    "capabilities": "Example 3 is the search-relevant part of kb/query.capabilities. On the HTTPS listener it also carries `home_node` when the operator declared one that this caller can open (ADR-119 Amendment 2 B3); absent otherwise. `floor_map` is whether kb/query.floor_model would serve this caller a model of the KB: false for a reader, whom the model is refused. `read_only` is whether the operator made the KB read-only (`mae-daemon kb set-writers --none`): every content write is then refused with kind kb_read_only; see docs/verification/fixtures/kb-writers/read_only.json. `seed` is what the KB was last seeded from, or null for a KB no seed made; see docs/verification/fixtures/kb-seed/capabilities_seeded.json.",
     "results[].excerpt": "Plain text around the first match in the body, cut at spaces, with … where it is cut; the body's start when the page matched by its title or a tag only.",
     "results[].highlight": "The excerpt split as {before, match, after}; null when the page matched by its title or a tag only.",
     "matched": "Hits among the revisions examined, over every page of the answer.",

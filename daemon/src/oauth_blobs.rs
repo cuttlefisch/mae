@@ -385,6 +385,13 @@ fn refusal(denied: Denied) -> Response<Full<Bytes>> {
                 Some("editor"),
             ),
         ),
+        Denied::ReadOnly => kinded_response(
+            StatusCode::FORBIDDEN,
+            "access_denied",
+            McpError::kb_read_only(
+                "this KB is read-only: its content changes only through its seed".to_string(),
+            ),
+        ),
         Denied::E2eUnsupported => kinded_response(
             StatusCode::CONFLICT,
             "conflict",
@@ -509,12 +516,29 @@ async fn upload(
             ),
         ));
     }
+    // The gate read the setting before the body arrived. Held from here to
+    // the commit: a KB made read-only meanwhile takes nothing, and one made
+    // read-only during the commit waits for it.
+    let Some(docs) = listener.doc_store.as_ref() else {
+        return boxed(refusal(Denied::Hidden));
+    };
+    let writable = match docs.hold_writable(kb).await {
+        Ok(Some(hold)) => hold,
+        Ok(None) => return boxed(refusal(Denied::ReadOnly)),
+        Err(e) => {
+            tracing::warn!(kb, error = %e, "blob upload: read-only setting unreadable");
+            return boxed(internal_fault());
+        }
+    };
     let charge = charge_for(
         listener.quota.as_ref(),
         &principal.principal,
         routes.limits.default_storage_bytes,
     );
     let stored = process_and_commit(routes, kb, received, charge).await;
+    // Released before anything else reads the setting: the lock is fair, so
+    // this task reading it again while a change waits would never return.
+    drop(writable);
     boxed(match stored {
         Ok(meta) => {
             // ADR-120: the blob the upload stored, by the address the daemon chose.

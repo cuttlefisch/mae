@@ -89,7 +89,7 @@ async fn restore_refuses_a_held_store() {
     );
 }
 
-fn git(dir: &Path, a: &[&str]) -> String {
+pub(super) fn git(dir: &Path, a: &[&str]) -> String {
     let out = Command::new("git")
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -112,7 +112,7 @@ fn git(dir: &Path, a: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-const PAGE: &str = ":PROPERTIES:\n:ID: 0b000000-0000-4000-8000-000000000001\n:Zed: z\n:Alpha: a\n:END:\n#+title: Page\nBody.\n";
+pub(super) const PAGE: &str = ":PROPERTIES:\n:ID: 0b000000-0000-4000-8000-000000000001\n:Zed: z\n:Alpha: a\n:END:\n#+title: Page\nBody.\n";
 
 /// The CLI: apply with the reviewed hash, re-run (no-op), refuse a wrong hash,
 /// then export the file back byte for byte.
@@ -165,7 +165,7 @@ async fn the_cli_applies_reruns_and_exports() {
     );
 }
 
-const PAGE_V2: &str = ":PROPERTIES:\n:ID: 0b000000-0000-4000-8000-000000000001\n:Zed: z\n:Alpha: a\n:END:\n#+title: Page, revised\nBody, revised.\n";
+pub(super) const PAGE_V2: &str = ":PROPERTIES:\n:ID: 0b000000-0000-4000-8000-000000000001\n:Zed: z\n:Alpha: a\n:END:\n#+title: Page, revised\nBody, revised.\n";
 
 /// The refresh procedure end to end: seed v1, then `--update --dry-run` of v2
 /// (which writes nothing), the update with a wrong hash (refused), with the

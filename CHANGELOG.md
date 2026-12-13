@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.299] - 2026-12-13
+
+
+
+
+### Audit
+
+- Record the seed-update test scenario and the storage error formatter ([9874b3e](https://github.com/cuttlefisch/mae/commit/9874b3e987ef405202ae86ec2f8a68b3673cd84a))
+
+### Daemon
+
+- Kb seed --update runs on the running daemon for a read-only KB (G1.1a) ([dfbec29](https://github.com/cuttlefisch/mae/commit/dfbec296ccdc31e3ad15f0ed79012f4d7d49cc2a))
+- Hold a live seed update's KB read-only, and fix the review's findings ([7b34c2e](https://github.com/cuttlefisch/mae/commit/7b34c2e9395847b5e7b549dc43d11bc8d3f1ff88))
+- An upload to a read-only KB is refused as read-only, approvers included ([eaa33ab](https://github.com/cuttlefisch/mae/commit/eaa33abee25fd3e2326606472bca685f7c0236e7))
+- An upload holds its KB writable from its body to its commit ([93c9568](https://github.com/cuttlefisch/mae/commit/93c9568791dac715a94f07ade32a1691dc56b09a))
+- Release an upload's writable hold as soon as it commits ([d501f6e](https://github.com/cuttlefisch/mae/commit/d501f6ee9e2be543d6bda98a22568f78fd1116d4))
+
 ## [0.14.298] - 2026-12-13
 
 
@@ -15,6 +32,10 @@ All notable changes to this project will be documented in this file.
 
 - The awareness case sends an awareness state ([b39649e](https://github.com/cuttlefisch/mae/commit/b39649efd4b315e55b17de5d7ad50683c26ca67c))
 - Send the awareness case as a notification ([51adcde](https://github.com/cuttlefisch/mae/commit/51adcded8df6dd9c6071cee86ec51edfcd2e9ff7))
+
+### Miscellaneous
+
+- Bump version to 0.14.298 ([c96dc49](https://github.com/cuttlefisch/mae/commit/c96dc49abb3922bc17d106176c48a9bcba8b8c7b))
 
 ### Daemon
 
