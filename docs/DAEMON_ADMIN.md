@@ -643,7 +643,10 @@ are not counting or the log fails its check (a row the log does not account for 
 
 **Monitor with `status`, never with the absence of events.** A quiet pass records no event, so a
 stretch with no `directory.pass` event means nothing: the sync may be healthy, or may not be running
-at all. Only `directory status`'s exit code says the grants are counting.
+at all. Only `directory status`'s exit code says the grants are counting. Infra's monitor runs it on
+an interval and alerts a person on any non-zero exit: that covers a stopped sync, a refused file, and
+a grant row written into the database by hand, which the log does not account for and which the
+next pass would otherwise load.
 
 #### Error kinds
 

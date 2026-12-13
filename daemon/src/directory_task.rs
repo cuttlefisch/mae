@@ -353,6 +353,43 @@ mod tests {
 
     /// A quiet pass records nothing; a refused one, or one that flips the
     /// grants on or off, records its pass.
+    /// `directory status` exits 1 on a row the log does not account for, so
+    /// a monitor alerting on its exit pages someone for an injected grant;
+    /// and 0 on the same store before the row was written.
+    #[test]
+    fn status_fails_on_a_row_the_log_does_not_account_for() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = dir.path().join("groups.json");
+        let body = json!({"schema": 1, "groups": {"readers": [{"iss": "https://idp.example", "sub": "alice"}]}});
+        std::fs::write(&file, body.to_string()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut config = DaemonConfig::default();
+        config.collab.storage.data_dir = Some(dir.path().join("collab"));
+        config.directory = directory::DirectorySettings {
+            file: Some(file),
+            interval_secs: Some(60),
+            max_source_age_secs: Some(3600),
+            kbs: [("kb-a".to_string(), vec!["readers".to_string()])].into(),
+        };
+        let db = config
+            .resolve_collab_data_dir()
+            .join(directory::GRANTS_FILE);
+        let store = GrantStore::open(&db).unwrap();
+        directory::run_pass(&store, &config.directory, directory::unix_now()).unwrap();
+        let status = || run_cli(&config, &["status".to_string()]);
+        assert_eq!(status(), 0, "a good pass and a consistent log");
+
+        let raw = sqlite::Connection::open(&db).unwrap();
+        raw.execute(
+            "INSERT INTO directory_readers (kb_id, issuer, subject, group_id, run_id, granted_at) \
+             VALUES ('kb-a', 'https://idp.example', 'mallory', 'readers', 'forged', 0)",
+        )
+        .unwrap();
+        assert_eq!(status(), 1, "a row the log does not account for");
+    }
+
     #[test]
     fn a_pass_that_failed_before_its_outcome_is_still_an_event() {
         let ev = failure_event("store_failed", "disk full", true, 7);

@@ -291,3 +291,14 @@ file = "daemon/src/directory/store.rs"
 find = '''            let _ = conn.execute("ROLLBACK");
             self.conn.clear_poison();'''
 replace = '''            self.conn.clear_poison();'''
+
+[[mutant]]
+id = "directory-grants/status-ignores-the-log"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(status_fails_on_a_row_the_log_does_not_account_for)"
+ref = "G5.7: directory status exits 1 on a row the log does not account for"
+[[mutant.edit]]
+file = "daemon/src/directory_task.rs"
+find = '''    i32::from(!(health.healthy && log.is_ok()))'''
+replace = '''    i32::from(!health.healthy)'''
