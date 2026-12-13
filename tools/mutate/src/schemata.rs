@@ -2,7 +2,7 @@
 //! a runtime switch, so one build serves all of them and each verdict costs a
 //! test run alone. The technique is Untch, Offutt and Harrold's (ISSTA 1993).
 //!
-//! **A wrapper changes nothing while its switch is off.** An edit's change is
+//! **A wrapper keeps the code's meaning while its switch is off.** An edit's change is
 //! the part of its anchor its replacement does not share (common prefix and
 //! suffix removed). The wrapper replaces the smallest syntax node enclosing
 //! that change, an expression or a run of statements in one block, and
@@ -12,6 +12,16 @@
 //! the original. A whole node is one operand wherever it stands, so wrapping
 //! it never regroups the code around it (a fragment such as `2 - 1` out of
 //! `x - 2 - 1` would).
+//!
+//! **One difference is inherent, and stated.** The body of an `if` is a
+//! temporary scope in Rust (as is a `match` arm, a closure body, the right of
+//! `&&`: every construct that picks one branch to run), so a temporary created
+//! inside a wrapped node is dropped at the end of the wrapper rather than of
+//! the enclosing statement. A value that borrows one no longer compiles, and
+//! that mutant builds alone (below). One that does not borrow it only drops
+//! sooner: a lock guard, say, released a little earlier. The check that every
+//! wrapper is inert runs each mutant's tests with every switch off, so a
+//! difference those tests can see sends the session back to building alone.
 //!
 //! Some nodes are never wrapped, and the enclosing one is taken instead:
 //! - a place an enclosing expression borrows, mutates or matches on (the
@@ -696,10 +706,12 @@ pub fn error_locations(output: &str, cwd: &Path) -> Option<Vec<(PathBuf, usize)>
             if in_error && !located {
                 return None;
             }
-            // cargo's closing summary names no source location.
+            // The closing summaries (cargo's, rustc's, nextest's) name no
+            // source location.
             let summary = line.starts_with("error: could not compile")
                 || line.starts_with("error: aborting")
-                || line.starts_with("error: build failed");
+                || line.starts_with("error: build failed")
+                || line.starts_with("error: command `");
             in_error = line.starts_with("error") && !summary;
             located = !in_error;
             continue;

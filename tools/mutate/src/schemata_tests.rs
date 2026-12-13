@@ -289,6 +289,14 @@ fn only_errors_with_a_location_are_placed() {
         error_locations("error: linking with `cc` failed\n", cwd),
         None
     );
+    // nextest's closing line after a failed build is a summary, not an error
+    // with no location.
+    let nextest = "error[E0716]: temporary value dropped while borrowed\n   --> src/a.rs:4:2\n\
+                   error: command `/usr/bin/cargo test --no-run` exited with code 101\n";
+    assert_eq!(
+        error_locations(nextest, cwd),
+        Some(vec![(PathBuf::from("/r/daemon/src/a.rs"), 4)])
+    );
 }
 
 #[test]
