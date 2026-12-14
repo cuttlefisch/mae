@@ -716,6 +716,7 @@ async fn spawn_oauth_listener(
         principal_claim: config.oauth.principal_claim.clone(),
         groups_claim: config.oauth.groups_claim.clone(),
         allowed_groups: config.oauth.allowed_groups.clone(),
+        person_groups: config.oauth.person_groups.clone().into(),
         jwks_url: config.oauth.jwks_url.clone(),
         jwks_ca_file: config.oauth.jwks_ca_file.clone(),
         issuer: config.oauth.issuer.clone(),

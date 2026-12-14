@@ -159,7 +159,7 @@ fn only_a_key_fingerprint_can_be_bound() {
 fn a_subject_spelling_a_fingerprint_is_not_that_member() {
     let store = BindingStore::open_memory().unwrap();
     let member = fp();
-    let vp = resolve(idp(ISS, &member), Some(&store)).unwrap();
+    let vp = resolve(idp(ISS, &member), Some(&store), &[]).unwrap();
     assert_eq!(vp.credential, Credential::IdpUnbound);
     assert_ne!(vp.principal, member);
     assert!(!vp.principal.starts_with("SHA256:"));
@@ -192,7 +192,7 @@ fn only_an_idp_session_on_a_person_binding_is_a_person() {
         )
         .unwrap();
 
-    let alice = resolve(idp(ISS, "alice"), Some(&store)).unwrap();
+    let alice = resolve(idp(ISS, "alice"), Some(&store), &[]).unwrap();
     assert_eq!(
         (alice.principal.as_str(), alice.credential, alice.kind),
         (
@@ -201,14 +201,14 @@ fn only_an_idp_session_on_a_person_binding_is_a_person() {
             PrincipalKind::Person
         )
     );
-    let bob = resolve(idp(ISS, "bob"), Some(&store)).unwrap();
+    let bob = resolve(idp(ISS, "bob"), Some(&store), &[]).unwrap();
     assert_eq!(
         (bob.principal.as_str(), bob.kind),
         (plain.as_str(), PrincipalKind::Agent)
     );
     // The flagged key presented by a self-issued token: an agent in that
     // person's editor signs with the same key, and has no IdP sign-in.
-    let agent = resolve(self_issued(&flagged), Some(&store)).unwrap();
+    let agent = resolve(self_issued(&flagged), Some(&store), &[]).unwrap();
     assert_eq!(
         (agent.credential, agent.kind),
         (Credential::SelfIssued, PrincipalKind::Agent)
@@ -233,7 +233,7 @@ fn a_self_issued_token_is_never_resolved_through_the_table() {
             1,
         )
         .unwrap();
-    let vp = resolve(self_issued(&mine), Some(&store)).unwrap();
+    let vp = resolve(self_issued(&mine), Some(&store), &[]).unwrap();
     assert_eq!(
         (vp.principal.as_str(), vp.credential, vp.kind),
         (mine.as_str(), Credential::SelfIssued, PrincipalKind::Agent)
@@ -243,7 +243,7 @@ fn a_self_issued_token_is_never_resolved_through_the_table() {
 /// No table (it failed to open): every external token stays unbound.
 #[test]
 fn without_a_table_every_idp_token_is_unbound() {
-    let vp = resolve(idp(ISS, "alice"), None).unwrap();
+    let vp = resolve(idp(ISS, "alice"), None, &[]).unwrap();
     assert_eq!(vp.credential, Credential::IdpUnbound);
 }
 
@@ -260,7 +260,7 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
         .bind(ISS, "alice", &a, BoundBy::Admin, &op(), 1)
         .unwrap();
     assert_eq!(
-        resolve(idp(ISS, "alice"), Some(&listener_side))
+        resolve(idp(ISS, "alice"), Some(&listener_side), &[])
             .unwrap()
             .principal,
         a
@@ -274,7 +274,7 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
         )
         .unwrap();
     assert_eq!(
-        resolve(idp(ISS, "alice"), Some(&listener_side))
+        resolve(idp(ISS, "alice"), Some(&listener_side), &[])
             .unwrap()
             .kind,
         PrincipalKind::Person
@@ -289,7 +289,7 @@ fn an_unbind_by_another_connection_holds_on_the_next_resolution() {
             1,
         )
         .unwrap();
-    let after = resolve(idp(ISS, "alice"), Some(&listener_side)).unwrap();
+    let after = resolve(idp(ISS, "alice"), Some(&listener_side), &[]).unwrap();
     assert_eq!(after.credential, Credential::IdpUnbound);
     assert_ne!(after.principal, a);
 }
@@ -366,10 +366,129 @@ async fn a_held_store_does_not_stall_the_runtime() {
     let lookup = tokio::spawn(resolve_off_runtime(
         idp(ISS, "alice"),
         Some(std::sync::Arc::clone(&store)),
+        Vec::new().into(),
     ));
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     let ticked = t.elapsed();
     assert!(ticked < HOLD / 2, "the runtime stalled for {ticked:?}");
     assert_eq!(lookup.await.unwrap().unwrap().principal, a);
     holder.join().unwrap();
+}
+
+/// An IdP sign-in carrying `groups`.
+fn signed_in(subject: &str, groups: &[&str]) -> ValidatedPrincipal {
+    ValidatedPrincipal {
+        sign_in: Some(crate::sign_in::SignIn {
+            groups: groups.iter().map(|g| g.to_string()).collect(),
+            ..Default::default()
+        }),
+        ..idp(ISS, subject)
+    }
+}
+
+/// With `person_groups` configured (C3 as amended 2026-12-14), the token's
+/// groups decide on every request and the stored flag never does: a flagged
+/// person outside the group is an agent, an unflagged binding inside it is a
+/// person, and leaving the group makes an agent on the next token. Each
+/// change the daemon sees is written to the flag and logged as the daemon's.
+/// Kills: reading the flag in that mode, matching a group by prefix, a person
+/// without a sign-in.
+#[test]
+fn with_person_groups_the_token_decides_and_the_flag_follows() {
+    let store = BindingStore::open_memory().unwrap();
+    let people = ["mae-people".to_string()];
+    let (a, b) = (fp(), fp());
+    store
+        .bind(ISS, "alice", &a, BoundBy::Proof, &op(), 1)
+        .unwrap();
+    store
+        .bind(ISS, "bob", &b, BoundBy::Proof, &op(), 1)
+        .unwrap();
+    let sel = Selector::Fingerprint(b.clone());
+    store
+        .set_kind(&sel, PrincipalKind::Person, &op(), 2)
+        .unwrap();
+    // Each step a throttle period after the last, so every change is recorded.
+    let t = std::cell::Cell::new(1_000_000);
+    let kind = |vp: ValidatedPrincipal| {
+        t.set(t.get() + OBSERVE_EVERY_SECS);
+        resolve_at(vp, Some(&store), &people, t.get()).unwrap().kind
+    };
+    let stored = |f: &str| {
+        let all = store.list().unwrap();
+        all.into_iter().find(|x| x.fingerprint == f).unwrap().kind
+    };
+
+    assert_eq!(
+        kind(signed_in("alice", &["staff", "mae-people"])),
+        PrincipalKind::Person
+    );
+    assert_eq!(stored(&a), PrincipalKind::Person);
+    // Flagged a person by an operator, but the token shows no people group.
+    assert_eq!(kind(signed_in("bob", &["staff"])), PrincipalKind::Agent);
+    assert_eq!(stored(&b), PrincipalKind::Agent);
+    // A group that only starts like the people group, and no sign-in at all.
+    assert_eq!(
+        kind(signed_in("alice", &["mae-people-x"])),
+        PrincipalKind::Agent
+    );
+    assert_eq!(kind(idp(ISS, "alice")), PrincipalKind::Agent);
+    assert_eq!(stored(&a), PrincipalKind::Agent);
+    // The person's key through a self-issued token: never a person.
+    let agent = resolve(self_issued(&a), Some(&store), &people).unwrap();
+    assert_eq!(agent.kind, PrincipalKind::Agent);
+
+    let daemon: Vec<_> = store
+        .log()
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.actor_kind == "daemon" && e.action == "set_kind")
+        .map(|e| (e.subject, e.kind_after.unwrap_or_default()))
+        .collect();
+    let want = [("alice", "person"), ("bob", "agent"), ("alice", "agent")];
+    let want: Vec<_> = want
+        .iter()
+        .map(|(s, k)| (s.to_string(), k.to_string()))
+        .collect();
+    assert_eq!(
+        daemon, want,
+        "one daemon entry per change seen, none for a repeat"
+    );
+    let entries = store.log().unwrap();
+    assert!(log::verify(&entries).is_ok(), "the chain still verifies");
+    assert!(log::check_table(&entries, &store.list().unwrap()).is_ok());
+}
+
+/// A subject presenting tokens with and without the people group in turn is
+/// a person or an agent by each token, every time, but the chained log gets
+/// one daemon entry per throttle period, not one per request. Kills: the
+/// throttle dropped (an unbounded log), or the throttle applied to the
+/// request's own kind.
+#[test]
+fn a_flapping_subject_writes_the_log_once_per_period() {
+    let store = BindingStore::open_memory().unwrap();
+    let people = ["mae-people".to_string()];
+    store
+        .bind(ISS, "alice", &fp(), BoundBy::Proof, &op(), 1)
+        .unwrap();
+    let start = 1_000_000;
+    for i in 0..20 {
+        let (groups, want) = match i % 2 {
+            0 => (&["mae-people"][..], PrincipalKind::Person),
+            _ => (&["staff"][..], PrincipalKind::Agent),
+        };
+        let vp = resolve_at(signed_in("alice", groups), Some(&store), &people, start + i).unwrap();
+        assert_eq!(vp.kind, want, "request {i}");
+    }
+    let daemon = |store: &BindingStore| {
+        let log = store.log().unwrap();
+        log.iter()
+            .filter(|e| e.actor_kind == "daemon" && e.action == "set_kind")
+            .count()
+    };
+    assert_eq!(daemon(&store), 1);
+    // A period later, the next change is recorded again.
+    let later = start + OBSERVE_EVERY_SECS + 19;
+    resolve_at(signed_in("alice", &["staff"]), Some(&store), &people, later).unwrap();
+    assert_eq!(daemon(&store), 2);
 }

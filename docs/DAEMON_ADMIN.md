@@ -351,6 +351,23 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   not see (another KB's node or headline, or one only a draft holds in the published view) are
   one answer, the same but for the id, and a caller the KB does not admit is refused whatever the
   id. Shapes are the fixture in `docs/verification/fixtures/kb-resolve/`.
+- **`kb/query.get` says where each linked node is, across this daemon's KBs (`targets`).** One
+  entry per id in the answer's `links`, in its order (by id), at most 200 or `kb_query_max_scan_nodes`
+  (`targets_truncated` says when more were linked):
+  - `{"id", "kb_id", "readable": true, "title"}`: exactly one KB the caller can read holds the
+    node, the page's own included. The title is what the caller's own `kb/query.get` of it returns,
+    in the view the page was asked for (the published revision for a reader of a KB with
+    publication review on); it is left out when that answer carries none (an E2E KB).
+  - `{"id", "readable": false}`: no KB the caller can read holds it. Nothing more is said: not
+    whether another KB holds it or none does, not which KB, not its title. A link tells a reader
+    nothing about a KB it cannot read.
+  - `{"id", "readable": true, "ambiguous": [kb_id, …]}`: two or more KBs the caller can read hold
+    it. Only readable KBs are counted.
+
+  Readability is `kb/query.get`'s own decision, made with the caller (membership, directory grants,
+  the published view, a withdrawn KB), never a separate check. The link text a page writes is that
+  page's content and is served with it: a link into a KB with fewer readers should be bare
+  (`[[id:X]]`), or its description shows the reader what it says.
 - **A malformed parameter is refused, not ignored.** A `kb/query.*` parameter that is missing,
   of the wrong type or out of range gets JSON-RPC `-32602` with
   `data: {"kind": "invalid_params", "param": "<name>"}`; `null` counts as absent. Two ranges are
@@ -432,6 +449,12 @@ in `principal_claim` must bind its subjects instead.
 # groups_claim = "groups"                  # where the token lists its groups
 # allowed_groups = ["mae-readers", "staff"] # D4 session gate: ANY ONE of them admits the token (exact match);
 #                                          # empty (default) = no gate. Not applied to self-issued tokens.
+# person_groups = ["mae-people"]           # a bound sign-in is a PERSON when its token carries ANY ONE of
+#                                          # these, read on every request (ADR-098 Amendment 4); the binding's
+#                                          # kind flag then only records it, and `binding set-kind` is refused.
+#                                          # Empty (default) = the flag decides.
+# person_acts_require_second_factor = false # true: every act only a person may perform needs a second factor
+#                                          # within second_factor_max_age_secs, on every KB, whatever its policy
 # second_factor_amr = []                   # amr values that count as a second factor — NO default (below)
 # second_factor_acr = []                   # acr values that count as one (exact match) — NO default
 # second_factor_max_age_secs = 300         # longest sign-in age for a controlled act (ADR-113 E8); >= 60
@@ -518,12 +541,19 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   mae-daemon binding list                       # issuer subject fingerprint kind bound_by bound_at
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
   mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
-  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent  # refused when person_groups is set
   mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
+
+  With `[oauth] person_groups` set, nobody runs `set-kind`: a bound sign-in is a person exactly
+  when its token carries one of those groups, read on every request (ADR-098 Amendment 4). The
+  `kind` column then records what a token showed; the daemon rewrites it when the two differ, at
+  most once per binding every ten minutes, logged with actor `daemon` and command `kind from
+  [oauth] person_groups`. Each request is still decided by its own token. Removing a
+  person from the group at the identity provider makes them an agent on their next token.
 - **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
   `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
   entry records:

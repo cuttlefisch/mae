@@ -2,10 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.307] - 2026-12-14
+
+
+
+
+### Documentation
+
+- Say the recorded kind is rewritten at most every ten minutes ([71243b4](https://github.com/cuttlefisch/mae/commit/71243b4f86e5c9462fc3c5bcdc05fbe5a7a02525))
+
+### Daemon
+
+- Decide who is a person from the token's groups, per request ([aa9a471](https://github.com/cuttlefisch/mae/commit/aa9a47141e16839b7bc194dcfbf9494c820c7b56))
+- Hold every person's act to the floor; bound the recorded kinds ([ee8edaf](https://github.com/cuttlefisch/mae/commit/ee8edafa987e56d951c5ef87372f997c6c133c63))
+
+## [0.14.306] - 2026-12-14
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.306 ([9f24f26](https://github.com/cuttlefisch/mae/commit/9f24f26e617b2e7a1c56a04e5123cd5ba797c002))
+
+### Daemon
+
+- Say on kb/query.get where each linked node is, across KBs ([dc06c60](https://github.com/cuttlefisch/mae/commit/dc06c6042d0c3600b23c5698d312972a100a7f5f))
+
 ## [0.14.305] - 2026-12-14
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.305 ([7c46437](https://github.com/cuttlefisch/mae/commit/7c46437d18e73ba23e295a157e276f832c02a8e3))
 
 ### Daemon
 
