@@ -528,6 +528,17 @@ async fn run_session<R, W>(
 
                 session.touch();
                 session.messages_received += 1;
+                // ADR-098 Amendment 5: a key session's every frame, from a key
+                // still not revoked. A bearer session (the sync socket) is
+                // checked by its driver, which closes with its own code.
+                if let (Some(_), Some(fp)) = (auth_pubkey, auth_principal.as_deref()) {
+                    if let Some(refusal) = doc_store.key_refusal(fp).await {
+                        warn!(session = session_id, principal = fp, "revoked key; ending session");
+                        let resp = JsonRpcResponse::error(serde_json::Value::Null, refusal);
+                        let _ = governor::write_json(&mut writer, &resp, write_timeout).await;
+                        break;
+                    }
+                }
                 match governor.as_ref().map(|g| g.admit(&msg, &session_docs, now_unix())) {
                     None | Some(governor::Admission::Dispatch) => {}
                     Some(governor::Admission::Expired) => {

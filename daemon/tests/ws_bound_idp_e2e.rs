@@ -91,6 +91,11 @@ impl Pilot {
     }
 }
 
+/// The key `token`'s subject is bound to now.
+async fn ws_principal(p: &Pilot, token: &str) -> String {
+    p.probe(token).await.as_str().unwrap().to_string()
+}
+
 /// A fresh member key's fingerprint.
 fn member() -> String {
     Identity::generate("member").fingerprint()
@@ -308,9 +313,11 @@ async fn renewed_session(p: &Pilot) -> (Ws, String) {
     (ws, token)
 }
 
-/// E2: unbinding the subject, then renewing with the same token, closes 4403.
+/// E2 with ADR-098 Amendment 5: unbinding the subject revokes the session's
+/// key, so renewing with the same token closes `4410 key_revoked`, before the
+/// binding is even compared.
 #[tokio::test]
-async fn unbinding_then_renewing_closes_4403() {
+async fn unbinding_then_renewing_closes_4410() {
     let p = pilot(true).await;
     p.bind("alice@idp", &member());
     let (mut ws, token) = renewed_session(&p).await;
@@ -319,16 +326,32 @@ async fn unbinding_then_renewing_closes_4403() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
     )
     .await;
-    assert_eq!(ws.closed().await, (4403, "principal_changed".to_string()));
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
 }
 
-/// E2: rebinding the subject to another key, then renewing, closes 4403.
+/// ADR-098 Amendment 5: any frame after the session's key is revoked closes
+/// `4410`, not only a renewal. Kills: the driver's per-frame check dropped.
+#[tokio::test]
+async fn any_frame_after_the_key_is_revoked_closes_4410() {
+    let p = pilot(true).await;
+    p.bind("alice@idp", &member());
+    let (mut ws, _token) = renewed_session(&p).await;
+    p.unbind("alice@idp");
+    ws.send(json!({"jsonrpc": "2.0", "id": 2, "method": "$/ping"}))
+        .await;
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
+}
+
+/// E2: rebinding the subject to another key, then renewing, closes 4403. The
+/// old key is unrevoked first, so the change of key is what the renewal sees.
 #[tokio::test]
 async fn rebinding_to_another_key_then_renewing_closes_4403() {
     let p = pilot(true).await;
     p.bind("alice@idp", &member());
     let (mut ws, token) = renewed_session(&p).await;
+    let old = ws_principal(&p, &token).await;
     p.unbind("alice@idp");
+    p.cli(&["unrevoke", "--fingerprint", &old]);
     p.bind("alice@idp", &member());
     ws.send(
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
@@ -392,7 +415,8 @@ async fn renew_capped(ws: &mut Ws, id: u64, token: &str) -> u64 {
 }
 
 /// E2: an IdP token living an hour still gets `session/renew_needed` by the
-/// cap, and an unbind made meanwhile is enforced at that renewal (`4403`).
+/// cap, and an unbind made meanwhile is enforced at that renewal (`4410`: the
+/// unbind revoked the key, ADR-098 Amendment 5).
 #[tokio::test]
 async fn the_cap_brings_the_renewal_forward_and_an_unbind_is_enforced_there() {
     let p = pilot_capped(true, Some(CAP), LEAD).await;
@@ -414,7 +438,7 @@ async fn the_cap_brings_the_renewal_forward_and_an_unbind_is_enforced_there() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
     )
     .await;
-    assert_eq!(ws.closed().await, (4403, "principal_changed".to_string()));
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
 }
 
 /// E2: the cap is for bound IdP sessions only. A self-issued session on the

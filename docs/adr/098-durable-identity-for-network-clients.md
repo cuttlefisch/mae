@@ -303,7 +303,8 @@ binding takes an explicit unbind first; binding grants no membership — members
 owner-authored (D4).
 
 The binding table, the person flag (C3) and unbinding are administered by a **local** daemon CLI,
-like the token CLI, never by a network method, an MCP tool or Scheme (principle #16). That CLI may
+like the token CLI, never by a network method, an MCP tool or Scheme (principle #16). *(Amendment 5
+adds one network form: a person removing their own binding, which also revokes the key.)* That CLI may
 also bind **without** proof of possession, for development, tests and recovery: a local operator can
 already mint a token for any fingerprint, so this adds no power. Such a binding is recorded as made
 by the administrator rather than by proof, and the binding list shows which is which (decided
@@ -445,4 +446,36 @@ provider already holds.
   may perform, on every KB, whatever a KB's review policy says.
 - **Default unchanged.** With `person_groups` empty the flag decides, as C3 was first written, so an
   existing deployment changes nothing until it opts in.
+
+## Amendment 5 (2026-12-14): a person can unbind their own key, and unbinding revokes it
+
+*(Owner, 2026-12-14: design the flow so that it works.)* A person whose key is lost or exposed
+could not act on it: unbinding was the local CLI's alone (C2), and an unbind removed only the IdP
+subject's mapping. The same key, held by the agent in their editor, kept every mTLS session and
+every self-issued token it could mint, because neither reads the binding.
+
+- **Unbinding revokes.** Every unbind, by the CLI or the network, also revokes the key, in the same
+  transaction, logged as its own `revoke` entry beside the `unbind`. A revoked key is refused on the
+  collab listener at the handshake and on every frame, on every HTTPS route (`403 key_revoked`), and
+  on the sync socket (close `4410 key_revoked`, and `key_revoked` on a renewal). Nothing binds it
+  again until `mae-daemon binding unrevoke`, which only the local CLI offers, and which is logged as
+  an `unrevoke` entry. A read of the revoked set that fails refuses; it never admits.
+- **The person's own network unbind.** `POST /identity/unbind` with an IdP token and the
+  fingerprint its subject is bound to removes that binding and revokes the key, for a **person**
+  (C3, or Amendment 4) with a second factor inside the operator's window (ADR-113 E8's four checks,
+  in order). The binding is removed only if it is still that key, checked in the same transaction.
+  The log entry's actor is the key (`self`), and its command names the sign-in's `amr` and
+  `auth_time`. `GET /identity/binding` reads the token's own binding. Neither route reaches another
+  subject's binding, and rebinding, unrevoking and setting a kind stay local (principle #16): the
+  network form only takes authority away.
+- **Binding needs the second factor too.** With a second factor configured, the challenge and the
+  bind need one inside the window.
+- **Why an agent cannot use it.** The agent presents the person's key, never the person's IdP
+  sign-in with a fresh second factor. An agent driving a browser that holds both can unbind, which
+  only removes the person's own authority.
+- **Stated limits.** Revocation is enforced where the binding table is open, which is wherever the
+  OAuth listener runs. A daemon serving collab with no OAuth listener has no binding table and
+  revokes keys in `authorized_keys`, as before. An IdP token for an account disabled at the
+  provider still validates until it expires: validation is local against the cached JWKS (D4's
+  bound). The binding notice to the person (ADR-117's outbox) is not built.
 

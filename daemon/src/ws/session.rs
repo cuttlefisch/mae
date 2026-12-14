@@ -11,7 +11,8 @@
 //!
 //! What the driver owns: the first frame (`session/hello`, B2), the renewal
 //! protocol (`session/renew_needed` / `session/renew`, B3), the close codes
-//! (`4401 token_expired`, `4403 principal_changed`, `1009` from the frame cap),
+//! (`4401 token_expired`, `4403 principal_changed`, `4410 key_revoked`, `1009`
+//! from the frame cap),
 //! and the write timeout that drops a client that stops reading (D4).
 //!
 //! @ai-caution: [security] `session/*` frames never reach the session loop; a
@@ -36,7 +37,7 @@ use super::credential::{self, Refused};
 use super::upgrade::{self, SessionAuth, TicketRefused};
 use super::{now_unix, WsSettings, PROTOCOL_V1};
 use crate::conn_limit::ConnGuard;
-use crate::oauth::Listener;
+use crate::oauth::{AuthFailure, Listener};
 
 type Socket = WebSocketStream<TokioIo<Upgraded>>;
 
@@ -49,6 +50,10 @@ const PIPE_BYTES: usize = 1 << 20;
 const CLOSE_TOKEN_EXPIRED: u16 = 4401;
 /// B3: a renewal carrying a different identity.
 const CLOSE_PRINCIPAL_CHANGED: u16 = 4403;
+/// ADR-098 Amendment 5: the session's key was revoked.
+const CLOSE_KEY_REVOKED: u16 = 4410;
+/// RFC 6455 "unexpected condition", when the revoked keys cannot be read.
+const CLOSE_UNAVAILABLE: u16 = 1011;
 /// RFC 6455 "unsupported data": the envelope is JSON text.
 const CLOSE_UNSUPPORTED_DATA: u16 = 1003;
 /// A reply the session produced is over `max_outbound_bytes`: RFC 6455's
@@ -228,6 +233,20 @@ fn at_unix(unix: u64) -> tokio::time::Instant {
     tokio::time::Instant::now() + wait
 }
 
+/// The close for a session whose key `fp` is revoked, or cannot be checked;
+/// `None` to go on (and with no binding table, which nothing can revoke in).
+async fn revoked(
+    bindings: Option<Arc<mae_daemon::identity_binding::BindingStore>>,
+    fp: String,
+) -> Option<Flow> {
+    let store = bindings?;
+    match tokio::task::spawn_blocking(move || store.is_revoked(&fp)).await {
+        Ok(Ok(false)) => None,
+        Ok(Ok(true)) => Some(Flow::Close(CLOSE_KEY_REVOKED, "key_revoked")),
+        _ => Some(Flow::Close(CLOSE_UNAVAILABLE, "temporarily_unavailable")),
+    }
+}
+
 impl Driver {
     async fn drive(&mut self, mut out: mpsc::Receiver<Outbound>) {
         // ADR-111 D6: a ping on a fixed period keeps a quiet session alive
@@ -302,6 +321,12 @@ impl Driver {
     }
 
     async fn on_text(&mut self, text: String) -> Flow {
+        // ADR-098 Amendment 5: every frame, a renewal included, from a key
+        // that is still not revoked; a check that cannot be made closes too.
+        let (bindings, fp) = (self.listener.bindings.clone(), self.auth.principal.clone());
+        if let Some(flow) = revoked(bindings, fp).await {
+            return flow;
+        }
         let parsed: Value = serde_json::from_str(&text).unwrap_or_default();
         let method = parsed.get("method").and_then(Value::as_str).unwrap_or("");
         if method.starts_with("session/") {
@@ -366,6 +391,9 @@ impl Driver {
             Ok(vp) => vp,
             // E2: the subject was unbound since the socket opened.
             Err(Refused::NotBound) => return self.principal_changed(),
+            Err(Refused::Auth(AuthFailure::KeyRevoked)) => {
+                return Flow::Close(CLOSE_KEY_REVOKED, "key_revoked")
+            }
             Err(why) => return self.send_error(id, why.into_rpc_error()).await,
         };
         // Issuer AND subject, as the token carries them, and the principal

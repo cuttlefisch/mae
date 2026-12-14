@@ -15,10 +15,11 @@
 //! `BEGIN IMMEDIATE`) serialises the two writers.
 //!
 //! @ai-caution: [security] Only two writers may exist: the local CLI
-//! (`binding_cli`, principle #16) and the proof-of-possession route
-//! (`oauth_binding`), which can only ADD a binding for the presenting token's
-//! own subject after a verified signature. No network method may unbind, rebind
-//! or change a `kind`.
+//! (`binding_cli`, principle #16) and the identity routes (`oauth_binding`),
+//! which act only on the presenting token's own subject: ADD its binding after
+//! a verified signature, or REMOVE it and revoke its key (ADR-098 Amendment 5)
+//! for a person with a fresh second factor. No network method may rebind
+//! another subject, unrevoke a key or change a `kind`.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -27,7 +28,10 @@ use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
 
 #[path = "identity_binding_log.rs"]
 pub mod log;
+#[path = "identity_binding_revoke.rs"]
+mod revoke;
 pub use log::{Actor, ChainBreak, LogEntry, TableMismatch};
+pub use revoke::RevokedKey;
 
 /// The bindings file, in the collab data directory beside `state.db`.
 pub const BINDINGS_FILE: &str = "identity-bindings.db";
@@ -82,6 +86,9 @@ pub enum BindingError {
     /// The fingerprint is not the shape of a member key's ([`is_fingerprint`]),
     /// or the subject is empty.
     Malformed,
+    /// The key was revoked when its binding was removed (ADR-098 Amendment
+    /// 5): nothing binds it again until the local CLI unrevokes it.
+    KeyRevoked,
     Storage(String),
 }
 
@@ -97,6 +104,7 @@ impl std::fmt::Display for BindingError {
                 f,
                 "the fingerprint must be a member key's (SHA256:…) and the subject non-empty"
             ),
+            Self::KeyRevoked => write!(f, "this key was revoked; only the local CLI unrevokes it"),
             Self::Storage(e) => write!(f, "binding store: {e}"),
         }
     }
@@ -120,6 +128,13 @@ const SCHEMA: &str = "PRAGMA journal_mode=WAL;
          bound_by TEXT NOT NULL CHECK (bound_by IN ('proof', 'admin')),
          bound_at INTEGER NOT NULL,
          PRIMARY KEY (issuer, subject)
+     );
+     CREATE TABLE IF NOT EXISTS revoked_keys (
+         fingerprint TEXT PRIMARY KEY,
+         issuer TEXT NOT NULL,
+         subject TEXT NOT NULL,
+         bound_by TEXT NOT NULL,
+         revoked_at INTEGER NOT NULL
      );";
 
 /// `SHA256:` and 43 characters of unpadded standard base64: the only shape
@@ -147,6 +162,8 @@ pub struct BindingStore {
     /// When the daemon last recorded a token's kind for `(issuer, subject)`
     /// (ADR-098 Amendment 4), unix seconds: bounds those writes per binding.
     observed: Mutex<std::collections::HashMap<(String, String), i64>>,
+    /// The revoked keys, as last read ([`revoke::Cache`]).
+    revoked: Mutex<revoke::Cache>,
 }
 
 /// The least time between two kinds the daemon records for one binding: a
@@ -172,6 +189,7 @@ impl BindingStore {
     fn from_conn(conn: sqlite::Connection) -> Result<Self, BindingError> {
         conn.execute(SCHEMA)?;
         conn.execute(log::SCHEMA)?;
+        log::migrate(&conn)?;
         // Only a log with no entry yet needs its baseline, under the write
         // lock (baseline checks again inside it). Every later open only
         // reads, so it never waits on, or blocks, another writer.
@@ -183,6 +201,7 @@ impl BindingStore {
         Ok(BindingStore {
             conn: Mutex::new(conn),
             observed: Mutex::default(),
+            revoked: Mutex::default(),
         })
     }
 
@@ -241,15 +260,48 @@ impl BindingStore {
         finish_tx(&conn, result)
     }
 
-    /// Remove the binding `sel` names. `NotFound` when none does. Logged as
-    /// `actor`'s, in the same transaction.
+    /// Remove the binding `sel` names and revoke its key (ADR-098 Amendment
+    /// 5): until the local CLI unrevokes it, the key is refused on every
+    /// session and nothing binds it again. `NotFound` when no binding matches.
+    /// Logged as `actor`'s (`unbind`, then `revoke`), in the same transaction.
     pub fn unbind(&self, sel: &Selector, actor: &Actor, now: i64) -> Result<Binding, BindingError> {
+        self.unbind_if(sel, None, actor, now)
+    }
+
+    /// [`unbind`](Self::unbind) for a subject unbinding its own key over the
+    /// network: only while `(issuer, subject)` is still bound to
+    /// `fingerprint`, checked in the same transaction, so a binding the
+    /// operator changed since the request was authenticated is never the one
+    /// removed. `NotFound` otherwise.
+    pub fn unbind_own(
+        &self,
+        issuer: &str,
+        subject: &str,
+        fingerprint: &str,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<Binding, BindingError> {
+        let sel = Selector::Subject {
+            issuer: issuer.to_string(),
+            subject: subject.to_string(),
+        };
+        self.unbind_if(&sel, Some(fingerprint), actor, now)
+    }
+
+    fn unbind_if(
+        &self,
+        sel: &Selector,
+        expect: Option<&str>,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<Binding, BindingError> {
         let conn = self.lock();
         conn.execute("BEGIN IMMEDIATE")?;
         let result = (|| -> Result<Binding, BindingError> {
             let found = select(&conn, Some(sel))?
                 .into_iter()
                 .next()
+                .filter(|b| expect.is_none_or(|fp| b.fingerprint == fp))
                 .ok_or(BindingError::NotFound)?;
             let mut st =
                 conn.prepare("DELETE FROM identity_bindings WHERE issuer = ?1 AND subject = ?2")?;
@@ -265,8 +317,10 @@ impl BindingStore {
                 at: now,
             };
             log::append(&conn, &change)?;
+            revoke::revoke_in_tx(&conn, &found, actor, now)?;
             Ok(found)
         })();
+        self.forget_revoked();
         finish_tx(&conn, result)
     }
 
@@ -356,6 +410,9 @@ fn bind_in_tx(
     let by_fp = Selector::Fingerprint(fingerprint.to_string());
     if !select(conn, Some(&by_fp))?.is_empty() {
         return Err(BindingError::FingerprintBound);
+    }
+    if revoke::in_table(conn, fingerprint)? {
+        return Err(BindingError::KeyRevoked);
     }
     let mut st = conn.prepare(
         "INSERT INTO identity_bindings (issuer, subject, fingerprint, kind, bound_by, bound_at) \

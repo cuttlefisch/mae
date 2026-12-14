@@ -1527,6 +1527,12 @@ async fn spawn_collab_server(
                                         warn!(%addr, "TLS peer cert not resolvable to an identity");
                                         return;
                                     };
+                                    // ADR-098 Amendment 5: a revoked key ends here,
+                                    // and on every frame after (the session loop).
+                                    if store.key_refusal(&peer.fingerprint).await.is_some() {
+                                        warn!(%addr, peer = %peer.label, "mTLS client's key is revoked or uncheckable; refused");
+                                        return;
+                                    }
                                     info!(%addr, peer = %peer.label, "mTLS client authenticated");
                                     let (r, w) = tokio::io::split(tls);
                                     collab_handler::handle_client_authenticated(
