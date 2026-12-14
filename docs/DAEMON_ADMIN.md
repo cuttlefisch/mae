@@ -299,9 +299,12 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   `kb_query_search_max_nodes` (default 10,000), and answers `"truncated": true` past it;
   `kb_query_max_search_results` is one page of results, and `offset` reaches the rest (ADR-053
   Amendment 1). Each page's search index is cached in memory (at most 64 MiB, keyed by content), so
-  the first search of a KB after a start or a large import is the slow one. Measured in release on a
-  2-core laptop over 10,000 nodes of 2 KB: 3.4 s for the first search, 0.24 s after. The default is
-  not a measured ceiling: set the bound your hardware answers in a time you accept.
+  the first search of a KB after a start or a large import is the slow one. Measured in release on
+  a 4-core server over 10,000 pages of 3.3 KiB average: 2.3 s for the first search, under 0.3 s
+  (p95) after; time grows linearly with pages up to there. **Do not raise the bound past what the
+  64 MiB cache holds** (about 20,000 average pages; fewer if pages are larger): past it, every
+  search rebuilds every index and slows sharply, 10 s at 50,000 pages. Measurements and method:
+  `docs/research/kb-search-scaling.md`.
 - **The same caps bound the live site.** A KB with more than `kb_query_max_scan_nodes` nodes, or one
   node over `kb_query_max_body_bytes`, is not served by the live site (ADR-119): every page answers
   `503` naming both settings. The site derives a KB once per change and holds it for later requests
