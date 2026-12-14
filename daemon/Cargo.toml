@@ -179,6 +179,12 @@ criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 name = "kb_dispatch_concurrency"
 harness = false
 
+# kb/query.search against generated KBs of varied shape (#1229); run in
+# .github/workflows/perf.yml, never gating.
+[[bench]]
+name = "kb_search_scale"
+harness = false
+
 # TEMPORARY: carries y-crdt PR #644 ("validate UTF-8 when decoding string content
 # from the wire"), which is OPEN and unmerged upstream as of 2026-08-24 with no
 # maintainer reply since 2026-08-06. Pinned to a commit SHA in our own fork rather
