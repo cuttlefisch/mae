@@ -52,6 +52,8 @@
   "schema_v": 2,
   "source_path": "notes/one.org",
   "tags": [],
+  "targets": [],
+  "targets_truncated": false,
   "title": "One",
   "todo_state": null,
   "version": "486bcfdc711f6f63e2ea1bb6d7c22dc2"
