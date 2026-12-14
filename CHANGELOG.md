@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.305] - 2026-12-14
+
+
+
+
+### Daemon
+
+- Binding a key never takes a directory grant's reads away ([be60a32](https://github.com/cuttlefisch/mae/commit/be60a32329fe308c122b44afbd6214a6b480418d))
+
 ## [0.14.304] - 2026-12-14
 
 
@@ -10,6 +19,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - Lay out the kb/query date fields as a list ([0ff3be4](https://github.com/cuttlefisch/mae/commit/0ff3be4bbf53b023230db7cc7be5c523fa7d3a7a))
+
+### Miscellaneous
+
+- Bump version to 0.14.304 ([62a325b](https://github.com/cuttlefisch/mae/commit/62a325b48b595c0d0ee96e78fe5de8c0f0db778b))
 
 ### Daemon
 

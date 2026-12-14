@@ -553,16 +553,19 @@ fn vp(credential: Credential, kind: PrincipalKind, iss: &str, sub: &str) -> Vali
 
 use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
 
-/// Only an identity-provider sign-in reads through a grant: never a
-/// daemon-issued token, nor a binding flagged `agent`.
+/// Only an identity-provider sign-in reads through a grant, bound to a key
+/// or not, whatever the binding's kind; never a daemon-issued token.
 #[test]
 fn only_a_sign_in_is_eligible() {
     use Credential::*;
     use PrincipalKind::*;
-    assert!(reader::eligible(&vp(IdpUnbound, Agent, ISS, "a")).is_some());
-    assert!(reader::eligible(&vp(IdpBound, Person, ISS, "a")).is_some());
+    for (c, k) in [(IdpUnbound, Agent), (IdpBound, Person), (IdpBound, Agent)] {
+        assert!(
+            reader::eligible(&vp(c, k, ISS, "a")).is_some(),
+            "{c:?} {k:?}"
+        );
+    }
     for (c, k) in [
-        (IdpBound, Agent),
         (SelfIssued, Person),
         (SelfIssued, Agent),
         (Directory, Agent),
