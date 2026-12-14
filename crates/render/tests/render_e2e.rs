@@ -259,6 +259,17 @@ fn a_document_renders_in_the_sandbox_to_the_same_bytes_twice() {
         "the same input gave different bytes"
     );
     assert_eq!(a.result["fingerprint"], b.result["fingerprint"]);
+    // And the bytes are this document's: another title is another PDF and
+    // another fingerprint, and a real page is not a few bytes.
+    assert!(a.pdf.len() > 5_000, "{} bytes", a.pdf.len());
+    let c = render(
+        &s,
+        BODY,
+        &metadata("Restore procedure", "en", "uncontrolled"),
+    );
+    assert_eq!(c.code, 0, "{}\n{}", c.result, c.stderr);
+    assert_ne!(sha(&a.pdf), sha(&c.pdf));
+    assert_ne!(a.result["fingerprint"], c.result["fingerprint"]);
     // Nothing is left behind in the work directory.
     assert_eq!(fs::read_dir(s.path("work")).unwrap().count(), 0);
 }
