@@ -537,6 +537,7 @@ Source: `crates/render/src/lib.rs`
 |------|------|
 | `args` | mod |
 | `check` | mod |
+| `images` | mod |
 | `pins` | mod |
 | `profile` | mod |
 | `Refusal` | enum |

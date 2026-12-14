@@ -129,9 +129,12 @@ pub fn verify_fonts(fonts: &Fonts) -> Result<(), Failure> {
 }
 
 /// The attachments directory: every entry a regular file named by the
-/// SHA-256 of its bytes. Returns the names, which are the hashes an `<img>`
-/// may name, and their total size.
-pub fn verify_attachments(dir: &Path) -> Result<(BTreeMap<String, u64>, u64), Failure> {
+/// SHA-256 of its bytes. Returns each name (the hash an `<img>` may name)
+/// with its printable image type, if it is one ([`crate::images::sniff`]),
+/// and the total size.
+pub type Attachments = BTreeMap<String, Option<&'static str>>;
+
+pub fn verify_attachments(dir: &Path) -> Result<(Attachments, u64), Failure> {
     let entries =
         fs::read_dir(dir).map_err(|e| Failure::config(format!("{}: {e}", dir.display())))?;
     let mut out = BTreeMap::new();
@@ -149,7 +152,7 @@ pub fn verify_attachments(dir: &Path) -> Result<(BTreeMap<String, u64>, u64), Fa
             return Err(mismatch(&path));
         }
         total += bytes.len() as u64;
-        out.insert(name, bytes.len() as u64);
+        out.insert(name, crate::images::sniff(&bytes));
     }
     Ok((out, total))
 }

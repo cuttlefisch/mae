@@ -126,12 +126,14 @@ fn manifest_names_are_flat_and_listed_once() {
 #[test]
 fn attachments_are_named_by_their_hash_and_nothing_else_is_accepted() {
     let d = tempfile::tempdir().unwrap();
-    write(d.path(), &sha256_hex(b"png"), b"png");
-    write(d.path(), &sha256_hex(b"jpeg!"), b"jpeg!");
+    let png = b"\x89PNG\r\n\x1a\n";
+    write(d.path(), &sha256_hex(png), png);
+    write(d.path(), &sha256_hex(b"<svg/>"), b"<svg/>");
     let (names, total) = verify_attachments(d.path()).unwrap();
     assert_eq!(names.len(), 2);
-    assert_eq!(total, 8);
-    assert_eq!(names.get(&sha256_hex(b"png")), Some(&3));
+    assert_eq!(total, 14);
+    assert_eq!(names.get(&sha256_hex(png)), Some(&Some("png")));
+    assert_eq!(names.get(&sha256_hex(b"<svg/>")), Some(&None));
 
     write(d.path(), &sha256_hex(b"claimed"), b"actual");
     assert!(matches!(

@@ -1359,6 +1359,10 @@
           "kind": "mod"
         },
         {
+          "name": "images",
+          "kind": "mod"
+        },
+        {
           "name": "pins",
           "kind": "mod"
         },

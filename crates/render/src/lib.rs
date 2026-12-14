@@ -9,6 +9,7 @@
 //! - the `[export]` profiles and their checks ([`profile`]);
 //! - the files a profile pins, verified by hash ([`pins`]);
 //! - the arguments and environment given to pandoc and xelatex ([`args`]);
+//! - images rewritten to the revision's attachments ([`images`]);
 //! - the refusals read from what the engine wrote ([`check`]).
 //!
 //! It has no binary yet. ADR-126 D4 allows no unsandboxed mode, so the command
@@ -16,6 +17,7 @@
 
 pub mod args;
 pub mod check;
+pub mod images;
 pub mod pins;
 pub mod profile;
 
