@@ -169,12 +169,17 @@ can say it in its own language.
   3 pt), with its source line and size;
 - `placeholder`: an unfilled `[WORD: …]` placeholder in the printed text, outside a draft copy;
 - `empty_link`: a link with no target;
-- `hyphenation`: no hyphenation patterns for the document's language;
 - `image`: an image source that is not one of the revision's attachments;
 - `html_too_large`, `attachments_too_large`, `pdf_too_large`: past the profile's limits.
 
 **The operator's side (exit 3):** a pin mismatch, a configuration error, no sandbox, a resource or
-time limit, or an engine error. The author can do nothing about these.
+time limit, an engine error, or `hyphenation`: the document's language is not hyphenated by its own
+rules. The author can do nothing about these.
+
+Hyphenation is checked by a **positive marker**, failing closed. A template prints which rules are
+in force (`english` or `own`) on a line of its own, and no marker, or English rules for another
+language, refuses. The absence of babel's warning proves nothing: loaded with `provide=*`, a language
+without patterns falls back to English rules with no warning, which was measured.
 
 ### D7. The daemon route waits for a measurement
 - The first consumer is a client's server invoking `mae-render` as a command. Until a later phase
@@ -187,6 +192,8 @@ time limit, or an engine error. The author can do nothing about these.
 - `mae-render` needs pandoc and a TeX distribution, which are not Rust dependencies. It ships as a
   container image with exact versions, so the fingerprint names them.
 - Fonts are static. The browser client found that a variable monospace font breaks xdvipdfmx.
+- The image carries hyphenation patterns for every language a profile accepts. Without them, every
+  render in that language is refused (D6).
 - pandoc and TeX run as separate programs and are never linked, so their licences do not combine
   with MAE's.
 
