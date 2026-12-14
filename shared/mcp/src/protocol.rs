@@ -1281,6 +1281,7 @@ mod tests {
             McpError::signature_invalid(m()),
             McpError::signature_required(m()),
             McpError::kb_read_only(m()),
+            McpError::kb_withdrawn(m()),
             McpError::not_author(m()),
             McpError::rebirth_unverified(m()),
             McpError::doc_unavailable(m()),
