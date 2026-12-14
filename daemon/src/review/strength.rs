@@ -108,17 +108,33 @@ pub(crate) fn check(
 }
 
 /// For an act on a KB with `policy`: E8's check when the policy requires it,
-/// else nothing (the plain act, as before PR-8).
+/// or the operator requires it for every person's act, else nothing (the
+/// plain act, as before PR-8).
 pub(crate) fn required(
     store: &DocStore,
     policy: &Policy,
     who: &ValidatedPrincipal,
 ) -> Result<Option<Satisfied>, McpError> {
-    if !policy.approval_requires_mfa {
+    let op = store.step_up_rule();
+    if !policy.approval_requires_mfa && !op.every_person_act {
         return Ok(None);
     }
-    let op = store.step_up_rule();
     check(who, &op, window(&op, policy), store.now_ms() / 1000).map(Some)
+}
+
+/// For a person's act that no KB policy puts under E8 (a reviewer's act, a
+/// rejection, an approver's withdrawal): the check only when the operator
+/// requires it for every person's act (`[oauth]
+/// person_acts_require_second_factor`), else nothing.
+pub(crate) fn floor(
+    store: &DocStore,
+    who: &ValidatedPrincipal,
+) -> Result<Option<Satisfied>, McpError> {
+    let op = store.step_up_rule();
+    if !op.every_person_act {
+        return Ok(None);
+    }
+    check(who, &op, op.max_age_secs, store.now_ms() / 1000).map(Some)
 }
 
 /// The event's actor (B4), with the sign-in that satisfied the check (E8).

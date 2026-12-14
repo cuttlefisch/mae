@@ -5,7 +5,9 @@
 //! recovery: a local operator can already mint a token for any fingerprint
 //! (`token mint`), so this adds no power. It is recorded `bound_by = admin`
 //! and `list` shows which bindings were made which way. A new binding is an
-//! `agent`; only `set-kind` makes one a `person`.
+//! `agent`; only `set-kind` makes one a `person`, unless `[oauth]
+//! person_groups` is set: then the token's groups decide on every request,
+//! and `set-kind` is refused (ADR-098 C3 as amended 2026-12-14).
 //!
 //! Every change is logged, with the OS user running the command, in the same
 //! transaction (ADR-117 D7); `binding log` prints the log, checks its chain
@@ -80,6 +82,12 @@ fn selector(a: &Args) -> Result<Selector, String> {
     }
 }
 
+/// Why `set-kind` is refused once `[oauth] person_groups` is set: the token
+/// decides on every request, and the flag only records what it last showed.
+const KIND_FOLLOWS_GROUPS: &str = "[oauth] person_groups is set: whether a binding is a person \
+     follows the token's groups on every request, so a kind set here would be overwritten on the \
+     next one. Change the person's groups at the identity provider instead";
+
 /// `mae-daemon binding <action> …`. Exit code: 0 done, 1 refused, 2 usage.
 pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
     let action = rest.first().map(String::as_str).unwrap_or_default();
@@ -100,6 +108,9 @@ pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
         "log" if args == Args::default() => show_log(&store),
         "bind" => bind(&store, &args, &actor(action, &args)),
         "unbind" if args.kind.is_none() => unbind(&store, &args, &actor(action, &args)),
+        "set-kind" if !config.oauth.person_groups.is_empty() => {
+            Err(Refusal::Refused(KIND_FOLLOWS_GROUPS.into()))
+        }
         "set-kind" => set_kind(&store, &args, &actor(action, &args)),
         _ => return usage("unknown action or argument"),
     };
@@ -326,6 +337,37 @@ mod tests {
         );
         assert_eq!(shown, "x\\n9\\t1\\tset_kind\\u{1b}[2K\\u{202e}\\\\n");
         assert_eq!(printable("ana@example.com"), "ana@example.com");
+    }
+
+    /// With `[oauth] person_groups` set, `set-kind` is refused and changes
+    /// nothing: the token's groups decide on every request, so a flag set by
+    /// hand would be overwritten and only mislead. Without it, the same
+    /// command works. Kills: the refusal dropped, or checked after the write.
+    #[test]
+    fn set_kind_is_refused_while_groups_decide() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = DaemonConfig::default();
+        config.collab.storage.data_dir = Some(dir.path().join("collab"));
+        let fp = mae_mcp::identity::Identity::generate("ana").fingerprint();
+        let bind = s(&[
+            "bind",
+            "--issuer",
+            "https://idp",
+            "--subject",
+            "ana",
+            "--fingerprint",
+            &fp,
+        ]);
+        assert_eq!(run(&config, &bind), 0);
+        let set = s(&["set-kind", "--fingerprint", &fp, "--kind", "person"]);
+        config.oauth.person_groups = s(&["mae-people"]);
+        assert_eq!(run(&config, &set), 1);
+        let path = config.collab_data_dir().join(BINDINGS_FILE);
+        let kind = || BindingStore::open(&path).unwrap().list().unwrap()[0].kind;
+        assert_eq!(kind(), PrincipalKind::Agent);
+        config.oauth.person_groups.clear();
+        assert_eq!(run(&config, &set), 0);
+        assert_eq!(kind(), PrincipalKind::Person);
     }
 
     #[test]

@@ -115,7 +115,7 @@ impl World {
     pub(super) fn token(&self, sub: &str) -> ValidatedPrincipal {
         let t = idp_token(&self.pem, sub, Value::Null);
         let vp = validate_bearer_token(&t, std::slice::from_ref(&self.jwk), &config(&[])).unwrap();
-        resolve(vp, Some(&self.bindings)).unwrap()
+        resolve(vp, Some(&self.bindings), &[]).unwrap()
     }
 }
 

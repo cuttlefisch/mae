@@ -45,6 +45,7 @@ pub(super) fn config(allowed_groups: &[&str]) -> ResourceServerConfig {
         principal_claim: "sub".into(),
         groups_claim: "groups".into(),
         allowed_groups: allowed_groups.iter().map(|g| g.to_string()).collect(),
+        person_groups: Vec::new().into(),
         jwks_url: "https://unused.example.com/jwks".into(),
         jwks_ca_file: None,
         issuer: Some(ISS.into()),
@@ -172,7 +173,7 @@ async fn an_idp_subject_spelling_a_member_fingerprint_reads_nothing_until_bound(
     )
     .unwrap();
     let bindings = BindingStore::open_memory().unwrap();
-    let vp = resolve(vp, Some(&bindings)).unwrap();
+    let vp = resolve(vp, Some(&bindings), &[]).unwrap();
     assert_eq!(vp.credential, Credential::IdpUnbound);
 
     let my = call(&store, &vp, "kb/query.my_kbs", "").await;
@@ -200,6 +201,7 @@ async fn an_idp_subject_spelling_a_member_fingerprint_reads_nothing_until_bound(
     let bound = resolve(
         validate_bearer_token(&token, &[jwk], &config(&[])).unwrap(),
         Some(&bindings),
+        &[],
     )
     .unwrap();
     assert_eq!(bound.credential, Credential::IdpBound);
@@ -264,6 +266,7 @@ async fn after_an_unbind_the_same_token_reads_nothing() {
         resolve(
             validate_bearer_token(&token, std::slice::from_ref(&jwk), &config(&[])).unwrap(),
             Some(s),
+            &[],
         )
         .unwrap()
     };
@@ -373,4 +376,57 @@ fn the_group_gate_admits_any_one_configured_group() {
     }
     let open = validate_bearer_token(&idp_token(&pem, "alice", Value::Null), &[jwk], &config(&[]));
     assert!(open.is_ok(), "no configured group, no gate");
+}
+
+/// ADR-098 Amendment 4, through a real token: with `person_groups` set, the
+/// same bound subject is a person while its token carries the group and an
+/// agent once a token does not, whatever the stored flag says; the answer to
+/// `kb/review.my_pending` says which. Kills: the listener passing no groups to
+/// `resolve`, or the flag read instead of the token.
+#[tokio::test]
+async fn a_bound_sign_in_is_a_person_exactly_while_its_token_holds_the_group() {
+    let store = fresh_doc_store().await;
+    let (pem, jwk) = idp_key();
+    let bindings = BindingStore::open_memory().unwrap();
+    let key = Identity::generate("alice").fingerprint();
+    bindings
+        .bind(ISS, "alice", &key, BoundBy::Proof, &op(), 1)
+        .unwrap();
+    let people = ["mae-people".to_string()];
+    let as_token = |groups: Value| {
+        let vp = validate_bearer_token(
+            &idp_token(&pem, "alice", groups),
+            std::slice::from_ref(&jwk),
+            &config(&[]),
+        )
+        .unwrap();
+        resolve(vp, Some(&bindings), &people).unwrap()
+    };
+    let pending = |vp| {
+        let store = &store;
+        async move {
+            let v: Value =
+                serde_json::from_str(&call(store, &vp, "kb/review.my_pending", "").await).unwrap();
+            v["result"].clone()
+        }
+    };
+
+    let person = as_token(json!(["staff", "mae-people"]));
+    assert_eq!(
+        (person.credential, person.kind),
+        (Credential::IdpBound, PrincipalKind::Person)
+    );
+    assert_eq!(
+        pending(person).await,
+        mae_daemon::review::empty_pending("person")
+    );
+
+    let left = as_token(json!(["staff"]));
+    assert_eq!(left.kind, PrincipalKind::Agent);
+    assert_eq!(
+        pending(left).await,
+        mae_daemon::review::empty_pending("agent")
+    );
+    // The flag now says agent; a token holding the group is a person again.
+    assert_eq!(as_token(json!(["mae-people"])).kind, PrincipalKind::Person);
 }

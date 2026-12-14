@@ -449,6 +449,12 @@ in `principal_claim` must bind its subjects instead.
 # groups_claim = "groups"                  # where the token lists its groups
 # allowed_groups = ["mae-readers", "staff"] # D4 session gate: ANY ONE of them admits the token (exact match);
 #                                          # empty (default) = no gate. Not applied to self-issued tokens.
+# person_groups = ["mae-people"]           # a bound sign-in is a PERSON when its token carries ANY ONE of
+#                                          # these, read on every request (ADR-098 Amendment 4); the binding's
+#                                          # kind flag then only records it, and `binding set-kind` is refused.
+#                                          # Empty (default) = the flag decides.
+# person_acts_require_second_factor = false # true: every act only a person may perform needs a second factor
+#                                          # within second_factor_max_age_secs, on every KB, whatever its policy
 # second_factor_amr = []                   # amr values that count as a second factor — NO default (below)
 # second_factor_acr = []                   # acr values that count as one (exact match) — NO default
 # second_factor_max_age_secs = 300         # longest sign-in age for a controlled act (ADR-113 E8); >= 60
@@ -535,12 +541,19 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   mae-daemon binding list                       # issuer subject fingerprint kind bound_by bound_at
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
   mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
-  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent  # refused when person_groups is set
   mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
+
+  With `[oauth] person_groups` set, nobody runs `set-kind`: a bound sign-in is a person exactly
+  when its token carries one of those groups, read on every request (ADR-098 Amendment 4). The
+  `kind` column then records what a token showed; the daemon rewrites it when the two differ, at
+  most once per binding every ten minutes, logged with actor `daemon` and command `kind from
+  [oauth] person_groups`. Each request is still decided by its own token. Removing a
+  person from the group at the identity provider makes them an agent on their next token.
 - **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
   `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
   entry records:

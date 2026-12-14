@@ -144,7 +144,16 @@ pub enum Selector {
 /// The table, behind one connection.
 pub struct BindingStore {
     conn: Mutex<sqlite::Connection>,
+    /// When the daemon last recorded a token's kind for `(issuer, subject)`
+    /// (ADR-098 Amendment 4), unix seconds: bounds those writes per binding.
+    observed: Mutex<std::collections::HashMap<(String, String), i64>>,
 }
+
+/// The least time between two kinds the daemon records for one binding: a
+/// subject presenting tokens with different groups in turn writes the
+/// chained log at most this often, not on every request. Each request's own
+/// kind is still its token's; only the recorded flag can lag, by at most this.
+pub const OBSERVE_EVERY_SECS: i64 = 600;
 
 impl BindingStore {
     /// Open (creating if absent) the bindings file at `path`.
@@ -173,6 +182,7 @@ impl BindingStore {
         }
         Ok(BindingStore {
             conn: Mutex::new(conn),
+            observed: Mutex::default(),
         })
     }
 
@@ -406,12 +416,35 @@ fn select(conn: &sqlite::Connection, sel: Option<&Selector>) -> Result<Vec<Bindi
 /// Only an `IdpUnbound` principal is looked up: a self-issued token's
 /// principal already is a fingerprint, and it is an agent whatever the
 /// fingerprint's binding says (C3 needs an IdP sign-in). A bound subject
-/// becomes the bound fingerprint, a person only if the binding is flagged so.
-/// With no store, or no binding, the principal stays an unbound subject —
-/// a member of nothing.
+/// becomes the bound fingerprint. With no store, or no binding, the principal
+/// stays an unbound subject — a member of nothing.
+///
+/// Whether a bound subject is a person: with `people` empty, the binding's
+/// flag (C3 as first written). With `people` configured (`[oauth]
+/// person_groups`, C3 as amended 2026-12-14), the token alone decides: a
+/// person when its groups hold one of `people`, else an agent, whatever the
+/// flag says. The flag is then rewritten to what this token showed (logged,
+/// as the daemon's) for the reads that list persons without a token in hand.
+///
+/// @ai-caution: [security] With `people` configured, kind comes from the
+/// token on every request, never from the stored flag: a person removed from
+/// the group is an agent on their next token. Never read `b.kind` here in
+/// that mode.
 pub fn resolve(
     vp: ValidatedPrincipal,
     store: Option<&BindingStore>,
+    people: &[String],
+) -> Result<ValidatedPrincipal, BindingError> {
+    resolve_at(vp, store, people, unix_now())
+}
+
+/// [`resolve`] at `now` (unix seconds), the time a recorded kind is stamped
+/// with and throttled by.
+pub(crate) fn resolve_at(
+    vp: ValidatedPrincipal,
+    store: Option<&BindingStore>,
+    people: &[String],
+    now: i64,
 ) -> Result<ValidatedPrincipal, BindingError> {
     if vp.credential != Credential::IdpUnbound {
         return Ok(vp);
@@ -419,15 +452,59 @@ pub fn resolve(
     let Some(store) = store else {
         return Ok(vp);
     };
-    Ok(match store.lookup(&vp.issuer, &vp.subject)? {
-        Some(b) => ValidatedPrincipal {
-            principal: b.fingerprint,
-            credential: Credential::IdpBound,
-            kind: b.kind,
-            ..vp
-        },
-        None => vp,
+    let Some(b) = store.lookup(&vp.issuer, &vp.subject)? else {
+        return Ok(vp);
+    };
+    let kind = match people.is_empty() {
+        true => b.kind,
+        false => {
+            let observed = person_by_groups(&vp, people);
+            if observed != b.kind {
+                record_observed(store, &b, observed, now);
+            }
+            observed
+        }
+    };
+    Ok(ValidatedPrincipal {
+        principal: b.fingerprint,
+        credential: Credential::IdpBound,
+        kind,
+        ..vp
     })
+}
+
+/// A person when the token's groups hold one of `people`, matched exactly.
+fn person_by_groups(vp: &ValidatedPrincipal, people: &[String]) -> PrincipalKind {
+    let held = vp.sign_in.as_ref().map(|s| s.groups.as_slice());
+    match held.is_some_and(|g| people.iter().any(|p| g.contains(p))) {
+        true => PrincipalKind::Person,
+        false => PrincipalKind::Agent,
+    }
+}
+
+/// The kind a token showed, into the stored flag, for the reads that list
+/// persons without a token in hand; at most once per binding per
+/// [`OBSERVE_EVERY_SECS`]. Best effort: the request's own kind is the
+/// token's whatever happens here.
+fn record_observed(store: &BindingStore, b: &Binding, kind: PrincipalKind, now: i64) {
+    let key = (b.issuer.clone(), b.subject.clone());
+    {
+        let mut seen = store.observed.lock().unwrap_or_else(|e| e.into_inner());
+        if seen
+            .get(&key)
+            .is_some_and(|last| now.saturating_sub(*last) < OBSERVE_EVERY_SECS)
+        {
+            return;
+        }
+        seen.insert(key, now);
+    }
+    let sel = Selector::Subject {
+        issuer: b.issuer.clone(),
+        subject: b.subject.clone(),
+    };
+    if let Err(e) = store.set_kind(&sel, kind, &Actor::Groups, now) {
+        tracing::warn!(error = %e, "binding: the kind the token showed was not recorded");
+    }
 }
 
 /// [`resolve`] for the async listener: the lookup is blocking SQLite behind a
@@ -437,15 +514,16 @@ pub fn resolve(
 pub async fn resolve_off_runtime(
     vp: ValidatedPrincipal,
     store: Option<std::sync::Arc<BindingStore>>,
+    people: std::sync::Arc<[String]>,
 ) -> Result<ValidatedPrincipal, BindingError> {
     match store {
         // Only an unbound IdP principal is looked up; the rest need no hop.
         Some(store) if vp.credential == Credential::IdpUnbound => {
-            tokio::task::spawn_blocking(move || resolve(vp, Some(&store)))
+            tokio::task::spawn_blocking(move || resolve(vp, Some(&store), &people))
                 .await
                 .map_err(|e| BindingError::Storage(format!("binding lookup task: {e}")))?
         }
-        store => resolve(vp, store.as_deref()),
+        store => resolve(vp, store.as_deref(), &people),
     }
 }
 

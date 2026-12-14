@@ -66,6 +66,9 @@ pub enum Actor {
     Proof { principal: String },
     /// The daemon itself (the `baseline` entries).
     Daemon,
+    /// The daemon, recording the kind a token's groups showed (`[oauth]
+    /// person_groups`, ADR-098 C3 as amended 2026-12-14).
+    Groups,
 }
 
 impl Actor {
@@ -74,6 +77,7 @@ impl Actor {
             Actor::Cli { os_user, command } => ("cli", os_user, command),
             Actor::Proof { principal } => ("proof", principal, "POST /identity/bind"),
             Actor::Daemon => ("daemon", "mae-daemon", "binding log start"),
+            Actor::Groups => ("daemon", "mae-daemon", "kind from [oauth] person_groups"),
         }
     }
 }
