@@ -44,10 +44,22 @@ and, under ADR-118 and ADR-124, from agents. The renderer must treat it as hosti
 
 ### D1. Rendering never runs in the daemon's process
 - A separate binary, `mae-render`, renders one document per invocation.
-- **Input:** the HTML that mae-org renders from a frozen revision, plus the document's metadata as
-  JSON: title, named fields, copy kind, language, epoch and profile.
-- **Output:** either the PDF bytes and a render fingerprint (D5), or a refusal (D6). The refusal is a
-  non-zero exit and a JSON list of reasons.
+- **Input:**
+  - the HTML that mae-org renders from a frozen revision, on stdin;
+  - the document's metadata as JSON on file descriptor 3: title, named fields, copy kind, language,
+    epoch and profile. It is document content, so it never goes in argv, which other local users can
+    read and which caps one argument at 128 KiB;
+  - a read-only directory of the revision's attachments, each named by its SHA-256 and checked
+    against its name before the render. mae-render rewrites each `<img>` source that names an
+    attachment to its file, and refuses any other source: the job has no network (D4).
+- **Output:**
+  - **exit 0:** stdout carries the whole PDF, written only once it is complete. File descriptor 4
+    carries a result JSON with the fingerprint (D5) and the engine versions.
+  - **exit 2:** the document is refused, for its author to fix (D6). File descriptor 4 carries the
+    reasons.
+  - **exit 3:** the operator's side failed: a pin mismatch, no sandbox, a limit, an engine crash
+    (D6). File descriptor 4 carries the failure.
+  - All engine output goes to stderr, never stdout.
 - TeX is never linked into `mae-daemon` and never runs in its process. Whether the daemon may spawn
   `mae-render` is decided by D7.
 
@@ -56,7 +68,9 @@ and, under ADR-118 and ADR-124, from agents. The renderer must treat it as hosti
   default. A profile names:
   - its engine (D9);
   - the template and the style package, each as a path and a SHA-256;
-  - a fonts directory, with a `SHA256SUMS` manifest of its files;
+  - a fonts directory and the SHA-256 of its `SHA256SUMS` manifest. The manifest is in
+    `sha256sum -c` form with flat names (no `/`, no `..`), and the directory must hold exactly the
+    files it lists, so the engine cannot reach an unpinned font;
   - the font size and page geometry;
   - the furniture: header and footer texts per copy kind and a draft mark per language, as
     `{field}` patterns filled from the document's fields.
@@ -92,10 +106,24 @@ renders in the container image (D8).
 The engine flags stay on as defence in depth, never as the boundary: `-no-shell-escape`,
 `shell_escape=f`, `openin_any=p`, `openout_any=p` and pandoc's `--sandbox`.
 
-The mechanism is chosen in phase R1 and recorded there. On Linux, the candidates are:
-- Landlock rules and a new user and network namespace, which `mae-render` applies to itself and the
-  engine inherits;
-- bubblewrap.
+Every cache the engines write is inside the job directory or read-only in the image: `TEXMFVAR`,
+`TEXMFCACHE`, `XDG_CACHE_HOME` and fontconfig's cache, which is prebuilt in the image. Otherwise
+xelatex writes under `$HOME`, which breaks either the sandbox or reproducibility.
+
+**Where it runs decides the mechanism.** `mae-render` is expected to run inside a client's own
+container, unprivileged, under the runtime's default seccomp profile. There, creating user
+namespaces is often refused, which rules out bubblewrap and any network namespace; and Landlock's
+network rules need ABI 4 (Linux 6.7), newer than enterprise distribution kernels. So the mechanism
+must need no privilege and no namespace. The leading candidate, applied by `mae-render` to itself
+after `no_new_privs` and inherited by the engines:
+- Landlock filesystem rules for the paths above;
+- a seccomp filter refusing `socket()` for every family but `AF_UNIX`, which closes the network
+  without a namespace;
+- resource limits (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_NPROC`, `RLIMIT_FSIZE`) and a wall-clock kill.
+
+R1 chooses and records the mechanism. **The escape tests run in the image, under the container
+runtime and on the kernel class that will run it**, and the record names the kernel and runtime they
+passed on. A pass on a developer machine proves nothing about the deployment.
 
 **Tests:** a document that tries any of these must fail, and a job over a limit is killed:
 - `\input` or `\openin` of a host file;
@@ -109,7 +137,7 @@ The mechanism is chosen in phase R1 and recorded there. On Linux, the candidates
   - `TZ=UTC` and `LC_ALL=C.UTF-8`;
   - the producer string is fixed.
 - **The fingerprint** is a SHA-256 over:
-  - the input HTML and the metadata;
+  - the input HTML, the metadata and every attachment's hash;
   - the profile, with every pinned file's hash;
   - the engine versions as the tools report them (pandoc, xelatex, the TeX distribution).
 - Anyone holding the same image and revision can re-render and compare bytes.
@@ -117,14 +145,20 @@ The mechanism is chosen in phase R1 and recorded there. On Linux, the candidates
   makes the declaration checkable.
 
 ### D6. A defect refuses the PDF; it never ships a degraded one
-These are refused, each reason with a kind and a detail:
-- a line overflowing the margin by more than the profile's `max_overfull_pt` (default 3 pt);
-- an unfilled placeholder in the printed text, outside a draft copy (the pattern comes from the
-  profile);
-- a link with no target;
-- missing hyphenation patterns for the document's language;
-- an engine error;
-- a limit reached.
+Every reason has a `kind` from a closed, stable set and structured fields, never prose, so a client
+can say it in its own language.
+
+**The document's defects (exit 2), for its author:**
+- `overfull`: a line overflowing the margin by more than the profile's `max_overfull_pt` (default
+  3 pt), with its source line and size;
+- `placeholder`: an unfilled `[WORD: …]` placeholder in the printed text, outside a draft copy;
+- `empty_link`: a link with no target;
+- `hyphenation`: no hyphenation patterns for the document's language;
+- `image`: an image source that is not one of the revision's attachments;
+- `html_too_large`, `attachments_too_large`, `pdf_too_large`: past the profile's limits.
+
+**The operator's side (exit 3):** a pin mismatch, a configuration error, no sandbox, a resource or
+time limit, or an engine error. The author can do nothing about these.
 
 ### D7. The daemon route waits for a measurement
 - The first consumer is a client's server invoking `mae-render` as a command. Until a later phase
@@ -168,7 +202,8 @@ These are refused, each reason with a kind and a detail:
   - the TeX engine with the D3 boundaries;
   - D6's refusals as pure functions with unit tests (ported from the browser client's tested
     logic, with its mutants);
-  - the D4 sandbox and its escape tests.
+  - the D1 command contract;
+  - the D4 sandbox and its escape tests, run in the image under the deployment's runtime.
 - **R2. Reproducibility:**
   - the D5 fingerprint;
   - a test that renders twice in the image and compares bytes;
