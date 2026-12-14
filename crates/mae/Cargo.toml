@@ -64,7 +64,7 @@ libc = "0.2"
 # resolved in the workspace lockfile as a transitive dependency, so using it directly
 # here is portable and adds no new external dependency to actually fetch/build.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-mdns-sd = "0.21"
+mdns-sd = "0.22"
 hostname = "0.4"
 sha2 = "0.11"
 hex = "0.4"
@@ -91,7 +91,7 @@ async-trait = "0.1"
 # picked to match the family already resolved transitively via winit (see
 # Cargo.lock) rather than introducing a second, independently-versioned copy.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
