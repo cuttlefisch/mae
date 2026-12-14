@@ -1302,6 +1302,27 @@ impl DocStore {
         self.bindings.get()
     }
 
+    /// ADR-098 Amendment 5: the refusal for a session whose key `fp` is
+    /// revoked, or whose key cannot be checked (fail closed); `None` to go on,
+    /// and always `None` when no binding table is open (nothing can be
+    /// revoked then).
+    pub async fn key_refusal(&self, fp: &str) -> Option<mae_mcp::protocol::McpError> {
+        use mae_mcp::protocol::McpError;
+        let store = Arc::clone(self.bindings.get()?);
+        let fp = fp.to_string();
+        match tokio::task::spawn_blocking(move || store.is_revoked(&fp)).await {
+            Ok(Ok(false)) => None,
+            Ok(Ok(true)) => Some(McpError::key_revoked(
+                "this key was revoked when its binding was removed; the daemon's operator \
+                 unrevokes it"
+                    .into(),
+            )),
+            _ => Some(McpError::internal_fault(
+                "the revoked keys could not be read".into(),
+            )),
+        }
+    }
+
     /// Install the daemon's `authorized_keys` path (ADR-018, #73). Called once at
     /// startup in key-auth mode; idempotent (a second call is ignored).
     pub fn set_authorized_keys_path(&self, path: std::path::PathBuf) {

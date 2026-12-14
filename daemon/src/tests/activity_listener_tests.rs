@@ -52,6 +52,7 @@ fn config() -> ResourceServerConfig {
         principal_claim: "sub".into(),
         groups_claim: "groups".into(),
         allowed_groups: Vec::new(),
+        person_groups: Vec::new().into(),
         // Never fetched: the cache is preloaded with the test's key.
         jwks_url: "http://127.0.0.1:9/never".into(),
         jwks_ca_file: None,

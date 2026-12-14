@@ -449,6 +449,12 @@ in `principal_claim` must bind its subjects instead.
 # groups_claim = "groups"                  # where the token lists its groups
 # allowed_groups = ["mae-readers", "staff"] # D4 session gate: ANY ONE of them admits the token (exact match);
 #                                          # empty (default) = no gate. Not applied to self-issued tokens.
+# person_groups = ["mae-people"]           # a bound sign-in is a PERSON when its token carries ANY ONE of
+#                                          # these, read on every request (ADR-098 Amendment 4); the binding's
+#                                          # kind flag then only records it, and `binding set-kind` is refused.
+#                                          # Empty (default) = the flag decides.
+# person_acts_require_second_factor = false # true: every act only a person may perform needs a second factor
+#                                          # within second_factor_max_age_secs, on every KB, whatever its policy
 # second_factor_amr = []                   # amr values that count as a second factor — NO default (below)
 # second_factor_acr = []                   # acr values that count as one (exact match) — NO default
 # second_factor_max_age_secs = 300         # longest sign-in age for a controlled act (ADR-113 E8); >= 60
@@ -527,33 +533,74 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   The daemon refuses to start when `second_factor_amr` lists `pwd`, or when the window is under 60.
 
   Each act's event records the sign-in that met it.
-- **Administration is local only** — no network method, MCP tool or Scheme primitive unbinds,
-  rebinds or sets `kind`. `mae-daemon binding` works while the daemon serves; a change holds on the
-  listener's next request:
+- **Administration is local only**, with one exception: a person may unbind their own key (below).
+  No network method, MCP tool or Scheme primitive rebinds, unrevokes or sets `kind`.
+  `mae-daemon binding` works while the daemon serves; a change holds on the listener's next request:
 
   ```bash
   mae-daemon binding list                       # issuer subject fingerprint kind bound_by bound_at
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
-  mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
-  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>; revokes the key
+  mae-daemon binding revoked                    # fingerprint issuer subject revoked_at
+  mae-daemon binding unrevoke --fingerprint SHA256:…      # the only way to lift a revocation
+  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent  # refused when person_groups is set
   mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
-- **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
+
+  With `[oauth] person_groups` set, nobody runs `set-kind`: a bound sign-in is a person exactly
+  when its token carries one of those groups, read on every request (ADR-098 Amendment 4). The
+  `kind` column then records what a token showed; the daemon rewrites it when the two differ, at
+  most once per binding every ten minutes, logged with actor `daemon` and command `kind from
+  [oauth] person_groups`. Each request is still decided by its own token. Removing a
+  person from the group at the identity provider makes them an agent on their next token.
+- **Unbinding revokes the key** (ADR-098 Amendment 5). The key is then refused everywhere until
+  `binding unrevoke`:
+  - on the collab listener, at the mTLS accept and on every frame an open session sends or would
+    be sent, so a session that never speaks again is sent nothing more;
+  - on every HTTPS route, `403 key_revoked`;
+  - on the sync socket, close `4410 key_revoked` at the next frame read or sent, or the next ping;
+  - and `binding bind` and `POST /identity/bind` refuse it (`409 key_revoked`).
+
+  A person whose key is lost or exposed unbinds it themselves, without an operator:
+
+  - `POST /identity/unbind` with their IdP token and `{"fingerprint": "SHA256:…"}`, the key their
+    subject is bound to. They must be a person and have a second factor within
+    `second_factor_max_age_secs`.
+  - The answer is `200 {unbound, issuer, subject, revoked: true}`.
+  - Refusals:
+    - `403 agent_forbidden`, `mfa_required`, `reauthentication_required` or
+      `second_factor_unconfigured`;
+    - `409 identity_not_bound`, or `binding_conflict` (`field: "fingerprint"`) when their subject
+      is not bound to that key;
+    - `400` for a missing or malformed fingerprint.
+
+  `GET /identity/binding` returns their own binding: `{fingerprint, bound_at, bound_by}`, or
+  `409 identity_not_bound`. With `second_factor_amr` set, `POST /identity/challenge` and
+  `POST /identity/bind` also need a second factor within the window.
+
+  To reset a key: the person unbinds (or the operator runs `binding unbind`), then binds the new
+  key by proof. The old key stays revoked.
+- **The binding log** (ADR-117 D7). Every `bind`, `unbind`, `revoke`, `unrevoke` and `set-kind`
+  appends an entry to
   `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
   entry records:
   - when (Unix seconds), the action, the issuer, subject and fingerprint, and the kind before and
     after;
   - who: `cli` with the OS user that ran the command (the effective uid's name) and the command as
-    parsed, or `proof` with the key that proved itself on `POST /identity/bind`. The OS user is the
+    parsed; `proof` with the key that proved itself on `POST /identity/bind`; `self` with the key a
+    person unbound on `POST /identity/unbind`, its command naming the sign-in's `amr` and
+    `auth_time`; or `daemon`. The OS user is the
     effective user: under `sudo` it is `root`, and under `sudo -u <daemon account>` it is that account,
     so run `binding` as yourself where the file's permissions allow it.
 
   A refused change logs nothing. Entries are hash-chained and the table refuses `UPDATE` and
   `DELETE`. `binding log` exits `1` when either check fails, and says where:
   - the chain: an entry edited, removed or re-hashed in the middle of the log;
+  - the revoked keys: replaying the `revoke` and `unrevoke` entries must give exactly the revoked
+    set;
   - the table: replaying the log must give exactly the bindings in the table, so a binding
     added, removed or changed in the table with no entry shows (a direct edit of the file, or an
     older daemon or CLI still writing it). `bound_at` is not compared.
@@ -727,6 +774,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `proof_invalid` | The key's fingerprint is not the one the challenge names, or the signature over the challenge does not verify. HTTP `403`, `error: "access_denied"`. | `POST /identity/bind` | — |
 | `binding_conflict` | The subject already has a key, or the key already has a subject. An administrator must `binding unbind` first. HTTP `409`, `error: "conflict"`. | `POST /identity/bind` | `field` (`subject`/`fingerprint`) |
 | `too_many_challenges` | The subject already holds `identity_max_pending_challenges` unused challenges. Use one or let it expire. HTTP `429`, `error: "too_many_requests"`. | `POST /identity/challenge` | `limit` |
+| `key_revoked` | The key was revoked when its binding was removed (ADR-098 Amendment 5). Refused until the operator runs `binding unrevoke`. On every HTTPS route: HTTP `403`, `error: "access_denied"`. On a bind: HTTP `409`, `error: "conflict"`. On the collab listener: JSON-RPC `-32603`, and the session ends. On the sync socket: close `4410`. | every route | — |
 | `identity_not_bound` | An identity-provider token whose `(iss, sub)` is bound to no member key, on the sync WebSocket with `ws_accept_bound_idp` on (ADR-099 Amendment 2). It is never admitted as its raw subject; bind it first (proof of possession, or `mae-daemon binding bind`). HTTP `403`, `error: "access_denied"`. At a renewal, the subject was unbound since the socket opened: the socket closes `4403 principal_changed` instead. | `GET /ws`, `POST /ws/ticket` | — |
 | `attachments_disabled` | Attachments are off on this daemon (`oauth.attachments_enabled = false`). A daemon-wide setting, nothing about any KB; the body is never read. HTTP `404`, `error: "not_found"`. | every `/kb/<kb-id>/blobs[/<sha256>]` request | — |
 | `blob_missing` | The KB holds no blob at that address: never uploaded, or collected. Only a caller who may read the KB gets it; anyone else gets `not_member` whether or not the blob exists (ADR-115 D2). HTTP `404`, `error: "not_found"`. | `GET`/`HEAD /kb/<kb-id>/blobs/<sha256>` | — |

@@ -55,6 +55,9 @@ impl Refused {
             Refused::Auth(AuthFailure::NotInGroup) => McpError::group_required(
                 "this token carries none of the groups oauth.allowed_groups names".into(),
             ),
+            Refused::Auth(AuthFailure::KeyRevoked) => {
+                McpError::key_revoked(crate::oauth::KEY_REVOKED.into())
+            }
             Refused::Auth(AuthFailure::Unavailable) => McpError::internal_fault(
                 "the token issuer's keys or the binding table could not be read".into(),
             ),
@@ -141,7 +144,9 @@ pub(super) async fn still_bound(
         sign_in: None,
     };
     let bindings = listener.bindings.clone();
-    let now = mae_daemon::identity_binding::resolve_off_runtime(probe, bindings)
+    // Only the principal is compared, so whether it is a person is moot.
+    let people: std::sync::Arc<[String]> = Vec::new().into();
+    let now = mae_daemon::identity_binding::resolve_off_runtime(probe, bindings, people)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "binding table unreadable at ticket redemption");

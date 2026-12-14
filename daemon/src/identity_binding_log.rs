@@ -36,14 +36,15 @@ pub const ZERO_HASH: &str = "000000000000000000000000000000000000000000000000000
 pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS identity_binding_log (
          seq INTEGER PRIMARY KEY,
          at INTEGER NOT NULL,
-         action TEXT NOT NULL CHECK (action IN ('baseline', 'bind', 'unbind', 'set_kind')),
+         action TEXT NOT NULL CHECK (action IN ('baseline', 'bind', 'unbind', 'set_kind', \
+             'revoke', 'unrevoke')),
          issuer TEXT NOT NULL,
          subject TEXT NOT NULL,
          fingerprint TEXT NOT NULL,
          kind_before TEXT,
          kind_after TEXT,
          bound_by TEXT,
-         actor_kind TEXT NOT NULL CHECK (actor_kind IN ('cli', 'proof', 'daemon')),
+         actor_kind TEXT NOT NULL CHECK (actor_kind IN ('cli', 'proof', 'daemon', 'self')),
          actor TEXT NOT NULL,
          command TEXT NOT NULL,
          prev_hash TEXT NOT NULL,
@@ -56,6 +57,73 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS identity_binding_log
          BEFORE DELETE ON identity_binding_log
          BEGIN SELECT RAISE(ABORT, 'the binding log is append-only'); END;";
 
+/// The table's triggers, recreated by [`migrate`] after its rebuild.
+const TRIGGERS: &str = "CREATE TRIGGER IF NOT EXISTS identity_binding_log_no_update
+         BEFORE UPDATE ON identity_binding_log
+         BEGIN SELECT RAISE(ABORT, 'the binding log is append-only'); END;
+     CREATE TRIGGER IF NOT EXISTS identity_binding_log_no_delete
+         BEFORE DELETE ON identity_binding_log
+         BEGIN SELECT RAISE(ABORT, 'the binding log is append-only'); END;";
+
+/// Whether the log table's CHECK constraints predate `revoke`/`unrevoke` and
+/// the `self` actor (2026-12-14): its stored SQL names no `'unrevoke'`.
+fn predates_revocation(conn: &sqlite::Connection) -> Result<bool, BindingError> {
+    let mut st = conn.prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'identity_binding_log'",
+    )?;
+    Ok(match st.next()? {
+        sqlite::State::Row => !st.read::<String, _>("sql")?.contains("'unrevoke'"),
+        sqlite::State::Done => false,
+    })
+}
+
+/// Widen an older log table's CHECK constraints, once. SQLite cannot alter a
+/// CHECK, so the table is rebuilt: every row copied as it is, in one
+/// `BEGIN IMMEDIATE` transaction that also checks the copy holds as many rows
+/// as the original before the original goes. No field changes, so every entry
+/// hash and the chain stay what they were. Dropping the table fires no
+/// trigger (SQLite's DROP deletes without them), and the append-only
+/// triggers are recreated on the new one.
+///
+/// @ai-caution: [security] This is the only place the log's rows are ever
+/// rewritten, and it copies them verbatim. Never transform a row here: the
+/// chain is the record.
+pub(super) fn migrate(conn: &sqlite::Connection) -> Result<(), BindingError> {
+    if !predates_revocation(conn)? {
+        return Ok(());
+    }
+    conn.execute("BEGIN IMMEDIATE")?;
+    let result = (|| -> Result<(), BindingError> {
+        // Another process may have migrated it while this one waited.
+        if !predates_revocation(conn)? {
+            return Ok(());
+        }
+        let count = |table: &str| -> Result<i64, BindingError> {
+            let mut st = conn.prepare(format!("SELECT COUNT(*) AS n FROM {table}"))?;
+            st.next()?;
+            Ok(st.read::<i64, _>("n")?)
+        };
+        let before = count("identity_binding_log")?;
+        conn.execute("ALTER TABLE identity_binding_log RENAME TO identity_binding_log_old")?;
+        // The renamed table keeps its triggers; dropped with it below.
+        conn.execute(SCHEMA)?;
+        conn.execute(
+            "INSERT INTO identity_binding_log SELECT seq, at, action, issuer, subject, \
+             fingerprint, kind_before, kind_after, bound_by, actor_kind, actor, command, \
+             prev_hash, entry_hash FROM identity_binding_log_old ORDER BY seq",
+        )?;
+        if count("identity_binding_log")? != before {
+            return Err(BindingError::Storage(
+                "the binding log's rebuild copied a different number of entries".into(),
+            ));
+        }
+        conn.execute("DROP TABLE identity_binding_log_old")?;
+        conn.execute(TRIGGERS)?;
+        Ok(())
+    })();
+    super::finish_tx(conn, result)
+}
+
 /// Who made a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Actor {
@@ -66,6 +134,13 @@ pub enum Actor {
     Proof { principal: String },
     /// The daemon itself (the `baseline` entries).
     Daemon,
+    /// The daemon, recording the kind a token's groups showed (`[oauth]
+    /// person_groups`, ADR-098 C3 as amended 2026-12-14).
+    Groups,
+    /// A person acting on their own binding over the network
+    /// (`POST /identity/unbind`, ADR-098 Amendment 5): the bound key, and the
+    /// route with the sign-in's methods and authentication time.
+    Holder { principal: String, command: String },
 }
 
 impl Actor {
@@ -74,6 +149,8 @@ impl Actor {
             Actor::Cli { os_user, command } => ("cli", os_user, command),
             Actor::Proof { principal } => ("proof", principal, "POST /identity/bind"),
             Actor::Daemon => ("daemon", "mae-daemon", "binding log start"),
+            Actor::Groups => ("daemon", "mae-daemon", "kind from [oauth] person_groups"),
+            Actor::Holder { principal, command } => ("self", principal, command),
         }
     }
 }
@@ -321,6 +398,8 @@ fn replay(entries: &[LogEntry]) -> Replayed {
                     b.1 = kind;
                 }
             }
+            // A key's revocation changes no binding; [`check_revoked`] replays it.
+            "revoke" | "unrevoke" => {}
             _ => {
                 let by = e.bound_by.clone().unwrap_or_default();
                 out.insert(key, (e.fingerprint.clone(), kind, by));
@@ -364,6 +443,33 @@ pub fn check_table(entries: &[LogEntry], table: &[Binding]) -> Result<(), TableM
             &subject,
             "the log holds a binding the table does not",
         )),
+        None => Ok(()),
+    }
+}
+
+/// Check that replaying the log's `revoke` and `unrevoke` entries gives
+/// exactly the revoked keys the table holds. `Err` names a key they disagree
+/// about. Run it after [`verify`].
+pub fn check_revoked(entries: &[LogEntry], revoked: &[String]) -> Result<(), String> {
+    let mut logged = std::collections::BTreeSet::new();
+    for e in entries {
+        match e.action.as_str() {
+            "revoke" => {
+                logged.insert(e.fingerprint.clone());
+            }
+            "unrevoke" => {
+                logged.remove(&e.fingerprint);
+            }
+            _ => {}
+        }
+    }
+    for fp in revoked {
+        if !logged.remove(fp) {
+            return Err(fp.clone());
+        }
+    }
+    match logged.into_iter().next() {
+        Some(fp) => Err(fp),
         None => Ok(()),
     }
 }

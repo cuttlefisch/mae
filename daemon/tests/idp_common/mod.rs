@@ -35,12 +35,21 @@ pub fn idp_keys() -> (String, Value) {
 
 /// An RS256 token from [`ISS`] for [`AUD`], valid an hour, carrying `groups`.
 pub fn idp_token(pem: &str, sub: &str, groups: &[&str]) -> String {
+    idp_token_with(pem, sub, groups, json!({}))
+}
+
+/// [`idp_token`], with `extra` claims added (`amr`, `auth_time`, …).
+#[allow(dead_code)] // not every test binary that shares this module uses it
+pub fn idp_token_with(pem: &str, sub: &str, groups: &[&str], extra: Value) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let claims = json!({"sub": sub, "aud": AUD, "iss": ISS, "iat": now, "exp": now + 3600,
+    let mut claims = json!({"sub": sub, "aud": AUD, "iss": ISS, "iat": now, "exp": now + 3600,
         "groups": groups});
+    if let (Some(c), Some(e)) = (claims.as_object_mut(), extra.as_object()) {
+        c.extend(e.clone());
+    }
     let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     header.kid = Some(KID.into());
     let key = jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap();

@@ -1,0 +1,139 @@
+# ADR-098 Amendment 4 (2026-12-14): with [oauth] person_groups set, a bound
+# sign-in is a person exactly while its token carries one of them, read on
+# every request; the stored flag only records it. And the operator floor
+# [oauth] person_acts_require_second_factor. High-risk: identity.
+
+[[mutant]]
+id = "person-groups/flag-decides"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_person_groups_the_token_decides_and_the_flag_follows)"
+ref = "ADR-098 Amendment 4: the token decides, never the stored flag"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''            observed
+        }
+    };'''
+replace = '''            b.kind
+        }
+    };'''
+
+[[mutant]]
+id = "person-groups/prefix-match"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_person_groups_the_token_decides_and_the_flag_follows)"
+ref = "ADR-098 Amendment 4: groups match exactly"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''people.iter().any(|p| g.contains(p))'''
+replace = '''people.iter().any(|p| g.iter().any(|x| x.starts_with(p.as_str())))'''
+
+[[mutant]]
+id = "person-groups/flag-not-recorded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_person_groups_the_token_decides_and_the_flag_follows)"
+ref = "ADR-098 Amendment 4: the flag records what the token showed, logged"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''            if observed != b.kind {
+                record_observed(store, &b, observed, now);
+            }'''
+replace = '''            let _ = record_observed;'''
+
+[[mutant]]
+id = "person-groups/listener-passes-no-groups"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_bound_sign_in_is_a_person_exactly_while_its_token_holds_the_group)"
+ref = "ADR-098 Amendment 4, through a real token"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''    let kind = match people.is_empty() {'''
+replace = '''    let kind = match true {'''
+
+[[mutant]]
+id = "person-groups/set-kind-allowed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(set_kind_is_refused_while_groups_decide)"
+ref = "ADR-098 Amendment 4: binding set-kind is refused while groups decide"
+[[mutant.edit]]
+file = "daemon/src/binding_cli.rs"
+find = '''        "set-kind" if !config.oauth.person_groups.is_empty() => {'''
+replace = '''        "set-kind" if false && !config.oauth.person_groups.is_empty() => {'''
+
+[[mutant]]
+id = "person-groups/operator-floor-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_operator_floor_applies_whatever_the_kb_policy_says)"
+ref = "[oauth] person_acts_require_second_factor applies whatever a KB's policy says"
+[[mutant.edit]]
+file = "daemon/src/review/strength.rs"
+find = '''    if !policy.approval_requires_mfa && !op.every_person_act {'''
+replace = '''    if !policy.approval_requires_mfa {'''
+
+[[mutant]]
+id = "person-groups/floor-off-reject"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers a rejection"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
+    let request_id = required_str(params, "request_id")?.to_string();'''
+replace = '''    person(who)?;
+    let satisfied = None;
+    let request_id = required_str(params, "request_id")?.to_string();'''
+
+[[mutant]]
+id = "person-groups/floor-off-act"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers a reviewer's act"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
+    let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;'''
+replace = '''    person(who)?;
+    let satisfied = None;
+    let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;'''
+
+[[mutant]]
+id = "person-groups/floor-off-withdraw"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers an approver's withdrawal"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''        true => super::strength::floor(store, who)?,'''
+replace = '''        true => None,'''
+
+[[mutant]]
+id = "person-groups/floor-off-set-policy"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers setting a KB's review policy"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa && !op.every_person_act {'''
+replace = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa {'''
+
+[[mutant]]
+id = "person-groups/unthrottled"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_flapping_subject_writes_the_log_once_per_period)"
+ref = "ADR-098 Amendment 4: recorded kinds are throttled per binding"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''            .is_some_and(|last| now.saturating_sub(*last) < OBSERVE_EVERY_SECS)'''
+replace = '''            .is_some_and(|last| now.saturating_sub(*last) < 0)'''

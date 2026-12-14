@@ -309,8 +309,17 @@ pub(super) async fn withdraw(
     let approver =
         super::acts::approver_may_withdraw(store, kb_id, &request_id, who, &g.policy.approvers)
             .await?;
+    // Withdrawing as an approver is a person's act; as the requester, it is not.
+    let satisfied = match approver {
+        true => super::strength::floor(store, who)?,
+        false => None,
+    };
     let signer = signer(store)?;
-    let (kb, principal, actor) = (kb_id.to_string(), who.principal.clone(), actor(who));
+    let (kb, principal, actor) = (
+        kb_id.to_string(),
+        who.principal.clone(),
+        super::strength::actor(who, &satisfied),
+    );
     let at = store.now_ms() as i64;
     flatten(
         store
@@ -854,14 +863,15 @@ pub(super) fn write_policy(
 }
 
 /// E8 for a policy change from `current` to `next`, at `at_ms`: required when
-/// either requires a second factor, under the shorter of their windows.
+/// either requires a second factor, or the operator requires it for every
+/// person's act, under the shorter of their windows.
 fn policy_strength(
     who: &ValidatedPrincipal,
     op: &crate::sign_in::StepUpRule,
     (current, next): (&Policy, &Policy),
     at_ms: i64,
 ) -> Result<Option<super::strength::Satisfied>, McpError> {
-    if !current.approval_requires_mfa && !next.approval_requires_mfa {
+    if !current.approval_requires_mfa && !next.approval_requires_mfa && !op.every_person_act {
         return Ok(None);
     }
     let window = super::strength::window(op, current).min(super::strength::window(op, next));
