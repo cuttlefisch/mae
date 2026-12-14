@@ -351,6 +351,23 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   not see (another KB's node or headline, or one only a draft holds in the published view) are
   one answer, the same but for the id, and a caller the KB does not admit is refused whatever the
   id. Shapes are the fixture in `docs/verification/fixtures/kb-resolve/`.
+- **`kb/query.get` says where each linked node is, across this daemon's KBs (`targets`).** One
+  entry per id in the answer's `links`, in its order (by id), at most 200 or `kb_query_max_scan_nodes`
+  (`targets_truncated` says when more were linked):
+  - `{"id", "kb_id", "readable": true, "title"}`: exactly one KB the caller can read holds the
+    node, the page's own included. The title is what the caller's own `kb/query.get` of it returns,
+    in the view the page was asked for (the published revision for a reader of a KB with
+    publication review on); it is left out when that answer carries none (an E2E KB).
+  - `{"id", "readable": false}`: no KB the caller can read holds it. Nothing more is said: not
+    whether another KB holds it or none does, not which KB, not its title. A link tells a reader
+    nothing about a KB it cannot read.
+  - `{"id", "readable": true, "ambiguous": [kb_id, …]}`: two or more KBs the caller can read hold
+    it. Only readable KBs are counted.
+
+  Readability is `kb/query.get`'s own decision, made with the caller (membership, directory grants,
+  the published view, a withdrawn KB), never a separate check. The link text a page writes is that
+  page's content and is served with it: a link into a KB with fewer readers should be bare
+  (`[[id:X]]`), or its description shows the reader what it says.
 - **A malformed parameter is refused, not ignored.** A `kb/query.*` parameter that is missing,
   of the wrong type or out of range gets JSON-RPC `-32602` with
   `data: {"kind": "invalid_params", "param": "<name>"}`; `null` counts as absent. Two ranges are

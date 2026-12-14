@@ -1,0 +1,83 @@
+# `targets` on kb/query.get (B1, daemon/src/kb_query_targets.rs and
+# kb_query.rs `dispatch`): each linked node's KB and title for this caller,
+# and nothing about a KB the caller cannot read. Tests:
+# daemon/src/tests/cross_kb_targets_tests.rs and
+# daemon/src/review/tests/cross_kb_target_tests.rs.
+
+# Existence counted as readability: a restricted target would name its KB.
+[[mutant]]
+id = "daemon-cross-kb-targets/unreadable-holder-counted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_target_the_caller_cannot_read_is_its_id_alone)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_targets.rs"
+find = '''            if let Some(v) = get_one(kb.clone(), id.clone()).await {
+                readable.push((kb.clone(), v));
+            }'''
+replace = '''            let v = get_one(kb.clone(), id.clone()).await.unwrap_or_default();
+            readable.push((kb.clone(), v));'''
+
+[[mutant]]
+id = "daemon-cross-kb-targets/ambiguity-picks-one"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_readable_target_names_its_kb_and_title)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_targets.rs"
+find = '''    match readable.len() {'''
+replace = '''    match readable.len().min(1) {'''
+
+[[mutant]]
+id = "daemon-cross-kb-targets/title-dropped"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_readable_target_names_its_kb_and_title)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_targets.rs"
+find = '''                e["title"] = json!(title);'''
+replace = '''                let _ = title;'''
+
+[[mutant]]
+id = "daemon-cross-kb-targets/silent-cut"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(targets_past_the_cap_are_cut_and_flagged)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_targets.rs"
+find = '''    let truncated = ids.len() > limit;'''
+replace = '''    let truncated = false;'''
+
+# The reader's published view skipped: a draft title would reach a reader.
+[[mutant]]
+id = "daemon-cross-kb-targets/reader-view-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_of_a_review_kb_gets_published_titles_only)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''            dispatch_one("kb/query.get", &p, doc_store, caller, nested)'''
+replace = '''            let kb = p["kb_id"].as_str().unwrap_or_default().to_string();
+            member_dispatch("kb/query.get", &p, doc_store, &kb, caller, nested)'''
+
+[[mutant]]
+id = "daemon-cross-kb-targets/view-dropped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_members_published_view_reaches_its_targets)"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        if let Some(v) = &view {
+            p["view"] = v.clone();
+        }'''
+replace = '''        let _ = &view;'''
+
+[[mutant]]
+id = "daemon-cross-kb-targets/headline-link-unresolved"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_link_to_a_headline_is_its_nodes)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_targets.rs"
+find = '''        Ok(AnchorLookup::Node(_))'''
+replace = '''        Ok(AnchorLookup::Ambiguous(_))'''
