@@ -106,6 +106,17 @@ mod linux {
         }
     }
 
+    /// What Landlock reports, as the render accepts it: enforced fully, or
+    /// partially (an older ABI handles fewer rights; filesystem reads and
+    /// writes are handled from ABI 1). Not enforced is no sandbox.
+    pub fn enforcement(status: RulesetStatus) -> Result<&'static str, Failure> {
+        match status {
+            RulesetStatus::FullyEnforced => Ok("full"),
+            RulesetStatus::PartiallyEnforced => Ok("partial"),
+            RulesetStatus::NotEnforced => Err(no_sandbox("landlock is not enforced")),
+        }
+    }
+
     /// The kernel's Landlock ABI, or why there is none.
     pub fn landlock_abi() -> Result<i32, Failure> {
         // SAFETY: the documented version query: a null attribute, size 0.
@@ -229,11 +240,7 @@ mod linux {
             })
             .and_then(|r| r.restrict_self())
             .map_err(|e| no_sandbox(format!("landlock: {e}")))?;
-        let landlock = match status.ruleset {
-            RulesetStatus::FullyEnforced => "full",
-            RulesetStatus::PartiallyEnforced => "partial",
-            RulesetStatus::NotEnforced => return Err(no_sandbox("landlock is not enforced")),
-        };
+        let landlock = enforcement(status.ruleset)?;
         if !status.no_new_privs {
             return Err(no_sandbox("no_new_privs is not set"));
         }
@@ -253,7 +260,39 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{apply, landlock_abi};
+pub use linux::{apply, enforcement, landlock_abi};
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use landlock::RulesetStatus;
+
+    #[test]
+    fn a_ruleset_the_kernel_does_not_enforce_is_no_sandbox() {
+        assert!(matches!(
+            enforcement(RulesetStatus::NotEnforced),
+            Err(Failure::NoSandbox { .. })
+        ));
+        assert_eq!(enforcement(RulesetStatus::FullyEnforced), Ok("full"));
+        assert_eq!(enforcement(RulesetStatus::PartiallyEnforced), Ok("partial"));
+    }
+
+    #[test]
+    fn a_missing_or_relative_path_is_refused_before_anything_is_applied() {
+        let job = std::env::temp_dir();
+        let cfg = |read_only: Vec<PathBuf>| SandboxConfig {
+            read_only,
+            cpu_seconds: 1,
+            wall_seconds: 1,
+            max_file_bytes: 1,
+        };
+        assert!(check_paths(&cfg(vec![]), &job).is_err());
+        assert!(check_paths(&cfg(vec!["usr".into()]), &job).is_err());
+        assert!(check_paths(&cfg(vec!["/no/such/path/here".into()]), &job).is_err());
+        assert!(check_paths(&cfg(vec!["/usr".into()]), Path::new("job")).is_err());
+        assert!(check_paths(&cfg(vec!["/usr".into()]), &job).is_ok());
+    }
+}
 
 /// Elsewhere there is no sandbox, so there is no render (ADR-126 D4):
 /// development renders in the container image.

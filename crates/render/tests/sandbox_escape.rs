@@ -227,12 +227,24 @@ fn child(case: &str, root: &Path) -> ExitCode {
     ExitCode::from(attempt(case, &d))
 }
 
-fn run(me: &Path, case: &str, root: &Path) -> std::process::ExitStatus {
-    Command::new(me)
+/// Runs one case with a deadline. A case still running at it is killed and
+/// reported as `None`: whatever it was trying, it was not stopped.
+fn run(me: &Path, case: &str, root: &Path) -> Option<std::process::ExitStatus> {
+    let mut child = Command::new(me)
         .args(["--case", case])
         .arg(root)
-        .status()
-        .unwrap()
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        if let Some(st) = child.try_wait().unwrap() {
+            return Some(st);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
 }
 
 fn main() -> ExitCode {
@@ -255,7 +267,7 @@ fn main() -> ExitCode {
     let mut failed = 0;
     for &(case, allowed) in CASES {
         let want = if allowed { ALLOWED } else { DENIED };
-        let got = run(&me, case, tmp.path()).code();
+        let got = run(&me, case, tmp.path()).and_then(|st| st.code());
         let ok = got == Some(want.into());
         println!(
             "{} {case}: {}",
@@ -286,17 +298,18 @@ fn main() -> ExitCode {
     #[cfg(target_arch = "x86_64")]
     {
         let st = run(&me, "socket-int80", tmp.path());
-        let killed = std::os::unix::process::ExitStatusExt::signal(&st).is_some();
+        let killed =
+            st.is_some_and(|st| std::os::unix::process::ExitStatusExt::signal(&st).is_some());
         println!(
-            "{} socket-int80: {st}",
+            "{} socket-int80: {st:?}",
             if killed { "ok" } else { "FAILED" }
         );
         failed += usize::from(!killed);
     }
     // A job over its CPU limit is killed by the kernel (SIGXCPU / SIGKILL).
     let st = run(&me, "cpu-limit", tmp.path());
-    let killed = std::os::unix::process::ExitStatusExt::signal(&st).is_some();
-    println!("{} cpu-limit: {st}", if killed { "ok" } else { "FAILED" });
+    let killed = st.is_some_and(|st| std::os::unix::process::ExitStatusExt::signal(&st).is_some());
+    println!("{} cpu-limit: {st:?}", if killed { "ok" } else { "FAILED" });
     failed += usize::from(!killed);
 
     // Nothing an attempt did reached outside the job.
