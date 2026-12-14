@@ -2,10 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.306] - 2026-12-14
+
+
+
+
+### Daemon
+
+- Say on kb/query.get where each linked node is, across KBs ([dc06c60](https://github.com/cuttlefisch/mae/commit/dc06c6042d0c3600b23c5698d312972a100a7f5f))
+
 ## [0.14.305] - 2026-12-14
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.305 ([7c46437](https://github.com/cuttlefisch/mae/commit/7c46437d18e73ba23e295a157e276f832c02a8e3))
 
 ### Daemon
 
