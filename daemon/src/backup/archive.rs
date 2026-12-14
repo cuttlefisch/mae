@@ -34,22 +34,51 @@ pub(crate) fn write(
     let mut partial = out.as_os_str().to_owned();
     partial.push(".parcial");
     let partial = std::path::PathBuf::from(partial);
-    let result = write_to(m, staging, &partial, recipients).and_then(|_| {
+    // Never an existing file: another `create` to the same output may be
+    // writing it, and a link there must not be followed. Only a file this
+    // run made is ever removed.
+    let file = create_private_new(&partial).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!(
+            "{} exists: another `backup create` is writing it, or one stopped \
+             (sealed, it holds only ciphertext); remove it and run again",
+            partial.display()
+        ),
+        _ => format!("{}: {e}", partial.display()),
+    })?;
+    let result = write_to(m, staging, file, recipients).and_then(|_| {
         std::fs::rename(&partial, out).map_err(|e| format!("rename to {}: {e}", out.display()))
     });
-    if result.is_err() {
-        let _ = std::fs::remove_file(&partial);
+    match &result {
+        Err(_) => {
+            let _ = std::fs::remove_file(&partial);
+        }
+        Ok(()) => sync_parent(out),
     }
     result
+}
+
+/// Make a finished rename durable: fsync the directory holding `path`.
+fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        let parent = match parent.as_os_str().is_empty() {
+            true => Path::new("."),
+            false => parent,
+        };
+        if let Ok(d) = File::open(parent) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn write_to(
     m: &Manifest,
     staging: &Path,
-    path: &Path,
+    file: File,
     recipients: Option<&[super::crypt::Recipient]>,
 ) -> Result<(), String> {
-    let file = create_private(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut file = match recipients {
         Some(r) => {
             let sealed = super::crypt::seal(file, r)?;
@@ -91,6 +120,19 @@ fn write_tar<W: Write>(m: &Manifest, staging: &Path, out: W) -> Result<W, String
 fn create_private(path: &Path) -> std::io::Result<File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
+/// A new file readable by its owner only (on Unix); fails if `path` exists,
+/// a symbolic link included.
+fn create_private_new(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

@@ -182,9 +182,15 @@ fn a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output() {
     let outdir = tmp.path().join("media");
     std::fs::create_dir_all(&outdir).unwrap();
     let staging = tmp.path().join("data/.backup-staging");
+    // Every entry but the staging root's own lock file.
     let entries = |d: &Path| -> Vec<PathBuf> {
         std::fs::read_dir(d)
-            .map(|r| r.flatten().map(|e| e.path()).collect())
+            .map(|r| {
+                r.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| !p.ends_with(".lock"))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     for point in ["staged", "partial"] {

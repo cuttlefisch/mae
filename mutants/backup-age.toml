@@ -12,8 +12,8 @@ filter = "test(a_wrong_identity_a_truncation_or_a_flipped_byte_restores_nothing)
 ref = "a failed restore removes what it wrote"
 [[mutant.edit]]
 file = "daemon/src/backup/mod.rs"
-find = '''            undo_restore(dir, existed);'''
-replace = '''            let _ = existed;'''
+find = '''        Err(e) => match undo_restore(dir, existed) {'''
+replace = '''        Err(e) => match Ok::<(), String>(()) {'''
 
 [[mutant]]
 id = "backup-age/stops-at-the-tar-end"
@@ -60,7 +60,7 @@ filter = "test(a_create_killed_mid_write_leaves_only_ciphertext_beside_the_outpu
 ref = "the next create sweeps the staging a crash left"
 [[mutant.edit]]
 file = "daemon/src/backup/mod.rs"
-find = '''        sweep(root);'''
+find = '''        sweep_held(root);'''
 replace = ''''''
 
 [[mutant]]
@@ -192,3 +192,37 @@ replace = '''    let parsed = if v.to_ascii_lowercase().starts_with("age1pq1") {
         Some(Recipient(Key::Pq(
             v.parse::<age::pq::Recipient>().expect("a post-quantum key"),
         )))'''
+
+[[mutant]]
+id = "backup-age/sweep-ignores-the-root-lock"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sweep_never_takes_a_run_directory_before_its_lock)"
+ref = "a sweep never takes a run directory between its creation and its lock"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        Ok(()) => sweep_held(root),
+        Err(_) => 0,'''
+replace = '''        _ => sweep_held(root),'''
+
+[[mutant]]
+id = "backup-age/partial-file-truncated"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_existing_partial_file_is_left_alone_and_nothing_is_written)"
+ref = "an existing <out>.parcial is never opened, truncated or removed"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''    opts.write(true).create_new(true);'''
+replace = '''    opts.write(true).create(true).truncate(true);'''
+
+[[mutant]]
+id = "backup-age/check-config-passes-mixed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(check_config_refuses_configured_recipients_of_two_classes)"
+ref = "--check-config refuses configured recipients of two classes"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''                problems.push(format!("[backup] recipients: {}", crypt::MIXED));'''
+replace = ''''''

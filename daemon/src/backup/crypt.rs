@@ -43,6 +43,11 @@ impl Class {
 }
 
 /// One recipient: a public key, of either class.
+/// Why a set of recipients that mixes classes is refused.
+pub(crate) const MIXED: &str = "the recipients mix post-quantum (age1pq1…) and classic X25519 \
+     (age1…) keys; age seals a file to one class only. Name keys of one class (post-quantum \
+     is recommended)";
+
 pub(crate) struct Recipient(Key);
 
 enum Key {
@@ -153,12 +158,7 @@ pub(crate) fn collect_recipients(
     all.retain(|r| seen.insert(r.to_string()));
     if let Some(first) = all.first() {
         if all.iter().any(|r| r.class() != first.class()) {
-            return Err(
-                "the recipients mix post-quantum (age1pq1…) and classic X25519 \
-                        (age1…) keys; age seals a file to one class only. Name keys of one \
-                        class (post-quantum is recommended)"
-                    .into(),
-            );
+            return Err(MIXED.into());
         }
     }
     Ok(all)

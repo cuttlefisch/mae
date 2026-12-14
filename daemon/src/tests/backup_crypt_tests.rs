@@ -160,7 +160,7 @@ fn the_output_holds_no_plaintext_and_staging_stays_in_the_data_dir() {
     assert_eq!(names(s.archive.parent().unwrap()), ["backup.tar.age"]);
     let staging = backup::staging_root(&s.f.config);
     assert!(staging.starts_with(s.f.config.effective_data_dir()));
-    assert!(names(&staging).is_empty(), "staging removed after create");
+    assert_eq!(names(&staging), [".lock"], "staging removed after create");
     assert_eq!(
         std::fs::metadata(&staging).unwrap().permissions().mode() & 0o777,
         0o700
@@ -359,10 +359,29 @@ fn staging_a_crash_left_is_swept_and_a_live_one_is_kept() {
     let live = std::fs::File::create(root.join("live/.lock")).unwrap();
     live.lock().unwrap();
     assert_eq!(backup::sweep(&root), 2);
-    assert_eq!(names(&root), ["live"]);
+    assert_eq!(names(&root), [".lock", "live"], "the root's own lock stays");
     drop(live);
     assert_eq!(backup::sweep(&root), 1);
-    assert!(names(&root).is_empty());
+    assert_eq!(names(&root), [".lock"]);
+}
+
+/// A run makes and locks its directory under the root lock. A sweep that
+/// finds that lock held removes nothing, so it never takes a run directory
+/// between its creation and its lock.
+#[test]
+fn a_sweep_never_takes_a_run_directory_before_its_lock() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join(".backup-staging");
+    std::fs::create_dir_all(root.join("making")).unwrap();
+    let making = std::fs::File::create(root.join(".lock")).unwrap();
+    making.lock().unwrap();
+    // A directory with no lock yet: a run between `create_dir` and its lock.
+    assert_eq!(backup::sweep(&root), 0);
+    assert_eq!(names(&root), [".lock", "making"]);
+    drop(making);
+    // Released with no run holding it: what a stopped run left.
+    assert_eq!(backup::sweep(&root), 1);
+    assert_eq!(names(&root), [".lock"]);
 }
 
 /// Restore reads its input to the end, past tar's end marker: an error there
@@ -460,4 +479,50 @@ fn a_recipient_in_the_wrong_case_gets_our_message() {
             assert!(!err.to_lowercase().contains(&public[10..30]), "{err}");
         }
     }
+}
+
+/// `<out>.parcial` is never an existing file: another create's file (or a
+/// link planted there) is left as it is, and nothing is published.
+#[test]
+fn an_existing_partial_file_is_left_alone_and_nothing_is_written() {
+    let f = fixture();
+    let keys = f.root.join("keys");
+    std::fs::create_dir_all(&keys).unwrap();
+    let (_, ra, _) = identity(&keys, "a.txt");
+    let (_, rb, _) = identity(&keys, "b.txt");
+    let out = f.root.join("busy.tar.age");
+    let partial = f.root.join("busy.tar.age.parcial");
+    std::fs::write(&partial, b"another run's bytes").unwrap();
+    let seal = Seal::To {
+        recipients: vec![ra, rb],
+        single: false,
+    };
+    let err = backup::run_create_sealed(&f.config, &out, &seal).unwrap_err();
+    assert!(err.contains("another `backup create`"), "{err}");
+    assert_eq!(std::fs::read(&partial).unwrap(), b"another run's bytes");
+    assert!(!out.exists());
+    assert_eq!(
+        names(&backup::staging_root(&f.config)),
+        [".lock"],
+        "staging removed"
+    );
+}
+
+/// `--check-config` refuses configured recipients that mix classes, which
+/// no `create` could seal to.
+#[test]
+fn check_config_refuses_configured_recipients_of_two_classes() {
+    let (_, pq) = keypair(Class::Pq);
+    let (_, x) = keypair(Class::X25519);
+    let (_, x2) = keypair(Class::X25519);
+    let mixed = backup::BackupSettings {
+        recipients: vec![x.clone(), pq],
+    };
+    let problems = mixed.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("one class"), "{problems:?}");
+    let one_class = backup::BackupSettings {
+        recipients: vec![x, x2],
+    };
+    assert!(one_class.problems().is_empty());
 }

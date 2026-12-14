@@ -70,15 +70,24 @@ pub struct BackupSettings {
 }
 
 impl BackupSettings {
-    /// What `--check-config` reports: each recipient that is not one.
+    /// What `--check-config` reports: each recipient that is not one, and a
+    /// set that mixes classes (no backup can be sealed to it). How many are
+    /// named is not checked here: `--recipient` may add to them.
     pub(crate) fn problems(&self) -> Vec<String> {
-        self.recipients
-            .iter()
-            .enumerate()
-            .filter_map(|(i, r)| {
-                crypt::parse_recipient(r, &format!("[backup] recipients #{}", i + 1)).err()
-            })
-            .collect()
+        let mut parsed = Vec::new();
+        let mut problems: Vec<String> = Vec::new();
+        for (i, r) in self.recipients.iter().enumerate() {
+            match crypt::parse_recipient(r, &format!("[backup] recipients #{}", i + 1)) {
+                Ok(r) => parsed.push(r),
+                Err(e) => problems.push(e),
+            }
+        }
+        if let Some(first) = parsed.first() {
+            if parsed.iter().any(|r| r.class() != first.class()) {
+                problems.push(format!("[backup] recipients: {}", crypt::MIXED));
+            }
+        }
+        problems
     }
 }
 
@@ -216,9 +225,14 @@ struct Staging {
 }
 
 impl Staging {
+    /// A run directory, made and locked while the root lock is held, so a
+    /// sweep never sees it between its creation and its lock.
     fn new(root: &Path) -> Result<Self, String> {
         private_dir(root)?;
-        sweep(root);
+        let root_lock = open_root_lock(root)
+            .and_then(|f| f.lock().map(|()| f))
+            .map_err(|e| format!("{}: {e}", root.display()))?;
+        sweep_held(root);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
@@ -227,6 +241,7 @@ impl Staging {
         let lock = std::fs::File::create(dir.join(LOCK))
             .and_then(|f| f.lock().map(|()| f))
             .map_err(|e| format!("{}: {e}", dir.display()));
+        drop(root_lock);
         match lock {
             Ok(lock) => Ok(Staging { dir, _lock: lock }),
             Err(e) => {
@@ -257,15 +272,44 @@ fn private_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The lock over the staging root itself (`<root>/.lock`, a file): held by
+/// a run while it makes and locks its directory, and by a sweep.
+fn open_root_lock(root: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(LOCK))
+}
+
 /// Remove every run directory under `root` that no live run holds: what a
-/// crash left behind. Returns how many were removed.
+/// crash left behind. Returns how many were removed. When a run is making
+/// its directory (the root lock is held), it removes nothing: a stopped
+/// run's leftovers wait for the next sweep.
 pub(crate) fn sweep(root: &Path) -> usize {
+    if !root.is_dir() {
+        return 0;
+    }
+    let Ok(lock) = open_root_lock(root) else {
+        return 0;
+    };
+    match lock.try_lock() {
+        Ok(()) => sweep_held(root),
+        Err(_) => 0,
+    }
+}
+
+/// [`sweep`], with the root lock already held by the caller.
+fn sweep_held(root: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(root) else {
         return 0;
     };
     let mut removed = 0;
     for entry in entries.flatten() {
         let dir = entry.path();
+        if !dir.is_dir() || dir.is_symlink() {
+            continue; // the root's own lock, or nothing a run made
+        }
         let held = std::fs::File::open(dir.join(LOCK))
             .map(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
             .unwrap_or(false);
@@ -448,30 +492,40 @@ pub(crate) fn run_restore_with(
             );
             Ok(())
         }
-        Err(e) => {
-            undo_restore(dir, existed);
-            Err(format!("{e}; nothing was restored"))
-        }
+        Err(e) => match undo_restore(dir, existed) {
+            Ok(()) => Err(format!("{e}; nothing was restored")),
+            Err(left) => Err(format!(
+                "{e}; removing what the restore wrote failed ({left}): check {}",
+                dir.display()
+            )),
+        },
     }
 }
 
 /// Remove what a failed restore wrote: everything in `dir`, which was empty
 /// or missing when it began, and `dir` itself if restore created it.
-fn undo_restore(dir: &Path, existed: bool) {
+/// Says what it could not remove, so the caller never claims a clean undo.
+fn undo_restore(dir: &Path, existed: bool) -> Result<(), String> {
     if !existed {
-        let _ = std::fs::remove_dir_all(dir);
-        return;
+        return match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
     }
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            let _ = if p.is_dir() && !p.is_symlink() {
-                std::fs::remove_dir_all(&p)
-            } else {
-                std::fs::remove_file(&p)
-            };
+    let entries = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let mut failed = None;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let r = if p.is_dir() && !p.is_symlink() {
+            std::fs::remove_dir_all(&p)
+        } else {
+            std::fs::remove_file(&p)
+        };
+        if let Err(e) = r {
+            failed.get_or_insert_with(|| format!("{}: {e}", p.display()));
         }
     }
+    failed.map_or(Ok(()), Err)
 }
 
 /// Prints the `key=number` lines even when verification fails, so an operator
