@@ -385,6 +385,8 @@ fn classify_command_permission_by_name(name: &str) -> PermissionTier {
     match name {
         // Movement and read-only state changes
         n if n.starts_with("move-") => PermissionTier::ReadOnly,
+        // A cursor move by line number, the same effect as `G` with a count.
+        "goto-line" => PermissionTier::ReadOnly,
         "enter-normal-mode"
         | "enter-insert-mode"
         | "enter-command-mode"

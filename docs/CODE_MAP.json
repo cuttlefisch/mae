@@ -2757,6 +2757,10 @@
       "doc": "Move cursor to last line"
     },
     {
+      "name": "goto-line",
+      "doc": "Move cursor to line N, 1-based (:goto-line N; past the end goes to the last line)"
+    },
+    {
       "name": "move-word-forward",
       "doc": "Move to start of next word (w)"
     },
