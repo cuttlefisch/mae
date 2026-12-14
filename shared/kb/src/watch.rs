@@ -570,6 +570,42 @@ impl OrgDirWatcher {
     }
 
     /// Drain all pending events and return coalesced `OrgChange`s.
+    /// A removed path that was a watched directory: stop watching it and
+    /// say so (`true`), so the caller does not treat it as a file.
+    fn forget_dir(&self, p: &Path) -> bool {
+        let Some(dirs) = &self.dirs else {
+            return false;
+        };
+        let was_dir = dirs.lock().unwrap_or_else(|e| e.into_inner()).remove(p);
+        if was_dir {
+            self.core.unwatch_extra(p);
+        }
+        was_dir
+    }
+
+    /// A create/modify event's path, if it is a directory: the org files a
+    /// newly adopted directory holds (empty for one already watched, whose
+    /// event — attributes, mtime — must not re-ingest its whole subtree).
+    /// `None` when the path is not a directory, so the caller treats it as a
+    /// file. `symlink_metadata`: a symlink to a directory is not a directory
+    /// here and is never adopted (the importers do not follow links either).
+    fn directory_event(&self, p: &Path) -> Option<Vec<PathBuf>> {
+        let is_real_dir = std::fs::symlink_metadata(p)
+            .map(|m| m.file_type().is_dir())
+            .unwrap_or(false);
+        if !is_real_dir {
+            return None;
+        }
+        let known = self.dirs.as_ref().is_none_or(|d| {
+            p == self.scope.root() || d.lock().unwrap_or_else(|e| e.into_inner()).contains(p)
+        });
+        let mut found = Vec::new();
+        if !known {
+            self.adopt_new_dir(p, &mut found);
+        }
+        Some(found)
+    }
+
     /// Non-blocking: returns an empty vec if nothing has happened.
     pub fn drain(&self) -> Vec<OrgChange> {
         let mut changes: Vec<OrgChange> = Vec::new();
@@ -584,29 +620,9 @@ impl OrgDirWatcher {
                 EventKind::Create(_) | EventKind::Modify(_) => {
                     for p in ev.paths {
                         let p = normalize_path(&p);
-                        // `symlink_metadata`: a symlink to a directory is never
-                        // adopted (the importers do not follow links either).
-                        let is_real_dir = std::fs::symlink_metadata(&p)
-                            .map(|m| m.file_type().is_dir())
-                            .unwrap_or(false);
-                        if is_real_dir {
-                            // Only a directory not yet watched is new; an event on a
-                            // watched one (attributes, mtime) must not re-ingest its
-                            // whole subtree.
-                            let known = self.dirs.as_ref().is_none_or(|d| {
-                                p == self.scope.root()
-                                    || d.lock().unwrap_or_else(|e| e.into_inner()).contains(&p)
-                            });
-                            if known {
-                                continue;
-                            }
-                            let mut found = Vec::new();
-                            self.adopt_new_dir(&p, &mut found);
-                            for f in found {
-                                if seen_upsert.insert(f.clone()) {
-                                    changes.push(OrgChange::Upserted(f));
-                                }
-                            }
+                        if let Some(found) = self.directory_event(&p) {
+                            let fresh = found.into_iter().filter(|f| seen_upsert.insert(f.clone()));
+                            changes.extend(fresh.map(OrgChange::Upserted));
                             continue;
                         }
                         if !self.scope.contains(&p) {
@@ -621,21 +637,15 @@ impl OrgDirWatcher {
                 EventKind::Remove(_) => {
                     for p in ev.paths {
                         let p = normalize_path(&p);
-                        if let Some(dirs) = &self.dirs {
-                            let was_dir = dirs.lock().unwrap_or_else(|e| e.into_inner()).remove(&p);
-                            if was_dir {
-                                self.core.unwatch_extra(&p);
-                                continue;
-                            }
+                        if self.forget_dir(&p) {
+                            continue;
                         }
                         if !self.scope.contains(&p) {
                             continue;
                         }
                         let ids = self.path_to_ids.lock().unwrap().remove(&p);
-                        if let Some(ids) = ids {
-                            if !ids.is_empty() {
-                                changes.push(OrgChange::Removed(ids));
-                            }
+                        if let Some(ids) = ids.filter(|ids| !ids.is_empty()) {
+                            changes.push(OrgChange::Removed(ids));
                         }
                     }
                 }

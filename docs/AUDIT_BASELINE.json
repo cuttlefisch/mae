@@ -4,34 +4,38 @@
     "crates/agent-cli/src/main.rs": 1383,
     "crates/ai/src/context_limits.rs": 807,
     "crates/ai/src/executor/collab_exec.rs": 1094,
-    "crates/ai/src/executor/mod_tests.rs": 1832,
+    "crates/ai/src/executor/mod_tests.rs": 1928,
     "crates/ai/src/executor/model_exam.rs": 817,
     "crates/ai/src/executor/self_test.rs": 1347,
-    "crates/ai/src/executor/tool_dispatch.rs": 1317,
+    "crates/ai/src/executor/tool_dispatch.rs": 1413,
     "crates/ai/src/session/handle_prompt.rs": 1506,
     "crates/ai/src/session/tests.rs": 2123,
     "crates/ai/src/tool_impls/dap.rs": 811,
-    "crates/ai/src/tool_impls/editor_tools.rs": 1566,
-    "crates/ai/src/tool_impls/kb.rs": 6748,
+    "crates/ai/src/tool_impls/editor_tools.rs": 1606,
+    "crates/ai/src/tool_impls/kb.rs": 6880,
+    "crates/ai/src/tool_impls/kb_agent_reads_tests.rs": 508,
     "crates/ai/src/tool_impls/kb_export_html.rs": 1365,
+    "crates/ai/src/tools/decision_tests.rs": 551,
+    "crates/ai/src/tools/kb_tools.rs": 804,
     "crates/babel/src/lib.rs": 915,
     "crates/canvas/src/kb_graph.rs": 1510,
     "crates/core/src/buffer.rs": 4095,
     "crates/core/src/command_palette.rs": 1065,
-    "crates/core/src/commands.rs": 2032,
+    "crates/core/src/commands.rs": 2036,
     "crates/core/src/conversation.rs": 1780,
     "crates/core/src/display_region.rs": 1263,
     "crates/core/src/editor/babel_ops_tests.rs": 576,
-    "crates/core/src/editor/command.rs": 1754,
+    "crates/core/src/editor/command.rs": 1767,
     "crates/core/src/editor/dap_ops.rs": 1675,
     "crates/core/src/editor/debug_panel_ops.rs": 856,
-    "crates/core/src/editor/file_ops.rs": 2376,
+    "crates/core/src/editor/file_ops.rs": 2353,
     "crates/core/src/editor/git_ops.rs": 1400,
     "crates/core/src/editor/graph_view_ops.rs": 8871,
     "crates/core/src/editor/heading_ops.rs": 1178,
-    "crates/core/src/editor/help_ops.rs": 3504,
+    "crates/core/src/editor/help_ops.rs": 3558,
     "crates/core/src/editor/kb_ops/nodes.rs": 1197,
-    "crates/core/src/editor/kb_ops/registry.rs": 2122,
+    "crates/core/src/editor/kb_ops/registry.rs": 2158,
+    "crates/core/src/editor/kb_ops/search.rs": 853,
     "crates/core/src/editor/kb_ops/tests/kb_ops_crud_tests.rs": 702,
     "crates/core/src/editor/kb_ops/tests/kb_ops_durability_tests.rs": 988,
     "crates/core/src/editor/kb_ops/tests/kb_ops_ingest_policy_tests.rs": 915,
@@ -39,14 +43,14 @@
     "crates/core/src/editor/kb_ops/tests/kb_ops_registry_tests.rs": 670,
     "crates/core/src/editor/kb_ops/tests/kb_ops_search_federation_tests.rs": 1033,
     "crates/core/src/editor/kb_ops/tests/kb_ops_watcher_misc_tests.rs": 668,
-    "crates/core/src/editor/kb_state.rs": 916,
+    "crates/core/src/editor/kb_state.rs": 945,
     "crates/core/src/editor/keymaps.rs": 1023,
     "crates/core/src/editor/lsp_ops.rs": 1063,
-    "crates/core/src/editor/mod.rs": 2005,
+    "crates/core/src/editor/mod.rs": 2015,
     "crates/core/src/editor/mouse_ops.rs": 948,
     "crates/core/src/editor/multicursor.rs": 827,
     "crates/core/src/editor/notify_ops.rs": 853,
-    "crates/core/src/editor/option_ops.rs": 4242,
+    "crates/core/src/editor/option_ops.rs": 4259,
     "crates/core/src/editor/tests/buffer_tests.rs": 887,
     "crates/core/src/editor/tests/command_tests.rs": 1401,
     "crates/core/src/editor/tests/misc_tests.rs": 1053,
@@ -64,7 +68,7 @@
     "crates/core/src/kb_seed/scheme_api.rs": 2577,
     "crates/core/src/kb_sharing_tests.rs": 667,
     "crates/core/src/keymap.rs": 1152,
-    "crates/core/src/options.rs": 1769,
+    "crates/core/src/options.rs": 1785,
     "crates/core/src/project.rs": 833,
     "crates/core/src/render_common/status.rs": 1108,
     "crates/core/src/syntax/markup.rs": 1225,
@@ -89,8 +93,8 @@
     "crates/lsp/src/protocol.rs": 1941,
     "crates/mae/src/ai_event_handler.rs": 1843,
     "crates/mae/src/ai_residency.rs": 1661,
-    "crates/mae/src/bootstrap/mod.rs": 3013,
-    "crates/mae/src/cli.rs": 1004,
+    "crates/mae/src/bootstrap/mod.rs": 3016,
+    "crates/mae/src/cli.rs": 1007,
     "crates/mae/src/collab_bridge/events_kb.rs": 910,
     "crates/mae/src/collab_bridge/mod.rs": 6294,
     "crates/mae/src/collab_bridge/tests/collab_bridge_rotation_pending_tests.rs": 1011,
@@ -100,7 +104,7 @@
     "crates/mae/src/key_handling/command_palette.rs": 953,
     "crates/mae/src/key_handling/tests.rs": 568,
     "crates/mae/src/lsp_bridge.rs": 1006,
-    "crates/mae/src/main.rs": 1599,
+    "crates/mae/src/main.rs": 1611,
     "crates/mae/src/pkg/cli.rs": 880,
     "crates/mae/src/terminal_loop.rs": 972,
     "crates/mae/src/test_runner.rs": 1023,
@@ -197,12 +201,12 @@
     "shared/kb/src/cozo_store/schema.rs": 1063,
     "shared/kb/src/cozo_store/tests/edge_reading_tests.rs": 656,
     "shared/kb/src/cozo_store/tests/typed_repair_tests.rs": 839,
-    "shared/kb/src/federation.rs": 3160,
+    "shared/kb/src/federation.rs": 3164,
     "shared/kb/src/graph_query.rs": 841,
-    "shared/kb/src/import_plan.rs": 1060,
-    "shared/kb/src/lib.rs": 5848,
+    "shared/kb/src/import_plan.rs": 1054,
+    "shared/kb/src/lib.rs": 5851,
     "shared/kb/src/org.rs": 2666,
-    "shared/kb/src/org_ingest.rs": 1267,
+    "shared/kb/src/org_ingest.rs": 1258,
     "shared/kb/src/query.rs": 2241,
     "shared/kb/src/remote_hub.rs": 1696,
     "shared/kb/src/resolve_tests.rs": 605,
@@ -211,6 +215,8 @@
     "shared/kb/src/types/floor_elevation_tests.rs": 503,
     "shared/kb/src/types/floor_model.rs": 1094,
     "shared/kb/src/types/floor_model_tests.rs": 910,
+    "shared/kb/src/watch.rs": 831,
+    "shared/kb/src/watch_tests.rs": 513,
     "shared/kb/tests/floor_estate.rs": 557,
     "shared/kb/tests/floor_inventory.rs": 1348,
     "shared/kb/tests/org_ingest.rs": 544,
@@ -371,7 +377,7 @@
       "max_nesting": 0
     },
     "crates/ai/src/tools/kb_tools.rs": {
-      "max_fn_lines": 718,
+      "max_fn_lines": 730,
       "max_nesting": 0
     },
     "crates/ai/src/tools/lsp_tools.rs": {
@@ -415,7 +421,7 @@
       "max_nesting": 4
     },
     "crates/core/src/commands.rs": {
-      "max_fn_lines": 1333,
+      "max_fn_lines": 1337,
       "max_nesting": 2
     },
     "crates/core/src/conversation.rs": {
@@ -435,7 +441,7 @@
       "max_nesting": 2
     },
     "crates/core/src/editor/command.rs": {
-      "max_fn_lines": 1164,
+      "max_fn_lines": 1174,
       "max_nesting": 6
     },
     "crates/core/src/editor/debug_panel_ops.rs": {
@@ -487,7 +493,7 @@
       "max_nesting": 4
     },
     "crates/core/src/editor/dispatch/nav.rs": {
-      "max_fn_lines": 613,
+      "max_fn_lines": 616,
       "max_nesting": 5
     },
     "crates/core/src/editor/dispatch/terminal.rs": {
@@ -547,7 +553,7 @@
       "max_nesting": 5
     },
     "crates/core/src/editor/kb_ops/registry.rs": {
-      "max_fn_lines": 123,
+      "max_fn_lines": 122,
       "max_nesting": 4
     },
     "crates/core/src/editor/kb_ops/search.rs": {
@@ -567,8 +573,8 @@
       "max_nesting": 2
     },
     "crates/core/src/editor/kb_ops/watchers.rs": {
-      "max_fn_lines": 133,
-      "max_nesting": 6
+      "max_fn_lines": 109,
+      "max_nesting": 4
     },
     "crates/core/src/editor/keymaps.rs": {
       "max_fn_lines": 417,
@@ -579,7 +585,7 @@
       "max_nesting": 6
     },
     "crates/core/src/editor/mod.rs": {
-      "max_fn_lines": 265,
+      "max_fn_lines": 266,
       "max_nesting": 3
     },
     "crates/core/src/editor/mouse_ops.rs": {
@@ -591,7 +597,7 @@
       "max_nesting": 3
     },
     "crates/core/src/editor/option_ops.rs": {
-      "max_fn_lines": 1341,
+      "max_fn_lines": 1355,
       "max_nesting": 4
     },
     "crates/core/src/editor/render_ops.rs": {
@@ -659,7 +665,7 @@
       "max_nesting": 5
     },
     "crates/core/src/options.rs": {
-      "max_fn_lines": 1122,
+      "max_fn_lines": 1138,
       "max_nesting": 2
     },
     "crates/core/src/render_common/status.rs": {
@@ -795,7 +801,7 @@
       "max_nesting": 2
     },
     "crates/mae/src/bootstrap/mod.rs": {
-      "max_fn_lines": 485,
+      "max_fn_lines": 488,
       "max_nesting": 6
     },
     "crates/mae/src/cli.rs": {
@@ -899,7 +905,7 @@
       "max_nesting": 4
     },
     "crates/mae/src/main.rs": {
-      "max_fn_lines": 864,
+      "max_fn_lines": 872,
       "max_nesting": 6
     },
     "crates/mae/src/mdns_discovery.rs": {
@@ -1339,7 +1345,7 @@
       "max_nesting": 5
     },
     "shared/kb/src/federation.rs": {
-      "max_fn_lines": 157,
+      "max_fn_lines": 148,
       "max_nesting": 5
     },
     "shared/kb/src/fuzzy.rs": {
@@ -1371,7 +1377,7 @@
       "max_nesting": 3
     },
     "shared/kb/src/watch.rs": {
-      "max_fn_lines": 42,
+      "max_fn_lines": 49,
       "max_nesting": 5
     },
     "shared/kb/tests/cozo_scale_test.rs": {

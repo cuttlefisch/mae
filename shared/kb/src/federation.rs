@@ -1638,6 +1638,35 @@ fn remove_vanished_files(
 
 /// Returns a report and also populates an in-memory KB for the caller
 /// to use as a read cache.
+/// Why a pass must not remove vanished files, or `None` when it may.
+///
+/// `Sync` runs unattended (the editor's startup catch-up, the daemon's
+/// watcher). A listing with gaps — an unreadable directory — or an empty
+/// listing while the store still tracks files — an unmounted or emptied
+/// root — would read as "every file was deleted". An explicit `Full`
+/// re-import is the user's call and is never second-guessed.
+fn untrusted_listing(
+    mode: &IngestMode,
+    walk_errors: usize,
+    listed_nothing: bool,
+    store: &crate::CozoKbStore,
+) -> Option<String> {
+    if !matches!(mode, IngestMode::Sync) {
+        return None;
+    }
+    if walk_errors > 0 {
+        return Some(format!(
+            "{walk_errors} entries under the KB's directory could not be read"
+        ));
+    }
+    let store_tracks_files = store
+        .list_source_files()
+        .map(|f| !f.is_empty())
+        .unwrap_or(true);
+    (listed_nothing && store_tracks_files)
+        .then(|| "the KB's directory holds no org files, but the store tracks some".to_string())
+}
+
 pub fn import_org_dir_to_store(
     org_dir: &Path,
     store: &crate::CozoKbStore,
@@ -1778,25 +1807,8 @@ pub fn import_org_dir_to_store(
         report.path_to_ids.push((path.to_path_buf(), file_node_ids));
     }
 
-    // `Sync` runs unattended (the editor's startup catch-up, the daemon's
-    // watcher). A listing with gaps — an unreadable directory — or an empty
-    // listing while the store still tracks files — an unmounted or emptied
-    // root — would read as "every file was deleted". Refuse to remove on it
-    // and say so; an explicit `Full` re-import is the user's call.
-    let untrusted_listing = matches!(mode, IngestMode::Sync)
-        && (walk_errors > 0
-            || (listed_nothing
-                && store
-                    .list_source_files()
-                    .map(|f| !f.is_empty())
-                    .unwrap_or(true)));
-    if untrusted_listing {
-        report.removal_skipped = Some(if walk_errors > 0 {
-            format!("{walk_errors} entries under the KB's directory could not be read")
-        } else {
-            "the KB's directory holds no org files, but the store tracks some".to_string()
-        });
-    } else if matches!(mode, IngestMode::Full | IngestMode::Sync) {
+    report.removal_skipped = untrusted_listing(mode, walk_errors, listed_nothing, store);
+    if report.removal_skipped.is_none() && matches!(mode, IngestMode::Full | IngestMode::Sync) {
         report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
     }
     // A bulk write: fold the WAL back now rather than at the store's next

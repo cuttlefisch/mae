@@ -371,44 +371,13 @@ impl Editor {
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
-                        // Suppress events for paths MAE is currently writing
-                        // (activity tracking, chain-fill) to prevent cascade.
-                        if self.kb.write_guard.remove(&path) {
-                            self.kb.watcher_stats.events_suppressed += 1;
-                            total_processed += 1;
-                            continue;
-                        }
-                        let prev_ids = self
-                            .kb
-                            .watchers
-                            .get(&uuid)
-                            .and_then(|w| w.ids_for_path(&path));
-                        let ids = match self.kb.instances.get_mut(&uuid) {
-                            Some(kb) => kb.ingest_org_file(&path),
-                            None => continue,
-                        };
-                        // Retract ids this path no longer produces (e.g. an in-place
-                        // `:ID:` edit) — otherwise the old id lingers as a ghost node
-                        // in the index/search forever, since re-ingest only upserts.
-                        if let Some(prev_ids) = prev_ids {
-                            for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
-                                if let Some(kb) = self.kb.instances.get_mut(&uuid) {
-                                    kb.remove(old_id);
-                                }
-                                self.kb_persist_instance_delete(&uuid, old_id);
+                        match self.kb_apply_watched_upsert(&uuid, path) {
+                            Some(applied) => {
+                                changed |= applied;
+                                total_processed += 1;
                             }
+                            None => continue,
                         }
-                        // Phase 0a: write-through to the durable instance store BEFORE
-                        // handing ownership of `ids` to the watcher record. Without this
-                        // the watcher-ingested nodes live only in the in-memory mirror
-                        // and are lost on restart (same class as the :kb-ingest bug).
-                        self.kb_persist_file_ingest(&uuid, &path, &ids);
-                        if let Some(w) = self.kb.watchers.get(&uuid) {
-                            w.record_ids(path, ids);
-                        }
-                        self.kb.watcher_stats.events_upserted += 1;
-                        changed = true;
-                        total_processed += 1;
                     }
                     mae_kb::watch::OrgChange::Rescan => {
                         // Lost events: what is queued is incomplete anyway, and
@@ -421,17 +390,7 @@ impl Editor {
                         continue 'instances;
                     }
                     mae_kb::watch::OrgChange::Removed(ids) => {
-                        if self.kb.instances.contains_key(&uuid) {
-                            if let Some(kb) = self.kb.instances.get_mut(&uuid) {
-                                for id in &ids {
-                                    kb.remove(id);
-                                }
-                            }
-                            // Phase 0a: mirror the removals into the durable instance store.
-                            for id in &ids {
-                                self.kb_persist_instance_delete(&uuid, id);
-                            }
-                            self.kb.watcher_stats.events_removed += 1;
+                        if self.kb_apply_watched_removal(&uuid, &ids) {
                             changed = true;
                             total_processed += 1;
                         }
@@ -662,6 +621,62 @@ impl Editor {
             ));
         }
         Ok(report.orphan_ids)
+    }
+
+    /// Apply one watched file's change to the mirror and the store.
+    /// `Some(true)` when applied, `Some(false)` when it was MAE's own write
+    /// (suppressed, still counted against the tick), `None` when the
+    /// instance is gone (not counted).
+    fn kb_apply_watched_upsert(&mut self, uuid: &str, path: std::path::PathBuf) -> Option<bool> {
+        // Suppress events for paths MAE is currently writing
+        // (activity tracking, chain-fill) to prevent cascade.
+        if self.kb.write_guard.remove(&path) {
+            self.kb.watcher_stats.events_suppressed += 1;
+            return Some(false);
+        }
+        let prev_ids = self
+            .kb
+            .watchers
+            .get(uuid)
+            .and_then(|w| w.ids_for_path(&path));
+        let ids = self.kb.instances.get_mut(uuid)?.ingest_org_file(&path);
+        // Retract ids this path no longer produces (e.g. an in-place
+        // `:ID:` edit) — otherwise the old id lingers as a ghost node
+        // in the index/search forever, since re-ingest only upserts.
+        if let Some(prev_ids) = prev_ids {
+            for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
+                if let Some(kb) = self.kb.instances.get_mut(uuid) {
+                    kb.remove(old_id);
+                }
+                self.kb_persist_instance_delete(uuid, old_id);
+            }
+        }
+        // Phase 0a: write-through to the durable instance store BEFORE
+        // handing ownership of `ids` to the watcher record. Without this
+        // the watcher-ingested nodes live only in the in-memory mirror
+        // and are lost on restart (same class as the :kb-ingest bug).
+        self.kb_persist_file_ingest(uuid, &path, &ids);
+        if let Some(w) = self.kb.watchers.get(uuid) {
+            w.record_ids(path, ids);
+        }
+        self.kb.watcher_stats.events_upserted += 1;
+        Some(true)
+    }
+
+    /// Apply a watched file's removal; `false` when the instance is gone.
+    fn kb_apply_watched_removal(&mut self, uuid: &str, ids: &[String]) -> bool {
+        let Some(kb) = self.kb.instances.get_mut(uuid) else {
+            return false;
+        };
+        for id in ids {
+            kb.remove(id);
+        }
+        // Phase 0a: mirror the removals into the durable instance store.
+        for id in ids {
+            self.kb_persist_instance_delete(uuid, id);
+        }
+        self.kb.watcher_stats.events_removed += 1;
+        true
     }
 }
 
