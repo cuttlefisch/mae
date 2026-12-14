@@ -336,16 +336,40 @@ async fn unbinding_then_renewing_closes_4410() {
 }
 
 /// ADR-098 Amendment 5: any frame after the session's key is revoked closes
-/// `4410`, not only a renewal. Kills: the driver's per-frame check dropped.
+/// `4410`, not only a renewal, and does nothing: a write sent after the unbind
+/// never lands, as bob reads the document back. Kills: the driver's check on
+/// received frames dropped (the check on what is sent would still close the
+/// socket, but only after the write had applied).
 #[tokio::test]
 async fn any_frame_after_the_key_is_revoked_closes_4410() {
     let p = pilot(true).await;
     p.bind("alice@idp", &member());
     let (mut ws, _token) = renewed_session(&p).await;
-    p.unbind("alice@idp");
-    ws.send(json!({"jsonrpc": "2.0", "id": 2, "method": "$/ping"}))
+    let doc = "revoked-write.txt";
+    let mut text = mae_sync::text::TextSync::with_client_id("", 11);
+    let write = |n: u64, upd: Vec<u8>| {
+        json!({"jsonrpc": "2.0", "id": n, "method": "sync/update",
+            "params": {"doc": doc, "update": update_to_base64(&upd)}})
+    };
+    let r = ws
+        .call(
+            2,
+            "sync/update",
+            write(2, text.insert(0, "kept "))["params"].clone(),
+        )
         .await;
+    assert!(ok(&r), "{r}");
+    p.unbind("alice@idp");
+    ws.send(write(3, text.insert(0, "LATE "))).await;
     assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
+
+    let mut bob = connect_bearer(&p.d, &p.d.token("SHA256:bob", 3600)).await;
+    let r = bob.call(1, "sync/full_state", json!({"doc": doc})).await;
+    let state = r["result"]["state"].as_str().expect("state");
+    let mut read = mae_sync::text::TextSync::with_client_id("", 12);
+    read.apply_update(&mae_sync::encoding::base64_to_update(state).unwrap())
+        .unwrap();
+    assert_eq!(read.content(), "kept ", "a revoked key's write landed");
 }
 
 /// E2: rebinding the subject to another key, then renewing, closes 4403. The
