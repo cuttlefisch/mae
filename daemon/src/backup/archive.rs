@@ -34,27 +34,89 @@ pub(crate) fn write(
     let mut partial = out.as_os_str().to_owned();
     partial.push(".parcial");
     let partial = std::path::PathBuf::from(partial);
-    // Never an existing file: another `create` to the same output may be
-    // writing it, and a link there must not be followed. Only a file this
-    // run made is ever removed.
-    let file = create_private_new(&partial).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => format!(
-            "{} exists: another `backup create` is writing it, or one stopped \
-             (sealed, it holds only ciphertext); remove it and run again",
-            partial.display()
-        ),
-        _ => format!("{}: {e}", partial.display()),
-    })?;
-    let result = write_to(m, staging, file, recipients).and_then(|_| {
-        std::fs::rename(&partial, out).map_err(|e| format!("rename to {}: {e}", out.display()))
+    let file = claim_partial(&partial)?;
+    // The lock is held until after the rename: released before it, another
+    // create could take the finished file for an abandoned one.
+    let result = write_to(m, staging, file, recipients).and_then(|file| {
+        std::fs::rename(&partial, out)
+            .map(|()| drop(file))
+            .map_err(|e| format!("rename to {}: {e}", out.display()))
     });
     match &result {
+        // Still this run's file: claimed, and locked until now.
         Err(_) => {
             let _ = std::fs::remove_file(&partial);
         }
         Ok(()) => sync_parent(out),
     }
     result
+}
+
+/// Take `<out>.parcial` for this run, locked for as long as it writes.
+///
+/// A file there that no run holds is what a stopped run left (sealed, only
+/// ciphertext): it is replaced, and said so, so one crash never stops a
+/// scheduled backup for good. One a live run holds is refused. A link, or
+/// anything but a regular file, is never opened through.
+fn claim_partial(partial: &Path) -> Result<File, String> {
+    let shown = partial.display();
+    let (file, existed) = match create_private_new(partial) {
+        Ok(f) => (f, false),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (
+            open_existing(partial).map_err(|e| format!("{shown}: {e}"))?,
+            true,
+        ),
+        Err(e) => return Err(format!("{shown}: {e}")),
+    };
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(format!(
+                "{shown} is being written by another `backup create` to the same \
+                 output; let it finish"
+            ))
+        }
+        Err(std::fs::TryLockError::Error(e)) => return Err(format!("{shown}: lock: {e}")),
+    }
+    let meta = file.metadata().map_err(|e| format!("{shown}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{shown}: not a regular file"));
+    }
+    // Locked, but is it still the file named `.parcial`? A run that finished
+    // renamed it to the output; one that failed removed it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let now = std::fs::symlink_metadata(partial).ok();
+        if now.is_none_or(|n| (n.dev(), n.ino()) != (meta.dev(), meta.ino())) {
+            return Err(format!(
+                "{shown}: another `backup create` to the same output finished or \
+                 gave up meanwhile; run again"
+            ));
+        }
+    }
+    if existed {
+        let when = meta.modified().map_or_else(
+            |_| "an unknown time".to_string(),
+            |t| humantime::format_rfc3339_seconds(t).to_string(),
+        );
+        eprintln!("backup: replacing an abandoned partial from {when}: {shown}");
+        file.set_len(0).map_err(|e| format!("{shown}: {e}"))?;
+    }
+    Ok(file)
+}
+
+/// An existing file, for writing: never through a link, and never waiting
+/// on a FIFO with no reader.
+fn open_existing(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    opts.open(path)
 }
 
 /// Make a finished rename durable: fsync the directory holding `path`.
@@ -78,7 +140,7 @@ fn write_to(
     staging: &Path,
     file: File,
     recipients: Option<&[super::crypt::Recipient]>,
-) -> Result<(), String> {
+) -> Result<File, String> {
     let mut file = match recipients {
         Some(r) => {
             let sealed = super::crypt::seal(file, r)?;
@@ -90,7 +152,8 @@ fn write_to(
     };
     file.flush()
         .and_then(|_| file.sync_all())
-        .map_err(|e| format!("sync: {e}"))
+        .map_err(|e| format!("sync: {e}"))?;
+    Ok(file)
 }
 
 fn write_tar<W: Write>(m: &Manifest, staging: &Path, out: W) -> Result<W, String> {

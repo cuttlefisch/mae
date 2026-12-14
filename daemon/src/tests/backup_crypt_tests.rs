@@ -481,24 +481,28 @@ fn a_recipient_in_the_wrong_case_gets_our_message() {
     }
 }
 
-/// `<out>.parcial` is never an existing file: another create's file (or a
-/// link planted there) is left as it is, and nothing is published.
+/// `<out>.parcial` that a live run holds is refused and left as it is; one
+/// no run holds (a stopped run's) is replaced, so one crash never stops a
+/// scheduled backup; a link planted there is never written through.
 #[test]
-fn an_existing_partial_file_is_left_alone_and_nothing_is_written() {
+fn a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced() {
     let f = fixture();
     let keys = f.root.join("keys");
     std::fs::create_dir_all(&keys).unwrap();
     let (_, ra, _) = identity(&keys, "a.txt");
     let (_, rb, _) = identity(&keys, "b.txt");
-    let out = f.root.join("busy.tar.age");
-    let partial = f.root.join("busy.tar.age.parcial");
-    std::fs::write(&partial, b"another run's bytes").unwrap();
     let seal = Seal::To {
         recipients: vec![ra, rb],
         single: false,
     };
+    let out = f.root.join("busy.tar.age");
+    let partial = f.root.join("busy.tar.age.parcial");
+    std::fs::write(&partial, b"another run's bytes").unwrap();
+    // A live writer: another run holds the lock on its partial file.
+    let live = std::fs::File::open(&partial).unwrap();
+    live.lock().unwrap();
     let err = backup::run_create_sealed(&f.config, &out, &seal).unwrap_err();
-    assert!(err.contains("another `backup create`"), "{err}");
+    assert!(err.contains("being written by another"), "{err}");
     assert_eq!(std::fs::read(&partial).unwrap(), b"another run's bytes");
     assert!(!out.exists());
     assert_eq!(
@@ -506,6 +510,19 @@ fn an_existing_partial_file_is_left_alone_and_nothing_is_written() {
         [".lock"],
         "staging removed"
     );
+    // The writer stopped (its lock went with it): the next create replaces it.
+    drop(live);
+    backup::run_create_sealed(&f.config, &out, &seal).unwrap();
+    assert!(std::fs::read(&out).unwrap().starts_with(AGE_MAGIC));
+    assert!(!partial.exists());
+    // A link planted as the partial file: refused, its target untouched.
+    let out2 = f.root.join("linked.tar.age");
+    let target = f.root.join("elsewhere.txt");
+    std::fs::write(&target, b"not ours").unwrap();
+    std::os::unix::fs::symlink(&target, f.root.join("linked.tar.age.parcial")).unwrap();
+    assert!(backup::run_create_sealed(&f.config, &out2, &seal).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"not ours");
+    assert!(!out2.exists());
 }
 
 /// `--check-config` refuses configured recipients that mix classes, which

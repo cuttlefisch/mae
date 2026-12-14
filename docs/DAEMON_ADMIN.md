@@ -1409,6 +1409,16 @@ written); the manifest records which (`"recipient_class"`):
   removed however `create` ends; if the process is killed, the next `create` and the next daemon
   start remove what it left. A test kills `create` mid-write and finds only ciphertext beside the
   output.
+- **A killed `create` does not stop the next one.** `create` holds a lock on `<out>.parcial`
+  while it writes, until the rename. The next `create` to the same output:
+  - replaces a `.parcial` that no live run holds, which is what a stopped run left, and prints
+    `replacing an abandoned partial from <time>`;
+  - refuses one that another `create` is still writing;
+  - never writes through a link planted there.
+- **A scheduled backup must alert when `create` fails.** `create` exits non-zero on any failure,
+  and a sidecar or timer that only logs it stops producing backups without anyone noticing. Watch
+  its exit status (or the age of the newest backup), the same way infra's monitor watches
+  `directory status`.
 - **Restore fails closed.** A wrong identity, a truncated file or a changed byte is refused (each
   64 KiB chunk is authenticated, and the file is read to its end, so a cut one is caught), and
   whatever the restore had written is removed: a target it created is gone, an empty one is empty

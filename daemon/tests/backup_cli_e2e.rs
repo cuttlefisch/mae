@@ -235,15 +235,28 @@ fn a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output() {
             "{point}: {left:?}"
         );
         assert_eq!(entries(&staging).len(), 1, "{point}: its staging is left");
-        let next = outdir
-            .join(format!("{point}-next.age"))
-            .display()
-            .to_string();
+        // After a crash mid-write, a create to the SAME output succeeds: the
+        // stopped run's partial file is replaced, and the operator is told.
+        let next = match point {
+            "partial" => out.clone(),
+            _ => outdir
+                .join(format!("{point}-next.age"))
+                .display()
+                .to_string(),
+        };
         let ok = daemon(tmp.path(), &cfg, &create_args(&keys, &next));
+        let err = String::from_utf8_lossy(&ok.stderr);
+        assert!(ok.status.success(), "{err}");
+        assert_eq!(
+            err.contains("replacing an abandoned partial"),
+            point == "partial",
+            "{point}: {err}"
+        );
+        let done = std::fs::read(&next).unwrap();
+        assert!(done.starts_with(b"age-encryption.org/v1\n"), "{point}");
         assert!(
-            ok.status.success(),
-            "{}",
-            String::from_utf8_lossy(&ok.stderr)
+            !Path::new(&format!("{next}.parcial")).exists(),
+            "{point}: the partial file was renamed"
         );
         assert!(
             entries(&staging).is_empty(),

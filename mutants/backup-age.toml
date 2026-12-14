@@ -209,7 +209,7 @@ replace = '''        _ => sweep_held(root),'''
 id = "backup-age/partial-file-truncated"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(an_existing_partial_file_is_left_alone_and_nothing_is_written)"
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
 ref = "an existing <out>.parcial is never opened, truncated or removed"
 [[mutant.edit]]
 file = "daemon/src/backup/archive.rs"
@@ -226,3 +226,33 @@ ref = "--check-config refuses configured recipients of two classes"
 file = "daemon/src/backup/mod.rs"
 find = '''                problems.push(format!("[backup] recipients: {}", crypt::MIXED));'''
 replace = ''''''
+
+[[mutant]]
+id = "backup-age/abandoned-partial-blocks-for-good"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output)"
+ref = "after a crash mid-write, a create to the same output replaces the abandoned partial file"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (
+            open_existing(partial).map_err(|e| format!("{shown}: {e}"))?,
+            true,
+        ),'''
+replace = '''        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("{shown} exists: remove it and run again"))
+        }'''
+
+[[mutant]]
+id = "backup-age/live-partial-taken-over"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
+ref = "a partial file a live run holds is refused, never replaced"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(format!('''
+replace = '''        Err(std::fs::TryLockError::WouldBlock) => {}
+        _ if false => {
+            return Err(format!('''
