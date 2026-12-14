@@ -178,3 +178,28 @@ fn every_category_an_operator_can_allowlist_selects_at_least_one_tool() {
         );
     }
 }
+
+/// R6 of docs/research/126-agent-tool-usage-study.md: the KB reads agents went
+/// to the shell for (backlinks, forward links, listings, agenda filters, a
+/// one-property write, freshness) must be in the list a fresh client receives,
+/// not behind request_tools. A client that defers tools itself searches only
+/// what it was given, so an Extended tool is invisible to it.
+#[test]
+fn the_kb_reads_agents_needed_are_advertised_by_default() {
+    let advertised: Vec<String> = default_advertised().into_iter().map(|t| t.name).collect();
+    for name in [
+        "kb_search",
+        "kb_get",
+        "kb_links_to",
+        "kb_links_from",
+        "kb_list",
+        "kb_agenda",
+        "kb_set_property",
+        "kb_sync_status",
+    ] {
+        assert!(
+            advertised.iter().any(|a| a == name),
+            "`{name}` is not in the default advertised list: {advertised:?}"
+        );
+    }
+}
