@@ -117,8 +117,11 @@ network rules need ABI 4 (Linux 6.7), newer than enterprise distribution kernels
 must need no privilege and no namespace. The leading candidate, applied by `mae-render` to itself
 after `no_new_privs` and inherited by the engines:
 - Landlock filesystem rules for the paths above;
-- a seccomp filter refusing `socket()` for every family but `AF_UNIX`, which closes the network
-  without a namespace;
+- a seccomp filter refusing `socket()` for **every** family, `AF_UNIX` included, which closes the
+  network without a namespace. Landlock's filesystem rights do not cover connecting to a Unix socket,
+  and its scoping of abstract sockets needs ABI 6 (Linux 6.12), so allowing `AF_UNIX` would let an
+  escaped engine reach any socket visible in the container. Neither pandoc nor xelatex needs one.
+  `socketpair()` is refused too, unless a measured need appears; an exception names that need;
 - resource limits (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_NPROC`, `RLIMIT_FSIZE`) and a wall-clock kill.
 
 R1 chooses and records the mechanism. **The escape tests run in the image, under the container
@@ -136,7 +139,8 @@ it is taken from the R1 feature check's result, not assumed beforehand.
 - `\input` or `\openin` of a host file;
 - `\write18`;
 - `\openout` outside the job directory;
-- a network fetch.
+- a network fetch;
+- a connect to a pathname Unix socket and to an abstract one.
 
 ### D5. The same input renders to the same bytes, and says what it was rendered from
 - **Fixed inputs:**
