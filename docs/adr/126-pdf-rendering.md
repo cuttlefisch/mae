@@ -112,17 +112,22 @@ xelatex writes under `$HOME`, which breaks either the sandbox or reproducibility
 
 **Where it runs decides the mechanism.** `mae-render` is expected to run inside a client's own
 container, unprivileged, under the runtime's default seccomp profile. There, creating user
-namespaces is often refused, which rules out bubblewrap and any network namespace; and Landlock's
-network rules need ABI 4 (Linux 6.7), newer than enterprise distribution kernels. So the mechanism
-must need no privilege and no namespace. The leading candidate, applied by `mae-render` to itself
+namespaces is often refused, which rules out bubblewrap and any network namespace. So the mechanism
+must need no privilege and no namespace. A kernel's version line does not say which Landlock ABI it
+has: enterprise kernels backport it, and one measured with a 5.14 version line reports ABI 6. Only
+the ABI the kernel reports counts. The leading candidate, applied by `mae-render` to itself
 after `no_new_privs` and inherited by the engines:
 - Landlock filesystem rules for the paths above;
 - a seccomp filter refusing `socket()` for **every** family, `AF_UNIX` included, which closes the
   network without a namespace. Landlock's filesystem rights do not cover connecting to a Unix socket,
-  and its scoping of abstract sockets needs ABI 6 (Linux 6.12), so allowing `AF_UNIX` would let an
+  and its scoping of abstract sockets needs ABI 6, so allowing `AF_UNIX` would let an
   escaped engine reach any socket visible in the container. Neither pandoc nor xelatex needs one.
   `socketpair()` is refused too, unless a measured need appears; an exception names that need;
 - resource limits (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_NPROC`, `RLIMIT_FSIZE`) and a wall-clock kill.
+
+Where the kernel reports Landlock ABI 4 or later, its network rules are added, and from ABI 6 its
+scoping of abstract Unix sockets and signals: as defence in depth only. The seccomp filter stays the
+boundary.
 
 R1 chooses and records the mechanism. **The escape tests run in the image, under the container
 runtime and on the kernel class that will run it**, and the record names the kernel and runtime they
