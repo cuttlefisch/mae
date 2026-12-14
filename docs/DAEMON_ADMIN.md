@@ -1515,8 +1515,10 @@ and finish times) and each node's source path, blob, N(F) digest and git times a
 daemon's `state.db` (`kb_seed`, `kb_seed_nodes`). They are not synced to mesh peers.
 
 `kb/query.get` and `kb/query.list` report, for every node, `created_at` and `modified_at` (RFC 3339
-UTC, or null), `modified_at_basis` (`seed`: the git time; `edit`: a later edit recorded by this
-daemon; `unknown`), and `property_order` with `org_header` (`property_order`, `has_title_line`,
+UTC, or null), `modified_at_basis` (`seed`: the seed's time; `edit`: a later edit recorded by this
+daemon; `unknown`), with, for basis `seed` only, `modified_at_source` (`git`: `git log -1` of the page
+at the seeded revision, the page's own date; `received`: git gave none, so it is the time the plan was
+made, never the page's date — a reader should show no date for it), and `property_order` with `org_header` (`property_order`, `has_title_line`,
 `has_filetags_line`): what a reader needs to lay the header out as the file had it.
 
 **Aliases in an `org-literal-v1` KB come from `ROAM_ALIASES`.** A node's aliases there are derived
