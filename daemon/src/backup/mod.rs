@@ -514,8 +514,14 @@ fn undo_restore(dir: &Path, existed: bool) -> Result<(), String> {
     }
     let entries = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
     let mut failed = None;
-    for entry in entries.flatten() {
-        let p = entry.path();
+    for entry in entries {
+        let p = match entry {
+            Ok(e) => e.path(),
+            Err(e) => {
+                failed.get_or_insert_with(|| format!("{}: {e}", dir.display()));
+                continue;
+            }
+        };
         let r = if p.is_dir() && !p.is_symlink() {
             std::fs::remove_dir_all(&p)
         } else {

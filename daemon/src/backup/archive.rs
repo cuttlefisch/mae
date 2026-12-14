@@ -116,7 +116,7 @@ fn write_tar<W: Write>(m: &Manifest, staging: &Path, out: W) -> Result<W, String
 }
 
 /// A file readable by its owner only (on Unix), truncated if it exists. Only
-/// ever called on a `.parcial` path or inside a directory checked empty.
+/// ever called inside a directory checked empty (restore).
 fn create_private(path: &Path) -> std::io::Result<File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);

@@ -42,12 +42,12 @@ impl Class {
     }
 }
 
-/// One recipient: a public key, of either class.
 /// Why a set of recipients that mixes classes is refused.
 pub(crate) const MIXED: &str = "the recipients mix post-quantum (age1pq1…) and classic X25519 \
      (age1…) keys; age seals a file to one class only. Name keys of one class (post-quantum \
      is recommended)";
 
+/// One recipient: a public key, of either class.
 pub(crate) struct Recipient(Key);
 
 enum Key {
