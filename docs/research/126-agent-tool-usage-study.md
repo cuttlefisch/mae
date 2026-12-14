@@ -3,6 +3,12 @@
 Evidence for the agent-surface work that follows (ADR-126, to be written from §6). Gathered
 2026-12-14 against `main` at 62a325b4 (0.14.304), with the running editors on 0.14.296.
 
+Two companion documents build on it:
+- `126-event-driven-refresh-prior-art.md`: how Emacs, org-roam and magit keep buffers and caches
+  fresh, MAE's gaps against them, and a proposed event model.
+- `126-editor-and-agent-backlog-audit.md`: the editor and agent work that stalled while the daemon
+  took most of the effort, ranked.
+
 **The question.** AI agents (Claude Code, connected to MAE over the MCP shim) working on MAE-backed
 projects were seen grepping for names, ids and links where MAE should answer. Is that because:
 - MAE's tools are missing or give poor results;
