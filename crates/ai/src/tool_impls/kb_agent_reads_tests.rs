@@ -418,6 +418,62 @@ mod exhaustive_search {
     }
 
     #[test]
+    fn kb_narrows_to_one_kb_and_an_unknown_kb_is_an_error_never_a_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let only_open = parse(
+            &search(
+                &editor,
+                serde_json::json!({"query": "line", "mode": "exact", "kb": "Open"}),
+                "ollama",
+            )
+            .unwrap(),
+        );
+        let arr = only_open.as_array().unwrap();
+        assert!(
+            !arr.is_empty() && arr.iter().all(|m| m["instance"] == "Open"),
+            "{only_open}"
+        );
+
+        let err = search(
+            &editor,
+            serde_json::json!({"query": "line", "kb": "Nope"}),
+            "claude",
+        )
+        .unwrap_err();
+        assert!(err.contains("Nope"), "{err}");
+        let err = search(
+            &editor,
+            serde_json::json!({"query": "line", "mode": "exact", "kb": "Nope"}),
+            "claude",
+        )
+        .unwrap_err();
+        assert!(err.contains("Nope"), "{err}");
+    }
+
+    #[test]
+    fn kb_and_a_different_scope_are_refused_naming_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let err = search(
+            &editor,
+            serde_json::json!({"query": "line", "kb": "Open", "scope": "Secret"}),
+            "claude",
+        )
+        .unwrap_err();
+        assert!(err.contains("Open") && err.contains("Secret"), "{err}");
+        assert!(
+            search(
+                &editor,
+                serde_json::json!({"query": "line", "kb": "Open", "scope": "Open"}),
+                "claude"
+            )
+            .is_ok(),
+            "the same KB named twice is not a conflict"
+        );
+    }
+
+    #[test]
     fn a_ranked_excerpt_is_centred_on_the_first_query_term() {
         let mut editor = Editor::new();
         let long = format!("{} zebrafinch {}", "x".repeat(300), "y".repeat(300));

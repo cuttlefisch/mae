@@ -48,6 +48,11 @@ pub(super) fn kb_tool_definitions() -> Vec<ToolDefinition> {
             "string",
             "Which KBs to search: 'all' (default), 'local' (primary only), 'remote' (shared/collaborative instances only), or a specific instance name.",
         )
+        .prop(
+            "kb",
+            "string",
+            "Search only this one KB (a registered KB's name, a system KB, or 'local'), as kb_get's `kb`. An unknown name is an error. Give `kb` or `scope`, not two different ones.",
+        )
         .prop("limit", "integer", "Max results (ranked; default kb_search_max_results) or max matches (exact/regex; default 200).")
         .prop("context", "integer", "exact/regex only: lines of context on each side of a match (default 1).")
         .permission(PermissionTier::ReadOnly)

@@ -203,14 +203,7 @@ pub fn execute_kb_search(
     requester_provider: Option<&str>,
 ) -> Result<String, String> {
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-    // Optional `scope` ("all" | "local" | "remote" | "<instance-name>") selects
-    // which federated layers participate; an explicit arg wins, else the
-    // `kb_search_scope` option default.
-    let scope = args
-        .get("scope")
-        .and_then(|v| v.as_str())
-        .map(|s| editor.resolve_kb_scope(s))
-        .unwrap_or_else(|| editor.resolve_kb_scope(&editor.kb.search_scope));
+    let scope = kb_search_scope(editor, args)?;
     // R4: `exact` and `regex` scan every node in scope and return every
     // match; `ranked` (the default) is unchanged.
     let mode = args
@@ -255,6 +248,46 @@ pub fn execute_kb_search(
         serde_json::json!({"results": objs, "partial": true, "incomplete": incomplete})
     };
     serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+}
+
+/// Which KBs a `kb_search` reads: `kb` (one KB, the meaning `kb_get` gives
+/// it), else `scope`, else the `kb_search_scope` option.
+///
+/// A `kb` that names no KB is an error, never a fallback to a wider search: a
+/// caller that named one KB and silently got all of them would read another
+/// KB's matches as this one's. Both given and naming different KBs is refused,
+/// naming both, rather than one quietly winning.
+fn kb_search_scope(editor: &Editor, args: &serde_json::Value) -> Result<mae_kb::KbScope, String> {
+    let scope_arg = args.get("scope").and_then(|v| v.as_str());
+    let Some(kb) = kb_arg(args) else {
+        let token = scope_arg.unwrap_or(&editor.kb.search_scope);
+        return Ok(editor.resolve_kb_scope(token));
+    };
+    let named = if kb.eq_ignore_ascii_case("local") {
+        // The primary store alone, as `kb_get`'s `kb: "local"` reads it.
+        mae_kb::KbScope::Named("primary".to_string())
+    } else if let Some(system) = mae_kb::system_kb::find(kb) {
+        mae_kb::KbScope::Named(system.name.to_string())
+    } else {
+        let inst = editor.kb.registry.find(kb).ok_or_else(|| {
+            format!(
+                "No KB named '{kb}' (kb_search's `kb` names one registered KB; \
+                 kb_instances lists them)"
+            )
+        })?;
+        mae_kb::KbScope::Named(inst.name.clone())
+    };
+    if let Some(scope) = scope_arg {
+        let same =
+            scope.trim().eq_ignore_ascii_case(kb.trim()) || editor.resolve_kb_scope(scope) == named;
+        if !same {
+            return Err(format!(
+                "kb_search was given kb='{kb}' and scope='{scope}', which name different \
+                 KBs; give one of them"
+            ));
+        }
+    }
+    Ok(named)
 }
 
 /// A one-line preview of `body` for a ranked result: the line holding the
