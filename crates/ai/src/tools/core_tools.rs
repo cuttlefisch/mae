@@ -151,6 +151,11 @@ fn buffer_project_and_option_tools(
             "string",
             "Output format: 'names' for compact name-only list, 'full' for JSON with docs (default: 'full')",
         )
+        .prop(
+            "filter",
+            "string",
+            "Only commands whose name or doc contains this text (case-insensitive)",
+        )
         .permission(PermissionTier::ReadOnly)
         .build(),
         ToolDefBuilder::new(
