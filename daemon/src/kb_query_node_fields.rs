@@ -18,7 +18,11 @@
 //!   nothing.
 //! - `created_at` and `modified_at`: RFC 3339 UTC, or null when unknown, with
 //!   `modified_at_basis` saying where `modified_at` came from and, when the edit
-//!   record could not be used, `modified_at_note` saying why.
+//!   record could not be used, `modified_at_note` saying why. When the basis is
+//!   `seed`, `modified_at_source` says where the seed's time came from: `git`
+//!   (`git log -1` of the page at the seeded revision) or `received` (git gave
+//!   none, so it is the time the plan was made, never the page's date). It is
+//!   absent for every other basis.
 //!
 //! `modified_at` is the later of the seed's git modification time (the seed
 //! record) and the latest edit recorded after the seed's own write (the editor
@@ -30,6 +34,7 @@ use serde_json::{json, Map, Value};
 use crate::doc_editors::EditorsSince;
 use crate::doc_store::DocStore;
 use crate::rfc3339;
+use crate::seed::TimeSource;
 use mae_sync::kb::{KbNodeDoc, MaterializedNode};
 
 /// Every field a reader shows for `doc`, without the body. `body_format` is
@@ -111,8 +116,8 @@ pub(crate) fn blob_url(kb_id: &str, sha256: &str) -> String {
     format!("/kb/{kb_id}/blobs/{sha256}")
 }
 
-/// `modified_at`, `modified_at_basis` and (when the edit record is not usable)
-/// `modified_at_note`.
+/// `modified_at`, `modified_at_basis`, `modified_at_source` (basis `seed`
+/// only) and (when a record is not usable) `modified_at_note`.
 async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, Value> {
     let (seed, seed_note) = match store.seed_node(kb_id, node_id).await {
         Ok(row) => (row, None),
@@ -131,6 +136,12 @@ async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, V
     let mut m = Map::new();
     m.insert("modified_at".into(), json!(at.map(rfc3339::utc)));
     m.insert("modified_at_basis".into(), json!(basis));
+    let mut source_note = None;
+    if let (Some(row), "seed") = (seed.as_ref(), basis) {
+        let (source, note) = seed_time_source(&row.modified_source);
+        m.insert("modified_at_source".into(), json!(source));
+        source_note = note;
+    }
     // The file the node was seeded from, relative to the seeded repository
     // (the seed checks it is a normal relative path); null for a node no seed
     // made. Never an absolute host path.
@@ -138,10 +149,28 @@ async fn modified(store: &DocStore, kb_id: &str, node_id: &str) -> Map<String, V
         "source_path".into(),
         json!(seed.as_ref().map(|r| r.path.clone())),
     );
-    if let Some(note) = seed_note.or(edit_note) {
+    if let Some(note) = seed_note.or(source_note).or(edit_note) {
         m.insert("modified_at_note".into(), json!(note));
     }
     m
+}
+
+/// Where a seed row's `modified_at` came from, as a reader is told it: `git`
+/// only when the row says exactly that, since `git` is the one value a reader
+/// shows as the page's date. Anything the seed did not write is reported as
+/// `received` (not a page date), with a note naming it.
+fn seed_time_source(stored: &str) -> (&'static str, Option<String>) {
+    let (git, received) = (TimeSource::Git.as_str(), TimeSource::Received.as_str());
+    match stored {
+        s if s == git => (git, None),
+        s if s == received => (received, None),
+        other => (
+            received,
+            Some(format!(
+                "the seed record names an unknown time source {other:?}"
+            )),
+        ),
+    }
 }
 
 /// The latest edit time (unix seconds) after `cutoff`, or why there is none to
@@ -178,5 +207,24 @@ async fn latest_edit(
             Some("the seed record's write is not in this node's edit record".into()),
         ),
         Err(e) => (None, Some(format!("edit record unreadable: {e}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seed_time_source;
+
+    /// Only the seed's own `git` is reported as `git`; a value the seed never
+    /// writes is `received` (no page date) with a note. Kills: passing an
+    /// unknown stored value through, or defaulting it to `git`.
+    #[test]
+    fn only_a_git_seed_time_is_reported_as_git() {
+        assert_eq!(seed_time_source("git"), ("git", None));
+        assert_eq!(seed_time_source("received"), ("received", None));
+        for stored in ["git-id", "GIT", "", "git "] {
+            let (source, note) = seed_time_source(stored);
+            assert_eq!(source, "received", "{stored:?}");
+            assert!(note.unwrap().contains(&format!("{stored:?}")));
+        }
     }
 }

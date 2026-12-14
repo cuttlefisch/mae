@@ -13,6 +13,7 @@ mod integrity_tests;
 mod manifest_tests;
 mod member_tests;
 mod merge_tests;
+mod modified_source_tests;
 mod object_tests;
 mod plan_tests;
 mod prop_tests;
