@@ -22,8 +22,7 @@ use serde_json::{json, Value};
 use super::methods::{flatten, TxnResult, ENDED_BY_FORCE, OPEN_STATES};
 use super::store::{self, NewEvent, Performer, Revision};
 use super::{
-    actor, gate, required_str, required_text, signer, storage_fault, time, within_bytes,
-    MAX_REASON_BYTES,
+    gate, required_str, required_text, signer, storage_fault, time, within_bytes, MAX_REASON_BYTES,
 };
 use crate::doc_editors::{EditorKind, EditorsSince, InternalWriter};
 use crate::doc_store::DocStore;
@@ -305,6 +304,7 @@ pub(super) async fn act(
 ) -> Result<Value, McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
     person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
     let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;
     let kind = required_str(params, "act")?.to_string();
     if kind == "approved" || !g.policy.required_acts.contains(&kind) {
@@ -324,7 +324,11 @@ pub(super) async fn act(
         within_bytes("comment", c, MAX_REASON_BYTES)?;
     }
     let signer = signer(store)?;
-    let (kb, principal, actor) = (kb_id.to_string(), who.principal.clone(), actor(who));
+    let (kb, principal, actor) = (
+        kb_id.to_string(),
+        who.principal.clone(),
+        super::strength::actor(who, &satisfied),
+    );
     let at = store.now_ms() as i64;
     let id = rev.revision_id;
     flatten(
@@ -722,6 +726,7 @@ pub(super) async fn reject(
 ) -> Result<Value, McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
     person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
     let request_id = required_str(params, "request_id")?.to_string();
     let revision_id = required_str(params, "revision_id")?.to_string();
     let reason = required_text(params, "reason")?.to_string();
@@ -739,7 +744,7 @@ pub(super) async fn reject(
     }
     let ovr = author_gate(store, std::slice::from_ref(named), who, params).await?;
     let signer = signer(store)?;
-    let (kb, actor) = (kb_id.to_string(), actor(who));
+    let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     let at = store.now_ms() as i64;
     flatten(
         store

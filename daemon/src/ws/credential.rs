@@ -141,7 +141,9 @@ pub(super) async fn still_bound(
         sign_in: None,
     };
     let bindings = listener.bindings.clone();
-    let now = mae_daemon::identity_binding::resolve_off_runtime(probe, bindings)
+    // Only the principal is compared, so whether it is a person is moot.
+    let people: std::sync::Arc<[String]> = Vec::new().into();
+    let now = mae_daemon::identity_binding::resolve_off_runtime(probe, bindings, people)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "binding table unreadable at ticket redemption");

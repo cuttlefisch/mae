@@ -48,6 +48,9 @@ pub struct ResourceServerConfig {
     /// `groups_claim` is admitted; checked on every request before the binding
     /// is looked up. Empty: no group gate.
     pub allowed_groups: Vec<String>,
+    /// ADR-098 C3 as amended 2026-12-14: a bound sign-in is a person when its
+    /// token carries one of these groups. Empty: the binding's flag decides.
+    pub person_groups: std::sync::Arc<[String]>,
     /// URL to fetch the external issuer's JWKS from. Empty means there is no
     /// external issuer (ADR-111 P1): only self-issued tokens can validate, and
     /// no JWKS client is built at all.
@@ -544,8 +547,12 @@ pub(crate) async fn resolve_token(
         listener.self_issue.as_ref(),
     )
     .await?;
-    let resolved =
-        mae_daemon::identity_binding::resolve_off_runtime(vp, listener.bindings.clone()).await;
+    let resolved = mae_daemon::identity_binding::resolve_off_runtime(
+        vp,
+        listener.bindings.clone(),
+        listener.config.person_groups.clone(),
+    )
+    .await;
     let vp = resolved.map_err(|e| {
         // Fail closed: a binding that cannot be read is not "unbound" (that
         // would silently demote a member), and never "bound".

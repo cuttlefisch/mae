@@ -322,6 +322,8 @@ A request counts as a **person** only when both hold:
 
 Every other request counts as an **agent**: self-issued tokens, the native editor's mTLS session,
 and IdP sessions whose binding is unflagged. A binding is `agent` until an administrator sets it.
+*(Amendment 4 replaces condition 2 when `[oauth] person_groups` is set: the token's groups decide,
+on every request.)*
 This is the "whether a principal is an agent is daemon state" ADR-113 relies on, and it is what a
 version history record (ADR-116) and a publication approval (ADR-113) read.
 
@@ -412,3 +414,35 @@ bound a key or signed in before**. The request is answered under a directory pri
 listener's own making, never one a token carries, whose role is `viewer` at most and whose kind is
 never `person`. A grant is therefore no exception to D1: it reaches no op-log, no epoch and no
 content key, and it is refused on every E2E KB, where reading needs a key D1's member holds.
+
+## Amendment 4 (2026-12-14): a person is decided by the token's groups, on every request
+
+*(Owner, 2026-12-14: design the flow so that it works, with no operator step per person.)* C3's
+second condition is a flag on a **key**, and a person and the agent in their editor sign with the
+same key (C3's own reason). No setting of the flag was right: flagged, the agent would carry the
+person's authority wherever the flag is read from the table; left `agent`, the person lost every
+act, and until ADR-117 Amendment 1 was amended the same day, every directory read too. Each person
+also cost an operator step at onboarding and after every key reset, for a fact the identity
+provider already holds.
+
+- **The rule.** With `[oauth] person_groups` set, a request is a person when both hold: (1) its
+  credential is an IdP token bound to a key, as C3 condition 1 and C1 require; and (2) that token
+  carries one of `person_groups` in `groups_claim`, matched exactly, **read on that request**. The
+  binding's flag is not consulted. Leaving the group makes an agent on the next token; a token minted
+  before the change keeps what it says until it expires (this ADR's D4 gate has the same bound).
+- **The flag records, it does not decide.** Reads that list persons without a token in hand (who may
+  be named on a review list, the bin's persons) still read the table. The daemon rewrites a binding's
+  flag to what a token showed when the two differ, in a logged `set_kind` whose actor is the daemon
+  (`kind from [oauth] person_groups`), at most once per binding every ten minutes: a subject
+  presenting tokens with and without the group in turn cannot grow the chained log without bound.
+  Each request's own kind is always its token's; only the recorded flag can lag, and the act itself
+  is decided by the live token. `binding set-kind` is refused in this mode.
+- **What it does not change.** The agent in a person's editor presents the person's key over mTLS or
+  a self-issued token, never an IdP token, so it stays an agent whatever groups the person holds:
+  condition 1 is what separates them, as before. An agent driving a browser that holds the person's
+  live session still counts as the person (C3, stated); the second factor at the act is the guard
+  there, and `[oauth] person_acts_require_second_factor` makes it apply to every act only a person
+  may perform, on every KB, whatever a KB's review policy says.
+- **Default unchanged.** With `person_groups` empty the flag decides, as C3 was first written, so an
+  existing deployment changes nothing until it opts in.
+
