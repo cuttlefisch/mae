@@ -1,5 +1,5 @@
-//! A hermetic run: `mae --test PATH --clean` (and `mae check`, which is always
-//! hermetic) must not read the user's configuration, touch the user's data,
+//! A hermetic run: `mae --test PATH --clean` (and `mae check` and `mae org`,
+//! which are always hermetic) must not read the user's configuration, touch the user's data,
 //! or reach a running daemon, so a result depends on its inputs alone.
 //!
 //! Before anything else runs (logging can open a file in the data directory),
@@ -21,8 +21,8 @@ static SANDBOX: OnceLock<PathBuf> = OnceLock::new();
 pub(crate) fn wanted(args: &[String]) -> bool {
     let test = args.iter().any(|a| a == "--test");
     let clean = args.iter().any(|a| a == "--clean" || a == "-q");
-    let check = args.get(1).is_some_and(|a| a == "check");
-    (test && clean) || check
+    let always = args.get(1).is_some_and(|a| a == "check" || a == "org");
+    (test && clean) || always
 }
 
 /// Enter the sandbox: create it and point the environment into it. Must be
@@ -91,10 +91,14 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    /// `check` is always hermetic; `--test` only with `--clean`/`-q`; nothing else.
+    /// `check` and `org` are always hermetic; `--test` only with
+    /// `--clean`/`-q`; nothing else (an `org` that is not the subcommand,
+    /// such as a file named `org`, is not).
     #[test]
     fn which_runs_are_hermetic() {
         assert!(wanted(&args(&["mae", "check", "--kb-dir", "x"])));
+        assert!(wanted(&args(&["mae", "org", "probe", "--dir", "x"])));
+        assert!(!wanted(&args(&["mae", "notes.org", "org"])));
         assert!(wanted(&args(&["mae", "--test", "t.scm", "--clean"])));
         assert!(wanted(&args(&["mae", "--test", "t.scm", "-q"])));
         assert!(!wanted(&args(&["mae", "--test", "t.scm"])));

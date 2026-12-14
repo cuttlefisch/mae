@@ -885,6 +885,10 @@
           "kind": "mod"
         },
         {
+          "name": "org_query",
+          "kind": "mod"
+        },
+        {
           "name": "org_tree",
           "kind": "mod"
         },
