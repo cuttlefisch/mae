@@ -33,6 +33,9 @@ pub const MIN_REAUTH_MAX_AGE_SECS: u64 = JWT_CLOCK_LEEWAY_SECS;
 pub struct StepUpRule {
     pub rule: SecondFactorRule,
     pub max_age_secs: u64,
+    /// `[oauth] person_acts_require_second_factor`: every act only a person
+    /// may perform needs the check, whatever a KB's policy says.
+    pub every_person_act: bool,
 }
 
 impl Default for StepUpRule {
@@ -40,6 +43,7 @@ impl Default for StepUpRule {
         StepUpRule {
             rule: SecondFactorRule::default(),
             max_age_secs: DEFAULT_REAUTH_MAX_AGE_SECS,
+            every_person_act: false,
         }
     }
 }

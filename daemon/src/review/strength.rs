@@ -108,16 +108,17 @@ pub(crate) fn check(
 }
 
 /// For an act on a KB with `policy`: E8's check when the policy requires it,
-/// else nothing (the plain act, as before PR-8).
+/// or the operator requires it for every person's act, else nothing (the
+/// plain act, as before PR-8).
 pub(crate) fn required(
     store: &DocStore,
     policy: &Policy,
     who: &ValidatedPrincipal,
 ) -> Result<Option<Satisfied>, McpError> {
-    if !policy.approval_requires_mfa {
+    let op = store.step_up_rule();
+    if !policy.approval_requires_mfa && !op.every_person_act {
         return Ok(None);
     }
-    let op = store.step_up_rule();
     check(who, &op, window(&op, policy), store.now_ms() / 1000).map(Some)
 }
 

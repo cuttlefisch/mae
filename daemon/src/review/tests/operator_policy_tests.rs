@@ -230,6 +230,7 @@ async fn the_operator_needs_no_second_factor_but_the_daemon_must_accept_one() {
             acr: Vec::new(),
         },
         max_age_secs: 300,
+        every_person_act: false,
     });
     let out = operator_set_policy(&env.store, OP_KB, &on, "alice")
         .await

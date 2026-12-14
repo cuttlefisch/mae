@@ -17,6 +17,7 @@ pub(super) fn configure(env: &Env) {
             acr: vec!["strong".into()],
         },
         max_age_secs: 300,
+        every_person_act: false,
     });
 }
 
@@ -335,4 +336,52 @@ async fn annulment_and_derogation_need_it_too() {
         recorded_sign_in(&env, "derogate").await["second_factor"]["value"],
         json!("mfa")
     );
+}
+
+/// `[oauth] person_acts_require_second_factor`: with it on, a KB whose
+/// policy does not ask for a second factor still gets the check on every
+/// controlled act; with it off, that KB's acts pass without one, as before.
+/// Kills: the operator floor ignored by `strength::required`.
+#[tokio::test]
+async fn the_operator_floor_applies_whatever_the_kb_policy_says() {
+    for floor in [false, true] {
+        let env = env().await;
+        let mut rule = StepUpRule {
+            rule: SecondFactorRule {
+                amr: vec!["mfa".into()],
+                acr: vec![],
+            },
+            max_age_secs: 300,
+            every_person_act: floor,
+        };
+        env.store.set_step_up_rule(rule.clone());
+        rule.every_person_act = !floor;
+        assert_ne!(env.store.step_up_rule(), rule, "installed once");
+        policy(&env, json!({})).await;
+        let (_rq, revs) = requested(&env, &["n1"]).await;
+        let approvers = ["approvers"];
+        let weak = signed(&env, &env.viewer, &approvers, &["pwd"], 5);
+        let stale = signed(&env, &env.viewer, &approvers, &["pwd", "mfa"], 301);
+        let approve = json!({"kb_id": KB, "revision_id": revs[0]});
+        let m = "kb/review.approve";
+        if !floor {
+            as_(&env, &weak, m, approve).await.unwrap();
+            continue;
+        }
+        assert_eq!(
+            err_kind(as_(&env, &weak, m, approve.clone()).await),
+            "mfa_required"
+        );
+        assert_eq!(
+            err_kind(as_(&env, &stale, m, approve.clone()).await),
+            "reauthentication_required"
+        );
+        as_(&env, &strong(&env, &env.viewer, &approvers), m, approve)
+            .await
+            .unwrap();
+        assert_eq!(
+            recorded_sign_in(&env, "approve").await["second_factor"]["value"],
+            json!("mfa")
+        );
+    }
 }

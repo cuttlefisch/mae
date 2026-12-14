@@ -36,6 +36,7 @@ pub(super) fn config(kb_query_enabled: bool) -> crate::oauth::ResourceServerConf
         principal_claim: "sub".to_string(),
         groups_claim: "groups".to_string(),
         allowed_groups: Vec::new(),
+        person_groups: Vec::new().into(),
         jwks_url: "https://unused.example.com/jwks".to_string(),
         jwks_ca_file: None,
         issuer: None,

@@ -50,6 +50,19 @@ pub struct OAuthConfig {
     /// request before the binding is looked up. Empty (the default): no group
     /// gate. Self-issued tokens carry no groups and are not gated.
     pub allowed_groups: Vec<String>,
+    /// ADR-098 C3 as amended 2026-12-14: an identity-provider sign-in bound
+    /// to a key is a person when its token carries ANY ONE of these groups
+    /// (exact match), checked on every request; otherwise an agent. The
+    /// binding's flag is then not consulted, and `binding set-kind` is
+    /// refused. Empty (the default): the flag decides, as before.
+    pub person_groups: Vec<String>,
+    /// Whether every act only a person may perform (approving, rejecting,
+    /// entering into force, attaching as an approver, purging, binding and
+    /// unbinding a key) needs a second factor within
+    /// `second_factor_max_age_secs`, whatever a KB's review policy says.
+    /// Default `false`: a KB's `approval_requires_mfa` decides for its review
+    /// acts (purge always needs one).
+    pub person_acts_require_second_factor: bool,
     /// ADR-098, for ADR-113 B7: the `amr` values (RFC 8176) that count as a
     /// second factor; any one of them in the token's `amr` meets the rule.
     /// No default, because the values differ by identity provider: empty (the
@@ -382,6 +395,8 @@ impl Default for OAuthConfig {
             principal_claim: "sub".to_string(),
             groups_claim: "groups".to_string(),
             allowed_groups: Vec::new(),
+            person_groups: Vec::new(),
+            person_acts_require_second_factor: false,
             second_factor_amr: Vec::new(),
             second_factor_acr: Vec::new(),
             second_factor_max_age_secs: mae_daemon::sign_in::DEFAULT_REAUTH_MAX_AGE_SECS,
@@ -438,6 +453,7 @@ impl OAuthConfig {
         mae_daemon::sign_in::StepUpRule {
             rule: self.second_factor_rule(),
             max_age_secs: self.second_factor_max_age_secs,
+            every_person_act: self.person_acts_require_second_factor,
         }
     }
 
