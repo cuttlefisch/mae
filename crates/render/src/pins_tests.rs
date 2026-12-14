@@ -28,7 +28,7 @@ fn fonts_dir(dir: &Path) -> Fonts {
     }
 }
 
-fn is_mismatch(r: Result<(), Failure>) -> bool {
+fn is_mismatch<T>(r: Result<T, Failure>) -> bool {
     matches!(r, Err(Failure::PinMismatch { .. }))
 }
 
@@ -132,7 +132,7 @@ fn attachments_are_named_by_their_hash_and_nothing_else_is_accepted() {
     let (names, total) = verify_attachments(d.path()).unwrap();
     assert_eq!(names.len(), 2);
     assert_eq!(total, 14);
-    assert_eq!(names.get(&sha256_hex(png)), Some(&Some("png")));
+    assert_eq!(names.get(&sha256_hex(png)), Some(&Some("png".to_string())));
     assert_eq!(names.get(&sha256_hex(b"<svg/>")), Some(&None));
 
     write(d.path(), &sha256_hex(b"claimed"), b"actual");

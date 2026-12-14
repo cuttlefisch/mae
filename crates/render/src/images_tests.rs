@@ -13,7 +13,7 @@ const SVG: &str = "acdb1373d1761939cb5daa3332223298529581464a90afae39927e7aef8ed
 fn attachments() -> Attachments {
     [(PNG, Some("png")), (JPG, Some("jpg")), (SVG, None)]
         .into_iter()
-        .map(|(h, e)| (h.to_string(), e))
+        .map(|(h, e)| (h.to_string(), e.map(str::to_string)))
         .collect()
 }
 
@@ -64,7 +64,7 @@ fn every_image_is_an_attachment_file_or_refused_and_nothing_of_a_source_survives
 #[test]
 fn a_hash_not_supplied_is_refused_whatever_its_url() {
     let mut doc: Value = serde_json::from_str(FIXTURE).unwrap();
-    let only_jpg: Attachments = [(JPG.to_string(), Some("jpg"))].into();
+    let only_jpg: Attachments = [(JPG.to_string(), Some("jpg".to_string()))].into();
     let refusals = rewrite_images(&mut doc, &only_jpg);
     assert_eq!(refusals.len(), 7);
 }

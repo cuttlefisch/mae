@@ -44,6 +44,13 @@ pub struct SandboxConfig {
     /// The largest file any engine may write.
     #[serde(default = "default_max_file_bytes")]
     pub max_file_bytes: u64,
+    /// `PATH` for the engines.
+    #[serde(default = "default_path")]
+    pub path: String,
+}
+
+fn default_path() -> String {
+    "/usr/local/bin:/usr/bin:/bin".into()
 }
 
 fn default_cpu_seconds() -> u64 {
@@ -57,14 +64,14 @@ fn default_max_file_bytes() -> u64 {
 }
 
 /// What was in force, reported with the render's result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Enforced {
     /// The Landlock ABI the kernel reported.
     pub landlock_abi: i32,
     /// Landlock's own status: `full` or `partial` (fewer rights handled than
     /// asked, on an older ABI; filesystem reads and writes are always
     /// handled).
-    pub landlock: &'static str,
+    pub landlock: String,
     pub tcp_refused_by_landlock: bool,
     pub scoped_by_landlock: bool,
     pub socket_filter: bool,
@@ -251,7 +258,7 @@ mod linux {
         set_limit(libc::RLIMIT_CORE, 0)?;
         Ok(Enforced {
             landlock_abi: abi_n,
-            landlock,
+            landlock: landlock.into(),
             tcp_refused_by_landlock: abi_n >= 4,
             scoped_by_landlock: abi_n >= 6,
             socket_filter: true,
@@ -285,6 +292,7 @@ mod tests {
             cpu_seconds: 1,
             wall_seconds: 1,
             max_file_bytes: 1,
+            path: String::new(),
         };
         assert!(check_paths(&cfg(vec![]), &job).is_err());
         assert!(check_paths(&cfg(vec!["usr".into()]), &job).is_err());

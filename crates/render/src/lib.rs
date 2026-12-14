@@ -13,22 +13,24 @@
 //! - the refusals read from what the engine wrote ([`check`]);
 //! - the operating-system sandbox every render runs in ([`sandbox`]).
 //!
-//! It has no binary yet. ADR-126 D4 allows no unsandboxed mode, so the command
-//! that runs pandoc and TeX comes with the sandbox (phase R1).
+//! The `mae-render` command ([`command`]) runs each job in a re-executed
+//! child that applies the sandbox to itself ([`job`]).
 
 pub mod args;
 pub mod check;
+pub mod command;
 pub mod images;
+pub mod job;
 pub mod pins;
 pub mod profile;
 pub mod sandbox;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A defect in the document, for its author to fix (ADR-126 D6, exit 2).
 /// The kinds are a closed, stable set with structured fields, so a client
 /// can say each in its own language.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Refusal {
     /// A line overflows the margin by more than the profile allows.
@@ -62,7 +64,7 @@ pub enum Refusal {
 
 /// A failure on the operator's side (ADR-126 D6, exit 3): nothing the
 /// document's author can change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Failure {
     /// A configuration that cannot be used.

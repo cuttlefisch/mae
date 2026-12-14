@@ -87,7 +87,7 @@ impl Default for Limits {
 }
 
 /// Header and footer texts, as `{field}` patterns over the document's fields.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Furniture {
     pub header_left: Option<String>,
@@ -110,7 +110,7 @@ pub enum CopyKind {
 }
 
 /// What is known about the document being printed.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
     pub title: String,

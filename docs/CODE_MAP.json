@@ -1359,7 +1359,15 @@
           "kind": "mod"
         },
         {
+          "name": "command",
+          "kind": "mod"
+        },
+        {
           "name": "images",
+          "kind": "mod"
+        },
+        {
+          "name": "job",
           "kind": "mod"
         },
         {

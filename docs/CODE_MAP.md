@@ -537,7 +537,9 @@ Source: `crates/render/src/lib.rs`
 |------|------|
 | `args` | mod |
 | `check` | mod |
+| `command` | mod |
 | `images` | mod |
+| `job` | mod |
 | `pins` | mod |
 | `profile` | mod |
 | `sandbox` | mod |

@@ -1,0 +1,34 @@
+% SPDX-License-Identifier: GPL-3.0-or-later
+% A minimal mae-render template for the end-to-end test (ADR-126). Document
+% text arrives only as metadata (the title, the furniture), which pandoc
+% escapes; only checked configuration arrives as a variable (fonts, style,
+% size, geometry, language, draft). pandoc substitutes variables inside
+% comments too, so no comment here names one in template syntax.
+\documentclass[$size$]{article}
+\usepackage{fontspec}
+\setmainfont{DejaVuSans}[Path=$fonts$/,Extension=.ttf]
+\setmonofont{NotoSansMono}[Path=$fonts$/,Extension=.ttf,UprightFont=*-Regular]
+\usepackage[$geometry$]{geometry}
+\usepackage[shorthands=off,$language$,provide=*]{babel}
+\makeatletter
+\typeout{mae-render-hyphenation:\ifnum\language=\l@english english\else own\fi}
+\makeatother
+\usepackage{graphicx,booktabs,longtable,array,calc,fancyhdr,hyperref}
+\usepackage{$style$}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\pandocbounded}[1]{#1}
+\setcounter{secnumdepth}{-\maxdimen}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small $header-left$}
+\fancyfoot[L]{\scriptsize $footer-left$}
+\fancyfoot[R]{\small\thepage}
+$if(draft)$
+\fancyhead[C]{\small\textbf{$draft-mark$}}
+$endif$
+\title{$title$}
+\date{}
+\hypersetup{pdftitle={$title$},pdfcreator={mae-render},pdfproducer={mae-render}}
+\begin{document}
+\maketitle
+$body$
+\end{document}

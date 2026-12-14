@@ -102,8 +102,15 @@ fn a_hostile_title_stays_one_metadata_value() {
 fn pandoc_runs_sandboxed_on_the_job_files() {
     let a = args_for(&doc());
     assert_eq!(a[0], "--sandbox");
-    assert!(a.contains(&"--template=/srv/export/template.latex".to_string()));
-    assert_eq!(&a[a.len() - 2..], ["--output=doc.tex", "doc.html"]);
+    assert!(a.contains(&"--from=json".to_string()));
+    assert!(a.contains(&"--template=template.latex".to_string()));
+    assert_eq!(&a[a.len() - 2..], ["--output=doc.tex", "doc.json"]);
+    let r = pandoc_read_args();
+    assert_eq!(r[0], "--sandbox");
+    assert_eq!(
+        r[1..],
+        ["--from=html", "--to=json", "--output=read.json", "doc.html"]
+    );
 }
 
 #[test]

@@ -39,16 +39,18 @@ pub fn is_sha256(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The file has the hash its pin names.
-pub fn verify_pinned(pin: &Pinned) -> Result<(), Failure> {
+/// The file has the hash its pin names; returns the bytes that were
+/// checked, so what is used is what was hashed.
+pub fn verify_pinned(pin: &Pinned) -> Result<Vec<u8>, Failure> {
     if !is_sha256(&pin.sha256) {
         return Err(Failure::config(format!(
             "{}: the pin is not a lowercase SHA-256",
             pin.path.display()
         )));
     }
-    match sha256_hex(&read(&pin.path)?) == pin.sha256 {
-        true => Ok(()),
+    let bytes = read(&pin.path)?;
+    match sha256_hex(&bytes) == pin.sha256 {
+        true => Ok(bytes),
         false => Err(mismatch(&pin.path)),
     }
 }
@@ -94,11 +96,11 @@ pub fn parse_manifest(text: &str) -> Result<BTreeMap<String, String>, String> {
 /// reach), no fewer, and nothing that is not a regular file.
 pub fn verify_fonts(fonts: &Fonts) -> Result<(), Failure> {
     let manifest_path = fonts.dir.join(FONTS_MANIFEST);
-    verify_pinned(&Pinned {
-        path: manifest_path.clone(),
+    let manifest = verify_pinned(&Pinned {
+        path: manifest_path,
         sha256: fonts.manifest_sha256.clone(),
     })?;
-    let text = String::from_utf8(read(&manifest_path)?)
+    let text = String::from_utf8(manifest)
         .map_err(|_| Failure::config("the fonts manifest is not UTF-8"))?;
     let listed = parse_manifest(&text).map_err(Failure::config)?;
     let entries = fs::read_dir(&fonts.dir)
@@ -132,7 +134,7 @@ pub fn verify_fonts(fonts: &Fonts) -> Result<(), Failure> {
 /// SHA-256 of its bytes. Returns each name (the hash an `<img>` may name)
 /// with its printable image type, if it is one ([`crate::images::sniff`]),
 /// and the total size.
-pub type Attachments = BTreeMap<String, Option<&'static str>>;
+pub type Attachments = BTreeMap<String, Option<String>>;
 
 pub fn verify_attachments(dir: &Path) -> Result<(Attachments, u64), Failure> {
     let entries =
@@ -152,7 +154,7 @@ pub fn verify_attachments(dir: &Path) -> Result<(Attachments, u64), Failure> {
             return Err(mismatch(&path));
         }
         total += bytes.len() as u64;
-        out.insert(name, crate::images::sniff(&bytes));
+        out.insert(name, crate::images::sniff(&bytes).map(str::to_string));
     }
     Ok((out, total))
 }

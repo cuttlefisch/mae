@@ -46,6 +46,7 @@ fn config(d: &Dirs) -> SandboxConfig {
         cpu_seconds: 2,
         wall_seconds: 10,
         max_file_bytes: 1 << 20,
+        path: "/usr/bin:/bin".into(),
     }
 }
 

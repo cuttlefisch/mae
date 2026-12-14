@@ -50,7 +50,7 @@ pub fn rewrite_images(doc: &mut Value, attachments: &Attachments) -> Vec<Refusal
             return;
         };
         let src = target.as_str().unwrap_or("").to_string();
-        let ext = named_hash(&src).and_then(|h| attachments.get(h).map(|ext| (h, *ext)));
+        let ext = named_hash(&src).and_then(|h| attachments.get(h).map(|ext| (h, ext.as_deref())));
         *target = match ext {
             Some((hash, Some(ext))) => Value::String(format!("{ATTACHMENTS_DIR}/{hash}.{ext}")),
             _ => {

@@ -11,11 +11,31 @@ use crate::Failure;
 
 /// The files of one job, relative to its directory.
 pub const HTML_FILE: &str = "doc.html";
+/// pandoc's tree of the HTML, as read, and after images are rewritten.
+pub const READ_FILE: &str = "read.json";
+pub const TREE_FILE: &str = "doc.json";
+/// The profile's template and style, copied in from their verified bytes.
+pub const TEMPLATE_FILE: &str = "template.latex";
 pub const TEX_FILE: &str = "doc.tex";
 pub const LOG_FILE: &str = "doc.log";
 pub const PDF_FILE: &str = "doc.pdf";
 
-/// pandoc's arguments: the HTML to LaTeX through the profile's template.
+/// pandoc's first pass: the HTML to its document tree, which the render
+/// rewrites ([`crate::images`]) before any LaTeX is written.
+pub fn pandoc_read_args() -> Vec<String> {
+    [
+        "--sandbox",
+        "--from=html",
+        "--to=json",
+        &format!("--output={READ_FILE}"),
+        HTML_FILE,
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
+/// pandoc's second pass: the rewritten tree to LaTeX through the profile's
+/// template, copied into the job.
 pub fn pandoc_args(doc: &Document, profile: &Profile) -> Result<Vec<String>, Failure> {
     let language = babel_language(&doc.language).ok_or_else(|| {
         Failure::config(format!(
@@ -53,10 +73,10 @@ pub fn pandoc_args(doc: &Document, profile: &Profile) -> Result<Vec<String>, Fai
     ];
     let mut out = vec![
         "--sandbox".to_string(),
-        "--from=html".to_string(),
+        "--from=json".to_string(),
         "--to=latex".to_string(),
         "--no-highlight".to_string(),
-        format!("--template={}", profile.template.path.display()),
+        format!("--template={TEMPLATE_FILE}"),
     ];
     for (k, v) in meta.iter().filter(|(_, v)| !v.is_empty()) {
         out.extend(["-M".to_string(), format!("{k}={v}")]);
@@ -64,7 +84,7 @@ pub fn pandoc_args(doc: &Document, profile: &Profile) -> Result<Vec<String>, Fai
     for (k, v) in vars.iter().filter_map(|(k, v)| v.as_ref().map(|v| (k, v))) {
         out.extend(["-V".to_string(), format!("{k}={v}")]);
     }
-    out.extend([format!("--output={TEX_FILE}"), HTML_FILE.to_string()]);
+    out.extend([format!("--output={TEX_FILE}"), TREE_FILE.to_string()]);
     Ok(out)
 }
 
