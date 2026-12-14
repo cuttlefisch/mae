@@ -21,7 +21,9 @@
 //!             for id in ids { kb.remove(&id); }
 //!         }
 //!         // Events were lost (the OS queue overflowed): re-read the directory.
-//!         mae_kb::watch::OrgChange::Rescan => kb.ingest_org_dir("/tmp/notes"),
+//!         mae_kb::watch::OrgChange::Rescan => {
+//!             kb.ingest_org_dir("/tmp/notes");
+//!         }
 //!     }
 //! }
 //! drop(watcher);
