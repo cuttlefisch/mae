@@ -4,7 +4,13 @@
 //! directory: the HTML, the template and style from their verified bytes,
 //! the printable attachments as `<sha>.<ext>`, and [`Plan`]. The child
 //! applies the sandbox to itself, runs the engines in the job directory, and
-//! leaves [`Outcome`] in `outcome.json` and, on success, the PDF.
+//! leaves the PDF there on success.
+//!
+//! The job directory is the only place the engines may write, so nothing the
+//! parent trusts is read from it but the PDF, and that only as a regular
+//! file with one link. The child's [`Outcome`] goes to `outcome.json` beside
+//! the job, through a descriptor opened before the sandbox: the engines can
+//! neither reach it nor plant it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,15 +60,54 @@ pub enum Outcome {
 /// The child's whole run. Never panics on a bad input: every way it can
 /// end is an [`Outcome`], which it writes into the job before returning.
 pub fn run(job: &Path, config: &ExportConfig) -> Outcome {
+    close_inherited();
+    let mut out = match outcome_file(job) {
+        Ok(f) => f,
+        Err(failure) => return Outcome::Failed { failure },
+    };
     let outcome = match plan(job).and_then(|p| render(job, config, &p)) {
         Ok(o) => o,
         Err(failure) => Outcome::Failed { failure },
     };
-    let _ = fs::write(
-        job.join(OUTCOME_FILE),
-        serde_json::to_vec(&outcome).unwrap_or_default(),
-    );
+    use std::io::Write;
+    let _ = out.write_all(&serde_json::to_vec(&outcome).unwrap_or_default());
     outcome
+}
+
+/// Where the child's outcome goes: beside the job, never in it.
+pub fn outcome_path(job: &Path) -> PathBuf {
+    job.parent().unwrap_or(job).join(OUTCOME_FILE)
+}
+
+/// Opened before the sandbox exists, close-on-exec, so no engine holds it.
+fn outcome_file(job: &Path) -> Result<fs::File, Failure> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(outcome_path(job))
+        .map_err(|e| Failure::config(format!("the job's outcome: {e}")))
+}
+
+/// Every descriptor but the standard three is closed before anything runs:
+/// whatever the caller left open (a socket, say) is not the engines'.
+fn close_inherited() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: close_range(2) on numbers this process does not use: nothing
+    // has been opened yet, and std holds no descriptors of its own.
+    unsafe {
+        libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32);
+    }
+}
+
+/// The HTML's own metadata (`<title>`, `<meta name=…>`) is the document's
+/// text in the place pandoc reads the furniture from: dropped, so the only
+/// metadata the writer sees is what `-M` gives it (ADR-126 D3).
+fn without_metadata(tree: &mut serde_json::Value) {
+    if let Some(meta) = tree.get_mut("meta") {
+        *meta = serde_json::json!({});
+    }
 }
 
 fn plan(job: &Path) -> Result<Plan, Failure> {
@@ -85,6 +130,7 @@ fn render(job: &Path, config: &ExportConfig, plan: &Plan) -> Result<Outcome, Fai
 
     engine(job, &env, "pandoc", &pandoc_read_args())?;
     let mut tree: serde_json::Value = read_json(&job.join(READ_FILE))?;
+    without_metadata(&mut tree);
     let refusals = rewrite_images(&mut tree, &plan.attachments);
     if !refusals.is_empty() {
         return Ok(Outcome::Refused { refusals });
@@ -194,8 +240,12 @@ fn engine(
 fn engine_failure(program: &str, status: std::process::ExitStatus) -> Failure {
     use std::os::unix::process::ExitStatusExt;
     match status.signal() {
-        Some(libc::SIGXCPU) | Some(libc::SIGKILL) => Failure::Limit {
+        Some(libc::SIGXCPU) => Failure::Limit {
             what: format!("{program}: cpu time"),
+        },
+        // The CPU limit's hard kill, or the cgroup's memory limit.
+        Some(libc::SIGKILL) => Failure::Limit {
+            what: format!("{program}: killed (cpu or memory)"),
         },
         Some(libc::SIGXFSZ) => Failure::Limit {
             what: format!("{program}: file size"),
@@ -244,5 +294,18 @@ mod tests {
         assert_eq!(resolve("dir", &path), None);
         assert_eq!(resolve("missing", &path), None);
         assert_eq!(resolve("tool", "relative"), None);
+    }
+
+    #[test]
+    fn the_htmls_own_metadata_never_reaches_the_writer() {
+        let mut tree = serde_json::json!({
+            "pandoc-api-version": [1, 23],
+            "meta": {"footer-left": {"t": "MetaString", "c": "Approved copy"},
+                     "draft": {"t": "MetaBool", "c": true}},
+            "blocks": [{"t": "Para", "c": []}],
+        });
+        without_metadata(&mut tree);
+        assert_eq!(tree["meta"], serde_json::json!({}));
+        assert_eq!(tree["blocks"].as_array().unwrap().len(), 1);
     }
 }

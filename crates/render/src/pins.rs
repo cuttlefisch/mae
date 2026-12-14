@@ -136,7 +136,9 @@ pub fn verify_fonts(fonts: &Fonts) -> Result<(), Failure> {
 /// and the total size.
 pub type Attachments = BTreeMap<String, Option<String>>;
 
-pub fn verify_attachments(dir: &Path) -> Result<(Attachments, u64), Failure> {
+/// Reading stops at the first file that takes the total past `max`: the
+/// total returned is then over `max`, and nothing past it was read.
+pub fn verify_attachments(dir: &Path, max: u64) -> Result<(Attachments, u64), Failure> {
     let entries =
         fs::read_dir(dir).map_err(|e| Failure::config(format!("{}: {e}", dir.display())))?;
     let mut out = BTreeMap::new();
@@ -148,6 +150,13 @@ pub fn verify_attachments(dir: &Path) -> Result<(Attachments, u64), Failure> {
         let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
         if !is_file || !is_sha256(&name) {
             return Err(mismatch(&path));
+        }
+        let len = entry
+            .metadata()
+            .map_err(|e| Failure::config(e.to_string()))?
+            .len();
+        if total.saturating_add(len) > max {
+            return Ok((out, total.saturating_add(len)));
         }
         let bytes = read(&path)?;
         if sha256_hex(&bytes) != name {

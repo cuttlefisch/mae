@@ -281,9 +281,72 @@ fn a_document_renders_in_the_sandbox_to_the_same_bytes_twice() {
 fn hostile_text_is_printed_not_run() {
     let s = Setup::new();
     let title = r"\input{/etc/hostname} \immediate\write18{touch /tmp/x} $x$ #&%";
-    let body = r"<p>\input{/etc/passwd} \csname @@input\endcsname /etc/passwd</p>";
+    // The HTML's own metadata is where pandoc would look for furniture the
+    // profile leaves empty (this profile has no right-hand header). Had it
+    // been read, its placeholder would refuse the document.
+    let body = r#"<html><head><meta name="header-right" content="[TODO: forged]">
+        <meta name="draft" content="true"></head><body>
+        <p>\input{/etc/passwd} \csname @@input\endcsname /etc/passwd</p></body></html>"#;
     let r = render(&s, body, &metadata(title, "en", "uncontrolled"));
     assert_eq!(r.code, 0, "{}\n{}", r.result, r.stderr);
+}
+
+#[test]
+#[ignore = "needs pandoc, xelatex and the fonts: run with --ignored"]
+fn nothing_an_engine_starts_outlives_the_render() {
+    let s = Setup::new();
+    // A pandoc that leaves a process behind, says which, and fails.
+    let bin = s.path("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(
+        bin.join("pandoc"),
+        "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'pandoc 0'; exit 0; }\n\
+         sleep 300 </dev/null >/dev/null 2>&1 &\necho \"orphan:$!\" >&2\nexit 1\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(bin.join("pandoc"), fs::Permissions::from_mode(0o755)).unwrap();
+    let config = fs::read_to_string(s.path("export.toml")).unwrap().replace(
+        "cpu_seconds = 120",
+        &format!(
+            "path = \"{b}:/usr/bin:/bin\"\ncpu_seconds = 120",
+            b = bin.display()
+        ),
+    );
+    let config = config.replacen(
+        "read_only = [",
+        &format!("read_only = [{:?}, ", bin.display().to_string()),
+        1,
+    );
+    fs::write(s.path("export.toml"), config).unwrap();
+
+    let r = render(&s, BODY, &metadata("Orphans", "en", "uncontrolled"));
+    assert_eq!(r.code, 3, "{}\n{}", r.result, r.stderr);
+    let pid: i32 = r
+        .stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("orphan:"))
+        .unwrap_or_else(|| panic!("no orphan reported: {}", r.stderr))
+        .trim()
+        .parse()
+        .unwrap();
+    // The orphan holds none of the command's pipes (or the command's answer
+    // would wait for it): it must be gone because it was killed. It is
+    // reaped by whoever inherited it, so a zombie counts as gone.
+    let gone = (0..100).any(|_| {
+        // SAFETY: signal 0 only checks whether the process exists.
+        let dead = unsafe { libc::kill(pid, 0) } != 0
+            || fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+                s.rsplit(')')
+                    .next()
+                    .is_some_and(|t| t.trim_start().starts_with('Z'))
+            });
+        if !dead {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        dead
+    });
+    assert!(gone, "the engine's process {pid} outlived the render");
 }
 
 #[test]

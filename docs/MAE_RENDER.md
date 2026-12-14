@@ -28,7 +28,8 @@ mae-render --config /etc/mae/export.toml [--attachments DIR] [--work DIR] \
 - **`--attachments`:** a directory of the revision's attachments, each named by its SHA-256. An
   `<img>` whose source ends in one of those hashes prints that file. Any other source is refused.
 - **`--work`:** where job directories are made (default: the temporary directory). Each job is
-  removed when it ends.
+  removed when it ends. Put it on a filesystem whose size bounds what renders may write: the file
+  limit bounds each file an engine writes, not their total.
 
 **Outputs, by exit status:**
 
@@ -56,6 +57,10 @@ All engine output goes to stderr.
 - `hyphenation {language, found}`
 
 The kinds are a closed set. A client translates them; it never shows them raw.
+
+An engine that fails on a document is `engine`, the operator's, not a refusal. pandoc writes
+the LaTeX from escaped text, so a TeX error means the template, the style or the engines are at
+fault until shown otherwise. The command fails closed rather than guess who to blame.
 
 **The fingerprint** is a SHA-256 over:
 - the HTML and the metadata;
@@ -130,8 +135,16 @@ max_pdf_bytes = 104857600
 - **Landlock:** the `read_only` paths and the profile's fonts readable, the job writable, nothing
   else. TCP and abstract-socket scoping are added where the kernel's ABI has them.
 - **seccomp:** `socket`, `socketpair` and io_uring refused for every family, and every x32 system
-  call;
+  call. `setsid` and `setpgid` are refused too, so no engine process leaves the render's process
+  group, which is killed whole when the render ends;
 - CPU, file-size and core limits.
+
+Engine code is assumed hostile. In the parent, which runs unconfined, that means:
+- the only engine output it reads is the PDF, opened without following a link, and only as a
+  regular file with a single link, no larger than the profile's limit;
+- the child's verdict is written through a descriptor opened before the sandbox, to a file outside
+  the engines' reach, and is believed only when the child exited by itself;
+- every descriptor beyond the standard three is closed before the child does anything.
 
 It fails closed. A kernel without Landlock renders nothing (`no_sandbox`); there is no flag to run
 without the sandbox. Memory and process count are the container's cgroup's to bound.
@@ -143,9 +156,12 @@ on Fedora 44 with TeX Live 2026:
 - `/etc/paperspecs`, without which xdvipdfmx refuses `a4`.
 
 **The escape tests** (`cargo test -p mae-render --test sandbox_escape`):
-- They try every way out the sandbox closes: reads, writes and execs outside the list, every socket
-  family, a connect to live pathname and abstract Unix sockets, TCP, x32, `int 0x80`, io_uring, and
-  the CPU limit.
+- They try every way out the sandbox closes:
+  - reads, writes and execs outside the list, and a hard link from outside into the job;
+  - every socket family, a connect to live pathname and abstract Unix sockets, and TCP;
+  - x32, `int 0x80` and io_uring;
+  - `setsid` and `setpgid`;
+  - the CPU limit.
 - Each denial is paired with a control that must be allowed.
 - Run them in the image, under the runtime and kernel that will run it, and record both.
 
@@ -153,8 +169,8 @@ on Fedora 44 with TeX Live 2026:
 
 | date | kernel | runtime | result |
 |---|---|---|---|
-| 2026-12-14 | 7.2.6 (Fedora 44 based) | host, unconfined | 21/21 |
-| 2026-12-14 | 7.2.6 (Fedora 44 based) | rootless podman 5.8.4, default seccomp | 21/21 |
+| 2026-12-14 | 7.2.6 (Fedora 44 based) | host, unconfined | 27/27 |
+| 2026-12-14 | 7.2.6 (Fedora 44 based) | rootless podman 5.8.4, default seccomp | 27/27 |
 
 **What the runs showed:**
 - The x32 bypass the filter closes is open both on the host and under podman's default seccomp

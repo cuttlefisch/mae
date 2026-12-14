@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::args::{HTML_FILE, PDF_FILE, TEMPLATE_FILE};
 use crate::images::ATTACHMENTS_DIR;
-use crate::job::{self, Engines, Outcome, Plan, OUTCOME_FILE, PLAN_FILE};
+use crate::job::{self, outcome_path, Engines, Outcome, Plan, PLAN_FILE};
 use crate::pins::{verify_attachments, verify_fonts, verify_pinned, Attachments};
 use crate::profile::{style_package, Document, ExportConfig, Profile};
 use crate::sandbox::Enforced;
@@ -97,10 +97,40 @@ impl Answer {
 }
 
 pub fn load_config(path: &Path) -> Result<ExportConfig, Failure> {
+    load_config_text(path).map(|(_, c)| c)
+}
+
+/// The configuration and the text it was parsed from: the child is handed
+/// that text, so the two cannot disagree if the file changes in between.
+fn load_config_text(path: &Path) -> Result<(String, ExportConfig), Failure> {
     let text = fs::read_to_string(path)
         .map_err(|e| Failure::config(format!("{}: {e}", path.display())))?;
-    toml::from_str(&text).map_err(|e| Failure::config(format!("{}: {e}", path.display())))
+    let config =
+        toml::from_str(&text).map_err(|e| Failure::config(format!("{}: {e}", path.display())))?;
+    Ok((text, config))
 }
+
+/// A file the engines could have written, read as the parent may: a regular
+/// file with one link, opened without following a symlink or blocking on a
+/// FIFO, and read no further than `max`. `None` is over `max`.
+pub fn read_job_file(path: &Path, max: u64) -> Result<Option<Vec<u8>>, String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let meta = f.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(format!("{}: not a regular file of its own", path.display()));
+    }
+    read_bounded(&mut f, max).map_err(|e| e.to_string())
+}
+
+/// The child's configuration, beside the job.
+const CHILD_CONFIG_FILE: &str = "config.toml";
+/// The job directory, inside the render's own temporary directory.
+const JOB_DIR: &str = "job";
 
 fn read_bounded(r: &mut impl Read, max: u64) -> Result<Option<Vec<u8>>, std::io::Error> {
     let mut buf = Vec::new();
@@ -132,7 +162,7 @@ fn gather(
     let style = verify_pinned(&profile.style)?;
     verify_fonts(&profile.fonts)?;
     let (attachments, total) = match attachments_dir {
-        Some(dir) => verify_attachments(dir)?,
+        Some(dir) => verify_attachments(dir, profile.limits.max_attachments_bytes)?,
         None => (Attachments::new(), 0),
     };
     if total > profile.limits.max_attachments_bytes {
@@ -223,6 +253,7 @@ pub fn fingerprint(
 /// left. The child is its own process group, so the limit kills the
 /// engines with it.
 fn run_child(job: &Path, config_path: &Path, config: &ExportConfig) -> Result<Outcome, Failure> {
+    use std::os::unix::process::ExitStatusExt;
     let me = std::env::current_exe().map_err(|e| Failure::config(e.to_string()))?;
     let stderr = std::io::stderr()
         .as_fd()
@@ -245,6 +276,9 @@ fn run_child(job: &Path, config_path: &Path, config: &ExportConfig) -> Result<Ou
             .try_wait()
             .map_err(|e| Failure::config(e.to_string()))?
         {
+            // Whatever the engines left running goes with the child.
+            // SAFETY: kill(2) on the child's own process group.
+            unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
             break st;
         }
         if Instant::now() >= deadline {
@@ -257,41 +291,49 @@ fn run_child(job: &Path, config_path: &Path, config: &ExportConfig) -> Result<Ou
         }
         std::thread::sleep(Duration::from_millis(25));
     };
-    match fs::read(job.join(OUTCOME_FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|e| Failure::config(format!("the job's outcome: {e}"))),
-        Err(_) => {
-            use std::os::unix::process::ExitStatusExt;
-            Err(match status.signal() {
-                Some(libc::SIGXCPU) | Some(libc::SIGKILL) => Failure::Limit {
-                    what: "cpu time".into(),
-                },
-                _ => Failure::Engine {
-                    program: "mae-render job".into(),
-                    status: status.code(),
-                },
+    // A child that did not exit by itself left no outcome to trust.
+    match status.signal() {
+        Some(libc::SIGXCPU) => {
+            return Err(Failure::Limit {
+                what: "cpu time".into(),
             })
         }
+        Some(libc::SIGKILL) => {
+            return Err(Failure::Limit {
+                what: "killed (cpu or memory)".into(),
+            })
+        }
+        Some(_) => {
+            return Err(Failure::Engine {
+                program: "mae-render job".into(),
+                status: None,
+            })
+        }
+        None => {}
     }
+    let bytes = read_job_file(&outcome_path(job), MAX_METADATA_BYTES)
+        .map_err(|e| Failure::config(format!("the job's outcome: {e}")))?
+        .ok_or_else(|| Failure::config("the job's outcome is over 1 MiB"))?;
+    serde_json::from_slice(&bytes).map_err(|e| Failure::config(format!("the job's outcome: {e}")))
 }
 
 /// The parent's whole run, given its inputs as bytes.
 pub fn render(
-    config_path: &Path,
+    config_text: &str,
     config: &ExportConfig,
     doc: &Document,
     html: Vec<u8>,
     attachments_dir: Option<&Path>,
     work: &Path,
 ) -> Answer {
-    match render_inner(config_path, config, doc, html, attachments_dir, work) {
+    match render_inner(config_text, config, doc, html, attachments_dir, work) {
         Ok(a) => a,
         Err(f) => Answer::Failed(f),
     }
 }
 
 fn render_inner(
-    config_path: &Path,
+    config_text: &str,
     config: &ExportConfig,
     doc: &Document,
     html: Vec<u8>,
@@ -310,25 +352,38 @@ fn render_inner(
         Ok(i) => i,
         Err(refusals) => return Ok(Answer::Refused(refusals)),
     };
-    let job = tempfile::Builder::new()
+    let tmp = tempfile::Builder::new()
         .prefix("mae-render-")
         .tempdir_in(work)
         .map_err(|e| Failure::config(format!("{}: {e}", work.display())))?;
-    write_job(job.path(), profile, doc, &inputs)?;
-    let (engines, sandbox) = match run_child(job.path(), config_path, config)? {
+    let io = |e: std::io::Error| Failure::config(format!("writing the job: {e}"));
+    let job = tmp.path().join(JOB_DIR);
+    fs::create_dir(&job).map_err(io)?;
+    let child_config = tmp.path().join(CHILD_CONFIG_FILE);
+    fs::write(&child_config, config_text).map_err(io)?;
+    write_job(&job, profile, doc, &inputs)?;
+    let (engines, sandbox) = match run_child(&job, &child_config, config)? {
         Outcome::Rendered { engines, sandbox } => (engines, sandbox),
         Outcome::Refused { refusals } => return Ok(Answer::Refused(refusals)),
         Outcome::Failed { failure } => return Err(failure),
     };
-    let pdf = fs::read(job.path().join(PDF_FILE))
-        .map_err(|e| Failure::config(format!("reading the PDF: {e}")))?;
     let max_pdf = profile.limits.max_pdf_bytes;
-    if pdf.len() as u64 > max_pdf {
-        return Ok(Answer::Refused(vec![Refusal::PdfTooLarge {
-            bytes: pdf.len() as u64,
-            max: max_pdf,
-        }]));
-    }
+    let pdf = match read_job_file(&job.join(PDF_FILE), max_pdf) {
+        Ok(Some(pdf)) => pdf,
+        Ok(None) => {
+            let bytes = fs::symlink_metadata(job.join(PDF_FILE)).map_or(max_pdf + 1, |m| m.len());
+            return Ok(Answer::Refused(vec![Refusal::PdfTooLarge {
+                bytes,
+                max: max_pdf,
+            }]));
+        }
+        Err(e) => {
+            return Err(Failure::Engine {
+                program: format!("xelatex left no PDF to read: {e}"),
+                status: Some(0),
+            })
+        }
+    };
     let result = result_json(
         fingerprint(&inputs.html, doc, profile, &inputs.attachments, &engines),
         &engines,
@@ -395,19 +450,25 @@ pub fn main(args: &[String]) -> u8 {
         return EXIT_FAILED;
     };
     let answer = parent(config_path, &args, &mut meta_fd);
-    let code = answer.exit_code();
+    // The result first: a PDF goes out only with its result delivered.
+    if result_fd
+        .write_all(answer.result_json().to_string().as_bytes())
+        .is_err()
+    {
+        return EXIT_FAILED;
+    }
+    drop(result_fd);
     if let Answer::Pdf { pdf, .. } = &answer {
         let mut out = std::io::stdout().lock();
         if out.write_all(pdf).and_then(|_| out.flush()).is_err() {
             return EXIT_FAILED;
         }
     }
-    let _ = result_fd.write_all(answer.result_json().to_string().as_bytes());
-    code
+    answer.exit_code()
 }
 
 fn parent(config_path: &Path, args: &Args, meta_fd: &mut File) -> Answer {
-    let config = match load_config(config_path) {
+    let (config_text, config) = match load_config_text(config_path) {
         Ok(c) => c,
         Err(f) => return Answer::Failed(f),
     };
@@ -435,7 +496,7 @@ fn parent(config_path: &Path, args: &Args, meta_fd: &mut File) -> Answer {
     };
     let work = args.work.clone().unwrap_or_else(std::env::temp_dir);
     render(
-        config_path,
+        &config_text,
         &config,
         &doc,
         html,

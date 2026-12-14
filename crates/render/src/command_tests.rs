@@ -106,14 +106,7 @@ fn html_over_the_limit_is_refused_before_any_file_is_read() {
     let mut c = config();
     c.profiles.get_mut("handout").unwrap().limits.max_html_bytes = 4;
     let work = tempfile::tempdir().unwrap();
-    let a = render(
-        Path::new("/nonexistent.toml"),
-        &c,
-        &doc(),
-        b"12345".to_vec(),
-        None,
-        work.path(),
-    );
+    let a = render("", &c, &doc(), b"12345".to_vec(), None, work.path());
     assert!(matches!(
         a,
         Answer::Refused(ref r) if r == &[Refusal::HtmlTooLarge { bytes: 5, max: 4 }]
@@ -127,14 +120,7 @@ fn html_over_the_limit_is_refused_before_any_file_is_read() {
 fn a_pin_that_does_not_match_fails_before_a_job_exists() {
     let c = config();
     let work = tempfile::tempdir().unwrap();
-    let a = render(
-        Path::new("/nonexistent.toml"),
-        &c,
-        &doc(),
-        b"<p>x</p>".to_vec(),
-        None,
-        work.path(),
-    );
+    let a = render("", &c, &doc(), b"<p>x</p>".to_vec(), None, work.path());
     assert_eq!(a.exit_code(), EXIT_FAILED);
     assert_eq!(fs::read_dir(work.path()).unwrap().count(), 0);
 }
@@ -146,4 +132,33 @@ fn bounded_reads_refuse_one_byte_over() {
         Some(b"abcd".to_vec())
     );
     assert_eq!(read_bounded(&mut &b"abcde"[..], 4).unwrap(), None);
+}
+
+#[test]
+fn a_job_file_is_read_only_as_a_regular_file_of_its_own() {
+    use std::os::unix::fs::symlink;
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    fs::write(p.join("secret"), b"daemon key").unwrap();
+    fs::write(p.join("doc.pdf"), b"%PDF-1.7").unwrap();
+    assert_eq!(
+        read_job_file(&p.join("doc.pdf"), 8).unwrap(),
+        Some(b"%PDF-1.7".to_vec())
+    );
+    assert_eq!(read_job_file(&p.join("doc.pdf"), 7).unwrap(), None);
+
+    // An engine's symlink to what the parent can read is not followed.
+    symlink(p.join("secret"), p.join("link.pdf")).unwrap();
+    assert!(read_job_file(&p.join("link.pdf"), 1 << 20).is_err());
+    // Nor is a hard link to it read: the file is not the job's own.
+    fs::hard_link(p.join("secret"), p.join("hard.pdf")).unwrap();
+    assert!(read_job_file(&p.join("hard.pdf"), 1 << 20).is_err());
+    // A FIFO neither blocks the parent nor is read.
+    let fifo = std::ffi::CString::new(p.join("fifo.pdf").to_str().unwrap()).unwrap();
+    // SAFETY: mkfifo on a path in a fresh temporary directory.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    assert!(read_job_file(&p.join("fifo.pdf"), 1 << 20).is_err());
+    // A directory is not a PDF.
+    fs::create_dir(p.join("dir.pdf")).unwrap();
+    assert!(read_job_file(&p.join("dir.pdf"), 1 << 20).is_err());
 }

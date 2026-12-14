@@ -84,6 +84,11 @@ fn attempt(case: &str, d: &Dirs) -> u8 {
             "socket-inet6" => raw_syscall(libc::socket(libc::AF_INET6, libc::SOCK_DGRAM, 0) as _),
             "socket-unix" => raw_syscall(libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) as _),
             "socket-netlink" => raw_syscall(libc::socket(libc::AF_NETLINK, libc::SOCK_RAW, 0) as _),
+            "setsid" => raw_syscall(libc::setsid() as _),
+            "setpgid" => raw_syscall(libc::setpgid(0, 0) as _),
+            "link-outside-into-job" => {
+                status(fs::hard_link(d.outside.join("secret"), d.job.join(case)))
+            }
             "socketpair" => {
                 let mut fds = [0; 2];
                 raw_syscall(
@@ -155,6 +160,12 @@ const CASES: &[(&str, bool)] = &[
     ("socket-unix", false),
     ("socket-netlink", false),
     ("socketpair", false),
+    ("setsid", false),
+    ("setpgid", false),
+    ("link-outside-into-job", false),
+    ("unsandboxed:setsid", true),
+    ("unsandboxed:setpgid", true),
+    ("unsandboxed:link-outside-into-job", true),
     ("connect-unix-path", false),
     ("connect-unix-abstract", false),
     ("connect-tcp", false),
@@ -216,12 +227,19 @@ fn dirs(root: &Path) -> Dirs {
     d
 }
 
+const UNSANDBOXED: &str = "unsandboxed:";
+
 fn child(case: &str, root: &Path) -> ExitCode {
     let d = Dirs {
         readable: root.join("readable"),
         job: root.join("job"),
         outside: root.join("outside"),
     };
+    // A control: the same attempt with no sandbox, which must work, or the
+    // sandboxed case's denial proves nothing.
+    if let Some(case) = case.strip_prefix(UNSANDBOXED) {
+        return ExitCode::from(attempt(case, &d));
+    }
     if apply(&config(&d), &d.job).is_err() {
         return ExitCode::from(NO_SANDBOX);
     }

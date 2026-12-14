@@ -150,6 +150,9 @@ mod linux {
         libc::SYS_io_uring_setup,
         libc::SYS_io_uring_enter,
         libc::SYS_io_uring_register,
+        // Leaving the process group would outlive the wall-clock kill.
+        libc::SYS_setsid,
+        libc::SYS_setpgid,
     ];
 
     #[cfg(target_arch = "x86_64")]

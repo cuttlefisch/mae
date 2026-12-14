@@ -20,6 +20,7 @@
 \setcounter{secnumdepth}{-\maxdimen}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\small $header-left$}
+\fancyhead[R]{\small $header-right$}
 \fancyfoot[L]{\scriptsize $footer-left$}
 \fancyfoot[R]{\small\thepage}
 $if(draft)$

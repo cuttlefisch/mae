@@ -129,22 +129,38 @@ fn attachments_are_named_by_their_hash_and_nothing_else_is_accepted() {
     let png = b"\x89PNG\r\n\x1a\n";
     write(d.path(), &sha256_hex(png), png);
     write(d.path(), &sha256_hex(b"<svg/>"), b"<svg/>");
-    let (names, total) = verify_attachments(d.path()).unwrap();
+    let (names, total) = verify_attachments(d.path(), u64::MAX).unwrap();
     assert_eq!(names.len(), 2);
     assert_eq!(total, 14);
     assert_eq!(names.get(&sha256_hex(png)), Some(&Some("png".to_string())));
     assert_eq!(names.get(&sha256_hex(b"<svg/>")), Some(&None));
 
+    // Over the limit, reading stops and the total says so.
+    let (_, over) = verify_attachments(d.path(), 13).unwrap();
+    assert!(over > 13);
+    assert_eq!(verify_attachments(d.path(), 14).unwrap().1, 14);
+
+    // Nothing past the limit is read: a file it would have to read to fail
+    // on is never opened.
+    let big = tempfile::tempdir().unwrap();
+    let unreadable = big.path().join(sha256_hex(b"0123456789"));
+    write(big.path(), &sha256_hex(b"0123456789"), b"0123456789");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&unreadable).is_err() {
+        assert_eq!(verify_attachments(big.path(), 9).unwrap().1, 10);
+    }
+
     write(d.path(), &sha256_hex(b"claimed"), b"actual");
     assert!(matches!(
-        verify_attachments(d.path()),
+        verify_attachments(d.path(), u64::MAX),
         Err(Failure::PinMismatch { .. })
     ));
 
     let d = tempfile::tempdir().unwrap();
     write(d.path(), "logo.png", b"png");
     assert!(matches!(
-        verify_attachments(d.path()),
+        verify_attachments(d.path(), u64::MAX),
         Err(Failure::PinMismatch { .. })
     ));
 }
