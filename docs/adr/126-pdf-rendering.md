@@ -125,6 +125,13 @@ R1 chooses and records the mechanism. **The escape tests run in the image, under
 runtime and on the kernel class that will run it**, and the record names the kernel and runtime they
 passed on. A pass on a developer machine proves nothing about the deployment.
 
+**If the target kernel has no Landlock,** the filesystem rules cannot be applied and D4 refuses every
+render there. Running without them is not a fallback: copied into a client's image, the engine could
+read whatever that client's container holds, its credentials included. What remains is to give the
+renderer a filesystem of its own: a separate long-running render container, holding only the image,
+that the platform starts and the client reaches over a socket. That is the platform's decision, and
+it is taken from the R1 feature check's result, not assumed beforehand.
+
 **Tests:** a document that tries any of these must fail, and a job over a limit is killed:
 - `\input` or `\openin` of a host file;
 - `\write18`;
