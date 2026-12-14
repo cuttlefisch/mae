@@ -46,6 +46,15 @@ pub(super) async fn world(subs: &[&str]) -> World {
         seed_unencrypted_kb(&store, &owner, kb, None, NODE, "Hello", "body", &[]).await;
     }
     let dir = grants_for(&store, subs, &[("kb-open", "readers")]);
+    world_over(store, owner, dir)
+}
+
+/// A world over `store`, whose grants `dir` holds.
+pub(super) fn world_over(
+    store: Arc<DocStore>,
+    owner: Arc<Identity>,
+    dir: tempfile::TempDir,
+) -> World {
     let (pem, jwk) = idp_key();
     World {
         store,
@@ -63,15 +72,28 @@ pub(super) fn grants_for(
     subs: &[&str],
     kbs: &[(&str, &str)],
 ) -> tempfile::TempDir {
+    let kbs: Vec<(&str, Vec<&str>)> = kbs.iter().map(|(kb, g)| (*kb, vec![*g])).collect();
+    grants_of(store, &[("readers", subs)], &kbs)
+}
+
+/// [`grants_for`] with several groups (`(group, subjects)`), each KB read
+/// by the groups it names.
+pub(super) fn grants_of(
+    store: &DocStore,
+    groups: &[(&str, &[&str])],
+    kbs: &[(&str, Vec<&str>)],
+) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let file = dir.path().join("groups.json");
-    let members: Vec<Value> = subs.iter().map(|s| json!({"iss": ISS, "sub": s})).collect();
-    std::fs::write(
-        &file,
-        json!({"schema": 1, "groups": {"readers": members}}).to_string(),
-    )
-    .unwrap();
+    let groups: serde_json::Map<String, Value> = groups
+        .iter()
+        .map(|(g, subs)| {
+            let members: Vec<Value> = subs.iter().map(|s| json!({"iss": ISS, "sub": s})).collect();
+            (g.to_string(), Value::Array(members))
+        })
+        .collect();
+    std::fs::write(&file, json!({"schema": 1, "groups": groups}).to_string()).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let settings = directory::DirectorySettings {
         file: Some(file),
@@ -79,7 +101,7 @@ pub(super) fn grants_for(
         max_source_age_secs: Some(3600),
         kbs: kbs
             .iter()
-            .map(|(kb, g)| (kb.to_string(), vec![g.to_string()]))
+            .map(|(kb, gs)| (kb.to_string(), gs.iter().map(|g| g.to_string()).collect()))
             .collect(),
     };
     let grants = GrantStore::open(&dir.path().join(directory::GRANTS_FILE)).unwrap();
