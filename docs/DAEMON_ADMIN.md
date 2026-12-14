@@ -533,8 +533,9 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
 
   With `[oauth] person_groups` set, nobody runs `set-kind`: a bound sign-in is a person exactly
   when its token carries one of those groups, read on every request (ADR-098 Amendment 4). The
-  `kind` column then records what the last token showed; the daemon rewrites it when the two
-  differ, logged with actor `daemon` and command `kind from [oauth] person_groups`. Removing a
+  `kind` column then records what a token showed; the daemon rewrites it when the two differ, at
+  most once per binding every ten minutes, logged with actor `daemon` and command `kind from
+  [oauth] person_groups`. Each request is still decided by its own token. Removing a
   person from the group at the identity provider makes them an agent on their next token.
 - **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
   `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each

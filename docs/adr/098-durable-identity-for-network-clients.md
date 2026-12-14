@@ -432,8 +432,11 @@ provider already holds.
   before the change keeps what it says until it expires (this ADR's D4 gate has the same bound).
 - **The flag records, it does not decide.** Reads that list persons without a token in hand (who may
   be named on a review list, the bin's persons) still read the table. The daemon rewrites a binding's
-  flag to what each token showed whenever the two differ, in a logged `set_kind` whose actor is the
-  daemon (`kind from [oauth] person_groups`). `binding set-kind` is refused in this mode.
+  flag to what a token showed when the two differ, in a logged `set_kind` whose actor is the daemon
+  (`kind from [oauth] person_groups`), at most once per binding every ten minutes: a subject
+  presenting tokens with and without the group in turn cannot grow the chained log without bound.
+  Each request's own kind is always its token's; only the recorded flag can lag, and the act itself
+  is decided by the live token. `binding set-kind` is refused in this mode.
 - **What it does not change.** The agent in a person's editor presents the person's key over mTLS or
   a self-issued token, never an IdP token, so it stays an agent whatever groups the person holds:
   condition 1 is what separates them, as before. An agent driving a browser that holds the person's
