@@ -25,15 +25,40 @@ find = '''                    kept.extend(
 replace = '''                    let _ = current;'''
 
 [[mutant]]
-id = "directory-grants/agent-token-matches"
+id = "directory-grants/bound-agent-loses-reads"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(only_a_sign_in_is_eligible)"
-ref = "G5.7: a binding flagged agent never reads through a grant"
+ref = "ADR-117 Amendment 1 (amended 2026-12-14): binding a key never removes a grant's reads"
 [[mutant.edit]]
 file = "daemon/src/directory/reader.rs"
-find = '''        Credential::IdpBound => vp.kind == PrincipalKind::Person,'''
-replace = '''        Credential::IdpBound => true,'''
+find = '''        Credential::IdpUnbound | Credential::IdpBound => true,'''
+replace = '''        Credential::IdpUnbound => true,
+        Credential::IdpBound => vp.kind == PrincipalKind::Person,'''
+
+[[mutant]]
+id = "directory-grants/bound-agent-loses-reads-end-to-end"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(binding_never_removes_reads_and_a_member_keeps_its_role)"
+ref = "ADR-117 Amendment 1 (amended 2026-12-14): a bound sign-in reads through the listener"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''        Credential::IdpUnbound | Credential::IdpBound => true,'''
+replace = '''        Credential::IdpUnbound => true,
+        Credential::IdpBound => vp.kind == PrincipalKind::Person,'''
+
+[[mutant]]
+id = "directory-grants/self-issued-eligible"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_sign_in_is_eligible)"
+ref = "a daemon-issued token never reads through a grant"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''        Credential::SelfIssued | Credential::Directory => false,'''
+replace = '''        Credential::SelfIssued => true,
+        Credential::Directory => false,'''
 
 [[mutant]]
 id = "directory-grants/self-issued-directory-subject"
@@ -74,7 +99,7 @@ replace = '''    Some(SyncRole::Editor)
 id = "directory-grants/refusal-counted-as-admitted"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(an_agent_never_matches_and_a_member_keeps_its_role)"
+filter = "test(binding_never_removes_reads_and_a_member_keeps_its_role)"
 ref = "G5.7: a read decision admits on Allow only; Deny is an Ok value"
 [[mutant.edit]]
 file = "daemon/src/directory/reader.rs"

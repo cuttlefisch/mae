@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.306] - 2026-12-14
+
+
+
+
+### Daemon
+
+- Say on kb/query.get where each linked node is, across KBs ([dc06c60](https://github.com/cuttlefisch/mae/commit/dc06c6042d0c3600b23c5698d312972a100a7f5f))
+
+## [0.14.305] - 2026-12-14
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.305 ([7c46437](https://github.com/cuttlefisch/mae/commit/7c46437d18e73ba23e295a157e276f832c02a8e3))
+
+### Daemon
+
+- Binding a key never takes a directory grant's reads away ([be60a32](https://github.com/cuttlefisch/mae/commit/be60a32329fe308c122b44afbd6214a6b480418d))
+
+## [0.14.304] - 2026-12-14
+
+
+
+
+### Documentation
+
+- Lay out the kb/query date fields as a list ([0ff3be4](https://github.com/cuttlefisch/mae/commit/0ff3be4bbf53b023230db7cc7be5c523fa7d3a7a))
+
+### Miscellaneous
+
+- Bump version to 0.14.304 ([62a325b](https://github.com/cuttlefisch/mae/commit/62a325b48b595c0d0ee96e78fe5de8c0f0db778b))
+
+### Daemon
+
+- Say where a seeded node's modified_at came from ([e7dcdb2](https://github.com/cuttlefisch/mae/commit/e7dcdb288f1f949d8510abd8937165de37759533))
+
 ## [0.14.303] - 2026-12-14
 
 
@@ -10,6 +49,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - Wire fixtures for directory readers (G5.7) and get by headline id (G2.1) ([9c3ac7f](https://github.com/cuttlefisch/mae/commit/9c3ac7f09ec49478986847dc0272abec9de452a2))
+
+### Miscellaneous
+
+- Bump version to 0.14.303 ([db64a2c](https://github.com/cuttlefisch/mae/commit/db64a2cfa85293d42550e9b5119f95071539f8f1))
 
 ### Audit
 

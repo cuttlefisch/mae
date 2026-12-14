@@ -39,12 +39,17 @@ pub const READ_METHODS: &[&str] = &[
 ];
 
 /// The `(iss, sub)` a validated token may read under through a grant: an
-/// identity-provider sign-in that is not bound, or is bound as a person. A
-/// daemon-issued token never is, nor a binding flagged `agent`.
+/// identity-provider sign-in, bound to a key or not, whatever the binding's
+/// kind. A daemon-issued token never is.
+///
+/// @ai-caution: [security] Binding a key never removes a grant's reads
+/// (ADR-117 Amendment 1, as amended 2026-12-14): a grant is the sign-in's own
+/// `(iss, sub)`, read-only, and the key adds nothing to it. Do not bring back
+/// a kind condition here; what a person may do beyond reading is decided at
+/// the act, never by withholding reads.
 pub fn eligible(vp: &ValidatedPrincipal) -> Option<(&str, &str)> {
     let sign_in = match vp.credential {
-        Credential::IdpUnbound => true,
-        Credential::IdpBound => vp.kind == PrincipalKind::Person,
+        Credential::IdpUnbound | Credential::IdpBound => true,
         Credential::SelfIssued | Credential::Directory => false,
     };
     let named = !vp.issuer.is_empty() && !vp.subject.is_empty();

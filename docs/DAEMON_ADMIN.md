@@ -351,6 +351,23 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   not see (another KB's node or headline, or one only a draft holds in the published view) are
   one answer, the same but for the id, and a caller the KB does not admit is refused whatever the
   id. Shapes are the fixture in `docs/verification/fixtures/kb-resolve/`.
+- **`kb/query.get` says where each linked node is, across this daemon's KBs (`targets`).** One
+  entry per id in the answer's `links`, in its order (by id), at most 200 or `kb_query_max_scan_nodes`
+  (`targets_truncated` says when more were linked):
+  - `{"id", "kb_id", "readable": true, "title"}`: exactly one KB the caller can read holds the
+    node, the page's own included. The title is what the caller's own `kb/query.get` of it returns,
+    in the view the page was asked for (the published revision for a reader of a KB with
+    publication review on); it is left out when that answer carries none (an E2E KB).
+  - `{"id", "readable": false}`: no KB the caller can read holds it. Nothing more is said: not
+    whether another KB holds it or none does, not which KB, not its title. A link tells a reader
+    nothing about a KB it cannot read.
+  - `{"id", "readable": true, "ambiguous": [kb_id, …]}`: two or more KBs the caller can read hold
+    it. Only readable KBs are counted.
+
+  Readability is `kb/query.get`'s own decision, made with the caller (membership, directory grants,
+  the published view, a withdrawn KB), never a separate check. The link text a page writes is that
+  page's content and is served with it: a link into a KB with fewer readers should be bare
+  (`[[id:X]]`), or its description shows the reader what it says.
 - **A malformed parameter is refused, not ignored.** A `kb/query.*` parameter that is missing,
   of the wrong type or out of range gets JSON-RPC `-32602` with
   `data: {"kind": "invalid_params", "param": "<name>"}`; `null` counts as absent. Two ranges are
@@ -569,8 +586,9 @@ reads that file on a timer.
 - **Only to an identity-provider sign-in**, matched on the token's `iss` and subject byte for byte:
   no trailing-slash or case folding, so `https://idp.example/` and `https://idp.example` are two
   issuers. The subject is the claim `oauth.principal_claim` names (`sub` by default). A
-  daemon-issued token never matches, nor a binding flagged `agent`; one flagged `person` does. A
-  member keeps its own role: a grant never lowers an editor to a reader.
+  daemon-issued token never matches. A sign-in matches whether or not it has bound a key, and
+  whatever the binding's kind, so binding a key never takes a grant's reads away. A member keeps
+  its own role: a grant never lowers an editor to a reader.
 - **Never on an E2E KB**, and never a write, an upload, a review act, an approval or
   administration.
 
@@ -1514,10 +1532,15 @@ The seed's provenance (repository, revision, commit, tree, plan hash, contract, 
 and finish times) and each node's source path, blob, N(F) digest and git times are kept in this
 daemon's `state.db` (`kb_seed`, `kb_seed_nodes`). They are not synced to mesh peers.
 
-`kb/query.get` and `kb/query.list` report, for every node, `created_at` and `modified_at` (RFC 3339
-UTC, or null), `modified_at_basis` (`seed`: the git time; `edit`: a later edit recorded by this
-daemon; `unknown`), and `property_order` with `org_header` (`property_order`, `has_title_line`,
-`has_filetags_line`): what a reader needs to lay the header out as the file had it.
+`kb/query.get` and `kb/query.list` report, for every node:
+- `created_at` and `modified_at`: RFC 3339 UTC, or null.
+- `modified_at_basis`: `seed` (the time the seed recorded for the page), `edit` (a later edit
+  recorded by this daemon) or `unknown`.
+- `modified_at_source`, for basis `seed` only: `git` (`git log -1` of the page at the seeded
+  revision, the page's own date) or `received` (git gave none, so it is the time the plan was made,
+  never the page's date: a reader should show no date for it).
+- `property_order` with `org_header` (`property_order`, `has_title_line`, `has_filetags_line`): what
+  a reader needs to lay the header out as the file had it.
 
 **Aliases in an `org-literal-v1` KB come from `ROAM_ALIASES`.** A node's aliases there are derived
 on read from its `ROAM_ALIASES` property, kept verbatim as the file had it and read the way
