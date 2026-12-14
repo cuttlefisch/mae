@@ -5,6 +5,9 @@ use crate::Failure;
 pub(crate) const CONFIG: &str = r#"
 default_profile = "handout"
 
+[sandbox]
+read_only = ["/usr", "/srv/export"]
+
 [profiles.handout]
 template = { path = "/srv/export/template.latex", sha256 = "aa" }
 style = { path = "/srv/export/house-style.sty", sha256 = "bb" }

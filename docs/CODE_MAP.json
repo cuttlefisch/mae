@@ -1371,6 +1371,10 @@
           "kind": "mod"
         },
         {
+          "name": "sandbox",
+          "kind": "mod"
+        },
+        {
           "name": "Refusal",
           "kind": "enum"
         },

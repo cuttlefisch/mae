@@ -15,6 +15,7 @@ use crate::Failure;
 pub struct ExportConfig {
     pub default_profile: String,
     pub profiles: BTreeMap<String, Profile>,
+    pub sandbox: crate::sandbox::SandboxConfig,
 }
 
 /// A file the render reads, named with the SHA-256 it must have.

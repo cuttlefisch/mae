@@ -10,7 +10,8 @@
 //! - the files a profile pins, verified by hash ([`pins`]);
 //! - the arguments and environment given to pandoc and xelatex ([`args`]);
 //! - images rewritten to the revision's attachments ([`images`]);
-//! - the refusals read from what the engine wrote ([`check`]).
+//! - the refusals read from what the engine wrote ([`check`]);
+//! - the operating-system sandbox every render runs in ([`sandbox`]).
 //!
 //! It has no binary yet. ADR-126 D4 allows no unsandboxed mode, so the command
 //! that runs pandoc and TeX comes with the sandbox (phase R1).
@@ -20,6 +21,7 @@ pub mod check;
 pub mod images;
 pub mod pins;
 pub mod profile;
+pub mod sandbox;
 
 use serde::Serialize;
 

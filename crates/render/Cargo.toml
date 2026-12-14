@@ -11,6 +11,15 @@ sha2 = "0.11"
 hex = "0.4"
 serde_json = "1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+seccompiler = "0.5"
+libc = "0.2"
+
+[[test]]
+name = "sandbox_escape"
+harness = false
+
 [dev-dependencies]
 toml = "1.1"
 tempfile = "3"

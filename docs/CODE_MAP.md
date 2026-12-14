@@ -540,6 +540,7 @@ Source: `crates/render/src/lib.rs`
 | `images` | mod |
 | `pins` | mod |
 | `profile` | mod |
+| `sandbox` | mod |
 | `Refusal` | enum |
 | `Failure` | enum |
 
