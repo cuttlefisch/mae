@@ -2,10 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.303] - 2026-12-14
+
+
+
+
+### Testing
+
+- Wire fixtures for directory readers (G5.7) and get by headline id (G2.1) ([9c3ac7f](https://github.com/cuttlefisch/mae/commit/9c3ac7f09ec49478986847dc0272abec9de452a2))
+
+### Audit
+
+- Accept kb_withdraw_e2e's single-daemon scenario test (178 lines) ([365bfe8](https://github.com/cuttlefisch/mae/commit/365bfe82f843bbe942557808bd12d0794743dd48))
+
+### Daemon
+
+- Kb withdraw/restore, an operator's takedown of a KB (G3.3) ([22d6150](https://github.com/cuttlefisch/mae/commit/22d6150622135e720ce080613fe4a606ecdc4c86))
+- G3.3 review fixes: a failed COMMIT rolls back; restore needs only the flag ([a8581e7](https://github.com/cuttlefisch/mae/commit/a8581e7974db15b6fca1c39dedfed7644527e26c))
+
+### Mcp
+
+- List kb_withdrawn in ERROR_KINDS ([06cef93](https://github.com/cuttlefisch/mae/commit/06cef93d4580a828f922739e3d814c89f0f57c9e))
+- Kb_withdrawn among the constructors ERROR_KINDS is checked against ([32ad3aa](https://github.com/cuttlefisch/mae/commit/32ad3aa4c8bb99780b0ec336dcea7981ead2ffee))
+
+### Mutants
+
+- Kb-withdraw (G3.3), and the blob read-gate mutant repointed ([8e5cb17](https://github.com/cuttlefisch/mae/commit/8e5cb17758fd95ca6b88ac74e51d5287f5898df8))
+
+### Tools/mutate
+
+- Mutant schemata, one build for a runner's mutants (#1247) ([16fac72](https://github.com/cuttlefisch/mae/commit/16fac726644c9d6e21c81a1a6489d96369a8af76))
+- Mutant schemata, one build for a runner's mutants (#1247) ([53e6f14](https://github.com/cuttlefisch/mae/commit/53e6f143272ccb487e00dafd6d6607cdcc18aa50))
+- Nextest's closing line is a summary; the drop-order limit, stated ([ca1c4ff](https://github.com/cuttlefisch/mae/commit/ca1c4ff37d4b7cf78915e0643f463a39da754a8d))
+- Compile-time contexts build alone; a schemata run's control is its inert check ([2f3fa8e](https://github.com/cuttlefisch/mae/commit/2f3fa8e9af0f43d2a3250a8d8f273f8e33cca4fa))
+- A test failing on healthy code stops a schemata run and judges nothing ([46ffeee](https://github.com/cuttlefisch/mae/commit/46ffeeeb1dfe4eab173492d8675b064b52c2f5ec))
+
 ## [0.14.302] - 2026-12-13
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.302 ([4a51da1](https://github.com/cuttlefisch/mae/commit/4a51da1460546b1c4e623832e3a639bcdda6435a))
 
 ### G5.7
 
