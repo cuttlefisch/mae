@@ -482,6 +482,8 @@ async fn run_session<R, W>(
     // document's events reach this session only once it is subscribed to
     // that document (which every doc method gates on access).
     let mut event_rx = register_session(&broadcaster, session_id);
+    // ADR-098 Amendment 5: a session authenticated by a key can lose it.
+    let key_fp: Option<String> = auth_pubkey.and(auth_principal.clone());
     // Every KB document event is re-authorized as it is delivered.
     let mut gate = delivery_gate::DeliveryGate::new(auth_principal.as_deref(), transport)
         .with_groups(
@@ -531,13 +533,8 @@ async fn run_session<R, W>(
                 // ADR-098 Amendment 5: a key session's every frame, from a key
                 // still not revoked. A bearer session (the sync socket) is
                 // checked by its driver, which closes with its own code.
-                if let (Some(_), Some(fp)) = (auth_pubkey, auth_principal.as_deref()) {
-                    if let Some(refusal) = doc_store.key_refusal(fp).await {
-                        warn!(session = session_id, principal = fp, "revoked key; ending session");
-                        let resp = JsonRpcResponse::error(serde_json::Value::Null, refusal);
-                        let _ = governor::write_json(&mut writer, &resp, write_timeout).await;
-                        break;
-                    }
+                if key_revoked_ends(&doc_store, key_fp.as_deref(), session_id, (&mut writer, write_timeout)).await {
+                    break;
                 }
                 match governor.as_ref().map(|g| g.admit(&msg, &session_docs, now_unix())) {
                     None | Some(governor::Admission::Dispatch) => {}
@@ -603,6 +600,11 @@ async fn run_session<R, W>(
             }
 
             Some(event) = event_rx.recv() => {
+                // Nothing more reaches a revoked key, a session that never
+                // sends again included: its events are checked as delivered.
+                if key_revoked_ends(&doc_store, key_fp.as_deref(), session_id, (&mut writer, write_timeout)).await {
+                    break;
+                }
                 let out = (&mut writer, write_timeout);
                 let delivered = deliver_event(&event, &mut session, &doc_store, &broadcaster, &mut session_docs, &mut gate, out).await;
                 consecutive_write_failures = if delivered { 0 } else { consecutive_write_failures + 1 };
@@ -708,6 +710,31 @@ fn augment_initialize(
 /// in), and doc-scoped from the start, so a document's events reach it only
 /// once it has subscribed to that document, which every doc method gates on
 /// access. See `EventBroadcaster::subscribe_doc_scoped`.
+/// ADR-098 Amendment 5: whether the key `key_fp` (a key session's
+/// fingerprint; `None` for a session no key authenticated) is revoked, or
+/// cannot be checked. If so, the refusal is written and the session must end.
+async fn key_revoked_ends<W: AsyncWrite + Unpin>(
+    doc_store: &DocStore,
+    key_fp: Option<&str>,
+    session_id: u64,
+    (writer, timeout): (&mut W, std::time::Duration),
+) -> bool {
+    let Some(fp) = key_fp else {
+        return false;
+    };
+    let Some(refusal) = doc_store.key_refusal(fp).await else {
+        return false;
+    };
+    warn!(
+        session = session_id,
+        principal = fp,
+        "revoked key; ending session"
+    );
+    let resp = JsonRpcResponse::error(serde_json::Value::Null, refusal);
+    let _ = governor::write_json(writer, &resp, timeout).await;
+    true
+}
+
 pub(crate) fn register_session(
     broadcaster: &SharedBroadcaster,
     session_id: u64,

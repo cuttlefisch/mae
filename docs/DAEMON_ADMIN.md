@@ -541,9 +541,10 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   person from the group at the identity provider makes them an agent on their next token.
 - **Unbinding revokes the key** (ADR-098 Amendment 5). The key is then refused everywhere until
   `binding unrevoke`:
-  - on the collab listener, at the handshake and on every frame of an open session;
+  - on the collab listener, at the mTLS accept and on every frame an open session sends or would
+    be sent, so a session that never speaks again is sent nothing more;
   - on every HTTPS route, `403 key_revoked`;
-  - on the sync socket, close `4410 key_revoked`;
+  - on the sync socket, close `4410 key_revoked` at the next frame read or sent, or the next ping;
   - and `binding bind` and `POST /identity/bind` refuse it (`409 key_revoked`).
 
   A person whose key is lost or exposed unbinds it themselves, without an operator:

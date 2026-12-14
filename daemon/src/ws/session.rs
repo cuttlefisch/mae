@@ -261,7 +261,10 @@ impl Driver {
             let flow = tokio::select! {
                 frame = self.ws.next() => self.on_frame(frame).await,
                 body = out.recv() => match body {
-                    Some(Outbound::Frame(b)) => self.send_text(b).await,
+                    Some(Outbound::Frame(b)) => match self.key_revoked().await {
+                        Some(flow) => flow,
+                        None => self.send_text(b).await,
+                    },
                     Some(Outbound::TooLarge) => {
                         Flow::Close(CLOSE_RESPONSE_TOO_LARGE, "response_too_large")
                     }
@@ -273,7 +276,10 @@ impl Driver {
                 _ = tokio::time::sleep_until(deadline_at) => {
                     Flow::Close(CLOSE_TOKEN_EXPIRED, "token_expired")
                 }
-                _ = ping.tick(), if self.ping_every.is_some() => self.send_ping().await,
+                _ = ping.tick(), if self.ping_every.is_some() => match self.key_revoked().await {
+                    Some(flow) => flow,
+                    None => self.send_ping().await,
+                },
             };
             match flow {
                 Flow::Continue => {}
@@ -323,8 +329,7 @@ impl Driver {
     async fn on_text(&mut self, text: String) -> Flow {
         // ADR-098 Amendment 5: every frame, a renewal included, from a key
         // that is still not revoked; a check that cannot be made closes too.
-        let (bindings, fp) = (self.listener.bindings.clone(), self.auth.principal.clone());
-        if let Some(flow) = revoked(bindings, fp).await {
+        if let Some(flow) = self.key_revoked().await {
             return flow;
         }
         let parsed: Value = serde_json::from_str(&text).unwrap_or_default();
@@ -480,6 +485,15 @@ impl Driver {
         let resp = mae_mcp::protocol::JsonRpcResponse::error(id, error);
         self.send_json(serde_json::to_value(resp).unwrap_or_default())
             .await
+    }
+
+    /// ADR-098 Amendment 5: `Some` (the close) when this session's key is
+    /// revoked or cannot be checked. Asked before every frame is read and
+    /// before every frame or ping is sent, so a session that never speaks
+    /// again is closed too, and nothing more reaches it.
+    fn key_revoked(&self) -> impl std::future::Future<Output = Option<Flow>> + Send + 'static {
+        // Owned values only: a future holding `&self` would not be `Send`.
+        revoked(self.listener.bindings.clone(), self.auth.principal.clone())
     }
 
     async fn send_ping(&mut self) -> Flow {

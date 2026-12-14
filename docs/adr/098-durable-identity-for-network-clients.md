@@ -456,8 +456,11 @@ every self-issued token it could mint, because neither reads the binding.
 
 - **Unbinding revokes.** Every unbind, by the CLI or the network, also revokes the key, in the same
   transaction, logged as its own `revoke` entry beside the `unbind`. A revoked key is refused on the
-  collab listener at the handshake and on every frame, on every HTTPS route (`403 key_revoked`), and
-  on the sync socket (close `4410 key_revoked`, and `key_revoked` on a renewal). Nothing binds it
+  collab listener at the mTLS accept and on every frame a session sends or would be sent, on every
+  HTTPS route (`403 key_revoked`), and on the sync socket (close `4410 key_revoked`, at the next
+  frame read or sent or the next ping, and `key_revoked` on a renewal): a session that never
+  speaks again is sent nothing more. The binding table opens before any listener accepts, OAuth
+  or not, so this holds on every daemon from its first connection. Nothing binds it
   again until `mae-daemon binding unrevoke`, which only the local CLI offers, and which is logged as
   an `unrevoke` entry. A read of the revoked set that fails refuses; it never admits.
 - **The person's own network unbind.** `POST /identity/unbind` with an IdP token and the
@@ -473,9 +476,10 @@ every self-issued token it could mint, because neither reads the binding.
 - **Why an agent cannot use it.** The agent presents the person's key, never the person's IdP
   sign-in with a fresh second factor. An agent driving a browser that holds both can unbind, which
   only removes the person's own authority.
-- **Stated limits.** Revocation is enforced where the binding table is open, which is wherever the
-  OAuth listener runs. A daemon serving collab with no OAuth listener has no binding table and
-  revokes keys in `authorized_keys`, as before. An IdP token for an account disabled at the
+- **Stated limits.** If the binding table cannot be opened at start, the daemon logs it and
+  refuses no revoked key (nor binds any subject); `authorized_keys` still governs collab. A
+  listener outside the daemon's own collab, HTTPS and sync sockets (the P2P mesh) does not check
+  revocation. An IdP token for an account disabled at the
   provider still validates until it expires: validation is local against the cached JWKS (D4's
   bound). The binding notice to the person (ADR-117's outbox) is not built.
 

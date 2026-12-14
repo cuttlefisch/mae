@@ -33,6 +33,11 @@ async fn pilot(accept: bool) -> Pilot {
 
 /// [`pilot`], with `ws_max_idp_session_secs = cap` and `ws_renew_lead_secs = lead`.
 async fn pilot_capped(accept: bool, cap: Option<u64>, lead: u64) -> Pilot {
+    pilot_with(accept, cap, lead, None).await
+}
+
+/// [`pilot_capped`], with `ws_ping_secs = ping` (`None`: the default, 30 s).
+async fn pilot_with(accept: bool, cap: Option<u64>, lead: u64, ping: Option<u64>) -> Pilot {
     let (pem, jwks) = idp_keys();
     let jwks_port = spawn_jwks(&jwks).await.port();
     let d = spawn(Opts {
@@ -44,6 +49,7 @@ async fn pilot_capped(accept: bool, cap: Option<u64>, lead: u64) -> Pilot {
             max_session_secs: cap,
         }),
         renew_lead_secs: lead,
+        ping_secs: ping,
         ..Opts::default()
     })
     .await;
@@ -492,4 +498,55 @@ async fn a_ticket_presented_after_an_unbind_or_a_rebind_opens_nothing() {
 
     let (_ws, hello) = ticket_session(&p.d, &token).await;
     assert_eq!(hello["params"]["principal"], json!(new));
+}
+
+/// ADR-098 Amendment 5: a session that never sends again is sent nothing once
+/// its key is revoked. Alice subscribes to a document and goes silent; after
+/// the unbind, bob's write to it closes her socket `4410` instead of reaching
+/// her. Pings are at their 30 s default, so only the check on what is sent can
+/// close it in time. Kills: revocation checked on received frames only.
+#[tokio::test]
+async fn a_silent_session_is_sent_nothing_once_its_key_is_revoked() {
+    let p = pilot(true).await;
+    p.bind("alice@idp", &member());
+    let (mut alice, _) = renewed_session(&p).await;
+    let doc = "silent.txt";
+    alice
+        .call(
+            2,
+            "notifications/subscribe",
+            json!({"types": ["sync_update"]}),
+        )
+        .await;
+    let r = alice.call(3, "sync/resync", json!({"doc": doc})).await;
+    assert!(ok(&r), "{r}");
+    let mut bob = connect_bearer(&p.d, &p.d.token("SHA256:bob", 3600)).await;
+    let mut text = mae_sync::text::TextSync::with_client_id("", 7);
+    let write = |n: u64, upd: Vec<u8>| {
+        json!({"jsonrpc": "2.0", "id": n, "method": "sync/update",
+            "params": {"doc": doc, "update": update_to_base64(&upd)}})
+    };
+    // Before: bob's write reaches alice.
+    let upd = text.insert(0, "before ");
+    bob.send(write(1, upd)).await;
+    let got = alice
+        .until(|v| v["method"] == "notifications/sync_update")
+        .await;
+    assert_eq!(got["params"]["event"]["data"]["buffer_name"], doc, "{got}");
+
+    p.unbind("alice@idp");
+    let upd = text.insert(0, "after ");
+    bob.send(write(2, upd)).await;
+    assert_eq!(alice.closed().await, (4410, "key_revoked".to_string()));
+}
+
+/// The same with nothing to send: the next ping closes the silent session.
+/// Kills: the ping sent without the check.
+#[tokio::test]
+async fn a_silent_session_is_closed_at_the_next_ping_once_its_key_is_revoked() {
+    let p = pilot_with(true, None, Opts::default().renew_lead_secs, Some(1)).await;
+    p.bind("alice@idp", &member());
+    let (mut alice, _) = renewed_session(&p).await;
+    p.unbind("alice@idp");
+    assert_eq!(alice.closed().await, (4410, "key_revoked".to_string()));
 }

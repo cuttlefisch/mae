@@ -422,6 +422,12 @@ async fn main() {
                 st.doc_store = Some(Arc::clone(&doc_store));
                 st.broadcaster = Some(broadcaster.clone());
             }
+            // ADR-098 Amendment 5: a revoked key is refused from the first
+            // accept, on every listener, whether or not OAuth is on. The OAuth
+            // listener reuses this store (`DocStore::bindings`).
+            if let Some(b) = open_identity_bindings(&config) {
+                doc_store.set_bindings(b);
+            }
             spawn_operator_socket(&config, Arc::clone(&doc_store), broadcaster.clone()).await;
             spawn_projector(&config, Arc::clone(&state), Arc::clone(&doc_store)).await;
             spawn_node_anchor_refresh(Arc::clone(&doc_store));
@@ -754,7 +760,7 @@ async fn spawn_oauth_listener(
     )
     .await;
     state.lock().await.oauth_conn = Some(oauth_limiter.clone());
-    let (bindings, binding_routes) = oauth_identity_binding(config);
+    let (bindings, binding_routes) = oauth_identity_binding(config, doc_store.as_ref());
     // ADR-113: publication review checks a named performer against them.
     if let (Some(ds), Some(b)) = (doc_store.as_ref(), bindings.as_ref()) {
         ds.set_bindings(Arc::clone(b));
@@ -832,21 +838,14 @@ fn oauth_blob_routes(
 /// subject (fail closed), and the routes do not exist.
 fn oauth_identity_binding(
     config: &DaemonConfig,
+    doc_store: Option<&Arc<doc_store::DocStore>>,
 ) -> (
     Option<Arc<mae_daemon::identity_binding::BindingStore>>,
     Option<oauth_binding::BindingRoutes>,
 ) {
-    let path = config
-        .resolve_collab_data_dir()
-        .join(mae_daemon::identity_binding::BINDINGS_FILE);
-    let bindings = match mae_daemon::identity_binding::BindingStore::open(&path) {
-        Ok(s) => Some(Arc::new(s)),
-        Err(e) => {
-            error!(error = %e, path = %path.display(), "cannot open the identity binding table; \
-                   every identity-provider token will be an unbound subject");
-            None
-        }
-    };
+    let bindings = doc_store
+        .and_then(|d| d.bindings().cloned())
+        .or_else(|| open_identity_bindings(config));
     let routes = config.oauth.identity_binding_enabled.then(|| {
         oauth_binding::BindingRoutes::new(
             config.oauth.identity_challenge_ttl_secs,
@@ -854,6 +853,25 @@ fn oauth_identity_binding(
         )
     });
     (bindings, routes)
+}
+
+/// The identity binding table, opened once per process: it carries the
+/// revoked keys every listener refuses (ADR-098 Amendment 5).
+fn open_identity_bindings(
+    config: &DaemonConfig,
+) -> Option<Arc<mae_daemon::identity_binding::BindingStore>> {
+    let path = config
+        .resolve_collab_data_dir()
+        .join(mae_daemon::identity_binding::BINDINGS_FILE);
+    match mae_daemon::identity_binding::BindingStore::open(&path) {
+        Ok(s) => Some(Arc::new(s)),
+        Err(e) => {
+            error!(error = %e, path = %path.display(), "cannot open the identity binding table; \
+                   every identity-provider token will be an unbound subject, and no revoked key \
+                   is refused");
+            None
+        }
+    }
 }
 
 /// The sync WebSocket's state (ADR-099), when `oauth.ws_enabled`: the collab
