@@ -27,6 +27,11 @@ pub const ASKING_MAE: &[AskingMaeRow] = &[
         hint: "",
     },
     AskingMaeRow {
+        question: "every exact or regex mention, with line and context",
+        tool: "kb_search",
+        hint: "mode=exact|regex",
+    },
+    AskingMaeRow {
         question: "a node by id, with its source file",
         tool: "kb_get",
         hint: "",

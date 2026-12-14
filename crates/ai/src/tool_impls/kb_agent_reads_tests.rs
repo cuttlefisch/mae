@@ -249,3 +249,204 @@ mod file_read_range {
         assert!(err.contains("1-based"), "{err}");
     }
 }
+
+mod exhaustive_search {
+    use super::*;
+
+    fn search(editor: &Editor, args: serde_json::Value, provider: &str) -> Result<String, String> {
+        execute_kb_search(editor, &args, Some(provider))
+    }
+
+    #[test]
+    fn exact_returns_every_match_with_its_line_file_and_context() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let out = search(
+            &editor,
+            serde_json::json!({"query": "[[target:t]]", "mode": "exact"}),
+            "claude",
+        )
+        .unwrap();
+        let v = parse(&out);
+        let arr = v
+            .as_array()
+            .unwrap_or_else(|| panic!("a complete answer is an array: {out}"));
+        assert_eq!(arr.len(), 1, "{out}");
+        let m = &arr[0];
+        assert_eq!(m["id"], "open:a");
+        assert_eq!(m["title"], "Open A");
+        assert_eq!(m["instance"], "Open");
+        assert_eq!(m["field"], "body");
+        assert_eq!(m["line"], 2);
+        assert_eq!(m["text"], "see [[target:t]]");
+        assert_eq!(m["context_before"], serde_json::json!(["alpha line"]));
+        assert_eq!(m["context_after"], serde_json::json!(["omega line"]));
+        assert_eq!(
+            m["source_file"],
+            dir.path().join("open-a.org").to_string_lossy().as_ref()
+        );
+        assert!(
+            !out.contains("secret:s") && !out.contains("Hushhush"),
+            "a restricted KB's node must not be scanned: {out}"
+        );
+    }
+
+    #[test]
+    fn a_local_provider_scans_the_restricted_kb_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let out = search(
+            &editor,
+            serde_json::json!({"query": "[[target:t]]", "mode": "exact", "context": 0}),
+            "ollama",
+        )
+        .unwrap();
+        let ids: Vec<String> = parse(&out)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            ids.contains(&"open:a".into()) && ids.contains(&"secret:s".into()),
+            "{ids:?}"
+        );
+    }
+
+    #[test]
+    fn exact_is_case_sensitive_and_matches_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let none = search(
+            &editor,
+            serde_json::json!({"query": "ALPHA line", "mode": "exact"}),
+            "claude",
+        )
+        .unwrap();
+        assert_eq!(parse(&none), serde_json::json!([]));
+        let title = parse(
+            &search(
+                &editor,
+                serde_json::json!({"query": "Open B", "mode": "exact"}),
+                "claude",
+            )
+            .unwrap(),
+        );
+        assert_eq!(title[0]["field"], "title", "{title}");
+        assert!(title[0]["line"].is_null());
+    }
+
+    #[test]
+    fn regex_matches_per_line_and_a_pattern_matching_nothing_is_an_empty_array() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let v = parse(
+            &search(
+                &editor,
+                serde_json::json!({"query": "^omega", "mode": "regex"}),
+                "claude",
+            )
+            .unwrap(),
+        );
+        assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(v[0]["line"], 3);
+        let nothing = search(
+            &editor,
+            serde_json::json!({"query": r"zq\d{9}x", "mode": "regex"}),
+            "claude",
+        )
+        .unwrap();
+        assert_eq!(parse(&nothing), serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_invalid_regex_is_a_clean_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        let err = search(
+            &editor,
+            serde_json::json!({"query": "(", "mode": "regex"}),
+            "claude",
+        )
+        .unwrap_err();
+        assert!(err.contains("Invalid regex"), "{err}");
+    }
+
+    #[test]
+    fn a_pattern_over_the_size_limit_is_refused_naming_the_option() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = editor_with_open_and_secret(dir.path());
+        editor.scheme_limits.regex_size_limit = 64;
+        let err = search(
+            &editor,
+            serde_json::json!({"query": r"\w{50}\w{50}\w{50}", "mode": "regex"}),
+            "claude",
+        )
+        .unwrap_err();
+        assert!(err.contains("scheme_regex_size_limit"), "{err}");
+    }
+
+    #[test]
+    fn hitting_the_cap_says_truncated_rather_than_returning_a_short_array() {
+        const PATTERN: &str = "alpha line|omega line|linked from Open";
+        let dir = tempfile::tempdir().unwrap();
+        let editor = editor_with_open_and_secret(dir.path());
+        // Three matches: open:a twice and target:t once (Editor::new() also
+        // holds the manual, so a common word would hit the default cap).
+        let out = search(
+            &editor,
+            serde_json::json!({"query": PATTERN, "mode": "regex", "limit": 1}),
+            "claude",
+        )
+        .unwrap();
+        let v = parse(&out);
+        assert_eq!(v["truncated"], true, "{out}");
+        assert_eq!(v["matches"].as_array().unwrap().len(), 1, "{out}");
+        assert!(v["total_scanned_nodes"].as_u64().unwrap() >= 1, "{out}");
+        let all = parse(
+            &search(
+                &editor,
+                serde_json::json!({"query": PATTERN, "mode": "regex"}),
+                "claude",
+            )
+            .unwrap(),
+        );
+        assert!(
+            all.as_array().is_some_and(|a| a.len() == 3),
+            "uncapped, the same query is a complete array: {all}"
+        );
+    }
+
+    #[test]
+    fn a_ranked_excerpt_is_centred_on_the_first_query_term() {
+        let mut editor = Editor::new();
+        let long = format!("{} zebrafinch {}", "x".repeat(300), "y".repeat(300));
+        editor.kb.primary.insert(node(
+            "excerpt:n",
+            "Excerpt Node",
+            &format!("an unrelated first line\nsecond\n{long}"),
+            mae_kb::NodeSource::Manual,
+        ));
+        let v = parse(
+            &search(
+                &editor,
+                serde_json::json!({"query": "zebrafinch"}),
+                "claude",
+            )
+            .unwrap(),
+        );
+        let hit = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "excerpt:n")
+            .unwrap_or_else(|| panic!("ranked search must find it: {v}"));
+        let excerpt = hit["excerpt"].as_str().unwrap();
+        assert!(excerpt.contains("zebrafinch"), "{excerpt}");
+        assert!(
+            excerpt.starts_with('…') && excerpt.ends_with('…'),
+            "{excerpt}"
+        );
+        assert!(excerpt.chars().count() <= 162, "{excerpt}");
+    }
+}

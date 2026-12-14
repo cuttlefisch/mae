@@ -118,7 +118,11 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
 /// `null` when it has none or it is not known here (R5/R1c of
 /// docs/research/126-agent-tool-usage-study.md: an agent that has a node and
 /// wants its file should not have to grep for the id).
-fn source_file_json(editor: &Editor, id: &str, instance: Option<&str>) -> serde_json::Value {
+pub(super) fn source_file_json(
+    editor: &Editor,
+    id: &str,
+    instance: Option<&str>,
+) -> serde_json::Value {
     match editor.kb_source_file_of(id, instance) {
         Some(p) => serde_json::json!(p.to_string_lossy()),
         None => serde_json::Value::Null,
@@ -201,12 +205,21 @@ pub fn execute_kb_search(
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
     // Optional `scope` ("all" | "local" | "remote" | "<instance-name>") selects
     // which federated layers participate; an explicit arg wins, else the
-    // `kb_search_scope` option default. Optional `limit` caps the returned objects.
+    // `kb_search_scope` option default.
     let scope = args
         .get("scope")
         .and_then(|v| v.as_str())
         .map(|s| editor.resolve_kb_scope(s))
         .unwrap_or_else(|| editor.resolve_kb_scope(&editor.kb.search_scope));
+    // R4: `exact` and `regex` scan every node in scope and return every
+    // match; `ranked` (the default) is unchanged.
+    let mode = args
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ranked");
+    if mode != "ranked" {
+        return super::kb_grep::execute(editor, args, mode, &scope, requester_provider);
+    }
     let limit = args
         .get("limit")
         .and_then(|v| v.as_u64())
@@ -228,7 +241,7 @@ pub fn execute_kb_search(
                 "title": node.title,
                 "kind": node.kind_str(),
                 "instance": instance,
-                "excerpt": kb_excerpt(&node.body, 160),
+                "excerpt": kb_excerpt(&node.body, query, 160),
             })
         })
         .collect();
@@ -244,19 +257,39 @@ pub fn execute_kb_search(
     serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
 }
 
-/// First non-empty line of `body`, trimmed and truncated to `max` chars (on a
-/// char boundary) with an ellipsis. Used for compact search-result previews.
-fn kb_excerpt(body: &str, max: usize) -> String {
-    let line = body
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    if line.chars().count() <= max {
+/// A one-line preview of `body` for a ranked result: the line holding the
+/// first occurrence of a query term (case-insensitive), windowed around it,
+/// or the first non-empty line when no term occurs in the body (a title-only
+/// hit). At most `max` chars, cut on char boundaries, `…` where cut.
+fn kb_excerpt(body: &str, query: &str, max: usize) -> String {
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let hit = body.lines().find_map(|line| {
+        let lower = line.to_lowercase();
+        terms
+            .iter()
+            .filter_map(|t| lower.find(t.as_str()))
+            .min()
+            // A char index, not a byte offset: lowercasing can change byte
+            // lengths, so only the char count is carried back to `line`.
+            .map(|pos| (line, lower[..pos].chars().count()))
+    });
+    let (line, at) = hit.unwrap_or_else(|| {
+        let first = body.lines().map(str::trim).find(|l| !l.is_empty());
+        (first.unwrap_or(""), 0)
+    });
+    let line = line.trim();
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= max {
         return line.to_string();
     }
-    let truncated: String = line.chars().take(max).collect();
-    format!("{}…", truncated.trim_end())
+    // Start a third of the window before the match, so it reads in context.
+    // `at` counts from the untrimmed line, so it may be a few chars late,
+    // which only shifts the window; it never indexes out of range.
+    let start = at.saturating_sub(max / 3).min(chars.len() - max);
+    let window: String = chars[start..start + max].iter().collect();
+    let lead = if start > 0 { "…" } else { "" };
+    let tail = if start + max < chars.len() { "…" } else { "" };
+    format!("{lead}{}{tail}", window.trim())
 }
 
 pub fn execute_kb_list(editor: &Editor, args: &serde_json::Value) -> Result<String, String> {
@@ -2674,7 +2707,7 @@ pub fn execute_kb_vector_search(
                 "title": node.title,
                 "kind": node.kind_str(),
                 "instance": instance,
-                "excerpt": kb_excerpt(&node.body, 160),
+                "excerpt": kb_excerpt(&node.body, query, 160),
             })
         })
         .collect();

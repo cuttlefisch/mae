@@ -171,7 +171,7 @@ impl OptionRegistry {
                 "Most entries list-directory-recursive will return. A larger tree raises an error rather than returning part of it. Must be a positive integer.",
                 OptionKind::Int, "100000", Some("scheme.directory_walk_max_entries"), &[]),
             opt!("scheme_regex_size_limit", &["scheme-regex-size-limit"],
-                "Largest compiled size, in bytes, of a pattern given to the Scheme regex-* primitives. A pattern that compiles larger raises an error. Matching is linear-time whatever this is. Must be a positive integer.",
+                "Largest compiled size, in bytes, of a pattern given to the Scheme regex-* primitives or to kb_search mode=regex. A pattern that compiles larger raises an error. Matching is linear-time whatever this is. Must be a positive integer.",
                 OptionKind::Int, "1048576", Some("scheme.regex_size_limit"), &[]),
         ]
     }

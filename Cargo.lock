@@ -3284,6 +3284,7 @@ dependencies = [
  "mae-shell",
  "mae-sync",
  "mae-verify",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
