@@ -1,5 +1,9 @@
-//! `mae-daemon binding list|bind|unbind|set-kind`: the administrator's side of
-//! the identity-provider binding table (ADR-098 D3, Amendment 1 C2/C3).
+//! `mae-daemon binding list|bind|unbind|set-kind|revoked|unrevoke`: the
+//! administrator's side of the identity-provider binding table (ADR-098 D3,
+//! Amendment 1 C2/C3).
+//!
+//! `unbind` also revokes the key (Amendment 5): it is refused on every session
+//! until `unrevoke` lifts it, which only this CLI can do.
 //!
 //! `bind` binds without proof of possession, for development, tests and
 //! recovery: a local operator can already mint a token for any fingerprint
@@ -33,7 +37,9 @@ const USAGE: &str = "usage: mae-daemon binding list\n\
      \x20      mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint <SHA256:…>\n\
      \x20      mae-daemon binding unbind (--fingerprint <SHA256:…> | --issuer <iss> --subject <sub>)\n\
      \x20      mae-daemon binding set-kind (--fingerprint <SHA256:…> | --issuer <iss> --subject <sub>) --kind person|agent\n\
-     \x20      mae-daemon binding log";
+     \x20      mae-daemon binding log\n\
+     \x20      mae-daemon binding revoked\n\
+     \x20      mae-daemon binding unrevoke --fingerprint <SHA256:…>";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Args {
@@ -106,6 +112,8 @@ pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
     let result = match action {
         "list" if args == Args::default() => list(&store),
         "log" if args == Args::default() => show_log(&store),
+        "revoked" if args == Args::default() => revoked(&store),
+        "unrevoke" => unrevoke(&store, &args, &actor(action, &args)),
         "bind" => bind(&store, &args, &actor(action, &args)),
         "unbind" if args.kind.is_none() => unbind(&store, &args, &actor(action, &args)),
         "set-kind" if !config.oauth.person_groups.is_empty() => {
@@ -241,6 +249,17 @@ fn show_log(store: &BindingStore) -> Result<String, Refusal> {
             ))
         }
     };
+    let revoked: Vec<String> = store
+        .revoked()?
+        .into_iter()
+        .map(|r| r.fingerprint)
+        .collect();
+    if let Err(fp) = log::check_revoked(&entries, &revoked) {
+        return refused(format!(
+            "the revoked keys do not match the binding log at {}",
+            printable(&fp)
+        ));
+    }
     if let Err(m) = log::check_table(&entries, &store.list()?) {
         return refused(format!(
             "the binding table does not match its log at {} {}: {}",
@@ -253,7 +272,7 @@ fn show_log(store: &BindingStore) -> Result<String, Refusal> {
         .last()
         .map_or(log::ZERO_HASH, |e| e.entry_hash.as_str());
     out.push_str(&format!(
-        "chain ok: {n} entries, head {head}; the table matches it\n"
+        "chain ok: {n} entries, head {head}; the table and the revoked keys match it\n"
     ));
     Ok(out)
 }
@@ -273,8 +292,35 @@ fn unbind(store: &BindingStore, a: &Args, actor: &Actor) -> Result<String, Refus
     let sel = selector(a).map_err(Refusal::Usage)?;
     let b = store.unbind(&sel, actor, now())?;
     Ok(format!(
-        "unbound {} {} -> {}\n",
-        b.issuer, b.subject, b.fingerprint
+        "unbound {} {} -> {}; the key is revoked until `binding unrevoke`\n",
+        printable(&b.issuer),
+        printable(&b.subject),
+        b.fingerprint
+    ))
+}
+
+fn revoked(store: &BindingStore) -> Result<String, Refusal> {
+    let mut out = String::from("fingerprint\tissuer\tsubject\trevoked_at\n");
+    for r in store.revoked()? {
+        out.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            r.fingerprint,
+            printable(&r.issuer),
+            printable(&r.subject),
+            r.revoked_at
+        ));
+    }
+    Ok(out)
+}
+
+fn unrevoke(store: &BindingStore, a: &Args, actor: &Actor) -> Result<String, Refusal> {
+    let (Some(fp), None, None, None) = (&a.fingerprint, &a.issuer, &a.subject, &a.kind) else {
+        return Err(Refusal::Usage("unrevoke needs --fingerprint only".into()));
+    };
+    let r = store.unrevoke(fp, actor, now())?;
+    Ok(format!(
+        "unrevoked {}; it may be bound again\n",
+        r.fingerprint
     ))
 }
 
