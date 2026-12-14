@@ -86,103 +86,121 @@ fn number(flag: &str, v: &str) -> Result<usize, String> {
         .map_err(|_| format!("{flag} needs a non-negative whole number, not {v:?}"))
 }
 
-/// The arguments after `org`, or why they cannot run.
-pub(crate) fn parse(args: &[String]) -> Result<Parsed, String> {
-    if args.is_empty() {
-        return Err("a subcommand is required".into());
-    }
-    if args.iter().any(|a| a == "--help" || a == "-h") && !args.iter().any(|a| a == "--") {
-        return Ok(Parsed::Help);
-    }
-    let name = args[0].as_str();
-    let mut dir = None;
-    let mut rev = None;
-    let mut format = Format::Jsonl;
-    let (mut regex, mut context, mut limit) = (false, 0, None);
-    let mut positional = Vec::new();
-    let mut it = args[1..].iter();
+/// The options and positional arguments of one subcommand, as written.
+#[derive(Default)]
+struct Flags {
+    dir: Option<PathBuf>,
+    rev: Option<String>,
+    text: bool,
+    regex: bool,
+    context: usize,
+    limit: Option<usize>,
+    positional: Vec<String>,
+}
+
+/// Read `args` (after the subcommand `name`) into [`Flags`]. Search's
+/// options are refused on any other subcommand.
+fn flags(name: &str, args: &[String]) -> Result<Flags, String> {
+    let mut f = Flags::default();
+    let mut it = args.iter();
     let mut ended = false;
+    let search_only = |flag: &str| -> Result<(), String> {
+        if name == "search" {
+            Ok(())
+        } else {
+            Err(format!("{flag} is only for search"))
+        }
+    };
     while let Some(a) = it.next() {
         if ended || !a.starts_with('-') || a == "-" {
-            positional.push(a.clone());
+            f.positional.push(a.clone());
             continue;
         }
         let mut value = |flag: &str| it.next().cloned().ok_or(format!("{flag} needs a value"));
-        let search_only = |flag: &str| -> Result<(), String> {
-            if name == "search" {
-                Ok(())
-            } else {
-                Err(format!("{flag} is only for search"))
-            }
-        };
         match a.as_str() {
             "--" => ended = true,
-            "--dir" => dir = Some(PathBuf::from(value("--dir")?)),
-            "--rev" => rev = Some(value("--rev")?),
+            "--dir" => f.dir = Some(PathBuf::from(value(a)?)),
+            "--rev" => f.rev = Some(value(a)?),
             "--format" => {
-                format = match value("--format")?.as_str() {
-                    "jsonl" => Format::Jsonl,
-                    "text" => Format::Text,
-                    f => return Err(format!("unknown format {f:?}: jsonl or text")),
+                f.text = match value(a)?.as_str() {
+                    "jsonl" => false,
+                    "text" => true,
+                    v => return Err(format!("unknown format {v:?}: jsonl or text")),
                 }
             }
             "--regex" => {
                 search_only(a)?;
-                regex = true;
+                f.regex = true;
             }
             "--context" => {
                 search_only(a)?;
-                context = number(a, &value(a)?)?;
+                f.context = number(a, &value(a)?)?;
             }
             "--limit" => {
                 search_only(a)?;
-                let n = number(a, &value(a)?)?;
-                if n == 0 {
-                    return Err("--limit must be at least 1".into());
+                match number(a, &value(a)?)? {
+                    0 => return Err("--limit must be at least 1".into()),
+                    n => f.limit = Some(n),
                 }
-                limit = Some(n);
             }
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
+    Ok(f)
+}
+
+/// The subcommand `name` with its positional arguments checked.
+fn subcommand(name: &str, f: &Flags) -> Result<Sub, String> {
     let one = |what: &str| -> Result<String, String> {
-        match positional.as_slice() {
+        match f.positional.as_slice() {
             [v] => Ok(v.clone()),
             [] => Err(format!("{name} needs {what}")),
-            _ => Err(format!("{name} takes one {what}, got {}", positional.len())),
+            more => Err(format!("{name} takes one {what}, got {}", more.len())),
         }
     };
-    let none = || -> Result<(), String> {
-        match positional.first() {
-            None => Ok(()),
+    let none = |sub: Sub| -> Result<Sub, String> {
+        match f.positional.first() {
+            None => Ok(sub),
             Some(v) => Err(format!("{name} takes no argument, got {v:?}")),
         }
     };
-    let sub = match name {
-        "search" => Sub::Search {
+    match name {
+        "search" => Ok(Sub::Search {
             pattern: one("a PATTERN")?,
-            regex,
-            context,
-            limit,
-        },
-        "get" => Sub::Get(one("an ID")?),
-        "links-to" => Sub::LinksTo(one("an ID")?),
-        "links-check" => none().map(|_| Sub::LinksCheck)?,
-        "probe" => none().map(|_| Sub::Probe)?,
-        other => return Err(format!("unknown subcommand {other:?}")),
+            regex: f.regex,
+            context: f.context,
+            limit: f.limit,
+        }),
+        "get" => Ok(Sub::Get(one("an ID")?)),
+        "links-to" => Ok(Sub::LinksTo(one("an ID")?)),
+        "links-check" => none(Sub::LinksCheck),
+        "probe" => none(Sub::Probe),
+        other => Err(format!("unknown subcommand {other:?}")),
+    }
+}
+
+/// The arguments after `org`, or why they cannot run.
+pub(crate) fn parse(args: &[String]) -> Result<Parsed, String> {
+    let Some(name) = args.first() else {
+        return Err("a subcommand is required".into());
     };
-    let dir = dir.ok_or("--dir DIR is required")?;
+    if args.iter().any(|a| a == "--help" || a == "-h") && !args.iter().any(|a| a == "--") {
+        return Ok(Parsed::Help);
+    }
+    let f = flags(name, &args[1..])?;
+    let sub = subcommand(name, &f)?;
+    let dir = f.dir.ok_or("--dir DIR is required")?;
     if !dir.is_dir() {
         return Err(format!("{} is not a directory", dir.display()));
     }
-    if let Some(why) = rev.as_deref().and_then(org_query::rev::refuse_rev) {
+    if let Some(why) = f.rev.as_deref().and_then(org_query::rev::refuse_rev) {
         return Err(why);
     }
     Ok(Parsed::Run(OrgArgs {
         sub,
         dir,
-        rev,
-        format,
+        rev: f.rev,
+        format: if f.text { Format::Text } else { Format::Jsonl },
     }))
 }
 
@@ -197,13 +215,18 @@ fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).expect("plain structs serialize") + "\n"
 }
 
+/// What one subcommand produced, before the tree's warnings are added.
+#[derive(Default)]
+struct Answer {
+    out: String,
+    stderr: Vec<String>,
+    code: i32,
+}
+
 /// Run `a.sub` on a loaded tree.
 fn answer(a: &OrgArgs, tree: &OrgTree) -> Result<Outcome, String> {
     let jsonl = a.format == Format::Jsonl;
-    let mut out = String::new();
-    let mut stderr: Vec<String> = tree.warnings.clone();
-    let mut code = 0;
-    match &a.sub {
+    let ans = match &a.sub {
         Sub::Search {
             pattern,
             regex,
@@ -211,125 +234,151 @@ fn answer(a: &OrgArgs, tree: &OrgTree) -> Result<Outcome, String> {
             limit,
         } => {
             let p = Pattern::new(pattern, *regex)?;
-            let r = tree.search(&p, *context, *limit);
-            for h in &r.hits {
-                if jsonl {
-                    out += &json(h);
-                    continue;
-                }
-                let first = h.line - h.before.len();
-                for (i, l) in h.before.iter().enumerate() {
-                    out += &format!("{}-{}-{l}\n", h.file, first + i);
-                }
-                out += &format!("{}:{}:{}\n", h.file, h.line, h.text);
-                for (i, l) in h.after.iter().enumerate() {
-                    out += &format!("{}-{}-{l}\n", h.file, h.line + 1 + i, l = l);
-                }
-            }
-            if r.truncated {
-                if jsonl {
-                    out += &json(&serde_json::json!({"truncated": true, "matches": r.total}));
-                } else {
-                    out += &format!(
-                        "-- truncated: {} of {} matches shown\n",
-                        r.hits.len(),
-                        r.total
-                    );
-                }
-            }
+            search(tree.search(&p, *context, *limit), jsonl)
         }
-        Sub::Get(id) => {
-            let nodes = tree.get(id);
-            for n in &nodes {
-                if jsonl {
-                    out += &json(n);
-                } else {
-                    out += &format!(
-                        "{}:{}-{}: {} [{}] {}\n{}\n",
-                        n.file, n.line_start, n.line_end, n.id, n.kind, n.title, n.body
-                    );
-                }
-            }
-            if nodes.is_empty() {
-                stderr.push(format!("no node with id {id:?}"));
-            }
-            if nodes.len() > 1 {
-                let files: Vec<_> = nodes
-                    .iter()
-                    .map(|n| format!("{}:{}", n.file, n.line_start))
-                    .collect();
-                stderr.push(format!(
-                    "id {id:?} is declared {} times: {}",
-                    nodes.len(),
-                    files.join(", ")
-                ));
-                code = 2;
-            }
+        Sub::Get(id) => get(id, tree.get(id), jsonl),
+        Sub::LinksTo(id) => links_to(tree.links_to(id), jsonl),
+        Sub::LinksCheck => links_check(tree.links_check(), jsonl),
+        Sub::Probe => probe(tree.probe(), jsonl),
+    };
+    let mut stderr = tree.warnings.clone();
+    stderr.extend(ans.stderr);
+    Ok(Outcome {
+        stdout: ans.out,
+        stderr,
+        code: ans.code,
+    })
+}
+
+fn search(r: org_query::SearchResult, jsonl: bool) -> Answer {
+    let mut out = String::new();
+    for h in &r.hits {
+        if jsonl {
+            out += &json(h);
+            continue;
         }
-        Sub::LinksTo(id) => {
-            for l in tree.links_to(id) {
-                if jsonl {
-                    out += &json(&l);
-                } else {
-                    out += &format!(
-                        "{}:{}: {} ({}): {}\n",
-                        l.file,
-                        l.line,
-                        l.src_id.as_deref().unwrap_or("-"),
-                        l.src_title.as_deref().unwrap_or(""),
-                        l.text
-                    );
-                }
-            }
+        let first = h.line - h.before.len();
+        for (i, l) in h.before.iter().enumerate() {
+            out += &format!("{}-{}-{l}\n", h.file, first + i);
         }
-        Sub::LinksCheck => {
-            let c = tree.links_check();
-            for b in &c.broken {
-                if jsonl {
-                    out += &json(b);
-                } else {
-                    match &b.ambiguous_between {
-                        None => out += &format!("{}:{}: no node {}\n", b.file, b.line, b.target),
-                        Some(h) => {
-                            out += &format!(
-                                "{}:{}: {} is held by several nodes: {}\n",
-                                b.file,
-                                b.line,
-                                b.target,
-                                h.join(", ")
-                            )
-                        }
-                    }
-                }
-            }
-            for d in &c.duplicates {
-                if jsonl {
-                    out += &json(d);
-                } else {
-                    out += &format!("duplicate id {}: {}\n", d.duplicate_id, d.files.join(", "));
-                }
-            }
-            if !c.is_clean() {
-                code = 1;
-            }
-        }
-        Sub::Probe => {
-            let p = tree.probe();
-            if jsonl {
-                out += &json(&p);
-            } else {
-                out += &format!(
-                    "files: {}\nnodes: {}\nlinks: {}\nduplicate_ids: {}\nexcluded_files: {}\n",
-                    p.files, p.nodes, p.links, p.duplicate_ids, p.excluded_files
-                );
-            }
+        out += &format!("{}:{}:{}\n", h.file, h.line, h.text);
+        for (i, l) in h.after.iter().enumerate() {
+            out += &format!("{}-{}-{l}\n", h.file, h.line + 1 + i);
         }
     }
-    Ok(Outcome {
-        stdout: out,
-        stderr,
-        code,
-    })
+    if r.truncated {
+        out += &if jsonl {
+            json(&serde_json::json!({"truncated": true, "matches": r.total}))
+        } else {
+            format!(
+                "-- truncated: {} of {} matches shown\n",
+                r.hits.len(),
+                r.total
+            )
+        };
+    }
+    Answer {
+        out,
+        ..Answer::default()
+    }
+}
+
+/// Every copy is printed; more than one is ambiguous, which exits 2.
+fn get(id: &str, nodes: Vec<org_query::NodeRecord>, jsonl: bool) -> Answer {
+    let mut a = Answer::default();
+    for n in &nodes {
+        a.out += &if jsonl {
+            json(n)
+        } else {
+            format!(
+                "{}:{}-{}: {} [{}] {}\n{}\n",
+                n.file, n.line_start, n.line_end, n.id, n.kind, n.title, n.body
+            )
+        };
+    }
+    if nodes.is_empty() {
+        a.stderr.push(format!("no node with id {id:?}"));
+    }
+    if nodes.len() > 1 {
+        let at: Vec<_> = nodes
+            .iter()
+            .map(|n| format!("{}:{}", n.file, n.line_start))
+            .collect();
+        a.stderr.push(format!(
+            "id {id:?} is declared {} times: {}",
+            nodes.len(),
+            at.join(", ")
+        ));
+        a.code = 2;
+    }
+    a
+}
+
+fn links_to(links: Vec<org_query::LinkRecord>, jsonl: bool) -> Answer {
+    let mut out = String::new();
+    for l in &links {
+        out += &if jsonl {
+            json(l)
+        } else {
+            format!(
+                "{}:{}: {} ({}): {}\n",
+                l.file,
+                l.line,
+                l.src_id.as_deref().unwrap_or("-"),
+                l.src_title.as_deref().unwrap_or(""),
+                l.text
+            )
+        };
+    }
+    Answer {
+        out,
+        ..Answer::default()
+    }
+}
+
+/// Findings exit 1.
+fn links_check(c: org_query::LinksCheck, jsonl: bool) -> Answer {
+    let mut out = String::new();
+    for b in &c.broken {
+        out += &match (jsonl, &b.ambiguous_between) {
+            (true, _) => json(b),
+            (false, None) => format!("{}:{}: no node {}\n", b.file, b.line, b.target),
+            (false, Some(h)) => format!(
+                "{}:{}: {} is held by several nodes: {}\n",
+                b.file,
+                b.line,
+                b.target,
+                h.join(", ")
+            ),
+        };
+    }
+    for d in &c.duplicates {
+        out += &if jsonl {
+            json(d)
+        } else {
+            format!("duplicate id {}: {}\n", d.duplicate_id, d.files.join(", "))
+        };
+    }
+    Answer {
+        out,
+        stderr: Vec::new(),
+        code: if c.is_clean() { 0 } else { 1 },
+    }
+}
+
+fn probe(p: org_query::Probe, jsonl: bool) -> Answer {
+    let out = if jsonl {
+        json(&p)
+    } else {
+        format!(
+            "files: {}\nnodes: {}\nlinks: {}\nduplicate_ids: {}\nexcluded_files: {}\n",
+            p.files, p.nodes, p.links, p.duplicate_ids, p.excluded_files
+        )
+    };
+    Answer {
+        out,
+        ..Answer::default()
+    }
 }
 
 /// Run a parsed command, at a revision when one is given.

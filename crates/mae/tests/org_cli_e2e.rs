@@ -199,6 +199,11 @@ fn limit_1_of_several_ends_with_the_truncated_line() {
     assert_eq!(got[0]["before"], serde_json::json!([""]));
     assert_eq!(got[0]["after"], serde_json::json!(["hit two"]));
     assert_eq!(got[1], serde_json::json!({"truncated": true, "matches": 3}));
+    let text = env.run("search", &["hit", "--limit", "1", "--format", "text"]);
+    assert_eq!(
+        String::from_utf8(text.stdout).unwrap(),
+        "a.org:6:hit one\n-- truncated: 1 of 3 matches shown\n"
+    );
 }
 
 #[test]
@@ -318,6 +323,10 @@ fn rev_reads_the_old_revision_and_leaves_the_repository_untouched() {
     let texts: Vec<_> = rows(&out).iter().map(|r| r["text"].clone()).collect();
     assert_eq!(texts, vec!["only in the old revision", "old text"]);
     let out = env.org(&["probe", "--dir", kb, "--rev", "HEAD~1"]);
+    assert_eq!(rows(&out)[0]["files"], 2, "{}", stderr(&out));
+    // At the repository root (an empty prefix), the same two files.
+    let top = env.tree();
+    let out = env.org(&["probe", "--dir", top.to_str().unwrap(), "--rev", &old]);
     assert_eq!(rows(&out)[0]["files"], 2, "{}", stderr(&out));
     // Without --rev, the working tree is read: the dirty copy.
     let out = env.org(&["get", "n", "--dir", kb]);
