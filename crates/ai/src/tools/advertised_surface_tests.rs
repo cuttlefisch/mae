@@ -178,3 +178,54 @@ fn every_category_an_operator_can_allowlist_selects_at_least_one_tool() {
         );
     }
 }
+
+/// R6 of docs/research/126-agent-tool-usage-study.md: the KB reads agents went
+/// to the shell for (backlinks, forward links, listings, agenda filters, a
+/// one-property write, freshness) must be in the list a fresh client receives,
+/// not behind request_tools. A client that defers tools itself searches only
+/// what it was given, so an Extended tool is invisible to it.
+#[test]
+fn the_kb_reads_agents_needed_are_advertised_by_default() {
+    let advertised: Vec<String> = default_advertised().into_iter().map(|t| t.name).collect();
+    for name in [
+        "kb_search",
+        "kb_get",
+        "kb_links_to",
+        "kb_links_from",
+        "kb_list",
+        "kb_agenda",
+        "kb_set_property",
+        "kb_sync_status",
+    ] {
+        assert!(
+            advertised.iter().any(|a| a == name),
+            "`{name}` is not in the default advertised list: {advertised:?}"
+        );
+    }
+}
+
+/// R7: every tool the "Asking MAE" section of the MCP instructions names must
+/// exist and be in the list a fresh client receives. The section is generated
+/// from one table precisely so this can be checked: a name that drifts, or a
+/// tool that is re-tiered Extended, fails here instead of sending an agent to a
+/// tool it was never given.
+#[test]
+fn every_tool_the_asking_mae_section_names_is_advertised_by_default() {
+    let all: Vec<String> = full_surface().into_iter().map(|t| t.name).collect();
+    let advertised: Vec<String> = default_advertised().into_iter().map(|t| t.name).collect();
+    let section = crate::asking_mae::asking_mae_section();
+    assert!(!crate::asking_mae::ASKING_MAE.is_empty());
+    for row in crate::asking_mae::ASKING_MAE {
+        assert!(
+            all.iter().any(|n| n == row.tool),
+            "the Asking MAE section names `{}`, which is no tool",
+            row.tool
+        );
+        assert!(
+            advertised.iter().any(|n| n == row.tool),
+            "the Asking MAE section names `{}`, which a fresh client is not given",
+            row.tool
+        );
+        assert!(section.contains(row.tool), "`{}` not rendered", row.tool);
+    }
+}

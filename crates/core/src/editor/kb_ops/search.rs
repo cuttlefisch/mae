@@ -448,6 +448,127 @@ impl Editor {
         self.kb_federated_search_scoped_impl(query, scope, Some(query_vector))
     }
 
+    /// Visit every node in `scope` exactly once, for a search that must see
+    /// all of them rather than the top of a ranking (`kb_search` with
+    /// `mode=exact|regex`, R4 of docs/research/126-agent-tool-usage-study.md).
+    ///
+    /// Sources and their precedence are those of
+    /// [`Editor::kb_federated_search_scoped`]: the primary, then each
+    /// registered instance the scope admits, then the system KBs, with a node
+    /// id seen earlier skipped later. Each source is walked in sorted id order
+    /// and instances in name order, so the same KBs give the same sequence.
+    /// `visit` returns `false` to stop the walk.
+    ///
+    /// Returns the labels of the sources in scope that were NOT walked: every
+    /// remote hub (a hub answers ranked queries, it does not hand over its
+    /// nodes) and any source whose read failed. A caller must report these;
+    /// an exhaustive answer that silently skipped one is a wrong answer.
+    pub fn kb_scan_scoped(
+        &self,
+        scope: &mae_kb::KbScope,
+        mut visit: impl FnMut(Option<&str>, &mae_kb::Node) -> bool,
+    ) -> Vec<String> {
+        use mae_kb::query::KbQueryLayer;
+        use mae_kb::KbScope;
+        let mut unscanned = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Walk one query-layer-backed source; `false` once the visitor stops.
+        fn walk_layer(
+            label: Option<&str>,
+            layer: &dyn KbQueryLayer,
+            seen: &mut std::collections::HashSet<String>,
+            unscanned: &mut Vec<String>,
+            visit: &mut dyn FnMut(Option<&str>, &mae_kb::Node) -> bool,
+        ) -> bool {
+            let ids = match layer.list_ids(None) {
+                Ok(ids) => ids,
+                Err(e) => {
+                    unscanned.push(format!("{} (read failed: {e})", label.unwrap_or("local")));
+                    return true;
+                }
+            };
+            for id in ids {
+                if !seen.insert(id.clone()) {
+                    continue;
+                }
+                if let Some(node) = layer.get(&id) {
+                    if !visit(label, &node) {
+                        return false;
+                    }
+                }
+            }
+            true
+        }
+
+        if scope.includes_local() {
+            if self.kb.primary_thin() {
+                match self.kb.query_layer() {
+                    Some(ql) => {
+                        if !walk_layer(None, ql, &mut seen, &mut unscanned, &mut visit) {
+                            return unscanned;
+                        }
+                    }
+                    None => unscanned.push("local (not loaded)".to_string()),
+                }
+            } else {
+                for id in self.kb.primary.list_ids(None) {
+                    if let Some(node) = self.kb.primary.get(&id) {
+                        if seen.insert(id) && !visit(None, node) {
+                            return unscanned;
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut instances: Vec<(&str, Option<&str>, &mae_kb::KnowledgeBase)> = Vec::new();
+        for (uuid, kb) in &self.kb.instances {
+            let inst = self.kb.registry.find_by_uuid(uuid);
+            let include = match inst {
+                Some(i) => scope.includes_instance(i),
+                None => matches!(scope, KbScope::All),
+            };
+            if include {
+                instances.push((uuid.as_str(), inst.map(|i| i.name.as_str()), kb));
+            }
+        }
+        instances.sort_by(|a, b| (a.1, a.0).cmp(&(b.1, b.0)));
+        for (_, name, kb) in instances {
+            for id in kb.list_ids(None) {
+                if let Some(node) = kb.get(&id) {
+                    if seen.insert(id) && !visit(name, node) {
+                        return unscanned;
+                    }
+                }
+            }
+        }
+
+        let include_system = !matches!(scope, KbScope::RemoteOnly | KbScope::Project(_));
+        for (name, store) in &self.kb.system_stores {
+            if let KbScope::Named(n) = scope {
+                if n != name {
+                    continue;
+                }
+            }
+            if !include_system {
+                break;
+            }
+            let layer = mae_kb::CozoQueryLayer::new(store.clone());
+            if !walk_layer(Some(name), &layer, &mut seen, &mut unscanned, &mut visit) {
+                return unscanned;
+            }
+        }
+
+        for (name, _) in self.kb.remote_hubs() {
+            if let Some(inst) = self.kb.registry.find(name) {
+                if scope.includes_instance(inst) {
+                    unscanned.push(format!("{name} (remote hub: not scanned)"));
+                }
+            }
+        }
+        unscanned
+    }
+
     /// Search every remote hub the scope admits, appending hits labelled with
     /// the hub's instance name. A hub that times out, refuses or is unreachable
     /// contributes nothing and is recorded in `last_search_incomplete`, so the

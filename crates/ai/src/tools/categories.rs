@@ -138,8 +138,6 @@ pub fn classify_tool_tier(name: &str) -> ToolTier {
         | "git_status"
         | "git_diff"
         | "git_log"
-        | "org_cycle"
-        | "org_todo_cycle"
         | "org_open_link"
         | "babel_execute"
         | "babel_tangle"
@@ -164,15 +162,11 @@ pub fn classify_tool_tier(name: &str) -> ToolTier {
         | "save_memory"
         | "debug_state"
         | "read_messages"
-        | "syntax_tree"
         | "switch_project"
         | "audit_configuration"
         | "list_modules"
-        | "format_buffer"
         | "run_build"
         | "run_test"
-        | "spell_check"
-        | "lookup_online"
         | "next_error"
         | "search_tools"
         | "keymap_query"
@@ -185,6 +179,21 @@ pub fn classify_tool_tier(name: &str) -> ToolTier {
         // advertised-list ratchet.
         | "kb_get"
         | "kb_search"
+        // The KB reads agents reached for the shell to answer (backlinks,
+        // forward links, id listings, todo/tag filters, one-property writes,
+        // "is MAE current with disk?"), measured over 14 days of sessions in
+        // docs/research/126-agent-tool-usage-study.md (R6): they existed but
+        // were Extended, so a client that defers tools never found them. To
+        // hold the advertised-list ratchet, six Core tools with zero calls in
+        // the same 14 days moved to Extended: org_cycle, org_todo_cycle,
+        // syntax_tree, format_buffer, spell_check, lookup_online -- none is
+        // named by the built-in agent's session code or by a self-test.
+        | "kb_links_to"
+        | "kb_links_from"
+        | "kb_list"
+        | "kb_agenda"
+        | "kb_set_property"
+        | "kb_sync_status"
         | "execute_command"
         | "request_tools" => ToolTier::Core,
         // Everything else is extended
@@ -376,6 +385,8 @@ fn classify_command_permission_by_name(name: &str) -> PermissionTier {
     match name {
         // Movement and read-only state changes
         n if n.starts_with("move-") => PermissionTier::ReadOnly,
+        // A cursor move by line number, the same effect as `G` with a count.
+        "goto-line" => PermissionTier::ReadOnly,
         "enter-normal-mode"
         | "enter-insert-mode"
         | "enter-command-mode"

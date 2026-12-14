@@ -34,15 +34,27 @@ pub(super) fn kb_tool_definitions() -> Vec<ToolDefinition> {
         .build(),
         ToolDefBuilder::new(
             "kb_search",
-            "Search all knowledge base nodes (MAE manual + user + federated). Orderless, field-weighted relevance ranking over titles, ids, bodies, tags, and aliases (multi-word queries are AND-matched, order-independent). Returns an array of objects {id, title, kind, instance, excerpt} in relevance order; `instance` is null for local nodes. Returns up to `limit` results (default kb_search_max_results); use kb_list to enumerate every node id. If a registered remote hub's answer was incomplete (unreachable, timed out, refused, or truncated at the hub), returns instead an object {results: [...same array...], partial: true, incomplete: [hub instance names]} — never a silently partial array.",
+            "Search all knowledge base nodes (MAE manual + user + federated). Default mode='ranked': orderless, field-weighted relevance ranking over titles, ids, bodies, tags, and aliases (multi-word queries are AND-matched, order-independent). Returns an array of objects {id, title, kind, instance, excerpt} in relevance order, the excerpt centred on the first query term in the body; `instance` is null for local nodes. Returns up to `limit` results (default kb_search_max_results); use kb_list to enumerate every node id. If a registered remote hub's answer was incomplete (unreachable, timed out, refused, or truncated at the hub), returns instead an object {results: [...same array...], partial: true, incomplete: [hub instance names]} — never a silently partial array. mode='exact' (case-sensitive substring) or mode='regex' (Rust regex syntax) instead scans EVERY node title and body line in scope and returns every match as {id, title, instance, source_file, field ('title'|'body'), line (1-based within the body), text, context_before, context_after}, up to `limit` matches (default 200); if the cap is hit, or a source in scope could not be scanned (a remote hub), returns {matches: [...], truncated, total_scanned_nodes, partial?, incomplete?} instead.",
         )
-        .prop("query", "string", "Search terms (case-insensitive, order-independent)")
+        .prop("query", "string", "Search terms (ranked: case-insensitive, order-independent), or the substring/regex to match (exact/regex)")
+        .prop_enum(
+            "mode",
+            "string",
+            "'ranked' (default): the best nodes for the terms. 'exact' / 'regex': every matching line, with context.",
+            ["ranked", "exact", "regex"],
+        )
         .prop(
             "scope",
             "string",
             "Which KBs to search: 'all' (default), 'local' (primary only), 'remote' (shared/collaborative instances only), or a specific instance name.",
         )
-        .prop("limit", "integer", "Max results to return (default: kb_search_max_results).")
+        .prop(
+            "kb",
+            "string",
+            "Search only this one KB (a registered KB's name, a system KB, or 'local'), as kb_get's `kb`. An unknown name is an error. Give `kb` or `scope`, not two different ones.",
+        )
+        .prop("limit", "integer", "Max results (ranked; default kb_search_max_results) or max matches (exact/regex; default 200).")
+        .prop("context", "integer", "exact/regex only: lines of context on each side of a match (default 1).")
         .permission(PermissionTier::ReadOnly)
         .build(),
         ToolDefBuilder::new(
