@@ -244,6 +244,18 @@ impl SeedPlan {
 
 /// Plan the seed of `opts.rev` in `opts.repo`. Reads git only.
 pub fn plan(opts: &PlanOptions) -> Result<SeedPlan, SeedError> {
+    let received_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    plan_received_at(opts, received_at)
+}
+
+/// [`plan`] with the receipt time given: the time a page git cannot date
+/// would carry (`TimeSource::Received`).
+pub(crate) fn plan_received_at(
+    opts: &PlanOptions,
+    received_at: i64,
+) -> Result<SeedPlan, SeedError> {
     let globs = parse_globs(opts)?;
     let attachments_manifest = match &opts.attachments_manifest {
         Some(path) => Some(AttachmentsManifest::load(path)?),
@@ -284,9 +296,6 @@ pub fn plan(opts: &PlanOptions) -> Result<SeedPlan, SeedError> {
         blobs.insert(sha.clone(), bytes);
     }
     let history = history::history(&repo, &commit, &paths)?;
-    let received_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
     let reader: Arc<dyn BlobReader> = Arc::new(GitBlobs::open(&opts.repo, &commit)?);
     let source = Source {
         repo: opts.repo.display().to_string(),

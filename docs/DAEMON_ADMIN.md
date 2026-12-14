@@ -1514,10 +1514,15 @@ The seed's provenance (repository, revision, commit, tree, plan hash, contract, 
 and finish times) and each node's source path, blob, N(F) digest and git times are kept in this
 daemon's `state.db` (`kb_seed`, `kb_seed_nodes`). They are not synced to mesh peers.
 
-`kb/query.get` and `kb/query.list` report, for every node, `created_at` and `modified_at` (RFC 3339
-UTC, or null), `modified_at_basis` (`seed`: the git time; `edit`: a later edit recorded by this
-daemon; `unknown`), and `property_order` with `org_header` (`property_order`, `has_title_line`,
-`has_filetags_line`): what a reader needs to lay the header out as the file had it.
+`kb/query.get` and `kb/query.list` report, for every node:
+- `created_at` and `modified_at`: RFC 3339 UTC, or null.
+- `modified_at_basis`: `seed` (the time the seed recorded for the page), `edit` (a later edit
+  recorded by this daemon) or `unknown`.
+- `modified_at_source`, for basis `seed` only: `git` (`git log -1` of the page at the seeded
+  revision, the page's own date) or `received` (git gave none, so it is the time the plan was made,
+  never the page's date: a reader should show no date for it).
+- `property_order` with `org_header` (`property_order`, `has_title_line`, `has_filetags_line`): what
+  a reader needs to lay the header out as the file had it.
 
 **Aliases in an `org-literal-v1` KB come from `ROAM_ALIASES`.** A node's aliases there are derived
 on read from its `ROAM_ALIASES` property, kept verbatim as the file had it and read the way
