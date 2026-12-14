@@ -1709,6 +1709,11 @@ mae-daemon kb seed --update --git /srv/notes --rev v1.2 --kb-id notes --plan-has
   daemon; run it again to see it finish (`already at this plan`) or resume it.
 - **Collab sessions** connected to the KB are sent nothing: they get the new content when they next
   sync. Readers over `kb/query` read the store, so they see it at once.
+- **Which source-block languages are highlighted** is in `kb/query.capabilities` as
+  `highlight_languages`: `[{"name": "bash", "aliases": ["sh", "shell", "zsh"]}, …]`, sorted by
+  name. Every grammar this daemon carries is listed by its name and the aliases a `#+begin_src`
+  line may use instead, case ignored: exactly the names the site highlighter matches (one table,
+  `mae_syntax::Grammar`). Org has no grammar and is not listed. The list is the same for every KB.
 - **What the KB was seeded from** is in `kb/query.capabilities` as `seed`: `plan_hash`, `rev`,
   `commit` and `applied_at` (RFC 3339 UTC) of the last seed that finished, or `null`. Fixture:
   `docs/verification/fixtures/kb-seed/capabilities_seeded.json`. The repository's path is not
