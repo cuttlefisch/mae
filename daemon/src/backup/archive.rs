@@ -34,21 +34,22 @@ pub(crate) fn write(
     let mut partial = out.as_os_str().to_owned();
     partial.push(".parcial");
     let partial = std::path::PathBuf::from(partial);
+    // `file` is owned here and only lent out, so its lock is held until this
+    // function returns: through the rename (released before it, another create
+    // could take the finished file for an abandoned one) and through the
+    // removal of a failed run's file (released before that, it could be
+    // another run's by then).
     let file = claim_partial(&partial)?;
-    // The lock is held until after the rename: released before it, another
-    // create could take the finished file for an abandoned one.
-    let result = write_to(m, staging, file, recipients).and_then(|file| {
-        std::fs::rename(&partial, out)
-            .map(|()| drop(file))
-            .map_err(|e| format!("rename to {}: {e}", out.display()))
+    let result = write_to(m, staging, &file, recipients).and_then(|()| {
+        std::fs::rename(&partial, out).map_err(|e| format!("rename to {}: {e}", out.display()))
     });
     match &result {
-        // Still this run's file: claimed, and locked until now.
         Err(_) => {
             let _ = std::fs::remove_file(&partial);
         }
         Ok(()) => sync_parent(out),
     }
+    drop(file);
     result
 }
 
@@ -95,6 +96,12 @@ fn claim_partial(partial: &Path) -> Result<File, String> {
             ));
         }
     }
+    // A second name for some other file (a hard link planted here) would be
+    // truncated through this one.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
+        return Err(format!("{shown}: has other links; refused"));
+    }
     if existed {
         let when = meta.modified().map_or_else(
             |_| "an unknown time".to_string(),
@@ -138,9 +145,9 @@ fn sync_parent(path: &Path) {
 fn write_to(
     m: &Manifest,
     staging: &Path,
-    file: File,
+    file: &File,
     recipients: Option<&[super::crypt::Recipient]>,
-) -> Result<File, String> {
+) -> Result<(), String> {
     let mut file = match recipients {
         Some(r) => {
             let sealed = super::crypt::seal(file, r)?;
@@ -152,8 +159,7 @@ fn write_to(
     };
     file.flush()
         .and_then(|_| file.sync_all())
-        .map_err(|e| format!("sync: {e}"))?;
-    Ok(file)
+        .map_err(|e| format!("sync: {e}"))
 }
 
 fn write_tar<W: Write>(m: &Manifest, staging: &Path, out: W) -> Result<W, String> {

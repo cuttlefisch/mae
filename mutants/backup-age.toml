@@ -256,3 +256,14 @@ find = '''        Err(std::fs::TryLockError::WouldBlock) => {
 replace = '''        Err(std::fs::TryLockError::WouldBlock) => {}
         _ if false => {
             return Err(format!('''
+
+[[mutant]]
+id = "backup-age/hard-linked-partial-truncated"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
+ref = "a partial file with other links (a planted hard link) is refused, never truncated"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {'''
+replace = '''    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 && false {'''

@@ -523,6 +523,13 @@ fn a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced() {
     assert!(backup::run_create_sealed(&f.config, &out2, &seal).is_err());
     assert_eq!(std::fs::read(&target).unwrap(), b"not ours");
     assert!(!out2.exists());
+    // A hard link planted as the partial file: refused, the file untouched.
+    let out3 = f.root.join("hard.tar.age");
+    std::fs::hard_link(&target, f.root.join("hard.tar.age.parcial")).unwrap();
+    let err = backup::run_create_sealed(&f.config, &out3, &seal).unwrap_err();
+    assert!(err.contains("other links"), "{err}");
+    assert_eq!(std::fs::read(&target).unwrap(), b"not ours");
+    assert!(!out3.exists());
 }
 
 /// `--check-config` refuses configured recipients that mix classes, which
