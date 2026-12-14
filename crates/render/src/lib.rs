@@ -40,10 +40,6 @@ pub enum Refusal {
     },
     /// A link with no target.
     EmptyLink,
-    /// No hyphenation patterns for the document's language.
-    Hyphenation {
-        language: String,
-    },
     /// An image source that is not one of the revision's attachments.
     Image {
         src: String,
@@ -75,6 +71,13 @@ pub enum Failure {
     NoSandbox { message: String },
     /// A resource or time limit stopped the engine.
     Limit { what: String },
+    /// The document's language is not hyphenated by its own rules: the
+    /// template printed no marker (`found` is `None`), or the image lacks
+    /// the language's patterns ([`check::check_hyphenation`]).
+    Hyphenation {
+        language: String,
+        found: Option<String>,
+    },
     /// The engine failed for a reason the checks do not name.
     Engine {
         program: String,

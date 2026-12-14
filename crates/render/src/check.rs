@@ -2,7 +2,7 @@
 //! Each is a [`Refusal`]: the PDF is not produced.
 
 use crate::profile::babel_language;
-use crate::Refusal;
+use crate::{Failure, Refusal};
 
 /// At most this many placeholders are reported; one is enough to refuse.
 pub const MAX_REPORTED: usize = 20;
@@ -51,23 +51,14 @@ fn placeholders(tex: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Defects in xelatex's log:
-/// - the worst line overflowing the margin by more than `max_overfull_pt`,
-///   with its source line;
-/// - babel reporting no hyphenation patterns for the document's language.
-pub fn check_log(log: &str, language: &str, max_overfull_pt: f64) -> Vec<Refusal> {
-    let mut out = Vec::new();
-    if let Some((pt, line)) = worst_overfull(log).filter(|(pt, _)| *pt > max_overfull_pt) {
-        out.push(Refusal::Overfull { line, pt });
-    }
-    if let Some(name) = babel_language(language) {
-        if missing_hyphenation(log, name) {
-            out.push(Refusal::Hyphenation {
-                language: language.to_string(),
-            });
-        }
-    }
-    out
+/// The worst line in xelatex's log overflowing the margin by more than
+/// `max_overfull_pt`, with its source line.
+pub fn check_log(log: &str, max_overfull_pt: f64) -> Vec<Refusal> {
+    worst_overfull(log)
+        .filter(|(pt, _)| *pt > max_overfull_pt)
+        .map(|(pt, line)| Refusal::Overfull { line, pt })
+        .into_iter()
+        .collect()
 }
 
 const OVERFULL: &str = "Overfull \\hbox (";
@@ -95,26 +86,51 @@ fn worst_overfull(log: &str) -> Option<(f64, Option<u32>)> {
     worst
 }
 
-const NO_PATTERNS: &str = "no hyphenation patterns were preloaded for";
+/// The line a profile's template must print once babel is loaded, so the
+/// render can see which hyphenation rules are in force (inside
+/// `\makeatletter`…`\makeatother` where `@` is not a letter):
+///
+/// ```latex
+/// \typeout{mae-render-hyphenation:\ifnum\language=\l@english english\else own\fi}
+/// ```
+///
+/// A positive marker, because babel's absence of a warning proves nothing:
+/// loaded with `provide=*`, a language without patterns falls back to
+/// English rules and logs only an informational line. (`\l@<lang>`
+/// existing proves nothing either: babel aliases it to `\l@english`.)
+///
+/// Measured with xelatex and babel `provide=*` on TeX Live 2026: English
+/// prints `english`, Spanish `own`, and Catalan, with no Catalan patterns
+/// installed, `english`, with no warning in the log.
+pub const HYPHENATION_MARKER: &str = "mae-render-hyphenation:";
 
-/// babel's warning names the language within a few lines of its start.
-fn missing_hyphenation(log: &str, babel_name: &str) -> bool {
-    let lower = log.to_ascii_lowercase();
-    let wanted = format!("the language `{babel_name}");
-    let bare = format!("the language {babel_name}");
-    lower.match_indices(NO_PATTERNS).any(|(at, _)| {
-        let tail = &lower[at + NO_PATTERNS.len()..];
-        let window = &tail[..floor_char_boundary(tail, 120)];
-        window.contains(&wanted) || window.contains(&bare)
-    })
-}
-
-fn floor_char_boundary(s: &str, max: usize) -> usize {
-    let mut i = max.min(s.len());
-    while !s.is_char_boundary(i) {
-        i -= 1;
+/// The document's language is hyphenated by its own rules. Fails closed:
+/// - no marker in the log is a template that does not meet the contract;
+/// - English rules for any other language are missing patterns in the image.
+///
+/// Both are the operator's to fix (exit 3), not the author's.
+pub fn check_hyphenation(log: &str, language: &str) -> Result<(), Failure> {
+    let fail = |found: Option<&str>| Failure::Hyphenation {
+        language: language.to_string(),
+        found: found.map(str::to_string),
+    };
+    let english = babel_language(language) == Some("english");
+    let mut seen = false;
+    for line in log.lines() {
+        let Some(rules) = line.trim().strip_prefix(HYPHENATION_MARKER) else {
+            continue;
+        };
+        seen = true;
+        match rules.trim() {
+            "own" => {}
+            "english" if english => {}
+            other => return Err(fail(Some(other))),
+        }
     }
-    i
+    match seen {
+        true => Ok(()),
+        false => Err(fail(None)),
+    }
 }
 
 #[cfg(test)]

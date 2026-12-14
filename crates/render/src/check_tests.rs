@@ -65,9 +65,9 @@ fn overfull(pt: &str, line: u32) -> String {
 
 #[test]
 fn a_line_overflowing_past_the_limit_refuses_with_its_size_and_line() {
-    assert_eq!(check_log(&overfull("3.0", 9), "en", 3.0), []);
+    assert_eq!(check_log(&overfull("3.0", 9), 3.0), []);
     assert_eq!(
-        check_log(&overfull("3.01", 9), "en", 3.0),
+        check_log(&overfull("3.01", 9), 3.0),
         [Refusal::Overfull {
             line: Some(9),
             pt: 3.01
@@ -80,13 +80,13 @@ fn a_line_overflowing_past_the_limit_refuses_with_its_size_and_line() {
         overfull("7", 50)
     );
     assert_eq!(
-        check_log(&log, "en", 3.0),
+        check_log(&log, 3.0),
         [Refusal::Overfull {
             line: Some(34),
             pt: 12.25
         }]
     );
-    assert_eq!(check_log(&overfull("2", 1), "en", 1.5).len(), 1);
+    assert_eq!(check_log(&overfull("2", 1), 1.5).len(), 1);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn an_overfull_line_in_an_alignment_or_without_a_line_still_counts() {
                Overfull \\hbox (6pt too wide) detected at line 77\n\
                Overfull \\hbox (junkpt too wide)\n";
     assert_eq!(
-        check_log(log, "en", 3.0),
+        check_log(log, 3.0),
         [Refusal::Overfull {
             line: None,
             pt: 6.0
@@ -103,20 +103,69 @@ fn an_overfull_line_in_an_alignment_or_without_a_line_still_counts() {
     );
 }
 
+/// babel's old warning: no longer what decides (see the next test).
 const NO_SPANISH: &str = "Package babel Warning: No hyphenation patterns were preloaded for\n\
                           (babel)                the language `Spanish' into the format.";
 
+fn marker(rules: &str) -> String {
+    format!("(babel) Info: something\n{HYPHENATION_MARKER}{rules}\n[1] (./doc.aux)\n")
+}
+
+fn hyphenation_found(r: Result<(), Failure>) -> Option<Option<String>> {
+    match r {
+        Ok(()) => None,
+        Err(Failure::Hyphenation { found, .. }) => Some(found),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
 #[test]
-fn missing_hyphenation_refuses_for_the_documents_language_only() {
+fn a_language_hyphenated_by_its_own_rules_passes() {
+    for lang in ["es", "ca", "fr", "de", "it", "pt", "en"] {
+        assert_eq!(
+            hyphenation_found(check_hyphenation(&marker("own"), lang)),
+            None,
+            "{lang}"
+        );
+    }
     assert_eq!(
-        check_log(NO_SPANISH, "es", 3.0),
-        [Refusal::Hyphenation {
-            language: "es".into()
-        }]
+        hyphenation_found(check_hyphenation(&marker("english"), "en")),
+        None
     );
-    assert_eq!(check_log(NO_SPANISH, "en", 3.0), []);
-    let far = NO_SPANISH.replace("(babel)", &" ".repeat(200));
-    assert_eq!(check_log(&far, "es", 3.0), []);
+}
+
+#[test]
+fn english_rules_for_another_language_fail_closed() {
+    // What babel does under provide=* when the image lacks a language's
+    // patterns: it falls back to English silently.
+    for lang in ["es", "ca", "fr", "de", "it", "pt"] {
+        assert_eq!(
+            hyphenation_found(check_hyphenation(&marker("english"), lang)),
+            Some(Some("english".into())),
+            "{lang}"
+        );
+    }
+}
+
+#[test]
+fn no_marker_fails_closed_even_without_any_warning() {
+    for log in ["", "This is XeTeX\nOutput written on doc.pdf", NO_SPANISH] {
+        assert_eq!(
+            hyphenation_found(check_hyphenation(log, "es")),
+            Some(None),
+            "{log:?}"
+        );
+    }
+    assert_eq!(hyphenation_found(check_hyphenation("", "en")), Some(None));
+}
+
+#[test]
+fn any_marker_saying_otherwise_fails_and_an_unknown_value_is_not_own() {
+    let log = format!("{}{}", marker("own"), marker("english"));
+    assert!(check_hyphenation(&log, "fr").is_err());
+    assert!(check_hyphenation(&marker("ownish"), "fr").is_err());
+    assert!(check_hyphenation(&marker(""), "fr").is_err());
+    assert!(check_hyphenation(&format!("x {HYPHENATION_MARKER}own"), "fr").is_err());
 }
 
 #[test]
