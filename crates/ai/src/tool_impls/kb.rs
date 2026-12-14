@@ -97,6 +97,10 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
         "links_from": links_from,
         "links_to": links_to,
     });
+    let owner = match &resolution {
+        mae_core::KbResolution::Instance(uuid) => Some(uuid.as_str()),
+        _ => None,
+    };
     if let mae_core::KbResolution::Instance(uuid) = &resolution {
         let inst_name = editor
             .kb
@@ -106,12 +110,26 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
             .unwrap_or("unknown");
         val["instance"] = serde_json::json!(inst_name);
     }
+    val["source_file"] = source_file_json(editor, id, owner);
     Ok(Some(val))
+}
+
+/// The `source_file` field a KB read reports: the node's `.org` file, or
+/// `null` when it has none or it is not known here (R5/R1c of
+/// docs/research/126-agent-tool-usage-study.md: an agent that has a node and
+/// wants its file should not have to grep for the id).
+fn source_file_json(editor: &Editor, id: &str, instance: Option<&str>) -> serde_json::Value {
+    match editor.kb_source_file_of(id, instance) {
+        Some(p) => serde_json::json!(p.to_string_lossy()),
+        None => serde_json::Value::Null,
+    }
 }
 
 /// A node read from one named KB. `anchor` is present only when the id asked
 /// for names a place inside the node rather than the node.
-fn scoped_json(s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
+fn scoped_json(editor: &Editor, s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
+    let instance = (!kb.eq_ignore_ascii_case("local")).then_some(kb);
+    let source_file = source_file_json(editor, &s.node.id, instance);
     let mut v = serde_json::json!({
         "id": s.node.id,
         "title": s.node.title,
@@ -121,6 +139,7 @@ fn scoped_json(s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
         "links_from": s.links_from,
         "links_to": s.links_to,
         "instance": kb,
+        "source_file": source_file,
     });
     if let Some(anchor) = s.anchor {
         v["anchor"] = serde_json::json!(anchor);
@@ -134,7 +153,9 @@ pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<Strin
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let found = match args.get("kb").and_then(|v| v.as_str()) {
-        Some(kb) => editor.kb_get_in(kb, id)?.map(|s| scoped_json(s, kb)),
+        Some(kb) => editor
+            .kb_get_in(kb, id)?
+            .map(|s| scoped_json(editor, s, kb)),
         // An id no tier holds as a node may name a place inside one (an
         // anchor, ADR-121 D10): it reads as that node, saying so.
         None => match node_json(editor, id)? {
@@ -142,7 +163,7 @@ pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<Strin
             None => match editor.kb_anchor_anywhere(id)? {
                 Some(hit) => editor.kb_get_in(&hit.kb, &hit.node)?.map(|mut s| {
                     s.anchor = hit.anchor;
-                    scoped_json(s, &hit.name)
+                    scoped_json(editor, s, &hit.name)
                 }),
                 None => None,
             },
@@ -273,17 +294,95 @@ impl LinksBackend<'_> {
     /// protect, so it's always kept (mirrors `execute_kb_graph`'s treatment
     /// of missing/dangling BFS nodes).
     pub(crate) fn describe_for_filter(&self, id: &str) -> (Option<String>, bool) {
+        let d = self.describe_link_end(id);
+        (d.instance, d.is_seed)
+    }
+
+    /// Everything a link tool reports about one end of a link, plus whether
+    /// it is seed content (for the AI-residency filter). A dangling target
+    /// describes as no title, no kind, no instance, and seed (kept), as in
+    /// [`Self::describe_for_filter`].
+    fn describe_link_end(&self, id: &str) -> LinkEnd {
         use mae_kb::graph_query::GraphNeighbors;
         let described = match self {
             LinksBackend::Query(b) => b.describe(id),
             LinksBackend::InMemory(b) => b.describe(id),
         };
         match described {
-            Some((_, _, instance, is_seed)) => (instance, is_seed),
-            None => (None, true),
+            Some((title, kind, instance, is_seed)) => LinkEnd {
+                title: Some(title),
+                kind: Some(kind),
+                instance,
+                is_seed,
+            },
+            None => LinkEnd {
+                title: None,
+                kind: None,
+                instance: None,
+                is_seed: true,
+            },
         }
     }
 }
+
+/// One end of a link, as [`LinksBackend::describe_link_end`] reads it.
+struct LinkEnd {
+    title: Option<String>,
+    kind: Option<String>,
+    instance: Option<String>,
+    is_seed: bool,
+}
+
+/// The link list `kb_links_from`/`kb_links_to` return: each linked id under
+/// `end_key` (`dst` or `src`), with its title, kind, instance and source file
+/// (R5 of docs/research/126-agent-tool-usage-study.md: id-only links cost a
+/// `kb_get` per link, so agents grepped instead).
+///
+/// @ai-caution: [security] The AI-residency filter runs FIRST, on every
+/// link, exactly as before this enrichment existed; only what survives it is
+/// described. Enriching before filtering would put a restricted KB's titles
+/// into the answer.
+fn links_json(
+    editor: &Editor,
+    requester_provider: Option<&str>,
+    raw: Vec<(String, Option<String>)>,
+    end_key: &str,
+) -> Result<String, String> {
+    let backend = links_backend(editor);
+    let described: Vec<(String, Option<String>, LinkEnd)> = raw
+        .into_iter()
+        .map(|(id, rel_type)| {
+            let end = backend.describe_link_end(&id);
+            (id, rel_type, end)
+        })
+        .collect();
+    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
+        editor,
+        requester_provider,
+        described,
+        |(_, _, end)| end.instance.as_deref(),
+        |(_, _, end)| end.is_seed,
+    );
+    let links: Vec<serde_json::Value> = filtered
+        .into_iter()
+        .map(|(id, rel_type, end)| {
+            let mut v = serde_json::json!({
+                (end_key): id,
+                "title": end.title,
+                "kind": end.kind,
+                "instance": end.instance,
+                "source_file": source_file_json(editor, &id, end.instance.as_deref()),
+            });
+            if let Some(rel_type) = rel_type {
+                v["rel_type"] = serde_json::json!(rel_type);
+            }
+            v
+        })
+        .collect();
+    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
+}
+
+impl LinksBackend<'_> {}
 
 pub(crate) fn links_backend(editor: &Editor) -> LinksBackend<'_> {
     if let Some(q) = editor.kb.query_layer() {
@@ -369,31 +468,7 @@ pub fn execute_kb_links_from(
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let raw = links_from_raw(editor, id, kb_arg(args))?;
-
-    let backend = links_backend(editor);
-    let enriched: Vec<(String, Option<String>, Option<String>, bool)> = raw
-        .into_iter()
-        .map(|(dst, rel_type)| {
-            let (instance, is_seed) = backend.describe_for_filter(&dst);
-            (dst, rel_type, instance, is_seed)
-        })
-        .collect();
-    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
-        editor,
-        requester_provider,
-        enriched,
-        |(_, _, instance, _)| instance.as_deref(),
-        |(_, _, _, is_seed)| *is_seed,
-    );
-
-    let links: Vec<serde_json::Value> = filtered
-        .into_iter()
-        .map(|(dst, rel_type, _, _)| match rel_type {
-            Some(rel_type) => serde_json::json!({ "dst": dst, "rel_type": rel_type }),
-            None => serde_json::json!({ "dst": dst }),
-        })
-        .collect();
-    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
+    links_json(editor, requester_provider, raw, "dst")
 }
 
 /// Incoming links of `id` as `(src, rel_type)`: within the KB `kb` names, or,
@@ -455,31 +530,7 @@ pub fn execute_kb_links_to(
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let raw = links_to_raw(editor, id, kb_arg(args))?;
-
-    let backend = links_backend(editor);
-    let enriched: Vec<(String, Option<String>, Option<String>, bool)> = raw
-        .into_iter()
-        .map(|(src, rel_type)| {
-            let (instance, is_seed) = backend.describe_for_filter(&src);
-            (src, rel_type, instance, is_seed)
-        })
-        .collect();
-    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
-        editor,
-        requester_provider,
-        enriched,
-        |(_, _, instance, _)| instance.as_deref(),
-        |(_, _, _, is_seed)| *is_seed,
-    );
-
-    let links: Vec<serde_json::Value> = filtered
-        .into_iter()
-        .map(|(src, rel_type, _, _)| match rel_type {
-            Some(rel_type) => serde_json::json!({ "src": src, "rel_type": rel_type }),
-            None => serde_json::json!({ "src": src }),
-        })
-        .collect();
-    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
+    links_json(editor, requester_provider, raw, "src")
 }
 
 /// The ranked related nodes of `id`: within the KB `kb` names, else federated
@@ -6746,3 +6797,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "kb_agent_reads_tests.rs"]
+mod agent_reads_tests;

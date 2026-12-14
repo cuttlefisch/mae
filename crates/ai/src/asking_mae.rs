@@ -27,7 +27,7 @@ pub const ASKING_MAE: &[AskingMaeRow] = &[
         hint: "",
     },
     AskingMaeRow {
-        question: "a node by id",
+        question: "a node by id, with its source file",
         tool: "kb_get",
         hint: "",
     },
@@ -64,7 +64,7 @@ pub const ASKING_MAE: &[AskingMaeRow] = &[
     AskingMaeRow {
         question: "a file's lines",
         tool: "file_read",
-        hint: "",
+        hint: "offset, limit",
     },
 ];
 
