@@ -277,10 +277,12 @@ async fn an_e2e_kb_is_refused() {
     assert_eq!(kb_ids(&my.to_string()), Vec::<String>::new());
 }
 
-/// A binding flagged `agent` never reads through a grant; flagged `person`, it
-/// does; a member keeps its own role, never lowered to the grant's.
+/// Binding a key never removes a grant's reads: the sign-in reads before it
+/// binds, after it binds (flagged `agent`, the default), and flagged
+/// `person`; a daemon-issued token for the same key never does; a member
+/// keeps its own role, never lowered to the grant's.
 #[tokio::test]
-async fn an_agent_never_matches_and_a_member_keeps_its_role() {
+async fn binding_never_removes_reads_and_a_member_keeps_its_role() {
     let mut w = world(&["alice", "bob"]).await;
     let alice_key = Identity::generate("alice").fingerprint();
     w.bindings
@@ -291,7 +293,13 @@ async fn an_agent_never_matches_and_a_member_keeps_its_role() {
         (agent.credential, agent.kind),
         (Credential::IdpBound, PrincipalKind::Agent)
     );
-    assert!(refused(&get(&w, &agent, "kb-open").await));
+    let got = get(&w, &agent, "kb-open").await;
+    assert_eq!(got["result"]["title"], "Hello", "{got}");
+    let self_issued = ValidatedPrincipal {
+        credential: Credential::SelfIssued,
+        ..agent.clone()
+    };
+    assert!(refused(&get(&w, &self_issued, "kb-open").await));
 
     let sel = Selector::Fingerprint(alice_key.clone());
     w.bindings

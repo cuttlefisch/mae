@@ -586,8 +586,9 @@ reads that file on a timer.
 - **Only to an identity-provider sign-in**, matched on the token's `iss` and subject byte for byte:
   no trailing-slash or case folding, so `https://idp.example/` and `https://idp.example` are two
   issuers. The subject is the claim `oauth.principal_claim` names (`sub` by default). A
-  daemon-issued token never matches, nor a binding flagged `agent`; one flagged `person` does. A
-  member keeps its own role: a grant never lowers an editor to a reader.
+  daemon-issued token never matches. A sign-in matches whether or not it has bound a key, and
+  whatever the binding's kind, so binding a key never takes a grant's reads away. A member keeps
+  its own role: a grant never lowers an editor to a reader.
 - **Never on an E2E KB**, and never a write, an upload, a review act, an approval or
   administration.
 
