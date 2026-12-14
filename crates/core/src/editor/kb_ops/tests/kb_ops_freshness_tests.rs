@@ -221,9 +221,13 @@ fn registration_takes_only_the_canonical_copy() {
         .get("test-note-1")
         .unwrap();
     assert_eq!(node.title, "Note One");
+    // Compared canonical: registration canonicalizes the KB's root (macOS
+    // `/var` -> `/private/var`, Windows `\\?\` and long names), so the raw
+    // temp path is the same file under another name.
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap();
     assert_eq!(
-        node.source_file.as_deref(),
-        Some(dir.path().join("note1.org").as_path())
+        node.source_file.as_deref().map(canon),
+        Some(canon(&dir.path().join("note1.org")))
     );
 }
 
