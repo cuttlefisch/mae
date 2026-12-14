@@ -165,3 +165,41 @@ fn maeignore_overrides_and_gitignore_negation_does_not_unhide() {
     // A hidden file not named by the override stays out.
     assert!(!scope.contains(&r.join("notes/.hidden.org")));
 }
+
+/// Review finding: a file-glob negation must not re-include a file under an
+/// excluded directory (git's rule). Before the parent check, `contains` said
+/// yes while the walk never entered the directory — so the recursive watcher
+/// (FSEvents, Windows) would have taken worktree edits.
+#[test]
+fn a_file_negation_does_not_reach_into_an_excluded_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::write(r.join(".gitignore"), "worktrees/\n!*.org\n").unwrap();
+    touch(r, "worktrees/w/a.org");
+    touch(r, "n.org");
+    let (scope, files) = OrgScope::build(r);
+    assert_eq!(rels(r, &files), vec!["n.org"]);
+    assert!(!scope.contains(&r.join("worktrees/w/a.org")));
+    assert!(!scope.contains_dir(&r.join("worktrees/w")));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_directory_is_counted() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    touch(r, "ok.org");
+    touch(r, "locked/x.org");
+    fs::set_permissions(r.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    let (files, errors) = org_files_checked(r);
+    fs::set_permissions(r.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    // Root bypasses permissions; the case only means something as a user.
+    if errors == 0 && files.len() == 2 {
+        return;
+    }
+    assert!(
+        errors > 0,
+        "a directory the walk could not read went uncounted"
+    );
+}

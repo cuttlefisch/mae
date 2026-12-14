@@ -37,23 +37,47 @@ fn registered(dir: &std::path::Path) -> (Editor, tempfile::TempDir, String) {
     (editor, tmp, uuid)
 }
 
+/// A watcher on an empty scratch directory: the instance has a watcher (the
+/// drain only visits watched instances) that will never deliver an event of
+/// its own, so what the test puts in the backlog is all there is.
+fn silence_watcher(editor: &mut Editor, uuid: &str) -> tempfile::TempDir {
+    let quiet = tempfile::tempdir().unwrap();
+    let w = mae_kb::watch::OrgDirWatcher::new(quiet.path()).unwrap();
+    editor.kb.watchers.insert(uuid.to_string(), w);
+    quiet
+}
+
 /// R1b. A `git checkout` rewrites hundreds of files at once. The drain applied
 /// the first `kb_max_drain_events` and dropped the rest, counting them only.
+/// Deterministic: the changes go straight into the backlog (no OS events, no
+/// clock), and ticks run until it is empty under an iteration cap.
 #[test]
 fn a_burst_larger_than_a_tick_is_applied_in_full() {
     let dir = create_test_org_dir();
     let (mut editor, _tmp, uuid) = registered(dir.path());
+    let _quiet = silence_watcher(&mut editor, &uuid);
     const N: usize = 1000;
+    let backlog = editor.kb.watch_backlog.entry(uuid.clone()).or_default();
     for i in 0..N {
-        std::fs::write(
-            dir.path().join(format!("burst-{i}.org")),
-            note(&format!("burst-{i}"), &format!("Burst {i}")),
-        )
-        .unwrap();
+        let p = dir.path().join(format!("burst-{i}.org"));
+        std::fs::write(&p, note(&format!("burst-{i}"), &format!("Burst {i}"))).unwrap();
+        backlog.push_back(mae_kb::watch::OrgChange::Upserted(p));
     }
-    let all = tick_until(&mut editor, 60, |e| {
-        (0..N).all(|i| e.kb.instances[&uuid].get(&format!("burst-{i}")).is_some())
-    });
+    let mut ticks = 0;
+    while editor
+        .kb
+        .watch_backlog
+        .get(&uuid)
+        .is_some_and(|b| !b.is_empty())
+    {
+        editor.drain_kb_watchers();
+        ticks += 1;
+        assert!(ticks < 100_000, "the backlog never drained");
+    }
+    assert!(
+        ticks >= N / 100,
+        "the tick cap was not exercised ({ticks} ticks)"
+    );
     let missing = (0..N)
         .filter(|i| {
             editor.kb.instances[&uuid]
@@ -61,10 +85,44 @@ fn a_burst_larger_than_a_tick_is_applied_in_full() {
                 .is_none()
         })
         .count();
-    assert!(all, "{missing} of {N} files never reached the KB");
+    assert_eq!(missing, 0, "{missing} of {N} changes never reached the KB");
     // And the store, not only the mirror: a restart reads the store.
     let store = editor.kb.instance_stores[&uuid].clone();
     assert!(store.get_node("burst-999").unwrap().is_some());
+}
+
+/// The OS dropped events (inotify's queue overflowed): the watcher reports
+/// `Rescan`, and the editor re-reads the directory. Before, the overflow
+/// event was routed to no one and the changes were lost until a restart.
+#[test]
+fn a_rescan_re_reads_the_directory() {
+    let dir = create_test_org_dir();
+    let (mut editor, _tmp, uuid) = registered(dir.path());
+    let _quiet = silence_watcher(&mut editor, &uuid);
+    // Changes no event will report.
+    std::fs::write(
+        dir.path().join("note1.org"),
+        note("test-note-1", "Lost Edit"),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("lost.org"), note("lost-add", "Lost Add")).unwrap();
+    editor
+        .kb
+        .watch_backlog
+        .entry(uuid.clone())
+        .or_default()
+        .push_back(mae_kb::watch::OrgChange::Rescan);
+    assert!(
+        tick_until(&mut editor, 30, |e| {
+            e.kb.catching_up.is_empty()
+                && title_of(e, &uuid, "test-note-1").as_deref() == Some("Lost Edit")
+        }),
+        "a rescan did not re-read the directory"
+    );
+    assert_eq!(
+        title_of(&editor, &uuid, "lost-add").as_deref(),
+        Some("Lost Add")
+    );
 }
 
 /// R1. After a restart no KB was watched, and an edit made while the editor
@@ -237,10 +295,39 @@ fn coalescing_keeps_an_upsert_that_follows_a_removal() {
         .map(|c| match c {
             OrgChange::Upserted(p) => format!("U:{}", p.display()),
             OrgChange::Removed(ids) => format!("R:{}", ids.join(",")),
+            OrgChange::Rescan => "S".to_string(),
         })
         .collect();
     assert_eq!(
         kinds,
         vec!["U:/kb/a.org", "U:/kb/b.org", "R:a", "U:/kb/a.org"]
     );
+}
+
+/// Review finding: unregistering while the startup catch-up runs must not
+/// bring the KB back when the import lands.
+#[test]
+fn a_catch_up_landing_after_unregister_does_not_resurrect_the_kb() {
+    let dir = create_test_org_dir();
+    let (mut editor, _tmp, uuid) = registered(dir.path());
+    editor.kb.watchers.clear();
+    editor.kb_queue_startup_watch();
+    editor.drain_kb_startup_watch();
+    assert!(editor.kb.catching_up.contains(&uuid));
+    editor.kb_unregister("Fresh");
+    assert!(tick_until(&mut editor, 30, |e| e.kb.catching_up.is_empty()));
+    assert!(!editor.kb.instances.contains_key(&uuid), "the KB came back");
+}
+
+/// Review finding: detaching while the catch-up imports files into the store
+/// would let that import write over the store that just became the truth.
+#[test]
+fn detaching_is_refused_while_the_catch_up_runs() {
+    let dir = create_test_org_dir();
+    let (mut editor, _tmp, uuid) = registered(dir.path());
+    editor.kb.catching_up.insert(uuid.clone());
+    let refused =
+        editor.kb_set_ingest_policy("Fresh", mae_kb::federation::IngestPolicy::StoreIsTruth);
+    assert!(refused.is_err(), "detached mid catch-up");
+    editor.kb.catching_up.remove(&uuid);
 }

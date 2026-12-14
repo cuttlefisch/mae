@@ -20,6 +20,8 @@
 //!         mae_kb::watch::OrgChange::Removed(ids) => {
 //!             for id in ids { kb.remove(&id); }
 //!         }
+//!         // Events were lost (the OS queue overflowed): re-read the directory.
+//!         mae_kb::watch::OrgChange::Rescan => kb.ingest_org_dir("/tmp/notes"),
 //!     }
 //! }
 //! drop(watcher);
@@ -63,6 +65,10 @@ pub enum OrgChange {
     /// A single org file may host multiple org-roam nodes (one per
     /// heading with an `:ID:` drawer), so removal is a list.
     Removed(Vec<String>),
+    /// The OS dropped events (inotify's queue overflowed, FSEvents asked for
+    /// a rescan): which files changed is unknown, so the caller must re-read
+    /// the whole directory. Never silently ignored — that loses changes.
+    Rescan,
 }
 
 /// Identifies one registration on the [`SharedDirWatcher`].
@@ -286,13 +292,7 @@ impl SharedDirWatcher {
         let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
         for res in incoming {
             match res {
-                Ok(ev) => {
-                    for id in Self::targets(&routes, &ev.paths) {
-                        if let Some(reg) = routes.regs.get_mut(&id) {
-                            reg.queue.push_back(ev.clone());
-                        }
-                    }
-                }
+                Ok(ev) => Self::route(&mut routes, ev),
                 Err(err) => {
                     // A `notify` error carrying paths belongs to whoever owns
                     // those paths; a watcher-level error (no paths) affects
@@ -312,6 +312,24 @@ impl SharedDirWatcher {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Queue one event for the registrations it belongs to.
+    ///
+    /// An overflow carries no path (notify emits a bare `Rescan` event), so
+    /// routing by path would hand it to nobody and the lost changes would
+    /// never be recovered: every registration gets it.
+    fn route(routes: &mut Routes, ev: Event) {
+        let ids: Vec<RegId> = if ev.paths.is_empty() && ev.need_rescan() {
+            routes.regs.keys().copied().collect()
+        } else {
+            Self::targets(routes, &ev.paths)
+        };
+        for id in ids {
+            if let Some(reg) = routes.regs.get_mut(&id) {
+                reg.queue.push_back(ev.clone());
             }
         }
     }
@@ -484,6 +502,7 @@ impl OrgDirWatcher {
         let scope = &self.scope;
         let walker = walkdir::WalkDir::new(d)
             .follow_links(false)
+            .follow_root_links(false)
             .into_iter()
             .filter_entry(|e| !e.file_type().is_dir() || scope.contains_dir(e.path()));
         for entry in walker.filter_map(|e| e.ok()) {
@@ -555,12 +574,22 @@ impl OrgDirWatcher {
     pub fn drain(&self) -> Vec<OrgChange> {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+        let mut rescan = false;
         for ev in self.core.take_events(self.id) {
+            if ev.need_rescan() {
+                rescan = true;
+                continue;
+            }
             match ev.kind {
                 EventKind::Create(_) | EventKind::Modify(_) => {
                     for p in ev.paths {
                         let p = normalize_path(&p);
-                        if p.is_dir() {
+                        // `symlink_metadata`: a symlink to a directory is never
+                        // adopted (the importers do not follow links either).
+                        let is_real_dir = std::fs::symlink_metadata(&p)
+                            .map(|m| m.file_type().is_dir())
+                            .unwrap_or(false);
+                        if is_real_dir {
                             // Only a directory not yet watched is new; an event on a
                             // watched one (attributes, mtime) must not re-ingest its
                             // whole subtree.
@@ -612,6 +641,9 @@ impl OrgDirWatcher {
                 }
                 _ => {}
             }
+        }
+        if rescan {
+            changes.push(OrgChange::Rescan);
         }
         changes
     }

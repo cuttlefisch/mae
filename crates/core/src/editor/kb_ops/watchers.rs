@@ -230,6 +230,7 @@ impl Editor {
             self.kb.instances.remove(&uuid);
             self.kb.instance_stores.remove(&uuid);
             self.kb.watchers.remove(&uuid);
+            self.kb.watch_backlog.remove(&uuid);
             changed_any = true;
         }
         self.kb.registry = fresh;
@@ -323,6 +324,7 @@ impl Editor {
         let uuids: Vec<String> = self.kb.watchers.keys().cloned().collect();
         let mut changed = false;
         let mut total_processed: usize = 0;
+        let mut rescans: Vec<String> = Vec::new();
 
         'instances: for uuid in uuids {
             // Move what the watcher saw into this instance's backlog first, so
@@ -408,6 +410,16 @@ impl Editor {
                         changed = true;
                         total_processed += 1;
                     }
+                    mae_kb::watch::OrgChange::Rescan => {
+                        // Lost events: what is queued is incomplete anyway, and
+                        // the re-read covers it.
+                        if let Some(b) = self.kb.watch_backlog.get_mut(&uuid) {
+                            b.clear();
+                        }
+                        rescans.push(uuid.clone());
+                        total_processed += 1;
+                        continue 'instances;
+                    }
                     mae_kb::watch::OrgChange::Removed(ids) => {
                         if self.kb.instances.contains_key(&uuid) {
                             if let Some(kb) = self.kb.instances.get_mut(&uuid) {
@@ -426,6 +438,10 @@ impl Editor {
                     }
                 }
             }
+        }
+
+        for uuid in rescans {
+            self.kb_request_rescan(&uuid);
         }
 
         // Record timing in both watcher stats and perf stats
@@ -665,7 +681,7 @@ pub(crate) fn coalesce_into(
             OrgChange::Upserted(p) => {
                 waiting.insert(p.clone());
             }
-            OrgChange::Removed(_) => waiting.clear(),
+            OrgChange::Removed(_) | OrgChange::Rescan => waiting.clear(),
         }
     }
     for change in fresh {
@@ -675,7 +691,7 @@ pub(crate) fn coalesce_into(
                     continue;
                 }
             }
-            OrgChange::Removed(_) => waiting.clear(),
+            OrgChange::Removed(_) | OrgChange::Rescan => waiting.clear(),
         }
         backlog.push_back(change);
     }

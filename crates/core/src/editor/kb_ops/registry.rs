@@ -665,6 +665,7 @@ impl Editor {
                 self.kb.instances.remove(&uuid);
                 self.kb.instance_stores.remove(&uuid);
                 self.kb.watchers.remove(&uuid);
+                self.kb.watch_backlog.remove(&uuid);
                 // Rebuild query layer without the removed instance.
                 self.kb.rebuild_query_layer();
                 self.set_status(format!("KB instance '{}' unregistered", name_or_uuid));
@@ -1990,6 +1991,18 @@ impl Editor {
         name_or_uuid: &str,
         policy: mae_kb::federation::IngestPolicy,
     ) -> Result<String, String> {
+        // Detaching while the startup catch-up is still importing files into
+        // the store would let that import write over a store that has just
+        // become the KB's truth (`catch_up`'s caution).
+        if let Some(inst) = self.kb.registry.find(name_or_uuid) {
+            if self.kb.catching_up.contains(&inst.uuid) {
+                return Err(format!(
+                    "KB '{}' is still catching up with its files after startup; \
+                     try again in a moment (kb_sync_status shows `catching_up`)",
+                    inst.name
+                ));
+            }
+        }
         // A system KB's truth is the binary, not an org dir — so "detached" is
         // not a state it can be in. It has no `KbInstance` and therefore nowhere
         // to record a policy, and the corpus is rebuilt from the embedded

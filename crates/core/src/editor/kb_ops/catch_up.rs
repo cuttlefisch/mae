@@ -87,14 +87,62 @@ impl Editor {
                 jobs.push((uuid, inst.org_dir.clone(), store));
             }
         }
+        self.kb_spawn_catch_up(jobs);
+    }
+
+    /// Re-read an instance's whole directory because its watcher lost events
+    /// (`OrgChange::Rescan`: the OS queue overflowed). Same off-thread catch-up
+    /// as startup, and the same hold on the instance's backlog.
+    pub(crate) fn kb_request_rescan(&mut self, uuid: &str) {
+        if self.kb.catching_up.contains(uuid) {
+            // The running catch-up started before the lost events, so it may
+            // not cover them: run again once it lands.
+            self.kb.rescan_after_catch_up.insert(uuid.to_string());
+            return;
+        }
+        let Some(inst) = self.kb.registry.find_by_uuid(uuid).cloned() else {
+            return;
+        };
+        let Some(store) = self.kb.instance_stores.get(uuid).cloned() else {
+            self.set_status(format!(
+                "KB '{}' missed file changes (the watcher's queue overflowed): run :kb-reimport {}",
+                inst.name, inst.name
+            ));
+            return;
+        };
+        tracing::warn!(kb = %inst.name, "KB watcher lost events; re-reading the directory");
+        self.kb.catching_up.insert(uuid.to_string());
+        self.kb_spawn_catch_up(vec![(uuid.to_string(), inst.org_dir.clone(), store)]);
+    }
+
+    /// Run catch-up jobs on a worker thread, results to the one channel.
+    ///
+    /// The channel lives as long as the editor, so a second catch-up never
+    /// orphans the first's results. A job that panics still reports, as an
+    /// error, so its instance's hold is always released.
+    fn kb_spawn_catch_up(
+        &mut self,
+        jobs: Vec<(
+            String,
+            std::path::PathBuf,
+            std::sync::Arc<mae_kb::CozoKbStore>,
+        )>,
+    ) {
         if jobs.is_empty() {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.kb.catch_up_rx = Some(rx);
+        if self.kb.catch_up_tx.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.kb.catch_up_tx = Some(tx);
+            self.kb.catch_up_rx = Some(rx);
+        }
+        let tx = self.kb.catch_up_tx.clone().expect("set above");
         std::thread::spawn(move || {
             for (uuid, org_dir, store) in jobs {
-                let outcome = catch_up_one(&org_dir, &store);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    catch_up_one(&org_dir, &store)
+                }))
+                .unwrap_or_else(|_| Err("the catch-up import panicked".to_string()));
                 // A closed receiver means the editor shut down first.
                 if tx.send(CatchUpResult { uuid, outcome }).is_err() {
                     return;
@@ -110,26 +158,27 @@ impl Editor {
         let Some(rx) = self.kb.catch_up_rx.as_ref() else {
             return;
         };
-        let mut landed = Vec::new();
-        loop {
-            match rx.try_recv() {
-                Ok(r) => landed.push(r),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    // The thread is done (or died): nothing is still owed, so
-                    // release every held instance rather than hold it forever.
-                    self.kb.catch_up_rx = None;
-                    self.kb.catching_up.clear();
-                    break;
-                }
-            }
-        }
+        // The editor holds the sender, so the channel never disconnects; a
+        // job that panicked still sent its (error) result.
+        let landed: Vec<CatchUpResult> = rx.try_iter().collect();
         if landed.is_empty() {
             return;
         }
         let mut changed = 0usize;
         for CatchUpResult { uuid, outcome } in landed {
             self.kb.catching_up.remove(&uuid);
+            // The instance may have been unregistered or detached while the
+            // import ran: its result must not resurrect or overwrite it.
+            let still_live = self
+                .kb
+                .registry
+                .find_by_uuid(&uuid)
+                .is_some_and(|i| i.allows_ingest())
+                && self.kb.instance_stores.contains_key(&uuid);
+            if !still_live {
+                self.kb.watch_backlog.remove(&uuid);
+                continue;
+            }
             let name = self
                 .kb
                 .registry
@@ -150,7 +199,12 @@ impl Editor {
                         removed = report.nodes_removed,
                         "KB caught up with its files"
                     );
-                    if report.nodes_removed > 0 {
+                    if let Some(why) = &report.removal_skipped {
+                        self.set_status(format!(
+                            "KB '{name}' caught up, but removed nothing: {why}. \
+                             Run :kb-reimport {name} once the directory is readable"
+                        ));
+                    } else if report.nodes_removed > 0 {
                         self.set_status(format!(
                             "KB '{name}' caught up with its files: {} node(s) removed \
                              (deleted, or now outside the KB's scope — see .maeignore)",
@@ -171,6 +225,10 @@ impl Editor {
         if changed > 0 {
             self.kb.rebuild_query_layer();
             self.fire_hook("after-kb-change");
+        }
+        let again: Vec<String> = self.kb.rescan_after_catch_up.drain().collect();
+        for uuid in again {
+            self.kb_request_rescan(&uuid);
         }
     }
 

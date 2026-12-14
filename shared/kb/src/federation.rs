@@ -1371,6 +1371,9 @@ pub struct ImportReport {
     /// `.org` files that produced NO node and were recorded by no counter — the
     /// unaccounted delta. See [`unaccounted`](Self::unaccounted).
     pub unaccounted_files: Vec<PathBuf>,
+    /// Why a `Sync` pass removed nothing although files looked vanished:
+    /// the directory listing could not be trusted. `None` when removal ran.
+    pub removal_skipped: Option<String>,
 }
 
 impl ImportReport {
@@ -1659,7 +1662,9 @@ pub fn import_org_dir_to_store(
     // produced earlier: that is how a KB sheds scratch copies and worktrees.
     let mut visited_files = std::collections::HashSet::new();
 
-    for path in crate::org_tree::org_files(org_dir) {
+    let (listing, walk_errors) = crate::org_tree::org_files_checked(org_dir);
+    let listed_nothing = listing.is_empty();
+    for path in listing {
         let path = path.as_path();
         census.push(path.to_path_buf()); // see `reconcile_census`
 
@@ -1773,7 +1778,25 @@ pub fn import_org_dir_to_store(
         report.path_to_ids.push((path.to_path_buf(), file_node_ids));
     }
 
-    if matches!(mode, IngestMode::Full | IngestMode::Sync) {
+    // `Sync` runs unattended (the editor's startup catch-up, the daemon's
+    // watcher). A listing with gaps — an unreadable directory — or an empty
+    // listing while the store still tracks files — an unmounted or emptied
+    // root — would read as "every file was deleted". Refuse to remove on it
+    // and say so; an explicit `Full` re-import is the user's call.
+    let untrusted_listing = matches!(mode, IngestMode::Sync)
+        && (walk_errors > 0
+            || (listed_nothing
+                && store
+                    .list_source_files()
+                    .map(|f| !f.is_empty())
+                    .unwrap_or(true)));
+    if untrusted_listing {
+        report.removal_skipped = Some(if walk_errors > 0 {
+            format!("{walk_errors} entries under the KB's directory could not be read")
+        } else {
+            "the KB's directory holds no org files, but the store tracks some".to_string()
+        });
+    } else if matches!(mode, IngestMode::Full | IngestMode::Sync) {
         report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
     }
     // A bulk write: fold the WAL back now rather than at the store's next

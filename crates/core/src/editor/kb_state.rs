@@ -282,8 +282,13 @@ pub struct KbContext {
     /// events wait in `watch_backlog` until it lands, so a change seen during
     /// the import is applied after it, never overwritten by it.
     pub catching_up: HashSet<String>,
-    /// Results of the off-thread catch-up, one per instance.
+    /// Results of the off-thread catch-up, one per instance. Created with
+    /// `catch_up_tx` on first use and kept for the editor's life.
     pub catch_up_rx: Option<std::sync::mpsc::Receiver<crate::editor::kb_ops::CatchUpResult>>,
+    pub catch_up_tx: Option<std::sync::mpsc::Sender<crate::editor::kb_ops::CatchUpResult>>,
+    /// Instances whose watcher lost events while a catch-up was already
+    /// running: re-read again once it lands.
+    pub rescan_after_catch_up: HashSet<String>,
     /// Run the startup catch-up at all (`kb_startup_catch_up`).
     pub startup_catch_up: bool,
     /// KB watcher: cumulative statistics.
@@ -812,6 +817,8 @@ impl KbContext {
             pending_catch_up: std::collections::VecDeque::new(),
             catching_up: HashSet::new(),
             catch_up_rx: None,
+            catch_up_tx: None,
+            rescan_after_catch_up: HashSet::new(),
             startup_catch_up: true,
             watcher_stats: KbWatcherStats::default(),
             capture_state: None,

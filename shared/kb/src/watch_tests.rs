@@ -434,9 +434,80 @@ mod tests {
             .iter()
             .filter_map(|c| match c {
                 OrgChange::Upserted(p) => Some(p.strip_prefix(&root).unwrap().to_path_buf()),
-                OrgChange::Removed(_) => None,
+                OrgChange::Removed(_) | OrgChange::Rescan => None,
             })
             .collect();
         assert_eq!(paths, vec![PathBuf::from("notes/real.org")]);
+    }
+
+    /// Review finding: a symlink to a directory created under the KB must not
+    /// be adopted and followed (the importers never follow links): its target's
+    /// files are not the KB's, and its tree could exhaust the watch limit.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_directory_symlink_is_not_followed() {
+        let tmp = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        std::fs::create_dir_all(outside.path().join("deep")).unwrap();
+        std::fs::write(outside.path().join("deep/foreign.org"), SAMPLE).unwrap();
+        let root = normalize_path(tmp.path());
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        let w = OrgDirWatcher::with_mode(&root, true).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("notes/link")).unwrap();
+        std::fs::write(root.join("notes/real.org"), SAMPLE).unwrap();
+        let mut got = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            got.extend(w.drain());
+            if got
+                .iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("real.org")))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        got.extend(w.drain());
+        assert!(
+            !got.iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("foreign.org"))),
+            "a file behind a directory symlink was reported: {got:?}"
+        );
+        let watched = w.dirs.as_ref().unwrap().lock().unwrap().len();
+        assert_eq!(watched, 1, "the symlink's target tree was watched");
+    }
+
+    /// An inotify overflow arrives as one event with no path and the rescan
+    /// flag. Routed by path it reached no registration, so the changes it
+    /// stands for were lost for good. Every registration must get it.
+    #[test]
+    fn an_overflow_reaches_every_registration() {
+        let mut routes = routes_over(&[("/kb/a", 1), ("/kb/b", 2)]);
+        let overflow = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        SharedDirWatcher::route(&mut routes, overflow);
+        for id in [1, 2] {
+            assert_eq!(
+                routes.regs[&id].queue.len(),
+                1,
+                "registration {id} missed it"
+            );
+        }
+    }
+
+    /// ...and an `OrgDirWatcher` that receives it reports `Rescan`, once.
+    #[test]
+    fn a_rescan_event_becomes_one_rescan_change() {
+        let tmp = TempDir::new().unwrap();
+        let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        {
+            let mut routes = w.core.routes.lock().unwrap();
+            let q = &mut routes.regs.get_mut(&w.id).unwrap().queue;
+            for _ in 0..2 {
+                q.push_back(Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan));
+            }
+        }
+        let got = w.drain();
+        assert_eq!(got.len(), 1);
+        assert!(matches!(got[0], OrgChange::Rescan));
     }
 }

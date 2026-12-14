@@ -65,6 +65,15 @@ impl OrgScope {
     /// the root (not the root itself), sorted: what a watcher that cannot
     /// watch recursively for free (inotify) has to watch.
     pub fn walk(root: &Path) -> (Self, Vec<PathBuf>, Vec<PathBuf>) {
+        let (scope, files, dirs, _) = Self::walk_counting_errors(root);
+        (scope, files, dirs)
+    }
+
+    /// [`walk`](Self::walk), also counting the entries the walk could not
+    /// read (a permission error, a filesystem that went away). A caller that
+    /// removes what it did not see must not trust a listing that has gaps.
+    pub fn walk_counting_errors(root: &Path) -> (Self, Vec<PathBuf>, Vec<PathBuf>, usize) {
+        let mut errors = 0usize;
         let mut dirs = Vec::new();
         let mut scope = OrgScope {
             root: root.to_path_buf(),
@@ -74,7 +83,10 @@ impl OrgScope {
         let mut files = Vec::new();
         let mut walker = walkdir::WalkDir::new(root).follow_links(false).into_iter();
         while let Some(entry) = walker.next() {
-            let Ok(entry) = entry else { continue };
+            let Ok(entry) = entry else {
+                errors += 1;
+                continue;
+            };
             let path = entry.path();
             if entry.depth() == 0 {
                 continue;
@@ -95,7 +107,7 @@ impl OrgScope {
         }
         files.sort();
         dirs.sort();
-        (scope, files, dirs)
+        (scope, files, dirs, errors)
     }
 
     /// The root this rule was built for.
@@ -107,14 +119,31 @@ impl OrgScope {
     /// outside the root. Judged on the path alone, so it also answers for a
     /// file that was just removed.
     pub fn contains(&self, path: &Path) -> bool {
-        is_org_name(path) && !self.excluded(path, false)
+        is_org_name(path) && !self.excluded(path, false) && !self.parent_excluded(path)
+    }
+
+    /// Is any directory between the root and `path` excluded? As in git, a
+    /// file under an excluded directory cannot be brought back by a pattern
+    /// naming the file (`worktrees/` then `!*.org`): the walk never enters
+    /// that directory, and a single-path judgement must agree with it.
+    fn parent_excluded(&self, path: &Path) -> bool {
+        let mut ancestors: Vec<&Path> = path
+            .ancestors()
+            .skip(1)
+            .take_while(|a| *a != self.root && a.starts_with(&self.root))
+            .collect();
+        ancestors.reverse();
+        ancestors.into_iter().any(|a| self.excluded(a, true))
     }
 
     /// Is `path` (a directory) inside the KB's scope — one a watcher should
     /// watch? Judged by the rules loaded when the scope was built: a new
     /// directory's own `.gitignore` counts from the next build.
     pub fn contains_dir(&self, path: &Path) -> bool {
-        path == self.root || (path.starts_with(&self.root) && !self.excluded(path, true))
+        path == self.root
+            || (path.starts_with(&self.root)
+                && !self.excluded(path, true)
+                && !self.parent_excluded(path))
     }
 
     /// Hidden below the root, outside the root, or ignored by a `.gitignore`.
@@ -168,6 +197,13 @@ impl OrgScope {
 /// The in-scope `.org` files under `root`, sorted. See the module docs.
 pub fn org_files(root: &Path) -> Vec<PathBuf> {
     OrgScope::build(root).1
+}
+
+/// [`org_files`], and how many entries under `root` could not be read. Use
+/// this where files missing from the listing are about to be deleted.
+pub fn org_files_checked(root: &Path) -> (Vec<PathBuf>, usize) {
+    let (_, files, _, errors) = OrgScope::walk_counting_errors(root);
+    (files, errors)
 }
 
 fn is_org_name(path: &Path) -> bool {
