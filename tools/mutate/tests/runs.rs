@@ -37,8 +37,9 @@ fn coloured_build_output_is_read_as_a_rebuild_and_judged() {
     // marker matched against the raw bytes saw no rebuild, bumped, rebuilt,
     // and reported every mutant as no result.
     let fx = Fx::committed("coloured", &(caught_a() + &survives_b()));
+    // Built alone: what is under test is the per-mutant build step.
     let out = Out(fx
-        .command(&["run"])
+        .command(&["run", "--no-schemata"])
         .env("CARGO_TERM_COLOR", "always")
         .output()
         .unwrap());
@@ -65,7 +66,8 @@ fn a_build_that_recompiled_nothing_is_rebuilt_not_judged() {
          touch -t 200101010000 src/lib.rs; : > .backdated; fi\n",
     );
     fx.commit("fixture");
-    let out = fx.mutate(&["run"]);
+    // Built alone: what is under test is the per-mutant build step.
+    let out = fx.mutate(&["run", "--no-schemata"]);
     assert!(
         fx.dir.join(".backdated").exists(),
         "the hook must have fired"
@@ -131,7 +133,9 @@ fn a_control_that_runs_no_test_aborts() {
 #[test]
 fn resume_skips_recorded_ids_and_only_reruns_the_named_one() {
     let fx = Fx::committed("resume", &(caught_a() + &survives_b()));
-    fx.mutate(&["run"]);
+    // Built alone, so the healthy control is recorded: a schemata run's
+    // control is its inert check, and records none.
+    fx.mutate(&["run", "--no-schemata"]);
     let first = fx.calls().len();
 
     let out = fx.mutate(&["run"]);

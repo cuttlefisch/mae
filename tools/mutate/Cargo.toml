@@ -12,3 +12,7 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+# Mutant schemata (#1247): a mutant is wrapped only when each anchor is one
+# whole syntax node, found by parsing the file with line/column spans.
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit", "printing"] }
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }

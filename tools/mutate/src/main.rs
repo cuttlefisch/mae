@@ -9,7 +9,11 @@
 //! Usage (from anywhere in the repository):
 //!   mae-mutate --check                      every anchor matches exactly once
 //!   mae-mutate list [selection]             the selected ids
-//!   mae-mutate run  [selection] [--fresh]   control runs, then each mutant
+//!   mae-mutate run  [selection] [--fresh] [--no-schemata]
+//!                                           control runs, then the mutants:
+//!                                           those that wrap built once
+//!                                           (src/schemata.rs), the rest each
+//!                                           built alone
 //! selection: --area A, --only ID[,ID], --since REF, --shard i/N (repeatable
 //! where it makes sense; --root DIR overrides the repository root).
 
@@ -20,6 +24,7 @@ mod git;
 mod journal;
 mod results;
 mod run;
+mod schemata;
 mod select;
 
 use exec::Stop;
@@ -39,6 +44,8 @@ struct Args {
     root: Option<PathBuf>,
     sel: Selection,
     fresh: bool,
+    /// Off: every mutant built alone, as before #1247.
+    no_schemata: bool,
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -47,6 +54,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         root: None,
         sel: Selection::default(),
         fresh: false,
+        no_schemata: false,
     };
     let mut cmd = None;
     let mut it = argv.iter();
@@ -62,6 +70,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--since" => a.sel.since = Some(value()?),
             "--shard" => a.sel.shard = Some(select::parse_shard(&value()?)?),
             "--fresh" => a.fresh = true,
+            "--no-schemata" => a.no_schemata = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -84,7 +93,7 @@ fn main() -> ExitCode {
             }
         },
         Err(e) => {
-            eprintln!("mae-mutate: {e}\nusage: mae-mutate [--root DIR] (--check | list | run) [--area A] [--only ID,..] [--since REF] [--shard i/N] [--fresh]");
+            eprintln!("mae-mutate: {e}\nusage: mae-mutate [--root DIR] (--check | list | run) [--area A] [--only ID,..] [--since REF] [--shard i/N] [--fresh] [--no-schemata]");
             2
         }
     };
@@ -126,6 +135,19 @@ fn real_main(args: Args) -> Result<u8, Stop> {
                 "{} mutants: ids unique, runners known, anchors match once, filters name tests",
                 selected.len()
             );
+            let cargo: Vec<&config::Mutant> = selected
+                .iter()
+                .copied()
+                .filter(|m| !lists.runners[&m.runner].rebuilt.is_empty() && !m.is_equivalent())
+                .collect();
+            let (wrapped, alone) = schemata::report(&root, &cargo);
+            println!(
+                "schemata: {wrapped} of {} cargo mutants build at once; the rest build alone:",
+                cargo.len()
+            );
+            for (reason, n) in alone {
+                println!("  {n}\t{reason}");
+            }
             Ok(0)
         }
         Cmd::List => {
@@ -142,7 +164,15 @@ fn real_main(args: Args) -> Result<u8, Stop> {
         }
         Cmd::Run => {
             exec::check_queue()?;
-            run::run(&root, state, &lists, &selected, &args.sel.only, args.fresh)
+            run::run(
+                &root,
+                state,
+                &lists,
+                &selected,
+                &args.sel.only,
+                args.fresh,
+                !args.no_schemata,
+            )
         }
     }
 }
