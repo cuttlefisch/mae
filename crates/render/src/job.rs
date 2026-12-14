@@ -60,7 +60,17 @@ pub enum Outcome {
 /// The child's whole run. Never panics on a bad input: every way it can
 /// end is an [`Outcome`], which it writes into the job before returning.
 pub fn run(job: &Path, config: &ExportConfig) -> Outcome {
-    close_inherited();
+    if let Err(failure) = close_inherited() {
+        return Outcome::Failed { failure };
+    }
+    // Not dumpable: no process of the same user may trace or read the
+    // child, engines included (they reset it on exec, and are refused
+    // ptrace by the filter besides).
+    #[cfg(target_os = "linux")]
+    // SAFETY: prctl with constant arguments.
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
     let mut out = match outcome_file(job) {
         Ok(f) => f,
         Err(failure) => return Outcome::Failed { failure },
@@ -92,12 +102,32 @@ fn outcome_file(job: &Path) -> Result<fs::File, Failure> {
 
 /// Every descriptor but the standard three is closed before anything runs:
 /// whatever the caller left open (a socket, say) is not the engines'.
-fn close_inherited() {
+/// Where `close_range` is missing (before Linux 5.9, or filtered), each
+/// open descriptor is closed by number instead; one that stays open fails
+/// the job.
+fn close_inherited() -> Result<(), Failure> {
     #[cfg(target_os = "linux")]
-    // SAFETY: close_range(2) on numbers this process does not use: nothing
-    // has been opened yet, and std holds no descriptors of its own.
-    unsafe {
-        libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32);
+    {
+        // SAFETY: close_range(2) on numbers this process does not use:
+        // nothing has been opened yet, and std holds none of its own.
+        if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) } == 0 {
+            return Ok(());
+        }
+    }
+    let open: Vec<i32> = fs::read_dir("/dev/fd")
+        .map_err(|e| Failure::config(format!("/dev/fd: {e}")))?
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in open {
+        // SAFETY: closing a descriptor number; the directory's own, which
+        // is already closed, gives EBADF and is ignored.
+        unsafe { libc::close(fd) };
+    }
+    // SAFETY: fcntl(F_GETFD) only asks whether a number is open.
+    match (3..1024).find(|&fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0) {
+        None => Ok(()),
+        Some(fd) => Err(Failure::config(format!("descriptor {fd} stayed open"))),
     }
 }
 

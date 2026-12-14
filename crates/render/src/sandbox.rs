@@ -153,6 +153,11 @@ mod linux {
         // Leaving the process group would outlive the wall-clock kill.
         libc::SYS_setsid,
         libc::SYS_setpgid,
+        // The engines share the child's Landlock domain, which lets them
+        // trace it: refused, so none can rewrite the child's verdict.
+        libc::SYS_ptrace,
+        libc::SYS_process_vm_readv,
+        libc::SYS_process_vm_writev,
     ];
 
     #[cfg(target_arch = "x86_64")]

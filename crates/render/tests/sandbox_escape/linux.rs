@@ -85,6 +85,20 @@ fn attempt(case: &str, d: &Dirs) -> u8 {
             "socket-unix" => raw_syscall(libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) as _),
             "socket-netlink" => raw_syscall(libc::socket(libc::AF_NETLINK, libc::SOCK_RAW, 0) as _),
             "setsid" => raw_syscall(libc::setsid() as _),
+            "ptrace" => raw_syscall(libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0) as _),
+            "process-vm-readv" => {
+                let mut buf = [0u8; 8];
+                let src = [7u8; 8];
+                let local = libc::iovec {
+                    iov_base: buf.as_mut_ptr().cast(),
+                    iov_len: 8,
+                };
+                let remote = libc::iovec {
+                    iov_base: src.as_ptr() as *mut _,
+                    iov_len: 8,
+                };
+                raw_syscall(libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) as _)
+            }
             "setpgid" => raw_syscall(libc::setpgid(0, 0) as _),
             "link-outside-into-job" => {
                 status(fs::hard_link(d.outside.join("secret"), d.job.join(case)))
@@ -163,6 +177,10 @@ const CASES: &[(&str, bool)] = &[
     ("setsid", false),
     ("setpgid", false),
     ("link-outside-into-job", false),
+    ("ptrace", false),
+    ("process-vm-readv", false),
+    ("unsandboxed:ptrace", true),
+    ("unsandboxed:process-vm-readv", true),
     ("unsandboxed:setsid", true),
     ("unsandboxed:setpgid", true),
     ("unsandboxed:link-outside-into-job", true),

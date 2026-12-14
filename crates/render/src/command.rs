@@ -272,14 +272,13 @@ fn run_child(job: &Path, config_path: &Path, config: &ExportConfig) -> Result<Ou
         .map_err(|e| Failure::config(format!("starting the job: {e}")))?;
     let deadline = Instant::now() + Duration::from_secs(config.sandbox.wall_seconds);
     let status = loop {
-        if let Some(st) = child
-            .try_wait()
-            .map_err(|e| Failure::config(e.to_string()))?
-        {
-            // Whatever the engines left running goes with the child.
+        if exited(child.id()) {
+            // Whatever the engines left running goes with the child. Killed
+            // before the child is reaped: until then its pid, and so the
+            // group's id, cannot be anyone else's.
             // SAFETY: kill(2) on the child's own process group.
             unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
-            break st;
+            break child.wait().map_err(|e| Failure::config(e.to_string()))?;
         }
         if Instant::now() >= deadline {
             // SAFETY: kill(2) on the child's own process group.
@@ -315,6 +314,21 @@ fn run_child(job: &Path, config_path: &Path, config: &ExportConfig) -> Result<Ou
         .map_err(|e| Failure::config(format!("the job's outcome: {e}")))?
         .ok_or_else(|| Failure::config("the job's outcome is over 1 MiB"))?;
     serde_json::from_slice(&bytes).map_err(|e| Failure::config(format!("the job's outcome: {e}")))
+}
+
+/// Whether the child has ended, without reaping it (`WNOWAIT`).
+fn exited(pid: u32) -> bool {
+    // SAFETY: waitid on our own child, into a zeroed siginfo it fills.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        ) == 0
+            && info.si_pid() != 0
+    }
 }
 
 /// The parent's whole run, given its inputs as bytes.

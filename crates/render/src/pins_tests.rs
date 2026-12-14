@@ -140,16 +140,13 @@ fn attachments_are_named_by_their_hash_and_nothing_else_is_accepted() {
     assert!(over > 13);
     assert_eq!(verify_attachments(d.path(), 14).unwrap().1, 14);
 
-    // Nothing past the limit is read: a file it would have to read to fail
-    // on is never opened.
+    // Nothing past the limit is read: a sparse terabyte, which reading
+    // would fail to allocate (and whose name is not its hash), is refused
+    // by its size alone.
     let big = tempfile::tempdir().unwrap();
-    let unreadable = big.path().join(sha256_hex(b"0123456789"));
-    write(big.path(), &sha256_hex(b"0123456789"), b"0123456789");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::read(&unreadable).is_err() {
-        assert_eq!(verify_attachments(big.path(), 9).unwrap().1, 10);
-    }
+    let huge = std::fs::File::create(big.path().join(sha256_hex(b"huge"))).unwrap();
+    huge.set_len(1 << 40).unwrap();
+    assert_eq!(verify_attachments(big.path(), 9).unwrap().1, 1 << 40);
 
     write(d.path(), &sha256_hex(b"claimed"), b"actual");
     assert!(matches!(

@@ -133,6 +133,11 @@ fn metadata(title: &str, language: &str, copy: &str) -> Value {
 }
 
 fn render(s: &Setup, html: &str, meta: &Value) -> Run {
+    render_with(s, html, meta, None)
+}
+
+/// As [`render`], with `leak` left open as fd 5, as a careless caller would.
+fn render_with(s: &Setup, html: &str, meta: &Value, leak: Option<&fs::File>) -> Run {
     let meta_path = s.path("meta.json");
     let result_path = s.path("result.json");
     fs::write(&meta_path, meta.to_string()).unwrap();
@@ -140,6 +145,7 @@ fn render(s: &Setup, html: &str, meta: &Value) -> Run {
     let result_file = fs::File::create(&result_path).unwrap();
     use std::os::fd::AsRawFd;
     let (m, r) = (meta_file.as_raw_fd(), result_file.as_raw_fd());
+    let l = leak.map_or(-1, |f| f.as_raw_fd());
     let mut cmd = Command::new(BIN);
     cmd.arg("--config")
         .arg(s.path("export.toml"))
@@ -157,7 +163,16 @@ fn render(s: &Setup, html: &str, meta: &Value) -> Run {
             // no-op that keeps close-on-exec: move both clear of them first.
             let hm = libc::fcntl(m, libc::F_DUPFD, 100);
             let hr = libc::fcntl(r, libc::F_DUPFD, 100);
+            let hl = if l >= 0 {
+                libc::fcntl(l, libc::F_DUPFD, 100)
+            } else {
+                -1
+            };
             if hm < 0 || hr < 0 || libc::dup2(hm, 3) < 0 || libc::dup2(hr, 4) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // dup2 leaves the new descriptor open across exec.
+            if l >= 0 && (hl < 0 || libc::dup2(hl, 5) < 0) {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())
@@ -296,30 +311,10 @@ fn hostile_text_is_printed_not_run() {
 fn nothing_an_engine_starts_outlives_the_render() {
     let s = Setup::new();
     // A pandoc that leaves a process behind, says which, and fails.
-    let bin = s.path("bin");
-    fs::create_dir(&bin).unwrap();
-    fs::write(
-        bin.join("pandoc"),
-        "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'pandoc 0'; exit 0; }\n\
-         sleep 300 </dev/null >/dev/null 2>&1 &\necho \"orphan:$!\" >&2\nexit 1\n",
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(bin.join("pandoc"), fs::Permissions::from_mode(0o755)).unwrap();
-    let config = fs::read_to_string(s.path("export.toml")).unwrap().replace(
-        "cpu_seconds = 120",
-        &format!(
-            "path = \"{b}:/usr/bin:/bin\"\ncpu_seconds = 120",
-            b = bin.display()
-        ),
+    fake_pandoc(
+        &s,
+        "sleep 300 </dev/null >/dev/null 2>&1 &\necho \"orphan:$!\" >&2\nexit 1\n",
     );
-    let config = config.replacen(
-        "read_only = [",
-        &format!("read_only = [{:?}, ", bin.display().to_string()),
-        1,
-    );
-    fs::write(s.path("export.toml"), config).unwrap();
-
     let r = render(&s, BODY, &metadata("Orphans", "en", "uncontrolled"));
     assert_eq!(r.code, 3, "{}\n{}", r.result, r.stderr);
     let pid: i32 = r
@@ -347,6 +342,50 @@ fn nothing_an_engine_starts_outlives_the_render() {
         dead
     });
     assert!(gone, "the engine's process {pid} outlived the render");
+}
+
+/// Replaces pandoc with a shell script whose body runs after `--version`.
+fn fake_pandoc(s: &Setup, body: &str) {
+    let bin = s.path("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(
+        bin.join("pandoc"),
+        format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'pandoc 0'; exit 0; }}\n{body}"),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(bin.join("pandoc"), fs::Permissions::from_mode(0o755)).unwrap();
+    let config = fs::read_to_string(s.path("export.toml")).unwrap().replace(
+        "cpu_seconds = 120",
+        &format!(
+            "path = \"{b}:/usr/bin:/bin\"\ncpu_seconds = 120",
+            b = bin.display()
+        ),
+    );
+    let config = config.replacen(
+        "read_only = [",
+        &format!("read_only = [{:?}, ", bin.display().to_string()),
+        1,
+    );
+    fs::write(s.path("export.toml"), config).unwrap();
+}
+
+#[test]
+#[ignore = "needs pandoc, xelatex and the fonts: run with --ignored"]
+fn a_descriptor_the_caller_leaves_open_is_not_the_engines() {
+    let s = Setup::new();
+    fake_pandoc(&s, "echo leaked >&5 && echo 'fd5:written' >&2\nexit 1\n");
+    let leak = fs::File::create(s.path("leak")).unwrap();
+    let r = render_with(
+        &s,
+        BODY,
+        &metadata("Fds", "en", "uncontrolled"),
+        Some(&leak),
+    );
+    assert_eq!(r.code, 3, "{}\n{}", r.result, r.stderr);
+    assert_eq!(fs::read(s.path("leak")).unwrap(), b"", "{}", r.stderr);
+    // Closed, not merely unwritable: the shell finds no descriptor 5.
+    assert!(!r.stderr.contains("write error"), "{}", r.stderr);
 }
 
 #[test]

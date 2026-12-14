@@ -136,7 +136,8 @@ max_pdf_bytes = 104857600
   else. TCP and abstract-socket scoping are added where the kernel's ABI has them.
 - **seccomp:** `socket`, `socketpair` and io_uring refused for every family, and every x32 system
   call. `setsid` and `setpgid` are refused too, so no engine process leaves the render's process
-  group, which is killed whole when the render ends;
+  group, which is killed whole when the render ends. `ptrace` and `process_vm_readv`/`writev` are
+  refused, and the child is not dumpable, so no engine can rewrite the child's verdict;
 - CPU, file-size and core limits.
 
 Engine code is assumed hostile. In the parent, which runs unconfined, that means:
@@ -144,7 +145,8 @@ Engine code is assumed hostile. In the parent, which runs unconfined, that means
   regular file with a single link, no larger than the profile's limit;
 - the child's verdict is written through a descriptor opened before the sandbox, to a file outside
   the engines' reach, and is believed only when the child exited by itself;
-- every descriptor beyond the standard three is closed before the child does anything.
+- every descriptor beyond the standard three is closed before the child does anything, and a
+  descriptor that cannot be closed fails the render.
 
 It fails closed. A kernel without Landlock renders nothing (`no_sandbox`); there is no flag to run
 without the sandbox. Memory and process count are the container's cgroup's to bound.
@@ -161,6 +163,7 @@ on Fedora 44 with TeX Live 2026:
   - every socket family, a connect to live pathname and abstract Unix sockets, and TCP;
   - x32, `int 0x80` and io_uring;
   - `setsid` and `setpgid`;
+  - `ptrace` and `process_vm_readv`;
   - the CPU limit.
 - Each denial is paired with a control that must be allowed.
 - Run them in the image, under the runtime and kernel that will run it, and record both.
@@ -169,8 +172,8 @@ on Fedora 44 with TeX Live 2026:
 
 | date | kernel | runtime | result |
 |---|---|---|---|
-| 2026-12-14 | 7.2.6 (Fedora 44 based) | host, unconfined | 27/27 |
-| 2026-12-14 | 7.2.6 (Fedora 44 based) | rootless podman 5.8.4, default seccomp | 27/27 |
+| 2026-12-14 | 7.2.6 (Fedora 44 based) | host, unconfined | 31/31 |
+| 2026-12-14 | 7.2.6 (Fedora 44 based) | rootless podman 5.8.4, default seccomp | 31/31 |
 
 **What the runs showed:**
 - The x32 bypass the filter closes is open both on the host and under podman's default seccomp
