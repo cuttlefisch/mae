@@ -14,19 +14,9 @@ use std::path::{Path, PathBuf};
 
 use super::report::{line_and_key, Finding, Severity};
 
-/// The KB's `.org` files, as `import_org_dir` walks them.
+/// The KB's `.org` files, as `import_org_dir` walks them: the one scope rule.
 fn org_files(root: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = walkdir::WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("org"))
-        .filter(|p| !crate::federation::is_instance_sentinel(p))
-        .collect();
-    out.sort();
-    out
+    crate::org_tree::org_files(root)
 }
 
 fn relative(root: &Path, p: &Path) -> String {

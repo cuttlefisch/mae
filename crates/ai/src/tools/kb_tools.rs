@@ -249,7 +249,7 @@ pub(super) fn kb_tool_definitions() -> Vec<ToolDefinition> {
         .build(),
         ToolDefBuilder::new(
             "kb_sync_status",
-            "Per-federated-instance sync/freshness diagnostics: whether kb_notes_dir resolves to a registered instance, whether that instance's filesystem watcher is actually attached (not just whether one was ever expected), any watcher attach error, and seconds since its last drain. Use this to diagnose 'why didn't another mae process see my new/changed node'.",
+            "Per-federated-instance sync/freshness diagnostics: whether kb_notes_dir resolves to a registered instance, whether that instance's filesystem watcher is actually attached (not just whether one was ever expected), any watcher attach error, and seconds since its last drain. Per instance: `file_backed` (its .org files are its source, so it should be watched; native KBs are not), `pending_changes` (file changes seen but not yet applied) and `catching_up` (the startup re-read of files changed while no editor ran is still running). The KB is current with its files when `watcher_attached` is true, `pending_changes` is 0 and `catching_up` is false. Use this to diagnose 'why didn't another mae process see my new/changed node'.",
         )
         .permission(PermissionTier::ReadOnly)
         .build(),

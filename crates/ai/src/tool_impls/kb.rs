@@ -944,13 +944,24 @@ pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {
                 .last_drain
                 .get(&inst.uuid)
                 .map(|t| t.elapsed().as_secs());
+            // Research 126 R1/R1b: whether MAE is current with the files.
+            // `pending_changes` > 0 or `catching_up` means a file edit is seen
+            // but not yet in the KB; neither is ever dropped.
+            let pending_changes = editor
+                .kb
+                .watch_backlog
+                .get(&inst.uuid)
+                .map_or(0, |b| b.len());
             serde_json::json!({
                 "name": inst.name,
                 "uuid": inst.uuid,
                 "org_dir": inst.org_dir.display().to_string(),
+                "file_backed": mae_core::editor::kb_is_watchable(inst),
                 "watcher_attached": watcher_attached,
                 "watcher_attach_error": attach_error,
                 "seconds_since_last_drain": seconds_since_last_drain,
+                "pending_changes": pending_changes,
+                "catching_up": editor.kb.catching_up.contains(&inst.uuid),
             })
         })
         .collect();

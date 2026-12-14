@@ -529,11 +529,16 @@ impl OptionRegistry {
                 opt!("kb_watcher_enabled", &["kb-watcher-enabled"],
                     "Enable/disable file watchers for registered KB instances",
                     OptionKind::Bool, "true", Some("kb.watcher_enabled"), &[]),
+                opt!("kb_startup_catch_up", &["kb-startup-catch-up"],
+                    "At startup, re-read each watched KB's changed files in the background, \
+                     so edits made while no editor ran are picked up without :kb-reimport. \
+                     Also removes nodes whose files are gone or now outside the KB's scope (.maeignore).",
+                    OptionKind::Bool, "true", Some("kb.startup_catch_up"), &[]),
                 opt!("kb_watcher_debounce_ms", &["kb-watcher-debounce-ms"],
                     "Min ms between watcher drains per instance (coalesce rapid saves)",
                     OptionKind::Int, "500", Some("kb.watcher_debounce_ms"), &[]),
                 opt!("kb_max_drain_events", &["kb-max-drain-events"],
-                    "Max events processed per idle tick (prevents stalls on burst writes)",
+                    "Max KB file changes applied per idle tick (prevents stalls on burst writes); the rest wait for the next tick, none are dropped",
                     OptionKind::Int, "100", Some("kb.max_drain_events"), &[]),
                 opt!("kb_max_node_bytes", &["kb-max-node-bytes"],
                     "Largest body, in UTF-8 bytes, an edit may give a KB node (0 = unlimited). \
@@ -680,6 +685,17 @@ impl OptionRegistry {
                 opt!("which_key_sort_order", &["which-key-sort-order"],
                     "Sort order for which-key entries: key (default), desc, none",
                     OptionKind::String, "key", Some("which-key.sort-order"), &["key", "desc", "none"]),
+                // --- Auto-revert (research 126 R2) ---
+                opt!("auto_revert", &["auto-revert"],
+                    "Reload a buffer with no unsaved changes when its file changes on disk \
+                     (another program, an agent), keeping the cursor line. A buffer with unsaved \
+                     changes is never reloaded: you are told once, and file-changed-on-disk fires. \
+                     Off: ask before reloading.",
+                    OptionKind::Bool, "true", Some("editor.auto_revert"), &[]),
+                opt!("auto_revert_interval_ms", &["auto-revert-interval-ms", "auto-revert-interval"],
+                    "Milliseconds between auto-revert checks of the buffers shown in windows \
+                     (one stat per buffer).",
+                    OptionKind::Int, "2000", Some("editor.auto_revert_interval_ms"), &[]),
                 // --- KB-link hover preview (Part D) ---
                 opt!("kb_preview_idle_delay", &["kb-preview-idle-delay"],
                     "Milliseconds of cursor idle time over a KB link before a hover preview \

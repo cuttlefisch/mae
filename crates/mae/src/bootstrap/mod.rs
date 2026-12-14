@@ -2764,6 +2764,9 @@ pub(crate) fn init_kb_federation(editor: &mut Editor, clean_mode: bool) {
             }
         }
         editor.kb.registry = registry;
+        // Research 126 R1: watch every file-backed KB from startup and catch it
+        // up with edits made while no editor ran (applied on the first KB tick).
+        editor.kb_queue_startup_watch();
 
         // Phase 4 (KB): watch kb-registry.toml itself for changes by OTHER
         // mae processes (e.g. a KB registered from a second concurrently

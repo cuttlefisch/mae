@@ -13,6 +13,7 @@ mod kb_ops_crud_tests;
 mod kb_ops_daemon_tests;
 mod kb_ops_daily_backing_tests;
 mod kb_ops_durability_tests;
+mod kb_ops_freshness_tests;
 mod kb_ops_human_archive_tests;
 mod kb_ops_import_audit_tests;
 mod kb_ops_ingest_policy_tests;

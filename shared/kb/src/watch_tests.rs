@@ -327,4 +327,75 @@ mod tests {
         });
         assert!(got, "did not observe Removed event with seeded id");
     }
+
+    /// Research 126: on a per-directory watcher (inotify), an ignored
+    /// directory is never watched, so a root holding thousands of agents'
+    /// worktrees costs nothing; and a directory created after the watcher
+    /// started is picked up with the files already inside it.
+    #[test]
+    fn per_directory_mode_watches_only_the_scope_and_adopts_new_dirs() {
+        let tmp = TempDir::new().unwrap();
+        let root = normalize_path(tmp.path());
+        std::fs::write(root.join(".gitignore"), "scratch/\n").unwrap();
+        for d in ["notes/a", "notes/b", "scratch/x/y", ".claude/wt/z"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let w = OrgDirWatcher::with_mode(&root, true).unwrap();
+        let watched: std::collections::BTreeSet<PathBuf> = w
+            .dirs
+            .as_ref()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| p.strip_prefix(&root).unwrap().to_path_buf())
+            .collect();
+        let want: std::collections::BTreeSet<PathBuf> = ["notes", "notes/a", "notes/b"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(watched, want, "ignored or hidden directories were watched");
+
+        // A new directory with a file already inside, plus an ignored one.
+        std::fs::create_dir_all(root.join("notes/new/deeper")).unwrap();
+        std::fs::write(root.join("notes/new/deeper/n.org"), SAMPLE).unwrap();
+        std::fs::write(root.join("scratch/x/y/s.org"), SAMPLE).unwrap();
+        let mut got = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            got.extend(w.drain());
+            if got
+                .iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("n.org")))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            got.iter().any(
+                |c| matches!(c, OrgChange::Upserted(p) if p.ends_with("notes/new/deeper/n.org"))
+            ),
+            "a file inside a newly created directory was missed: {got:?}"
+        );
+        assert!(
+            !got.iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("s.org"))),
+            "a file in an ignored directory was reported"
+        );
+        // Its subdirectory is now watched too: a later write there is seen.
+        std::fs::write(root.join("notes/new/deeper/m.org"), SAMPLE).unwrap();
+        let mut later = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline && later.is_empty() {
+            later.extend(w.drain());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            later
+                .iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("m.org"))),
+            "a write in an adopted subdirectory was not seen: {later:?}"
+        );
+    }
 }

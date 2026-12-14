@@ -1455,19 +1455,14 @@ impl ImportHealth {
 pub fn resolve_stale_source_file(org_dir: &Path, stale_path: &Path) -> Option<PathBuf> {
     let file_name = stale_path.file_name()?;
     let mut found: Option<PathBuf> = None;
-    for entry in walkdir::WalkDir::new(org_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path.is_file()
-            && path.extension().and_then(|e| e.to_str()) == Some("org")
-            && path.file_name() == Some(file_name)
-        {
+    // Only the KB's own files: a scratch copy or a worktree with the same name
+    // must not be offered as the node's source.
+    for path in crate::org_tree::org_files(org_dir) {
+        if path.file_name() == Some(file_name) {
             if found.is_some() {
                 return None; // ambiguous
             }
-            found = Some(path.to_path_buf());
+            found = Some(path);
         }
     }
     found
@@ -1515,24 +1510,10 @@ pub fn import_org_dir(org_dir: &Path) -> (KnowledgeBase, ImportReport, ImportHea
     let mut seen_ids = std::collections::HashSet::new();
     let mut file_id_map: HashMap<PathBuf, Vec<String>> = HashMap::new();
 
-    let walker = walkdir::WalkDir::new(org_dir)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok());
-
-    for entry in walker {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("org") {
-            continue;
-        }
+    // The KB's scope rule: `.org`, not the sentinel, not hidden, not gitignored.
+    for path in crate::org_tree::org_files(org_dir) {
+        let path = path.as_path();
         census.push(path.to_path_buf()); // see `reconcile_census`
-                                         // Skip sentinel file
-        if is_instance_sentinel(path) {
-            continue;
-        }
 
         match std::fs::read_to_string(path) {
             Ok(content) => {
@@ -1673,25 +1654,13 @@ pub fn import_org_dir_to_store(
     };
     let mut seen_ids = std::collections::HashSet::new();
 
-    let walker = walkdir::WalkDir::new(org_dir)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok());
-
-    // Track which files we visit (for detecting deletions in Full mode).
+    // Track which files we visit (for detecting deletions in Full mode). A file
+    // the scope rule excludes is not visited, so a Full import removes what it
+    // produced earlier: that is how a KB sheds scratch copies and worktrees.
     let mut visited_files = std::collections::HashSet::new();
 
-    for entry in walker {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("org") {
-            continue;
-        }
-        if is_instance_sentinel(path) {
-            continue;
-        }
+    for path in crate::org_tree::org_files(org_dir) {
+        let path = path.as_path();
         census.push(path.to_path_buf()); // see `reconcile_census`
 
         let file_path_str = path.to_string_lossy().to_string();

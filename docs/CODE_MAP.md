@@ -370,6 +370,7 @@ Source: `shared/kb/src/lib.rs`
 | `node_property` | mod |
 | `org` | mod |
 | `org_ingest` | mod |
+| `org_tree` | mod |
 | `project_identity` | mod |
 | `resolve` | mod |
 | `store` | mod |

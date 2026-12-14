@@ -57,6 +57,15 @@ impl OrgScope {
     /// enters it, before anything inside it is judged, and an out-of-scope
     /// directory is never entered.
     pub fn build(root: &Path) -> (Self, Vec<PathBuf>) {
+        let (scope, files, _) = Self::walk(root);
+        (scope, files)
+    }
+
+    /// [`build`](Self::build), also returning every in-scope directory below
+    /// the root (not the root itself), sorted: what a watcher that cannot
+    /// watch recursively for free (inotify) has to watch.
+    pub fn walk(root: &Path) -> (Self, Vec<PathBuf>, Vec<PathBuf>) {
+        let mut dirs = Vec::new();
         let mut scope = OrgScope {
             root: root.to_path_buf(),
             ignores: Vec::new(),
@@ -76,6 +85,7 @@ impl OrgScope {
                     walker.skip_current_dir();
                 } else {
                     scope.load_dir(path);
+                    dirs.push(path.to_path_buf());
                 }
                 continue;
             }
@@ -84,7 +94,8 @@ impl OrgScope {
             }
         }
         files.sort();
-        (scope, files)
+        dirs.sort();
+        (scope, files, dirs)
     }
 
     /// The root this rule was built for.
@@ -97,6 +108,13 @@ impl OrgScope {
     /// file that was just removed.
     pub fn contains(&self, path: &Path) -> bool {
         is_org_name(path) && !self.excluded(path, false)
+    }
+
+    /// Is `path` (a directory) inside the KB's scope — one a watcher should
+    /// watch? Judged by the rules loaded when the scope was built: a new
+    /// directory's own `.gitignore` counts from the next build.
+    pub fn contains_dir(&self, path: &Path) -> bool {
+        path == self.root || (path.starts_with(&self.root) && !self.excluded(path, true))
     }
 
     /// Hidden below the root, outside the root, or ignored by a `.gitignore`.

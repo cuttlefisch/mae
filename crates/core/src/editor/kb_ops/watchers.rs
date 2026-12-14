@@ -23,9 +23,11 @@ impl Editor {
     /// opposite blind spots, same session.
     ///
     /// Every member is a cheap `Option`/`try_recv` check when there is nothing
-    /// to do, so calling all four everywhere costs nothing measurable and
+    /// to do, so calling all of them everywhere costs nothing measurable and
     /// removes the chance to pick a subset (principle #8).
     pub fn drain_kb_background(&mut self) {
+        self.drain_kb_startup_watch();
+        self.drain_kb_catch_up();
         self.drain_kb_watchers();
         self.drain_kb_preload();
         self.drain_kb_system_stores();
@@ -246,6 +248,27 @@ impl Editor {
     /// Extracted alongside `kb_drop_detached_events` so the drain loop stays off
     /// the structural gate's per-function ceiling — both are self-contained
     /// skip-this-instance decisions.
+    /// Move an instance's newly seen changes into its backlog, recording any
+    /// watcher errors. An upsert of a path already waiting is dropped as a
+    /// duplicate: one re-ingest reads the file as it is when it is applied.
+    fn kb_watch_backlog_fill(&mut self, uuid: &str) {
+        let fresh = match self.kb.watchers.get(uuid) {
+            Some(w) => {
+                let errs = w.error_count();
+                if errs > self.kb.watcher_stats.errors {
+                    self.kb.watcher_stats.errors = errs;
+                }
+                w.drain()
+            }
+            None => return,
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        let backlog = self.kb.watch_backlog.entry(uuid.to_string()).or_default();
+        coalesce_into(backlog, fresh);
+    }
+
     fn kb_debounced(&mut self, uuid: &str, debounce: std::time::Duration) -> bool {
         let too_recent = self
             .kb
@@ -301,27 +324,24 @@ impl Editor {
         let mut changed = false;
         let mut total_processed: usize = 0;
 
-        for uuid in uuids {
+        'instances: for uuid in uuids {
+            // Move what the watcher saw into this instance's backlog first, so
+            // nothing waits inside the shared watcher's queue while a tick is
+            // debounced or out of budget.
+            self.kb_watch_backlog_fill(&uuid);
+            let pending = self.kb.watch_backlog.get(&uuid).map_or(0, |b| b.len());
+            if pending == 0 {
+                continue;
+            }
+            // Its catch-up import is still running: hold (see `catch_up`).
+            if self.kb.catching_up.contains(&uuid) {
+                continue;
+            }
             if self.kb_debounced(&uuid, debounce_dur) {
                 continue;
             }
-
-            let changes = match self.kb.watchers.get(&uuid) {
-                Some(w) => {
-                    // Track watcher errors
-                    let errs = w.error_count();
-                    if errs > self.kb.watcher_stats.errors {
-                        self.kb.watcher_stats.errors = errs;
-                    }
-                    w.drain()
-                }
-                None => continue,
-            };
-            if changes.is_empty() {
-                continue;
-            }
-
-            if self.kb_drop_detached_events(&uuid, changes.len()) {
+            if self.kb_drop_detached_events(&uuid, pending) {
+                self.kb.watch_backlog.remove(&uuid);
                 continue;
             }
 
@@ -330,17 +350,22 @@ impl Editor {
                 .last_drain
                 .insert(uuid.clone(), std::time::Instant::now());
 
-            let skipped = changes.len().saturating_sub(max_events);
-            if skipped > 0 {
-                self.kb.watcher_stats.suppressed_timebox += skipped as u64;
-            }
-
-            for change in changes.into_iter().take(max_events) {
-                // Time-boxing: break if we've exceeded the 50ms budget
-                if std::time::Instant::now() > deadline {
+            loop {
+                // The tick's budget: an event cap across instances and 50 ms.
+                // What is left stays in the backlog for the next tick — R1b:
+                // a burst (a git checkout) is applied late, never lost.
+                if total_processed >= max_events || std::time::Instant::now() > deadline {
                     self.kb.watcher_stats.suppressed_timebox += 1;
-                    break;
+                    break 'instances;
                 }
+                let Some(change) = self
+                    .kb
+                    .watch_backlog
+                    .get_mut(&uuid)
+                    .and_then(|b| b.pop_front())
+                else {
+                    break;
+                };
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
@@ -621,5 +646,37 @@ impl Editor {
             ));
         }
         Ok(report.orphan_ids)
+    }
+}
+
+/// Append `fresh` to `backlog`, skipping an upsert of a path that is already
+/// waiting *after the last removal*. A removal names ids, not a path, so it may
+/// belong to any waiting file: an upsert that follows one is always kept, or a
+/// file removed and recreated would end with its nodes deleted.
+pub(crate) fn coalesce_into(
+    backlog: &mut std::collections::VecDeque<mae_kb::watch::OrgChange>,
+    fresh: Vec<mae_kb::watch::OrgChange>,
+) {
+    use mae_kb::watch::OrgChange;
+    let mut waiting: std::collections::HashSet<std::path::PathBuf> =
+        std::collections::HashSet::new();
+    for c in backlog.iter() {
+        match c {
+            OrgChange::Upserted(p) => {
+                waiting.insert(p.clone());
+            }
+            OrgChange::Removed(_) => waiting.clear(),
+        }
+    }
+    for change in fresh {
+        match &change {
+            OrgChange::Upserted(p) => {
+                if !waiting.insert(p.clone()) {
+                    continue;
+                }
+            }
+            OrgChange::Removed(_) => waiting.clear(),
+        }
+        backlog.push_back(change);
     }
 }

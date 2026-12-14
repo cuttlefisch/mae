@@ -269,6 +269,23 @@ pub struct KbContext {
     pub watcher_attach_errors: HashMap<String, String>,
     /// KB watcher: last drain timestamp per instance UUID (for debounce).
     pub last_drain: HashMap<String, std::time::Instant>,
+    /// KB watcher: changes drained from an instance's watcher and not yet
+    /// applied, per instance UUID. A tick applies what its budget allows and
+    /// leaves the rest here for the next one: an event is never dropped
+    /// (research 126, R1b). Coalesced by path on the way in.
+    pub watch_backlog: HashMap<String, std::collections::VecDeque<mae_kb::watch::OrgChange>>,
+    /// Registered file-backed instances queued at startup to be watched and
+    /// caught up (`IngestMode::Sync`: what changed on disk while no editor
+    /// watched). Taken by the first KB tick, so `init.scm`'s options apply (R1).
+    pub pending_catch_up: std::collections::VecDeque<String>,
+    /// Instances whose catch-up import is running off-thread. Their watcher
+    /// events wait in `watch_backlog` until it lands, so a change seen during
+    /// the import is applied after it, never overwritten by it.
+    pub catching_up: HashSet<String>,
+    /// Results of the off-thread catch-up, one per instance.
+    pub catch_up_rx: Option<std::sync::mpsc::Receiver<crate::editor::kb_ops::CatchUpResult>>,
+    /// Run the startup catch-up at all (`kb_startup_catch_up`).
+    pub startup_catch_up: bool,
     /// KB watcher: cumulative statistics.
     pub watcher_stats: KbWatcherStats,
     /// Active capture state (org-roam C-c C-c / C-c C-k flow).
@@ -791,6 +808,11 @@ impl KbContext {
             watchers: HashMap::new(),
             watcher_attach_errors: HashMap::new(),
             last_drain: HashMap::new(),
+            watch_backlog: HashMap::new(),
+            pending_catch_up: std::collections::VecDeque::new(),
+            catching_up: HashSet::new(),
+            catch_up_rx: None,
+            startup_catch_up: true,
             watcher_stats: KbWatcherStats::default(),
             capture_state: None,
             ai_visited_ids: HashSet::new(),
