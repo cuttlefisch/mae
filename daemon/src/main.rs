@@ -216,6 +216,8 @@ async fn main() {
         tracing::warn!(error = %e, path = %data_dir.display(), "Failed to create data directory");
     }
     let db_path = data_dir.join("daemon-kb.cozo");
+    // Plaintext a crashed `backup create` left in its staging.
+    backup::sweep_at_start(&config);
 
     let state = Arc::new(Mutex::new(DaemonState::new()));
 
@@ -1781,6 +1783,16 @@ fn run_check_config(config: &DaemonConfig) {
     if !bin_problems.is_empty() {
         eprintln!("Bin configuration issues:");
         for issue in &bin_problems {
+            eprintln!("  - {issue}");
+        }
+        std::process::exit(1);
+    }
+    // `[backup] recipients`: public keys only, each one valid.
+    let backup_problems = config.backup.problems();
+    println!("Backup recipients: {}", config.backup.recipients.len());
+    if !backup_problems.is_empty() {
+        eprintln!("Backup configuration issues:");
+        for issue in &backup_problems {
             eprintln!("  - {issue}");
         }
         std::process::exit(1);

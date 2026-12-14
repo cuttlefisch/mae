@@ -1335,8 +1335,10 @@ From the editor: `collab-status` / `collab-doctor`, and `kb_health` for KB-level
 ### A whole daemon instance: `mae-daemon backup`
 
 ```bash
-mae-daemon backup create /backups/mae-$(date +%F).tar   # safe while the daemon runs
-mae-daemon backup restore /backups/mae-2026-06-30.tar /tmp/mae-restore   # into an EMPTY dir
+mae-daemon backup create --recipients-file /etc/mae/backup-recipients \
+    /backups/mae-$(date +%F).tar.age                    # safe while the daemon runs
+mae-daemon backup restore --identity ~/keys/mae-backup.txt \
+    /backups/mae-2026-06-30.tar.age /tmp/mae-restore    # into an EMPTY dir
 mae-daemon backup verify /tmp/mae-restore               # key=number lines; exit 1 on any mismatch
 ```
 
@@ -1371,15 +1373,58 @@ It exits non-zero if any hash, count or integrity check disagrees with the manif
 printed even then, so a failure shows what WAS restored. This is the shape a scheduled restore
 rehearsal can check (`validar`-style `key=number` output, a minimum of `identity=1`).
 
-> **The archive contains the daemon's private key, unencrypted.** It is written mode 0600, but
-> whatever stores the archive holds the key. Encrypt it before it leaves the host if the storage is
-> not trusted to that level.
+#### Encryption (age)
+
+The archive holds the daemon's private key and every store, so `create` seals it with
+[age](https://age-encryption.org/v1) to recipients: public keys, never a secret. Two classes are
+accepted, and one backup is sealed to one class only (a mixed set is refused before anything is
+written); the manifest records which (`"recipient_class"`):
+
+- **Post-quantum** (`age1pq1…`, hybrid ML-KEM-768 + X25519; `age-keygen -pq` in age 1.3 or later).
+  **Recommended** for copies kept off-host for years: a backup holds the daemon's identity key,
+  and a recording of it today should not open to a quantum computer later. Opening one needs age
+  1.3+ (or rage 0.13+) if not this daemon.
+- **Classic X25519** (`age1…`), which every age tool opens. age 0.13 deprecates it for new keys;
+  it stays for keys operators already hold. Whether new backups must be post-quantum is open
+  (`docs/DECISIONS_FOR_REVIEW.md` §16).
+
+- **Recipients** are the union of `--recipient <age1…>` (repeatable), `--recipients-file <file>`
+  (one per line; blank lines and `#` comments skipped) and `[backup] recipients` in `daemon.toml`,
+  each counted once. Every one of them can open the backup, and `create` prints them.
+- **At least two**, of the same class, so one lost identity is not a lost backup. One alone is refused unless
+  `--single-recipient` is given; that choice is recorded in the manifest
+  (`"single_recipient": true`) and warned about on every create.
+- **Opening:** `restore --identity <file>`, or `--identity -` to read it from stdin. The identity
+  (`AGE-SECRET-KEY-PQ-1…` or `AGE-SECRET-KEY-1…`, as `age-keygen` writes it) is never taken from argv or the environment,
+  and a file others can read (anything wider than 0600) is refused. Keep it off the daemon's host,
+  so a compromise of the host does not also open its own backups. The stock `age` tool opens the
+  archive too: `age -d -i key.txt backup.tar.age > backup.tar`.
+- **No key is echoed:** a value that is not a recipient is reported by where it came from
+  (`--recipient #2`, `file line 3`), never by its text, so a secret key pasted where a recipient
+  belongs does not end up in a log.
+- **Plaintext never leaves the data directory.** `create` stages its snapshots in
+  `<data_dir>/.backup-staging/` (mode 0700, same filesystem and owner as the stores), and the
+  output is age ciphertext from its first byte, written as `<out>.parcial` and renamed. Staging is
+  removed however `create` ends; if the process is killed, the next `create` and the next daemon
+  start remove what it left. A test kills `create` mid-write and finds only ciphertext beside the
+  output.
+- **Restore fails closed.** A wrong identity, a truncated file or a changed byte is refused (each
+  64 KiB chunk is authenticated, and the file is read to its end, so a cut one is caught), and
+  whatever the restore had written is removed: a target it created is gone, an empty one is empty
+  again. A sealed archive without `--identity` is refused, and so is an unsealed one with it (an
+  encrypted one was expected).
+- **Without any recipient** `create` still writes a plaintext archive, as releases before this one
+  did, and warns on every run: `WARNING: UNENCRYPTED BACKUP`. The manifest records it
+  (`"unencrypted": "no-recipients"`). A later release refuses this (when is open:
+  `docs/DECISIONS_FOR_REVIEW.md` §16). `--unencrypted` makes plaintext a stated choice, recorded as
+  `"chosen"`; it cannot be combined with recipients.
+- `ssh-ed25519` recipients are not supported in this release.
 
 **To restore for real:**
 
 ```bash
 systemctl --user stop mae-daemon                          # or stop the container
-mae-daemon backup restore /backups/mae-2026-06-30.tar /tmp/mae-restore
+mae-daemon backup restore --identity ~/keys/mae-backup.txt /backups/mae-2026-06-30.tar.age /tmp/mae-restore
 mae-daemon backup verify  /tmp/mae-restore                # optional: install verifies again
 mae-daemon backup install /tmp/mae-restore                # onto an empty instance
 mae-daemon backup install /tmp/mae-restore --replace      # over an existing one

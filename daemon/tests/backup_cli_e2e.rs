@@ -58,6 +58,45 @@ fn daemon(dir: &Path, cfg: &Path, args: &[&str]) -> Output {
     child.wait_with_output().unwrap()
 }
 
+/// Two fresh post-quantum age identities written 0600 under `dir`: their
+/// files and their public keys.
+fn keys(dir: &Path) -> Vec<(PathBuf, String)> {
+    use age::secrecy::ExposeSecret;
+    use std::os::unix::fs::PermissionsExt;
+    (0..2)
+        .map(|i| {
+            let id = age::pq::Identity::generate();
+            let path = dir.join(format!("identity-{i}.txt"));
+            std::fs::write(&path, format!("{}\n", id.to_string().expose_secret())).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            (path, id.to_public().to_string())
+        })
+        .collect()
+}
+
+/// `backup create <out>` sealed to `keys`.
+fn create_args<'a>(keys: &'a [(PathBuf, String)], out: &'a str) -> Vec<&'a str> {
+    let mut a = vec!["backup", "create"];
+    for (_, r) in keys {
+        a.extend(["--recipient", r.as_str()]);
+    }
+    a.push(out);
+    a
+}
+
+/// A store under `dir`'s data directory holding `n` nodes of about 1 KiB.
+fn store(dir: &Path, n: usize) -> CozoKbStore {
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let store = CozoKbStore::open_with_engine(dir.join("data/daemon-kb.cozo"), "sqlite").unwrap();
+    for i in 0..n {
+        let id = format!("e2e:{i}");
+        store
+            .insert_node(&Node::new(&id, &id, NodeKind::Note, "b".repeat(1024)))
+            .unwrap();
+    }
+    store
+}
+
 fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
@@ -66,22 +105,24 @@ fn stdout(o: &Output) -> String {
 fn create_restore_verify_through_the_binary_report_the_inserted_count() {
     let tmp = tempfile::tempdir().unwrap();
     let cfg = config(tmp.path());
-    std::fs::create_dir_all(tmp.path().join("data")).unwrap();
-    let store =
-        CozoKbStore::open_with_engine(tmp.path().join("data/daemon-kb.cozo"), "sqlite").unwrap();
-    for i in 0..9 {
-        let id = format!("e2e:{i}");
-        store
-            .insert_node(&Node::new(&id, &id, NodeKind::Note, "b"))
-            .unwrap();
-    }
+    let store = store(tmp.path(), 9);
+    let keys = keys(tmp.path());
 
-    let archive = tmp.path().join("copy.tar");
-    let out = daemon(
+    // No recipient: still written, in clear, with a warning (warn-first).
+    let plain = tmp.path().join("plain.tar");
+    let unsealed = daemon(
         tmp.path(),
         &cfg,
-        &["backup", "create", &archive.display().to_string()],
+        &["backup", "create", &plain.display().to_string()],
     );
+    assert!(unsealed.status.success());
+    let warned = String::from_utf8_lossy(&unsealed.stderr);
+    assert!(warned.contains("WARNING: UNENCRYPTED BACKUP"), "{warned}");
+    assert!(warned.contains("A later release refuses this"), "{warned}");
+
+    let archive = tmp.path().join("copy.tar.age");
+    let path = archive.display().to_string();
+    let out = daemon(tmp.path(), &cfg, &create_args(&keys, &path));
     assert!(
         out.status.success(),
         "create: {}",
@@ -96,6 +137,8 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
         &[
             "backup",
             "restore",
+            "--identity",
+            &keys[1].0.display().to_string(),
             &archive.display().to_string(),
             &dir.display().to_string(),
         ],
@@ -125,6 +168,85 @@ fn create_restore_verify_through_the_binary_report_the_inserted_count() {
     );
 
     installs_into_a_second_instance(&dir);
+}
+
+/// A create killed mid-write leaves only ciphertext on the output side, and
+/// the plaintext it staged only in the data directory, where the next create
+/// sweeps it.
+#[test]
+fn a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = config(tmp.path());
+    drop(store(tmp.path(), 300));
+    let keys = keys(tmp.path());
+    let outdir = tmp.path().join("media");
+    std::fs::create_dir_all(&outdir).unwrap();
+    let staging = tmp.path().join("data/.backup-staging");
+    let entries = |d: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(d)
+            .map(|r| r.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default()
+    };
+    for point in ["staged", "partial"] {
+        let out = outdir.join(format!("{point}.age")).display().to_string();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_mae-daemon"));
+        let crashed = cmd
+            .args(create_args(&keys, &out))
+            .args(["--config", &cfg.display().to_string()])
+            .env("HOME", tmp.path())
+            .env("MAE_DAEMON_TEST_CRASH_AT", point)
+            .output()
+            .unwrap();
+        assert!(
+            !crashed.status.success(),
+            "{point}: the crash point was not reached"
+        );
+        let left = entries(&outdir);
+        for f in &left {
+            let bytes = std::fs::read(f).unwrap();
+            assert!(f.to_string_lossy().ends_with(".parcial"), "{point}: {f:?}");
+            assert!(
+                bytes.starts_with(b"age-encryption.org/v1\n"),
+                "{point}: {f:?}"
+            );
+            for marker in [
+                &b"SQLite format 3"[..],
+                b"manifest.json",
+                b"bbbbbbbbbbbbbbbb",
+            ] {
+                assert!(
+                    !bytes.windows(marker.len()).any(|w| w == marker),
+                    "{point}: plaintext in {f:?}"
+                );
+            }
+            if point == "partial" {
+                assert!(bytes.len() > 65536, "{point}: a chunk was written");
+            }
+        }
+        assert_eq!(
+            left.len(),
+            usize::from(point == "partial"),
+            "{point}: {left:?}"
+        );
+        assert_eq!(entries(&staging).len(), 1, "{point}: its staging is left");
+        let next = outdir
+            .join(format!("{point}-next.age"))
+            .display()
+            .to_string();
+        let ok = daemon(tmp.path(), &cfg, &create_args(&keys, &next));
+        assert!(
+            ok.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        assert!(
+            entries(&staging).is_empty(),
+            "{point}: the next create swept it"
+        );
+        for f in entries(&outdir) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
 }
 
 #[test]

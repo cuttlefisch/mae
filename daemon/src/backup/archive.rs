@@ -24,11 +24,17 @@ fn header(size: u64, mtime: u64) -> tar::Header {
 
 /// Write the archive for `m` from files staged under `staging`, to `out`
 /// through `<out>.parcial` and a rename, so a reader never sees half a file.
-pub(crate) fn write(m: &Manifest, staging: &Path, out: &Path) -> Result<(), String> {
+/// With `recipients`, every byte written is age ciphertext, the first included.
+pub(crate) fn write(
+    m: &Manifest,
+    staging: &Path,
+    out: &Path,
+    recipients: Option<&[super::crypt::Recipient]>,
+) -> Result<(), String> {
     let mut partial = out.as_os_str().to_owned();
     partial.push(".parcial");
     let partial = std::path::PathBuf::from(partial);
-    let result = write_to(m, staging, &partial).and_then(|_| {
+    let result = write_to(m, staging, &partial, recipients).and_then(|_| {
         std::fs::rename(&partial, out).map_err(|e| format!("rename to {}: {e}", out.display()))
     });
     if result.is_err() {
@@ -37,9 +43,29 @@ pub(crate) fn write(m: &Manifest, staging: &Path, out: &Path) -> Result<(), Stri
     result
 }
 
-fn write_to(m: &Manifest, staging: &Path, path: &Path) -> Result<(), String> {
+fn write_to(
+    m: &Manifest,
+    staging: &Path,
+    path: &Path,
+    recipients: Option<&[super::crypt::Recipient]>,
+) -> Result<(), String> {
     let file = create_private(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut builder = tar::Builder::new(file);
+    let mut file = match recipients {
+        Some(r) => {
+            let sealed = super::crypt::seal(file, r)?;
+            write_tar(m, staging, sealed)?
+                .finish()
+                .map_err(|e| format!("finish encryption: {e}"))?
+        }
+        None => write_tar(m, staging, file)?,
+    };
+    file.flush()
+        .and_then(|_| file.sync_all())
+        .map_err(|e| format!("sync: {e}"))
+}
+
+fn write_tar<W: Write>(m: &Manifest, staging: &Path, out: W) -> Result<W, String> {
+    let mut builder = tar::Builder::new(out);
     let json = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
     builder
         .append_data(
@@ -53,13 +79,11 @@ fn write_to(m: &Manifest, staging: &Path, path: &Path) -> Result<(), String> {
         builder
             .append_data(&mut header(f.bytes, m.created_unix), &f.path, src)
             .map_err(|e| format!("write {}: {e}", f.path))?;
+        super::crash_point("partial");
     }
-    let mut file = builder
+    builder
         .into_inner()
-        .map_err(|e| format!("finish archive: {e}"))?;
-    file.flush()
-        .and_then(|_| file.sync_all())
-        .map_err(|e| format!("sync: {e}"))
+        .map_err(|e| format!("finish archive: {e}"))
 }
 
 /// A file readable by its owner only (on Unix), truncated if it exists. Only
@@ -75,10 +99,23 @@ fn create_private(path: &Path) -> std::io::Result<File> {
     opts.open(path)
 }
 
-/// Extract `archive` into the EMPTY directory `dir`, returning its manifest.
-pub(crate) fn extract(archive: &Path, dir: &Path) -> Result<Manifest, String> {
-    let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let mut tar = tar::Archive::new(file);
+/// Extract the archive `input` into the EMPTY directory `dir`, returning its
+/// manifest. The input is read to its end, past tar's end marker, so a sealed
+/// archive's last chunk is authenticated: a truncated one is refused.
+pub(crate) fn extract_from<R: Read>(input: R, dir: &Path) -> Result<Manifest, String> {
+    let mut tar = tar::Archive::new(input);
+    let m = extract_entries(&mut tar, dir)?;
+    let mut rest = tar.into_inner();
+    std::io::copy(&mut rest, &mut std::io::sink()).map_err(|e| format!("read archive: {e}"))?;
+    std::fs::write(
+        dir.join(MANIFEST_PATH),
+        serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("write manifest: {e}"))?;
+    Ok(m)
+}
+
+fn extract_entries<R: Read>(tar: &mut tar::Archive<R>, dir: &Path) -> Result<Manifest, String> {
     let mut entries = tar.entries().map_err(|e| format!("read archive: {e}"))?;
     let first = entries
         .next()
@@ -104,15 +141,10 @@ pub(crate) fn extract(archive: &Path, dir: &Path) -> Result<Manifest, String> {
             "the archive is missing {missing}, which its manifest lists"
         ));
     }
-    std::fs::write(
-        dir.join(MANIFEST_PATH),
-        serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| format!("write manifest: {e}"))?;
     Ok(m)
 }
 
-fn read_manifest(mut entry: tar::Entry<'_, File>) -> Result<Manifest, String> {
+fn read_manifest<R: Read>(mut entry: tar::Entry<'_, R>) -> Result<Manifest, String> {
     if entry_path(&entry)? != MANIFEST_PATH {
         return Err(format!(
             "the first entry must be {MANIFEST_PATH}: not a MAE daemon backup"
@@ -128,7 +160,7 @@ fn read_manifest(mut entry: tar::Entry<'_, File>) -> Result<Manifest, String> {
     Manifest::parse(&buf)
 }
 
-fn entry_path(entry: &tar::Entry<'_, File>) -> Result<String, String> {
+fn entry_path<R: Read>(entry: &tar::Entry<'_, R>) -> Result<String, String> {
     let raw = entry.path_bytes();
     let path = std::str::from_utf8(&raw).map_err(|_| "archive path is not UTF-8".to_string())?;
     if path != MANIFEST_PATH {
@@ -138,7 +170,11 @@ fn entry_path(entry: &tar::Entry<'_, File>) -> Result<String, String> {
 }
 
 /// Write the entry's bytes to `dir/path` with owner-only permissions.
-fn unpack_private(entry: &mut tar::Entry<'_, File>, dir: &Path, path: &str) -> Result<(), String> {
+fn unpack_private<R: Read>(
+    entry: &mut tar::Entry<'_, R>,
+    dir: &Path,
+    path: &str,
+) -> Result<(), String> {
     let dst = dir.join(path);
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
