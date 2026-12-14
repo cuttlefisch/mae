@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.308] - 2026-12-14
+
+
+
+
+### Testing
+
+- A revoked key's write after the unbind never lands ([6fc0ffd](https://github.com/cuttlefisch/mae/commit/6fc0ffd37e8feac43f7203a96dad1e0e03adcab4))
+
+### Daemon
+
+- Unbinding a key revokes it, and a person may unbind their own ([38c34f3](https://github.com/cuttlefisch/mae/commit/38c34f36e06948098a3ca8e2695d6874b7538e5a))
+- A revoked key is sent nothing, and is refused from the first accept ([f671929](https://github.com/cuttlefisch/mae/commit/f671929961976d7093aff892c2747bc1526886bd))
+
 ## [0.14.307] - 2026-12-14
 
 
@@ -10,6 +24,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - Say the recorded kind is rewritten at most every ten minutes ([71243b4](https://github.com/cuttlefisch/mae/commit/71243b4f86e5c9462fc3c5bcdc05fbe5a7a02525))
+
+### Miscellaneous
+
+- Bump version to 0.14.307 ([e436325](https://github.com/cuttlefisch/mae/commit/e436325377a41fbb281b788cc51eea0279bb2d76))
 
 ### Daemon
 
