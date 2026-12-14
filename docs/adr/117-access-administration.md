@@ -518,8 +518,12 @@ This amendment is built (`daemon/src/directory/`); the rest of this ADR's status
   lists, epochs and content keys never see it.
 - **What it gives.** Read, as a `viewer`, through `member_role`'s one decision, so every write,
   review, approval and administrative gate refuses it as any viewer. HTTPS only; `/ws` never takes
-  it. Only an identity-provider sign-in that is unbound or bound as a person matches; a daemon-issued
-  token never does, nor a binding flagged `agent` (D6, ADR-098 C3). Never on an E2E KB, decided at
+  it. Only an identity-provider sign-in matches, bound to a key or not and whatever the binding's
+  kind; a daemon-issued token never does. *(Amended 2026-12-14: this read "unbound or bound as a
+  person … nor a binding flagged `agent`", so binding a key, which starts as `agent` (ADR-098 C3),
+  took away every grant's reads until an operator set the flag. A grant is the sign-in's own
+  `(iss, sub)` and read-only, and the key adds nothing to it; what only a person may do is decided
+  at the act.)* Never on an E2E KB, decided at
   the read, so a KB switched to E2E stops being readable through grants at once. A member keeps its
   own role.
 - **Who writes it.** Only the daemon's sync, from a local file an infra job writes. The daemon reads
