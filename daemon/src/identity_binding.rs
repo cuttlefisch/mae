@@ -144,7 +144,16 @@ pub enum Selector {
 /// The table, behind one connection.
 pub struct BindingStore {
     conn: Mutex<sqlite::Connection>,
+    /// When the daemon last recorded a token's kind for `(issuer, subject)`
+    /// (ADR-098 Amendment 4), unix seconds: bounds those writes per binding.
+    observed: Mutex<std::collections::HashMap<(String, String), i64>>,
 }
+
+/// The least time between two kinds the daemon records for one binding: a
+/// subject presenting tokens with different groups in turn writes the
+/// chained log at most this often, not on every request. Each request's own
+/// kind is still its token's; only the recorded flag can lag, by at most this.
+pub const OBSERVE_EVERY_SECS: i64 = 600;
 
 impl BindingStore {
     /// Open (creating if absent) the bindings file at `path`.
@@ -173,6 +182,7 @@ impl BindingStore {
         }
         Ok(BindingStore {
             conn: Mutex::new(conn),
+            observed: Mutex::default(),
         })
     }
 
@@ -425,6 +435,17 @@ pub fn resolve(
     store: Option<&BindingStore>,
     people: &[String],
 ) -> Result<ValidatedPrincipal, BindingError> {
+    resolve_at(vp, store, people, unix_now())
+}
+
+/// [`resolve`] at `now` (unix seconds), the time a recorded kind is stamped
+/// with and throttled by.
+pub(crate) fn resolve_at(
+    vp: ValidatedPrincipal,
+    store: Option<&BindingStore>,
+    people: &[String],
+    now: i64,
+) -> Result<ValidatedPrincipal, BindingError> {
     if vp.credential != Credential::IdpUnbound {
         return Ok(vp);
     }
@@ -439,7 +460,7 @@ pub fn resolve(
         false => {
             let observed = person_by_groups(&vp, people);
             if observed != b.kind {
-                record_observed(store, &b, observed);
+                record_observed(store, &b, observed, now);
             }
             observed
         }
@@ -462,16 +483,25 @@ fn person_by_groups(vp: &ValidatedPrincipal, people: &[String]) -> PrincipalKind
 }
 
 /// The kind a token showed, into the stored flag, for the reads that list
-/// persons without a token in hand. Best effort: the request's own kind is
-/// the token's whatever happens here.
-fn record_observed(store: &BindingStore, b: &Binding, kind: PrincipalKind) {
+/// persons without a token in hand; at most once per binding per
+/// [`OBSERVE_EVERY_SECS`]. Best effort: the request's own kind is the
+/// token's whatever happens here.
+fn record_observed(store: &BindingStore, b: &Binding, kind: PrincipalKind, now: i64) {
+    let key = (b.issuer.clone(), b.subject.clone());
+    {
+        let mut seen = store.observed.lock().unwrap_or_else(|e| e.into_inner());
+        if seen
+            .get(&key)
+            .is_some_and(|last| now.saturating_sub(*last) < OBSERVE_EVERY_SECS)
+        {
+            return;
+        }
+        seen.insert(key, now);
+    }
     let sel = Selector::Subject {
         issuer: b.issuer.clone(),
         subject: b.subject.clone(),
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     if let Err(e) = store.set_kind(&sel, kind, &Actor::Groups, now) {
         tracing::warn!(error = %e, "binding: the kind the token showed was not recorded");
     }

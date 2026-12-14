@@ -357,7 +357,14 @@ async fn the_operator_floor_applies_whatever_the_kb_policy_says() {
         env.store.set_step_up_rule(rule.clone());
         rule.every_person_act = !floor;
         assert_ne!(env.store.step_up_rule(), rule, "installed once");
-        policy(&env, json!({})).await;
+        // Setting the policy is a person's act too: under the floor, the
+        // owner shows a second factor.
+        let set = json!({"kb_id": KB, "review_enabled": true, "code_prefixes": ["PRO"],
+            "reviewers": [{"group": "reviewers"}], "approvers": [{"group": "approvers"}]});
+        let owner = strong(&env, &env.owner, &[]);
+        as_(&env, &owner, "kb/review.set_policy", set)
+            .await
+            .unwrap();
         let (_rq, revs) = requested(&env, &["n1"]).await;
         let approvers = ["approvers"];
         let weak = signed(&env, &env.viewer, &approvers, &["pwd"], 5);
@@ -384,4 +391,65 @@ async fn the_operator_floor_applies_whatever_the_kb_policy_says() {
             json!("mfa")
         );
     }
+}
+
+/// With the operator floor on, every act only a person may perform needs the
+/// second factor, not only the ones a KB policy names: setting the policy, a
+/// reviewer's act, an approver's withdrawal and a rejection. Each refuses a
+/// password-only sign-in and accepts a recent second factor; the requester's
+/// own withdrawal, not a person's act, is not held to it. Kills: the floor
+/// missing from any one of them.
+#[tokio::test]
+async fn the_floor_covers_every_person_act() {
+    let env = env().await;
+    env.store.set_step_up_rule(StepUpRule {
+        rule: SecondFactorRule {
+            amr: vec!["mfa".into()],
+            acr: vec![],
+        },
+        max_age_secs: 300,
+        every_person_act: true,
+    });
+    let set = json!({"kb_id": KB, "review_enabled": true, "code_prefixes": ["PRO"],
+        "reviewers": [{"group": "reviewers"}], "approvers": [{"group": "approvers"}],
+        "required_acts": ["reviewed", "approved"]});
+    let m = "kb/review.set_policy";
+    let weak_owner = signed(&env, &env.owner, &[], &["pwd"], 5);
+    assert_eq!(
+        err_kind(as_(&env, &weak_owner, m, set.clone()).await),
+        "mfa_required"
+    );
+    as_(&env, &strong(&env, &env.owner, &[]), m, set)
+        .await
+        .unwrap();
+
+    let (rq, revs) = requested(&env, &["n1"]).await;
+    let groups = ["reviewers", "approvers"];
+    let weak = signed(&env, &env.viewer, &groups, &["pwd"], 5);
+    let ok = strong(&env, &env.viewer, &groups);
+    let act = json!({"kb_id": KB, "revision_id": revs[0], "act": "reviewed"});
+    assert_eq!(
+        err_kind(as_(&env, &weak, "kb/review.act", act.clone()).await),
+        "mfa_required"
+    );
+    as_(&env, &ok, "kb/review.act", act).await.unwrap();
+
+    let withdraw = json!({"kb_id": KB, "request_id": rq, "reason": "r"});
+    assert_eq!(
+        err_kind(as_(&env, &weak, "kb/review.withdraw", withdraw).await),
+        "mfa_required"
+    );
+    let reject = json!({"kb_id": KB, "request_id": rq, "revision_id": revs[0], "reason": "no"});
+    assert_eq!(
+        err_kind(as_(&env, &weak, "kb/review.reject", reject.clone()).await),
+        "mfa_required"
+    );
+    as_(&env, &ok, "kb/review.reject", reject).await.unwrap();
+
+    // The requester withdraws their own request: no person's act, no check.
+    let (rq, _) = requested(&env, &["n2"]).await;
+    let w = json!({"kb_id": KB, "request_id": rq, "reason": "r"});
+    call(&env, &env.editor, "kb/review.withdraw", w)
+        .await
+        .unwrap();
 }

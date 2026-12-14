@@ -38,7 +38,7 @@ ref = "ADR-098 Amendment 4: the flag records what the token showed, logged"
 [[mutant.edit]]
 file = "daemon/src/identity_binding.rs"
 find = '''            if observed != b.kind {
-                record_observed(store, &b, observed);
+                record_observed(store, &b, observed, now);
             }'''
 replace = '''            let _ = record_observed;'''
 
@@ -74,3 +74,66 @@ ref = "[oauth] person_acts_require_second_factor applies whatever a KB's policy 
 file = "daemon/src/review/strength.rs"
 find = '''    if !policy.approval_requires_mfa && !op.every_person_act {'''
 replace = '''    if !policy.approval_requires_mfa {'''
+
+[[mutant]]
+id = "person-groups/floor-off-reject"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers a rejection"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
+    let request_id = required_str(params, "request_id")?.to_string();'''
+replace = '''    person(who)?;
+    let satisfied = None;
+    let request_id = required_str(params, "request_id")?.to_string();'''
+
+[[mutant]]
+id = "person-groups/floor-off-act"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers a reviewer's act"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    person(who)?;
+    let satisfied = super::strength::floor(store, who)?;
+    let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;'''
+replace = '''    person(who)?;
+    let satisfied = None;
+    let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;'''
+
+[[mutant]]
+id = "person-groups/floor-off-withdraw"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers an approver's withdrawal"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''        true => super::strength::floor(store, who)?,'''
+replace = '''        true => None,'''
+
+[[mutant]]
+id = "person-groups/floor-off-set-policy"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_floor_covers_every_person_act)"
+ref = "the operator floor covers setting a KB's review policy"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa && !op.every_person_act {'''
+replace = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa {'''
+
+[[mutant]]
+id = "person-groups/unthrottled"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_flapping_subject_writes_the_log_once_per_period)"
+ref = "ADR-098 Amendment 4: recorded kinds are throttled per binding"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''            .is_some_and(|last| now.saturating_sub(*last) < OBSERVE_EVERY_SECS)'''
+replace = '''            .is_some_and(|last| now.saturating_sub(*last) < 0)'''

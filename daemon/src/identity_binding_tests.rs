@@ -408,7 +408,12 @@ fn with_person_groups_the_token_decides_and_the_flag_follows() {
     store
         .set_kind(&sel, PrincipalKind::Person, &op(), 2)
         .unwrap();
-    let kind = |vp: ValidatedPrincipal| resolve(vp, Some(&store), &people).unwrap().kind;
+    // Each step a throttle period after the last, so every change is recorded.
+    let t = std::cell::Cell::new(1_000_000);
+    let kind = |vp: ValidatedPrincipal| {
+        t.set(t.get() + OBSERVE_EVERY_SECS);
+        resolve_at(vp, Some(&store), &people, t.get()).unwrap().kind
+    };
     let stored = |f: &str| {
         let all = store.list().unwrap();
         all.into_iter().find(|x| x.fingerprint == f).unwrap().kind
@@ -452,4 +457,38 @@ fn with_person_groups_the_token_decides_and_the_flag_follows() {
     let entries = store.log().unwrap();
     assert!(log::verify(&entries).is_ok(), "the chain still verifies");
     assert!(log::check_table(&entries, &store.list().unwrap()).is_ok());
+}
+
+/// A subject presenting tokens with and without the people group in turn is
+/// a person or an agent by each token, every time, but the chained log gets
+/// one daemon entry per throttle period, not one per request. Kills: the
+/// throttle dropped (an unbounded log), or the throttle applied to the
+/// request's own kind.
+#[test]
+fn a_flapping_subject_writes_the_log_once_per_period() {
+    let store = BindingStore::open_memory().unwrap();
+    let people = ["mae-people".to_string()];
+    store
+        .bind(ISS, "alice", &fp(), BoundBy::Proof, &op(), 1)
+        .unwrap();
+    let start = 1_000_000;
+    for i in 0..20 {
+        let (groups, want) = match i % 2 {
+            0 => (&["mae-people"][..], PrincipalKind::Person),
+            _ => (&["staff"][..], PrincipalKind::Agent),
+        };
+        let vp = resolve_at(signed_in("alice", groups), Some(&store), &people, start + i).unwrap();
+        assert_eq!(vp.kind, want, "request {i}");
+    }
+    let daemon = |store: &BindingStore| {
+        let log = store.log().unwrap();
+        log.iter()
+            .filter(|e| e.actor_kind == "daemon" && e.action == "set_kind")
+            .count()
+    };
+    assert_eq!(daemon(&store), 1);
+    // A period later, the next change is recorded again.
+    let later = start + OBSERVE_EVERY_SECS + 19;
+    resolve_at(signed_in("alice", &["staff"]), Some(&store), &people, later).unwrap();
+    assert_eq!(daemon(&store), 2);
 }
