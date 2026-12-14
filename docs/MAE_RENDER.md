@@ -84,6 +84,7 @@ max_file_bytes = 536870912
 path = "/usr/local/bin:/usr/bin:/bin"
 
 [profiles.a4]
+engine = "tex"           # the only engine (ADR-126 D9); the default
 template = { path = "/srv/export/template.latex", sha256 = "…" }
 style    = { path = "/srv/export/house-style.sty", sha256 = "…" }
 fonts    = { dir = "/srv/export/fonts", manifest_sha256 = "…" }
@@ -101,6 +102,12 @@ max_html_bytes = 10485760
 max_attachments_bytes = 104857600
 max_pdf_bytes = 104857600
 ```
+
+**The defaults.** MAE ships a generic template and style in `assets/render/`:
+`template.latex` and `mae-default.sty`. They carry no organisation's identity. The template
+defines everything pandoc emits, and a test renders it with an empty style. Its fonts directory
+must hold `DejaVuSans.ttf` and `NotoSansMono-Regular.ttf`. A deployment pins its own copies of
+these files, or its own files, by hash.
 
 **Pins:**
 - A file whose hash differs is not used: the render fails with `pin_mismatch`.

@@ -16,7 +16,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const BIN: &str = env!("CARGO_BIN_EXE_mae-render");
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/profile");
+/// MAE's shipped default profile files (ADR-126 D2).
+const DEFAULTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/render");
 const FONTS: &[(&str, &str)] = &[
     (
         "DejaVuSans.ttf",
@@ -43,7 +44,7 @@ fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
 
-/// A profile in a fresh directory: the fixture's template and style, the
+/// A profile in a fresh directory: MAE's shipped template and a style, the
 /// fonts with their manifest, and a config pinning them all.
 struct Setup {
     root: tempfile::TempDir,
@@ -51,6 +52,11 @@ struct Setup {
 
 impl Setup {
     fn new() -> Setup {
+        Setup::with_style(&fs::read(format!("{DEFAULTS}/mae-default.sty")).unwrap())
+    }
+
+    /// The shipped template with the given style package as `mae-default`.
+    fn with_style(style: &[u8]) -> Setup {
         let root = tempfile::tempdir().unwrap();
         let p = root.path();
         let fonts = p.join("fonts");
@@ -62,10 +68,9 @@ impl Setup {
             fs::write(fonts.join(name), bytes).unwrap();
         }
         fs::write(fonts.join("SHA256SUMS"), &sums).unwrap();
-        let template = fs::read(format!("{FIXTURE}/template.latex")).unwrap();
-        let style = fs::read(format!("{FIXTURE}/mae-test-style.sty")).unwrap();
+        let template = fs::read(format!("{DEFAULTS}/template.latex")).unwrap();
         fs::write(p.join("template.latex"), &template).unwrap();
-        fs::write(p.join("mae-test-style.sty"), &style).unwrap();
+        fs::write(p.join("mae-default.sty"), style).unwrap();
         fs::create_dir(p.join("work")).unwrap();
         fs::create_dir(p.join("attachments")).unwrap();
         let config = format!(
@@ -79,7 +84,7 @@ wall_seconds = 240
 
 [profiles.a4]
 template = {{ path = "{p}/template.latex", sha256 = "{t}" }}
-style = {{ path = "{p}/mae-test-style.sty", sha256 = "{s}" }}
+style = {{ path = "{p}/mae-default.sty", sha256 = "{s}" }}
 fonts = {{ dir = "{p}/fonts", manifest_sha256 = "{f}" }}
 size = "11pt"
 geometry = "a4paper,margin=2cm"
@@ -91,7 +96,7 @@ draft_mark = {{ en = "DRAFT", es = "BORRADOR" }}
 "#,
             p = p.display(),
             t = sha(&template),
-            s = sha(&style),
+            s = sha(style),
             f = sha(sums.as_bytes()),
             ro = READ_ONLY
                 .iter()
@@ -293,6 +298,19 @@ fn a_document_renders_in_the_sandbox_to_the_same_bytes_twice() {
 
 #[test]
 #[ignore = "needs pandoc, xelatex and the fonts: run with --ignored"]
+fn the_shipped_template_alone_carries_what_pandoc_emits() {
+    // An empty style: the template must define everything pandoc writes
+    // for an image, a table, a list and code, or this fails to compile.
+    let s = Setup::with_style(b"\\ProvidesPackage{mae-default}\n");
+    let h = s.attach(&png());
+    let body =
+        format!("{BODY}<ul><li>one</li><li>two</li></ul><p><img src=\"/b/{h}\" alt=\"x\"></p>");
+    let r = render(&s, &body, &metadata("Empty style", "es", "draft"));
+    assert_eq!(r.code, 0, "{}\n{}", r.result, r.stderr);
+}
+
+#[test]
+#[ignore = "needs pandoc, xelatex and the fonts: run with --ignored"]
 fn hostile_text_is_printed_not_run() {
     let s = Setup::new();
     let title = r"\input{/etc/hostname} \immediate\write18{touch /tmp/x} $x$ #&%";
@@ -431,8 +449,8 @@ fn a_placeholder_refuses_unless_draft() {
 fn a_pinned_file_changed_on_disk_fails_and_renders_nothing() {
     let s = Setup::new();
     fs::write(
-        s.path("mae-test-style.sty"),
-        "\\ProvidesPackage{mae-test-style}\n",
+        s.path("mae-default.sty"),
+        "\\ProvidesPackage{mae-default}\n",
     )
     .unwrap();
     let r = render(&s, BODY, &metadata("Pins", "en", "uncontrolled"));

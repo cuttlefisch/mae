@@ -177,3 +177,18 @@ fn the_default_limits_are_the_daemons_largest_body() {
     // A revision the daemon serves (its body cap is 10 MiB) can be printed.
     assert_eq!(Limits::default().max_html_bytes, 10 * 1024 * 1024);
 }
+
+#[test]
+fn the_engine_is_tex_by_default_and_any_other_is_refused_not_substituted() {
+    assert_eq!(config().profiles["handout"].engine, Engine::Tex);
+    let named = CONFIG.replace("size = \"10pt\"", "size = \"10pt\"\nengine = \"tex\"");
+    let named: ExportConfig = toml::from_str(&named).unwrap();
+    assert_eq!(named.profiles["sheet"].engine, Engine::Tex);
+    for other in ["typst", "TeX", ""] {
+        let c = CONFIG.replace(
+            "size = \"10pt\"",
+            &format!("size = \"10pt\"\nengine = {other:?}"),
+        );
+        assert!(toml::from_str::<ExportConfig>(&c).is_err(), "{other:?}");
+    }
+}

@@ -235,6 +235,7 @@ pub fn fingerprint(
         "document": doc,
         "profile": {
             "name": doc.profile,
+            "engine": profile.engine,
             "template": profile.template.sha256,
             "style": profile.style.sha256,
             "fonts": profile.fonts.manifest_sha256,

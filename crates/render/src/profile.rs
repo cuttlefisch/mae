@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Failure;
 
@@ -31,6 +31,10 @@ pub struct Pinned {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    /// The engine (ADR-126 D9). TeX is the only one; a profile naming any
+    /// other is refused as configuration, not rendered with TeX.
+    #[serde(default)]
+    pub engine: Engine,
     /// The pandoc template.
     pub template: Pinned,
     /// The style package, a `.sty` the template loads by name.
@@ -49,6 +53,15 @@ pub struct Profile {
     pub furniture: Furniture,
     #[serde(default)]
     pub limits: Limits,
+}
+
+/// What turns the document into a PDF (D9).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    /// pandoc to LaTeX, then xelatex.
+    #[default]
+    Tex,
 }
 
 fn default_max_overfull_pt() -> f64 {

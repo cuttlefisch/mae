@@ -1,9 +1,16 @@
 % SPDX-License-Identifier: GPL-3.0-or-later
-% A minimal mae-render template for the end-to-end test (ADR-126). Document
-% text arrives only as metadata (the title, the furniture), which pandoc
-% escapes; only checked configuration arrives as a variable (fonts, style,
-% size, geometry, language, draft). pandoc substitutes variables inside
-% comments too, so no comment here names one in template syntax.
+% MAE's generic default template for mae-render (ADR-126 D2). It carries no
+% organisation's identity: a deployment's own style package, named by its
+% profile, supplies that. Everything pandoc emits is defined here, so the
+% template works with an empty style.
+%
+% Document text arrives only as metadata (the title, the furniture), which
+% pandoc escapes; only checked configuration arrives as a variable (fonts,
+% style, size, geometry, language, draft). pandoc substitutes variables
+% inside comments too, so no comment here names one in template syntax.
+%
+% The fonts directory must hold DejaVuSans.ttf and
+% NotoSansMono-Regular.ttf (static fonts: a variable one breaks xdvipdfmx).
 \documentclass[$size$]{article}
 \usepackage{fontspec}
 \setmainfont{DejaVuSans}[Path=$fonts$/,Extension=.ttf]
