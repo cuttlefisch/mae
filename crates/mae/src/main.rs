@@ -1031,6 +1031,11 @@ fn main() -> io::Result<()> {
                         // request_tools' own tool description.
                         s.push_str(MCP_TIERED_TOOLS_NOTE);
                     }
+                    // R7 (docs/research/126-agent-tool-usage-study.md): which
+                    // questions go to which tool, and where the shell is right.
+                    // Generated from one table whose every tool a test holds
+                    // to existing and being advertised by default.
+                    s.push_str(&mae_ai::asking_mae::asking_mae_section());
                     Some(s)
                 }
             };
@@ -1442,7 +1447,10 @@ mod tests {
             .collect();
         names.push("request_tools".into());
         let frag = guidance_instructions_fragment("DevPractices", Some("[[id:x]]"), None, 8000);
-        let text = format!("{MCP_TIERED_TOOLS_NOTE}\n{frag}");
+        let text = format!(
+            "{MCP_TIERED_TOOLS_NOTE}\n{frag}{}",
+            mae_ai::asking_mae::asking_mae_section()
+        );
         let words: std::collections::HashSet<&str> = text
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .collect();

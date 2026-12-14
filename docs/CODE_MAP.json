@@ -47,6 +47,10 @@
       ],
       "public_items": [
         {
+          "name": "asking_mae",
+          "kind": "mod"
+        },
+        {
           "name": "claude",
           "kind": "mod"
         },

@@ -108,6 +108,7 @@ Source: `crates/ai/src/lib.rs`
 
 | Item | Kind |
 |------|------|
+| `asking_mae` | mod |
 | `claude` | mod |
 | `connectivity` | mod |
 | `context_limits` | mod |

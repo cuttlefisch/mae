@@ -203,3 +203,29 @@ fn the_kb_reads_agents_needed_are_advertised_by_default() {
         );
     }
 }
+
+/// R7: every tool the "Asking MAE" section of the MCP instructions names must
+/// exist and be in the list a fresh client receives. The section is generated
+/// from one table precisely so this can be checked: a name that drifts, or a
+/// tool that is re-tiered Extended, fails here instead of sending an agent to a
+/// tool it was never given.
+#[test]
+fn every_tool_the_asking_mae_section_names_is_advertised_by_default() {
+    let all: Vec<String> = full_surface().into_iter().map(|t| t.name).collect();
+    let advertised: Vec<String> = default_advertised().into_iter().map(|t| t.name).collect();
+    let section = crate::asking_mae::asking_mae_section();
+    assert!(!crate::asking_mae::ASKING_MAE.is_empty());
+    for row in crate::asking_mae::ASKING_MAE {
+        assert!(
+            all.iter().any(|n| n == row.tool),
+            "the Asking MAE section names `{}`, which is no tool",
+            row.tool
+        );
+        assert!(
+            advertised.iter().any(|n| n == row.tool),
+            "the Asking MAE section names `{}`, which a fresh client is not given",
+            row.tool
+        );
+        assert!(section.contains(row.tool), "`{}` not rendered", row.tool);
+    }
+}
