@@ -5,6 +5,8 @@
 //! container image carries. Run them with `cargo test -p mae-render --test
 //! render_e2e -- --ignored` where those exist, and in the image.
 
+#![cfg(target_os = "linux")]
+
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};

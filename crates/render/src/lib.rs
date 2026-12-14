@@ -18,8 +18,10 @@
 
 pub mod args;
 pub mod check;
+#[cfg(unix)]
 pub mod command;
 pub mod images;
+#[cfg(unix)]
 pub mod job;
 pub mod pins;
 pub mod profile;
