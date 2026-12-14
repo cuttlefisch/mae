@@ -69,6 +69,7 @@ make mutate ARGS="--since origin/main"    # the mutants touched by this branch
 make mutate ARGS="--area hub-verify"      # one area
 make mutate ARGS="--only a/x,a/y"         # these ids, always re-run
 make mutate ARGS="--shard 2/4"            # a deterministic quarter, by id
+make mutate ARGS="--only a/x --no-schemata"  # build each mutant alone
 ```
 
 `mae-mutate list [selection]` prints the selected ids without running anything.
@@ -82,11 +83,13 @@ A run:
 2. refuses to start if a file a mutant edits has uncommitted changes;
 3. runs each distinct (runner, targets, filter) on the healthy code: it must
    pass and run at least one test, or the run stops;
-4. for each mutant, journals the originals, applies the edits, builds (timed),
-   then tests (timed), and restores. A build that recompiled nothing is
-   rebuilt once after its files' mtimes are bumped, and never judged on a stale
-   binary;
-5. prints and records each verdict as it is known.
+4. judges every mutant that wraps from one build per cargo runner (mutant
+   schemata, below);
+5. for each other mutant, journals the originals, applies the edits, builds
+   (timed), then tests (timed), and restores. A build that recompiled nothing
+   is rebuilt once after its files' mtimes are bumped, and never judged on a
+   stale binary;
+6. prints and records each verdict as it is known.
 
 Verdicts: `caught`, `SURVIVED`, `unviable` (did not compile), `no-result`
 (killed with no marker, after one retry). The summary is
@@ -99,6 +102,32 @@ logs), never in the tree. A rerun skips ids already recorded on the same code
 (HEAD, working-tree diff and untracked files outside `mutants/`, plus the
 mutant's and runner's own definitions); a verdict recorded on other code runs
 again. `--fresh` forgets every result; `--only` always re-runs what it names.
+
+## Mutant schemata
+
+Building each mutant alone recompiles its crate once per mutant: a daemon PR's
+15 mutants took 16.9 minutes of building (#1247). Instead, for each cargo
+runner (`rebuilt` set), every mutant that can be wrapped is applied at once,
+each behind a runtime switch, and built once per target set. The switch is a
+file in the state directory (`schemata-active`) naming the one mutant on; each
+wrapper holds its path, so a child process started with a cleared environment
+still sees it. Then:
+
+- with every switch off, each (targets, filter) must pass and run a test, or
+  nothing is judged from that build and its mutants build alone;
+- each mutant is judged by its tests alone, with its switch on. The build time
+  is shared across them in the results.
+
+A wrapper replaces the smallest syntax node enclosing the mutant's change (the
+part of the anchor its replacement does not share), chosen so that switched
+off it is the original node and switched on the file reads, and groups,
+exactly as the mutant applied alone would. `src/schemata.rs` states the rules
+and the one inherent difference (a temporary inside a wrapped node is dropped
+at the end of the wrapper). A mutant builds alone when its change is outside
+every wrappable node, when its wrapper does not compile (found from the
+compiler's error locations; the rest are rebuilt without it), or when its file
+would not parse. `make mutate-check` reports how many wrap and why the rest
+do not. `--no-schemata` builds every mutant alone.
 
 ## The queue
 

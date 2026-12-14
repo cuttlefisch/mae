@@ -30,6 +30,7 @@ mod kb_content;
 mod kb_governance;
 mod kb_history;
 mod kb_rename;
+mod kb_withdraw;
 mod kb_writers;
 pub use kb_history::https_read as history_https_read;
 pub use published_view::Caller;
@@ -42,6 +43,7 @@ pub use kb_membership::{
     OperatorMemberOp,
 };
 pub use kb_rename::{listed_kb_name, operator_rename, operator_rename_live};
+pub use kb_withdraw::{operator_set_withdrawn, valid_reason, MAX_REASON_CHARS};
 pub use kb_writers::operator_set_writers;
 mod kb_share_ownership;
 mod method_authz;

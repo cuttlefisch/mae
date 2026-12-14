@@ -27,6 +27,8 @@ mod history;
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
+#[path = "storage_kb_withdrawn.rs"]
+mod kb_withdrawn;
 #[path = "storage_kb_writers.rs"]
 mod kb_writers;
 #[path = "storage_node_anchor.rs"]
@@ -237,6 +239,23 @@ impl std::fmt::Display for StorageError {
 }
 
 impl std::error::Error for StorageError {}
+
+/// Commit `done`'s transaction, or roll it back. A COMMIT that fails is rolled
+/// back too: SQLite can keep the transaction open after a failed COMMIT (on
+/// SQLITE_BUSY and on a deferred constraint), and a pooled connection left so
+/// would carry its writes into whichever transaction next uses it.
+fn finish_txn<T>(
+    conn: &sqlite::Connection,
+    done: Result<T, StorageError>,
+) -> Result<T, StorageError> {
+    match done.and_then(|v| conn.execute("COMMIT").map(|()| v).map_err(Into::into)) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let _ = conn.execute("ROLLBACK");
+            Err(e)
+        }
+    }
+}
 
 impl From<sqlite::Error> for StorageError {
     fn from(e: sqlite::Error) -> Self {
@@ -478,6 +497,27 @@ pub trait StorageBackend: Send + Sync {
         ))
     }
 
+    /// Every withdrawn KB (G3.3). Default: none, for a backend without the
+    /// table (test doubles); every real store has it.
+    async fn load_withdrawn_kbs(&self) -> Result<Vec<String>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    /// Withdraw `kb_id` or restore it, logged with `set_by` and `reason`;
+    /// whether anything changed. A backend without the table says so rather
+    /// than pretending it did.
+    async fn set_kb_withdrawn(
+        &self,
+        _kb_id: &str,
+        _withdrawn: bool,
+        _set_by: &str,
+        _reason: &str,
+    ) -> Result<bool, StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not persist withdrawn KBs".into(),
+        ))
+    }
+
     /// Every KB content anchor as `(kb_id, owner pubkey, source)` (ADR-036
     /// Amendment 1 F1/F2). Default: none (an in-memory-only backend has nothing).
     async fn load_kb_anchors(&self) -> Result<Vec<(String, [u8; 32], AnchorSource)>, StorageError> {
@@ -679,6 +719,7 @@ fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
     history::ensure_schema(conn)?;
     kb_anchor::ensure_schema(conn)?;
     kb_writers::ensure_schema(conn)?;
+    kb_withdrawn::ensure_schema(conn)?;
     node_anchor::ensure_schema(conn)?;
     crate::review::store::ensure_schema(conn)?;
     Ok(())
@@ -1137,17 +1178,7 @@ impl StorageBackend for SqliteBackend {
         let doc_name = mae_sync::kb_node_doc_name(&cp.kb_id, &cp.node_id);
         let conn = self.pool.write_shard(&doc_name).await;
         conn.execute("BEGIN IMMEDIATE")?;
-        let cut = history::cut_in_txn(&conn, &doc_name, cp, now);
-        match cut {
-            Ok(v) => {
-                conn.execute("COMMIT")?;
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = conn.execute("ROLLBACK");
-                Err(e)
-            }
-        }
+        finish_txn(&conn, history::cut_in_txn(&conn, &doc_name, cp, now))
     }
 
     async fn history_holds_content(&self, kb_id: &str) -> Result<bool, StorageError> {
@@ -1165,16 +1196,7 @@ impl StorageBackend for SqliteBackend {
             (Either::Read(self.pool.lock_primary()), "BEGIN")
         };
         conn.execute(begin)?;
-        match op(&conn) {
-            Ok(out) => {
-                conn.execute("COMMIT")?;
-                Ok(out)
-            }
-            Err(e) => {
-                let _ = conn.execute("ROLLBACK");
-                Err(e)
-            }
-        }
+        finish_txn(&conn, op(&conn))
     }
 
     async fn history_nodes(&self, kb_id: &str) -> Result<Vec<String>, StorageError> {
@@ -1577,6 +1599,21 @@ impl StorageBackend for SqliteBackend {
     ) -> Result<(), StorageError> {
         let conn = self.pool.write_primary().await;
         kb_writers::set(&conn, kb_id, read_only, set_by)
+    }
+
+    async fn load_withdrawn_kbs(&self) -> Result<Vec<String>, StorageError> {
+        kb_withdrawn::load(&self.pool.lock_primary())
+    }
+
+    async fn set_kb_withdrawn(
+        &self,
+        kb_id: &str,
+        withdrawn: bool,
+        set_by: &str,
+        reason: &str,
+    ) -> Result<bool, StorageError> {
+        let conn = self.pool.write_primary().await;
+        kb_withdrawn::set(&conn, kb_id, withdrawn, set_by, reason)
     }
 
     async fn put_kb_anchor(

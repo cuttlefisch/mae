@@ -64,11 +64,5 @@ pub(super) fn set(
         log.next()?;
         Ok(())
     })();
-    match done {
-        Ok(()) => conn.execute("COMMIT").map_err(Into::into),
-        Err(e) => {
-            let _ = conn.execute("ROLLBACK");
-            Err(e)
-        }
-    }
+    super::finish_txn(conn, done)
 }

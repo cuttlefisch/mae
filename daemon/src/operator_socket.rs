@@ -7,7 +7,7 @@
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
 //! commands, the review-policy command (`mae-daemon kb review set-policy`),
-//! `kb rename`, `kb set-writers` and `kb seed --update`, and nothing else. The KB socket the editor talks to does not serve them,
+//! `kb rename`, `kb set-writers`, `kb withdraw`/`kb restore` and `kb seed --update`, and nothing else. The KB socket the editor talks to does not serve them,
 //! and no MCP tool or Scheme primitive calls them (CLAUDE.md principle #16: a
 //! control that bounds who may read a KB, or who reviews it, is not on the
 //! agent's surface).
@@ -279,6 +279,16 @@ mod unix {
                 crate::review::operator_set_policy(store, &kb_id, &params, &os_user)
                     .await
                     .map_err(|e| e.message)
+            }
+            // G3.3: withdraw a KB from this server, or restore it.
+            "kb.withdraw" => {
+                let os_user = os_user(p)?;
+                let withdrawn = p["withdrawn"].as_bool().ok_or("withdrawn is required")?;
+                let reason = p["reason"].as_str().ok_or("reason is required")?;
+                crate::collab_handler::operator_set_withdrawn(
+                    store, &kb_id, withdrawn, &os_user, reason,
+                )
+                .await
             }
             "kb.rename" | "kb.set_writers" => {
                 let id: Arc<mae_mcp::identity::Identity> = identity()?;

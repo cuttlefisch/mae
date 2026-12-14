@@ -380,6 +380,26 @@ pub(crate) async fn run_export(config: &DaemonConfig, rest: &[String]) -> i32 {
             return 1;
         }
     };
+    // G3.3: a withdrawn KB still exports, recorded first and said so.
+    match store.doc_store.kb_withdrawn(&args.kb_id).await {
+        Ok(false) => {}
+        Ok(true) => {
+            match crate::withdraw_cli::record_withdrawn_export(config, &args.kb_id, &args.out) {
+                Ok(note) => println!("note: {note}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!(
+                "error: whether KB '{}' is withdrawn could not be read: {e}",
+                args.kb_id
+            );
+            return 1;
+        }
+    }
     match seed::export(&store.doc_store, &args.kb_id, &args.out, args.force).await {
         Ok(report) => print_export(&report),
         Err(e) => {

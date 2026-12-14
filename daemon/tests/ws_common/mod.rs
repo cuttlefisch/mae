@@ -357,11 +357,39 @@ pub async fn upgrade_small_send_buffer(
 }
 
 async fn request_on(
+    s: TlsStream<tokio::net::TcpStream>,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    upgrade: bool,
+) -> Reply {
+    request_with_body(s, method, path, headers, upgrade, "").await
+}
+
+/// `POST /` of one JSON-RPC request as `token`, as an HTTPS client sends it.
+pub async fn rpc_http(d: &Daemon, token: &str, method: &str, params: Value) -> Reply {
+    let auth = format!("Bearer {token}");
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
+    let h = [
+        ("Authorization", auth.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    request_with_body(d.tls().await, "POST", "/", &h, false, &body).await
+}
+
+/// `GET path` as `token`.
+pub async fn get_http(d: &Daemon, token: &str, path: &str) -> Reply {
+    let auth = format!("Bearer {token}");
+    request(d, "GET", path, &[("Authorization", &auth)], false).await
+}
+
+async fn request_with_body(
     mut s: TlsStream<tokio::net::TcpStream>,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     upgrade: bool,
+    body: &str,
 ) -> Reply {
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n");
     if upgrade {
@@ -371,7 +399,7 @@ async fn request_on(
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
-    req.push_str("Content-Length: 0\r\n\r\n");
+    req.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
     s.write_all(req.as_bytes()).await.unwrap();
     let head = tokio::time::timeout(WAIT, read_head(&mut s))
         .await

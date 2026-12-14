@@ -289,3 +289,87 @@ filter = "test(every_repo_runner_ends_a_hung_test)"
 file = "daemon/.config/nextest.toml"
 find = '''slow-timeout = { period = "60s", terminate-after = 5 }'''
 replace = '''slow-timeout = { period = "60s" }'''
+
+# Mutant schemata (#1247): each property a schemata build rests on.
+
+[[mutant]]
+id = "tools-mutate/schemata-inert-check-skipped"
+runner = "tools-mutate"
+filter = "test(a_wrapper_seen_by_a_test_while_off_sends_every_mutant_to_build_alone) | test(a_failing_test_on_healthy_code_stops_a_schemata_run_and_judges_nothing)"
+ref = "#1247: nothing is judged from a build whose wrappers a test sees while off"
+[[mutant.edit]]
+file = "tools/mutate/src/run_schemata.rs"
+find = '''            if !d.success || ran == 0 {'''
+replace = '''            if ran == 0 {'''
+
+[[mutant]]
+id = "tools-mutate/schemata-receiver-wrapped"
+runner = "tools-mutate"
+filter = "test(a_place_is_never_wrapped_its_parent_is)"
+ref = "#1247: a method's receiver is a place; wrapped it would be a copy"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''            E::MethodCall(m) => self.place(&m.receiver),'''
+replace = '''            E::MethodCall(_) => {}'''
+
+[[mutant]]
+id = "tools-mutate/schemata-let-pattern-ignored"
+runner = "tools-mutate"
+filter = "test(a_let_that_does_not_take_its_value_whole_never_has_it_wrapped)"
+ref = "#1247: a let that binds by reference or leaves part unmoved keeps its initializer a place"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''            if !by_value(&l.pat) {'''
+replace = '''            if false {'''
+
+[[mutant]]
+id = "tools-mutate/schemata-switch-inverted"
+runner = "tools-mutate"
+filter = "test(schemata_give_the_verdicts_each_mutant_gets_built_alone)"
+ref = "#1247: switched off, a wrapper is the original"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''                "{open}if {on} {{\n{mutated}\n}} else {{\n",'''
+replace = '''                "{open}if !{on} {{\n{mutated}\n}} else {{\n",'''
+
+[[mutant]]
+id = "tools-mutate/schemata-error-blamed-on-the-outer"
+runner = "tools-mutate"
+filter = "test(an_error_goes_to_the_innermost_wrapper_or_to_none)"
+ref = "#1247: a compile error is the innermost wrapper's"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''            .min_by_key(|(_, (_, first, last))| last - first)?;'''
+replace = '''            .max_by_key(|(_, (_, first, last))| last - first)?;'''
+
+[[mutant]]
+id = "tools-mutate/schemata-switch-left-behind"
+runner = "tools-mutate"
+filter = "test(the_switch_is_left_off_after_a_run)"
+ref = "#1247: no switch survives a run"
+[[mutant.edit]]
+file = "tools/mutate/src/run_schemata.rs"
+find = '''            let _ = std::fs::remove_file(&switch);'''
+replace = ""
+
+[[mutant]]
+id = "tools-mutate/schemata-classic-grouping-unchecked"
+runner = "tools-mutate"
+filter = "test(switched_on_a_wrapper_groups_as_the_mutant_alone_does)"
+ref = "#1247: switched on, a wrapper groups as the mutant applied alone does"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''                kind.parses(mutated)
+                    && classic_index.is_node(&classic, *start, start + mutated.len(), *kind)'''
+replace = '''                kind.parses(mutated) && (classic_index.nodes.len(), *start).1 < usize::MAX'''
+
+[[mutant]]
+id = "tools-mutate/schemata-wrapper-after-a-comment"
+runner = "tools-mutate"
+filter = "test(every_case_renders_a_file_that_parses)"
+ref = "#1247: a wrapper starts on its own line, never inside a line comment"
+[[mutant.edit]]
+file = "tools/mutate/src/schemata.rs"
+find = '''            self.text.push('\n');
+            let first = self.line();'''
+replace = '''            let first = self.line();'''

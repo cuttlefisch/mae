@@ -402,6 +402,13 @@ fn refusal(denied: Denied) -> Response<Full<Bytes>> {
                 "this KB is read-only: its content changes only through its seed".to_string(),
             ),
         ),
+        Denied::Withdrawn => kinded_response(
+            StatusCode::FORBIDDEN,
+            "access_denied",
+            McpError::kb_withdrawn(
+                "this KB has been withdrawn from this server by its operator".to_string(),
+            ),
+        ),
         Denied::E2eUnsupported => kinded_response(
             StatusCode::CONFLICT,
             "conflict",

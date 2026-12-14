@@ -33,6 +33,7 @@ const USAGE: &str = "usage: mae-daemon kb seed --dry-run --git <repo> --rev <tag
      \x20      mae-daemon kb import [--dry-run] --kb-id <id> --dir <import-dir> [--import-hash <hash>] [--json]\n\
      \x20      mae-daemon kb member add|remove|list --kb-id <id> [--member <SHA256:…>] [--role viewer|editor]\n\
      \x20      mae-daemon kb rename --kb-id <id> --title <title>\n\
+     \x20      mae-daemon kb withdraw|restore --kb-id <id> --reason <text>\n\
      \x20      mae-daemon kb anchor --kb-id <id> [--public-key <base64>]\n\
      \x20      mae-daemon kb history head|verify --kb-id <id> [--out <file>] [--against <head-file>]\n\
      \x20      mae-daemon kb review export --kb-id <id> --out <file>\n\
@@ -67,6 +68,8 @@ pub(crate) async fn run_kb(config: &DaemonConfig, rest: &[String]) -> i32 {
         Some("member") => crate::member_cli::run(config, &rest[1..]).await,
         Some("rename") => crate::rename_cli::run(config, &rest[1..]).await,
         Some("set-writers") => crate::writers_cli::run(config, &rest[1..]).await,
+        Some("withdraw") => crate::withdraw_cli::run(config, true, &rest[1..]).await,
+        Some("restore") => crate::withdraw_cli::run(config, false, &rest[1..]).await,
         Some("anchor") => crate::anchor_cli::run(config, &rest[1..]).await,
         Some("history") => crate::history_cli::run(config, &rest[1..]).await,
         Some("review") => crate::review_cli::run(Some(config), &rest[1..]).await,

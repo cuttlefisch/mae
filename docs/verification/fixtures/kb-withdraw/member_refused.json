@@ -1,0 +1,47 @@
+{
+  "answers": {
+    "blob_get": {
+      "body": {
+        "error": "access_denied",
+        "error_description": "this KB has been withdrawn from this server by its operator",
+        "kind": "kb_withdrawn"
+      },
+      "status": 403
+    },
+    "http_get": {
+      "error": {
+        "code": -32603,
+        "data": {
+          "kind": "kb_withdrawn"
+        },
+        "message": "KB 'kwd' has been withdrawn from this server by its operator"
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    "site_page_status": 404,
+    "ws_join": {
+      "error": {
+        "code": -32603,
+        "data": {
+          "kind": "kb_withdrawn"
+        },
+        "message": "KB 'kwd' has been withdrawn from this server by its operator"
+      },
+      "id": 901,
+      "jsonrpc": "2.0"
+    },
+    "ws_node_fetch": {
+      "error": {
+        "code": -32603,
+        "data": {
+          "kind": "kb_withdrawn"
+        },
+        "message": "KB 'kwd' has been withdrawn from this server by its operator"
+      },
+      "id": 902,
+      "jsonrpc": "2.0"
+    }
+  },
+  "description": "A member, or the owner, of a KB the operator withdrew (`mae-daemon kb withdraw`): kb/query.get over HTTPS, kb/join and kb/node_fetch on the sync WebSocket (also on a socket opened before), and GET of an attachment. Every request naming the KB is refused with data.kind kb_withdrawn; /ws/ticket names no KB and is not; kb/query.my_kbs no longer lists it. `mae-daemon kb restore` serves it again at once."
+}

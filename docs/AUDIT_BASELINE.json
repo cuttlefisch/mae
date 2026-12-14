@@ -1290,6 +1290,10 @@
       "max_fn_lines": 97,
       "max_nesting": 1
     },
+    "daemon/tests/kb_withdraw_e2e.rs": {
+      "max_fn_lines": 178,
+      "max_nesting": 3
+    },
     "daemon/tests/oauth_e2e.rs": {
       "max_fn_lines": 106,
       "max_nesting": 3

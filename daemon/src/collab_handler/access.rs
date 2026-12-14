@@ -262,6 +262,33 @@ pub(crate) async fn kb_access_with_coll(
     coll: Option<&KbCollectionDoc>,
 ) -> Result<AccessDecision, Refusal> {
     let decision = role_decision(doc_store, kb_id, principal, op, transport, coll).await?;
+    // G3.3: a withdrawn KB answers nobody the role check let through, the
+    // unauthenticated local caller and the owner included, for any operation
+    // on any transport. Decided after the role check, so a caller it refuses
+    // gets exactly the answer it got before the KB was withdrawn (no oracle
+    // for the setting), and before the read-only check, which only writes
+    // reach.
+    //
+    // @ai-caution: [security] This is the ONE place withdrawal is decided:
+    // every HTTP read, WebSocket request, join, delivery and blob transfer
+    // asks this function. A check added in one transport's handler instead
+    // leaves the others open (`mutants/kb-withdraw.toml`).
+    if !matches!(decision, AccessDecision::Deny(_)) {
+        match doc_store.kb_withdrawn(kb_id).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return Ok(AccessDecision::Deny(Refusal::new(
+                    RefusalKind::KbWithdrawn,
+                    format!("KB '{kb_id}' has been withdrawn from this server by its operator"),
+                )))
+            }
+            Err(e) => {
+                return Err(Refusal::internal(format!(
+                    "whether KB '{kb_id}' is withdrawn could not be read: {e}"
+                )))
+            }
+        }
+    }
     // G1.2: a read-only KB takes no write from anyone the role check let
     // through, the unauthenticated local caller and the owner included, and no
     // join that would write a member or a request. Decided after the role

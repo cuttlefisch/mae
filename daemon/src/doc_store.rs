@@ -139,6 +139,10 @@ pub struct DocStore {
     /// offline command alike, so no process writes a KB without having read
     /// whether it may. A failed load stays `None` and refuses the write.
     read_only_kbs: RwLock<Option<std::collections::HashSet<String>>>,
+    /// The withdrawn KBs (G3.3), from the durable `kb_withdrawn` table, loaded
+    /// on first read like `read_only_kbs`. A failed load stays `None`, and
+    /// the access check refuses on it.
+    withdrawn_kbs: RwLock<Option<std::collections::HashSet<String>>>,
     /// G1.1a: KBs a live seed update holds read-only (how many hold each),
     /// changed only under `read_only_kbs`'s write lock.
     read_only_pins: std::sync::Mutex<HashMap<String, usize>>,
@@ -458,6 +462,7 @@ impl DocStore {
             step_up: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
+            withdrawn_kbs: RwLock::new(None),
             read_only_pins: std::sync::Mutex::new(HashMap::new()),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
@@ -1426,6 +1431,53 @@ impl DocStore {
             *cache = Some(ids.into_iter().collect());
         }
         Ok(cache.as_ref().is_some_and(|set| set.contains(kb_id)))
+    }
+
+    /// Whether the operator withdrew `kb_id` from this daemon (G3.3). An error
+    /// when the setting cannot be read: the access check refuses on it.
+    pub async fn kb_withdrawn(&self, kb_id: &str) -> Result<bool, StorageError> {
+        if let Some(set) = self.withdrawn_kbs.read().await.as_ref() {
+            return Ok(set.contains(kb_id));
+        }
+        let mut cache = self.withdrawn_kbs.write().await;
+        if cache.is_none() {
+            let ids = self.storage.load_withdrawn_kbs().await?;
+            *cache = Some(ids.into_iter().collect());
+        }
+        Ok(cache.as_ref().is_some_and(|set| set.contains(kb_id)))
+    }
+
+    /// Withdraw `kb_id` (`true`) or restore it, durably and logged with
+    /// `set_by` and `reason`; whether anything changed. Takes effect for the
+    /// next access check, on every transport, when this returns: the cache
+    /// is changed under the lock the check reads it through, and only after
+    /// the store committed.
+    pub async fn set_kb_withdrawn(
+        &self,
+        kb_id: &str,
+        withdrawn: bool,
+        set_by: &str,
+        reason: &str,
+    ) -> Result<bool, StorageError> {
+        self.kb_withdrawn(kb_id).await?;
+        // Held across the storage write: two changes made at once end with
+        // the store and the cache agreeing on whichever wrote last.
+        let mut cache = self.withdrawn_kbs.write().await;
+        let changed = self
+            .storage
+            .set_kb_withdrawn(kb_id, withdrawn, set_by, reason)
+            .await?;
+        let set = cache.get_or_insert_with(Default::default);
+        match withdrawn {
+            true => set.insert(kb_id.to_string()),
+            false => set.remove(kb_id),
+        };
+        drop(cache);
+        // Visible now: a live session's cached admission is decided again on
+        // its next event, so a withdrawn KB stops reaching an open socket and
+        // a restored one reaches it again.
+        self.note_access_change(kb_id);
+        Ok(changed)
     }
 
     /// Hold `kb_id` writable for a write that lands outside its documents (an
