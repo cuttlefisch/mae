@@ -71,6 +71,7 @@ graph TD
     mae_names[mae-names]
     mae_org[mae-org]
     mae_org_wasm --> mae_org
+    mae_render[mae-render]
     mae_renderer --> mae_core
     mae_renderer --> mae_shell
     mae_scheme --> mae_ai
@@ -527,6 +528,19 @@ Source: `shared/org-wasm/src/lib.rs`
 | `mae_org_result_free` | fn |
 | `mae_org_seed` | fn |
 | `mae_org_live_bytes` | fn |
+
+## mae-render
+
+Source: `crates/render/src/lib.rs`
+
+| Item | Kind |
+|------|------|
+| `args` | mod |
+| `check` | mod |
+| `pins` | mod |
+| `profile` | mod |
+| `Refusal` | enum |
+| `Failure` | enum |
 
 ## mae-renderer
 

@@ -1346,6 +1346,36 @@
         }
       ]
     },
+    "mae-render": {
+      "path": "crates/render/src/lib.rs",
+      "dependencies": [],
+      "public_items": [
+        {
+          "name": "args",
+          "kind": "mod"
+        },
+        {
+          "name": "check",
+          "kind": "mod"
+        },
+        {
+          "name": "pins",
+          "kind": "mod"
+        },
+        {
+          "name": "profile",
+          "kind": "mod"
+        },
+        {
+          "name": "Refusal",
+          "kind": "enum"
+        },
+        {
+          "name": "Failure",
+          "kind": "enum"
+        }
+      ]
+    },
     "mae-renderer": {
       "path": "crates/renderer/src/lib.rs",
       "dependencies": [

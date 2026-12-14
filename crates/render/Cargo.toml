@@ -1,0 +1,16 @@
+[package]
+name = "mae-render"
+description = "Renders a frozen revision's HTML to PDF through pandoc and TeX, styled only by configuration (ADR-126)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+hex = "0.4"
+
+[dev-dependencies]
+toml = "1.1"
+serde_json = "1"
+tempfile = "3"

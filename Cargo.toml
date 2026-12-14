@@ -19,6 +19,7 @@ members = [
     "crates/lookup",
     "crates/spell",
     "crates/canvas",
+    "crates/render",
     "shared/kb",
     "shared/names",
     "shared/kbtypes",

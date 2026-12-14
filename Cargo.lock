@@ -3543,6 +3543,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mae-render"
+version = "0.14.307"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "mae-renderer"
 version = "0.14.307"
 dependencies = [
