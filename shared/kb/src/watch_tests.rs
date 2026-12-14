@@ -398,4 +398,45 @@ mod tests {
             "a write in an adopted subdirectory was not seen: {later:?}"
         );
     }
+
+    /// The recursive mode (FSEvents, Windows) sees every event under the
+    /// root, so the scope filter is its only guard: a write to a scratch copy
+    /// or a hidden worktree must not become a change. Run here on any OS by
+    /// forcing the mode. A canonical write afterwards proves the watcher had
+    /// time to see the others.
+    #[test]
+    fn recursive_mode_filters_events_through_the_scope() {
+        let tmp = TempDir::new().unwrap();
+        let root = normalize_path(tmp.path());
+        std::fs::write(root.join(".gitignore"), "scratch/\n").unwrap();
+        for d in ["notes", "scratch", ".claude/wt"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let w = OrgDirWatcher::with_mode(&root, false).unwrap();
+        assert!(w.dirs.is_none());
+        std::fs::write(root.join("scratch/copy.org"), SAMPLE).unwrap();
+        std::fs::write(root.join(".claude/wt/copy.org"), SAMPLE).unwrap();
+        std::fs::write(root.join("notes/real.org"), SAMPLE).unwrap();
+        let mut got = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            got.extend(w.drain());
+            if got
+                .iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p.ends_with("real.org")))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        got.extend(w.drain());
+        let paths: Vec<_> = got
+            .iter()
+            .filter_map(|c| match c {
+                OrgChange::Upserted(p) => Some(p.strip_prefix(&root).unwrap().to_path_buf()),
+                OrgChange::Removed(_) => None,
+            })
+            .collect();
+        assert_eq!(paths, vec![PathBuf::from("notes/real.org")]);
+    }
 }
