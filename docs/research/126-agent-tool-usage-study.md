@@ -114,6 +114,24 @@ So after any restart, a file-backed KB is blind to edits:
 edits. Project A's report, "the store lags the working tree mid-edit", is this defect, not a
 workflow habit. A neighbouring open issue is #835.
 
+**Which copy of a node MAE serves.** The import and the watcher take every `.org` file under a KB's
+registered root. In the largest KB studied, that root holds gitignored scratch copies and agents' git
+worktrees, so:
+- about 80% of its ids are written in more than one file;
+- the node MAE stores is whichever copy the directory walk reached first;
+- nothing in a `kb_get` answer says which file that was.
+
+Counted on disk: skipping gitignored and hidden paths would leave four ids duplicated, and would drop
+about 17% of ids, all of which exist only in those paths: drafts and branch-only work. The three
+smaller file-backed KBs have no excluded files and no duplicates. A live watcher on such a root would
+re-ingest every agent's worktree edit over the canonical node, so ingest scope has to be settled
+before watching is turned on.
+
+The watcher also loses events. `drain_kb_watchers` drains its whole queue, processes at most
+`kb_max_drain_events` (default 100) inside a 50 ms budget, and discards the rest with only a counter
+(`crates/core/src/editor/kb_ops/watchers.rs`). A checkout touching a thousand files would leave most
+of them unimported.
+
 **What already exists but is invisible.** Project A listed "per-property write" as blocking; it
 exists as `kb_set_property`, in the Extended tier. B and C asked for backlinks, which exist as
 `kb_links_to`, also Extended. A asked for a hermetic check over a directory: `mae check --kb-dir`
@@ -193,6 +211,12 @@ Each traces to a cause in §4.
 - **R1 (cause 2).** A registered file-backed KB is watched from startup, and catches up at load on
   changes made while the editor was down. Test: edit a file under a registered KB after a restart; a
   read sees the edit with no re-import. That test fails on today's code.
+- **R1b (cause 2).** The watcher never drops an event: what a tick cannot process waits for the next
+  one, coalesced by path, and an overflow forces a rescan. Test: rewrite 1,000 files in one burst;
+  every one is imported.
+- **R1c (cause 2).** Ingest and watching share one scope rule, which skips gitignored and hidden
+  paths by default and can be overridden per KB, and `kb_get` names each node's source file. This is
+  a stored-data change, so it is measured on copies of real KBs (counts only) before release.
 - **R2 (cause 2).** A clean buffer whose file changes on disk reloads by itself, and a dirty one is
   flagged (Emacs's `global-auto-revert-mode`), so agents stop sending `revert-buffer`.
 - **R3 (cause 1).** The KB reads take any org tree by path, or a tree at a git revision, hermetically
