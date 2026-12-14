@@ -39,6 +39,9 @@ pub enum Denied {
     /// An upload to a KB the operator made read-only, by a member who could
     /// otherwise upload. Never told to a caller who cannot read the KB.
     ReadOnly,
+    /// G3.3: a KB the operator withdrew, to a caller its role admits. Never
+    /// told to a caller who cannot read the KB.
+    Withdrawn,
 }
 
 /// [`authorize`] for a caller the listener has authenticated, with the one
@@ -92,8 +95,12 @@ pub async fn authorize(
         Some(&coll),
     )
     .await;
-    if !matches!(read, Ok(AccessDecision::Allow)) {
-        return Err(Denied::Hidden);
+    match read {
+        Ok(AccessDecision::Allow) => {}
+        Ok(AccessDecision::Deny(r)) if r.kind == RefusalKind::KbWithdrawn => {
+            return Err(Denied::Withdrawn);
+        }
+        _ => return Err(Denied::Hidden),
     }
     // D8 before the role: no one uploads to, or reads from, an E2E KB here.
     if !matches!(

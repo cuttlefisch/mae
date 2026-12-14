@@ -55,6 +55,7 @@ mod tests;
 mod ticket;
 mod token_cli;
 mod verify_tick;
+mod withdraw_cli;
 mod writers_cli;
 mod ws;
 
