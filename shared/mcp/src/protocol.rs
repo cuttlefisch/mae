@@ -1050,6 +1050,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "signature_invalid",
     "signature_required",
     "kb_read_only",
+    "kb_withdrawn",
     "not_author",
     "rebirth_unverified",
     "doc_unavailable",
