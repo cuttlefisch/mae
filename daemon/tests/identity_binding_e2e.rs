@@ -17,7 +17,7 @@ mod idp_common;
 
 use std::path::{Path, PathBuf};
 
-use idp_common::{idp_keys, idp_token, spawn_jwks, AUD, ISS};
+use idp_common::{idp_keys, idp_token, idp_token_with, spawn_jwks, AUD, ISS};
 use mae_daemon::oauth_self_issue::mint_self_token;
 use mae_mcp::identity::Identity;
 use serde_json::{json, Value};
@@ -37,6 +37,11 @@ struct Daemon {
 }
 
 async fn spawn() -> Daemon {
+    spawn_with("").await
+}
+
+/// [`spawn`], with `extra` lines appended to `[oauth]`.
+async fn spawn_with(extra: &str) -> Daemon {
     let (pem, jwks) = idp_keys();
     let jwks_addr = spawn_jwks(&jwks).await;
     let tmp = tempfile::tempdir().unwrap();
@@ -76,6 +81,7 @@ kb_query_enabled = true
 self_issued_tokens_enabled = true
 identity_binding_enabled = true
 allowed_groups = ["{GROUP}", "{OTHER_GROUP}"]
+{extra}
 "#,
             collab = ports.collab,
             oauth = ports.oauth,
@@ -352,10 +358,11 @@ async fn binding_by_proof_kind_group_gate_and_unbind_over_the_real_wire() {
             ("bind", fp.as_str(), "-", "agent", "proof"),
             ("set_kind", fp.as_str(), "agent", "person", "cli"),
             ("unbind", fp.as_str(), "person", "-", "cli"),
+            ("revoke", fp.as_str(), "-", "-", "cli"),
         ],
         "{log}"
     );
-    assert!(log.contains("chain ok: 3 entries"), "{log}");
+    assert!(log.contains("chain ok: 4 entries"), "{log}");
 }
 
 /// Two admin bindings made with the local CLI (alice flagged a person).
@@ -480,4 +487,165 @@ async fn no_network_method_changes_a_binding_or_names_another_principals() {
         "a network request wrote the binding log"
     );
     assert_eq!(d.whoami(&bob).await.1["kind"], "agent");
+}
+
+impl Daemon {
+    /// Status and parsed body of a GET to `path`.
+    async fn get(&self, path: &str, token: &str) -> (u16, Value) {
+        let r = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), json_of(&r.text().await.unwrap()))
+    }
+}
+
+fn kind_of(answer: &(u16, String)) -> (u16, Value) {
+    (answer.0, json_of(&answer.1)["kind"].clone())
+}
+
+/// ADR-098 Amendment 5 over the real wire. A person with a fresh second
+/// factor unbinds their own key, and that key is then refused everywhere:
+/// self-issued tokens, its old binding, binding it again. Only the local CLI
+/// lifts that. Everyone else is refused first: a self-issued token for the
+/// key, an agent binding, no second factor, a stale one, another key.
+/// Kills: unbind without revocation, revocation not enforced on HTTPS, a
+/// missing check, the log not naming the holder and its sign-in.
+#[tokio::test]
+async fn a_person_unbinds_their_own_key_and_it_is_revoked_everywhere() {
+    let d = spawn_with("second_factor_amr = [\"mfa\"]\nsecond_factor_max_age_secs = 120").await;
+    let member = Identity::generate("alice-member-key");
+    let fp = member.fingerprint();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let tok = |amr: &[&str], at: u64| {
+        idp_token_with(
+            &d.pem,
+            "alice@idp",
+            &[GROUP],
+            json!({"amr": amr, "auth_time": at}),
+        )
+    };
+    let (fresh, weak, stale) = (
+        tok(&["pwd", "mfa"], now),
+        tok(&["pwd"], now),
+        tok(&["mfa"], now - 600),
+    );
+
+    // With a second factor configured, the challenge needs one too.
+    let weak_challenge = d
+        .post("/identity/challenge", &weak, json!({"fingerprint": fp}))
+        .await;
+    assert_eq!(
+        kind_of(&weak_challenge),
+        (403, json!("mfa_required")),
+        "{weak_challenge:?}"
+    );
+    bind_by_proof(&d, &member, &fresh).await;
+    let (status, own) = d.get("/identity/binding", &fresh).await;
+    assert_eq!(
+        (status, own["fingerprint"].as_str()),
+        (200, Some(fp.as_str())),
+        "{own}"
+    );
+
+    let unbind = |token: String, key: String| {
+        let d = &d;
+        async move {
+            d.post("/identity/unbind", &token, json!({"fingerprint": key}))
+                .await
+        }
+    };
+    // Still an agent binding: no person, no unbind.
+    let agent = unbind(fresh.clone(), fp.clone()).await;
+    assert_eq!(
+        kind_of(&agent),
+        (403, json!("agent_forbidden")),
+        "{agent:?}"
+    );
+    assert!(
+        d.cli(&["set-kind", "--fingerprint", &fp, "--kind", "person"])
+            .0
+    );
+    for (token, key, want) in [
+        (
+            d.self_token(&fp),
+            fp.clone(),
+            (403, json!("issuer_not_supported")),
+        ),
+        (weak.clone(), fp.clone(), (403, json!("mfa_required"))),
+        (
+            stale.clone(),
+            fp.clone(),
+            (403, json!("reauthentication_required")),
+        ),
+        (
+            fresh.clone(),
+            Identity::generate("x").fingerprint(),
+            (409, json!("binding_conflict")),
+        ),
+    ] {
+        let answer = unbind(token, key).await;
+        assert_eq!(kind_of(&answer), want, "{answer:?}");
+    }
+    assert!(
+        d.cli(&["list"]).1.contains(&fp),
+        "every refusal left the binding"
+    );
+    assert_eq!(d.whoami(&d.self_token(&fp)).await.0, 200);
+
+    let done = unbind(fresh.clone(), fp.clone()).await;
+    assert_eq!(done.0, 200, "{done:?}");
+    assert_eq!(
+        json_of(&done.1),
+        json!({"unbound": fp, "issuer": ISS, "subject": "alice@idp", "revoked": true})
+    );
+
+    // The key is refused everywhere; the subject is unbound.
+    let (status, why) = d.whoami(&d.self_token(&fp)).await;
+    assert_eq!(
+        (status, why["kind"].clone()),
+        (403, json!("key_revoked")),
+        "{why}"
+    );
+    assert_unbound(&d, &fresh).await;
+    let (status, why) = d.get("/identity/binding", &fresh).await;
+    assert_eq!(
+        (status, why["kind"].clone()),
+        (409, json!("identity_not_bound")),
+        "{why}"
+    );
+    let (status, raw) = d
+        .post("/identity/challenge", &fresh, json!({"fingerprint": fp}))
+        .await;
+    assert_eq!(status, 200, "{raw}");
+    let me = mae_mcp::identity_challenge::Claimant {
+        issuer: ISS,
+        subject: "alice@idp",
+        audience: AUD,
+    };
+    let (_, bind) = mae_mcp::identity_challenge::sign_challenge(&member, me, &raw, now).unwrap();
+    let again = d.post("/identity/bind", &fresh, bind).await;
+    assert_eq!(kind_of(&again), (409, json!("key_revoked")), "{again:?}");
+
+    // The log names the holder and the sign-in that did it, and holds.
+    let (ok, log) = d.cli(&["log"]);
+    assert!(ok, "{log}");
+    let mine: Vec<&str> = log.lines().filter(|l| l.contains("\tself\t")).collect();
+    assert_eq!(mine.len(), 2, "{log}");
+    assert!(
+        mine[0].contains("\tunbind\t") && mine[1].contains("\trevoke\t"),
+        "{log}"
+    );
+    assert!(mine.iter().all(|l| l.contains("amr=pwd,mfa")), "{log}");
+    assert!(d.cli(&["revoked"]).1.contains(&fp));
+
+    // Only the local CLI lifts it.
+    assert!(d.cli(&["unrevoke", "--fingerprint", &fp]).0);
+    assert_eq!(d.whoami(&d.self_token(&fp)).await.0, 200);
 }

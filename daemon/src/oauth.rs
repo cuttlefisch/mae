@@ -559,9 +559,38 @@ pub(crate) async fn resolve_token(
         tracing::warn!(error = %e, "binding table unreadable");
         AuthFailure::Unavailable
     })?;
+    refuse_revoked(&vp, listener.bindings.clone()).await?;
     // ADR-120 D4: the principal, its session and its sign-in, for the record.
     crate::oauth_activity::established(&vp, token, listener);
     Ok(vp)
+}
+
+/// ADR-098 Amendment 5: a token whose principal is a revoked key (a
+/// self-issued token for it, or a binding to it) is refused, and so is one
+/// whose key cannot be checked. A typed unbound subject has no key.
+pub(crate) async fn refuse_revoked(
+    vp: &ValidatedPrincipal,
+    bindings: Option<std::sync::Arc<mae_daemon::identity_binding::BindingStore>>,
+) -> Result<(), AuthFailure> {
+    use oauth_self_issue::Credential;
+    let keyed = matches!(vp.credential, Credential::SelfIssued | Credential::IdpBound);
+    let (true, Some(store)) = (keyed, bindings) else {
+        return Ok(());
+    };
+    let fp = vp.principal.clone();
+    // Blocking SQLite behind a mutex, off the runtime, as the binding lookup.
+    match tokio::task::spawn_blocking(move || store.is_revoked(&fp)).await {
+        Ok(Ok(false)) => Ok(()),
+        Ok(Ok(true)) => Err(AuthFailure::KeyRevoked),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "revoked keys unreadable");
+            Err(AuthFailure::Unavailable)
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "revoked-key check task failed");
+            Err(AuthFailure::Unavailable)
+        }
+    }
 }
 
 /// Why a bearer token did not authenticate, before a transport renders it:
@@ -575,6 +604,8 @@ pub(crate) enum AuthFailure {
     NotInGroup,
     /// `503`: the JWKS or the binding table could not be read.
     Unavailable,
+    /// `403 key_revoked`: the token's key was revoked (ADR-098 Amendment 5).
+    KeyRevoked,
 }
 
 impl AuthFailure {
@@ -583,6 +614,11 @@ impl AuthFailure {
         Box::new(match self {
             AuthFailure::Invalid(reason) => unauthorized(config, &reason),
             AuthFailure::NotInGroup => group_refusal(),
+            AuthFailure::KeyRevoked => kinded_response(
+                StatusCode::FORBIDDEN,
+                "access_denied",
+                mae_mcp::protocol::McpError::key_revoked(KEY_REVOKED.to_string()),
+            ),
             AuthFailure::Unavailable => json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 serde_json::json!({"error": "temporarily_unavailable"}),
@@ -590,6 +626,10 @@ impl AuthFailure {
         })
     }
 }
+
+/// Why a revoked key is refused, on every transport.
+pub(crate) const KEY_REVOKED: &str =
+    "this key was revoked when its binding was removed; the daemon's operator unrevokes it";
 
 /// The refusal for a token that validated but lacks a required group (D4):
 /// `403`, since the credential is good and the session is not authorised.

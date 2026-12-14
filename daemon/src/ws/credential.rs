@@ -55,6 +55,9 @@ impl Refused {
             Refused::Auth(AuthFailure::NotInGroup) => McpError::group_required(
                 "this token carries none of the groups oauth.allowed_groups names".into(),
             ),
+            Refused::Auth(AuthFailure::KeyRevoked) => {
+                McpError::key_revoked(crate::oauth::KEY_REVOKED.into())
+            }
             Refused::Auth(AuthFailure::Unavailable) => McpError::internal_fault(
                 "the token issuer's keys or the binding table could not be read".into(),
             ),

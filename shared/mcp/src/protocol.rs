@@ -888,6 +888,13 @@ impl McpError {
         Self::kinded(-32603, message, "authors_unknown", serde_json::json!({}))
     }
 
+    /// The presenting key was revoked when its binding was removed (ADR-098
+    /// Amendment 5): refused on every route and session until the daemon's
+    /// operator unrevokes it.
+    pub fn key_revoked(message: String) -> Self {
+        Self::kinded(-32603, message, "key_revoked", serde_json::json!({}))
+    }
+
     /// The caller is not a person; an agent never acts (ADR-113 D3, C3).
     pub fn agent_forbidden(message: String) -> Self {
         Self::kinded(-32603, message, "agent_forbidden", serde_json::json!({}))
@@ -1109,6 +1116,7 @@ pub const ERROR_KINDS: &[&str] = &[
     "author_cannot_approve",
     "authors_unknown",
     "agent_forbidden",
+    "key_revoked",
     "set_incomplete",
     "signed_pdf_required",
     "activity_record_unavailable",
@@ -1351,6 +1359,7 @@ mod tests {
             McpError::author_cannot_approve(m()),
             McpError::authors_unknown(m()),
             McpError::agent_forbidden(m()),
+            McpError::key_revoked(m()),
             McpError::set_incomplete(m(), vec!["r".into()]),
             McpError::signed_pdf_required(m(), vec!["r".into()]),
             McpError::activity_record_unavailable(m()),
