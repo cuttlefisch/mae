@@ -53,6 +53,9 @@ pub struct SessionGovernor {
     /// The largest reply the transport delivers, when it caps replies itself
     /// (the WebSocket's `max_outbound_bytes`); `None` leaves the store's bound.
     reply_bound: Option<usize>,
+    /// The activity record's writes for this session (ADR-120 D6), when the
+    /// transport records them (`/ws`). Taken by the session loop at start.
+    write_record: Option<super::write_record::WriteRecorder>,
 }
 
 /// The transport-side half: moves the deadline and asks for re-authorization.
@@ -81,6 +84,7 @@ pub fn governor(
             groups: Arc::clone(&groups),
             control: rx,
             reply_bound: None,
+            write_record: None,
         },
         GovernorHandle {
             deadline,
@@ -134,6 +138,17 @@ impl SessionGovernor {
     pub fn with_reply_bound(mut self, max: usize) -> Self {
         self.reply_bound = Some(max);
         self
+    }
+
+    /// Record this session's writes in the activity record (ADR-120 D6).
+    pub fn with_write_record(mut self, rec: super::write_record::WriteRecorder) -> Self {
+        self.write_record = Some(rec);
+        self
+    }
+
+    /// The session's write recorder, taken once by the session loop.
+    pub(crate) fn take_write_record(&mut self) -> Option<super::write_record::WriteRecorder> {
+        self.write_record.take()
     }
 
     /// The transport's reply cap, if it has one.
