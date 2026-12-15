@@ -135,8 +135,12 @@ pub(crate) use node_fields::{blob_url, content_fields};
 /// Was 64 KiB, which truncated real notes (the largest measured: 320 KB).
 pub const DEFAULT_MAX_BODY_BYTES: usize = 10_485_760;
 
-/// `KbQueryLimits::search_max_nodes`' default. Not a measured ceiling:
-/// an operator sets the bound their hardware holds (`docs/DAEMON_ADMIN.md`).
+/// `KbQueryLimits::search_max_nodes`' default, from measurement
+/// (`docs/research/kb-search-scaling.md`, #1229): 10,000 average pages search
+/// in under 0.3 s (p95) on a 4-core server, and fit the page-index cache
+/// (`search_index::MAX_BYTES`). Past about 20,000 average pages the cache
+/// overflows on every search and time goes superlinear (10 s at 50,000), so
+/// raising this needs the cache raised with it.
 pub const DEFAULT_SEARCH_MAX_NODES: usize = 10_000;
 
 /// Per-call caps (ADR-053 decision 3) — config-driven (principle #7), never
