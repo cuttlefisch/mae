@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.319] - 2026-12-15
+
+
+
+
+### Kb
+
+- A reimport runs the mode it names, or refuses (#1281) ([5c52bb7](https://github.com/cuttlefisch/mae/commit/5c52bb763be8b14577b6264f0118e9374ebd0ba7))
+
 ## [0.14.318] - 2026-12-15
 
 
@@ -15,6 +24,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(daemon)* Key /ws write spans on the written doc; bound spans and the sink ([02d938d](https://github.com/cuttlefisch/mae/commit/02d938ddc927481599b5bf1f32286b36d86f7095))
+
+### Miscellaneous
+
+- Bump version to 0.14.318 ([1147ef7](https://github.com/cuttlefisch/mae/commit/1147ef7e72da7bc227132c1f55d8db012dfae817))
 
 ### Activity
 
