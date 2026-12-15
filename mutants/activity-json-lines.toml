@@ -1,0 +1,48 @@
+# ADR-120: the activity record's JSON-lines sink ([activity] json_lines).
+# Each committed event is one line, written before its commit is acknowledged,
+# with the chain's own bytes; a sink failure never fails a commit.
+# Tests: daemon/src/activity/sink_tests.rs (--lib).
+
+[[mutant]]
+id = "activity-json-lines/written-after-the-answer"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(json_lines_print_each_event_before_its_commit_is_acknowledged)"
+ref = "a line is written before the request it records is answered"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''                if let Some(sink) = sink.as_mut() {
+                    write_lines(sink, &done.sealed, shared);
+                }
+                answer(shared, batch, true);'''
+replace = '''                answer(shared, batch, true);
+                if let Some(sink) = sink.as_mut() {
+                    write_lines(sink, &done.sealed, shared);
+                }'''
+
+[[mutant]]
+id = "activity-json-lines/sealed-not-collected"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(json_lines_print_each_event_before_its_commit_is_acknowledged)"
+ref = "every committed event reaches the sink"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''        done.sealed.push((sealed.link_bytes, sealed.body_bytes));'''
+replace = '''        let _ = (sealed.link_bytes, sealed.body_bytes);'''
+
+[[mutant]]
+id = "activity-json-lines/sink-failure-fails-the-record"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failing_sink_never_fails_the_commit)"
+ref = "a sink failure never fails or refuses a commit"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''        let before = shared
+            .json_lines_failed
+            .fetch_add(sealed.len() as u64, Ordering::SeqCst);'''
+replace = '''        shared.fail("sink");
+        let before = shared
+            .json_lines_failed
+            .fetch_add(sealed.len() as u64, Ordering::SeqCst);'''

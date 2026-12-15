@@ -17,6 +17,7 @@
 //! or before awaiting it, is an answered read with no record: the gap the
 //! requirement forbids.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -99,6 +100,8 @@ struct Shared {
     bytes: AtomicU64,
     max_batch: AtomicU64,
     tips: Mutex<Option<(Tip, Tip)>>,
+    /// Committed events the JSON-lines sink could not write.
+    json_lines_failed: AtomicU64,
 }
 
 impl Shared {
@@ -139,6 +142,22 @@ impl ActivityRecord {
     /// does not stop the daemon: the record starts unhealthy, every recorded
     /// request is refused, and the writer keeps trying to open it (D13).
     pub fn start(path: &Path, settings: ActivitySettings, session_key: SessionKey) -> Arc<Self> {
+        let sink: Option<Sink> = match settings.json_lines {
+            super::JsonLines::Off => None,
+            super::JsonLines::Stdout => Some(Box::new(std::io::stdout())),
+            super::JsonLines::Stderr => Some(Box::new(std::io::stderr())),
+        };
+        Self::start_with_sink(path, settings, session_key, sink)
+    }
+
+    /// [`start`](Self::start) with the JSON-lines sink given: a test captures
+    /// it, the daemon passes stdout or stderr.
+    pub fn start_with_sink(
+        path: &Path,
+        settings: ActivitySettings,
+        session_key: SessionKey,
+        sink: Option<Sink>,
+    ) -> Arc<Self> {
         let shared = Arc::new(Shared::default());
         let db = match ActivityDb::open(path) {
             Ok(db) => {
@@ -157,7 +176,7 @@ impl ActivityRecord {
             let path = path.to_path_buf();
             std::thread::Builder::new()
                 .name("activity-writer".into())
-                .spawn(move || run_writer(rx, db, path, shared))
+                .spawn(move || run_writer(rx, db, path, shared, sink))
                 .expect("spawning the activity writer thread")
         };
         Arc::new(ActivityRecord {
@@ -342,6 +361,12 @@ impl ActivityRecord {
         }
     }
 
+    /// Committed events the JSON-lines sink failed to write. Each is still
+    /// in the record and in its export.
+    pub fn json_lines_failed(&self) -> u64 {
+        self.shared.json_lines_failed.load(Ordering::SeqCst)
+    }
+
     pub fn stats(&self) -> Stats {
         let g = |a: &AtomicU64| a.load(Ordering::SeqCst);
         Stats {
@@ -448,11 +473,15 @@ struct Pending {
     ack: Option<oneshot::Sender<bool>>,
 }
 
+/// Where the JSON-lines sink writes (`ActivitySettings::json_lines`).
+pub type Sink = Box<dyn std::io::Write + Send>;
+
 fn run_writer(
     mut rx: mpsc::Receiver<Msg>,
     mut db: Option<ActivityDb>,
     path: PathBuf,
     shared: Arc<Shared>,
+    mut sink: Option<Sink>,
 ) {
     let mut stop: Option<oneshot::Sender<()>> = None;
     while stop.is_none() {
@@ -482,7 +511,7 @@ fn run_writer(
                 next = rx.try_recv().ok();
             }
         }
-        commit_batch(&mut db, &path, &shared, batch, stop.is_some());
+        commit_batch(&mut db, &path, &shared, batch, stop.is_some(), &mut sink);
     }
     if let Some(s) = stop {
         let _ = s.send(());
@@ -498,6 +527,7 @@ fn commit_batch(
     shared: &Shared,
     mut batch: Vec<Pending>,
     stopping: bool,
+    sink: &mut Option<Sink>,
 ) {
     let mut pause = Duration::from_millis(50);
     let mut tries = 0;
@@ -533,6 +563,9 @@ fn commit_batch(
                     *shared.tips.lock().unwrap_or_else(|e| e.into_inner()) = db.tips().ok();
                 }
                 shared.recover();
+                if let Some(sink) = sink.as_mut() {
+                    write_lines(sink, &done.sealed, shared);
+                }
                 answer(shared, batch, true);
                 return;
             }
@@ -545,6 +578,38 @@ fn commit_batch(
                 std::thread::sleep(pause);
                 pause = (pause * 2).min(Duration::from_secs(1));
             }
+        }
+    }
+}
+
+/// One committed event as a JSON line: the export's `event` line (the link
+/// and body bytes, base64, which the chain hashes) with the body added as JSON
+/// under `event`, for a log store to read without decoding.
+pub fn sink_line(link: &[u8], body: &[u8]) -> String {
+    let mut v = super::export::event_line(link, body);
+    v["event"] = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    v.to_string()
+}
+
+/// Write a committed batch to the sink, one line per event, in one write. A
+/// failure is counted and logged once, and never undoes or delays the commit:
+/// the record holds the events either way.
+fn write_lines(sink: &mut Sink, sealed: &[(Vec<u8>, Vec<u8>)], shared: &Shared) {
+    if sealed.is_empty() {
+        return;
+    }
+    let mut buf = String::new();
+    for (link, body) in sealed {
+        buf.push_str(&sink_line(link, body));
+        buf.push('\n');
+    }
+    if let Err(e) = sink.write_all(buf.as_bytes()).and_then(|()| sink.flush()) {
+        let before = shared
+            .json_lines_failed
+            .fetch_add(sealed.len() as u64, Ordering::SeqCst);
+        if before == 0 {
+            tracing::error!(error = %e, "activity record: the JSON-lines sink failed; \
+                 events stay in the record and its export");
         }
     }
 }
