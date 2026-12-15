@@ -1119,7 +1119,10 @@ pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {
                 "pending_changes": pending_changes,
                 "catching_up": editor.kb.catching_up.contains(&inst.uuid),
                 // ADR-121 Amendment 4 E3: broken links found near changes
-                // and not yet fixed; the list is `kb_review_queue`.
+                // and not yet fixed; the list is `kb_review_queue`. A count
+                // only, also for a residency-restricted KB: the same class
+                // as the node counts kb_instances reports (NonContent); the
+                // findings themselves pass kb_review_queue's filter.
                 "needs_review": editor.kb.review.get(&inst.uuid).map_or(0, Vec::len),
             })
         })

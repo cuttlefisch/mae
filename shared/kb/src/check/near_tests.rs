@@ -178,3 +178,18 @@ fn a_stale_file_does_not_decide_what_is_broken() {
     );
     assert_eq!((f[0].file.clone(), f[0].line), (None, None));
 }
+
+/// A link in a node's continuation (the text after its subtree) is the
+/// node's, as its edges are: it is checked too.
+#[test]
+fn a_link_in_the_continuation_is_checked() {
+    let mut kb = KnowledgeBase::new();
+    let mut n = crate::Node::new("c", "C", crate::NodeKind::Note, "clean body");
+    n.continuation = Some("later [[id:cont-gone][g]]\n".into());
+    kb.insert(n);
+    let f = link_findings(&kb, &scope(&kb, &ids(&["c"])));
+    assert_eq!(
+        rows(&f),
+        vec![("c".into(), "cont-gone".into(), "dangling".into())]
+    );
+}

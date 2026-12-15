@@ -50,17 +50,21 @@ impl Editor {
         }
     }
 
-    /// The nodes a change to `ids` puts in scope in `owner`'s KB, and the
-    /// broken links written in them.
+    /// The nodes a change to `ids` puts in scope in `owner`'s KB, together
+    /// with `also` (a scope from before the change: a node can leave the
+    /// scope through the change itself, as a linker of an anchor the change
+    /// removed does), and the broken links written in them.
     fn kb_check_near(
         &self,
         owner: Option<&str>,
         ids: &[String],
+        also: &BTreeSet<String>,
     ) -> (BTreeSet<String>, Vec<NearFinding>) {
         let Some(kb) = self.kb_mirror(owner) else {
             return (BTreeSet::new(), Vec::new());
         };
-        let scope = near::scope(kb, ids);
+        let mut scope = near::scope(kb, ids);
+        scope.extend(also.iter().filter(|id| kb.contains(id)).cloned());
         let found = near::link_findings(kb, &scope);
         (scope, found)
     }
@@ -78,20 +82,24 @@ impl Editor {
             return write(self).map(|r| (r, Vec::new()));
         };
         let before_owner = self.kb_check_owner(kb, first);
-        let (before_scope, before) = self.kb_check_near(before_owner.as_deref(), ids);
+        let (before_scope, before) =
+            self.kb_check_near(before_owner.as_deref(), ids, &BTreeSet::new());
         let out = write(self)?;
         // A create lands where the write routed it; re-resolve after. Known
         // limit: if it lands in a KB other than the one predicted, `before`
         // came from that other KB, so the write can be told of a link that
         // was already broken (it over-reports; the queue is still right).
         let owner = self.kb_check_owner(kb, first);
-        let (mut covered, after) = self.kb_check_near(owner.as_deref(), ids);
+        // What was in scope before is checked again after, so every node
+        // whose findings are replaced below was checked.
+        let also = if before_owner == owner {
+            before_scope
+        } else {
+            BTreeSet::new()
+        };
+        let (mut covered, after) = self.kb_check_near(owner.as_deref(), ids, &also);
         let introduced = near::introduced(&before, &after);
-        // Clear what was in scope before too, and the changed ids themselves:
-        // a deleted node's findings must leave the queue with it.
-        if before_owner == owner {
-            covered.extend(before_scope);
-        }
+        // The changed ids too: a deleted node's findings leave with it.
         covered.extend(ids.iter().cloned());
         self.kb_review_store(owner.as_deref(), &covered, &after);
         if !introduced.is_empty() {
@@ -107,7 +115,7 @@ impl Editor {
         if !self.kb.check_on_change || ids.is_empty() {
             return;
         }
-        let (mut scope, after) = self.kb_check_near(owner, ids);
+        let (mut scope, after) = self.kb_check_near(owner, ids, &BTreeSet::new());
         // A removed node is out of scope (it no longer exists), but its
         // findings must leave the queue with it.
         scope.extend(ids.iter().cloned());
@@ -178,13 +186,16 @@ impl Editor {
         only: Option<&str>,
         requester_provider: Option<&str>,
     ) -> serde_json::Value {
+        // Keyed by the owner's uuid, never its display name: a registered KB
+        // may itself be named "primary".
         let q = crate::ai_residency::filter_residency_exempt_by(
             self,
             requester_provider,
-            self.kb_review_queue(),
-            |(kb, _)| (kb != "primary").then_some(kb.as_str()),
+            self.kb_review_entries(),
+            |(owner, _, _)| (owner != PRIMARY).then_some(owner.as_str()),
             |_| false,
         );
+        let q = q.into_iter().map(|(_, name, f)| (name, f)).collect();
         self.review_queue_json(q, only)
     }
 
@@ -263,6 +274,15 @@ impl Editor {
     /// The review queue: every broken link found near a change and not yet
     /// fixed, per KB (`""` = the primary KB), sorted.
     pub fn kb_review_queue(&self) -> Vec<(String, NearFinding)> {
+        self.kb_review_entries()
+            .into_iter()
+            .map(|(_, name, f)| (name, f))
+            .collect()
+    }
+
+    /// The queue as `(owner key, KB name, finding)`: the key is the owner's
+    /// uuid, or [`PRIMARY`].
+    fn kb_review_entries(&self) -> Vec<(String, String, NearFinding)> {
         let mut out = Vec::new();
         for (owner, q) in &self.kb.review {
             let name = self
@@ -270,7 +290,7 @@ impl Editor {
                 .registry
                 .find_by_uuid(owner)
                 .map_or_else(|| "primary".to_string(), |i| i.name.clone());
-            out.extend(q.iter().map(|f| (name.clone(), f.clone())));
+            out.extend(q.iter().map(|f| (owner.clone(), name.clone(), f.clone())));
         }
         out
     }

@@ -261,4 +261,61 @@ fn the_ai_read_of_the_queue_withholds_exactly_the_restricted_kb() {
     editor.kb.registry.primary_ai_residency = AiResidency::Open;
     editor.kb.registry.find_mut("Open").unwrap().ai_residency = AiResidency::LocalModelsOnly;
     assert_eq!(seen(&editor, None), vec!["primary"]);
+
+    // A registered KB named "primary" is not the primary: renamed so, and
+    // restricted, its findings stay withheld while the real primary's show.
+    editor.kb.registry.find_mut("Open").unwrap().name = "primary".to_string();
+    let v = editor.kb_review_queue_json_for_ai(None, Some("claude"));
+    let nodes: Vec<&str> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["node_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(nodes, vec!["note:prim"], "{v}");
+}
+
+/// A write that removes an anchor breaks the links to it, and its linker,
+/// now out of scope, is checked again rather than having its other findings
+/// cleared unchecked.
+#[test]
+fn removing_an_anchor_reports_its_linkers_and_keeps_their_other_findings() {
+    let mut editor = Editor::new();
+    let holder = "* Part\n:PROPERTIES:\n:ID: anc:part\n:END:\ntext\n";
+    create(&mut editor, "note:holder", holder);
+    create(
+        &mut editor,
+        "note:linker",
+        "[[id:anc:part][p]] and [[id:note:old-gone][o]]",
+    );
+    let queued = |e: &Editor| -> Vec<(String, String)> {
+        let mut v: Vec<_> = e
+            .kb_review_queue()
+            .into_iter()
+            .map(|(_, f)| (f.node_id, f.target))
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        queued(&editor),
+        vec![("note:linker".into(), "note:old-gone".into())]
+    );
+    let (_, broke) = editor
+        .kb_write_checked(None, &ids(&["note:holder"]), |e| {
+            e.kb_update_node_target(None, "note:holder", None, Some("no anchor now"), None)
+        })
+        .unwrap();
+    let broke: Vec<_> = broke
+        .iter()
+        .map(|f| (f.node_id.as_str(), f.target.as_str()))
+        .collect();
+    assert_eq!(broke, vec![("note:linker", "anc:part")]);
+    assert_eq!(
+        queued(&editor),
+        vec![
+            ("note:linker".into(), "anc:part".into()),
+            ("note:linker".into(), "note:old-gone".into()),
+        ]
+    );
 }

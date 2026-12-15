@@ -82,7 +82,12 @@ pub fn link_findings(kb: &KnowledgeBase, scope: &BTreeSet<String>) -> Vec<NearFi
     for id in scope {
         let Some(node) = kb.get(id) else { continue };
         let mut broken: Vec<(String, Vec<String>)> = Vec::new();
-        for l in crate::org_ingest::edge_links(&node.body) {
+        // The body and the continuation (the text after the node's subtree in
+        // its file): both are the node's, as its edges are (`Node::edges`).
+        let links = crate::org_ingest::edge_links(&node.body)
+            .into_iter()
+            .chain(crate::org_ingest::edge_links(node.continuation_text()));
+        for l in links {
             // A qualified link (`?kb=`) resolves in another KB (ADR-121 D10),
             // and a fragment-only link stays inside its own node.
             if l.target.is_empty() || qualified(&l.attrs) || kb.contains(&l.target) {
