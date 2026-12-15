@@ -1,0 +1,71 @@
+# `mae-mutate require` (tools/mutate/src/require.rs, the #1262 review F5): a
+# change to a guarded file needs a new or changed mutant in it. Each mutant
+# removes one part of the rule; the named test must catch it.
+
+[[mutant]]
+id = "mutate-require/existing-mutant-counts"
+runner = "tools-mutate"
+targets = ["--bin", "mae-mutate"]
+filter = "test(an_existing_unchanged_mutant_does_not_count)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''        .filter(|m| !base.mutants.iter().any(|b| same(b, m)))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "mutate-require/any-file-counts"
+runner = "tools-mutate"
+targets = ["--bin", "mae-mutate"]
+filter = "test(a_mutant_in_another_file_or_marked_equivalent_does_not_count)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''        .filter(|m| m.edits.iter().any(|e| files.contains(e.file.as_str())))'''
+replace = '''        .filter(|m| !m.edits.is_empty())'''
+
+[[mutant]]
+id = "mutate-require/missing-list-passes"
+runner = "tools-mutate"
+targets = ["--test", "checks"]
+filter = "test(require_fails_a_guarded_change_until_a_mutant_is_added_in_it)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''    let file: GuardsFile =
+        toml::from_str(&config::read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;'''
+replace = '''    let file: GuardsFile = match config::read(&path) {
+        Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(_) => return Ok(Vec::new()),
+    };'''
+
+[[mutant]]
+id = "mutate-require/fail-exits-zero"
+runner = "tools-mutate"
+targets = ["--test", "checks"]
+filter = "test(require_fails_a_guarded_change_until_a_mutant_is_added_in_it)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''        );
+    }
+    Ok(1)'''
+replace = '''        );
+    }
+    Ok(0)'''
+
+[[mutant]]
+id = "mutate-require/old-exemption-counts"
+runner = "tools-mutate"
+targets = ["--bin", "mae-mutate"]
+filter = "test(an_exemption_already_on_the_base_does_not_excuse_a_new_change)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''        .filter(|x| files.contains(x.file.as_str()) && !base.exemptions.contains(x))'''
+replace = '''        .filter(|x| files.contains(x.file.as_str()))'''
+
+[[mutant]]
+id = "mutate-require/any-reason-counts"
+runner = "tools-mutate"
+targets = ["--bin", "mae-mutate"]
+filter = "test(a_token_reason_does_not_count_and_is_reported)"
+[[mutant.edit]]
+file = "tools/mutate/src/require.rs"
+find = '''        .partition(|x| x.reason.trim().chars().count() >= MIN_REASON_CHARS);'''
+replace = '''        .partition(|x| !x.reason.trim().is_empty());'''
