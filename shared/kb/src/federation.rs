@@ -1338,10 +1338,22 @@ pub enum IngestMode {
 }
 
 impl IngestMode {
-    pub fn from_str_lossy(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "incremental" | "incr" => IngestMode::Incremental,
-            _ => IngestMode::Full,
+    /// Parse a mode a person or an agent named, refusing anything else.
+    ///
+    /// Strict on purpose. This replaced `from_str_lossy`, which mapped `"sync"`
+    /// and every typo to `Full`, so a caller asking for one pass silently ran
+    /// another and the result's `mode` was the only trace of it (#1281). A
+    /// refusal that names the valid values costs one retry; a silent `Full`
+    /// costs knowing which path touched the store.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_lowercase().as_str() {
+            "full" => Ok(IngestMode::Full),
+            "sync" => Ok(IngestMode::Sync),
+            "incremental" | "incr" => Ok(IngestMode::Incremental),
+            _ => Err(format!(
+                "unknown ingest mode '{}': expected full, sync or incremental",
+                s.trim()
+            )),
         }
     }
 }
