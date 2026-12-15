@@ -102,10 +102,23 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
     let control = drain_until(&mut editor, |e| {
         stored_body(e, &uuid, "n:solo").is_none() && e.kb.watcher_stats.events_removed >= 2
     });
-    assert!(
-        control,
-        "control: both removals must arrive, and the lone id go"
-    );
+    if !control {
+        // What the watcher saw, so a platform that misses the removals says
+        // which step it missed: no event, an event for a key the store does
+        // not hold, or a removal that left the id.
+        let store = &editor.kb.instance_stores[&uuid];
+        let ids: std::collections::HashSet<String> =
+            ["n:solo".to_string(), "n:shared".to_string()].into();
+        let keys = store.files_recording(&ids).unwrap();
+        panic!(
+            "control: both removals must arrive, and the lone id go\n\
+             stats: {:?}\nn:solo stored: {:?}\nrecorded keys: {:?}\norg dir: {:?}",
+            editor.kb.watcher_stats,
+            stored_body(&editor, &uuid, "n:solo"),
+            keys,
+            dir.path().canonicalize(),
+        );
+    }
 
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),
