@@ -1,0 +1,31 @@
+# The upgrade check (shared/kb/src/upgrade_probe.rs) must see the 12-15 loss:
+# with Sync's AtRisk guard removed, deleting a KB's hidden copies loses notes'
+# nodes and the probe fails.
+
+[[mutant]]
+id = "kb-upgrade/probe-sees-a-lost-note"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "upgrade_probe"]
+filter = "test(the_upgrade_check_passes_every_event)"
+ref = "the probe fails when Sync loses a note's node"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            && !at_risk.named_in(&content)
+'''
+replace = ''''''
+
+# A scope change that wrongly drops a real directory shrinks "declared" with
+# it, so only the fixed must_survive list can see the loss.
+[[mutant]]
+id = "kb-upgrade/scope-drops-a-real-directory"
+runner = "editor"
+targets = ["-p", "mae-kb", "--test", "upgrade_probe"]
+filter = "test(the_upgrade_check_passes_every_event)"
+ref = "a fixture note is lost whatever the head's listing says"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''        .filter(|p| !is_instance_sentinel(p))
+        .collect()'''
+replace = '''        .filter(|p| !is_instance_sentinel(p))
+        .filter(|p| !p.to_string_lossy().contains("/private/"))
+        .collect()'''

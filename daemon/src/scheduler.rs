@@ -541,11 +541,7 @@ fn reimport_mode(
     fully_ingested: &std::collections::HashSet<String>,
     uuid: &str,
 ) -> mae_kb::federation::IngestMode {
-    if fully_ingested.contains(uuid) {
-        mae_kb::federation::IngestMode::Sync
-    } else {
-        mae_kb::federation::IngestMode::Full
-    }
+    mae_kb::federation::pass_mode(!fully_ingested.contains(uuid))
 }
 
 pub(crate) fn is_watcher_ingest_target(inst: &mae_kb::federation::KbInstance) -> bool {
