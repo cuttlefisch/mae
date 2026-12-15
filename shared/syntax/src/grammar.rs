@@ -128,40 +128,43 @@ impl Grammar {
         }
     }
 
+    /// The other names a source block may give this grammar, lowercase. With
+    /// [`Self::name`], these are exactly what [`Self::from_name`] accepts: it
+    /// reads them, so the two cannot disagree.
+    pub fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Grammar::Markdown => &["md"],
+            Grammar::Python => &["py"],
+            Grammar::JavaScript => &["js"],
+            Grammar::TypeScript => &["ts"],
+            Grammar::Go => &["golang"],
+            Grammar::Json => &["jsonc"],
+            Grammar::Bash => &["sh", "shell", "zsh"],
+            Grammar::Scheme => &["scm"],
+            Grammar::Yaml => &["yml"],
+            Grammar::Cpp => &["c++", "cxx", "cc"],
+            Grammar::Ruby => &["rb"],
+            Grammar::Terraform => &["tf", "hcl"],
+            #[cfg(feature = "site-grammars")]
+            Grammar::PowerShell => &["ps1", "pwsh"],
+            #[cfg(feature = "site-grammars")]
+            Grammar::Ini => &["dosini"],
+            _ => &[],
+        }
+    }
+
     /// The grammar a language name selects (`rust`, `sh`, `yml`...), as a
     /// source block's `#+begin_src` line, a fenced block or a `mae:
-    /// language=` modeline writes it; case is ignored. `None` for a
+    /// language=` modeline writes it: a grammar's [`name`](Self::name) or
+    /// one of its [`aliases`](Self::aliases), case ignored. `None` for a
     /// name no grammar answers to, Org included (the editor highlights Org
     /// without tree-sitter).
     pub fn from_name(name: &str) -> Option<Grammar> {
-        Some(match name.to_lowercase().as_str() {
-            "rust" => Grammar::Rust,
-            "toml" => Grammar::Toml,
-            "markdown" | "md" => Grammar::Markdown,
-            "python" | "py" => Grammar::Python,
-            "javascript" | "js" => Grammar::JavaScript,
-            "typescript" | "ts" => Grammar::TypeScript,
-            "tsx" => Grammar::Tsx,
-            "go" | "golang" => Grammar::Go,
-            "json" | "jsonc" => Grammar::Json,
-            "bash" | "sh" | "shell" | "zsh" => Grammar::Bash,
-            "scheme" | "scm" => Grammar::Scheme,
-            "yaml" | "yml" => Grammar::Yaml,
-            "c" => Grammar::C,
-            "cpp" | "c++" | "cxx" | "cc" => Grammar::Cpp,
-            "ruby" | "rb" => Grammar::Ruby,
-            "terraform" | "tf" | "hcl" => Grammar::Terraform,
-            "dockerfile" => Grammar::Dockerfile,
-            #[cfg(feature = "site-grammars")]
-            "powershell" | "ps1" | "pwsh" => Grammar::PowerShell,
-            #[cfg(feature = "site-grammars")]
-            "ini" | "dosini" => Grammar::Ini,
-            #[cfg(feature = "site-grammars")]
-            "sql" => Grammar::Sql,
-            #[cfg(feature = "site-grammars")]
-            "nginx" => Grammar::Nginx,
-            _ => return None,
-        })
+        let name = name.to_lowercase();
+        Grammar::ALL
+            .iter()
+            .copied()
+            .find(|g| g.name() == name || g.aliases().contains(&name.as_str()))
     }
 }
 
@@ -183,6 +186,33 @@ mod tests {
         }
         for name in ["org", "emacs-lisp", "", "rustt", " rust"] {
             assert_eq!(Grammar::from_name(name), None, "{name:?}");
+        }
+    }
+
+    /// Every alias selects its own grammar, in any case, and no name or
+    /// alias belongs to two grammars: the list a client reads
+    /// (`kb/query.capabilities`) is exactly what is matched. Kills: an alias
+    /// listed but not matched, a duplicate the first grammar would win.
+    #[test]
+    fn every_alias_selects_its_grammar_and_no_name_is_shared() {
+        let mut seen = std::collections::BTreeMap::new();
+        for &g in Grammar::ALL {
+            for &n in std::iter::once(&g.name()).chain(g.aliases()) {
+                assert_eq!(n, n.to_lowercase(), "{g:?}: names are lowercase");
+                assert_eq!(Grammar::from_name(n), Some(g), "{n}");
+                assert_eq!(Grammar::from_name(&n.to_uppercase()), Some(g), "{n}");
+                assert_eq!(seen.insert(n, g), None, "{n} names two grammars");
+            }
+        }
+        // The names source blocks have always used, still matched.
+        for (n, g) in [
+            ("sh", Grammar::Bash),
+            ("yml", Grammar::Yaml),
+            ("c++", Grammar::Cpp),
+            ("hcl", Grammar::Terraform),
+            ("golang", Grammar::Go),
+        ] {
+            assert_eq!(Grammar::from_name(n), Some(g), "{n}");
         }
     }
 }

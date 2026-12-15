@@ -160,7 +160,21 @@
           "searchable": true,
           "floor_map": false,
           "read_only": false,
-          "seed": null
+          "seed": null,
+          "highlight_languages": [
+            {
+              "name": "bash",
+              "aliases": [
+                "sh",
+                "shell",
+                "zsh"
+              ]
+            },
+            {
+              "name": "rust",
+              "aliases": []
+            }
+          ]
         }
       }
     }

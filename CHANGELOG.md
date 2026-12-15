@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.309] - 2026-12-14
+
+
+
+
+### Bug Fixes
+
+- The seeded KB's capabilities show highlight_languages ([99bf1da](https://github.com/cuttlefisch/mae/commit/99bf1dad162f005e901768afc44d673134876ff3))
+- The read-only KB's capabilities show highlight_languages ([8c9781c](https://github.com/cuttlefisch/mae/commit/8c9781c5bac498e63f228630f2d8bbe908e83d6e))
+
+### Daemon
+
+- Report the source-block languages it highlights in kb/query.capabilities ([ac8a7ab](https://github.com/cuttlefisch/mae/commit/ac8a7abdd2967bf0bddbd9f60b2070520e636ffc))
+
 ## [0.14.308] - 2026-12-14
 
 
@@ -10,6 +24,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - A revoked key's write after the unbind never lands ([6fc0ffd](https://github.com/cuttlefisch/mae/commit/6fc0ffd37e8feac43f7203a96dad1e0e03adcab4))
+
+### Miscellaneous
+
+- Bump version to 0.14.308 ([5610a60](https://github.com/cuttlefisch/mae/commit/5610a601cd36a11f00e0dde26f0fc566ad58f7b5))
 
 ### Daemon
 
