@@ -54,6 +54,34 @@ jobs:
           cargo nextest run -p mae --test headless_idle_cpu_e2e --no-capture
           --run-ignored only
 
+  kb-search-scale:
+    # How kb/query.search scales with a KB's shape (#1229): node count, body
+    # sizes, links per node; four queries, cold and p50/p95, peak heap per
+    # query, and the machine. It asserts nothing: the figures are read from the
+    # log and behind DEFAULT_SEARCH_MAX_NODES
+    # (docs/research/kb-search-scaling.md).
+    name: perf / kb search scaling
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+        with:
+          sccache: "true"
+          incremental: "false"
+          mold: "true"
+      - name: Bench (release)
+        working-directory: daemon
+        run: |
+          set -o pipefail
+          cargo bench --bench kb_search_scale | tee "$RUNNER_TEMP/kb-search-scale.txt"
+      - name: Machine and table to the job summary
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/kb-search-scale.txt"
+          [ -f "$f" ] || exit 0
+          { echo '```'; grep -m1 '"machine"' "$f" || true; echo '```'; grep '^|' "$f" || true; } >> "$GITHUB_STEP_SUMMARY"
+
   floors-bench:
     # The solid floors view's pure stages at 1,500 nodes (ADR-122 Amendments 1
     # and 2): the group tree, the packing, the paint, the line batches and the

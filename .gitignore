@@ -68,19 +68,14 @@ deploy/ansible/tests/preflight-tests.log
 #
 # Nothing ever read the committed copy. `make install` depends on the `adr-kb`
 # target and `release.yml` runs `build-adr-kb` before packaging, so both
-# rebuild it first; `verify-adr-kb-sync` only diffs the .sha256 below and never
-# opens the store. It was 57 MB of history for a file with no consumer.
+# rebuild it first. It was 57 MB of history for a file with no consumer.
 #
-# `assets/mae-adr.cozo.sha256` STAYS TRACKED and is deliberately not covered by
-# this rule: the ADR-059 Phase E staleness gate fires on that checksum moving,
-# so it must remain diffable.
-#
-# It is NOT a verification oracle, and must not be used as one. A sled store is
-# rewritten in place the first time it is opened and is not byte-reproducible
-# across builds, so a legitimately rebuilt — or merely once-opened — store
-# hashes differently from the committed value (measured 2026-08: local d1ab9b…
-# vs committed ec30dd…). It records "`make adr-kb` was re-run", nothing more.
-# A downloaded artifact is verified against the release's SHA256SUMS instead.
+# `assets/mae-adr.digest` STAYS TRACKED: it pins the store's CONTENT, one
+# sha256 per ADR node, and `verify-adr-kb-sync` and the `adr_digest` test
+# rebuild the store and compare (ADR-059 Amendment 1). The store's bytes are
+# not reproducible (random UUIDs, build times, hash-ordered properties, and
+# SQLite's own layout), so no byte checksum is kept. A downloaded artifact is
+# verified against the release's SHA256SUMS.
 #
 # Build it with `make adr-kb`, or fetch it with `make fetch-adr-kb`.
 assets/mae-adr.cozo
