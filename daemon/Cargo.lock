@@ -3291,6 +3291,7 @@ version = "0.14.312"
 name = "mae-kb"
 version = "0.14.312"
 dependencies = [
+ "aho-corasick",
  "cozo",
  "hex",
  "icu_properties",

@@ -3426,6 +3426,7 @@ dependencies = [
 name = "mae-kb"
 version = "0.14.312"
 dependencies = [
+ "aho-corasick",
  "boon",
  "cozo",
  "hex",
