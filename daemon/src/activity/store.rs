@@ -129,6 +129,9 @@ pub struct Appended {
     pub events: u64,
     pub bytes: u64,
     pub last_gseq: u64,
+    /// Each event written, as its `(link, body)` bytes, in `gseq` order: what
+    /// the JSON-lines sink prints once the transaction has committed.
+    pub sealed: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 /// A chain's position: its last `seq` and that event's `entry_hash`.
@@ -265,6 +268,7 @@ impl ActivityDb {
         pos.latest_at_us = Some(pos.latest_at_us.map_or(ev.at_us, |l| l.max(ev.at_us)));
         done.events += 1;
         done.bytes += (sealed.link_bytes.len() + sealed.body_bytes.len()) as u64;
+        done.sealed.push((sealed.link_bytes, sealed.body_bytes));
         Ok(gseq)
     }
 
