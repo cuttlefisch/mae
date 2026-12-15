@@ -62,6 +62,7 @@ pub mod node_property;
 pub mod org;
 pub mod org_ingest;
 pub mod privacy;
+pub mod privacy_index;
 pub mod project_identity;
 #[cfg(test)]
 mod storage_feature_guard_tests;
@@ -107,8 +108,8 @@ pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};
 pub use cozo_store::{
-    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, SplitTypeNote,
-    TypedRepairReport,
+    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, PrivateText,
+    SplitTypeNote, TypedRepairReport,
 };
 
 /// The `source_version` MAE stamps on the nodes it seeds (`NodeSource::Seed`).

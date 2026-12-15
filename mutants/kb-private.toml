@@ -82,3 +82,95 @@ ref = "an agent's create over a private note's id is refused"
 file = "crates/core/src/editor/kb_ops/nodes.rs"
 find = '''                mae_kb::privacy::is_private(existing),'''
 replace = '''                { let _ = existing; false },'''
+
+# P2: every MCP tool result passes the editor's PrivacyGuard on its way to an
+# external client (shared/mcp/src/lib.rs `ToolResultGuard`,
+# crates/core/src/privacy_guard.rs, crates/mae/src/privacy_result_guard.rs).
+
+[[mutant]]
+id = "kb-private/guard-never-withholds"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(no_tool_sends_a_private_note_to_a_remote_client)"
+ref = "a result carrying a private note is withheld from a remote client"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''            Ok(ids) if ids.is_empty() => None,'''
+replace = '''            Ok(ids) if ids.is_empty() || true => None,'''
+
+[[mutant]]
+id = "kb-private/unproven-client-counts-as-local"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(only_a_proven_local_provider_counts_as_local)"
+ref = "only a PSK-proven client declaring a local provider is local"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''    psk_authenticated && declared_provider.is_some_and(mae_kb::federation::is_local_provider)'''
+replace = '''    declared_provider.is_some_and(mae_kb::federation::is_local_provider)'''
+
+[[mutant]]
+id = "kb-private/server-skips-the-guard"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_result_the_guard_withholds_never_reaches_the_client)"
+ref = "the MCP server sends what the session's guard decides, never the raw result"
+[[mutant.edit]]
+file = "shared/mcp/src/lib.rs"
+find = '''                        .and_then(|g| g.withhold(&requester, &tool_name, &result.output))'''
+replace = '''                        .and_then(|_g| None::<String>)'''
+
+[[mutant]]
+id = "kb-private/adapter-trusts-every-requester"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(only_a_proven_local_client_gets_a_private_note)"
+ref = "the server's guard passes the requester's own proof to the locality rule"
+[[mutant.edit]]
+file = "crates/mae/src/privacy_result_guard.rs"
+find = '''            requester.psk_authenticated,'''
+replace = '''            true,'''
+
+[[mutant]]
+id = "kb-private/index-never-rebuilt"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "the index is rebuilt when a store it reads is written"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''            .is_some_and(|c| c.built_from == now && c.at.elapsed() < MAX_AGE);'''
+replace = '''            .is_some();'''
+
+[[mutant]]
+id = "kb-private/write-leaves-generation"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "a write through the store moves its generation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''            .fetch_add(1, std::sync::atomic::Ordering::Release);'''
+replace = '''            .load(std::sync::atomic::Ordering::Acquire);'''
+
+[[mutant]]
+id = "kb-private/unstamped-kb-files-unread"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_unstamped_kb_is_checked_against_its_files)"
+ref = "an attached KB not yet stamped is checked against its files"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''    if mae_kb::privacy::is_stamped(&s.store).map_err(|e| format!("KB '{}': {e}", s.name))? {'''
+replace = '''    if mae_kb::privacy::is_stamped(&s.store).map_err(|e| format!("KB '{}': {e}", s.name))? || true {'''
+
+[[mutant]]
+id = "kb-private/store-misses-its-marked-rows"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "the store's private rows are what the property rule says"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/private_text.rs"
+find = '''            if !crate::privacy::properties_private(&props) {'''
+replace = '''            if true {'''

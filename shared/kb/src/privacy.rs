@@ -68,7 +68,13 @@ impl Audience {
 
 /// Whether `node` is private.
 pub fn is_private(node: &Node) -> bool {
-    node.properties.iter().any(|(k, v)| {
+    properties_private(&node.properties)
+}
+
+/// Whether a node with these properties is private: the one rule, for a
+/// reader that has the properties without the node (a store row).
+pub fn properties_private(properties: &std::collections::HashMap<String, String>) -> bool {
+    properties.iter().any(|(k, v)| {
         k.eq_ignore_ascii_case(VISIBILITY_KEY) && !v.trim().eq_ignore_ascii_case(PUBLIC)
     })
 }

@@ -405,10 +405,17 @@ impl CozoKbStore {
     /// `wal::Checkpointer` for why cozo's own never happen). Counted even when
     /// the script failed, since it may have committed part of its work first.
     fn after_write(&self) {
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "storage-sqlite")]
         if let Some(c) = &self.checkpointer {
             c.note_write();
         }
+    }
+    /// How many mutating scripts have run through this handle. Changes when
+    /// this process writes the store; not when another process does.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
     }
     /// Fold the WAL back into the database now (a PASSIVE checkpoint from
     /// MAE's own connection; never blocks). Returns `(busy, wal_frames,

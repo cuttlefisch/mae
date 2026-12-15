@@ -35,6 +35,7 @@ mod lsp_bridge;
 mod manual_kb;
 mod mdns_discovery;
 pub mod pkg;
+mod privacy_result_guard;
 mod scheme_dap_bridge;
 mod scheme_lsp_bridge;
 mod shell_keys;
@@ -1085,14 +1086,21 @@ fn main() -> io::Result<()> {
                 }
             }
 
-            let mut server = mae_mcp::McpServer::new(
-                &mcp_socket_path,
-                mcp_tool_tx.clone(),
-                sync_broadcaster.clone(),
+            // Every MCP server is built here, so none goes without the guard
+            // that withholds private notes from a client that is not local
+            // (`mae_core::privacy_guard`).
+            let result_guard: std::sync::Arc<dyn mae_mcp::ToolResultGuard> = std::sync::Arc::new(
+                privacy_result_guard::PrivacyResultGuard(editor.kb.privacy_guard.clone()),
             );
-            if let Some(ref instructions) = mcp_instructions {
-                server = server.with_instructions(instructions.clone());
-            }
+            let new_server = |path: &str| {
+                let server = mae_mcp::McpServer::new(path, mcp_tool_tx.clone(), sync_broadcaster.clone())
+                    .with_result_guard(result_guard.clone());
+                match &mcp_instructions {
+                    Some(instructions) => server.with_instructions(instructions.clone()),
+                    None => server,
+                }
+            };
+            let server = new_server(&mcp_socket_path);
             tokio::spawn(server.run(mcp_tools.clone()));
             info!(socket = %mcp_socket_path, "MCP server started");
 
@@ -1110,15 +1118,8 @@ fn main() -> io::Result<()> {
             let psk = mae_mcp::auth::generate_psk();
             match mae_mcp::keystore::write_secure(std::path::Path::new(&psk_path), &psk) {
                 Ok(()) => {
-                    let mut agent_server = mae_mcp::McpServer::new(
-                        &agent_socket_path,
-                        mcp_tool_tx.clone(),
-                        sync_broadcaster.clone(),
-                    )
-                    .with_psk_auth(mae_mcp::auth::PskAuth::new(&psk));
-                    if let Some(ref instructions) = mcp_instructions {
-                        agent_server = agent_server.with_instructions(instructions.clone());
-                    }
+                    let agent_server = new_server(&agent_socket_path)
+                        .with_psk_auth(mae_mcp::auth::PskAuth::new(&psk));
                     tokio::spawn(agent_server.run(mcp_tools.clone()));
                     info!(socket = %agent_socket_path, psk_file = %psk_path, "MCP agent (PSK-required) server started");
                 }
@@ -1138,14 +1139,7 @@ fn main() -> io::Result<()> {
                     }
                     Ok(headless_loop::StableSocketClaim::Claimed(stable_path)) => {
                         let stable_path_str = stable_path.to_string_lossy().to_string();
-                        let mut stable_server = mae_mcp::McpServer::new(
-                            &stable_path_str,
-                            mcp_tool_tx.clone(),
-                            sync_broadcaster.clone(),
-                        );
-                        if let Some(ref instructions) = mcp_instructions {
-                            stable_server = stable_server.with_instructions(instructions.clone());
-                        }
+                        let stable_server = new_server(&stable_path_str);
                         tokio::spawn(stable_server.run(mcp_tools.clone()));
                         info!(socket = %stable_path_str, "MCP headless stable socket started");
                     }

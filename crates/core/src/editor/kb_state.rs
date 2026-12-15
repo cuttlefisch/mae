@@ -260,6 +260,10 @@ pub struct KbContext {
     pub instances: HashMap<String, mae_kb::KnowledgeBase>,
     /// CozoDB store handles for federated KB instances (retained for runtime queries).
     pub instance_stores: HashMap<String, Arc<mae_kb::CozoKbStore>>,
+    /// Withholds private notes from MCP clients that are not local
+    /// (`crate::privacy_guard`). Shared with the MCP servers; its store list
+    /// is refreshed before each MCP request (`Editor::privacy_guard_sync`).
+    pub privacy_guard: Arc<crate::privacy_guard::PrivacyGuard>,
     /// KB federation: live file watchers for registered org directories.
     pub watchers: HashMap<String, mae_kb::watch::OrgDirWatcher>,
     /// Instance UUIDs whose `OrgDirWatcher::new` failed to attach, with the
@@ -788,6 +792,7 @@ impl KbContext {
             last_local_registry_write: None,
             instances: HashMap::new(),
             instance_stores: HashMap::new(),
+            privacy_guard: Default::default(),
             watchers: HashMap::new(),
             watcher_attach_errors: HashMap::new(),
             last_drain: HashMap::new(),

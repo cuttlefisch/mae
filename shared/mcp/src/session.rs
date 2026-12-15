@@ -72,6 +72,9 @@ pub struct ClientSession {
     /// crate itself has no KB/editor knowledge to compute it. `None`
     /// (default) omits the field entirely, unchanged behavior.
     pub instructions: Option<String>,
+    /// Decides, for every tool result, whether it may reach this client
+    /// (`McpServer::with_result_guard`). `None`: every result is sent.
+    pub result_guard: Option<std::sync::Arc<dyn crate::ToolResultGuard>>,
     /// Permission-tier ceiling this session declared at `initialize`
     /// (`permissionCeiling` param), e.g. `"ReadOnly"` (ADR-051). Unlike
     /// `declared_ai_provider`, this is trusted from ANY client regardless of
@@ -129,6 +132,7 @@ impl ClientSession {
             peer_identity: None,
             declared_ai_provider: None,
             instructions: None,
+            result_guard: None,
             declared_permission_ceiling: None,
             declared_tool_categories: None,
             unlocked_extended_tools: HashMap::new(),

@@ -1043,6 +1043,9 @@ pub fn handle_mcp_request(
     scheme: &mut mae_scheme::SchemeRuntime,
 ) -> bool {
     debug!(tool = %mcp_req.tool_name, "MCP tool call");
+    // The result's guard reads these stores (`mae_core::privacy_guard`): a KB
+    // registered since the last request is checked from this one on.
+    editor.privacy_guard_sync();
     let session_id = mcp_req.requester.session_id;
     // ADR-051: this session's own effective policy -- never looser than
     // `permission_policy` (the server's global default), possibly tighter

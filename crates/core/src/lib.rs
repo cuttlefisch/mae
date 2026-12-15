@@ -25,6 +25,7 @@ pub mod driven_window;
 pub mod editor;
 pub mod effect_sandbox;
 pub mod permission_tier;
+pub mod privacy_guard;
 #[doc(inline)]
 pub use mae_effect_sandbox::external_effects_blocked;
 pub mod event_record;
