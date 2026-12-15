@@ -181,8 +181,14 @@ on Fedora 44 with TeX Live 2026:
 |---|---|---|---|
 | 2026-12-14 | 7.2.6 (Fedora 44 based) | host, unconfined | 31/31 |
 | 2026-12-14 | 7.2.6 (Fedora 44 based) | rootless podman 5.8.4, default seccomp | 31/31 |
+| 2026-12-15 | 5.14.0-741.27.1.el9_9 (AlmaLinux 9.9) | rootless podman 5.8.2, default seccomp, SELinux enforcing (`container_t`) | 31/31 |
+
+The EL9.9 run is of the deployment class, not a specific host: a throwaway VM from the stock
+AlmaLinux 9.9 GenericCloud image, with the test binary in a `fedora:44` container.
 
 **What the runs showed:**
-- The x32 bypass the filter closes is open both on the host and under podman's default seccomp
-  profile.
-- Outside the sandbox, an x32 `socket` succeeds in both places.
+- On the Fedora-based kernel, the x32 bypass the filter closes is open both on the host and under
+  podman's default seccomp profile: outside the sandbox, an x32 `socket` succeeds in both places.
+- The EL9.9 kernel has no x32 ABI, so there the case proves nothing. The filter's x32 refusal is
+  defence for kernels that have it.
+- `int 0x80` works outside the sandbox on both kernels, and the filter kills it on both.
