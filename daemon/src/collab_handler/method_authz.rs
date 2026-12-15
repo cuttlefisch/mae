@@ -31,7 +31,7 @@ use super::*;
 /// Adding a variant forces a `DocScope::of` arm and a dispatch arm; both
 /// matches are exhaustive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Method {
+pub(crate) enum Method {
     // --- sync/*: named-document transfer, self-gated by `deny_kb_doc_read` ---
     SyncStateVector,
     SyncUpdate,
@@ -105,7 +105,7 @@ impl Method {
     /// `None` means the dispatcher answers `method_not_found`, which is the
     /// same behaviour the old `other =>` arm had — an unroutable method is
     /// never silently treated as some other method.
-    pub(super) fn parse(s: &str) -> Option<Self> {
+    pub(crate) fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "sync/state_vector" => Self::SyncStateVector,
             "sync/update" => Self::SyncUpdate,
@@ -173,6 +173,92 @@ impl Method {
 }
 
 /// What a method is permitted to reach in the doc store.
+/// What a method does to the store, for the activity record (ADR-120 D6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteClass {
+    /// No effect on content, membership or registry: not a write.
+    NoWrite,
+    /// A content update, counted into the session's write span on its
+    /// document; the span opens, committed, before the first is applied.
+    Update,
+    /// One structural act on a document (add, remove, rollback, checkpoint,
+    /// delete, a collection op): a span of its own, opened before the act
+    /// and closed, with its outcome, before the answer.
+    Act,
+    /// A membership, policy, registry or credential act: an `admin` event
+    /// after its effect, before the answer (D6 rule 1: its own store
+    /// attributes it).
+    Admin,
+}
+
+impl Method {
+    /// @ai-caution: [activity-record] Exhaustive, no `_` arm: a new method
+    /// cannot be routed without saying whether it writes, so an edit path
+    /// cannot reach the store unrecorded by default.
+    pub(crate) fn write_class(self) -> WriteClass {
+        use WriteClass::*;
+        match self {
+            Self::SyncUpdate | Self::KbNodeUpdate => Update,
+            Self::SyncShare
+            | Self::DocsDelete
+            | Self::KbHistoryCheckpoint
+            | Self::KbHistoryRollback
+            | Self::KbCollectionOp
+            | Self::KbCollectionNodeAdd
+            | Self::KbCollectionNodeRemove => Act,
+            Self::KbRegister
+            | Self::KbUnregister
+            | Self::KbShare
+            | Self::KbJoin
+            | Self::KbClaimLease
+            | Self::KbAddMember
+            | Self::KbRemoveMember
+            | Self::KbSetPolicy
+            | Self::KbBlockPrincipal
+            | Self::KbUnblockPrincipal
+            | Self::KbSetGovernance
+            | Self::KbRename
+            | Self::KbRevoke
+            | Self::KbApproveMember
+            | Self::KbLeave
+            // Mints a credential. ADR-120 D6 rule 2 wants a write-ahead for a
+            // token mint; until P1b builds it, the mint is recorded after.
+            | Self::KbQuerySelfToken => Admin,
+            Self::SyncStateVector
+            | Self::SyncAwareness
+            | Self::SyncFullState
+            | Self::SyncDiff
+            | Self::SyncResync
+            | Self::DocsList
+            | Self::DocsContent
+            | Self::DocsStats
+            | Self::DocsMetadata
+            | Self::DocsSaveIntent
+            | Self::DocsSaveCommitted
+            | Self::DebugStats
+            | Self::KbList
+            | Self::KbNodeFetch
+            | Self::KbHistoryList
+            | Self::KbHistoryGet
+            | Self::KbHistoryDiff
+            | Self::KbHistoryVerify
+            | Self::KbFetchArtifact
+            | Self::KbBlocklist
+            | Self::KbListPending
+            | Self::KbQueryCapabilities
+            | Self::KbQueryGet
+            | Self::KbQueryResolve
+            | Self::KbQueryList
+            | Self::KbQuerySearch
+            | Self::KbQueryGraph
+            | Self::KbQueryFloorModel
+            | Self::KbQueryMyWrappedKey
+            | Self::KbBinList
+            | Self::KbBinPurges => NoWrite,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DocScope {
     /// The handler resolves a `kb_id` and calls `kb_access` itself. Nothing to

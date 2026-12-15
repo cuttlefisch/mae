@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.319] - 2026-12-15
+
+
+
+
+### Kb
+
+- A reimport runs the mode it names, or refuses (#1281) ([5c52bb7](https://github.com/cuttlefisch/mae/commit/5c52bb763be8b14577b6264f0118e9374ebd0ba7))
+
+## [0.14.318] - 2026-12-15
+
+
+
+
+### Features
+
+- *(daemon)* The activity record as JSON lines for a log store ([f4639dd](https://github.com/cuttlefisch/mae/commit/f4639ddb3833ab75e7957c8672cd65f63043fd97))
+- *(daemon)* Record what a /ws session writes (ADR-120 D6) ([bc7f1a9](https://github.com/cuttlefisch/mae/commit/bc7f1a9a247248a9f892dd7151429bba9750398c))
+
+### Bug Fixes
+
+- *(daemon)* Key /ws write spans on the written doc; bound spans and the sink ([02d938d](https://github.com/cuttlefisch/mae/commit/02d938ddc927481599b5bf1f32286b36d86f7095))
+
+### Miscellaneous
+
+- Bump version to 0.14.318 ([1147ef7](https://github.com/cuttlefisch/mae/commit/1147ef7e72da7bc227132c1f55d8db012dfae817))
+
+### Activity
+
+- Key a collection write on its collection; never hold a long key ([9b26bf0](https://github.com/cuttlefisch/mae/commit/9b26bf00001ecc34069edafc2ea57f8033f68a30))
+
 ## [0.14.317] - 2026-12-15
 
 
@@ -20,6 +51,10 @@ All notable changes to this project will be documented in this file.
 - ADR-126 D4 refuses every socket family, AF_UNIX included ([3792523](https://github.com/cuttlefisch/mae/commit/3792523db6abf1c633e1d57995093f73774e6b98))
 - ADR-126 D4 reads the Landlock ABI, not the kernel's version line ([6f0b10a](https://github.com/cuttlefisch/mae/commit/6f0b10a22ba3622979d015005eba2817a951e148))
 - ADR-126 D6 checks hyphenation by a positive marker, on the operator's side ([2ee02fc](https://github.com/cuttlefisch/mae/commit/2ee02fcf73c5c4fa0c09171789f7341c89bdbe5a))
+
+### Miscellaneous
+
+- Bump version to 0.14.317 ([83d4995](https://github.com/cuttlefisch/mae/commit/83d49954ee9f006a98dc81ed9c9d61b58c7861d6))
 
 ### Adr-kb
 

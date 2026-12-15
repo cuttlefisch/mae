@@ -1716,10 +1716,13 @@ pub fn execute_kb_reimport(
         .and_then(|v| v.as_str())
         .ok_or("Missing required parameter: name")?;
 
-    let mode = args
-        .get("mode")
-        .and_then(|v| v.as_str())
-        .map(mae_kb::IngestMode::from_str_lossy);
+    // An unknown or non-string mode is refused, never run as `Full` (#1281).
+    let mode = match args.get("mode") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => Some(mae_kb::IngestMode::parse(v.as_str().ok_or(
+            "Invalid parameter mode: expected a string, one of full, sync or incremental",
+        )?)?),
+    };
 
     match editor.kb_reimport(name, mode) {
         Some(result) => Ok(result.to_json()),

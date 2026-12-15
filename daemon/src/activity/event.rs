@@ -310,6 +310,35 @@ pub fn bound_node_ids(ids: impl IntoIterator<Item = String>) -> (Vec<String>, Op
 }
 
 /// `s` cut to at most `max` bytes, on a character boundary.
+/// A JSON-RPC error's outcome (D2): its `data.kind`, else a kind named for
+/// its code. `internal` is an error; anything else is a refusal. The HTTPS
+/// listener and a collab session (`/ws`) record an answer through this one
+/// mapping, so the same refusal is the same kind on either.
+pub fn rpc_error_outcome(err: &Value) -> (OutcomeResult, String) {
+    let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
+    let kind = err
+        .pointer("/data/kind")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| rpc_code_kind(code));
+    let result = match kind.as_str() {
+        "internal" => OutcomeResult::Error,
+        _ => OutcomeResult::Refused,
+    };
+    (result, kind)
+}
+
+fn rpc_code_kind(code: i64) -> String {
+    match code {
+        -32700 => "parse_error".into(),
+        -32600 => "invalid_request".into(),
+        -32601 => "method_not_found".into(),
+        -32602 => "invalid_params".into(),
+        -32603 => "internal".into(),
+        c => format!("code_{c}"),
+    }
+}
+
 pub fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();

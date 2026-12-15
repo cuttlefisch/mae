@@ -17,6 +17,7 @@
 //! or before awaiting it, is an answered read with no record: the gap the
 //! requirement forbids.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -99,6 +100,11 @@ struct Shared {
     bytes: AtomicU64,
     max_batch: AtomicU64,
     tips: Mutex<Option<(Tip, Tip)>>,
+    /// Committed events the JSON-lines sink could not write.
+    json_lines_failed: AtomicU64,
+    /// Committed events not handed to the JSON-lines sink because its queue
+    /// was full (a reader that stopped reading).
+    json_lines_dropped: AtomicU64,
 }
 
 impl Shared {
@@ -139,7 +145,26 @@ impl ActivityRecord {
     /// does not stop the daemon: the record starts unhealthy, every recorded
     /// request is refused, and the writer keeps trying to open it (D13).
     pub fn start(path: &Path, settings: ActivitySettings, session_key: SessionKey) -> Arc<Self> {
+        let sink: Option<Sink> = match settings.json_lines {
+            super::JsonLines::Off => None,
+            super::JsonLines::Stdout => Some(Box::new(std::io::stdout())),
+            super::JsonLines::Stderr => Some(Box::new(std::io::stderr())),
+        };
+        Self::start_with_sink(path, settings, session_key, sink, SINK_QUEUE_BATCHES)
+    }
+
+    /// [`start`](Self::start) with the JSON-lines sink given: a test captures
+    /// it, the daemon passes stdout or stderr. `sink_queue`: how many
+    /// committed batches may wait for the sink before more are dropped.
+    pub fn start_with_sink(
+        path: &Path,
+        settings: ActivitySettings,
+        session_key: SessionKey,
+        sink: Option<Sink>,
+        sink_queue: usize,
+    ) -> Arc<Self> {
         let shared = Arc::new(Shared::default());
+        let sink = sink.map(|s| spawn_sink(s, sink_queue, Arc::clone(&shared)));
         let db = match ActivityDb::open(path) {
             Ok(db) => {
                 shared.healthy.store(true, Ordering::SeqCst);
@@ -157,7 +182,7 @@ impl ActivityRecord {
             let path = path.to_path_buf();
             std::thread::Builder::new()
                 .name("activity-writer".into())
-                .spawn(move || run_writer(rx, db, path, shared))
+                .spawn(move || run_writer(rx, db, path, shared, sink))
                 .expect("spawning the activity writer thread")
         };
         Arc::new(ActivityRecord {
@@ -279,6 +304,38 @@ impl ActivityRecord {
         }
     }
 
+    /// A refusal is coalesced (D6): the first of its window commits before its
+    /// answer; the rest are counted and answered at once. Past half the queue,
+    /// a refusal made before authentication goes into its kind's aggregate.
+    /// While the record is unhealthy, a refusal is not queued at all: it is
+    /// counted into the aggregate and answered `503` ([`Self::shed_refusal`]).
+    /// The one path for a refusal, on the HTTPS listener and in a session.
+    pub async fn commit_refusal(&self, entry: Entry, ev: &Event) -> Result<(), Unavailable> {
+        let now = super::now_us();
+        if !self.healthy() {
+            self.shed_refusal(ev, now);
+            return Err(Unavailable);
+        }
+        let pre_auth = ev.principal.id.is_none();
+        let half = self.settings().queue_capacity / 2;
+        let aggregate = pre_auth && self.pre_auth_in_flight() >= half.max(1);
+        let admit = self.coalescer().admit(ev, now, aggregate);
+        // Kept for the sweep (and a clean stop's drain), not queued from a
+        // task of its own that a stop would not wait for.
+        self.coalescer().requeue(admit.flushed);
+        if !admit.commit {
+            return Ok(());
+        }
+        let committed = self.commit_as(entry, pre_auth).await;
+        if committed.is_err() {
+            // The window's first was never recorded: close it, or the
+            // refusals after it would be answered with their real body
+            // during the outage.
+            self.coalescer().abandon(ev, now);
+        }
+        committed
+    }
+
     /// Queue `entry` without waiting for its commit: a coalesced window's
     /// count, whose refusals were already answered (D6). Waits for space.
     pub async fn submit(&self, entry: Entry) -> Result<(), Unavailable> {
@@ -340,6 +397,18 @@ impl ActivityRecord {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
         }
+    }
+
+    /// Committed events the JSON-lines sink failed to write. Each is still
+    /// in the record and in its export.
+    pub fn json_lines_failed(&self) -> u64 {
+        self.shared.json_lines_failed.load(Ordering::SeqCst)
+    }
+
+    /// Committed events dropped from the JSON-lines stream because its
+    /// queue was full. Each is still in the record and its export.
+    pub fn json_lines_dropped(&self) -> u64 {
+        self.shared.json_lines_dropped.load(Ordering::SeqCst)
     }
 
     pub fn stats(&self) -> Stats {
@@ -448,11 +517,58 @@ struct Pending {
     ack: Option<oneshot::Sender<bool>>,
 }
 
+/// Where the JSON-lines sink writes (`ActivitySettings::json_lines`).
+pub type Sink = Box<dyn std::io::Write + Send>;
+
+/// Committed batches that may wait for the JSON-lines sink.
+pub const SINK_QUEUE_BATCHES: usize = 1024;
+
+/// The writer's end of the sink's queue.
+type SinkTx = std::sync::mpsc::SyncSender<Vec<(Vec<u8>, Vec<u8>)>>;
+
+/// The sink runs on its own thread, behind a bounded queue: a reader that
+/// stops reading (a full pipe) blocks that thread, never the writer, so it
+/// cannot delay a commit or an answer. The record is the authority; the
+/// stream is a copy, and what it misses is counted and still in the export.
+fn spawn_sink(mut sink: Sink, queue: usize, shared: Arc<Shared>) -> SinkTx {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<(Vec<u8>, Vec<u8>)>>(queue);
+    std::thread::Builder::new()
+        .name("activity-sink".into())
+        .spawn(move || {
+            while let Ok(batch) = rx.recv() {
+                write_lines(&mut sink, &batch, &shared);
+            }
+        })
+        .expect("spawning the activity sink thread");
+    tx
+}
+
+/// Hand a committed batch to the sink without waiting: a full queue drops
+/// it, counted.
+fn hand_to_sink(tx: &SinkTx, sealed: Vec<(Vec<u8>, Vec<u8>)>, shared: &Shared) {
+    if sealed.is_empty() {
+        return;
+    }
+    let n = sealed.len() as u64;
+    let counter = match tx.try_send(sealed) {
+        Ok(()) => return,
+        Err(std::sync::mpsc::TrySendError::Full(_)) => &shared.json_lines_dropped,
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => &shared.json_lines_failed,
+    };
+    if counter.fetch_add(n, Ordering::SeqCst) == 0 {
+        tracing::error!(
+            "activity record: the JSON-lines stream is not keeping up; \
+             events stay in the record and its export"
+        );
+    }
+}
+
 fn run_writer(
     mut rx: mpsc::Receiver<Msg>,
     mut db: Option<ActivityDb>,
     path: PathBuf,
     shared: Arc<Shared>,
+    sink: Option<SinkTx>,
 ) {
     let mut stop: Option<oneshot::Sender<()>> = None;
     while stop.is_none() {
@@ -482,7 +598,14 @@ fn run_writer(
                 next = rx.try_recv().ok();
             }
         }
-        commit_batch(&mut db, &path, &shared, batch, stop.is_some());
+        commit_batch(
+            &mut db,
+            &path,
+            &shared,
+            batch,
+            stop.is_some(),
+            sink.as_ref(),
+        );
     }
     if let Some(s) = stop {
         let _ = s.send(());
@@ -498,6 +621,7 @@ fn commit_batch(
     shared: &Shared,
     mut batch: Vec<Pending>,
     stopping: bool,
+    sink: Option<&SinkTx>,
 ) {
     let mut pause = Duration::from_millis(50);
     let mut tries = 0;
@@ -533,6 +657,9 @@ fn commit_batch(
                     *shared.tips.lock().unwrap_or_else(|e| e.into_inner()) = db.tips().ok();
                 }
                 shared.recover();
+                if let Some(tx) = sink {
+                    hand_to_sink(tx, done.sealed, shared);
+                }
                 answer(shared, batch, true);
                 return;
             }
@@ -545,6 +672,38 @@ fn commit_batch(
                 std::thread::sleep(pause);
                 pause = (pause * 2).min(Duration::from_secs(1));
             }
+        }
+    }
+}
+
+/// One committed event as a JSON line: the export's `event` line (the link
+/// and body bytes, base64, which the chain hashes) with the body added as JSON
+/// under `event`, for a log store to read without decoding.
+pub fn sink_line(link: &[u8], body: &[u8]) -> String {
+    let mut v = super::export::event_line(link, body);
+    v["event"] = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+    v.to_string()
+}
+
+/// Write a committed batch to the sink, one line per event, in one write, on
+/// the sink's own thread. A failure is counted and logged once; the record
+/// holds the events either way.
+fn write_lines(sink: &mut Sink, sealed: &[(Vec<u8>, Vec<u8>)], shared: &Shared) {
+    if sealed.is_empty() {
+        return;
+    }
+    let mut buf = String::new();
+    for (link, body) in sealed {
+        buf.push_str(&sink_line(link, body));
+        buf.push('\n');
+    }
+    if let Err(e) = sink.write_all(buf.as_bytes()).and_then(|()| sink.flush()) {
+        let before = shared
+            .json_lines_failed
+            .fetch_add(sealed.len() as u64, Ordering::SeqCst);
+        if before == 0 {
+            tracing::error!(error = %e, "activity record: the JSON-lines sink failed; \
+                 events stay in the record and its export");
         }
     }
 }
