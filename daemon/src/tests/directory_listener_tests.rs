@@ -96,6 +96,7 @@ pub(super) fn grants_of(
     std::fs::write(&file, json!({"schema": 1, "groups": groups}).to_string()).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let settings = directory::DirectorySettings {
+        source: Default::default(),
         file: Some(file),
         interval_secs: Some(60),
         max_source_age_secs: Some(3600),

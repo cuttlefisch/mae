@@ -956,6 +956,20 @@ async fn site_route(
     kb_id: &str,
     view: &mae_daemon::site::View,
 ) -> Response<Full<Bytes>> {
+    // ADR-117 Amendment 2: the request's own groups, for a page read through
+    // the sign-in's group claim.
+    let page = site_page(req, listener, principal, kb_id, view);
+    mae_daemon::directory::claims::scope(principal, page).await
+}
+
+/// [`site_route`], inside the request's claims scope.
+async fn site_page(
+    req: &Request<Incoming>,
+    listener: &Listener,
+    principal: &ValidatedPrincipal,
+    kb_id: &str,
+    view: &mae_daemon::site::View,
+) -> Response<Full<Bytes>> {
     use mae_daemon::site;
     let config = &listener.config;
     if req.method() != hyper::Method::GET {
@@ -1193,6 +1207,20 @@ pub(crate) async fn read_limited_body(
 /// `Request<Incoming>` body outside an actual hyper connection isn't
 /// straightforward; this function needs only already-parsed pieces).
 pub(crate) async fn route_authenticated_request(
+    rpc_request: Option<mae_mcp::protocol::JsonRpcRequest>,
+    config: &ResourceServerConfig,
+    doc_store: Option<&Arc<DocStore>>,
+    principal: &ValidatedPrincipal,
+    quota: &dyn mae_daemon::quota::QuotaCharger,
+) -> serde_json::Value {
+    // ADR-117 Amendment 2: the request's own groups, for a read through the
+    // sign-in's group claim; nothing else enters this scope.
+    let answer = route_rpc(rpc_request, config, doc_store, principal, quota);
+    mae_daemon::directory::claims::scope(principal, answer).await
+}
+
+/// [`route_authenticated_request`], inside the request's claims scope.
+async fn route_rpc(
     rpc_request: Option<mae_mcp::protocol::JsonRpcRequest>,
     config: &ResourceServerConfig,
     doc_store: Option<&Arc<DocStore>>,

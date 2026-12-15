@@ -1,0 +1,79 @@
+# ADR-117 Amendment 2: readers from the sign-in's group claim. Each mutant
+# restores one way a claim could admit more, or the wiring that admits it.
+
+[[mutant]]
+id = "directory-claims/any-subject-borrows-the-scope"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_scoped_subject_reads_and_only_inside_its_scope)"
+ref = "only the scoped token's own (iss, sub) reads through its claim"
+[[mutant.edit]]
+file = "daemon/src/directory/claims.rs"
+find = '''        .try_with(|c| c.issuer == issuer && c.subject == subject && granted(kbs, kb_id, &c.groups))'''
+replace = '''        .try_with(|c| c.issuer == issuer && granted(kbs, kb_id, &c.groups))'''
+
+[[mutant]]
+id = "directory-claims/any-group-reads-any-kb"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sign_in_reads_the_kbs_its_groups_map_to)"
+ref = "a group reads only the KBs it is mapped to, matched exactly"
+[[mutant.edit]]
+file = "daemon/src/directory/claims.rs"
+find = '''        .is_some_and(|mapped| mapped.iter().any(|g| groups.contains(g)))'''
+replace = '''        .is_some_and(|_| !groups.is_empty())'''
+
+[[mutant]]
+id = "directory-claims/role-ignores-the-claim"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_token_without_the_group_reads_nothing_after_one_with_it)"
+ref = "directory_role decides from the request's own claim"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        Some(kbs) => crate::directory::claims::reads(kbs, kb_id, issuer, subject),'''
+replace = '''        Some(kbs) => !kbs.is_empty(),'''
+
+[[mutant]]
+id = "directory-claims/rpc-not-scoped"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sign_in_reads_the_kbs_its_groups_map_to)"
+ref = "the HTTPS route runs inside the request's claims scope"
+[[mutant.edit]]
+file = "daemon/src/oauth.rs"
+find = '''    mae_daemon::directory::claims::scope(principal, answer).await'''
+replace = '''    answer.await'''
+
+[[mutant]]
+id = "directory-claims/read-as-only-for-the-file"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sign_in_reads_the_kbs_its_groups_map_to)"
+ref = "read_as answers under a claim, not only under file grants"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''    store.directory_active().then_some(())?;'''
+replace = '''    store.directory_grants()?;'''
+
+[[mutant]]
+id = "directory-claims/my-kbs-only-for-the-file"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sign_in_reads_the_kbs_its_groups_map_to)"
+ref = "my_kbs lists a claim's KBs with via: directory"
+[[mutant.edit]]
+file = "daemon/src/directory/reader.rs"
+find = '''    let Some(reader) = as_reader(vp).filter(|_| store.directory_active()) else {'''
+replace = '''    let Some(reader) = as_reader(vp).filter(|_| store.directory_grants().is_some()) else {'''
+
+[[mutant]]
+id = "directory-claims/file-settings-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_claims_source_needs_kbs_and_refuses_file_settings)"
+ref = "source = claims refuses file settings"
+[[mutant.edit]]
+file = "daemon/src/directory/mod.rs"
+find = '''                if set {'''
+replace = '''                if set && false {'''

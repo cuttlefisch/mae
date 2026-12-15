@@ -80,7 +80,7 @@ pub async fn read_as(
     vp: &ValidatedPrincipal,
     kb_id: &str,
 ) -> Option<ValidatedPrincipal> {
-    store.directory_grants()?;
+    store.directory_active().then_some(())?;
     let reader = as_reader(vp)?;
     if vp.credential == Credential::IdpBound && admitted(store, kb_id, &vp.principal).await {
         return None;
@@ -117,7 +117,7 @@ pub async fn with_directory_kbs(
     own: serde_json::Value,
     limits: crate::kb_query::KbQueryLimits,
 ) -> serde_json::Value {
-    let Some(reader) = store.directory_grants().and(as_reader(vp)) else {
+    let Some(reader) = as_reader(vp).filter(|_| store.directory_active()) else {
         return own;
     };
     let caller = crate::collab_handler::Caller::signed_in(&reader);

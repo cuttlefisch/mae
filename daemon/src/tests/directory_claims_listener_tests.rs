@@ -1,0 +1,177 @@
+//! Readers from the sign-in's group claim (ADR-117 Amendment 2), through the
+//! listener's real validator (real RS256 tokens) and routing function.
+//!
+//! Attacker model: a signed-in person whose token lists no mapped group, or
+//! a group differing in case; the same person after the group was taken
+//! away, on a token issued later than one that had it (nothing may carry
+//! over); someone reading outside the listener, where no token's claims are
+//! in scope; a daemon-issued token claiming the group; a write, a blob upload
+//! or an E2E KB through the claim.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use mae_daemon::blob_store::access::{authorize_caller, BlobOp};
+use mae_daemon::collab_handler::Caller;
+use mae_daemon::directory;
+use mae_daemon::doc_store::DocStore;
+use mae_daemon::oauth_self_issue::Credential;
+use mae_mcp::identity::Identity;
+use serde_json::{json, Value};
+
+use super::directory_listener_tests::{call, NODE};
+use super::identity_binding_listener_tests::{config, idp_key, idp_token, kb_ids};
+use super::kb_query_tests::{fresh_doc_store, seed_e2e_kb, seed_unencrypted_kb};
+use crate::oauth::{validate_bearer_token, JwkOwned, ValidatedPrincipal};
+
+struct World {
+    store: Arc<DocStore>,
+    pem: String,
+    jwk: JwkOwned,
+}
+
+/// `kb-open` and `kb-other`, plaintext; group `readers` reads `kb-open`,
+/// group `staff` reads both.
+async fn world() -> World {
+    let store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    for kb in ["kb-open", "kb-other"] {
+        seed_unencrypted_kb(&store, &owner, kb, None, NODE, "Hello", "body", &[]).await;
+    }
+    store.set_directory_claims(BTreeMap::from([
+        ("kb-open".into(), vec!["readers".into(), "staff".into()]),
+        ("kb-other".into(), vec!["staff".into()]),
+    ]));
+    let (pem, jwk) = idp_key();
+    World { store, pem, jwk }
+}
+
+impl World {
+    /// A validated sign-in as `sub`, its `groups` claim `groups`.
+    fn token(&self, sub: &str, groups: Value) -> ValidatedPrincipal {
+        let t = idp_token(&self.pem, sub, groups);
+        validate_bearer_token(&t, std::slice::from_ref(&self.jwk), &config(&[])).unwrap()
+    }
+}
+
+async fn get(w: &World, vp: &ValidatedPrincipal, kb: &str) -> Value {
+    let p = json!({"kb_id": kb, "node_id": NODE});
+    call(&w.store, vp, "kb/query.get", p).await
+}
+
+fn read(v: &Value) -> bool {
+    v["result"]["title"] == "Hello"
+}
+
+fn refused(v: &Value) -> bool {
+    v["error"]["data"]["kind"] == "not_member"
+}
+
+async fn my_kbs(w: &World, vp: &ValidatedPrincipal) -> (Vec<String>, Value) {
+    let my = call(&w.store, vp, "kb/query.my_kbs", json!({})).await;
+    (kb_ids(&my.to_string()), my)
+}
+
+/// A sign-in reads exactly the KBs its token's groups map to, listed in
+/// `my_kbs` as `"via": "directory"`; no group, an unmapped group, or a group
+/// differing in case reads nothing. Kills: admitting without a mapped group,
+/// ignoring which KB a group maps to, and a `my_kbs` without the claim's KBs.
+#[tokio::test]
+async fn a_sign_in_reads_the_kbs_its_groups_map_to() {
+    let w = world().await;
+    let alice = w.token("alice", json!(["readers"]));
+    assert_eq!(alice.credential, Credential::IdpUnbound);
+    assert!(read(&get(&w, &alice, "kb-open").await));
+    assert!(refused(&get(&w, &alice, "kb-other").await));
+    let (kbs, my) = my_kbs(&w, &alice).await;
+    assert_eq!(kbs, vec!["kb-open"], "{my}");
+    assert_eq!(my["result"]["kbs"][0]["via"], "directory", "{my}");
+    assert_eq!(my["result"]["kbs"][0]["role"], "viewer", "{my}");
+
+    let staff = w.token("sam", json!("staff"));
+    assert!(
+        read(&get(&w, &staff, "kb-other").await),
+        "a single-string claim"
+    );
+    assert_eq!(my_kbs(&w, &staff).await.0, vec!["kb-open", "kb-other"]);
+
+    for (who, groups) in [
+        ("bob", Value::Null),
+        ("carol", json!(["Readers"])),
+        ("dan", json!(["elsewhere"])),
+        ("erin", json!([])),
+    ] {
+        let vp = w.token(who, groups);
+        assert!(refused(&get(&w, &vp, "kb-open").await), "{who}");
+        assert_eq!(my_kbs(&w, &vp).await.0, Vec::<String>::new(), "{who}");
+    }
+}
+
+/// Each request is decided from its own token alone. The same person, on a
+/// token without the group, reads nothing just after a token with it read;
+/// and another person's request in between borrows nothing. Kills: any
+/// cache of a claim beyond its request.
+#[tokio::test]
+async fn a_token_without_the_group_reads_nothing_after_one_with_it() {
+    let w = world().await;
+    let with = w.token("alice", json!(["readers"]));
+    let without = w.token("alice", json!(["other"]));
+    let bob = w.token("bob", Value::Null);
+    for _ in 0..2 {
+        assert!(read(&get(&w, &with, "kb-open").await));
+        assert!(refused(&get(&w, &without, "kb-open").await));
+        assert!(refused(&get(&w, &bob, "kb-open").await));
+    }
+}
+
+/// Outside the listener's scope, a directory principal reads nothing: a
+/// dispatch that skips the listener (any other transport) cannot use a claim.
+/// Kills: deciding from anything but the request's own scope.
+#[tokio::test]
+async fn outside_the_listener_a_claim_reads_nothing() {
+    let w = world().await;
+    let alice = w.token("alice", json!(["readers"]));
+    let reader = directory::reader::as_reader(&alice).unwrap();
+    let p = json!({"kb_id": "kb-open", "node_id": NODE});
+    let caller = Caller::signed_in(&reader);
+    let limits = mae_daemon::kb_query::KbQueryLimits::default();
+    let got = mae_daemon::kb_query::dispatch("kb/query.get", &p, &w.store, caller, limits).await;
+    let e = got.expect_err("read with no claims in scope");
+    assert_eq!(e.data.as_ref().unwrap()["kind"], "not_member", "{e:?}");
+}
+
+/// A claim reads and never writes; a daemon-issued token listing the group
+/// reads nothing; an E2E KB is never read through a claim. Kills: a claim
+/// reaching an upload, a self-issued token's claims being trusted, and the
+/// E2E check being skipped for claims.
+#[tokio::test]
+async fn a_claim_never_writes_nor_admits_a_daemon_token_nor_an_e2e_kb() {
+    let w = world().await;
+    let alice = w.token("alice", json!(["readers"]));
+    let reader = directory::reader::as_reader(&alice).unwrap();
+    let scoped = |op| {
+        let r = authorize_caller(&w.store, "kb-open", &reader, op);
+        directory::claims::scope(&alice, r)
+    };
+    assert!(scoped(BlobOp::Read).await.is_ok());
+    assert!(scoped(BlobOp::Upload).await.is_err());
+
+    let self_issued = ValidatedPrincipal {
+        credential: Credential::SelfIssued,
+        ..alice.clone()
+    };
+    assert!(refused(&get(&w, &self_issued, "kb-open").await));
+
+    let store = fresh_doc_store().await;
+    let owner = Arc::new(Identity::generate("owner"));
+    let member = Identity::generate("member");
+    let fp = member.fingerprint();
+    seed_e2e_kb(&store, &owner, "kb-sealed", &fp, &member, NODE, "T", "b").await;
+    store.set_directory_claims(BTreeMap::from([(
+        "kb-sealed".into(),
+        vec!["readers".into()],
+    )]));
+    let p = json!({"kb_id": "kb-sealed"});
+    let caps = call(&store, &alice, "kb/query.capabilities", p).await;
+    assert!(refused(&caps), "{caps}");
+}

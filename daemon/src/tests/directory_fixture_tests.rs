@@ -121,6 +121,7 @@ async fn a_lapsed_grant_reads_nothing_and_is_not_listed() {
     assert_eq!(get(&w, &vp, "kb-open").await["result"]["title"], "Hello");
 
     let settings = directory::DirectorySettings {
+        source: Default::default(),
         file: Some(w._dir.path().join("groups.json")),
         interval_secs: Some(60),
         max_source_age_secs: Some(3600),
