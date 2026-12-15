@@ -30,6 +30,8 @@ mae-canvas = { path = "../canvas" }
 mae-export = { path = "../export" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# kb_search mode=regex (R4): every pattern compiles under scheme_regex_size_limit.
+regex = "1"
 # "blocking" is for ADR-061 Phase E's synchronous enrich-now tool only
 # (`execute_kb_enrich`) -- every other use of `reqwest` in this crate
 # (chat/completion providers) stays on the async client.

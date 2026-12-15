@@ -34,6 +34,7 @@ mod key_handling;
 mod lsp_bridge;
 mod manual_kb;
 mod mdns_discovery;
+mod org_cmd;
 pub mod pkg;
 mod scheme_dap_bridge;
 mod scheme_lsp_bridge;
@@ -437,7 +438,7 @@ fn effective_guidance_live_sync(
 /// Retrofitting concurrency required 23,901 commits across 3 GC branches.
 /// We use async from day one so the AI agent can operate as a peer.
 /// What must happen to the environment before anything reads it (logging
-/// included): a hermetic run (`--test PATH --clean`, `check`) moves every
+/// included): a hermetic run (`--test PATH --clean`, `check`, `org`) moves every
 /// directory MAE resolves into a private sandbox (hermetic.rs), and `--debug`
 /// sets MAE_LOG=debug so the log filter sees it. `--debug` is also processed
 /// later for editor.debug_mode/show_fps.
@@ -456,6 +457,9 @@ fn pre_init_env() -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     pre_init_env()?;
+    // `mae org ...` reads an org tree and exits, before logging, the PATH
+    // sync from the user's shell, or anything else of the editor runs.
+    org_cmd::handle(&std::env::args().collect::<Vec<_>>());
     // Create the in-editor message log first, then wire it into both
     // the tracing subscriber (for structured JSON logs to stderr + in-editor capture)
     // and the Editor (for the :messages command).
@@ -1031,6 +1035,11 @@ fn main() -> io::Result<()> {
                         // request_tools' own tool description.
                         s.push_str(MCP_TIERED_TOOLS_NOTE);
                     }
+                    // R7 (docs/research/126-agent-tool-usage-study.md): which
+                    // questions go to which tool, and where the shell is right.
+                    // Generated from one table whose every tool a test holds
+                    // to existing and being advertised by default.
+                    s.push_str(&mae_ai::asking_mae::asking_mae_section());
                     Some(s)
                 }
             };
@@ -1442,7 +1451,10 @@ mod tests {
             .collect();
         names.push("request_tools".into());
         let frag = guidance_instructions_fragment("DevPractices", Some("[[id:x]]"), None, 8000);
-        let text = format!("{MCP_TIERED_TOOLS_NOTE}\n{frag}");
+        let text = format!(
+            "{MCP_TIERED_TOOLS_NOTE}\n{frag}{}",
+            mae_ai::asking_mae::asking_mae_section()
+        );
         let words: std::collections::HashSet<&str> = text
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .collect();
