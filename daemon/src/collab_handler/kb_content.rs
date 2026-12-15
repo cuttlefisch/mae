@@ -460,6 +460,20 @@ pub(super) async fn handle_kb_node_update(
         warn!(session = session_id, kb_id = %kb_id, reseal, reason = %msg, "kb/node_update denied");
         return JsonRpcResponse::error(id, msg.into());
     }
+    // A write subscribes its session to the node's later updates, so a
+    // private note's is refused as an unlisted node's would be: no session is
+    // fed it (`crate::private_view`). A node not yet listed may still be
+    // written, as before.
+    if let Some(c) = &pre_coll {
+        if crate::private_view::withheld(doc_store, &kb_id, c)
+            .await
+            .contains(node_id.as_str())
+        {
+            warn!(session = session_id, kb_id = %kb_id, node_id = %node_id,
+                  "kb/node_update refused: a private note");
+            return JsonRpcResponse::error(id, super::node_scope_denial(&kb_id, &node_id).into());
+        }
+    }
 
     let node_doc = mae_sync::kb_node_doc_name(&kb_id, &node_id);
 

@@ -98,6 +98,53 @@ async fn node_fetch_answers_for_a_private_note_as_for_an_unlisted_one() {
     );
 }
 
+fn update_msg(node_id: &str) -> serde_json::Value {
+    let mut ts = TextSync::with_client_id("", derive_kb_client_id(&fp("owner"), 0));
+    let upd = ts.insert(0, "x");
+    serde_json::json!({"jsonrpc":"2.0","id":5,"method":"kb/node_update",
+        "params":{"kb_id":"kb-p","node_id":node_id,"update":update_to_base64(&upd)}})
+}
+
+/// A write subscribes its session to the node, so a private note's is
+/// refused, as an unlisted node's denial reads, and subscribes nothing.
+#[tokio::test]
+async fn node_update_to_a_private_note_is_refused_and_subscribes_nothing() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let mut docs = HashSet::new();
+    let owner = fp("owner");
+    let public = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        update_msg("n:public"),
+        &mut docs,
+    )
+    .await;
+    assert!(
+        public.error.is_none(),
+        "a public note's write is taken: {:?}",
+        public.error
+    );
+
+    let private = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        update_msg("n:private"),
+        &mut docs,
+    )
+    .await;
+    let err = private.error.expect("refused");
+    assert_eq!(err.message, "node 'n:private' is not in KB 'kb-p'");
+    assert!(
+        !docs.contains(&mae_sync::kb_node_doc_name("kb-p", "n:private")),
+        "a refused write must not subscribe the session to the private note"
+    );
+}
+
 #[tokio::test]
 async fn a_kb_holding_a_private_note_is_not_replicated_by_join() {
     let (store, bc) = (test_doc_store(), test_broadcaster());

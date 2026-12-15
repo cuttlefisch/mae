@@ -1807,7 +1807,7 @@ fn denied_kind(decision: AccessDecision) -> RefusalKind {
 /// The single denial for a node-scope refusal. One function so every call site
 /// is byte-identical — message AND kind — see [`require_node_in_kb`] for why
 /// that matters.
-fn node_scope_denial(kb_id: &str, node_id: &str) -> Refusal {
+pub(super) fn node_scope_denial(kb_id: &str, node_id: &str) -> Refusal {
     Refusal::new(
         RefusalKind::NodeNotInKb,
         format!("node '{node_id}' is not in KB '{kb_id}'"),

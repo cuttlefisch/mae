@@ -71,3 +71,14 @@ ref = "a version recorded while private keeps the history withheld"
 file = "daemon/src/private_view.rs"
 find = '''        Some(Ok(n)) => mae_kb::privacy::fields_private(&n.properties, &n.tags),'''
 replace = '''        Some(Ok(_)) => false,'''
+
+[[mutant]]
+id = "daemon-private/node-update-feeds-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(node_update_to_a_private_note_is_refused_and_subscribes_nothing)"
+ref = "a write to a private note is refused and subscribes nothing"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            .contains(node_id.as_str())'''
+replace = '''            .contains("")'''
