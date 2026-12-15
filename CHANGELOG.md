@@ -2,10 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.316] - 2026-12-15
+
+
+
+
+### Kb
+
+- Delete a node for a file only when no file declares its id ([926cf6b](https://github.com/cuttlefisch/mae/commit/926cf6b6018a87679bdab8715c33e28035b1b9f4))
+- The editor keeps ids live records list before reading the KB ([52ec017](https://github.com/cuttlefisch/mae/commit/52ec01725300e74f5daebcfe4a111f69de693371))
+- A pass takes a dropped id's text from a file that declares it ([91bbc21](https://github.com/cuttlefisch/mae/commit/91bbc21e1b27f4e60cfd05a284c9389c5dca3d66))
+- Count unreadable watcher events; editor tests wait on markers ([65684bc](https://github.com/cuttlefisch/mae/commit/65684bca7470af2fb04ad3b961a74c8fa510552f))
+- Keep the activity buffer's stats list as it was; introspect shows the new counter ([ab24313](https://github.com/cuttlefisch/mae/commit/ab24313bcfcd0fc95a13eac6cdf5d2df1952e07e))
+- Take a node's text without recording a file that changed ([e2c3074](https://github.com/cuttlefisch/mae/commit/e2c3074de7a49f8de5832ac209d8fde0187ec8d8))
+- Compare record paths by component in the retract tests ([e05f76e](https://github.com/cuttlefisch/mae/commit/e05f76e7df374c94620e5dc76fd2e06ec332c4f1))
+
+## [0.14.315] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.315 ([5055377](https://github.com/cuttlefisch/mae/commit/505537790d65055baaa54274e07e7e1fd484a743))
+
+### Shell
+
+- Dropping a terminal never waits on its child (#1265) ([06b01cf](https://github.com/cuttlefisch/mae/commit/06b01cf0e20ce650d3395f86a7e86501d06513f9))
+- Guard the teardown test's cleanup kill; name the reaped-child test for what it checks ([914ed27](https://github.com/cuttlefisch/mae/commit/914ed2701455c0267064727c39c135f662fa9f47))
+
 ## [0.14.314] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.314 ([165f837](https://github.com/cuttlefisch/mae/commit/165f83793e4c310340a30e7c4266313d1a54315d))
 
 ### Kb
 

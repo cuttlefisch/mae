@@ -13,6 +13,7 @@
 
 mod event;
 pub mod path;
+mod reap;
 pub mod shell_invocation;
 mod terminal;
 mod text;

@@ -1,0 +1,38 @@
+# Ending a terminal without waiting on its child (#1265): the caller never
+# waits, a shell that ignores SIGHUP is killed after the grace, and a shell
+# that honours it gets SIGHUP first.
+# Tests: crates/shell/src/reap.rs and crates/shell/src/terminal.rs.
+# Format and commands: tools/mutate/README.md.
+
+[[mutant]]
+id = "shell-reap/drop-waits-inline"
+runner = "editor"
+targets = ["-p", "mae-shell", "--lib"]
+filter = "test(terminal::tests::dropping_a_terminal_whose_shell_ignores_hangup_returns)"
+ref = "#1265: the caller's drop must not wait on the child"
+[[mutant.edit]]
+file = "crates/shell/src/terminal.rs"
+find = '''            crate::reap::reap_detached(io, self.child_pid);'''
+replace = '''            let _ = io.join();'''
+
+[[mutant]]
+id = "shell-reap/never-killed"
+runner = "editor"
+targets = ["-p", "mae-shell", "--lib"]
+filter = "test(reap::tests::a_child_that_ignores_hangup_is_killed_after_the_grace)"
+ref = "#1265: a shell that ignores SIGHUP does not outlive its terminal"
+[[mutant.edit]]
+file = "crates/shell/src/reap.rs"
+find = '''        unsafe { libc::kill(pid, libc::SIGKILL) };'''
+replace = ''''''
+
+[[mutant]]
+id = "shell-reap/no-hangup-first"
+runner = "editor"
+targets = ["-p", "mae-shell", "--lib"]
+filter = "test(reap::tests::a_child_that_honours_hangup_ends_on_hangup)"
+ref = "#1265: SIGHUP first, so a shell can save its history"
+[[mutant.edit]]
+file = "crates/shell/src/reap.rs"
+find = '''    unsafe { libc::kill(pid, libc::SIGHUP) };'''
+replace = ''''''
