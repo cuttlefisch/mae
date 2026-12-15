@@ -105,6 +105,8 @@
             "property_order",
             "revision",
             "tags",
+            "targets",
+            "targets_truncated",
             "title",
             "todo_state",
             "version"

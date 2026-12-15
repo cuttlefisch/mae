@@ -2,6 +2,99 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.309] - 2026-12-14
+
+
+
+
+### Bug Fixes
+
+- The seeded KB's capabilities show highlight_languages ([99bf1da](https://github.com/cuttlefisch/mae/commit/99bf1dad162f005e901768afc44d673134876ff3))
+- The read-only KB's capabilities show highlight_languages ([8c9781c](https://github.com/cuttlefisch/mae/commit/8c9781c5bac498e63f228630f2d8bbe908e83d6e))
+
+### Daemon
+
+- Report the source-block languages it highlights in kb/query.capabilities ([ac8a7ab](https://github.com/cuttlefisch/mae/commit/ac8a7abdd2967bf0bddbd9f60b2070520e636ffc))
+
+## [0.14.308] - 2026-12-14
+
+
+
+
+### Testing
+
+- A revoked key's write after the unbind never lands ([6fc0ffd](https://github.com/cuttlefisch/mae/commit/6fc0ffd37e8feac43f7203a96dad1e0e03adcab4))
+
+### Miscellaneous
+
+- Bump version to 0.14.308 ([5610a60](https://github.com/cuttlefisch/mae/commit/5610a601cd36a11f00e0dde26f0fc566ad58f7b5))
+
+### Daemon
+
+- Unbinding a key revokes it, and a person may unbind their own ([38c34f3](https://github.com/cuttlefisch/mae/commit/38c34f36e06948098a3ca8e2695d6874b7538e5a))
+- A revoked key is sent nothing, and is refused from the first accept ([f671929](https://github.com/cuttlefisch/mae/commit/f671929961976d7093aff892c2747bc1526886bd))
+
+## [0.14.307] - 2026-12-14
+
+
+
+
+### Documentation
+
+- Say the recorded kind is rewritten at most every ten minutes ([71243b4](https://github.com/cuttlefisch/mae/commit/71243b4f86e5c9462fc3c5bcdc05fbe5a7a02525))
+
+### Miscellaneous
+
+- Bump version to 0.14.307 ([e436325](https://github.com/cuttlefisch/mae/commit/e436325377a41fbb281b788cc51eea0279bb2d76))
+
+### Daemon
+
+- Decide who is a person from the token's groups, per request ([aa9a471](https://github.com/cuttlefisch/mae/commit/aa9a47141e16839b7bc194dcfbf9494c820c7b56))
+- Hold every person's act to the floor; bound the recorded kinds ([ee8edaf](https://github.com/cuttlefisch/mae/commit/ee8edafa987e56d951c5ef87372f997c6c133c63))
+
+## [0.14.306] - 2026-12-14
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.306 ([9f24f26](https://github.com/cuttlefisch/mae/commit/9f24f26e617b2e7a1c56a04e5123cd5ba797c002))
+
+### Daemon
+
+- Say on kb/query.get where each linked node is, across KBs ([dc06c60](https://github.com/cuttlefisch/mae/commit/dc06c6042d0c3600b23c5698d312972a100a7f5f))
+
+## [0.14.305] - 2026-12-14
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.305 ([7c46437](https://github.com/cuttlefisch/mae/commit/7c46437d18e73ba23e295a157e276f832c02a8e3))
+
+### Daemon
+
+- Binding a key never takes a directory grant's reads away ([be60a32](https://github.com/cuttlefisch/mae/commit/be60a32329fe308c122b44afbd6214a6b480418d))
+
+## [0.14.304] - 2026-12-14
+
+
+
+
+### Documentation
+
+- Lay out the kb/query date fields as a list ([0ff3be4](https://github.com/cuttlefisch/mae/commit/0ff3be4bbf53b023230db7cc7be5c523fa7d3a7a))
+
+### Miscellaneous
+
+- Bump version to 0.14.304 ([62a325b](https://github.com/cuttlefisch/mae/commit/62a325b48b595c0d0ee96e78fe5de8c0f0db778b))
+
+### Daemon
+
+- Say where a seeded node's modified_at came from ([e7dcdb2](https://github.com/cuttlefisch/mae/commit/e7dcdb288f1f949d8510abd8937165de37759533))
+
 ## [0.14.303] - 2026-12-14
 
 
@@ -10,6 +103,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - Wire fixtures for directory readers (G5.7) and get by headline id (G2.1) ([9c3ac7f](https://github.com/cuttlefisch/mae/commit/9c3ac7f09ec49478986847dc0272abec9de452a2))
+
+### Miscellaneous
+
+- Bump version to 0.14.303 ([db64a2c](https://github.com/cuttlefisch/mae/commit/db64a2cfa85293d42550e9b5119f95071539f8f1))
 
 ### Audit
 

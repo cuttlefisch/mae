@@ -24,8 +24,9 @@ fn cli(user: &str, command: &str) -> Actor {
     }
 }
 
-/// Bind, make a person, make an agent again, unbind: four entries, each
-/// with its actor, its time and the kind before and after; the chain holds.
+/// Bind, make a person, make an agent again, unbind: five entries (the
+/// unbind revokes the key, ADR-098 Amendment 5), each with its actor, its
+/// time and the kind before and after; the chain holds.
 /// Kills: a change without its entry, `kind_before` lost.
 #[test]
 fn every_change_is_logged_with_who_when_and_the_kind_before_and_after() {
@@ -85,6 +86,7 @@ fn every_change_is_logged_with_who_when_and_the_kind_before_and_after() {
                 "otro"
             ),
             ("unbind", 400, Some("agent"), None, "cli", "operadora"),
+            ("revoke", 400, None, None, "cli", "operadora"),
         ]
     );
     for e in &log {
@@ -92,7 +94,7 @@ fn every_change_is_logged_with_who_when_and_the_kind_before_and_after() {
         assert_eq!(e.fingerprint, a);
     }
     assert_eq!(log[1].command, "binding set-kind --kind person");
-    assert_eq!(verify(&log), Ok(4));
+    assert_eq!(verify(&log), Ok(5));
     assert_eq!(log[0].prev_hash, ZERO_HASH);
     assert_eq!(log[1].prev_hash, log[0].entry_hash);
 }

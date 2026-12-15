@@ -20,10 +20,22 @@
 //! `oauth.identity_max_pending_challenges` unused ones. Binding grants no
 //! membership: membership stays owner-authored (D4).
 //!
-//! @ai-caution: [security] These routes can only ADD a binding for the
-//! presenting token's own subject. Unbinding, replacing a binding and setting
-//! `kind` are the local CLI's alone (`binding_cli`, principle #16); do not add a
-//! network form of any of them.
+//! 4. `POST /identity/unbind` with an IdP token and `{"fingerprint": …}`, the
+//!    key the token's own subject is bound to, removes that binding and revokes
+//!    the key (ADR-098 Amendment 5), for a person with a second factor within
+//!    the operator's window. `GET /identity/binding` reads the token's own
+//!    binding.
+//!
+//! With a second factor configured (`[oauth] second_factor_amr`), the
+//! challenge and the bind need one within the window too.
+//!
+//! @ai-caution: [security] These routes act only on the presenting token's
+//! own subject: they ADD its binding after a verified signature, or REMOVE it
+//! and revoke its key, which takes authority away and never gives any. An
+//! agent cannot unbind: it never holds a person's sign-in with a fresh second
+//! factor. Rebinding another subject, unrevoking a key and setting `kind` stay
+//! the local CLI's alone (`binding_cli`, principle #16); never add a network
+//! form of those.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -35,6 +47,8 @@ use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use mae_daemon::identity_binding::{is_fingerprint, Actor, BindingError, BindingStore, BoundBy};
 use mae_daemon::oauth_self_issue::{Credential, ValidatedPrincipal};
+use mae_daemon::review::strength;
+use mae_daemon::sign_in::StepUpRule;
 use mae_mcp::identity::PublicKey;
 use mae_mcp::identity_challenge::challenge_text;
 use mae_mcp::protocol::McpError;
@@ -46,9 +60,11 @@ type HttpResponse = Response<Full<Bytes>>;
 
 pub(crate) const CHALLENGE_PATH: &str = "/identity/challenge";
 pub(crate) const BIND_PATH: &str = "/identity/bind";
+pub(crate) const UNBIND_PATH: &str = "/identity/unbind";
+pub(crate) const BINDING_PATH: &str = "/identity/binding";
 
 pub(crate) fn is_binding_path(path: &str) -> bool {
-    path == CHALLENGE_PATH || path == BIND_PATH
+    [CHALLENGE_PATH, BIND_PATH, UNBIND_PATH, BINDING_PATH].contains(&path)
 }
 
 /// One outstanding challenge.
@@ -317,6 +333,11 @@ fn record_binding(store: &BindingStore, vp: &ValidatedPrincipal, fp: &str) -> Ht
         ),
         Err(BindingError::SubjectBound) => conflict("subject"),
         Err(BindingError::FingerprintBound) => conflict("fingerprint"),
+        Err(BindingError::KeyRevoked) => kinded_response(
+            StatusCode::CONFLICT,
+            "conflict",
+            McpError::key_revoked(crate::oauth::KEY_REVOKED.to_string()),
+        ),
         Err(e) => {
             tracing::warn!(error = %e, "binding store write failed");
             unavailable()
@@ -324,16 +345,147 @@ fn record_binding(store: &BindingStore, vp: &ValidatedPrincipal, fp: &str) -> Ht
     }
 }
 
-/// Both routes: POST, an IdP bearer token, a JSON body.
+/// The operator's step-up rule, as the review acts read it.
+fn step_up(listener: &Listener) -> StepUpRule {
+    listener
+        .doc_store
+        .as_ref()
+        .map(|d| d.step_up_rule())
+        .unwrap_or_default()
+}
+
+/// A refusal of E8's checks, as the review acts give it: `403`, its kind and
+/// extra fields flattened into the body.
+fn step_up_refused(e: McpError) -> HttpResponse {
+    kinded_response(StatusCode::FORBIDDEN, "insufficient_user_authentication", e)
+}
+
+/// The challenge and the bind: a second factor within the operator's window
+/// whenever the daemon accepts one at all; nothing otherwise.
+fn binding_step_up(vp: &ValidatedPrincipal, op: &StepUpRule) -> Result<(), Box<HttpResponse>> {
+    if strength::accepted_any(op) {
+        let Some(sign_in) = vp.sign_in.as_ref() else {
+            return Err(Box::new(step_up_refused(McpError::mfa_required(
+                "sign in with a second factor to bind a key".into(),
+                op.rule.amr.clone(),
+            ))));
+        };
+        strength::fresh_factor(sign_in, op, op.max_age_secs, unix_now())
+            .map_err(|e| Box::new(step_up_refused(e)))?;
+    }
+    Ok(())
+}
+
+/// The token's own binding, as `GET /identity/binding` and the unbind's
+/// refusals name it: `409 identity_not_bound` when there is none.
+fn not_bound() -> HttpResponse {
+    kinded_response(
+        StatusCode::CONFLICT,
+        "conflict",
+        McpError::identity_not_bound(
+            "this identity-provider subject is not bound to a member key".into(),
+        ),
+    )
+}
+
+/// `GET /identity/binding`: the binding of the token's own subject.
+async fn own_binding(listener: &Listener, vp: &ValidatedPrincipal) -> HttpResponse {
+    let Some(store) = listener.bindings.clone() else {
+        return unavailable();
+    };
+    let (iss, sub) = (vp.issuer.clone(), vp.subject.clone());
+    match tokio::task::spawn_blocking(move || store.lookup(&iss, &sub)).await {
+        Ok(Ok(Some(b))) => oauth::json_response(
+            StatusCode::OK,
+            json!({"fingerprint": b.fingerprint, "bound_at": b.bound_at,
+                   "bound_by": b.bound_by.as_str()}),
+        ),
+        Ok(Ok(None)) => not_bound(),
+        _ => unavailable(),
+    }
+}
+
+/// `POST /identity/unbind`: the token's own subject removes its binding to
+/// `body.fingerprint` and revokes that key (ADR-098 Amendment 5). The caller
+/// is a person with a second factor within the operator's window (E8's four
+/// checks); the binding is removed only if it is still that key.
+async fn unbind_own(listener: &Listener, vp: ValidatedPrincipal, body: &Value) -> HttpResponse {
+    let Some(fp) = body.get("fingerprint").and_then(Value::as_str) else {
+        return bad_param("fingerprint", "fingerprint (SHA256:…) is required");
+    };
+    if !is_fingerprint(fp) {
+        return bad_param("fingerprint", "not a member key fingerprint (SHA256:…)");
+    }
+    if vp.credential != Credential::IdpBound {
+        return not_bound();
+    }
+    let mismatch = || {
+        kinded_response(
+            StatusCode::CONFLICT,
+            "conflict",
+            McpError::binding_conflict(
+                "this subject is not bound to that key".into(),
+                "fingerprint",
+            ),
+        )
+    };
+    if vp.principal != fp {
+        return mismatch();
+    }
+    let op = step_up(listener);
+    let satisfied = match strength::check(&vp, &op, op.max_age_secs, unix_now()) {
+        Ok(s) => s,
+        Err(e) => return step_up_refused(e),
+    };
+    let Some(store) = listener.bindings.clone() else {
+        return unavailable();
+    };
+    let actor = Actor::Holder {
+        principal: fp.to_string(),
+        command: format!(
+            "POST {UNBIND_PATH} amr={} auth_time={}",
+            satisfied.amr.join(","),
+            satisfied.auth_time
+        ),
+    };
+    let fp = fp.to_string();
+    let now = i64::try_from(unix_now()).unwrap_or(i64::MAX);
+    let (iss, sub) = (vp.issuer.clone(), vp.subject.clone());
+    let done =
+        tokio::task::spawn_blocking(move || store.unbind_own(&iss, &sub, &fp, &actor, now)).await;
+    match done {
+        Ok(Ok(b)) => oauth::json_response(
+            StatusCode::OK,
+            json!({"unbound": b.fingerprint, "issuer": b.issuer, "subject": b.subject,
+                   "revoked": true}),
+        ),
+        Ok(Err(BindingError::NotFound)) => mismatch(),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "binding store write failed");
+            unavailable()
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "binding store write task failed");
+            unavailable()
+        }
+    }
+}
+
+/// Every route: an IdP bearer token; `GET` for the binding, `POST` with a
+/// JSON body for the rest.
 pub(crate) async fn handle(
     req: Request<Incoming>,
     listener: &Listener,
     routes: &BindingRoutes,
 ) -> HttpResponse {
-    if req.method() != Method::POST {
+    let want = match req.uri().path() {
+        BINDING_PATH => Method::GET,
+        _ => Method::POST,
+    };
+    if req.method() != want {
         return oauth::json_response(
             StatusCode::METHOD_NOT_ALLOWED,
-            json!({"error": "method_not_allowed", "error_description": "POST only"}),
+            json!({"error": "method_not_allowed", "error_description": format!("{want} only")}),
         );
     }
     let Some(token) = oauth::extract_bearer_token(&req).map(str::to_string) else {
@@ -351,6 +503,14 @@ pub(crate) async fn handle(
         ));
     }
     let path = req.uri().path().to_string();
+    if path == BINDING_PATH {
+        return own_binding(listener, &vp).await;
+    }
+    if path != UNBIND_PATH {
+        if let Err(resp) = binding_step_up(&vp, &step_up(listener)) {
+            return *resp;
+        }
+    }
     let bytes = match oauth::read_limited_body(req, &listener.config).await {
         Ok(b) => b,
         Err(resp) => return *resp,
@@ -359,6 +519,7 @@ pub(crate) async fn handle(
     let audience = &listener.config.canonical_resource_uri;
     let now = Instant::now();
     match (path.as_str(), listener.bindings.as_ref()) {
+        (UNBIND_PATH, _) => unbind_own(listener, vp, &body).await,
         (CHALLENGE_PATH, _) => issue_challenge(routes, &vp, audience, &body, now),
         (_, Some(store)) => match check_proof(routes, &vp, audience, &body, now) {
             Ok(fp) => {

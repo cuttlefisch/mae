@@ -1,0 +1,194 @@
+# ADR-098 Amendment 5 (2026-12-14): unbinding revokes the key, a revoked key
+# is refused on every transport, and a person may unbind their own key over
+# HTTPS with a fresh second factor. High-risk: identity, auth and stored data
+# (the binding log's one-time rebuild).
+
+[[mutant]]
+id = "identity-revoke/unbind-does-not-revoke"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(unbinding_revokes_and_only_unrevoke_lifts_it)"
+ref = "Amendment 5: every unbind revokes, in the same transaction"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''            revoke::revoke_in_tx(&conn, &found, actor, now)?;'''
+replace = '''            let _ = revoke::revoke_in_tx;'''
+
+[[mutant]]
+id = "identity-revoke/bind-ignores-revoked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(unbinding_revokes_and_only_unrevoke_lifts_it)"
+ref = "Amendment 5: nothing binds a revoked key"
+[[mutant.edit]]
+file = "daemon/src/identity_binding.rs"
+find = '''    if revoke::in_table(conn, fingerprint)? {'''
+replace = '''    if false && revoke::in_table(conn, fingerprint)? {'''
+
+[[mutant]]
+id = "identity-revoke/cache-never-reread"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(another_connections_change_reaches_the_next_check)"
+ref = "Amendment 5: the CLI's change reaches the serving daemon's next check"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_revoke.rs"
+find = '''        if cache.read_at != Some(version) {'''
+replace = '''        if cache.read_at.is_none() {'''
+
+[[mutant]]
+id = "identity-revoke/own-write-kept-cached"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(unbinding_revokes_and_only_unrevoke_lifts_it)"
+ref = "Amendment 5: this connection's own revocation is seen at once"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_revoke.rs"
+find = '''        cache.read_at = None;'''
+replace = '''        let _ = &mut cache;'''
+
+[[mutant]]
+id = "identity-revoke/log-not-migrated"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_older_log_is_widened_without_touching_an_entry)"
+ref = "an older log's CHECK constraints are widened, once"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''    if !predates_revocation(conn)? {
+        return Ok(());
+    }
+    conn.execute("BEGIN IMMEDIATE")?;'''
+replace = '''    if true {
+        return Ok(());
+    }
+    conn.execute("BEGIN IMMEDIATE")?;'''
+
+[[mutant]]
+id = "identity-revoke/triggers-not-recreated"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_older_log_is_widened_without_touching_an_entry)"
+ref = "the rebuilt log keeps its append-only triggers"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''        conn.execute(TRIGGERS)?;'''
+replace = '''        let _ = TRIGGERS;'''
+
+[[mutant]]
+id = "identity-revoke/replay-ignores-revoke"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(unbinding_revokes_and_only_unrevoke_lifts_it)"
+ref = "binding log checks the revoked set against its replay"
+[[mutant.edit]]
+file = "daemon/src/identity_binding_log.rs"
+find = '''            "revoke" => {
+                logged.insert(e.fingerprint.clone());
+            }'''
+replace = '''            "revoke" => {}'''
+
+[[mutant]]
+id = "identity-revoke/collab-frame-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_key_revoked_mid_session_is_refused_on_its_next_frame)"
+ref = "Amendment 5: a key session's every frame"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''                // checked by its driver, which closes with its own code.
+                if key_revoked_ends(&doc_store, key_fp.as_deref(), session_id, (&mut writer, write_timeout)).await {'''
+replace = '''                // checked by its driver, which closes with its own code.
+                if false && key_revoked_ends(&doc_store, key_fp.as_deref(), session_id, (&mut writer, write_timeout)).await {'''
+
+[[mutant]]
+id = "identity-revoke/https-ignores-revoked"
+runner = "daemon"
+targets = ["--test", "identity_binding_e2e"]
+filter = "test(a_person_unbinds_their_own_key_and_it_is_revoked_everywhere)"
+ref = "Amendment 5: 403 key_revoked on every HTTPS route"
+[[mutant.edit]]
+file = "daemon/src/oauth.rs"
+find = '''    let keyed = matches!(vp.credential, Credential::SelfIssued | Credential::IdpBound);'''
+replace = '''    let keyed = matches!(vp.credential, Credential::IdpBound);'''
+
+[[mutant]]
+id = "identity-revoke/unbind-window-ignored"
+runner = "daemon"
+targets = ["--test", "identity_binding_e2e"]
+filter = "test(a_person_unbinds_their_own_key_and_it_is_revoked_everywhere)"
+ref = "Amendment 5: the unbind needs a second factor within the window"
+[[mutant.edit]]
+file = "daemon/src/oauth_binding.rs"
+find = '''    let satisfied = match strength::check(&vp, &op, op.max_age_secs, unix_now()) {'''
+replace = '''    let satisfied = match strength::check(&vp, &op, u64::MAX, unix_now()) {'''
+
+[[mutant]]
+id = "identity-revoke/bind-without-second-factor"
+runner = "daemon"
+targets = ["--test", "identity_binding_e2e"]
+filter = "test(a_person_unbinds_their_own_key_and_it_is_revoked_everywhere)"
+ref = "Amendment 5: the challenge and the bind need the second factor"
+[[mutant.edit]]
+file = "daemon/src/oauth_binding.rs"
+find = '''    if strength::accepted_any(op) {'''
+replace = '''    if false && strength::accepted_any(op) {'''
+
+[[mutant]]
+id = "identity-revoke/ws-frame-unchecked"
+runner = "daemon"
+targets = ["--test", "ws_bound_idp_e2e"]
+filter = "test(any_frame_after_the_key_is_revoked_closes_4410)"
+ref = "Amendment 5: the sync socket closes 4410 on any frame"
+[[mutant.edit]]
+file = "daemon/src/ws/session.rs"
+find = '''        if let Some(flow) = self.key_revoked().await {'''
+replace = '''        if let Some(flow) = None::<Flow> {'''
+
+[[mutant]]
+id = "identity-revoke/collab-event-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_silent_session_gets_no_event_once_its_key_is_revoked)"
+ref = "Amendment 5: a silent session is sent nothing once revoked"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''                // sends again included: its events are checked as delivered.
+                if key_revoked_ends('''
+replace = '''                // sends again included: its events are checked as delivered.
+                if false && key_revoked_ends('''
+
+[[mutant]]
+id = "identity-revoke/ws-push-unchecked"
+runner = "daemon"
+targets = ["--test", "ws_bound_idp_e2e"]
+filter = "test(a_silent_session_is_sent_nothing_once_its_key_is_revoked)"
+ref = "Amendment 5: nothing is sent to a revoked key on the sync socket"
+[[mutant.edit]]
+file = "daemon/src/ws/session.rs"
+find = '''                    Some(Outbound::Frame(b)) => match self.key_revoked().await {'''
+replace = '''                    Some(Outbound::Frame(b)) => match None::<Flow> {'''
+
+[[mutant]]
+id = "identity-revoke/ws-ping-unchecked"
+runner = "daemon"
+targets = ["--test", "ws_bound_idp_e2e"]
+filter = "test(a_silent_session_is_closed_at_the_next_ping_once_its_key_is_revoked)"
+ref = "Amendment 5: the next ping closes a revoked silent session"
+[[mutant.edit]]
+file = "daemon/src/ws/session.rs"
+find = '''                _ = ping.tick(), if self.ping_every.is_some() => match self.key_revoked().await {'''
+replace = '''                _ = ping.tick(), if self.ping_every.is_some() => match None::<Flow> {'''
+
+[[mutant]]
+id = "identity-revoke/bindings-only-with-oauth"
+runner = "daemon"
+targets = ["--test", "revoked_key_without_oauth_e2e"]
+filter = "test(without_oauth_a_key_revoked_before_start_is_refused_from_the_first_frame)"
+ref = "Amendment 5: the binding table opens before any listener, OAuth or not"
+[[mutant.edit]]
+file = "daemon/src/main.rs"
+find = '''            if let Some(b) = open_identity_bindings(&config) {
+                doc_store.set_bindings(b);
+            }'''
+replace = '''            let _ = open_identity_bindings;'''

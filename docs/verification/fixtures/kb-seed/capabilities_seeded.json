@@ -2,6 +2,126 @@
   "capabilities": {
     "encryption": "none",
     "floor_map": false,
+    "highlight_languages": [
+      {
+        "aliases": [
+          "sh",
+          "shell",
+          "zsh"
+        ],
+        "name": "bash"
+      },
+      {
+        "aliases": [],
+        "name": "c"
+      },
+      {
+        "aliases": [
+          "c++",
+          "cxx",
+          "cc"
+        ],
+        "name": "cpp"
+      },
+      {
+        "aliases": [],
+        "name": "dockerfile"
+      },
+      {
+        "aliases": [
+          "golang"
+        ],
+        "name": "go"
+      },
+      {
+        "aliases": [
+          "dosini"
+        ],
+        "name": "ini"
+      },
+      {
+        "aliases": [
+          "js"
+        ],
+        "name": "javascript"
+      },
+      {
+        "aliases": [
+          "jsonc"
+        ],
+        "name": "json"
+      },
+      {
+        "aliases": [
+          "md"
+        ],
+        "name": "markdown"
+      },
+      {
+        "aliases": [],
+        "name": "nginx"
+      },
+      {
+        "aliases": [
+          "ps1",
+          "pwsh"
+        ],
+        "name": "powershell"
+      },
+      {
+        "aliases": [
+          "py"
+        ],
+        "name": "python"
+      },
+      {
+        "aliases": [
+          "rb"
+        ],
+        "name": "ruby"
+      },
+      {
+        "aliases": [],
+        "name": "rust"
+      },
+      {
+        "aliases": [
+          "scm"
+        ],
+        "name": "scheme"
+      },
+      {
+        "aliases": [],
+        "name": "sql"
+      },
+      {
+        "aliases": [
+          "tf",
+          "hcl"
+        ],
+        "name": "terraform"
+      },
+      {
+        "aliases": [],
+        "name": "toml"
+      },
+      {
+        "aliases": [],
+        "name": "tsx"
+      },
+      {
+        "aliases": [
+          "ts"
+        ],
+        "name": "typescript"
+      },
+      {
+        "aliases": [
+          "yml"
+        ],
+        "name": "yaml"
+      }
+    ],
     "kb_id": "k",
     "read_only": true,
     "searchable": true,

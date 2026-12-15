@@ -54,6 +54,7 @@ fn step_up(env: &Env) {
             acr: vec![],
         },
         max_age_secs: 300,
+        every_person_act: false,
     });
 }
 

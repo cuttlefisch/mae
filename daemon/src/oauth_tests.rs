@@ -122,6 +122,7 @@ mod tests {
             principal_claim: "sub".to_string(),
             groups_claim: "groups".to_string(),
             allowed_groups: Vec::new(),
+            person_groups: Vec::new().into(),
             jwks_url: "https://unused-in-these-tests.example.com/jwks".to_string(),
             jwks_ca_file: None,
             issuer: Some("https://idp.example.com".to_string()),

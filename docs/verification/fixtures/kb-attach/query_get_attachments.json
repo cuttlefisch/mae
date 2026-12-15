@@ -33,6 +33,7 @@
   "links": [],
   "modified_at": "2020-09-13T12:26:40Z",
   "modified_at_basis": "seed",
+  "modified_at_source": "git",
   "node_id": "0a000000-0000-4000-8000-0000000000f1",
   "org_header": {
     "has_filetags_line": false,
@@ -51,6 +52,8 @@
   "schema_v": 2,
   "source_path": "notes/one.org",
   "tags": [],
+  "targets": [],
+  "targets_truncated": false,
   "title": "One",
   "todo_state": null,
   "version": "486bcfdc711f6f63e2ea1bb6d7c22dc2"

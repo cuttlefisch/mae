@@ -1,0 +1,112 @@
+{
+  "aliases": [],
+  "attachments": [],
+  "body": "[[id:b1]] [[id:a2]] [[id:ha]] [[id:hb]] [[id:dup]] [[id:r1]] [[id:nowhere]]\n",
+  "body_truncated": false,
+  "created_at": "2026-12-14T09:15:19Z",
+  "edges": [
+    {
+      "dst": "a2",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "b1",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "dup",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "ha",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "hb",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "nowhere",
+      "origin": "body",
+      "rel": "references"
+    },
+    {
+      "dst": "r1",
+      "origin": "body",
+      "rel": "references"
+    }
+  ],
+  "encryption": "none",
+  "kb_id": "docs-a",
+  "kind": null,
+  "links": [
+    "a2",
+    "b1",
+    "dup",
+    "ha",
+    "hb",
+    "nowhere",
+    "r1"
+  ],
+  "modified_at": "2026-12-14T09:15:19Z",
+  "modified_at_basis": "edit",
+  "node_id": "a1",
+  "org_header": null,
+  "priority": null,
+  "properties": {},
+  "property_order": null,
+  "schema_v": 1,
+  "source_path": null,
+  "tags": [],
+  "targets": [
+    {
+      "id": "a2",
+      "kb_id": "docs-a",
+      "readable": true,
+      "title": "Same KB page"
+    },
+    {
+      "id": "b1",
+      "kb_id": "docs-b",
+      "readable": true,
+      "title": "Other KB page"
+    },
+    {
+      "ambiguous": [
+        "docs-b",
+        "docs-c"
+      ],
+      "id": "dup",
+      "readable": true
+    },
+    {
+      "id": "ha",
+      "kb_id": "docs-a",
+      "readable": true,
+      "title": "Same KB page"
+    },
+    {
+      "id": "hb",
+      "kb_id": "docs-b",
+      "readable": true,
+      "title": "Other KB page"
+    },
+    {
+      "id": "nowhere",
+      "readable": false
+    },
+    {
+      "id": "r1",
+      "readable": false
+    }
+  ],
+  "targets_truncated": false,
+  "title": "Page",
+  "todo_state": null,
+  "version": "2767d48409ce65073f5bb92b987b2f42"
+}

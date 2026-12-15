@@ -411,6 +411,13 @@ fn unbind(d: &Daemon, sub: &str) {
     binding(d, &["unbind", "--issuer", ISS, "--subject", sub]);
 }
 
+/// An unbind revokes the key (ADR-098 Amendment 5). These tests are about the
+/// binding, not the key, so they lift the revocation where a frame from the
+/// old key must still be read.
+fn unrevoke(d: &Daemon, fp: &str) {
+    binding(d, &["unrevoke", "--fingerprint", fp]);
+}
+
 /// F4: a ticket minted by a bound IdP token is capped by E2 when it renews,
 /// not moved to the token's hour; so is the socket it opened.
 #[tokio::test]
@@ -447,11 +454,13 @@ async fn a_bound_idp_ticket_renewal_is_capped() {
 async fn a_bound_idp_ticket_rereads_its_binding_at_renewal() {
     let (d, pem) = idp_daemon(None).await;
     let sub = format!("{}@idp", fresh());
-    bind(&d, &sub, &member());
+    let key = member();
+    bind(&d, &sub, &key);
     let token = idp_token(&pem, &sub, &[GROUP]);
     let (mut ws, _, _) = browser_socket(&d, &token).await;
     let minted_before_unbind = ticket(&d, &token, Some(ORIGIN_A)).await;
     unbind(&d, &sub);
+    unrevoke(&d, &key);
     let gone = refusal_of(&renew_ticket(&mut ws, 1, &minted_before_unbind).await);
     let unknown = refusal_of(&renew_ticket(&mut ws, 2, &unknown_ticket()).await);
     assert_eq!(gone, unknown, "binding gone: the one ticket refusal");
@@ -499,6 +508,7 @@ async fn the_same_subject_rebound_to_another_key_closes_4403() {
     assert_eq!(principal_of(&hello), first);
     let (mut by_token, _, _) = browser_socket(&d, &token).await;
     unbind(&d, &sub);
+    unrevoke(&d, &first);
     let second = member();
     bind(&d, &sub, &second);
     // Control: the same token now names the second key.
@@ -521,6 +531,7 @@ async fn another_subject_bound_to_the_same_key_closes_4403() {
     assert_eq!(principal_of(&hello), fp);
     let (mut by_token, _, _) = browser_socket(&d, &opening).await;
     unbind(&d, &first);
+    unrevoke(&d, &fp);
     let second = format!("{}@idp", fresh());
     bind(&d, &second, &fp);
     let renewing = idp_token(&pem, &second, &[GROUP]);

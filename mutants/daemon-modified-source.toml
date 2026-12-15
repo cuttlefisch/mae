@@ -1,0 +1,49 @@
+# kb/query.get `modified_at_source` (daemon/src/kb_query_node_fields.rs): a
+# reader shows a seeded node's `modified_at` as the page's date only when its
+# source is `git`, so a receipt time must never be reported as one, and an
+# update must never re-date a page it did not change. Tests:
+# daemon/src/seed/tests/modified_source_tests.rs and the module's own unit test.
+
+[[mutant]]
+id = "daemon-modified-source/received-reported-as-git"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_receipt_time_is_never_reported_as_a_git_date)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_node_fields.rs"
+find = '''        s if s == received => (received, None),'''
+replace = '''        s if s == received => (git, None),'''
+
+[[mutant]]
+id = "daemon-modified-source/unknown-reported-as-git"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_git_seed_time_is_reported_as_git)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_node_fields.rs"
+find = '''        other => (
+            received,'''
+replace = '''        other => (
+            git,'''
+
+[[mutant]]
+id = "daemon-modified-source/source-on-an-edit-date"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_source_is_absent_once_an_edit_dates_the_node)"
+[[mutant.edit]]
+file = "daemon/src/kb_query_node_fields.rs"
+find = '''    if let (Some(row), "seed") = (seed.as_ref(), basis) {'''
+replace = '''    if let (Some(row), _) = (seed.as_ref(), basis) {'''
+
+# The plan's falsifier: a git-dated page stamped with the receipt time would
+# move with every `seed --update` though the page did not change.
+[[mutant]]
+id = "daemon-modified-source/receipt-time-dates-a-git-page"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unchanged_page_keeps_its_git_date_across_updates)"
+[[mutant.edit]]
+file = "daemon/src/seed/plan.rs"
+find = '''        Some(t) => (*t, TimeSource::Git),'''
+replace = '''        Some(_) => (input.received_at, TimeSource::Git),'''

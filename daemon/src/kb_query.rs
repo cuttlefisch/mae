@@ -121,6 +121,8 @@ fn targets(edges: &[Edge]) -> Vec<String> {
 
 #[path = "kb_query_node_fields.rs"]
 mod node_fields;
+#[path = "kb_query_targets.rs"]
+mod targets;
 pub(crate) use node_fields::{blob_url, content_fields};
 
 /// Default cap on one `kb/query.get` body: the node size backstop
@@ -204,6 +206,43 @@ pub const METHODS: &[&str] = &[
 /// reaching here — but kept as `Option` to match `check_kb_read_access`'s
 /// own signature exactly, so this boundary never silently reinterprets it.
 pub async fn dispatch(
+    method: &str,
+    params: &Value,
+    doc_store: &DocStore,
+    caller: Caller<'_>,
+    limits: KbQueryLimits,
+) -> Result<Value, McpError> {
+    let mut got = dispatch_one(method, params, doc_store, caller, limits).await?;
+    if !targets::wanted(method, params) {
+        return Ok(got);
+    }
+    // Each target is read by the caller's own `get`, in the view the page
+    // was asked for; its body is not wanted, only whether it answers.
+    let view = params.get("view").cloned();
+    let nested = KbQueryLimits {
+        max_body_bytes: 0,
+        ..limits
+    };
+    let get_one = |kb: String, id: String| {
+        let mut p = json!({"kb_id": kb, "node_id": id});
+        if let Some(v) = &view {
+            p["view"] = v.clone();
+        }
+        async move {
+            dispatch_one("kb/query.get", &p, doc_store, caller, nested)
+                .await
+                .ok()
+        }
+    };
+    let extra = targets::resolve(doc_store, &got, limits.max_scan_nodes, get_one).await;
+    if let Some(o) = got.as_object_mut() {
+        o.extend(extra);
+    }
+    Ok(got)
+}
+
+/// [`dispatch`] without `get`'s `targets`.
+async fn dispatch_one(
     method: &str,
     params: &Value,
     doc_store: &DocStore,
@@ -688,6 +727,9 @@ async fn capabilities(
         "floor_map": floor_map,
         "read_only": read_only,
         "seed": seed,
+        // Daemon-wide, but answered here so a client that lints a KB's
+        // source blocks needs one call (mae-web's pre-export check).
+        "highlight_languages": crate::site_highlight::highlight_languages(),
     }))
 }
 

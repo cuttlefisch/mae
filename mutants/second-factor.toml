@@ -118,7 +118,7 @@ filter = "test(administration_and_the_switch_itself_need_it)"
 ref = "PR-8: set_policy, and the switch itself"
 [[mutant.edit]]
 file = "daemon/src/review/methods.rs"
-find = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa {'''
+find = '''    if !current.approval_requires_mfa && !next.approval_requires_mfa && !op.every_person_act {'''
 replace = '''    if true {'''
 
 [[mutant]]
