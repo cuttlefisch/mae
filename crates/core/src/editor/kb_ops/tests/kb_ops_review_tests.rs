@@ -103,6 +103,12 @@ fn a_change_from_elsewhere_queues_and_notifies_once() {
     editor.kb_review_changed(None, &ids(&["note:a"]));
     assert_eq!(editor.kb_review_queue().len(), 2);
     assert_eq!(notices(&editor), 1);
+    // The notice names the KB and a count, never a node: notifications are
+    // readable by an agent, past the residency filter on the queue.
+    assert!(editor.notifications.active_sorted().iter().all(|n| {
+        let text = format!("{} {}", n.title, n.body.as_deref().unwrap_or(""));
+        !text.contains("note:a") && !text.contains("note:x")
+    }));
     assert!(editor
         .pending_hook_evals
         .iter()
@@ -175,4 +181,33 @@ fn the_review_buffer_lists_the_queue_and_is_reused() {
     let json = editor.kb_review_queue_json(Some("primary"));
     assert_eq!(json["count"], 1);
     assert_eq!(editor.kb_review_queue_json(Some("other"))["count"], 0);
+}
+
+/// A deleted node's own findings leave the queue with it, whether the
+/// delete was an agent's write or a change from elsewhere.
+#[test]
+fn a_deleted_nodes_findings_leave_the_queue() {
+    let mut editor = Editor::new();
+    create(&mut editor, "note:a", "see [[id:note:nowhere][n]]");
+    create(&mut editor, "note:b", "see [[id:note:elsewhere][e]]");
+    assert_eq!(editor.kb_review_queue().len(), 2);
+    editor
+        .kb_write_checked(None, &ids(&["note:a"]), |e| {
+            e.kb_delete_node_target(None, "note:a")
+        })
+        .unwrap();
+    let left: Vec<_> = editor
+        .kb_review_queue()
+        .into_iter()
+        .map(|(_, f)| f.node_id)
+        .collect();
+    assert_eq!(left, vec!["note:b".to_string()]);
+
+    editor.kb_delete_node_target(None, "note:b").unwrap();
+    editor.kb_review_changed(None, &ids(&["note:b"]));
+    assert!(
+        editor.kb_review_queue().is_empty(),
+        "{:?}",
+        editor.kb_review_queue()
+    );
 }

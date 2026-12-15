@@ -104,7 +104,7 @@ pub(super) fn dispatch(
         "kb_enrich" => execute_kb_enrich(editor, &call.arguments),
         "kb_id_audit" => execute_kb_id_audit(editor),
         "kb_sync_status" => execute_kb_sync_status(editor),
-        "kb_review_queue" => execute_kb_review_queue(editor, &call.arguments),
+        "kb_review_queue" => execute_kb_review_queue(editor, &call.arguments, requester_provider),
         "kb_create" => execute_kb_create(editor, &call.arguments),
         "kb_update" => execute_kb_update(editor, &call.arguments),
         "kb_delete" => execute_kb_delete(editor, &call.arguments),

@@ -1063,9 +1063,12 @@ fn reimport_stale_files_json(store: Option<&dyn mae_kb::KbStore>) -> serde_json:
 pub fn execute_kb_review_queue(
     editor: &Editor,
     args: &serde_json::Value,
+    requester_provider: Option<&str>,
 ) -> Result<String, String> {
-    serde_json::to_string_pretty(&editor.kb_review_queue_json(kb_arg(args)))
-        .map_err(|e| e.to_string())
+    serde_json::to_string_pretty(
+        &editor.kb_review_queue_json_for_ai(kb_arg(args), requester_provider),
+    )
+    .map_err(|e| e.to_string())
 }
 
 pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {

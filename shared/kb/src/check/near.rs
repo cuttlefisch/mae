@@ -49,60 +49,63 @@ impl NearFinding {
     }
 }
 
-/// The nodes a write to `changed` puts in scope: those that still exist, and
-/// every node with a link to one of them (deleted ones included).
+/// The nodes a write to `changed` puts in scope: those that still exist,
+/// and every node with a link to one of them or to an anchor one of them
+/// holds (an anchor resolves to its holder, so a change to the holder can
+/// break or resolve it). Deleted ones' linkers are found by id only: a
+/// deleted node's anchors are no longer known.
 pub fn scope(kb: &KnowledgeBase, changed: &[String]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for id in changed {
-        if kb.contains(id) {
+        let mut names = vec![id.clone()];
+        if let Some(node) = kb.get(id) {
             out.insert(id.clone());
+            names.extend(crate::CozoKbStore::anchors_of(node));
         }
-        out.extend(kb.links_to(id).into_iter().filter(|s| kb.contains(s)));
+        for name in &names {
+            out.extend(kb.links_to(name).into_iter().filter(|s| kb.contains(s)));
+        }
     }
     out
 }
 
 /// Every broken link written in a node of `scope`, sorted.
+///
+/// The links are read from the node as the KB holds it now (its body), which
+/// is what every write changes. The node's file, when it has one, is read
+/// only to place a finding's line, and only for a node with a finding: a
+/// file can lag the store (an archive, a write not yet flushed), so it never
+/// decides what is broken.
 pub fn link_findings(kb: &KnowledgeBase, scope: &BTreeSet<String>) -> Vec<NearFinding> {
-    let mut anchors: Option<BTreeMap<String, Vec<String>>> = None;
-    let mut files: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    let mut holders_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut out = BTreeSet::new();
     for id in scope {
         let Some(node) = kb.get(id) else { continue };
-        // The node's file when it can be read, so the finding names the line;
-        // else its body (a native KB), where only the link itself is known.
-        let file_text = node.source_file.as_ref().and_then(|p| {
-            files
-                .entry(p.clone())
-                .or_insert_with(|| std::fs::read_to_string(p).ok())
-                .clone()
-                .map(|t| (p.clone(), t))
-        });
-        let links: Vec<(String, bool, Option<usize>)> = match &file_text {
-            Some((_, text)) => crate::org_ingest::edge_links(text)
-                .into_iter()
-                .filter(|l| l.from.as_deref() == Some(id.as_str()))
-                .map(|l| {
-                    let line = text[..l.span.range().start].matches('\n').count() + 1;
-                    (l.target.clone(), qualified(&l.attrs), Some(line))
-                })
-                .collect(),
-            None => crate::org_ingest::edge_links(&node.body)
-                .into_iter()
-                .map(|l| (l.target.clone(), qualified(&l.attrs), None))
-                .collect(),
-        };
-        for (target, is_qualified, line) in links {
+        let mut broken: Vec<(String, Vec<String>)> = Vec::new();
+        for l in crate::org_ingest::edge_links(&node.body) {
             // A qualified link (`?kb=`) resolves in another KB (ADR-121 D10),
             // and a fragment-only link stays inside its own node.
-            if target.is_empty() || is_qualified || kb.contains(&target) {
+            if l.target.is_empty() || qualified(&l.attrs) || kb.contains(&l.target) {
                 continue;
             }
-            let held = anchors.get_or_insert_with(|| anchor_map(kb));
-            let holders = held.get(&target).cloned().unwrap_or_default();
-            if holders.len() == 1 {
-                continue;
+            let holders = holders_of
+                .entry(l.target.clone())
+                .or_insert_with(|| anchor_holders(kb, &l.target))
+                .clone();
+            if holders.len() != 1 {
+                broken.push((l.target.clone(), holders));
             }
+        }
+        if broken.is_empty() {
+            continue;
+        }
+        let lines = node
+            .source_file
+            .as_ref()
+            .and_then(|p| Some((p.clone(), std::fs::read_to_string(p).ok()?)))
+            .map(|(p, text)| (p, link_lines(&text, id)));
+        for (target, holders) in broken {
+            let line = lines.as_ref().and_then(|(_, l)| l.get(&target).copied());
             out.insert(NearFinding {
                 node_id: id.clone(),
                 class: if holders.is_empty() {
@@ -112,7 +115,7 @@ pub fn link_findings(kb: &KnowledgeBase, scope: &BTreeSet<String>) -> Vec<NearFi
                 }
                 .to_string(),
                 target,
-                file: file_text.as_ref().map(|(p, _)| p.clone()),
+                file: line.and(lines.as_ref().map(|(p, _)| p.clone())),
                 line,
                 holders,
             });
@@ -125,18 +128,35 @@ fn qualified(attrs: &[(String, String)]) -> bool {
     attrs.iter().any(|(k, _)| k == "kb")
 }
 
-/// Each anchor in the KB and the nodes holding it.
-fn anchor_map(kb: &KnowledgeBase) -> BTreeMap<String, Vec<String>> {
-    let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (id, node) in kb.iter() {
-        for a in crate::CozoKbStore::anchors_of(node) {
-            m.entry(a).or_default().push(id.clone());
+/// Each target `id` links to in its file `text`, and the 1-based line of
+/// its first such link.
+fn link_lines(text: &str, id: &str) -> BTreeMap<String, usize> {
+    let mut m = BTreeMap::new();
+    for l in crate::org_ingest::edge_links(text) {
+        if l.from.as_deref() == Some(id) {
+            let line = text[..l.span.range().start].matches('\n').count() + 1;
+            m.entry(l.target.clone()).or_insert(line);
         }
     }
-    for v in m.values_mut() {
-        v.sort();
-    }
     m
+}
+
+/// The nodes holding `target` as an anchor, sorted. An anchor is an `:ID:`
+/// value written in its holder's text, so only nodes whose text contains it
+/// are parsed: a byte scan of the KB, not a parse of every node.
+fn anchor_holders(kb: &KnowledgeBase, target: &str) -> Vec<String> {
+    let mut v: Vec<String> = kb
+        .iter()
+        .filter(|(_, n)| n.body.contains(target) || n.continuation_text().contains(target))
+        .filter(|(_, n)| {
+            crate::CozoKbStore::anchors_of(n)
+                .iter()
+                .any(|a| a == target)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    v.sort();
+    v
 }
 
 /// The findings in `after` that `before` did not have: what a write

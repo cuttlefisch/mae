@@ -78,13 +78,22 @@ impl Editor {
             return write(self).map(|r| (r, Vec::new()));
         };
         let before_owner = self.kb_check_owner(kb, first);
-        let (_, before) = self.kb_check_near(before_owner.as_deref(), ids);
+        let (before_scope, before) = self.kb_check_near(before_owner.as_deref(), ids);
         let out = write(self)?;
-        // A create lands where the write routed it; re-resolve after.
+        // A create lands where the write routed it; re-resolve after. Known
+        // limit: if it lands in a KB other than the one predicted, `before`
+        // came from that other KB, so the write can be told of a link that
+        // was already broken (it over-reports; the queue is still right).
         let owner = self.kb_check_owner(kb, first);
-        let (scope, after) = self.kb_check_near(owner.as_deref(), ids);
+        let (mut covered, after) = self.kb_check_near(owner.as_deref(), ids);
         let introduced = near::introduced(&before, &after);
-        self.kb_review_store(owner.as_deref(), &scope, &after);
+        // Clear what was in scope before too, and the changed ids themselves:
+        // a deleted node's findings must leave the queue with it.
+        if before_owner == owner {
+            covered.extend(before_scope);
+        }
+        covered.extend(ids.iter().cloned());
+        self.kb_review_store(owner.as_deref(), &covered, &after);
         if !introduced.is_empty() {
             self.fire_hook("kb-check-findings");
         }
@@ -98,7 +107,10 @@ impl Editor {
         if !self.kb.check_on_change || ids.is_empty() {
             return;
         }
-        let (scope, after) = self.kb_check_near(owner, ids);
+        let (mut scope, after) = self.kb_check_near(owner, ids);
+        // A removed node is out of scope (it no longer exists), but its
+        // findings must leave the queue with it.
+        scope.extend(ids.iter().cloned());
         let key = owner.unwrap_or(PRIMARY).to_string();
         let before: Vec<NearFinding> = self
             .kb
@@ -119,17 +131,16 @@ impl Editor {
         let name = owner
             .and_then(|u| self.kb.registry.find_by_uuid(u))
             .map_or_else(|| "primary".to_string(), |i| i.name.clone());
-        let first = &new[0];
+        // The notification names the KB and a count, never a node: an agent
+        // can read notifications, and a residency-restricted KB's node ids
+        // reach it only through `kb_review_queue`'s filter.
         self.notify(
             crate::notifications::Notification::warning(
                 "kb",
                 format!("KB '{name}': {} broken link(s) need review", new.len()),
             )
             .key(format!("kb-review:{key}"))
-            .body(format!(
-                "{} in {} links to {}. The full list: kb_review_queue.",
-                first.class, first.node_id, first.target
-            )),
+            .body("Open :kb-review-queue (or the kb_review_queue tool) for each link's file and line."),
         );
         self.fire_hook("kb-check-findings");
     }
@@ -156,8 +167,33 @@ impl Editor {
     /// `kb_review_queue` tool, `(kb-review-queue)` and the `*KB Review*`
     /// buffer. `only` keeps one KB (its name, or `primary`).
     pub fn kb_review_queue_json(&self, only: Option<&str>) -> serde_json::Value {
-        let items: Vec<serde_json::Value> = self
-            .kb_review_queue()
+        self.review_queue_json(self.kb_review_queue(), only)
+    }
+
+    /// The queue as an AI requester may see it: a `local_models_only` KB's
+    /// findings are left out unless `requester_provider` is a local model
+    /// (ADR-048; the tool is `UnscopedFederatedContentFilterable`).
+    pub fn kb_review_queue_json_for_ai(
+        &self,
+        only: Option<&str>,
+        requester_provider: Option<&str>,
+    ) -> serde_json::Value {
+        let q = crate::ai_residency::filter_residency_exempt_by(
+            self,
+            requester_provider,
+            self.kb_review_queue(),
+            |(kb, _)| (kb != "primary").then_some(kb.as_str()),
+            |_| false,
+        );
+        self.review_queue_json(q, only)
+    }
+
+    fn review_queue_json(
+        &self,
+        queue: Vec<(String, NearFinding)>,
+        only: Option<&str>,
+    ) -> serde_json::Value {
+        let items: Vec<serde_json::Value> = queue
             .into_iter()
             .filter(|(kb, _)| only.is_none_or(|k| k == kb))
             .map(|(kb, f)| {

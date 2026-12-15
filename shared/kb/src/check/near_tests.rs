@@ -128,3 +128,53 @@ fn resolvable_and_qualified_links_are_not_findings() {
     ]);
     assert!(link_findings(&kb, &scope(&kb, &ids(&["a"]))).is_empty());
 }
+
+/// A type note, read whole, whose headlines' ids are anchors.
+fn type_note(id: &str, anchors: &[&str]) -> String {
+    let mut t = format!(":PROPERTIES:\n:ID: {id}\n:KIND: kb-type\n:END:\n#+title: T\n");
+    for a in anchors {
+        t.push_str(&format!("* V\n:PROPERTIES:\n:ID: {a}\n:END:\n"));
+    }
+    t
+}
+
+/// A link to an anchor resolves to its holder, so a change to a holder puts
+/// the anchor's linkers in scope: here a second holder has made the link
+/// ambiguous, and a check of that holder finds it.
+#[test]
+fn a_change_to_an_anchors_holder_checks_the_links_to_the_anchor() {
+    let (_d, kb) = kb_of(&[
+        ("t1.org", type_note("type:1", &["v:a", "v:mine"])),
+        ("t2.org", type_note("type:2", &["v:a"])),
+        ("n.org", note("n", "[[id:v:a][a]] [[id:v:mine][m]]")),
+    ]);
+    let s = scope(&kb, &ids(&["type:2"]));
+    assert!(
+        s.contains("n"),
+        "the anchor's linker is out of scope: {s:?}"
+    );
+    let f = link_findings(&kb, &s);
+    assert_eq!(
+        rows(&f),
+        vec![("n".into(), "v:a".into(), "ambiguous-target".into())]
+    );
+    assert_eq!(f[0].holders, ids(&["type:1", "type:2"]));
+}
+
+/// The KB as it holds the node now decides what is broken, not a file that
+/// lags it: the file's old broken link is not reported, the body's new one
+/// is, and no line is claimed for a link the file does not hold.
+#[test]
+fn a_stale_file_does_not_decide_what_is_broken() {
+    let (_d, mut kb) = kb_of(&[("a.org", note("a", "[[id:old-gone][o]]"))]);
+    let mut n = kb.get("a").unwrap().clone();
+    assert!(n.source_file.is_some());
+    n.body = "now [[id:new-gone][n]]".into();
+    kb.insert(n);
+    let f = link_findings(&kb, &scope(&kb, &ids(&["a"])));
+    assert_eq!(
+        rows(&f),
+        vec![("a".into(), "new-gone".into(), "dangling".into())]
+    );
+    assert_eq!((f[0].file.clone(), f[0].line), (None, None));
+}
