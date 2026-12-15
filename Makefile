@@ -1124,3 +1124,23 @@ help:
 # `##` prose is a deliberate convention here (see `pre-commit`, `test-nextest`),
 # so the fix belongs in the matcher, not in the prose.
 	@grep -hE '^## [a-z0-9_-]+:' Makefile | sed 's/^## /  /'
+
+## kb-upgrade-check: the upgrade check for stored-data changes, BASE=<rev> [HEAD=<rev>]
+##   Builds kb-upgrade-probe at both revisions in throwaway worktrees, then runs
+##   scripts/kb-upgrade-check.sh. Stdout is exactly its one JSON line; builds
+##   and logs go to stderr. Exit 2 when a revision has no kb-upgrade-probe.
+KB_UPGRADE_DIR ?= target/kb-upgrade
+.PHONY: kb-upgrade-check
+kb-upgrade-check:
+	@set -e; base="$${BASE:?set BASE=<rev>}"; head="$${HEAD:-HEAD}"; d="$(CURDIR)/$(KB_UPGRADE_DIR)"; \
+	for side in base head; do \
+	  if [ $$side = base ]; then rev=$$base; else rev=$$head; fi; \
+	  git worktree remove --force "$$d/$$side-src" >/dev/null 2>&1 || true; \
+	  git worktree add --detach "$$d/$$side-src" "$$rev" >&2; \
+	  built=0; \
+	  (cd "$$d/$$side-src" && CARGO_TARGET_DIR="$$d/$$side-target" \
+	    cargo build --release -p mae-kb --bin kb-upgrade-probe >&2) && built=1; \
+	  git worktree remove --force "$$d/$$side-src" >&2; \
+	  if [ $$built = 0 ]; then echo "kb-upgrade-check: $$side ($$rev) has no kb-upgrade-probe" >&2; exit 2; fi; \
+	done; \
+	scripts/kb-upgrade-check.sh "$$d/base-target/release/kb-upgrade-probe" "$$d/head-target/release/kb-upgrade-probe"

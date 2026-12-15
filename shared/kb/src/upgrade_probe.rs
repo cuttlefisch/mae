@@ -63,7 +63,7 @@ impl std::str::FromStr for Event {
 }
 
 /// Notes in the fixture; the copies and extra ids scale from it.
-pub const NOTES: usize = 120;
+pub const NOTES: usize = 60;
 const HIDDEN: &str = ".agent-worktrees";
 const SCRATCH: &str = "scratch";
 
@@ -193,37 +193,41 @@ pub struct SeedReport {
     pub note_ids_recorded_on_copies: usize,
 }
 
-/// Imports the fixture as an existing user store (`Full`), then puts it in the
-/// state a base build leaves when its walk reaches a note's copies before the
-/// note: each id a note shares with a copy is recorded against the copy.
+/// Puts the store in the state a `Full` pass leaves when its walk reaches a
+/// note's copies before the note: each id a note shares with a copy is
+/// recorded against the copy, not the note. Returns how many ids notes declare
+/// are then recorded only on copies.
 ///
-/// Which file the walk reaches first is readdir order (a hash on ext4, creation
-/// order on tmpfs, sorted on APFS), so a store left to it has the shape on one
-/// machine and not on the next, and a check over a store without it is
-/// vacuous. The records are moved through the store API; no node changes,
-/// which is asserted.
-pub fn seed(root: &Path, store: &crate::CozoKbStore) -> Result<SeedReport, String> {
+/// Which file a walk reaches first is readdir order (a hash on ext4, creation
+/// order on tmpfs, sorted on APFS), so a store left to it has this shape on
+/// one machine and not on the next, and a check over a store without it is
+/// vacuous. No node changes, which is asserted.
+///
+/// @ai-caution: [kb-truth] `seed` runs this with the BASE build, so it uses only
+/// `KbStore::list_source_files`, `get_source_file_node_ids` and
+/// `record_source_file`. Changing one of those changes the upgrade check too.
+pub fn record_on_copies(root: &Path, store: &crate::CozoKbStore) -> Result<usize, String> {
     let err = |e: crate::store::KbStoreError| e.to_string();
-    import_org_dir_to_store(root, store, &IngestMode::Full).map_err(err)?;
     let before = stored(store)?;
     let mut copy_of: std::collections::BTreeMap<String, String> = Default::default();
-    for p in org_listing(root)
-        .iter()
-        .filter(|p| is_copy(&p.to_string_lossy()))
-    {
-        let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+    let mut notes_declare = HashSet::new();
+    for p in org_listing(root) {
+        let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+        let key = p.to_string_lossy().into_owned();
         for n in crate::org_ingest::parse_nodes(&text) {
-            copy_of
-                .entry(n.id)
-                .or_insert_with(|| p.to_string_lossy().into_owned());
+            if is_copy(&key) {
+                copy_of.entry(n.id).or_insert_with(|| key.clone());
+            } else {
+                notes_declare.insert(n.id);
+            }
         }
     }
-    let files = store.list_source_files().map_err(err)?;
-    let meta: std::collections::HashMap<String, (String, i64)> = files
-        .iter()
-        .map(|(p, h, m)| (p.clone(), (h.clone(), *m)))
+    let meta: std::collections::HashMap<String, (String, i64)> = store
+        .list_source_files()
+        .map_err(err)?
+        .into_iter()
+        .map(|(p, h, m)| (p, (h, m)))
         .collect();
-    let mut moved = 0;
     for (note, (hash, mtime)) in meta.iter().filter(|(p, _)| !is_copy(p)) {
         let ids = store.get_source_file_node_ids(note).map_err(err)?;
         let (to_copies, kept): (Vec<String>, Vec<String>) =
@@ -238,7 +242,6 @@ pub fn seed(root: &Path, store: &crate::CozoKbStore) -> Result<SeedReport, Strin
                     .record_source_file(copy, ch, *cm, &held)
                     .map_err(err)?;
             }
-            moved += 1;
         }
         if !to_copies.is_empty() {
             store
@@ -246,13 +249,23 @@ pub fn seed(root: &Path, store: &crate::CozoKbStore) -> Result<SeedReport, Strin
                 .map_err(err)?;
         }
     }
-    let after = stored(store)?;
-    if after != before {
+    if stored(store)? != before {
         return Err("moving records changed the store's nodes".into());
     }
+    let mut on_copies = HashSet::new();
+    for (path, _) in meta.iter().filter(|(p, _)| is_copy(p)) {
+        on_copies.extend(store.get_source_file_node_ids(path).map_err(err)?);
+    }
+    Ok(notes_declare.intersection(&on_copies).count())
+}
+
+/// Imports the fixture as an existing user store (`Full`) in the worst shape a
+/// base build can leave ([`record_on_copies`]). Refuses a store without it.
+pub fn seed(root: &Path, store: &crate::CozoKbStore) -> Result<SeedReport, String> {
+    import_org_dir_to_store(root, store, &IngestMode::Full).map_err(|e| e.to_string())?;
     let report = SeedReport {
-        nodes: after.len(),
-        note_ids_recorded_on_copies: moved,
+        note_ids_recorded_on_copies: record_on_copies(root, store)?,
+        nodes: stored(store)?.len(),
     };
     if report.note_ids_recorded_on_copies == 0 {
         return Err(format!(
@@ -287,6 +300,8 @@ pub struct PassCounts {
 pub struct CheckReport {
     pub event: &'static str,
     pub first: PassCounts,
+    /// Ids notes declare that were recorded only on copies when the event came.
+    pub shape_before_event: usize,
     pub after_event: PassCounts,
     /// A `Sync` pass that parsed every file never reached the code that lost
     /// nodes on 12-15, so its "nothing missing" would be vacuous.
@@ -330,6 +345,12 @@ pub fn verdict(first: &PassCounts, after_event: &PassCounts, fast_path_ran: bool
 /// reported an error, and a `Sync` after the event took the fast path.
 pub fn check(root: &Path, store: &crate::CozoKbStore, event: Event) -> Result<CheckReport, String> {
     let first = pass(root, store, pass_mode(true))?;
+    // The head's first pass re-recorded ids in readdir order; the event meets
+    // the worst shape the last pass could have left, never a lucky one.
+    let shape_before_event = record_on_copies(root, store)?;
+    if event != Event::None && shape_before_event == 0 {
+        return Err("no note's id is recorded on a copy before the event".into());
+    }
     apply(root, event).map_err(|e| format!("applying {}: {e}", event.name()))?;
     let later = pass_mode(false);
     let is_sync = matches!(later, IngestMode::Sync);
@@ -339,6 +360,7 @@ pub fn check(root: &Path, store: &crate::CozoKbStore, event: Event) -> Result<Ch
     Ok(CheckReport {
         event: event.name(),
         first,
+        shape_before_event,
         after_event,
         fast_path_ran,
         ok,
