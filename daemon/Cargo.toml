@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.314"
+version = "0.14.317"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -178,6 +178,12 @@ criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 
 [[bench]]
 name = "kb_dispatch_concurrency"
+harness = false
+
+# kb/query.search against generated KBs of varied shape (#1229); run in
+# .github/workflows/perf.yml, never gating.
+[[bench]]
+name = "kb_search_scale"
 harness = false
 
 # TEMPORARY: carries y-crdt PR #644 ("validate UTF-8 when decoding string content

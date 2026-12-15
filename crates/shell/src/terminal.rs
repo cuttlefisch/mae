@@ -132,11 +132,15 @@ pub struct ShellTerminal {
     /// Receiver for terminal events (bell, title change, exit, etc.).
     event_rx: mpsc::Receiver<ShellEvent>,
 
-    /// Handle to the I/O thread (joined on drop).
-    _io_thread: JoinHandle<(
-        EventLoop<tty::Pty, ShellEventListener>,
-        alacritty_terminal::event_loop::State,
-    )>,
+    /// Handle to the I/O thread. On drop it goes to a detached reaper, which
+    /// joins it and ends the child without keeping the caller waiting
+    /// (#1265, [`crate::reap`]). `None` only once dropped.
+    io_thread: Option<
+        JoinHandle<(
+            EventLoop<tty::Pty, ShellEventListener>,
+            alacritty_terminal::event_loop::State,
+        )>,
+    >,
 
     /// Terminal title (updated from events).
     title: String,
@@ -375,7 +379,7 @@ impl ShellTerminal {
             term,
             pty_tx,
             event_rx,
-            _io_thread: io_thread,
+            io_thread: Some(io_thread),
             title: String::new(),
             exited: false,
             child_pid,
@@ -456,7 +460,7 @@ impl ShellTerminal {
             term,
             pty_tx,
             event_rx,
-            _io_thread: io_thread,
+            io_thread: Some(io_thread),
             title: String::new(),
             exited: false,
             child_pid,
@@ -794,6 +798,17 @@ impl ShellTerminal {
         // Return last max_lines.
         let start = lines.len().saturating_sub(max_lines);
         lines[start..].to_vec()
+    }
+}
+
+impl Drop for ShellTerminal {
+    /// Ends the I/O thread and the child on a detached reaper: never waits
+    /// on the child here (#1265).
+    fn drop(&mut self) {
+        let _ = self.pty_tx.send(Msg::Shutdown);
+        if let Some(io) = self.io_thread.take() {
+            crate::reap::reap_detached(io, self.child_pid);
+        }
     }
 }
 
@@ -1150,5 +1165,60 @@ mod tests {
             "{}",
             mae_mcp::ready::timeout_message("the terminal detecting its child's exit")
         );
+    }
+
+    /// A shell that ignores SIGHUP (`trap '' HUP`, a `nohup`ed program) does
+    /// not keep whoever drops its terminal waiting (#1265). alacritty's `Pty`
+    /// sends SIGHUP on drop and then waits for the child with no deadline,
+    /// on whichever thread drops it last, which can be the editor's.
+    #[test]
+    fn dropping_a_terminal_whose_shell_ignores_hangup_returns() {
+        let mut term = ShellTerminal::spawn(80, 24, None).expect("failed to spawn terminal");
+        wait_for_prompt(&mut term);
+        term.write_str("trap '' HUP; echo HUP_IGNORED\n");
+        wait_for_viewport(&mut term, "the trap", |v| {
+            v.lines().any(|l| l.trim() == "HUP_IGNORED")
+        });
+        let pid = term.child_pid();
+        term.shutdown();
+        // Let the I/O thread finish first, so the caller's drop is the last.
+        let finished = mae_mcp::ready::wait_until_blocking(|| {
+            term.io_thread.as_ref().is_some_and(|t| t.is_finished())
+        });
+        assert!(
+            finished,
+            "{}",
+            mae_mcp::ready::timeout_message("the I/O thread")
+        );
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(term);
+            let _ = tx.send(());
+        });
+        let returned = rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+        // And the shell does not outlive it: killed after the grace, reaped.
+        let gone = mae_mcp::ready::wait_until_blocking(|| !alive(pid));
+        // If it is still there, leave no shell behind. Only then: once it
+        // is gone its PID is free, and could be another process's.
+        if !gone {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status();
+        }
+        assert!(
+            returned,
+            "dropping the terminal waited on a shell that ignores SIGHUP"
+        );
+        assert!(gone, "the shell that ignores SIGHUP outlived its terminal");
+    }
+
+    /// Whether `pid` exists (`kill -0`), zombie included.
+    fn alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
     }
 }
