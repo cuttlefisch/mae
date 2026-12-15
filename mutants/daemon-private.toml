@@ -82,3 +82,37 @@ ref = "a write to a private note is refused and subscribes nothing"
 file = "daemon/src/collab_handler/kb_content.rs"
 find = '''            .contains(node_id.as_str())'''
 replace = '''            .contains("")'''
+
+[[mutant]]
+id = "daemon-private/review-hides-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_is_absent_from_every_review_read)"
+ref = "every review read leaves out a row about a withheld note"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        self.withheld.contains(node_id)'''
+replace = '''        false && self.withheld.contains(node_id)'''
+
+[[mutant]]
+id = "daemon-private/review-request-accepts-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_cannot_be_put_to_review)"
+ref = "the review gate's collection holds no private note, so a request for one is refused"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''    crate::private_view::hide_withheld(store, kb_id, &mut coll).await;
+    Ok(Gated {'''
+replace = '''    Ok(Gated {'''
+
+[[mutant]]
+id = "daemon-private/published-list-keeps-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_is_absent_from_every_review_read)"
+ref = "the published list leaves out a withheld note"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''        .filter(|(r, _)| !g.hides(&r.node_id))'''
+replace = '''        .filter(|_| true)'''

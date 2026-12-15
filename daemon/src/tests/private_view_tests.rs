@@ -244,3 +244,56 @@ async fn the_live_site_serves_no_page_for_a_private_note() {
         );
     }
 }
+
+/// The limit, stated as a test: the guard withholds a private note, not its
+/// words wherever they are copied. A public note whose own text quotes a
+/// private note's title is served as written, title included; the private
+/// note itself still answers as a missing one. Keeping a title out of public
+/// text is the editor's job (its link picker offers a private note only from
+/// a private note), not the daemon's. If this test fails because the quote
+/// is no longer served, the daemon has started filtering content: update the
+/// limit this states, and the cross-KB data list.
+#[tokio::test]
+async fn a_public_note_quoting_a_private_title_is_served_as_written() {
+    const QUOTING_ID: &str = "zq-quoting-node";
+    let store = kb().await;
+    let quoted = format!("{SECRET} tagged");
+    let coll_name = format!("kbc:{KB}");
+    let (state, _) = store.encode_state_and_sv(&coll_name).await.unwrap();
+    let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();
+    let edit = coll.add_node(QUOTING_ID, "Quoting note");
+    store
+        .apply_update(&coll_name, &edit, None, BY)
+        .await
+        .unwrap();
+    let node = KbNodeDoc::new(
+        QUOTING_ID,
+        "Quoting note",
+        &format!("{PUBLIC} copies a title by hand: {quoted}\n"),
+        &[],
+    );
+    store
+        .share_doc(
+            &mae_sync::kb_node_doc_name(KB, QUOTING_ID),
+            &node.encode_state(),
+            BY,
+        )
+        .await
+        .unwrap();
+
+    let by_id = |id: &str| json!({"kb_id": KB, "node_id": id});
+    let got = ask(&store, "kb/query.get", by_id(QUOTING_ID)).await;
+    assert!(
+        got.contains(&quoted),
+        "the quote is served as written: {got}"
+    );
+    let missing = ask(&store, "kb/query.get", by_id("zq-no-such-node")).await;
+    assert_eq!(
+        without(
+            &ask(&store, "kb/query.get", by_id(TAGGED_ID)).await,
+            TAGGED_ID
+        ),
+        without(&missing, "zq-no-such-node"),
+        "the private note itself is still withheld"
+    );
+}
