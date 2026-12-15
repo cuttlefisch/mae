@@ -138,24 +138,39 @@ pub fn load(root: &Path) -> Result<Lists, String> {
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".toml") && n != RUNNERS_FILE)
+        .filter(|n| is_area_file(n))
         .collect();
     names.sort();
     let mut mutants = Vec::new();
     for name in names {
         let path = dir.join(&name);
-        let file: AreaFile =
-            toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
-        let area = name.trim_end_matches(".toml").to_string();
-        mutants.extend(file.mutant.into_iter().map(|mut m| {
-            m.area = area.clone();
-            m
-        }));
+        mutants.extend(
+            parse_area(&name, &read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?,
+        );
     }
     Ok(Lists {
         runners: runners.runner,
         mutants,
     })
+}
+
+/// A `mutants/<area>.toml` list, as opposed to the runners or the guards.
+pub fn is_area_file(name: &str) -> bool {
+    name.ends_with(".toml") && name != RUNNERS_FILE && name != crate::require::GUARDS_FILE
+}
+
+/// One area list's mutants, each tagged with the area its file name gives.
+pub fn parse_area(name: &str, text: &str) -> Result<Vec<Mutant>, String> {
+    let file: AreaFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    let area = name.trim_end_matches(".toml").to_string();
+    Ok(file
+        .mutant
+        .into_iter()
+        .map(|mut m| {
+            m.area = area.clone();
+            m
+        })
+        .collect())
 }
 
 pub fn read(path: &Path) -> Result<String, String> {

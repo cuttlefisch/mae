@@ -77,6 +77,18 @@ make mutate ARGS="--only a/x --no-schemata"  # build each mutant alone
 `REF...HEAD` or in the working tree, and every mutant of a changed list file
 (all of them, if `runners.toml` changed).
 
+`make mutate-require` (`mae-mutate require --base REF`, default
+`origin/main`) checks that a branch changing a **guarded** source file adds or
+changes a mutant in it. The guarded paths are prefixes listed in
+`mutants/guarded.toml`: KB ingest, and the rows the daemon's stores hold. A
+changed non-test `.rs` file under one of them needs a `[[mutant]]` that is new
+or changed since the merge-base (in what it edits, runs or must catch; a new
+`ref` alone does not count), is not marked equivalent, and has an edit in one
+of those files. Otherwise the command exits 1 and names the files. CI runs it
+on every pull request. It came from the #1262 review: a stored-data PR claimed
+eleven declared mutants and committed none. It does not run the mutant; that
+is `make mutate ARGS="--only <id>"`, or the `mutation` label.
+
 A run:
 
 1. restores any file a killed run left mutated (from the journal);

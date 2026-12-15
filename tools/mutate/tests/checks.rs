@@ -305,3 +305,73 @@ fn every_repo_runner_ends_a_hung_test() {
         );
     }
 }
+
+/// `require`, through the real binary and real git: a branch that changes a
+/// guarded file fails until it adds a mutant in it; an unchanged mutant that
+/// was already declared does not count; a missing guard list is an error.
+#[test]
+fn require_fails_a_guarded_change_until_a_mutant_is_added_in_it() {
+    const GUARDS: &str = "[[guard]]\nname = \"lib\"\nreason = \"guarded in the fixture\"\npaths = [\"src/lib.rs\"]\n";
+    let fx = Fx::new(
+        "require",
+        &mutant("old", "{ 9 }", "{ 8 }", "one_is_one").replace("{ 9 }", "{ 1 }"),
+    );
+    fx.write("mutants/guarded.toml", GUARDS);
+    fx.commit("base");
+    fx.git(&["checkout", "-q", "-b", "change"]);
+
+    // Nothing guarded changed yet.
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(0), "{}", out.all());
+    assert!(
+        out.stdout().contains("no guarded source file changed"),
+        "{}",
+        out.all()
+    );
+
+    // A guarded change with only the existing, unchanged mutant fails, naming it.
+    let lib = fx.read("src/lib.rs");
+    fx.write(
+        "src/lib.rs",
+        &format!("{lib}\npub fn eight() -> i32 {{ 8 }}\n"),
+    );
+    fx.write("src/other.rs", &format!("{}\n", fx.read("src/other.rs")));
+    fx.commit("change lib");
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(1), "{}", out.all());
+    assert!(
+        out.stderr()
+            .contains("src/lib.rs\t[lib] guarded in the fixture"),
+        "{}",
+        out.all()
+    );
+    assert!(!out.stderr().contains("src/other.rs"), "{}", out.all());
+
+    // A new mutant in the changed file passes, and is named.
+    let area = fx.read("mutants/fx.toml");
+    fx.write(
+        "mutants/fx.toml",
+        &format!("{area}{}", mutant("new", "{ 8 }", "{ 0 }", "one_is_one")),
+    );
+    fx.commit("add mutant");
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(0), "{}", out.all());
+    assert!(
+        out.stdout().contains("mutants in them: new"),
+        "{}",
+        out.all()
+    );
+
+    // Deleting the guard list does not switch the check off.
+    std::fs::remove_file(fx.dir.join("mutants/guarded.toml")).unwrap();
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(2), "{}", out.all());
+    assert!(out.stderr().contains("guarded.toml"), "{}", out.all());
+}
+
+#[test]
+fn require_needs_a_base_and_only_require_takes_one() {
+    let fx = Fx::committed("require-args", &caught_a());
+    assert_eq!(fx.mutate(&["require"]).code(), Some(2));
+    assert_eq!(fx.mutate(&["--check", "--base", "main"]).code(), Some(2));
+}
