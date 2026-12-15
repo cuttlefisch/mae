@@ -156,7 +156,10 @@ pub fn load(root: &Path) -> Result<Lists, String> {
 
 /// A `mutants/<area>.toml` list, as opposed to the runners or the guards.
 pub fn is_area_file(name: &str) -> bool {
-    name.ends_with(".toml") && name != RUNNERS_FILE && name != crate::require::GUARDS_FILE
+    name.ends_with(".toml")
+        && name != RUNNERS_FILE
+        && name != crate::require::GUARDS_FILE
+        && name != crate::require::EXEMPTIONS_FILE
 }
 
 /// One area list's mutants, each tagged with the area its file name gives.

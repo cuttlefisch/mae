@@ -29,9 +29,48 @@ fn changed(files: &[&str]) -> BTreeSet<String> {
 
 const FED: &str = "shared/kb/src/federation.rs";
 
-fn eval(files: &[&str], base: &[Mutant], head: &[Mutant]) -> Finding {
-    evaluate(&guards(), &changed(files), &|_| true, base, head)
+fn declared(mutants: &[Mutant]) -> Declared {
+    Declared {
+        mutants: mutants.to_vec(),
+        exemptions: Vec::new(),
+    }
 }
+
+fn eval(files: &[&str], base: &[Mutant], head: &[Mutant]) -> Finding {
+    evaluate(
+        &guards(),
+        &changed(files),
+        &|_| true,
+        &declared(base),
+        &declared(head),
+    )
+}
+
+fn exemption(file: &str, reason: &str) -> Exemption {
+    Exemption {
+        file: file.into(),
+        reason: reason.into(),
+    }
+}
+
+fn eval_ex(files: &[&str], base: &[Exemption], head: &[Exemption]) -> Finding {
+    let side = |x: &[Exemption]| Declared {
+        mutants: Vec::new(),
+        exemptions: x.to_vec(),
+    };
+    evaluate(
+        &guards(),
+        &changed(files),
+        &|_| true,
+        &side(base),
+        &side(head),
+    )
+}
+
+/// #1216's real change: a read-only query added to a store file.
+const READ_ONLY: &str =
+    "adds timed_acts, a SELECT over kb_review_acts; it writes no row and changes no schema";
+const DOC: &str = "daemon/src/doc_store.rs";
 
 #[test]
 fn a_guarded_change_with_no_mutant_fails_naming_the_file() {
@@ -89,7 +128,8 @@ fn tests_deleted_files_unguarded_and_non_rust_files_need_nothing() {
         assert!(f.guarded.is_empty(), "{file} should not be guarded");
         assert!(f.passes());
     }
-    let gone = evaluate(&guards(), &changed(&[FED]), &|_| false, &[], &[]);
+    let none = Declared::default();
+    let gone = evaluate(&guards(), &changed(&[FED]), &|_| false, &none, &none);
     assert!(gone.guarded.is_empty() && gone.passes());
 }
 
@@ -101,4 +141,40 @@ fn a_prefix_covers_the_file_and_its_directory() {
         &[],
     );
     assert_eq!(f.guarded.len(), 2);
+}
+
+#[test]
+fn a_new_exemption_with_a_reason_passes_its_file() {
+    let f = eval_ex(&[DOC], &[], &[exemption(DOC, READ_ONLY)]);
+    assert!(f.exempted.contains(DOC));
+    assert!(f.passes());
+}
+
+#[test]
+fn an_exemption_already_on_the_base_does_not_excuse_a_new_change() {
+    let x = exemption(DOC, READ_ONLY);
+    assert!(!eval_ex(&[DOC], std::slice::from_ref(&x), std::slice::from_ref(&x)).passes());
+}
+
+#[test]
+fn a_token_reason_does_not_count_and_is_reported() {
+    let f = eval_ex(&[DOC], &[], &[exemption(DOC, "read-only")]);
+    assert!(!f.passes());
+    assert_eq!(f.weak, vec![exemption(DOC, "read-only")]);
+    // The bar is the constant, counted in characters, not bytes.
+    let at = "é".repeat(MIN_REASON_CHARS);
+    assert!(eval_ex(&[DOC], &[], &[exemption(DOC, &at)]).passes());
+    let under = "é".repeat(MIN_REASON_CHARS - 1);
+    assert!(!eval_ex(&[DOC], &[], &[exemption(DOC, &under)]).passes());
+}
+
+#[test]
+fn every_changed_guarded_file_needs_its_own_exemption() {
+    let f = eval_ex(&[DOC, FED], &[], &[exemption(DOC, READ_ONLY)]);
+    assert!(!f.passes());
+    let other = exemption(
+        FED,
+        "a doc comment on import_org_dir_to_store; no code changes",
+    );
+    assert!(eval_ex(&[DOC, FED], &[], &[exemption(DOC, READ_ONLY), other]).passes());
 }

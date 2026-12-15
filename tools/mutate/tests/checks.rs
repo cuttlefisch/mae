@@ -375,3 +375,55 @@ fn require_needs_a_base_and_only_require_takes_one() {
     assert_eq!(fx.mutate(&["require"]).code(), Some(2));
     assert_eq!(fx.mutate(&["--check", "--base", "main"]).code(), Some(2));
 }
+
+/// Exemptions through the real binary: read from the working tree and, for
+/// the base, from git. One carried over from the base excuses nothing.
+#[test]
+fn require_counts_only_an_exemption_new_in_the_branch() {
+    const GUARDS: &str =
+        "[[guard]]\nname = \"lib\"\nreason = \"guarded\"\npaths = [\"src/lib.rs\"]\n";
+    const REASON: &str = "adds eight(), a pure function no stored data reaches";
+    let fx = Fx::new("require-exempt", &caught_a());
+    fx.write("mutants/guarded.toml", GUARDS);
+    fx.write(
+        "mutants/exemptions.toml",
+        &format!("[[exemption]]\nfile = \"src/lib.rs\"\nreason = \"{REASON}\"\n"),
+    );
+    fx.commit("base, with an exemption from an earlier change");
+    fx.git(&["checkout", "-q", "-b", "change"]);
+    let lib = fx.read("src/lib.rs");
+    fx.write(
+        "src/lib.rs",
+        &format!("{lib}\npub fn eight() -> i32 {{ 8 }}\n"),
+    );
+    fx.commit("change lib");
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(1), "{}", out.all());
+
+    let ex = fx.read("mutants/exemptions.toml");
+    fx.write(
+        "mutants/exemptions.toml",
+        &format!("{ex}[[exemption]]\nfile = \"src/lib.rs\"\nreason = \"tiny\"\n"),
+    );
+    fx.commit("token exemption");
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(1), "{}", out.all());
+    assert!(
+        out.stderr().contains("too short to count (4 characters)"),
+        "{}",
+        out.all()
+    );
+
+    fx.write(
+        "mutants/exemptions.toml",
+        &format!("{ex}[[exemption]]\nfile = \"src/lib.rs\"\nreason = \"{REASON}, again\"\n"),
+    );
+    fx.commit("real exemption");
+    let out = fx.mutate(&["require", "--base", "main"]);
+    assert_eq!(out.code(), Some(0), "{}", out.all());
+    assert!(
+        out.stdout().contains("each with a new exemption"),
+        "{}",
+        out.all()
+    );
+}
