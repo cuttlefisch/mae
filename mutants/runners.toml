@@ -23,6 +23,18 @@ caught = ["FAIL [", "TIMEOUT ["]
 count = ["{n} tests run", "{n} test run"]
 queue_class = "rust-enlace"
 
+[runner.editor-data]
+# The editor workspace's tests, for a mutant of a file they read at run time
+# (docs/adr/*.md, read by the ADR digest test). Such a mutant recompiles
+# nothing, so the stale-build check is off (`rebuilt = ""`), as for scheme.
+workspace = "."
+rebuilt = ""
+build = ["cargo", "nextest", "run", "--no-run", "{targets}", "-E", "{filter}"]
+test = ["cargo", "nextest", "run", "--profile", "mutate", "{targets}", "-E", "{filter}"]
+caught = ["FAIL [", "TIMEOUT ["]
+count = ["{n} tests run", "{n} test run"]
+queue_class = "rust-enlace"
+
 [runner.tools-mutate]
 workspace = "tools/mutate"
 build = ["cargo", "nextest", "run", "--no-run", "{targets}", "-E", "{filter}"]

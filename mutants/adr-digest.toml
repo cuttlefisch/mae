@@ -1,0 +1,50 @@
+# The ADR store's content digest (ADR-059 Amendment 1): an ADR edited without
+# `make adr-kb` fails CI, prose included, naming the ADR.
+# Test: shared/kb/tests/adr_digest.rs. Format and commands: tools/mutate/README.md.
+
+[[mutant]]
+id = "adr-digest/prose-edit-without-rebuild"
+runner = "editor-data"
+targets = ["-p", "mae-kb", "--test", "adr_digest"]
+filter = "test(the_committed_adr_digest_matches_a_fresh_build)"
+ref = "ADR-059 Amendment 1: a prose-only edit with no new digest must fail"
+[[mutant.edit]]
+file = "docs/adr/001-server-client-protocol.md"
+find = '''connected client at a time. Messages used fragile line-based framing that breaks'''
+replace = '''connected client at a time. Messages used fragile line based framing that breaks'''
+
+[[mutant]]
+id = "adr-digest/record-ignores-body"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(adr_digest::tests::what_a_reader_gets_is_in_the_record)"
+ref = "ADR-059 Amendment 1: the canonical record carries the body"
+[[mutant.edit]]
+file = "shared/kb/src/adr_digest.rs"
+find = '''        "body": node.body,
+'''
+replace = ''''''
+
+[[mutant]]
+id = "adr-digest/links-unsorted"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(adr_digest::tests::what_records_the_build_is_not_in_the_record)"
+ref = "ADR-059 Amendment 1: link order is the store's, not the ADRs'"
+[[mutant.edit]]
+file = "shared/kb/src/adr_digest.rs"
+find = '''    links.sort_by_key(|l| l.to_string());
+'''
+replace = ''''''
+
+[[mutant]]
+id = "adr-digest/diff-misses-removed"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(adr_digest::tests::a_diff_names_each_node_that_changed_came_or_went)"
+ref = "ADR-059 Amendment 1: a removed ADR is named"
+[[mutant.edit]]
+file = "shared/kb/src/adr_digest.rs"
+find = '''            (Some(_), None) => Some(format!("removed: {id}")),
+'''
+replace = ''''''

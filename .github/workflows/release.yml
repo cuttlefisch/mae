@@ -44,10 +44,9 @@ jobs:
           cargo build --release --features gui --package mae
           cargo build --release --target x86_64-unknown-linux-musl --package mae-mcp
           cargo build --release --bin build-adr-kb
-          # Built OUTSIDE the tracked tree. The builder also writes
-          # `<output>.sha256`, and the store is not byte-reproducible, so
-          # building into assets/ rewrote the tracked assets/mae-adr.cozo.sha256
-          # and the daemon built next was stamped `-dirty` (#839, #1015, #1117).
+          # Built OUTSIDE the tracked tree, so nothing tracked is rewritten and
+          # the daemon built next is never stamped `-dirty` (#839, #1015,
+          # #1117). The builder writes `<output>.digest` beside the store.
           mkdir -p dist/adr-kb
           ./target/release/build-adr-kb dist/adr-kb/mae-adr.cozo
           # Strip sled lock files from bundled KBs
@@ -100,14 +99,10 @@ jobs:
       # it). Bundling it made every user download carry it.
       #
       # Integrity comes from the TARBALL's hash in SHA256SUMS (generated in the
-      # publish job alongside every other asset), NOT from
-      # `assets/mae-adr.cozo.sha256`. That distinction is load-bearing and was
-      # got wrong once: a sled store is rewritten in place the first time it is
-      # opened, and is not byte-reproducible across builds, so the committed
-      # sidecar hash does NOT match a freshly built or once-opened store. It is
-      # a "was `make adr-kb` re-run?" marker for the ADR-059 staleness gate, and
-      # cannot serve as a download oracle. Verified empirically 2026-08: a local
-      # build hashed d1ab9b… against a committed ec30dd….
+      # publish job alongside every other asset). The store is not
+      # byte-reproducible, so the repository pins its content instead
+      # (`assets/mae-adr.digest`, ADR-059 Amendment 1), which is not a hash of
+      # these bytes and cannot verify a download.
       - name: Package the ADR KB as a standalone contributor asset
         run: |
           set -euo pipefail
