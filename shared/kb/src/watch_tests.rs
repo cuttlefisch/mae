@@ -312,6 +312,26 @@ mod tests {
         );
     }
 
+    /// A removed file keeps the key it was recorded under. Before, its
+    /// directory went unresolved once the file was gone, so through a
+    /// symlinked directory (and on Windows, through `\\?\`) the `Remove`
+    /// event missed the seeded ids: the deletion was never reported.
+    #[cfg(unix)]
+    #[test]
+    fn a_removed_file_keeps_the_key_it_was_recorded_under() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let path = link.join("a.org");
+        std::fs::write(&path, SAMPLE).unwrap();
+        let recorded = super::super::normalize_path(&path);
+        assert_eq!(recorded, real.canonicalize().unwrap().join("a.org"));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(super::super::normalize_path(&path), recorded);
+    }
+
     #[test]
     fn watcher_reports_removed_with_ids_from_seed() {
         let tmp = TempDir::new().unwrap();

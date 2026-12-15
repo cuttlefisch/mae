@@ -547,8 +547,22 @@ fn is_org(p: &Path) -> bool {
 /// file still exists; fall back to the original path otherwise (e.g. a removal,
 /// where `canonicalize()` would fail because the file is already gone — by then
 /// FSEvents has already reported the canonical form anyway).
-fn normalize_path(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+/// The key a path is recorded and looked up under: the same for a file that
+/// exists and for one just removed. A removed file cannot be canonicalized,
+/// but its directory can, and must be: the raw path differs from the key the
+/// file was seeded under on Windows (`\\?\` and long names) and under a
+/// symlinked directory, and a `Remove` event that misses its key reports no
+/// ids, so the deletion never reaches the store.
+pub(crate) fn normalize_path(p: &Path) -> PathBuf {
+    if let Ok(c) = p.canonicalize() {
+        return c;
+    }
+    match (p.parent(), p.file_name()) {
+        (Some(dir), Some(name)) => dir
+            .canonicalize()
+            .map_or_else(|_| p.to_path_buf(), |d| d.join(name)),
+        _ => p.to_path_buf(),
+    }
 }
 
 /// Deadline for [`wait_for`]'s poll loop. Widened from an earlier 3s (issue
