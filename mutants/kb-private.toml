@@ -27,17 +27,6 @@ find = '''    if unstamped && unread == 0 {'''
 replace = '''    if unstamped {'''
 
 [[mutant]]
-id = "kb-private/file-tag-ignored"
-runner = "editor"
-targets = ["-p", "mae-kb", "--lib"]
-filter = "test(a_private_file_tag_marks_every_node_and_a_heading_tag_only_its_heading)"
-ref = "a :private: file tag marks every node of its file"
-[[mutant.edit]]
-file = "shared/kb/src/org_ingest.rs"
-find = '''    if crate::privacy::tags_make_private(&sem.file_tags) {'''
-replace = '''    if false {'''
-
-[[mutant]]
 id = "kb-private/file-name-ignored"
 runner = "editor"
 targets = ["-p", "mae-kb", "--lib"]

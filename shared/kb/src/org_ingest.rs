@@ -268,19 +268,15 @@ pub fn parse_nodes(text: &str) -> Vec<Node> {
 /// transclusions outside every node are not returned (they have no
 /// source); a node's are its own, never also its ancestors'.
 ///
-/// A file whose `#+filetags:` carry `:private:` has every node marked
-/// private here (`crate::privacy`), so no reader of the text can miss it.
+/// A file whose `#+filetags:` carry `:private:` needs no mark: every node
+/// carries its file's tags, which make it private (`crate::privacy`).
 pub fn parse_file(text: &str) -> OrgParseResult {
     let (doc, sem) = derive(text);
     let edits = checked_edits(text, &doc, &sem);
-    let mut result = match type_note(&sem) {
+    match type_note(&sem) {
         Some(file) => whole(text, &sem, file, &edits),
         None => split(text, &sem, &edits),
-    };
-    if crate::privacy::tags_make_private(&sem.file_tags) {
-        result.nodes.iter_mut().for_each(crate::privacy::mark);
     }
-    result
 }
 
 /// Every node of the file its own node, as every file but a type note reads.
