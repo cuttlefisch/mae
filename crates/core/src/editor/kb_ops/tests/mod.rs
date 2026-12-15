@@ -34,6 +34,7 @@ mod kb_ops_reimport_report_tests;
 mod kb_ops_remote_hub_tests;
 mod kb_ops_retire_tests;
 mod kb_ops_retired_origin_tests;
+mod kb_ops_retract_tests;
 mod kb_ops_search_federation_tests;
 mod kb_ops_sole_mutator_tests;
 mod kb_ops_system_kb_tests;
