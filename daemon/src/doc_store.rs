@@ -180,6 +180,8 @@ pub struct DocStore {
     pub(crate) published_anchor_builds: Mutex<()>,
     /// The live site's derived KBs (ADR-119 D6, first step).
     site_cache: crate::site_cache::SiteCache,
+    /// Each KB's private nodes, withheld from every reader (`private_view`).
+    private_view: crate::private_view::PrivateView,
     /// Per-KB LOCAL self-protection blocklist (ADR-039 A2, #162): principals this
     /// daemon refuses to trust, enforced at EVERY membership-derivation site via
     /// [`DocStore::membership_view_for`]. Purely local — NEVER propagated to peers and
@@ -473,6 +475,7 @@ impl DocStore {
             published_anchors: std::sync::Mutex::new(HashMap::new()),
             published_anchor_builds: Mutex::new(()),
             site_cache: crate::site_cache::SiteCache::default(),
+            private_view: Default::default(),
             kb_blocklists: RwLock::new(HashMap::new()),
             derive_cache: RwLock::new(HashMap::new()),
             authorized_keys_path: std::sync::OnceLock::new(),
@@ -1280,6 +1283,11 @@ impl DocStore {
     /// The operator's second-factor rule; the fail-closed default when unset.
     pub fn step_up_rule(&self) -> crate::sign_in::StepUpRule {
         self.step_up.get().cloned().unwrap_or_default()
+    }
+
+    /// Each KB's withheld private nodes (`crate::private_view`).
+    pub fn private_view(&self) -> &crate::private_view::PrivateView {
+        &self.private_view
     }
 
     /// The live site's derivation cache.

@@ -29,6 +29,7 @@ pub mod node_bin_reads;
 pub mod oauth_self_issue;
 pub mod operator_socket;
 pub mod operator_user;
+pub mod private_view;
 pub mod projector;
 pub mod quota;
 pub mod review;

@@ -267,10 +267,15 @@ async fn load(
     kb_id: &str,
     node_id: &str,
 ) -> Result<Vec<HistoryEntry>, McpError> {
-    doc_store
+    let h = doc_store
         .history_list(kb_id, node_id)
         .await
-        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))
+        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))?;
+    // A private note's history answers as a node's that never had one.
+    if crate::private_view::history_withheld(doc_store, kb_id, node_id, &h).await {
+        return Ok(Vec::new());
+    }
+    Ok(h)
 }
 
 fn version_at<'a>(
@@ -321,10 +326,16 @@ async fn list(
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (limit, before) = page_params(params)?;
     gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
-    let mut page = doc_store
-        .history_page(&kb_id, &node_id, before, limit + 1)
-        .await
-        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))?;
+    let mut page = if load(doc_store, &kb_id, &node_id).await?.is_empty() {
+        Vec::new()
+    } else {
+        doc_store
+            .history_page(&kb_id, &node_id, before, limit + 1)
+            .await
+            .map_err(|e| {
+                McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}"))
+            })?
+    };
     let more = page.len() > limit as usize;
     page.truncate(limit as usize);
     let next = page.last().filter(|_| more).map(|l| l.entry.seq);
@@ -455,9 +466,16 @@ async fn verify(
         let r = crate::history_verify::verify_kb(doc_store, &kb_id, None)
             .await
             .map_err(unreadable)?;
+        // A private note's broken chain is not named; the counts still
+        // include it (the design doc's list of what remains).
+        let hidden = match load_collection(doc_store, &kb_id).await {
+            Ok(c) => crate::private_view::withheld(doc_store, &kb_id, &c).await,
+            Err(_) => Default::default(),
+        };
         let failures: Vec<serde_json::Value> = r
             .failures
             .iter()
+            .filter(|(n, _)| !hidden.contains(n.as_str()))
             .map(|(n, e)| serde_json::json!({ "node_id": n, "seq": e.seq, "broken": e.broken.as_str() }))
             .collect();
         return Ok(serde_json::json!({

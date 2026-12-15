@@ -273,6 +273,17 @@ pub(super) async fn handle_kb_join(
         return JsonRpcResponse::success(id, answer);
     }
 
+    if crate::private_view::replica_refused(doc_store, &kb_id).await {
+        warn!(session = session_id, kb_id = %kb_id, "kb/join refused: the KB holds a private note");
+        let message = format!(
+            "KB '{kb_id}' holds a private note, so it is not replicated: read it through kb/query"
+        );
+        return JsonRpcResponse::error(
+            id,
+            Refusal::new(RefusalKind::CollectionUnavailable, message).into(),
+        );
+    }
+
     // Read the collection doc.
     let collection_doc = format!("kbc:{kb_id}");
     let (collection_state, _sv) = match doc_store.encode_state_and_sv(&collection_doc).await {

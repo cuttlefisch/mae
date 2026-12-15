@@ -587,11 +587,17 @@ pub(crate) async fn load_gated(
         }
     }
 
-    let coll = collab_handler::load_collection(doc_store, kb_id)
+    let mut coll = collab_handler::load_collection(doc_store, kb_id)
         .await
         .map_err(McpError::from)?;
 
     let encryption = trusted_encryption(doc_store, kb_id, &coll).await;
+    // A private node is absent from everything behind this gate, as if never
+    // added: listings, titles, search, links and every by-id read, which
+    // `require_node_in_kb` checks against this manifest.
+    if encryption == Encryption::None {
+        crate::private_view::hide_withheld(doc_store, kb_id, &mut coll).await;
+    }
     Ok((coll, encryption))
 }
 

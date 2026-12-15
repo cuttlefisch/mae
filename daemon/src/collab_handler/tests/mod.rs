@@ -73,6 +73,7 @@ mod collab_handler_n_way_convergence_tests;
 mod collab_handler_page_lifecycle_tests;
 mod collab_handler_paged_transfer_tests;
 mod collab_handler_persist_failure_tests;
+mod collab_handler_private_note_tests;
 mod collab_handler_protocol_dispatch_tests;
 mod collab_handler_read_only_tests;
 mod collab_handler_rebind_gate_tests;

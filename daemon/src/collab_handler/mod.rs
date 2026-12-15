@@ -1863,7 +1863,14 @@ pub async fn require_node_in_kb(
             }
         },
     };
-    if coll.has_node(node_id) {
+    // A private note answers as one the manifest does not list (the
+    // `private_view` module); when the read gate's own copy was passed, it
+    // has dropped them already.
+    if coll.has_node(node_id)
+        && !crate::private_view::withheld(doc_store, kb_id, coll)
+            .await
+            .contains(node_id)
+    {
         Ok(())
     } else {
         warn!(
