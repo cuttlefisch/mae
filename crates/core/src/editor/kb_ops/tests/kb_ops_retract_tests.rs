@@ -37,6 +37,8 @@ fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path, records: Records) 
     let uuid = editor.kb_register("RetractTest", dir).unwrap().uuid;
     editor.kb.watcher_debounce_ms = 0;
     if let Records::FirstClaimsOnly = records {
+        // Record keys are native paths: compare components, not strings, so
+        // Windows' separator matches too.
         let store = &editor.kb.instance_stores[&uuid];
         let ids: std::collections::HashSet<String> = ["n:shared".to_string()].into();
         let keys = store
@@ -46,11 +48,11 @@ fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path, records: Records) 
             .unwrap();
         let copy = keys
             .iter()
-            .find(|k| k.ends_with("copies/n.org"))
+            .find(|k| std::path::Path::new(k).ends_with("copies/n.org"))
             .expect("copy recorded");
         let _note = keys
             .iter()
-            .find(|k| k.ends_with("notes/n.org"))
+            .find(|k| std::path::Path::new(k).ends_with("notes/n.org"))
             .expect("note recorded");
         let hash = store.get_source_file_hash(copy).unwrap().unwrap();
         let mtime = mae_kb::federation::source_mtime_secs(std::path::Path::new(copy));
