@@ -200,32 +200,9 @@ pub fn execute_file_read(editor: &Editor, args: &serde_json::Value) -> Result<St
             e, path
         )
     })?;
-    let offset = match args.get("offset").and_then(|v| v.as_u64()) {
-        Some(0) => return Err("'offset' is 1-based: the first line is 1".into()),
-        Some(n) => n as usize,
-        None => 1,
-    };
-    let limit = args
-        .get("limit")
-        .and_then(|v| v.as_u64())
-        .map(|n| n as usize);
-    let total = content.lines().count();
     let mut output = String::new();
-    for (i, line) in content
-        .lines()
-        .enumerate()
-        .skip(offset - 1)
-        .take(limit.unwrap_or(usize::MAX))
-    {
+    for (i, line) in content.lines().enumerate() {
         output.push_str(&format!("{:>4} | {}\n", i + 1, line));
-    }
-    // A range that selects nothing is an answer, not a failure: say why it is
-    // empty, so the caller does not read it as an empty file.
-    if output.is_empty() && (offset > 1 || limit.is_some()) {
-        output = format!(
-            "(no lines: the file has {total} line(s); offset {offset}, limit {})\n",
-            limit.map_or("none".to_string(), |l| l.to_string())
-        );
     }
     Ok(output)
 }

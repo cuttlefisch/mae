@@ -20,10 +20,6 @@
 //!         mae_kb::watch::OrgChange::Removed(ids) => {
 //!             for id in ids { kb.remove(&id); }
 //!         }
-//!         // Events were lost (the OS queue overflowed): re-read the directory.
-//!         mae_kb::watch::OrgChange::Rescan => {
-//!             kb.ingest_org_dir("/tmp/notes");
-//!         }
 //!     }
 //! }
 //! drop(watcher);
@@ -67,10 +63,6 @@ pub enum OrgChange {
     /// A single org file may host multiple org-roam nodes (one per
     /// heading with an `:ID:` drawer), so removal is a list.
     Removed(Vec<String>),
-    /// The OS dropped events (inotify's queue overflowed, FSEvents asked for
-    /// a rescan): which files changed is unknown, so the caller must re-read
-    /// the whole directory. Never silently ignored — that loses changes.
-    Rescan,
 }
 
 /// Identifies one registration on the [`SharedDirWatcher`].
@@ -207,51 +199,6 @@ impl SharedDirWatcher {
         Ok(id)
     }
 
-    /// Watch one more directory, non-recursively, without a registration of
-    /// its own: its events route by prefix to the registration that owns it.
-    /// Refcounted with registrations' roots, so a directory two KBs share is
-    /// watched once and unwatched only when neither wants it.
-    fn watch_extra(&self, dir: &Path) -> notify::Result<()> {
-        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
-        let recursive = routes.roots.get(dir).is_some_and(|s| s.recursive);
-        let mode = if recursive {
-            RecursiveMode::Recursive
-        } else {
-            RecursiveMode::NonRecursive
-        };
-        self.watcher
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .watch(dir, mode)?;
-        let entry = routes
-            .roots
-            .entry(dir.to_path_buf())
-            .or_insert(RootState { refs: 0, recursive });
-        entry.refs += 1;
-        Ok(())
-    }
-
-    /// Undo one [`watch_extra`](Self::watch_extra).
-    fn unwatch_extra(&self, dir: &Path) {
-        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
-        let drop_root = match routes.roots.get_mut(dir) {
-            Some(state) => {
-                state.refs = state.refs.saturating_sub(1);
-                state.refs == 0
-            }
-            None => false,
-        };
-        if drop_root {
-            routes.roots.remove(dir);
-            // Best-effort: a deleted directory's watch is already gone.
-            let _ = self
-                .watcher
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .unwatch(dir);
-        }
-    }
-
     /// Drop a registration; unwatch its root once no registration wants it.
     fn unregister(&self, id: RegId) {
         let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
@@ -294,7 +241,13 @@ impl SharedDirWatcher {
         let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
         for res in incoming {
             match res {
-                Ok(ev) => Self::route(&mut routes, ev),
+                Ok(ev) => {
+                    for id in Self::targets(&routes, &ev.paths) {
+                        if let Some(reg) = routes.regs.get_mut(&id) {
+                            reg.queue.push_back(ev.clone());
+                        }
+                    }
+                }
                 Err(err) => {
                     // A `notify` error carrying paths belongs to whoever owns
                     // those paths; a watcher-level error (no paths) affects
@@ -314,24 +267,6 @@ impl SharedDirWatcher {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    /// Queue one event for the registrations it belongs to.
-    ///
-    /// An overflow carries no path (notify emits a bare `Rescan` event), so
-    /// routing by path would hand it to nobody and the lost changes would
-    /// never be recovered: every registration gets it.
-    fn route(routes: &mut Routes, ev: Event) {
-        let ids: Vec<RegId> = if ev.paths.is_empty() && ev.need_rescan() {
-            routes.regs.keys().copied().collect()
-        } else {
-            Self::targets(routes, &ev.paths)
-        };
-        for id in ids {
-            if let Some(reg) = routes.regs.get_mut(&id) {
-                reg.queue.push_back(ev.clone());
             }
         }
     }
@@ -412,111 +347,26 @@ pub struct OrgDirWatcher {
     core: Arc<SharedDirWatcher>,
     id: RegId,
     path_to_ids: Mutex<HashMap<PathBuf, Vec<String>>>,
-    /// The KB's scope rule (`crate::org_tree`), rooted at the canonical path
-    /// events arrive under: only the KB's own files become changes, never a
-    /// scratch copy or an agent's worktree under the same root.
-    scope: crate::org_tree::OrgScope,
-    /// `Some` when the OS watches per directory (inotify, kqueue): the in-scope
-    /// directories below the root watched one by one. `None` when the root is
-    /// watched recursively, which FSEvents and Windows do at no per-directory
-    /// cost.
-    dirs: Option<Mutex<std::collections::HashSet<PathBuf>>>,
 }
 
 impl Drop for OrgDirWatcher {
     fn drop(&mut self) {
-        if let Some(dirs) = &self.dirs {
-            for d in dirs.lock().unwrap_or_else(|e| e.into_inner()).drain() {
-                self.core.unwatch_extra(&d);
-            }
-        }
         self.core.unregister(self.id);
     }
-}
-
-/// Whether this platform's watcher spends an OS resource per watched
-/// directory, so that a recursive watch of a root holding thousands of
-/// ignored directories (agents' worktrees, build output) can exhaust the
-/// per-user limit for every process on the machine. inotify's default limit
-/// is shared by all of a user's processes, and every editor watches every
-/// file-backed KB.
-fn watches_per_directory() -> bool {
-    matches!(
-        <RecommendedWatcher as Watcher>::kind(),
-        notify::WatcherKind::Inotify | notify::WatcherKind::Kqueue
-    )
 }
 
 impl OrgDirWatcher {
     /// Start watching `dir` recursively. The caller is expected to have
     /// already called `kb.ingest_org_dir(dir)` so the id map is warm —
     /// but the watcher will also populate it lazily on events.
-    ///
-    /// Only the KB's in-scope directories are watched where the OS charges per
-    /// directory (see [`watches_per_directory`]); a directory created later is
-    /// added when its creation is seen, and scanned, since files can land in it
-    /// before its watch exists.
     pub fn new(dir: impl AsRef<Path>) -> notify::Result<Self> {
-        Self::with_mode(dir, watches_per_directory())
-    }
-
-    fn with_mode(dir: impl AsRef<Path>, per_dir: bool) -> notify::Result<Self> {
         let core = SharedDirWatcher::get()?;
-        let root = normalize_path(dir.as_ref());
-        let (scope, _, subdirs) = crate::org_tree::OrgScope::walk(&root);
-        let id = core.register(&root, !per_dir)?;
-        let me = Self {
+        let id = core.register(dir.as_ref(), true)?;
+        Ok(Self {
             core,
             id,
             path_to_ids: Mutex::new(HashMap::new()),
-            scope,
-            dirs: per_dir.then(|| Mutex::new(std::collections::HashSet::new())),
-        };
-        if per_dir {
-            for d in subdirs {
-                // On failure `me` drops, unwatching everything added so far.
-                me.add_dir(d)?;
-            }
-        }
-        Ok(me)
-    }
-
-    /// Watch one more in-scope directory. `Ok(false)` if it already was.
-    fn add_dir(&self, d: PathBuf) -> notify::Result<bool> {
-        let Some(dirs) = &self.dirs else {
-            return Ok(false);
-        };
-        if dirs.lock().unwrap_or_else(|e| e.into_inner()).contains(&d) {
-            return Ok(false);
-        }
-        self.core.watch_extra(&d)?;
-        dirs.lock().unwrap_or_else(|e| e.into_inner()).insert(d);
-        Ok(true)
-    }
-
-    /// A directory appeared (created, or moved in): watch it and everything
-    /// in scope below it, and report the org files already inside, which were
-    /// written before any watch could see them.
-    fn adopt_new_dir(&self, d: &Path, out: &mut Vec<PathBuf>) {
-        if !self.scope.contains_dir(d) {
-            return;
-        }
-        let scope = &self.scope;
-        let walker = walkdir::WalkDir::new(d)
-            .follow_links(false)
-            .follow_root_links(false)
-            .into_iter()
-            .filter_entry(|e| !e.file_type().is_dir() || scope.contains_dir(e.path()));
-        for entry in walker.filter_map(|e| e.ok()) {
-            let p = entry.path().to_path_buf();
-            if entry.file_type().is_dir() {
-                if let Err(e) = self.add_dir(p) {
-                    tracing::warn!(error = %e, "KB watcher could not watch a new directory");
-                }
-            } else if entry.file_type().is_file() && scope.contains(&p) {
-                out.push(p);
-            }
-        }
+        })
     }
 
     /// Pre-seed the path→ids map from an existing KB walk. If the caller
@@ -525,16 +375,6 @@ impl OrgDirWatcher {
     /// has seen the initial create.
     pub fn seed(&self, mappings: impl IntoIterator<Item = (PathBuf, Vec<String>)>) {
         let mut map = self.path_to_ids.lock().unwrap();
-        for (p, ids) in mappings {
-            map.insert(normalize_path(&p), ids);
-        }
-    }
-
-    /// Replace the whole path→ids map, e.g. after a catch-up import re-derived
-    /// it from disk. `seed` only adds, which would keep paths that are gone.
-    pub fn reseed(&self, mappings: impl IntoIterator<Item = (PathBuf, Vec<String>)>) {
-        let mut map = self.path_to_ids.lock().unwrap();
-        map.clear();
         for (p, ids) in mappings {
             map.insert(normalize_path(&p), ids);
         }
@@ -572,64 +412,18 @@ impl OrgDirWatcher {
     }
 
     /// Drain all pending events and return coalesced `OrgChange`s.
-    /// A removed path that was a watched directory: stop watching it and
-    /// say so (`true`), so the caller does not treat it as a file.
-    fn forget_dir(&self, p: &Path) -> bool {
-        let Some(dirs) = &self.dirs else {
-            return false;
-        };
-        let was_dir = dirs.lock().unwrap_or_else(|e| e.into_inner()).remove(p);
-        if was_dir {
-            self.core.unwatch_extra(p);
-        }
-        was_dir
-    }
-
-    /// A create/modify event's path, if it is a directory: the org files a
-    /// newly adopted directory holds (empty for one already watched, whose
-    /// event — attributes, mtime — must not re-ingest its whole subtree).
-    /// `None` when the path is not a directory, so the caller treats it as a
-    /// file. `symlink_metadata`: a symlink to a directory is not a directory
-    /// here and is never adopted (the importers do not follow links either).
-    fn directory_event(&self, p: &Path) -> Option<Vec<PathBuf>> {
-        let is_real_dir = std::fs::symlink_metadata(p)
-            .map(|m| m.file_type().is_dir())
-            .unwrap_or(false);
-        if !is_real_dir {
-            return None;
-        }
-        let known = self.dirs.as_ref().is_none_or(|d| {
-            p == self.scope.root() || d.lock().unwrap_or_else(|e| e.into_inner()).contains(p)
-        });
-        let mut found = Vec::new();
-        if !known {
-            self.adopt_new_dir(p, &mut found);
-        }
-        Some(found)
-    }
-
     /// Non-blocking: returns an empty vec if nothing has happened.
     pub fn drain(&self) -> Vec<OrgChange> {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-        let mut rescan = false;
         for ev in self.core.take_events(self.id) {
-            if ev.need_rescan() {
-                rescan = true;
-                continue;
-            }
             match ev.kind {
                 EventKind::Create(_) | EventKind::Modify(_) => {
                     for p in ev.paths {
+                        if !is_org(&p) {
+                            continue;
+                        }
                         let p = normalize_path(&p);
-                        if let Some(found) = self.directory_event(&p) {
-                            let fresh = found.into_iter().filter(|f| seen_upsert.insert(f.clone()));
-                            changes.extend(fresh.map(OrgChange::Upserted));
-                            continue;
-                        }
-                        if !self.scope.contains(&p) {
-                            continue;
-                        }
                         if !seen_upsert.insert(p.clone()) {
                             continue;
                         }
@@ -638,24 +432,19 @@ impl OrgDirWatcher {
                 }
                 EventKind::Remove(_) => {
                     for p in ev.paths {
-                        let p = normalize_path(&p);
-                        if self.forget_dir(&p) {
+                        if !is_org(&p) {
                             continue;
                         }
-                        if !self.scope.contains(&p) {
-                            continue;
-                        }
-                        let ids = self.path_to_ids.lock().unwrap().remove(&p);
-                        if let Some(ids) = ids.filter(|ids| !ids.is_empty()) {
-                            changes.push(OrgChange::Removed(ids));
+                        let ids = self.path_to_ids.lock().unwrap().remove(&normalize_path(&p));
+                        if let Some(ids) = ids {
+                            if !ids.is_empty() {
+                                changes.push(OrgChange::Removed(ids));
+                            }
                         }
                     }
                 }
                 _ => {}
             }
-        }
-        if rescan {
-            changes.push(OrgChange::Rescan);
         }
         changes
     }
@@ -743,6 +532,10 @@ impl StoreWatcher {
             })
         })
     }
+}
+
+fn is_org(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()) == Some("org")
 }
 
 /// Normalize a path so map keys and event paths compare equal across platforms.

@@ -23,11 +23,9 @@ impl Editor {
     /// opposite blind spots, same session.
     ///
     /// Every member is a cheap `Option`/`try_recv` check when there is nothing
-    /// to do, so calling all of them everywhere costs nothing measurable and
+    /// to do, so calling all four everywhere costs nothing measurable and
     /// removes the chance to pick a subset (principle #8).
     pub fn drain_kb_background(&mut self) {
-        self.drain_kb_startup_watch();
-        self.drain_kb_catch_up();
         self.drain_kb_watchers();
         self.drain_kb_preload();
         self.drain_kb_system_stores();
@@ -230,7 +228,6 @@ impl Editor {
             self.kb.instances.remove(&uuid);
             self.kb.instance_stores.remove(&uuid);
             self.kb.watchers.remove(&uuid);
-            self.kb.watch_backlog.remove(&uuid);
             changed_any = true;
         }
         self.kb.registry = fresh;
@@ -249,27 +246,6 @@ impl Editor {
     /// Extracted alongside `kb_drop_detached_events` so the drain loop stays off
     /// the structural gate's per-function ceiling — both are self-contained
     /// skip-this-instance decisions.
-    /// Move an instance's newly seen changes into its backlog, recording any
-    /// watcher errors. An upsert of a path already waiting is dropped as a
-    /// duplicate: one re-ingest reads the file as it is when it is applied.
-    fn kb_watch_backlog_fill(&mut self, uuid: &str) {
-        let fresh = match self.kb.watchers.get(uuid) {
-            Some(w) => {
-                let errs = w.error_count();
-                if errs > self.kb.watcher_stats.errors {
-                    self.kb.watcher_stats.errors = errs;
-                }
-                w.drain()
-            }
-            None => return,
-        };
-        if fresh.is_empty() {
-            return;
-        }
-        let backlog = self.kb.watch_backlog.entry(uuid.to_string()).or_default();
-        coalesce_into(backlog, fresh);
-    }
-
     fn kb_debounced(&mut self, uuid: &str, debounce: std::time::Duration) -> bool {
         let too_recent = self
             .kb
@@ -324,26 +300,28 @@ impl Editor {
         let uuids: Vec<String> = self.kb.watchers.keys().cloned().collect();
         let mut changed = false;
         let mut total_processed: usize = 0;
-        let mut rescans: Vec<String> = Vec::new();
 
-        'instances: for uuid in uuids {
-            // Move what the watcher saw into this instance's backlog first, so
-            // nothing waits inside the shared watcher's queue while a tick is
-            // debounced or out of budget.
-            self.kb_watch_backlog_fill(&uuid);
-            let pending = self.kb.watch_backlog.get(&uuid).map_or(0, |b| b.len());
-            if pending == 0 {
-                continue;
-            }
-            // Its catch-up import is still running: hold (see `catch_up`).
-            if self.kb.catching_up.contains(&uuid) {
-                continue;
-            }
+        for uuid in uuids {
             if self.kb_debounced(&uuid, debounce_dur) {
                 continue;
             }
-            if self.kb_drop_detached_events(&uuid, pending) {
-                self.kb.watch_backlog.remove(&uuid);
+
+            let changes = match self.kb.watchers.get(&uuid) {
+                Some(w) => {
+                    // Track watcher errors
+                    let errs = w.error_count();
+                    if errs > self.kb.watcher_stats.errors {
+                        self.kb.watcher_stats.errors = errs;
+                    }
+                    w.drain()
+                }
+                None => continue,
+            };
+            if changes.is_empty() {
+                continue;
+            }
+
+            if self.kb_drop_detached_events(&uuid, changes.len()) {
                 continue;
             }
 
@@ -352,55 +330,77 @@ impl Editor {
                 .last_drain
                 .insert(uuid.clone(), std::time::Instant::now());
 
-            loop {
-                // The tick's budget: an event cap across instances and 50 ms.
-                // What is left stays in the backlog for the next tick — R1b:
-                // a burst (a git checkout) is applied late, never lost.
-                if total_processed >= max_events || std::time::Instant::now() > deadline {
+            let skipped = changes.len().saturating_sub(max_events);
+            if skipped > 0 {
+                self.kb.watcher_stats.suppressed_timebox += skipped as u64;
+            }
+
+            for change in changes.into_iter().take(max_events) {
+                // Time-boxing: break if we've exceeded the 50ms budget
+                if std::time::Instant::now() > deadline {
                     self.kb.watcher_stats.suppressed_timebox += 1;
-                    break 'instances;
-                }
-                let Some(change) = self
-                    .kb
-                    .watch_backlog
-                    .get_mut(&uuid)
-                    .and_then(|b| b.pop_front())
-                else {
                     break;
-                };
+                }
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
-                        match self.kb_apply_watched_upsert(&uuid, path) {
-                            Some(applied) => {
-                                changed |= applied;
-                                total_processed += 1;
-                            }
+                        // Suppress events for paths MAE is currently writing
+                        // (activity tracking, chain-fill) to prevent cascade.
+                        if self.kb.write_guard.remove(&path) {
+                            self.kb.watcher_stats.events_suppressed += 1;
+                            total_processed += 1;
+                            continue;
+                        }
+                        let prev_ids = self
+                            .kb
+                            .watchers
+                            .get(&uuid)
+                            .and_then(|w| w.ids_for_path(&path));
+                        let ids = match self.kb.instances.get_mut(&uuid) {
+                            Some(kb) => kb.ingest_org_file(&path),
                             None => continue,
+                        };
+                        // Retract ids this path no longer produces (e.g. an in-place
+                        // `:ID:` edit) — otherwise the old id lingers as a ghost node
+                        // in the index/search forever, since re-ingest only upserts.
+                        if let Some(prev_ids) = prev_ids {
+                            for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
+                                if let Some(kb) = self.kb.instances.get_mut(&uuid) {
+                                    kb.remove(old_id);
+                                }
+                                self.kb_persist_instance_delete(&uuid, old_id);
+                            }
                         }
-                    }
-                    mae_kb::watch::OrgChange::Rescan => {
-                        // Lost events: what is queued is incomplete anyway, and
-                        // the re-read covers it.
-                        if let Some(b) = self.kb.watch_backlog.get_mut(&uuid) {
-                            b.clear();
+                        // Phase 0a: write-through to the durable instance store BEFORE
+                        // handing ownership of `ids` to the watcher record. Without this
+                        // the watcher-ingested nodes live only in the in-memory mirror
+                        // and are lost on restart (same class as the :kb-ingest bug).
+                        self.kb_persist_file_ingest(&uuid, &path, &ids);
+                        if let Some(w) = self.kb.watchers.get(&uuid) {
+                            w.record_ids(path, ids);
                         }
-                        rescans.push(uuid.clone());
+                        self.kb.watcher_stats.events_upserted += 1;
+                        changed = true;
                         total_processed += 1;
-                        continue 'instances;
                     }
                     mae_kb::watch::OrgChange::Removed(ids) => {
-                        if self.kb_apply_watched_removal(&uuid, &ids) {
+                        if self.kb.instances.contains_key(&uuid) {
+                            if let Some(kb) = self.kb.instances.get_mut(&uuid) {
+                                for id in &ids {
+                                    kb.remove(id);
+                                }
+                            }
+                            // Phase 0a: mirror the removals into the durable instance store.
+                            for id in &ids {
+                                self.kb_persist_instance_delete(&uuid, id);
+                            }
+                            self.kb.watcher_stats.events_removed += 1;
                             changed = true;
                             total_processed += 1;
                         }
                     }
                 }
             }
-        }
-
-        for uuid in rescans {
-            self.kb_request_rescan(&uuid);
         }
 
         // Record timing in both watcher stats and perf stats
@@ -621,93 +621,5 @@ impl Editor {
             ));
         }
         Ok(report.orphan_ids)
-    }
-
-    /// Apply one watched file's change to the mirror and the store.
-    /// `Some(true)` when applied, `Some(false)` when it was MAE's own write
-    /// (suppressed, still counted against the tick), `None` when the
-    /// instance is gone (not counted).
-    fn kb_apply_watched_upsert(&mut self, uuid: &str, path: std::path::PathBuf) -> Option<bool> {
-        // Suppress events for paths MAE is currently writing
-        // (activity tracking, chain-fill) to prevent cascade.
-        if self.kb.write_guard.remove(&path) {
-            self.kb.watcher_stats.events_suppressed += 1;
-            return Some(false);
-        }
-        let prev_ids = self
-            .kb
-            .watchers
-            .get(uuid)
-            .and_then(|w| w.ids_for_path(&path));
-        let ids = self.kb.instances.get_mut(uuid)?.ingest_org_file(&path);
-        // Retract ids this path no longer produces (e.g. an in-place
-        // `:ID:` edit) — otherwise the old id lingers as a ghost node
-        // in the index/search forever, since re-ingest only upserts.
-        if let Some(prev_ids) = prev_ids {
-            for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
-                if let Some(kb) = self.kb.instances.get_mut(uuid) {
-                    kb.remove(old_id);
-                }
-                self.kb_persist_instance_delete(uuid, old_id);
-            }
-        }
-        // Phase 0a: write-through to the durable instance store BEFORE
-        // handing ownership of `ids` to the watcher record. Without this
-        // the watcher-ingested nodes live only in the in-memory mirror
-        // and are lost on restart (same class as the :kb-ingest bug).
-        self.kb_persist_file_ingest(uuid, &path, &ids);
-        if let Some(w) = self.kb.watchers.get(uuid) {
-            w.record_ids(path, ids);
-        }
-        self.kb.watcher_stats.events_upserted += 1;
-        Some(true)
-    }
-
-    /// Apply a watched file's removal; `false` when the instance is gone.
-    fn kb_apply_watched_removal(&mut self, uuid: &str, ids: &[String]) -> bool {
-        let Some(kb) = self.kb.instances.get_mut(uuid) else {
-            return false;
-        };
-        for id in ids {
-            kb.remove(id);
-        }
-        // Phase 0a: mirror the removals into the durable instance store.
-        for id in ids {
-            self.kb_persist_instance_delete(uuid, id);
-        }
-        self.kb.watcher_stats.events_removed += 1;
-        true
-    }
-}
-
-/// Append `fresh` to `backlog`, skipping an upsert of a path that is already
-/// waiting *after the last removal*. A removal names ids, not a path, so it may
-/// belong to any waiting file: an upsert that follows one is always kept, or a
-/// file removed and recreated would end with its nodes deleted.
-pub(crate) fn coalesce_into(
-    backlog: &mut std::collections::VecDeque<mae_kb::watch::OrgChange>,
-    fresh: Vec<mae_kb::watch::OrgChange>,
-) {
-    use mae_kb::watch::OrgChange;
-    let mut waiting: std::collections::HashSet<std::path::PathBuf> =
-        std::collections::HashSet::new();
-    for c in backlog.iter() {
-        match c {
-            OrgChange::Upserted(p) => {
-                waiting.insert(p.clone());
-            }
-            OrgChange::Removed(_) | OrgChange::Rescan => waiting.clear(),
-        }
-    }
-    for change in fresh {
-        match &change {
-            OrgChange::Upserted(p) => {
-                if !waiting.insert(p.clone()) {
-                    continue;
-                }
-            }
-            OrgChange::Removed(_) | OrgChange::Rescan => waiting.clear(),
-        }
-        backlog.push_back(change);
     }
 }
