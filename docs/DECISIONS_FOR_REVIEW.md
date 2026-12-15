@@ -781,9 +781,21 @@ surfaced 20 seconds later as a bogus convergence timeout. Real clients will hit 
 
 ## 16. Should a daemon backup leave the host with its identity key in the clear?
 
-**Status:** open. `mae-daemon backup create` writes one archive holding every store, the activity
-record and the daemon's Ed25519 identity key (`id_ed25519`), mode 0600 and **unencrypted**
-(`docs/DAEMON_ADMIN.md` §7). The key cannot be regenerated: it signs the daemon's records, and a
+**Status:** partly implemented, partly open.
+- **Implemented** (option 2, age 0.13): `create` seals the archive to post-quantum (`age1pq1…`)
+  or classic X25519 (`age1…`) recipients, one class per backup, at least two unless
+  `--single-recipient`; `restore --identity`. Rollout is warn-first: with no recipient,
+  `create` still writes plaintext, warns on every run and records `"unencrypted":
+  "no-recipients"` in the manifest. See `docs/DAEMON_ADMIN.md` §7.
+- **Open:**
+  - in which release `create` starts refusing without a recipient;
+  - whether post-quantum recipients are required for new backups from some release N (age 0.13
+    deprecates X25519 for new keys and expects to turn it off by default later);
+  - whether to support `ssh-ed25519` recipients (age's `ssh` feature: more dependencies).
+
+What follows is the question as it was put. Before this, `mae-daemon backup create` wrote one
+archive holding every store, the activity record and the daemon's Ed25519 identity key
+(`id_ed25519`), mode 0600 and **unencrypted**. The key cannot be regenerated: it signs the daemon's records, and a
 lost key strands every KB whose membership names it. So a backup must carry it. But whoever holds
 the archive holds the key, and the archive is the thing that leaves the host.
 
