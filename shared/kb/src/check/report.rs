@@ -80,11 +80,21 @@ pub fn to_jsonl(findings: &[Finding]) -> String {
         .collect()
 }
 
-/// 1 if any unsuppressed finding is an error, else 0.
+/// The class of a finding saying a check could not be completed: a walk
+/// whose budget ran out (D6, "Budgets"). What was checked is reported; what
+/// was not is unknown, so the run is not a pass.
+pub const NOT_EVALUATED: &str = "not-evaluated";
+
+/// The exit code a gate reads: 1 if any unsuppressed finding is an error;
+/// else 3 if any check was `not-evaluated` (incomplete, so not a pass);
+/// else 0. (2 is the caller's: the check could not run at all.)
 pub fn exit_code(findings: &[Finding]) -> i32 {
-    i32::from(
-        findings
-            .iter()
-            .any(|f| f.severity == Severity::Error && !f.suppressed),
-    )
+    let live = || findings.iter().filter(|f| !f.suppressed);
+    if live().any(|f| f.severity == Severity::Error) {
+        1
+    } else if live().any(|f| f.class == NOT_EVALUATED) {
+        3
+    } else {
+        0
+    }
 }

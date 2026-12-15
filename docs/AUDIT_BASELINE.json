@@ -12,16 +12,16 @@
     "crates/ai/src/session/tests.rs": 2123,
     "crates/ai/src/tool_impls/dap.rs": 811,
     "crates/ai/src/tool_impls/editor_tools.rs": 1606,
-    "crates/ai/src/tool_impls/kb.rs": 6880,
+    "crates/ai/src/tool_impls/kb.rs": 6946,
     "crates/ai/src/tool_impls/kb_agent_reads_tests.rs": 508,
     "crates/ai/src/tool_impls/kb_export_html.rs": 1365,
     "crates/ai/src/tools/decision_tests.rs": 551,
-    "crates/ai/src/tools/kb_tools.rs": 804,
+    "crates/ai/src/tools/kb_tools.rs": 811,
     "crates/babel/src/lib.rs": 915,
     "crates/canvas/src/kb_graph.rs": 1510,
     "crates/core/src/buffer.rs": 4095,
     "crates/core/src/command_palette.rs": 1065,
-    "crates/core/src/commands.rs": 2036,
+    "crates/core/src/commands.rs": 2040,
     "crates/core/src/conversation.rs": 1780,
     "crates/core/src/display_region.rs": 1263,
     "crates/core/src/editor/babel_ops_tests.rs": 576,
@@ -43,14 +43,14 @@
     "crates/core/src/editor/kb_ops/tests/kb_ops_registry_tests.rs": 670,
     "crates/core/src/editor/kb_ops/tests/kb_ops_search_federation_tests.rs": 1033,
     "crates/core/src/editor/kb_ops/tests/kb_ops_watcher_misc_tests.rs": 668,
-    "crates/core/src/editor/kb_state.rs": 945,
+    "crates/core/src/editor/kb_state.rs": 953,
     "crates/core/src/editor/keymaps.rs": 1023,
     "crates/core/src/editor/lsp_ops.rs": 1063,
     "crates/core/src/editor/mod.rs": 2015,
     "crates/core/src/editor/mouse_ops.rs": 948,
     "crates/core/src/editor/multicursor.rs": 827,
     "crates/core/src/editor/notify_ops.rs": 853,
-    "crates/core/src/editor/option_ops.rs": 4259,
+    "crates/core/src/editor/option_ops.rs": 4263,
     "crates/core/src/editor/tests/buffer_tests.rs": 887,
     "crates/core/src/editor/tests/command_tests.rs": 1401,
     "crates/core/src/editor/tests/misc_tests.rs": 1053,
@@ -62,13 +62,13 @@
     "crates/core/src/editor/window_ops.rs": 1125,
     "crates/core/src/file_picker.rs": 1200,
     "crates/core/src/graph_view.rs": 6589,
-    "crates/core/src/kb_seed/concepts.rs": 1856,
+    "crates/core/src/kb_seed/concepts.rs": 1857,
     "crates/core/src/kb_seed/lessons.rs": 862,
     "crates/core/src/kb_seed/mod.rs": 1721,
-    "crates/core/src/kb_seed/scheme_api.rs": 2577,
+    "crates/core/src/kb_seed/scheme_api.rs": 2584,
     "crates/core/src/kb_sharing_tests.rs": 667,
     "crates/core/src/keymap.rs": 1152,
-    "crates/core/src/options.rs": 1785,
+    "crates/core/src/options.rs": 1790,
     "crates/core/src/project.rs": 833,
     "crates/core/src/render_common/status.rs": 1108,
     "crates/core/src/syntax/markup.rs": 1225,
@@ -92,7 +92,7 @@
     "crates/lsp/src/manager.rs": 987,
     "crates/lsp/src/protocol.rs": 1941,
     "crates/mae/src/ai_event_handler.rs": 1843,
-    "crates/mae/src/ai_residency.rs": 1661,
+    "crates/mae/src/ai_residency.rs": 1687,
     "crates/mae/src/bootstrap/mod.rs": 3016,
     "crates/mae/src/cli.rs": 1007,
     "crates/mae/src/collab_bridge/events_kb.rs": 910,
@@ -215,7 +215,7 @@
     "shared/kb/src/types/floor_elevation_tests.rs": 503,
     "shared/kb/src/types/floor_model.rs": 1094,
     "shared/kb/src/types/floor_model_tests.rs": 910,
-    "shared/kb/src/watch.rs": 831,
+    "shared/kb/src/watch.rs": 833,
     "shared/kb/src/watch_tests.rs": 513,
     "shared/kb/tests/floor_estate.rs": 557,
     "shared/kb/tests/floor_inventory.rs": 1348,
@@ -289,7 +289,7 @@
       "max_nesting": 5
     },
     "crates/ai/src/executor/kb_exec.rs": {
-      "max_fn_lines": 100,
+      "max_fn_lines": 101,
       "max_nesting": 2
     },
     "crates/ai/src/executor/model_exam.rs": {
@@ -377,7 +377,7 @@
       "max_nesting": 0
     },
     "crates/ai/src/tools/kb_tools.rs": {
-      "max_fn_lines": 730,
+      "max_fn_lines": 737,
       "max_nesting": 0
     },
     "crates/ai/src/tools/lsp_tools.rs": {
@@ -481,7 +481,7 @@
       "max_nesting": 3
     },
     "crates/core/src/editor/dispatch/kb.rs": {
-      "max_fn_lines": 269,
+      "max_fn_lines": 272,
       "max_nesting": 4
     },
     "crates/core/src/editor/dispatch/lsp.rs": {
@@ -573,7 +573,7 @@
       "max_nesting": 2
     },
     "crates/core/src/editor/kb_ops/watchers.rs": {
-      "max_fn_lines": 109,
+      "max_fn_lines": 120,
       "max_nesting": 4
     },
     "crates/core/src/editor/keymaps.rs": {
@@ -597,7 +597,7 @@
       "max_nesting": 3
     },
     "crates/core/src/editor/option_ops.rs": {
-      "max_fn_lines": 1355,
+      "max_fn_lines": 1358,
       "max_nesting": 4
     },
     "crates/core/src/editor/render_ops.rs": {
@@ -665,7 +665,7 @@
       "max_nesting": 5
     },
     "crates/core/src/options.rs": {
-      "max_fn_lines": 1138,
+      "max_fn_lines": 1143,
       "max_nesting": 2
     },
     "crates/core/src/render_common/status.rs": {
@@ -793,7 +793,7 @@
       "max_nesting": 1
     },
     "crates/mae/src/ai_residency.rs": {
-      "max_fn_lines": 143,
+      "max_fn_lines": 147,
       "max_nesting": 4
     },
     "crates/mae/src/bin/build_adr_kb.rs": {
@@ -1085,7 +1085,7 @@
       "max_nesting": 3
     },
     "crates/scheme/src/runtime/state_sync_inject_kb.rs": {
-      "max_fn_lines": 267,
+      "max_fn_lines": 278,
       "max_nesting": 3
     },
     "crates/scheme/src/runtime/test_primitives.rs": {

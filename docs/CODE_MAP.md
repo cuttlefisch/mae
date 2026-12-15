@@ -820,6 +820,7 @@ Source: `shared/verify/src/lib.rs`
 | `kb-remove-member` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-remove-meta-member!` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-restore` | `scheme/src/runtime/io_packages.rs` |
+| `kb-review-queue` | `scheme/src/runtime/state_sync_inject_kb.rs` |
 | `kb-search` | `scheme/src/runtime/kb_crud.rs` |
 | `kb-set-ai-residency` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-set-encryption` | `scheme/src/runtime/kb_primitives.rs` |
@@ -926,7 +927,7 @@ Source: `shared/verify/src/lib.rs`
 | `which-key-open?` | `scheme/src/runtime/test_primitives.rs` |
 | `write-file` | `scheme/src/runtime/test_primitives.rs` |
 
-## Commands (568 built-in)
+## Commands (569 built-in)
 
 | Command | Documentation |
 |---------|---------------|
@@ -1490,6 +1491,7 @@ Source: `shared/verify/src/lib.rs`
 | `kb-new` | Create a native KB — a store with no org directory (:kb-new <name>) |
 | `kb-retire-archive` | Move a detached KB's verified .org archive aside, making the KB native (dry run without 'confirm') |
 | `kb-instances` | List all registered KB instances |
+| `kb-review-queue` | Show broken links found near KB changes and not yet fixed (*KB Review*) |
 | `kb-init-project` | Register a Project-kind KB instance for the current project (ADR-058) |
 | `kb-relink` | Re-mint this project's KB identity after a move or a clone (ADR-058, repair verb) |
 | `kb-decline-project-provisioning` | Don't ask again to register a KB for the current project (ADR-058) |

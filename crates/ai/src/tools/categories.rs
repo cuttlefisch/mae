@@ -387,6 +387,11 @@ fn classify_command_permission_by_name(name: &str) -> PermissionTier {
         n if n.starts_with("move-") => PermissionTier::ReadOnly,
         // A cursor move by line number, the same effect as `G` with a count.
         "goto-line" => PermissionTier::ReadOnly,
+        // Opens `*KB Review*`, which lists every KB's findings unfiltered,
+        // and a buffer is readable through buffer_read, past the residency
+        // gate. An agent reads the queue through the `kb_review_queue` tool,
+        // which filters it; the buffer is the human's.
+        "kb-review-queue" => PermissionTier::Privileged,
         "enter-normal-mode"
         | "enter-insert-mode"
         | "enter-command-mode"

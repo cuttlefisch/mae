@@ -22,6 +22,32 @@ fn kb_arg(args: &serde_json::Value) -> Option<&str> {
 
 /// The node `id` after a write, as `kb_get` shows it: from the KB the write
 /// named, so a duplicate id elsewhere is never shown in its place.
+/// A write's result with the broken links it introduced (ADR-121 Amendment 4
+/// E3): unchanged when there are none, so a clean write reads as before;
+/// otherwise a JSON result gains `review`, and a plain one is followed by it.
+/// The agent learns of the links in the response to its own write.
+fn with_review(out: String, introduced: Vec<mae_kb::check::near::NearFinding>) -> String {
+    if introduced.is_empty() {
+        return out;
+    }
+    let review = serde_json::json!({
+        "broken_links_introduced": introduced,
+        "note": "This write left these links pointing at nothing (dangling) or at a place \
+                 several nodes hold (ambiguous-target). Fix them, or say why they stay.",
+    });
+    match serde_json::from_str::<serde_json::Value>(&out) {
+        Ok(serde_json::Value::Object(mut m)) => {
+            m.insert("review".into(), review);
+            serde_json::to_string_pretty(&m).unwrap_or(out)
+        }
+        _ => format!(
+            "{out}\n{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "review": review }))
+                .unwrap_or_default()
+        ),
+    }
+}
+
 fn written_node(editor: &Editor, id: &str, kb: Option<&str>, verb: &str) -> Result<String, String> {
     if let Some(kb) = kb {
         return execute_kb_get(editor, &serde_json::json!({ "id": id, "kb": kb }))
@@ -1032,6 +1058,19 @@ fn reimport_stale_files_json(store: Option<&dyn mae_kb::KbStore>) -> serde_json:
 /// instance's filesystem watcher actually attached (not just "was one ever
 /// expected" — `watcher_count` alone is ambiguous about that), and how long
 /// since it last drained a real change.
+/// The review queue (ADR-121 Amendment 4 E3): every broken link found near
+/// a KB change and not yet fixed, with the KB, node, target, file and line.
+pub fn execute_kb_review_queue(
+    editor: &Editor,
+    args: &serde_json::Value,
+    requester_provider: Option<&str>,
+) -> Result<String, String> {
+    serde_json::to_string_pretty(
+        &editor.kb_review_queue_json_for_ai(kb_arg(args), requester_provider),
+    )
+    .map_err(|e| e.to_string())
+}
+
 pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {
     let notes_dir = editor.kb.notes_dir.clone();
     // Answer with the SAME resolver dailies and capture use, so the diagnosis
@@ -1079,6 +1118,12 @@ pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {
                 "seconds_since_last_drain": seconds_since_last_drain,
                 "pending_changes": pending_changes,
                 "catching_up": editor.kb.catching_up.contains(&inst.uuid),
+                // ADR-121 Amendment 4 E3: broken links found near changes
+                // and not yet fixed; the list is `kb_review_queue`. A count
+                // only, also for a residency-restricted KB: the same class
+                // as the node counts kb_instances reports (NonContent); the
+                // findings themselves pass kb_review_queue's filter.
+                "needs_review": editor.kb.review.get(&inst.uuid).map_or(0, Vec::len),
             })
         })
         .collect();
@@ -1331,8 +1376,14 @@ pub fn execute_kb_create(editor: &mut Editor, args: &serde_json::Value) -> Resul
         _ => mae_core::KbNodeKind::Note,
     };
 
-    editor.kb_create_node_target(kb_arg(args), id, title, body, kind)?;
-    written_node(editor, id, kb_arg(args), "Created")
+    let ids = [id.to_string()];
+    let ((), review) = editor.kb_write_checked(kb_arg(args), &ids, |e| {
+        e.kb_create_node_target(kb_arg(args), id, title, body, kind)
+    })?;
+    Ok(with_review(
+        written_node(editor, id, kb_arg(args), "Created")?,
+        review,
+    ))
 }
 
 pub fn execute_kb_update(editor: &mut Editor, args: &serde_json::Value) -> Result<String, String> {
@@ -1350,8 +1401,14 @@ pub fn execute_kb_update(editor: &mut Editor, args: &serde_json::Value) -> Resul
         })
     });
 
-    editor.kb_update_node_target(kb_arg(args), id, title, body, tags)?;
-    written_node(editor, id, kb_arg(args), "Updated")
+    let ids = [id.to_string()];
+    let ((), review) = editor.kb_write_checked(kb_arg(args), &ids, |e| {
+        e.kb_update_node_target(kb_arg(args), id, title, body, tags)
+    })?;
+    Ok(with_review(
+        written_node(editor, id, kb_arg(args), "Updated")?,
+        review,
+    ))
 }
 
 // --- Native KB graph view (Part C Phase 1) ---
@@ -1676,8 +1733,11 @@ pub fn execute_kb_delete(editor: &mut Editor, args: &serde_json::Value) -> Resul
         .get("id")
         .and_then(|v| v.as_str())
         .ok_or("Missing required parameter: id")?;
-    editor.kb_delete_node_target(kb_arg(args), id)?;
-    Ok(format!("Deleted node: {}", id))
+    let ids = [id.to_string()];
+    let ((), review) = editor.kb_write_checked(kb_arg(args), &ids, |e| {
+        e.kb_delete_node_target(kb_arg(args), id)
+    })?;
+    Ok(with_review(format!("Deleted node: {}", id), review))
 }
 
 pub fn execute_kb_promote(editor: &mut Editor, args: &serde_json::Value) -> Result<String, String> {
@@ -1803,11 +1863,17 @@ pub fn execute_kb_set_property(
         None | Some(serde_json::Value::Null) => None,
         Some(v) => Some(v.as_str().ok_or("value must be a string")?),
     };
-    let stored = editor.kb_set_property_target(kb_arg(args), id, key, value)?;
-    Ok(match value {
-        Some(v) => format!("KB node '{id}' property {stored} set to {v}"),
-        None => format!("KB node '{id}' property {stored} removed"),
-    })
+    let ids = [id.to_string()];
+    let (stored, review) = editor.kb_write_checked(kb_arg(args), &ids, |e| {
+        e.kb_set_property_target(kb_arg(args), id, key, value)
+    })?;
+    Ok(with_review(
+        match value {
+            Some(v) => format!("KB node '{id}' property {stored} set to {v}"),
+            None => format!("KB node '{id}' property {stored} removed"),
+        },
+        review,
+    ))
 }
 
 pub fn execute_kb_set_ai_residency(
@@ -2283,16 +2349,22 @@ pub fn execute_kb_add_link(
     // ADR-030: text is truth: the link is appended to `src`'s body (see
     // `Editor::kb_add_link_target`, shared with the `(kb-add-link!)` primitive),
     // into the KB the call names, or the one holding `src`.
-    editor.kb_add_link_target(kb_arg(args), src, dst, rel_type, weight)?;
+    let ids = [src.to_string()];
+    let ((), review) = editor.kb_write_checked(kb_arg(args), &ids, |e| {
+        e.kb_add_link_target(kb_arg(args), src, dst, rel_type, weight)
+    })?;
 
-    Ok(serde_json::json!({
-        "status": "ok",
-        "src": src,
-        "dst": dst,
-        "rel_type": rel_type,
-        "weight": weight,
-    })
-    .to_string())
+    Ok(with_review(
+        serde_json::json!({
+            "status": "ok",
+            "src": src,
+            "dst": dst,
+            "rel_type": rel_type,
+            "weight": weight,
+        })
+        .to_string(),
+        review,
+    ))
 }
 
 pub fn execute_kb_raw_query(editor: &Editor, args: &serde_json::Value) -> Result<String, String> {

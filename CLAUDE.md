@@ -1086,7 +1086,7 @@ is the authoritative source for the Scheme and command surfaces. Do not hand-mai
   This counts `crates/scheme/src/runtime/**` only — the ~310 further `register_fn` calls under
   `crates/scheme/src/stdlib/**` are R7RS-standard library functions (`string-append`, `vector-ref`, …),
   specified by the language, not by MAE.
-- **Hooks:** 26 hook points (see `:help concept:hooks`)
+- **Hooks:** the hook points in `WELL_KNOWN_HOOKS` (`crates/core/src/hooks.rs`, authoritative; see `:help concept:hooks`)
 - **MCP tools:** ~770 tools (~210 hand-authored + one generated per registered command), categorized
   (core/lsp/dap/kb/execution/shell/ai/commands/git/web/visual/debug/collab) — most are 1:1 command mirrors; see
   `docs/MODEL_SUPPORT.md` for the exam methodology this scale is validated against

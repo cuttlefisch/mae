@@ -286,6 +286,17 @@ impl SchemeRuntime {
             Arity::Fixed(0), tier::READ,
             move |_args: &[Value]| Ok(Value::string(kb_sharing_json.clone())),
         );
+
+        // (kb-review-queue) — broken links found near KB changes and not yet
+        // fixed (ADR-121 Amendment 4 E3): the SAME JSON the `kb_review_queue`
+        // tool and `*KB Review*` read. Re-captured each sync; a JSON string.
+        let review_json = editor.kb_review_queue_json(None).to_string();
+        self.vm.register_fn(
+            "kb-review-queue",
+            "JSON of the broken links found near KB changes and not yet fixed (kb, node_id, target, class, file, line).",
+            Arity::Fixed(0), tier::READ,
+            move |_args: &[Value]| Ok(Value::string(review_json.clone())),
+        );
     }
 
     /// Daemon capability parity (ADR-035): daemon-available?,

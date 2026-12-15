@@ -325,6 +325,9 @@ impl Editor {
         let mut changed = false;
         let mut total_processed: usize = 0;
         let mut rescans: Vec<String> = Vec::new();
+        // The ids each instance's applied changes touched, for the check on
+        // change (ADR-121 Amendment 4 E3).
+        let mut touched: std::collections::BTreeMap<String, Vec<String>> = Default::default();
 
         'instances: for uuid in uuids {
             // Move what the watcher saw into this instance's backlog first, so
@@ -371,7 +374,8 @@ impl Editor {
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
-                        match self.kb_apply_watched_upsert(&uuid, path) {
+                        let ids = touched.entry(uuid.clone()).or_default();
+                        match self.kb_apply_watched_upsert(&uuid, path, ids) {
                             Some(applied) => {
                                 changed |= applied;
                                 total_processed += 1;
@@ -390,6 +394,10 @@ impl Editor {
                         continue 'instances;
                     }
                     mae_kb::watch::OrgChange::Removed(ids) => {
+                        touched
+                            .entry(uuid.clone())
+                            .or_default()
+                            .extend(ids.iter().cloned());
                         if self.kb_apply_watched_removal(&uuid, &ids) {
                             changed = true;
                             total_processed += 1;
@@ -401,6 +409,9 @@ impl Editor {
 
         for uuid in rescans {
             self.kb_request_rescan(&uuid);
+        }
+        for (uuid, ids) in touched {
+            self.kb_review_changed(Some(&uuid), &ids);
         }
 
         // Record timing in both watcher stats and perf stats
@@ -627,7 +638,12 @@ impl Editor {
     /// `Some(true)` when applied, `Some(false)` when it was MAE's own write
     /// (suppressed, still counted against the tick), `None` when the
     /// instance is gone (not counted).
-    fn kb_apply_watched_upsert(&mut self, uuid: &str, path: std::path::PathBuf) -> Option<bool> {
+    fn kb_apply_watched_upsert(
+        &mut self,
+        uuid: &str,
+        path: std::path::PathBuf,
+        touched: &mut Vec<String>,
+    ) -> Option<bool> {
         // Suppress events for paths MAE is currently writing
         // (activity tracking, chain-fill) to prevent cascade.
         if self.kb.write_guard.remove(&path) {
@@ -640,11 +656,13 @@ impl Editor {
             .get(uuid)
             .and_then(|w| w.ids_for_path(&path));
         let ids = self.kb.instances.get_mut(uuid)?.ingest_org_file(&path);
+        touched.extend(ids.iter().cloned());
         // Retract ids this path no longer produces (e.g. an in-place
         // `:ID:` edit) — otherwise the old id lingers as a ghost node
         // in the index/search forever, since re-ingest only upserts.
         if let Some(prev_ids) = prev_ids {
             for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
+                touched.push(old_id.clone());
                 if let Some(kb) = self.kb.instances.get_mut(uuid) {
                     kb.remove(old_id);
                 }

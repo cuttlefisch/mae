@@ -352,6 +352,36 @@ fn ai_guidance_kb_cannot_be_changed_by_a_write_tier_agent() {
     }
 }
 
+/// ADR-121 Amendment 4 E3: the check on change bounds what an agent's KB
+/// writes are flagged for, so a Write-tier agent cannot switch it off on
+/// either spelling, and the option's value is unchanged afterwards.
+#[test]
+fn kb_check_on_change_cannot_be_turned_off_by_a_write_tier_agent() {
+    for spelling in ["kb_check_on_change", "kb-check-on-change"] {
+        let args = serde_json::json!({"option": spelling, "value": "false"});
+        assert_eq!(
+            crate::tools::effective_tier("set_option", &args, PermissionTier::Write),
+            PermissionTier::Privileged,
+            "{spelling} must escalate to Privileged"
+        );
+        let mut editor = Editor::new();
+        let r = execute_tool(
+            &mut editor,
+            &call("set_option", args),
+            &all_tools(),
+            &policy(PermissionTier::Write),
+        );
+        if let ExecuteResult::Immediate(r) = r {
+            assert!(
+                !r.success,
+                "set_option {spelling} SUCCEEDED at Write tier: {}",
+                r.output
+            );
+        }
+        assert!(editor.kb.check_on_change, "{spelling} turned the check off");
+    }
+}
+
 /// The adversarial half: escalating `ai_guidance_kb` must not have swept its
 /// siblings along. `ai_guidance_inline_budget_chars` only caps how much
 /// guidance is inlined and `ai_guidance_export_live_sync` only mirrors it to a

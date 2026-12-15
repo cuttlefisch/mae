@@ -88,3 +88,64 @@ fn role_through_kb_set_property_is_kb_set_role() {
     assert!(err.contains("Invalid role"), "{err}");
     assert_eq!(get_props(&e)["role"], "hub", "the refusal changed nothing");
 }
+
+/// ADR-121 Amendment 4 E3: an agent's write returns, in its own result, the
+/// broken link it introduced; a clean write's result has no `review`.
+#[test]
+fn a_write_names_the_broken_link_it_introduced() {
+    let mut e = editor();
+    let clean = execute_kb_update(
+        &mut e,
+        &serde_json::json!({"id": "note:mcp-props", "body": "fine"}),
+    )
+    .unwrap();
+    assert!(!clean.contains("\"review\""), "{clean}");
+    let out = execute_kb_update(
+        &mut e,
+        &serde_json::json!({"id": "note:mcp-props", "body": "see [[id:note:missing][m]]"}),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let items = v["review"]["broken_links_introduced"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{out}");
+    assert_eq!(items[0]["target"], "note:missing");
+    assert_eq!(items[0]["class"], "dangling");
+    let q: serde_json::Value =
+        serde_json::from_str(&execute_kb_review_queue(&e, &serde_json::json!({}), None).unwrap())
+            .unwrap();
+    assert_eq!(q["count"], 1);
+}
+
+/// A `local_models_only` KB's findings reach only a local model: the queue
+/// spans every KB, so the tool filters it (ADR-048).
+#[test]
+fn the_review_queue_withholds_a_restricted_kb_from_a_hosted_model() {
+    let mut e = Editor::new();
+    e.kb_create_node(
+        "note:private",
+        "P",
+        "see [[id:note:gone][g]]",
+        mae_kb::NodeKind::Note,
+    )
+    .unwrap();
+    e.kb_review_changed(None, &["note:private".to_string()]);
+    e.kb.registry.primary_ai_residency = mae_kb::federation::AiResidency::LocalModelsOnly;
+    let count = |provider: Option<&str>| {
+        let v: serde_json::Value = serde_json::from_str(
+            &execute_kb_review_queue(&e, &serde_json::json!({}), provider).unwrap(),
+        )
+        .unwrap();
+        v["count"].as_u64().unwrap()
+    };
+    assert_eq!(
+        count(Some("claude")),
+        0,
+        "a hosted model saw a restricted KB"
+    );
+    assert_eq!(
+        count(None),
+        0,
+        "an unauthenticated caller saw a restricted KB"
+    );
+    assert_eq!(count(Some("ollama")), 1);
+}

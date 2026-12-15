@@ -58,5 +58,29 @@ filter = "test(the_exit_code_counts_unsuppressed_errors_only)"
 ref = "a suppressed finding does not count toward the exit code"
 [[mutant.edit]]
 file = "shared/kb/src/check/report.rs"
-find = '''            .any(|f| f.severity == Severity::Error && !f.suppressed),'''
-replace = '''            .any(|f| f.severity == Severity::Error),'''
+find = '''    let live = || findings.iter().filter(|f| !f.suppressed);'''
+replace = '''    let live = || findings.iter().filter(|_| true);'''
+
+[[mutant]]
+id = "kb-check/not-evaluated-is-not-a-pass"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_walk_out_of_budget_is_never_a_pass)"
+ref = "ADR-121 Amendment 4 E2: a walk out of budget exits 3, never 0"
+[[mutant.edit]]
+file = "shared/kb/src/check/report.rs"
+find = '''    } else if live().any(|f| f.class == NOT_EVALUATED) {
+        3'''
+replace = '''    } else if live().any(|f| f.class == NOT_EVALUATED) {
+        0'''
+
+[[mutant]]
+id = "kb-check/any-relation"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(any_relation_walks_the_untyped_links)"
+ref = "ADR-121 Amendment 4 E1: `*` matches every relation"
+[[mutant.edit]]
+file = "shared/kb/src/traverse.rs"
+find = '''            .any(|r| r == ANY_REL || rel_match_key(r) == key)'''
+replace = '''            .any(|r| rel_match_key(r) == key)'''

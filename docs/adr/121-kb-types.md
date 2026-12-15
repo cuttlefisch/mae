@@ -1334,3 +1334,42 @@ above isn't read as describing the build.
     prefix length is not part of the address.
 - **More errors:** E10 and E12 add the reasons `two-panels` (a `patch` cell linking two nodes),
   `cable-shared`, `host-not-in-cluster` and `region-on-other-floor`.
+
+## Amendment 4 (2026-12-15): link checks within reach, and checks on change
+
+Two requests from a team whose KB gates its commits on link checks:
+- run the link checks over the nodes linked from one node, to a declared depth, reproducibly;
+- run checks when a node changes, and tell the agent that made the change what needs review.
+
+**E1. `*` is every relation.** A path spec (D6.1) may name `*`, alone or with other relations. It
+matches every edge, untyped `[[id:]]` links (relation `references`) included. A KB written mostly in
+plain links has almost no typed graph: in the requesting team's KB every link was untyped, so a typed
+path alone could not walk it at all. `over *` is the default path for a check scope.
+
+**E2. A check scope.** `dangling` (and the link checks that follow it) may run over the nodes a path
+reaches from a start node: the start and every node within `depth` hops of it. Every link written in
+one of those nodes is checked, including a node on the depth frontier, whose own links the walk does
+not follow. A link that names no node cannot be followed, so it ends the walk there and is itself the
+finding.
+- The walk is D8's core, with its budgets. A walk that runs out reports one `not-evaluated` finding
+  (D6, "Budgets"), and a run with no error but a `not-evaluated` is **not a pass**: `mae check` exits
+  3 for it, distinct from 0 (clean), 1 (an error finding) and 2 (the check could not run). A start
+  the KB does not hold is a 2, never a clean report.
+- **Reproducible.** The report is a pure function of the files, the start and the spec. The run names
+  its input and output: a corpus digest over every file read (path and content hash, in path order),
+  and the report digest, the SHA-256 of the JSONL. Both go to stderr so stdout stays the D6 JSONL.
+
+**E3. Checks on change, and the agent told.** A node write through MAE runs the link checks scoped
+to the written node and the nodes linking to it (`over * inverse depth 1`), because a change can
+break a link written elsewhere as well as its own.
+- An agent's write tool returns the findings its write introduced in its own result, in ADR-086's
+  shape, so the agent learns of them in the response to the write itself, with no notice to miss or
+  poll for.
+- Findings from writes the agent did not make (the human's saves, the file watcher) go to the
+  notification bus (ADR-024) and to a review-queue read that the agent can call.
+- A new hook, `kb-check-findings`, fires with each result, so a user can extend what happens next.
+- **Principle #16.** The agent reads findings and never silences them: turning the checks on change
+  off, or changing their scope, is the Privileged tier, like a suppression (D12).
+
+**Not decided here.** Strict mode (D12) stays the owner's per-KB opt-in. E3 reports and never
+refuses a write.

@@ -79,6 +79,24 @@ changes larger than one tick's ~kb_max_drain_events~ is applied over the next ti
 are dropped. ~kb_sync_status~ shows, per KB, whether it is watched, how many changes are
 waiting (~pending_changes~) and whether its catch-up is still running.
 
+** Checking links on every change
+After every KB write, MAE checks the links written in the changed nodes and in the nodes that
+link to them (~kb_check_on_change~, on by default). Both directions matter: deleting or renaming
+a node breaks links written elsewhere. A broken link is ~dangling~ (it names no node) or
+~ambiguous-target~ (several nodes hold the place it names).
+- An AI agent's own KB write returns the broken links it introduced, as ~review~ in the tool's
+  result. A link that was already broken is not blamed on the write.
+- Other changes -- your saves, edits picked up from the files -- go to the review queue, with one
+  notification. ~:kb-review-queue~ shows it as ~file:line: class node -> target~ lines;
+  ~(kb-review-queue)~ and the ~kb_review_queue~ tool read the same queue, and ~kb_sync_status~
+  shows each KB's ~needs_review~ count. Fixing a link removes it from the queue.
+- The hook ~kb-check-findings~ runs when a check finds something new.
+- An agent can read the queue but cannot switch the check off: ~kb_check_on_change~ is at the
+  privileged tier for agents.
+
+To check a whole neighbourhood from the shell, reproducibly, use
+~mae check --kb-dir DIR --from ID --path "over * depth N"~ (see ~mae check~).
+
 ** Source of truth: the three states
 A KB is in exactly one of three states, and which one decides whether your ~.org~ files still
 matter. See ADR-110.

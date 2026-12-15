@@ -144,6 +144,15 @@ Registered 'MyNotes': 2,342 nodes, 4,891 links
 
 - `:kb-health` — orphan nodes, broken links, namespace distribution.
 - Health metrics are also reported automatically after `:kb-register` and `:kb-reimport`.
+- **Checks on change** (ADR-121 Amendment 4): after every KB write, the links
+  in the changed nodes and in the nodes linking to them are checked
+  (`kb_check_on_change`, default on; Privileged for agents, so an agent cannot
+  turn it off). An agent's own write returns the broken links it introduced as
+  `review` in its result. Other changes fill the review queue with one
+  notification: `:kb-review-queue` (a `*KB Review*` buffer of
+  `file:line: class node -> target` lines), `(kb-review-queue)`, the
+  `kb_review_queue` tool, and `needs_review` in `kb_sync_status`. The hook
+  `kb-check-findings` runs when a check finds something new.
 
 ### From the shell: `mae check` and `mae org`
 
@@ -151,7 +160,18 @@ Both read an org directory directly, with no registration, store or daemon, and
 are hermetic: no user configuration, `init.scm`, registry, GUI or network.
 
 - `mae check --kb-dir DIR` runs the KB checks of ADR-121 D6 (today `dangling`)
-  and prints findings as JSONL.
+  and prints findings as JSONL. With `--from ID [--path SPEC]` it checks only
+  the links written in the nodes within reach of ID (ADR-121 Amendment 4):
+  `--path "over * depth 3"` walks every link to three hops (`*` is every
+  relation, plain `[[id:]]` links included; the default is `over * depth 1`),
+  and `over * inverse depth 1` checks the nodes that link *to* ID. Each finding
+  names the file and line of the link. A scoped run also prints on stderr the
+  nodes checked, a corpus digest (the files read) and the report digest
+  (SHA-256 of stdout), so two runs can be compared byte for byte.
+  Exit codes, for a gate: **0** clean; **1** an error finding; **3** no error,
+  but a walk ran out of budget (`not-evaluated`: incomplete, so not a pass);
+  **2** the check could not run (a bad directory, path or start, an unreadable
+  file), with nothing on stdout.
 - `mae org SUBCOMMAND --dir DIR [--rev REV] [--format jsonl|text]` answers
   questions about an org tree that MAE may not have registered: a git
   worktree, a scratch directory, or the tree as it was at a past revision.

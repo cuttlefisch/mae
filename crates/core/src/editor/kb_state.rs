@@ -291,6 +291,12 @@ pub struct KbContext {
     pub rescan_after_catch_up: HashSet<String>,
     /// Run the startup catch-up at all (`kb_startup_catch_up`).
     pub startup_catch_up: bool,
+    /// Check the links near every KB write (`kb_check_on_change`, ADR-121
+    /// Amendment 4 E3). The agent cannot change it (principle #16).
+    pub check_on_change: bool,
+    /// The review queue: broken links found near a change, per KB (instance
+    /// uuid, `""` = the primary KB). See `kb_ops/review.rs`.
+    pub review: std::collections::BTreeMap<String, Vec<mae_kb::check::near::NearFinding>>,
     /// KB watcher: cumulative statistics.
     pub watcher_stats: KbWatcherStats,
     /// Active capture state (org-roam C-c C-c / C-c C-k flow).
@@ -820,6 +826,8 @@ impl KbContext {
             catch_up_tx: None,
             rescan_after_catch_up: HashSet::new(),
             startup_catch_up: true,
+            check_on_change: true,
+            review: Default::default(),
             watcher_stats: KbWatcherStats::default(),
             capture_state: None,
             ai_visited_ids: HashSet::new(),

@@ -19,7 +19,7 @@ fn org_files(root: &Path) -> Vec<PathBuf> {
     crate::org_tree::org_files(root)
 }
 
-fn relative(root: &Path, p: &Path) -> String {
+pub(crate) fn relative(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .unwrap_or(p)
         .components()
@@ -31,12 +31,28 @@ fn relative(root: &Path, p: &Path) -> String {
 /// Every `dangling` finding in the KB at `root`. An unreadable file is an
 /// error (the tool could not run), never a silently smaller KB.
 pub fn dangling(root: &Path) -> Result<Vec<Finding>, String> {
+    let texts = read_kb(root)?;
+    Ok(problem_findings(root, &texts, link_problems(&texts)))
+}
+
+/// The KB's files and their text, in walk order. An unreadable file is an
+/// error, never a silently smaller KB.
+pub(crate) fn read_kb(root: &Path) -> Result<Vec<(PathBuf, String)>, String> {
     let mut texts = Vec::new();
     for p in org_files(root) {
         let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         texts.push((p, text));
     }
-    Ok(link_problems(&texts)
+    Ok(texts)
+}
+
+/// `dangling`/`ambiguous-target` findings for `problems` found in `texts`.
+pub(crate) fn problem_findings(
+    root: &Path,
+    texts: &[(PathBuf, String)],
+    problems: Vec<LinkProblem>,
+) -> Vec<Finding> {
+    problems
         .into_iter()
         .map(|b| {
             let (path, text) = &texts[b.file];
@@ -70,7 +86,7 @@ pub fn dangling(root: &Path) -> Result<Vec<Finding>, String> {
                 suppressed: false,
             }
         })
-        .collect())
+        .collect()
 }
 
 /// A link that names no node of the files it was read with.

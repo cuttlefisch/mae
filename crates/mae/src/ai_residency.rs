@@ -319,7 +319,11 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         // (root included, for kb_graph), per-KB report (for kb_health), or
         // already-open-graph-buffer state (for kb_graph_view_state) for the
         // seed exemption (#361) ---
-        "kb_graph" | "kb_health" | "kb_graph_view_state" => UnscopedFederatedContentFilterable,
+        // kb_review_queue: the queue spans every KB; its impl drops a
+        // restricted KB's findings for a non-local requester.
+        "kb_graph" | "kb_health" | "kb_graph_view_state" | "kb_review_queue" => {
+            UnscopedFederatedContentFilterable
+        }
 
         // --- NonContent: pure view/camera-state manipulation of an
         // already-rendered graph scene (no new cross-KB content fetched by
@@ -410,6 +414,7 @@ const SENSITIVE_SCHEME_KB_PRIMITIVES: &[&str] = &[
     "kb-block-count",
     "kb-pending",
     "kb-compose-meta",
+    "kb-review-queue",
 ];
 
 /// If `code` references any [`SENSITIVE_SCHEME_KB_PRIMITIVES`] name, return it
@@ -1518,6 +1523,27 @@ mod tests {
             matches!(decision, ResidencyDecision::Deny(_)),
             "eval_scheme calling kb-graph-view-state must be denied when primary is \
              restricted, got: {decision:?}"
+        );
+    }
+
+    /// The review queue names node ids and link targets in every KB, so the
+    /// Scheme route is refused like the other KB readers; the tool filters.
+    #[test]
+    fn eval_scheme_denies_the_review_queue_and_the_tool_is_filterable() {
+        let editor = editor_with_restricted_primary();
+        let decision = check_kb_residency(
+            &editor,
+            "eval_scheme",
+            &serde_json::json!({"code": "(kb-review-queue)"}),
+            Some("claude"),
+        );
+        assert!(
+            matches!(decision, ResidencyDecision::Deny(_)),
+            "{decision:?}"
+        );
+        assert_eq!(
+            classify_kb_tool("kb_review_queue"),
+            Some(ToolResidencyShape::UnscopedFederatedContentFilterable)
         );
     }
 

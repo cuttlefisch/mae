@@ -124,7 +124,12 @@ pub const PERMISSION_TIER_OPTION: &str = "ai_tier";
 /// `babel_confirm = false` and a wide `babel_trust_paths` each turn "every
 /// `:eval yes` block in a file you open asks first" into "runs silently" —
 /// arbitrary code execution from any org file the agent can arrange to open.
-const NON_AI_AUTHORITY_OPTIONS: &[&str] = &["babel_confirm", "babel_trust_paths"];
+///
+/// `kb_check_on_change` decides whether an agent's KB writes are checked and
+/// their broken links reported (ADR-121 Amendment 4 E3): a check the agent
+/// can switch off bounds nothing (principle #16, as D12's suppressions).
+const NON_AI_AUTHORITY_OPTIONS: &[&str] =
+    &["babel_confirm", "babel_trust_paths", "kb_check_on_change"];
 
 /// `ai_*` options that are ordinary configuration — the *exceptions* to the
 /// default-escalate rule below.
