@@ -220,6 +220,7 @@ impl Editor {
         lines.push(format!("   Upserted: {}", stats.events_upserted));
         lines.push(format!("   Removed: {}", stats.events_removed));
         lines.push(format!("   Suppressed: {}", stats.events_suppressed));
+        lines.push(format!("   Unreadable: {}", stats.events_unreadable));
         lines.push(format!("   Reimports total: {}", stats.reimports_total));
         lines.push(format!("   Errors: {}", stats.errors));
 

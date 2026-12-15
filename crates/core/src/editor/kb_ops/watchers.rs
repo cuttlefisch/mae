@@ -415,6 +415,7 @@ impl Editor {
                 Err(e) => {
                     tracing::debug!(path = %path.display(), error = %e,
                         "KB watcher: file unreadable, change skipped");
+                    self.kb.watcher_stats.events_unreadable += 1;
                     return WatchedUpsert::Skipped;
                 }
             },

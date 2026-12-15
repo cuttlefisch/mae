@@ -49,6 +49,9 @@ pub struct KbWatcherStats {
     pub suppressed_timebox: u64,
     /// Events suppressed by write-guard (MAE-initiated writes).
     pub events_suppressed: u64,
+    /// Upserts skipped because the file could not be read (mid-write, or not
+    /// UTF-8): nothing is retracted for them.
+    pub events_unreadable: u64,
     /// Total reimport calls from all sources (save, watcher, explicit).
     pub reimports_total: u64,
     /// Watcher errors encountered.

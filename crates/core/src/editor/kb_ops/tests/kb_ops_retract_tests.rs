@@ -97,9 +97,13 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
 
     std::fs::remove_file(dir.path().join("notes/n.org")).unwrap();
     std::fs::remove_file(dir.path().join("solo.org")).unwrap();
-    let control = drain_until(&mut editor, |e| stored_body(e, &uuid, "n:solo").is_none());
-    assert!(control, "control: a deleted file's own id must go");
-    drain_until(&mut editor, |_| false);
+    let control = drain_until(&mut editor, |e| {
+        stored_body(e, &uuid, "n:solo").is_none() && e.kb.watcher_stats.events_removed >= 2
+    });
+    assert!(
+        control,
+        "control: both removals must arrive, and the lone id go"
+    );
 
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),
@@ -207,7 +211,8 @@ fn an_unreadable_file_retracts_nothing() {
         stored_body(e, &uuid, "n:shared").as_deref() == Some("edited")
     });
     assert!(control, "control: the readable edit must land");
-    drain_until(&mut editor, |_| false);
+    let skipped = drain_until(&mut editor, |e| e.kb.watcher_stats.events_unreadable >= 1);
+    assert!(skipped, "the unreadable file's event never arrived");
 
     assert!(stored_body(&editor, &uuid, "n:solo").is_some());
 }

@@ -58,3 +58,26 @@ file = "crates/core/src/editor/kb_ops/registry.rs"
 find = '''                .filter(|p| p.is_file())
                 .collect();'''
 replace = '''                .collect();'''
+
+[[mutant]]
+id = "kb-retract/pass-rereads-through-ingest"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node)"
+ref = "a dropped id takes a declaring file's text; that file is not re-ingested as a whole"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            take_text_from(store, (kb, report, seen_ids), &path, &wanted)?;'''
+replace = '''            let c = std::fs::read_to_string(&path).unwrap_or_default();
+            ingest_parsed_file(store, (kb, report, seen_ids), &path, &source_content_hash(&c), crate::org_ingest::parse_file(&c))?;'''
+
+[[mutant]]
+id = "kb-retract/pass-trusts-fast-pathed-records"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node)"
+ref = "an id an unchanged file's record lists still takes that file's text"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''        .filter(|id| !parsed.contains(id))'''
+replace = '''        .filter(|id| !parsed.contains(id) && !seen_ids.contains(id))'''
