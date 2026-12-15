@@ -94,7 +94,7 @@ fn from_file_sets_the_source_and_marks_only_a_private_file() {
 }
 
 #[test]
-fn a_private_file_tag_marks_every_node_and_a_heading_tag_does_not() {
+fn a_private_file_tag_marks_every_node_and_a_heading_tag_only_its_heading() {
     // The file's drawer comes first, or it is not the file node's.
     let tagged = ":PROPERTIES:\n:ID: n:file\n:END:\n#+filetags: :work:Private:\n#+title: F\n\n\
                   * Child\n:PROPERTIES:\n:ID: n:child\n:END:\ntext\n";
@@ -102,10 +102,34 @@ fn a_private_file_tag_marks_every_node_and_a_heading_tag_does_not() {
     assert_eq!(nodes.len(), 2);
     assert!(nodes.iter().all(is_private), "{nodes:?}");
 
-    // Only the file's tags make it private: a heading's own tag is a tag.
+    // A heading's own tag makes that heading private, and not its file's node.
     let heading = ":PROPERTIES:\n:ID: n:file\n:END:\n#+title: F\n\n\
                    * Child :private:\n:PROPERTIES:\n:ID: n:child\n:END:\ntext\n";
-    assert!(!crate::org_ingest::parse_nodes(heading)
+    let private: Vec<(String, bool)> = crate::org_ingest::parse_nodes(heading)
         .iter()
-        .any(is_private));
+        .map(|n| (n.id.clone(), is_private(n)))
+        .collect();
+    assert_eq!(
+        private,
+        [("n:file".to_string(), false), ("n:child".to_string(), true)]
+    );
+}
+
+/// A `private` tag, the node's own or its file's, makes it private by itself,
+/// and outranks a `public` mark: the more private reading wins.
+#[test]
+fn a_private_tag_makes_a_node_private_whatever_its_mark() {
+    for (tags, mark, private) in [
+        (vec!["PRIVATE"], None, true),
+        (vec!["work", "private"], Some("public"), true),
+        (vec!["privately"], None, false),
+        (vec![], Some("public"), false),
+    ] {
+        let mut n = node_with(&[]);
+        n.tags = tags.iter().map(|t| t.to_string()).collect();
+        if let Some(m) = mark {
+            n.properties.insert(VISIBILITY_KEY.into(), m.into());
+        }
+        assert_eq!(is_private(&n), private, "{tags:?} {mark:?}");
+    }
 }

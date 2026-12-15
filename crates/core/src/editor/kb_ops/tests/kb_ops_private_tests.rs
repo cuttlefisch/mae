@@ -87,3 +87,28 @@ fn the_person_may_make_their_note_public() {
         .unwrap();
     assert!(!private(&editor, "n:secret"));
 }
+
+/// A `private` tag makes a note private by itself, so an agent may not drop
+/// the tag either; the note keeps it and its text.
+#[test]
+fn an_agent_cannot_remove_the_private_tag() {
+    let (mut editor, _dirs) = editor_with_notes();
+    editor
+        .kb_update_node(
+            "n:open",
+            None,
+            None,
+            Some(vec!["Private".into(), "x".into()]),
+        )
+        .unwrap();
+    assert!(
+        private(&editor, "n:open"),
+        "fixture: the tag alone makes it private"
+    );
+    editor.ai.ai_dispatch_depth = 1;
+    let r = editor.kb_update_node("n:open", None, Some("agent text"), Some(vec!["x".into()]));
+    assert!(r.is_err(), "{r:?}");
+    let n = editor.kb.primary.get("n:open").unwrap();
+    assert!(is_private(n));
+    assert_eq!(n.body, "text of n:open");
+}

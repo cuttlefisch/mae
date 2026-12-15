@@ -30,7 +30,7 @@ replace = '''    if unstamped {'''
 id = "kb-private/file-tag-ignored"
 runner = "editor"
 targets = ["-p", "mae-kb", "--lib"]
-filter = "test(a_private_file_tag_marks_every_node_and_a_heading_tag_does_not)"
+filter = "test(a_private_file_tag_marks_every_node_and_a_heading_tag_only_its_heading)"
 ref = "a :private: file tag marks every node of its file"
 [[mutant.edit]]
 file = "shared/kb/src/org_ingest.rs"
@@ -172,5 +172,27 @@ filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
 ref = "the store's private rows are what the property rule says"
 [[mutant.edit]]
 file = "shared/kb/src/cozo_store/private_text.rs"
-find = '''            if !crate::privacy::properties_private(&props) {'''
+find = '''            if !crate::privacy::fields_private(&props, &tags) {'''
 replace = '''            if true {'''
+
+[[mutant]]
+id = "kb-private/tag-alone-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_private_tag_makes_a_node_private_whatever_its_mark)"
+ref = "a private tag makes a node private by itself, for the editor and the daemon alike"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    properties_private(properties) || tags_make_private(tags)'''
+replace = '''    properties_private(properties) || (tags_make_private(tags) && false)'''
+
+[[mutant]]
+id = "kb-private/store-skips-tagged-rows"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_tagged_private_is_withheld)"
+ref = "the store's private rows include a node private by its tag alone"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/private_text.rs"
+find = '''                       str_includes(lowercase(tags_json), "private"))"#,'''
+replace = '''                       false)"#,'''

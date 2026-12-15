@@ -66,9 +66,21 @@ impl Audience {
     }
 }
 
-/// Whether `node` is private.
+/// Whether `node` is private: by its mark, or by a `private` tag of its own
+/// or of its file (a node's tags are its file's tags, then its own). The tag
+/// counts by itself so that a reader holding only the node, the daemon
+/// among them, needs no stamp to agree.
 pub fn is_private(node: &Node) -> bool {
-    properties_private(&node.properties)
+    fields_private(&node.properties, &node.tags)
+}
+
+/// [`is_private`] for a reader that has a node's fields without the node (a
+/// store row, a CRDT document): the one rule.
+pub fn fields_private(
+    properties: &std::collections::HashMap<String, String>,
+    tags: &[String],
+) -> bool {
+    properties_private(properties) || tags_make_private(tags)
 }
 
 /// Whether a node with these properties is private: the one rule, for a

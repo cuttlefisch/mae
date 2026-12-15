@@ -68,7 +68,7 @@ fn fixture(org: &Path) {
     .unwrap();
     // Says "private" in its text, and is not.
     std::fs::write(org.join("c.org"), note("n:c", "a private matter, in prose")).unwrap();
-    // A heading's own tag is a tag, not the file's.
+    // A heading's own tag makes that heading private, not its file's node.
     std::fs::write(
         org.join("d.org"),
         format!(
@@ -81,7 +81,7 @@ fn fixture(org: &Path) {
     std::fs::write(org.join("e.org"), note("n:e", "plain")).unwrap();
 }
 
-const PRIVATE: [&str; 4] = ["n:a", "n:a-child", "n:a-public", "n:b"];
+const PRIVATE: [&str; 5] = ["n:a", "n:a-child", "n:a-public", "n:b", "n:d-child"];
 
 #[test]
 fn a_full_pass_marks_the_private_files_nodes_and_no_others() {
@@ -112,8 +112,8 @@ fn a_full_pass_marks_the_private_files_nodes_and_no_others() {
         ]
     );
     assert_eq!(stored_private(&store), PRIVATE);
-    assert_eq!(mem_private(&kb, &PRIVATE), [true; 4]);
-    for public in ["n:c", "n:d", "n:d-child", "n:e"] {
+    assert_eq!(mem_private(&kb, &PRIVATE), [true; 5]);
+    for public in ["n:c", "n:d", "n:e"] {
         assert!(kb.get(public).is_some_and(|n| !is_private(n)), "{public}");
     }
     assert!(is_stamped(&store).unwrap());
@@ -137,15 +137,18 @@ fn an_old_store_is_marked_by_its_next_sync_without_a_full() {
     let store = crate::CozoKbStore::open_mem().unwrap();
     ingest(org.path(), &store, IngestMode::Full);
     as_written_before_the_mark(&store);
-    assert!(
-        stored_private(&store).is_empty(),
+    // The old shape holds no mark: only what its tags make private, which
+    // a store always kept. The file named private is what the stamp is for.
+    assert_eq!(
+        stored_private(&store),
+        ["n:b", "n:d-child"],
         "the old shape holds no mark"
     );
     assert!(!is_stamped(&store).unwrap());
 
     let (kb, report) = ingest(org.path(), &store, IngestMode::Sync);
     assert_eq!(stored_private(&store), PRIVATE);
-    assert_eq!(mem_private(&kb, &PRIVATE), [true; 4]);
+    assert_eq!(mem_private(&kb, &PRIVATE), [true; 5]);
     assert!(is_stamped(&store).unwrap());
     // The fast path ran for the file that cannot be private, so the test is
     // of the pass as it really runs, not of a pass that re-read everything.
@@ -154,7 +157,7 @@ fn an_old_store_is_marked_by_its_next_sync_without_a_full() {
     // Stamped, the next pass trusts its rows again, and they hold the mark.
     let (kb, report) = ingest(org.path(), &store, IngestMode::Sync);
     assert_eq!(report.nodes_updated, 0, "{report:?}");
-    assert_eq!(mem_private(&kb, &PRIVATE), [true; 4]);
+    assert_eq!(mem_private(&kb, &PRIVATE), [true; 5]);
 }
 
 #[cfg(unix)]

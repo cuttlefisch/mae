@@ -22,16 +22,17 @@ pub struct PrivateText {
 }
 
 impl CozoKbStore {
-    /// Every private node, with its text. The property is matched without
-    /// case in the stored JSON first, then decoded and checked by the one
-    /// rule (`privacy::properties_private`), so a key that merely mentions
-    /// the word is not taken for the mark.
+    /// Every private node, with its text. The mark or the tag is matched
+    /// without case in the stored JSON first, then decoded and checked by the
+    /// one rule (`privacy::fields_private`), so a key or a tag that merely
+    /// mentions the word is not taken for it.
     pub fn private_texts(&self) -> Result<Vec<PrivateText>, KbStoreError> {
         let rows = self
             .run_immut(
-                r#"?[id, title, body, aliases_json, properties_json] :=
-                    *nodes{id, title, body, aliases_json, properties_json},
-                    str_includes(lowercase(properties_json), "mae_visibility")"#,
+                r#"?[id, title, body, aliases_json, properties_json, tags_json] :=
+                    *nodes{id, title, body, aliases_json, properties_json, tags_json},
+                    or(str_includes(lowercase(properties_json), "mae_visibility"),
+                       str_includes(lowercase(tags_json), "private"))"#,
             )
             .map_err(cozo_err)?
             .rows;
@@ -40,7 +41,8 @@ impl CozoKbStore {
             let s = |i: usize| r.get(i).and_then(|v| v.get_str()).unwrap_or("").to_string();
             let props: std::collections::HashMap<String, String> =
                 serde_json::from_str(&s(4)).unwrap_or_default();
-            if !crate::privacy::properties_private(&props) {
+            let tags: Vec<String> = serde_json::from_str(&s(5)).unwrap_or_default();
+            if !crate::privacy::fields_private(&props, &tags) {
                 continue;
             }
             out.push(PrivateText {

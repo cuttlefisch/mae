@@ -52,3 +52,13 @@ fn an_unstamped_kb_is_checked_against_its_files() {
     }]);
     assert!(g.withhold(false, BODY).is_some());
 }
+
+/// A note private by its tag alone, with no mark, is withheld too.
+#[test]
+fn a_note_tagged_private_is_withheld() {
+    let store = Arc::new(CozoKbStore::open_mem().unwrap());
+    let n = Node::new("tagged-note-0001", "Tagged", NodeKind::Note, BODY)
+        .with_tags(vec!["private".to_string()]);
+    store.insert_node(&n).unwrap();
+    assert!(guard_over(store).withhold(false, BODY).is_some());
+}
