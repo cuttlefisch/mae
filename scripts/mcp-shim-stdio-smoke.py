@@ -67,10 +67,8 @@ def main(shim_path):
         print(f"tools/list OK — {len(tools)} tools")
         # K2 (post-ship quality pass): tools/list is tiered (Core +
         # request_tools/search_tools) by default. kb_search and kb_get are
-        # Core (the instructions name kb_get); kb_health is the Extended
-        # example and is deliberately NOT expected here. (kb_list was the
-        # example until it moved to Core, R6 of
-        # docs/research/126-agent-tool-usage-study.md.)
+        # Core (the instructions name kb_get); kb_list is the Extended
+        # example and is deliberately NOT expected here.
         kb_search_context = next(
             (t for t in tools if t["name"] == "kb_search_context"), None
         )
@@ -86,8 +84,8 @@ def main(shim_path):
         )
         for core in ("kb_search", "kb_get"):
             assert any(t["name"] == core for t in tools), f"{core} (Core-tier) missing from tools/list"
-        assert not any(t["name"] == "kb_health" for t in tools), (
-            "kb_health is Extended-tier and must not be pre-listed under K2's tiered default"
+        assert not any(t["name"] == "kb_list" for t in tools), (
+            "kb_list is Extended-tier and must not be pre-listed under K2's tiered default"
         )
 
         # 4. tools/call: introspect (a safe, always-available read tool)
@@ -145,15 +143,15 @@ def main(shim_path):
                 "method": "tools/call",
                 "params": {
                     "name": "request_tools",
-                    "arguments": {"tools": "kb_health"},
+                    "arguments": {"tools": "kb_list"},
                 },
             }
         )
         resp = recv()
         assert resp is not None and "error" not in resp, f"tools/call request_tools failed: {resp}"
         text = resp["result"]["content"][0]["text"]
-        assert "kb_health" in text and "input_schema" in text, (
-            f"request_tools must return kb_health's full definition (with schema), got: {text}"
+        assert "kb_list" in text and "input_schema" in text, (
+            f"request_tools must return kb_list's full definition (with schema), got: {text}"
         )
         print("tools/call(request_tools) OK — Extended-tier tool discoverable with a usable schema")
 

@@ -198,10 +198,6 @@ impl CommandRegistry {
         reg.register_builtin("move-display-line-end", "Move to end of display line (g$)");
         reg.register_builtin("move-to-first-line", "Move cursor to first line");
         reg.register_builtin("move-to-last-line", "Move cursor to last line");
-        reg.register_builtin(
-            "goto-line",
-            "Move cursor to line N, 1-based (:goto-line N; past the end goes to the last line)",
-        );
         reg.register_builtin("move-word-forward", "Move to start of next word (w)");
         reg.register_builtin("move-word-backward", "Move to start of previous word (b)");
         reg.register_builtin("move-word-end", "Move to end of word (e)");

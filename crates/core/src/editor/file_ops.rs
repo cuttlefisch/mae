@@ -1387,10 +1387,33 @@ impl Editor {
         if idx >= self.buffers.len() {
             return;
         }
-        // One rule for every caller (see `auto_revert`): a clean buffer is
-        // reloaded (or, with `auto_revert` off, the user is asked), a dirty or
-        // shared one is reported and never reloaded.
-        self.apply_disk_change(idx);
+        if !self.buffers[idx].check_disk_changed() {
+            return;
+        }
+        let name = self.buffers[idx].name.clone();
+        if self.buffers[idx].modified {
+            // ADR-024's own motivating example (issue #79): a plain
+            // set_status here is a clobberable, easy-to-miss single line —
+            // exactly the failure mode the notification bus exists to
+            // close. Routed onto it instead, mirroring the existing
+            // dispatch/collab.rs precedent.
+            self.notify(
+                crate::notifications::Notification::warning(
+                    "file",
+                    format!("{name} changed on disk"),
+                )
+                .body("This buffer has unsaved changes — the external edit was NOT applied.")
+                .key(format!("file-changed-on-disk:{name}")),
+            );
+            self.fire_hook("file-changed-on-disk");
+        } else {
+            // Prompt user instead of silently reloading
+            let question = format!("{} changed on disk. Reload? (y/n)", name);
+            self.mini_dialog = Some(crate::command_palette::MiniDialogState::confirm(
+                question,
+                crate::command_palette::MiniDialogContext::RevertBuffer { buf_idx: idx },
+            ));
+        }
     }
 
     pub fn open_file(&mut self, path: impl AsRef<Path>) {

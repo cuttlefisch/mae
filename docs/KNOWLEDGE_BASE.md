@@ -145,42 +145,6 @@ Registered 'MyNotes': 2,342 nodes, 4,891 links
 - `:kb-health` — orphan nodes, broken links, namespace distribution.
 - Health metrics are also reported automatically after `:kb-register` and `:kb-reimport`.
 
-### From the shell: `mae check` and `mae org`
-
-Both read an org directory directly, with no registration, store or daemon, and
-are hermetic: no user configuration, `init.scm`, registry, GUI or network.
-
-- `mae check --kb-dir DIR` runs the KB checks of ADR-121 D6 (today `dangling`)
-  and prints findings as JSONL.
-- `mae org SUBCOMMAND --dir DIR [--rev REV] [--format jsonl|text]` answers
-  questions about an org tree that MAE may not have registered: a git
-  worktree, a scratch directory, or the tree as it was at a past revision.
-
-| Subcommand | Prints, one JSON object per line |
-|---|---|
-| `search PATTERN [--regex] [--context N] [--limit N]` | every matching line, in file order (never ranked): `file`, `line`, `text`, `before`, `after`, and the enclosing node's `node_id` and `node_title`. With `--limit`, a last line `{"truncated": true, "matches": N}` gives the total. |
-| `get ID` | the node: `id`, `title`, `file`, `line_start`, `line_end`, `kind`, `tags`, `properties`, `body` |
-| `links-to ID` | every link to the node (`[[id:ID]]`, `[[id:ID][desc]]`, and the rest of the KB link grammar): `src_id`, `src_title`, `file`, `line`, `text` |
-| `links-check` | `{file, line, target}` for each link to an id that no file declares, and `{duplicate_id, files}` for each id declared more than once |
-| `probe` | `files`, `nodes`, `links`, `duplicate_ids`, and `excluded_files`, the `.org` files the scope rule leaves out |
-
-**Which files.** The KB scope rule (`mae_kb::org_tree`): `.org` files under DIR
-that are not hidden and not gitignored by a `.gitignore` at or below DIR. A
-`.maeignore` file (gitignore syntax) overrides it, so `!scratch/` brings back
-a gitignored directory. This keeps scratch copies and agents' worktrees inside
-a KB root from appearing as duplicates of every note.
-
-**`--rev REV`** reads DIR as it is at a git revision (a commit, branch or tag;
-not `REV:path`, since `--dir` gives the path). The revision's org and ignore
-files are copied into a temporary directory that is deleted afterwards; the
-working tree, index and HEAD are never touched. DIR must exist in the working
-tree, and the repository read is the one containing DIR.
-
-**Exit codes.** 0: ran, nothing to report. 1: `links-check` found something.
-2: a usage or I/O error, an unknown revision, or `get` found an id declared
-more than once (every copy is still printed, never one picked silently).
-Diagnostics go to stderr; stdout carries only the answer.
-
 ## AI Integration
 
 The AI agent uses the same tools as the manual and KB:

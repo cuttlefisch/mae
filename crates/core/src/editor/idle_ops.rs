@@ -41,7 +41,6 @@ impl Editor {
         if idle_ms >= self.kb_preview_idle_delay {
             needs_redraw |= self.maybe_show_kb_preview_popup();
         }
-        needs_redraw |= self.auto_revert_visible_buffers();
         needs_redraw
     }
 

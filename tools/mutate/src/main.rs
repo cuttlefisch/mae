@@ -14,6 +14,9 @@
 //!                                           those that wrap built once
 //!                                           (src/schemata.rs), the rest each
 //!                                           built alone
+//!   mae-mutate require --base REF           a changed guarded file comes with
+//!                                           a new or changed mutant in it
+//!                                           (mutants/guarded.toml)
 //! selection: --area A, --only ID[,ID], --since REF, --shard i/N (repeatable
 //! where it makes sense; --root DIR overrides the repository root).
 
@@ -22,6 +25,7 @@ mod exec;
 mod filters;
 mod git;
 mod journal;
+mod require;
 mod results;
 mod run;
 mod schemata;
@@ -37,6 +41,7 @@ enum Cmd {
     Check,
     List,
     Run,
+    Require,
 }
 
 struct Args {
@@ -46,6 +51,8 @@ struct Args {
     fresh: bool,
     /// Off: every mutant built alone, as before #1247.
     no_schemata: bool,
+    /// `require`'s base: the branch the change is compared with.
+    base: Option<String>,
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -55,6 +62,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         sel: Selection::default(),
         fresh: false,
         no_schemata: false,
+        base: None,
     };
     let mut cmd = None;
     let mut it = argv.iter();
@@ -64,6 +72,8 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--check" | "check" => cmd = Some(Cmd::Check),
             "list" => cmd = Some(Cmd::List),
             "run" => cmd = Some(Cmd::Run),
+            "require" => cmd = Some(Cmd::Require),
+            "--base" => a.base = Some(value()?),
             "--root" => a.root = Some(PathBuf::from(value()?)),
             "--area" => a.sel.areas.push(value()?),
             "--only" => a.sel.only.extend(value()?.split(',').map(str::to_string)),
@@ -74,7 +84,10 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
-    a.cmd = cmd.ok_or("expected --check, list or run")?;
+    a.cmd = cmd.ok_or("expected --check, list, run or require")?;
+    if (a.cmd == Cmd::Require) != a.base.is_some() {
+        return Err("require takes --base REF, and only require does".into());
+    }
     Ok(a)
 }
 
@@ -93,7 +106,7 @@ fn main() -> ExitCode {
             }
         },
         Err(e) => {
-            eprintln!("mae-mutate: {e}\nusage: mae-mutate [--root DIR] (--check | list | run) [--area A] [--only ID,..] [--since REF] [--shard i/N] [--fresh] [--no-schemata]");
+            eprintln!("mae-mutate: {e}\nusage: mae-mutate [--root DIR] (--check | list | run | require --base REF) [--area A] [--only ID,..] [--since REF] [--shard i/N] [--fresh] [--no-schemata]");
             2
         }
     };
@@ -119,6 +132,10 @@ fn real_main(args: Args) -> Result<u8, Stop> {
     let problems = config::check_structure(&root, &lists);
     if !problems.is_empty() {
         return Err(Stop::Error(problems.join("\n")));
+    }
+    if args.cmd == Cmd::Require {
+        let base = args.base.as_deref().unwrap_or_default();
+        return Ok(require::run(&root, base, &lists.mutants)?);
     }
     let selected = select::select(&root, &lists.mutants, &args.sel)?;
     let anchors = config::check_anchors(&root, &selected);
@@ -162,6 +179,7 @@ fn real_main(args: Args) -> Result<u8, Stop> {
             }
             Ok(0)
         }
+        Cmd::Require => unreachable!("returned before selection"),
         Cmd::Run => {
             exec::check_queue()?;
             run::run(

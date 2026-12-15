@@ -13,6 +13,10 @@ All notable changes to this project will be documented in this file.
 - *(research)* Event-driven refresh prior art, and the editor/agent backlog ([470d8d0](https://github.com/cuttlefisch/mae/commit/470d8d0e42ebe3da6cc6d2b887446acded48e843))
 - *(research)* Which copy of a node MAE serves, and the watcher's dropped events ([e44ff0c](https://github.com/cuttlefisch/mae/commit/e44ff0cbe3a9460a12fc36f5070d254c3400d8c0))
 
+### Miscellaneous
+
+- Bump version to 0.14.311 ([6a1f29c](https://github.com/cuttlefisch/mae/commit/6a1f29ce7bda4d5235b374a21950308cd1908cc0))
+
 ### Ai
 
 - Advertise the KB reads agents need; cap search_tools descriptions ([8f0b3db](https://github.com/cuttlefisch/mae/commit/8f0b3db2d407b89e11d955c31e255fd23a4c68f4))
