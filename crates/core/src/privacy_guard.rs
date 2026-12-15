@@ -104,6 +104,23 @@ impl PrivacyGuard {
     }
 }
 
+impl PrivacyGuard {
+    /// The ids of every private note the stores hold, or an error when one
+    /// could not be read (a caller offering notes then offers none).
+    pub fn private_ids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        let stores = self
+            .stores
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut ids = std::collections::BTreeSet::new();
+        for s in &stores {
+            ids.extend(private_texts_of(s)?.into_iter().map(|t| t.id));
+        }
+        Ok(ids)
+    }
+}
+
 /// Whether a client's model runs on this machine: it proved who it is
 /// (`psk_authenticated`) and declared a local provider.
 pub fn client_is_local(psk_authenticated: bool, declared_provider: Option<&str>) -> bool {

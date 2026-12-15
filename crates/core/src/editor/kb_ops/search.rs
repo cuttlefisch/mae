@@ -32,6 +32,41 @@ pub struct QueryVector<'a> {
 
 impl Editor {
     /// Collect all KB node (id, title) pairs from local + federated instances.
+    /// The notes `kb-insert-link` offers: every note but a private one,
+    /// unless the note being written in is itself private. A link writes its
+    /// target's title into the linking note's text, where it is stored,
+    /// synced, indexed and kept in history; a private title must never reach
+    /// a note that is not private by that path (design: private notes).
+    /// Fail-closed: when the private notes cannot be read, none is offered.
+    pub fn kb_link_candidates(&mut self) -> Result<Vec<(String, String)>, String> {
+        self.privacy_guard_sync();
+        let pairs = self.kb_all_node_pairs();
+        if self.active_note_is_private() {
+            return Ok(pairs);
+        }
+        let private = self.kb.privacy_guard.private_ids()?;
+        Ok(pairs
+            .into_iter()
+            .filter(|(id, _)| !private.contains(id))
+            .collect())
+    }
+
+    /// Whether the buffer being edited is a private note: its file's name or
+    /// its file tags make it private. A heading made private inside a public
+    /// file does not count, so a link from it offers fewer notes, never more.
+    fn active_note_is_private(&self) -> bool {
+        let buf = self.active_buffer();
+        if buf
+            .file_path()
+            .is_some_and(mae_kb::privacy::path_is_private)
+        {
+            return true;
+        }
+        // Every node of the file private: what a `:private:` file tag makes.
+        let nodes = mae_kb::org_ingest::parse_nodes(&buf.text());
+        !nodes.is_empty() && nodes.iter().all(mae_kb::privacy::is_private)
+    }
+
     pub fn kb_all_node_pairs(&self) -> Vec<(String, String)> {
         if let Some(q) = self.kb.query_layer() {
             let mut pairs = q.id_title_pairs(None).unwrap_or_else(|e| {

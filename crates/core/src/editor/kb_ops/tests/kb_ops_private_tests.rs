@@ -112,3 +112,58 @@ fn an_agent_cannot_remove_the_private_tag() {
     assert!(is_private(n));
     assert_eq!(n.body, "text of n:open");
 }
+
+/// `kb-insert-link` writes its target's title into the linking note, so a
+/// private note is offered only from a note that is itself private.
+#[test]
+fn a_private_note_is_offered_as_a_link_target_only_from_a_private_note() {
+    let (mut editor, dirs) = editor_with_notes();
+    // Through the command the person runs, so its wiring is what is tested.
+    let ids = |e: &mut Editor| -> Vec<String> {
+        e.command_palette = None;
+        assert!(e.dispatch_builtin("kb-insert-link"));
+        let palette = e.command_palette.as_ref().expect("the picker opened");
+        palette.entries.iter().map(|x| x.name.clone()).collect()
+    };
+    let from_scratch = ids(&mut editor);
+    assert!(
+        from_scratch.contains(&"n:open".to_string()),
+        "{from_scratch:?}"
+    );
+    assert!(
+        !from_scratch.contains(&"n:secret".to_string()),
+        "{from_scratch:?}"
+    );
+
+    let public = dirs.path().join("public.org");
+    std::fs::write(
+        &public,
+        ":PROPERTIES:\n:ID: n:public\n:END:\n#+title: Public\n\nText.\n",
+    )
+    .unwrap();
+    editor.open_file(&public);
+    assert!(
+        !ids(&mut editor).contains(&"n:secret".to_string()),
+        "from a public file"
+    );
+
+    let tagged = dirs.path().join("tagged.org");
+    std::fs::write(
+        &tagged,
+        ":PROPERTIES:\n:ID: n:tagged\n:END:\n#+title: Tagged\n#+filetags: :private:\n\nText.\n",
+    )
+    .unwrap();
+    editor.open_file(&tagged);
+    assert!(
+        ids(&mut editor).contains(&"n:secret".to_string()),
+        "from a private-tagged file"
+    );
+
+    let named = dirs.path().join("minutes.private.org");
+    std::fs::write(&named, "#+title: Minutes\n\nText.\n").unwrap();
+    editor.open_file(&named);
+    assert!(
+        ids(&mut editor).contains(&"n:secret".to_string()),
+        "from a *.private.org file"
+    );
+}

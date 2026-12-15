@@ -185,3 +185,36 @@ ref = "the store's private rows include a node private by its tag alone"
 file = "shared/kb/src/cozo_store/private_text.rs"
 find = '''                       str_includes(lowercase(tags_json), "private"))"#,'''
 replace = '''                       false)"#,'''
+
+[[mutant]]
+id = "kb-private/link-picker-offers-private"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "kb-insert-link offers a private note only from a private note"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/search.rs"
+find = '''            .filter(|(id, _)| !private.contains(id))'''
+replace = '''            .filter(|_| true)'''
+
+[[mutant]]
+id = "kb-private/every-note-counts-as-private"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "only a private-named or private-tagged file counts as a private note"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/search.rs"
+find = '''        !nodes.is_empty() && nodes.iter().all(mae_kb::privacy::is_private)'''
+replace = '''        true'''
+
+[[mutant]]
+id = "kb-private/picker-skips-the-filter"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "the kb-insert-link command takes its notes from the filtered list"
+[[mutant.edit]]
+file = "crates/core/src/editor/dispatch/kb.rs"
+find = '''            "kb-insert-link" => match self.kb_link_candidates() {'''
+replace = '''            "kb-insert-link" => match Ok::<_, String>(self.kb_all_node_pairs()) {'''
