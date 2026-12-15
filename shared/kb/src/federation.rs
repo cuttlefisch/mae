@@ -1683,8 +1683,24 @@ fn refuse_full_ingest_of_missing_dir(
     Ok(())
 }
 
-/// Every `.org` file under `org_dir` but the instance sentinel, in walk order.
-fn org_listing(org_dir: &Path) -> Vec<PathBuf> {
+/// The ingest mode of a process's pass over a KB directory: its first pass
+/// re-derives everything (`Full`, #323), later ones parse only what changed
+/// (`Sync`) and still remove vanished files' nodes.
+///
+/// The editor's adoption and the daemon's watcher take their mode from here,
+/// and so does `kb-upgrade-probe`: a change to what a user's first start runs
+/// changes what the upgrade check runs.
+pub fn pass_mode(first_in_process: bool) -> IngestMode {
+    if first_in_process {
+        IngestMode::Full
+    } else {
+        IngestMode::Sync
+    }
+}
+
+/// Every `.org` file under `org_dir` but the instance sentinel, in walk order:
+/// the files a KB directory's ingest reads.
+pub fn org_listing(org_dir: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(org_dir)
         .follow_links(false)
         .into_iter()

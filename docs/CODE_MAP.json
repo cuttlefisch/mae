@@ -913,6 +913,10 @@
           "kind": "mod"
         },
         {
+          "name": "upgrade_probe",
+          "kind": "mod"
+        },
+        {
           "name": "watch",
           "kind": "mod"
         },
