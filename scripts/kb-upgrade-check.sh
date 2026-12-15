@@ -20,7 +20,10 @@ for ev in none delete-hidden delete-scratch; do
   "$base" seed --dir "$dir" --store "$store" >&2 || exit 2
   line=$("$head" check --dir "$dir" --store "$store" --event "$ev")
   rc=$?
-  [ $rc -eq 2 ] && exit 2
+  # 0 ok, 1 the check failed; anything else (a usage error, a panic, a
+  # crash) or no JSON line means the check could not run.
+  case $rc in 0|1) ;; *) exit 2 ;; esac
+  [ -n "$line" ] || exit 2
   [ $rc -eq 0 ] || ok=false
   out="$out${out:+,}$line"
 done

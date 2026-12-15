@@ -22,6 +22,7 @@ fn the_upgrade_check_passes_every_event() {
         let r = upgrade_probe::check(&dir, &store, event).unwrap();
         assert!(r.ok, "{event:?}: {r:#?}");
         assert!(r.after_event.declared >= upgrade_probe::NOTES, "{r:#?}");
+        assert!(r.shape_before_event > 0 || event == Event::None, "{r:#?}");
     }
 }
 
@@ -35,6 +36,17 @@ fn the_check_reports_a_declared_node_the_store_lost() {
     assert_eq!(upgrade_probe::missing(&dir, &store).unwrap(), ["fx-0001"]);
 }
 
+/// The oracle sees a survivor holding text no listed file has for it.
+#[test]
+fn the_check_reports_a_survivor_with_text_no_file_declares() {
+    let (_tmp, dir, store) = seeded();
+    assert_eq!(upgrade_probe::stale_content(&dir, &store).unwrap(), 0);
+    let mut node = store.get_node("fx-0002").unwrap().expect("seeded");
+    node.body = "Text a deleted copy had.".into();
+    store.insert_node(&node).unwrap();
+    assert_eq!(upgrade_probe::stale_content(&dir, &store).unwrap(), 1);
+}
+
 fn counts(missing: usize, errors: usize) -> upgrade_probe::PassCounts {
     upgrade_probe::PassCounts {
         mode: "Sync".into(),
@@ -45,6 +57,8 @@ fn counts(missing: usize, errors: usize) -> upgrade_probe::PassCounts {
         stored: 1,
         missing,
         missing_sample: vec![],
+        lost_notes: 0,
+        stale_content: 0,
     }
 }
 
@@ -72,5 +86,18 @@ fn the_verdict_fails_on_each_condition_alone() {
     assert!(
         !verdict(&counts(0, 0), &counts(0, 0), false),
         "the fast path never ran"
+    );
+    let lost = upgrade_probe::PassCounts {
+        lost_notes: 1,
+        ..counts(0, 0)
+    };
+    assert!(!verdict(&counts(0, 0), &lost, true), "a fixture note lost");
+    let stale = upgrade_probe::PassCounts {
+        stale_content: 1,
+        ..counts(0, 0)
+    };
+    assert!(
+        !verdict(&counts(0, 0), &stale, true),
+        "a survivor with a deleted copy's text"
     );
 }

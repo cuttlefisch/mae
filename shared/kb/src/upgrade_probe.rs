@@ -11,6 +11,10 @@
 //! - [`check`] runs the head build's first pass ([`pass_mode`]`(true)`), applies
 //!   an [`Event`], runs a later pass (`pass_mode(false)`), and counts.
 //!
+//! The passes are the daemon's watcher (`Full` first in a process, then `Sync`)
+//! and the editor's adoption of a KB registered at runtime (`Full`). An
+//! editor's startup loads a registered KB's store and runs no pass.
+//!
 //! Declared ids are read with the ingest's own listing ([`org_listing`]) and
 //! parser, so a scope change is judged by the head build's rules.
 //!
@@ -152,6 +156,24 @@ pub fn fixture(root: &Path) -> std::io::Result<()> {
     write(root, ".maeignore", "!*.private.org\n")
 }
 
+/// The ids the fixture's notes declare. Every one must survive every event.
+///
+/// The head build's own listing cannot judge a scope change that wrongly drops
+/// a directory, because "declared" shrinks with it. This list is fixed; a
+/// change that means to drop some of these ids changes it, in the diff a
+/// reviewer reads.
+pub fn must_survive() -> HashSet<String> {
+    let mut ids = HashSet::new();
+    for i in 0..NOTES {
+        ids.insert(format!("fx-{i:04}"));
+        if i.is_multiple_of(5) {
+            ids.insert(format!("fx-{i:04}-h"));
+        }
+    }
+    ids.extend((0..8).map(|j| format!("fx-private-{j}")));
+    ids
+}
+
 fn is_copy(path: &str) -> bool {
     path.contains(&format!("/{HIDDEN}/")) || path.contains(&format!("/{SCRATCH}/"))
 }
@@ -206,17 +228,29 @@ pub struct SeedReport {
 /// @ai-caution: [kb-truth] `seed` runs this with the BASE build, so it uses only
 /// `KbStore::list_source_files`, `get_source_file_node_ids` and
 /// `record_source_file`. Changing one of those changes the upgrade check too.
-pub fn record_on_copies(root: &Path, store: &crate::CozoKbStore) -> Result<usize, String> {
+pub fn record_on_copies(
+    root: &Path,
+    store: &crate::CozoKbStore,
+    prefer: Option<&str>,
+) -> Result<usize, String> {
     let err = |e: crate::store::KbStoreError| e.to_string();
     let before = stored(store)?;
     let mut copy_of: std::collections::BTreeMap<String, String> = Default::default();
     let mut notes_declare = HashSet::new();
-    for p in org_listing(root) {
+    let mut listing = org_listing(root);
+    listing.sort();
+    let preferred = |k: &str| prefer.is_some_and(|d| k.contains(&format!("/{d}/")));
+    for p in listing {
         let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
         let key = p.to_string_lossy().into_owned();
         for n in crate::org_ingest::parse_nodes(&text) {
             if is_copy(&key) {
-                copy_of.entry(n.id).or_insert_with(|| key.clone());
+                // The first copy in path order, unless a copy under the
+                // directory the event deletes declares it too.
+                let held = copy_of.entry(n.id).or_insert_with(|| key.clone());
+                if preferred(&key) && !preferred(held) {
+                    *held = key.clone();
+                }
             } else {
                 notes_declare.insert(n.id);
             }
@@ -264,7 +298,7 @@ pub fn record_on_copies(root: &Path, store: &crate::CozoKbStore) -> Result<usize
 pub fn seed(root: &Path, store: &crate::CozoKbStore) -> Result<SeedReport, String> {
     import_org_dir_to_store(root, store, &IngestMode::Full).map_err(|e| e.to_string())?;
     let report = SeedReport {
-        note_ids_recorded_on_copies: record_on_copies(root, store)?,
+        note_ids_recorded_on_copies: record_on_copies(root, store, None)?,
         nodes: stored(store)?.len(),
     };
     if report.note_ids_recorded_on_copies == 0 {
@@ -294,6 +328,11 @@ pub struct PassCounts {
     pub missing: usize,
     /// The first missing ids, for a reader of a failure.
     pub missing_sample: Vec<String>,
+    /// [`must_survive`] ids absent from the store, whatever the listing says.
+    pub lost_notes: usize,
+    /// Stored nodes whose text no listed file declaring their id has: a
+    /// survivor holding a deleted copy's text.
+    pub stale_content: usize,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -309,10 +348,29 @@ pub struct CheckReport {
     pub ok: bool,
 }
 
+/// Stored nodes of declared ids whose body is no listed file's body for them.
+pub fn stale_content(root: &Path, store: &crate::CozoKbStore) -> Result<usize, String> {
+    let mut bodies: std::collections::HashMap<String, HashSet<String>> = Default::default();
+    for p in org_listing(root) {
+        if let Ok(text) = std::fs::read_to_string(&p) {
+            for n in crate::org_ingest::parse_nodes(&text) {
+                bodies.entry(n.id).or_default().insert(n.body);
+            }
+        }
+    }
+    let nodes = store.load_all().map_err(|e| e.to_string())?;
+    Ok(nodes
+        .iter()
+        .filter(|n| bodies.get(&n.id).is_some_and(|b| !b.contains(&n.body)))
+        .count())
+}
+
 fn pass(root: &Path, store: &crate::CozoKbStore, mode: IngestMode) -> Result<PassCounts, String> {
     let (_, r): (_, ImportReport) =
         import_org_dir_to_store(root, store, &mode).map_err(|e| e.to_string())?;
     let (declared, have) = (declared(root), stored(store)?);
+    let lost_notes = must_survive().difference(&have).count();
+    let stale_content = stale_content(root, store)?;
     let mut missing: Vec<String> = declared
         .iter()
         .filter(|i| !have.contains(*i))
@@ -328,15 +386,18 @@ fn pass(root: &Path, store: &crate::CozoKbStore, mode: IngestMode) -> Result<Pas
         stored: have.len(),
         missing: missing.len(),
         missing_sample: missing.into_iter().take(5).collect(),
+        lost_notes,
+        stale_content,
     })
 }
 
-/// Whether two passes pass: nothing declared missing after either, no errors,
-/// and the fast path reached. Each condition is one way a check went wrong.
+/// Whether two passes pass: nothing declared missing and no fixture note lost
+/// after either, no survivor with a deleted copy's text, no errors, and the
+/// fast path reached. Each condition is one way a check went wrong.
 pub fn verdict(first: &PassCounts, after_event: &PassCounts, fast_path_ran: bool) -> bool {
     [first, after_event]
         .iter()
-        .all(|p| p.missing == 0 && p.errors == 0)
+        .all(|p| p.missing == 0 && p.errors == 0 && p.lost_notes == 0 && p.stale_content == 0)
         && fast_path_ran
 }
 
@@ -347,7 +408,12 @@ pub fn check(root: &Path, store: &crate::CozoKbStore, event: Event) -> Result<Ch
     let first = pass(root, store, pass_mode(true))?;
     // The head's first pass re-recorded ids in readdir order; the event meets
     // the worst shape the last pass could have left, never a lucky one.
-    let shape_before_event = record_on_copies(root, store)?;
+    let prefer = match event {
+        Event::None => None,
+        Event::DeleteHidden => Some(HIDDEN),
+        Event::DeleteScratch => Some(SCRATCH),
+    };
+    let shape_before_event = record_on_copies(root, store, prefer)?;
     if event != Event::None && shape_before_event == 0 {
         return Err("no note's id is recorded on a copy before the event".into());
     }
