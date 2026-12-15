@@ -1,0 +1,153 @@
+# ADR-120 D6 on the browser socket (/ws): write spans opened before the
+# update is applied, closed with the editor record's WAL range and count, on
+# the tick and at session end; structural acts, admin acts and refusals.
+# Tests: daemon/tests/ws_activity_e2e.rs (the real binary).
+
+[[mutant]]
+id = "ws-activity/open-failure-ignored"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(an_edit_the_record_cannot_take_is_refused_and_not_applied)"
+ref = "ADR-120 D6.3: a write whose span cannot be opened is not applied"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                let span = self.open(op, &doc, store).await?;'''
+replace = '''                let Ok(span) = self.open(op, &doc, store).await else {
+                    return Ok(());
+                };'''
+
+[[mutant]]
+id = "ws-activity/before-skipped"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "every socket write is recorded"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''                    if w.before(op, &doc_store).await.is_err() {'''
+replace = '''                    if { let _ = (&w, op); false } {'''
+
+[[mutant]]
+id = "ws-activity/close-wal-from-another-editor"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a span closes with the editor record's WAL range for its own principal"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                .filter(|r| r.editor == self.editor)'''
+replace = '''                .filter(|r| r.editor != self.editor)'''
+
+[[mutant]]
+id = "ws-activity/update-not-counted"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a span's close carries its update count"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                        span.updates += 1;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "ws-activity/refused-first-update-not-a-span-close"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "an attempt that changed nothing reads as one, with its refusal"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                    (Some(span), Some(refused)) if span.updates == 0 => {'''
+replace = '''                    (Some(span), Some(refused)) if span.updates == u64::MAX => {'''
+
+[[mutant]]
+id = "ws-activity/sync-update-not-a-write"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "sync/update is classified as a content update"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/method_authz.rs"
+find = '''            Self::SyncUpdate | Self::KbNodeUpdate => Update,'''
+replace = '''            Self::KbNodeUpdate => Update,
+            Self::SyncUpdate => NoWrite,'''
+
+[[mutant]]
+id = "ws-activity/admin-not-recorded"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a membership act is an admin event"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                    let ev = self.event(EventKind::Admin, op);
+                    self.record.commit(Entry::of(ev)).await'''
+replace = '''                    let _ = self.event(EventKind::Admin, op);
+                    Ok(())'''
+
+[[mutant]]
+id = "ws-activity/tick-closes-nothing"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(an_open_session_closes_its_span_on_the_tick)"
+ref = "a span closes every span_close_secs while its session is open"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''                    w.close_aged(&doc_store).await;'''
+replace = '''                    let _ = &w;'''
+
+[[mutant]]
+id = "ws-activity/stray-doc-keys-the-span"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a span is keyed on the document the handler writes"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    if route.starts_with("kb/") {'''
+replace = '''    if route.starts_with("kb/") && params.get("doc").is_none() {'''
+
+[[mutant]]
+id = "ws-activity/missing-doc-unrecorded"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a write naming no document is recorded on the handler's default"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    Some(s("doc").unwrap_or("default").to_string())'''
+replace = '''    s("doc").map(str::to_string)'''
+
+[[mutant]]
+id = "ws-activity/open-spans-unbounded"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_session_holds_a_bounded_number_of_open_spans)"
+ref = "a session holds at most MAX_OPEN_SPANS open spans"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''        if self.spans.len() < MAX_OPEN_SPANS {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "ws-activity/collection-write-keyed-on-its-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_span_is_keyed_on_the_document_the_handler_writes)"
+ref = "a collection write is keyed on the collection whatever node_id says"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    if route.starts_with("kb/collection_") {'''
+replace = '''    if route.starts_with("kb/collection_") && params.get("node_id").is_none() {'''
+
+[[mutant]]
+id = "ws-activity/long-document-name-held"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_long_document_name_is_not_held_open)"
+ref = "a document name past MAX_SPAN_KEY_BYTES is never held as a key"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                if doc.len() > MAX_SPAN_KEY_BYTES {'''
+replace = '''                if doc.len() > usize::MAX - 1 {'''

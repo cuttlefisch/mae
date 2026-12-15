@@ -2,10 +2,67 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.318] - 2026-12-15
+
+
+
+
+### Features
+
+- *(daemon)* The activity record as JSON lines for a log store ([f4639dd](https://github.com/cuttlefisch/mae/commit/f4639ddb3833ab75e7957c8672cd65f63043fd97))
+- *(daemon)* Record what a /ws session writes (ADR-120 D6) ([bc7f1a9](https://github.com/cuttlefisch/mae/commit/bc7f1a9a247248a9f892dd7151429bba9750398c))
+
+### Bug Fixes
+
+- *(daemon)* Key /ws write spans on the written doc; bound spans and the sink ([02d938d](https://github.com/cuttlefisch/mae/commit/02d938ddc927481599b5bf1f32286b36d86f7095))
+
+### Activity
+
+- Key a collection write on its collection; never hold a long key ([9b26bf0](https://github.com/cuttlefisch/mae/commit/9b26bf00001ecc34069edafc2ea57f8033f68a30))
+
+## [0.14.317] - 2026-12-15
+
+
+
+
+### Performance
+
+- Measure kb/query.search against generated KBs of varied shape ([78a50c1](https://github.com/cuttlefisch/mae/commit/78a50c14b37041d98cace3e19b0452e01fce6e1e))
+
+### Documentation
+
+- How kb/query.search scales, and why its bound stays at 10,000 (#1229) ([0c2c523](https://github.com/cuttlefisch/mae/commit/0c2c52387d5ef0f813d6745bc19bc9ad9df23fda))
+- ADR-126, PDF rendering in a separate, sandboxed mae-render styled by configuration ([9e4681d](https://github.com/cuttlefisch/mae/commit/9e4681d6147d0a9e82435e61f9168d6ab7ced3dd))
+- ADR-126 takes its first review ([33ddd4c](https://github.com/cuttlefisch/mae/commit/33ddd4c276d1ff9cfd5d0f5fac59f4cc59978d1a))
+- ADR-126 D4 says what happens on a kernel without Landlock ([b512617](https://github.com/cuttlefisch/mae/commit/b51261729360d2af8eb56d45a309e26b50864165))
+- ADR-126 D4 refuses every socket family, AF_UNIX included ([3792523](https://github.com/cuttlefisch/mae/commit/3792523db6abf1c633e1d57995093f73774e6b98))
+- ADR-126 D4 reads the Landlock ABI, not the kernel's version line ([6f0b10a](https://github.com/cuttlefisch/mae/commit/6f0b10a22ba3622979d015005eba2817a951e148))
+- ADR-126 D6 checks hyphenation by a positive marker, on the operator's side ([2ee02fc](https://github.com/cuttlefisch/mae/commit/2ee02fcf73c5c4fa0c09171789f7341c89bdbe5a))
+
+### Miscellaneous
+
+- Bump version to 0.14.317 ([83d4995](https://github.com/cuttlefisch/mae/commit/83d49954ee9f006a98dc81ed9c9d61b58c7861d6))
+
+### Adr-kb
+
+- Pin the ADR store's content, prose included (ADR-059 Amendment 1) ([5107be2](https://github.com/cuttlefisch/mae/commit/5107be26ac5cc82d1ac6ab32ba61c7c04f079009))
+
+### Daemon
+
+- The search index cache keeps what it can hold (#1259) ([c519a22](https://github.com/cuttlefisch/mae/commit/c519a229a24f439368c3daa666ff8355b0e78306))
+
+### Mutants
+
+- A runner for mutants of files read at run time ([9d2419e](https://github.com/cuttlefisch/mae/commit/9d2419e1959ba1640502ee728e36d08d895d4c2e))
+
 ## [0.14.316] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.316 ([96023c9](https://github.com/cuttlefisch/mae/commit/96023c942cad5910071594e15c355be8ae502f3b))
 
 ### Kb
 

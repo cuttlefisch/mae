@@ -57,6 +57,30 @@ pub struct ActivitySettings {
     pub retention_short_days: u32,
     /// Peers whose `X-Forwarded-For` is recorded, as `peer.forwarded` (D2).
     pub trusted_proxies: Vec<IpAddr>,
+    /// Each committed event also as one JSON line, for a log store: `off`
+    /// (the default), `stdout` or `stderr`. Written only after its batch
+    /// commits, so a line never shows an event the record does not hold; the
+    /// export stays the complete copy (a line lost to a crash after the commit
+    /// shows as a gap in the links' `gseq`). Left out of [`Self::digest`]
+    /// while off, so a configuration that does not use it keeps its digest.
+    #[serde(skip_serializing_if = "JsonLines::is_off")]
+    pub json_lines: JsonLines,
+}
+
+/// Where [`ActivitySettings::json_lines`] writes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JsonLines {
+    #[default]
+    Off,
+    Stdout,
+    Stderr,
+}
+
+impl JsonLines {
+    pub fn is_off(&self) -> bool {
+        *self == JsonLines::Off
+    }
 }
 
 impl Default for ActivitySettings {
@@ -71,6 +95,7 @@ impl Default for ActivitySettings {
             retention_long_days: RETENTION_LONG_FLOOR_DAYS,
             retention_short_days: RETENTION_SHORT_FLOOR_DAYS,
             trusted_proxies: Vec::new(),
+            json_lines: JsonLines::Off,
         }
     }
 }
@@ -97,6 +122,8 @@ impl ActivitySettings {
             ("queue_capacity", self.queue_capacity as u64),
             ("commit_timeout_ms", self.commit_timeout_ms),
             ("refusal_window_secs", self.refusal_window_secs),
+            // A session's write spans are closed on a tick of this period.
+            ("span_close_secs", self.span_close_secs),
         ] {
             if v == 0 {
                 out.push(format!("activity.{name} must be at least 1"));
@@ -181,3 +208,6 @@ mod tests;
 
 #[cfg(test)]
 mod bench_tests;
+
+#[cfg(test)]
+mod sink_tests;

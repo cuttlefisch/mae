@@ -141,10 +141,7 @@ pub fn export(
         let body: Value = serde_json::from_slice(&row.body).map_err(|e| e.to_string())?;
         if filter.matches(&body) {
             w.events += 1;
-            line(
-                json!({"type": "event", "link": b64(&row.link), "body": b64(&row.body)}),
-                out,
-            )
+            line(event_line(&row.link, &row.body), out)
         } else if !no_proof {
             w.omitted += 1;
             line(json!({"type": "omitted", "link": b64(&row.link)}), out)
@@ -153,6 +150,14 @@ pub fn export(
         }
     })?;
     Ok(w)
+}
+
+/// An export's `event` line: the link and the body, each base64 of the exact
+/// bytes the chain hashes. The JSON-lines sink prints the same object with the
+/// body added as JSON (`writer::sink_line`).
+pub fn event_line(link: &[u8], body: &[u8]) -> Value {
+    let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
+    json!({"type": "event", "link": b64(link), "body": b64(body)})
 }
 
 fn anchor_line(a: &Anchor) -> Value {

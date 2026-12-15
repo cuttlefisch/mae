@@ -689,3 +689,52 @@ pub fn epoch_of(joined: &Value) -> u64 {
 /// `daemon/status` over the KB socket.
 #[allow(unused_imports)]
 pub use crate::daemon_harness::daemon_status;
+
+/// Every event in the daemon's activity record, as `activity export` writes
+/// it, each body decoded: what an operator reads, from the real binary.
+pub fn activity_events(d: &Daemon) -> Vec<Value> {
+    let file = d.root().join("activity-export.jsonl");
+    // The export never overwrites; this is the helper's own previous output.
+    let _ = std::fs::remove_file(&file);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mae-daemon"))
+        .args(["--config", d.config().to_str().unwrap()])
+        .args(["--data-dir", d.root().to_str().unwrap()])
+        .args(["activity", "export", "--out", file.to_str().unwrap()])
+        .env("XDG_RUNTIME_DIR", d.root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "activity export: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::read_to_string(&file)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|line| line["type"] == "event")
+        .map(|line| {
+            use base64::Engine;
+            let body = base64::engine::general_purpose::STANDARD
+                .decode(line["body"].as_str().unwrap())
+                .unwrap();
+            serde_json::from_slice::<Value>(&body).unwrap()
+        })
+        .collect()
+}
+
+/// The first file named `name` under `dir`.
+pub fn find_file(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()? {
+        let p = entry.ok()?.path();
+        if p.file_name().is_some_and(|n| n == name) {
+            return Some(p);
+        }
+        if p.is_dir() {
+            if let Some(found) = find_file(&p, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}

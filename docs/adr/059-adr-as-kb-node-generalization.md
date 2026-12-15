@@ -283,3 +283,56 @@ radius, not a rushed side effect of this ADR. Both mechanisms coexist correctly 
 user who registers `assets/mae-adr.cozo` as a federated instance gets full, systematic
 coverage of all 66 ADRs (including 002/005/015/016 under their new IDs) alongside the
 always-present, hand-curated 4-node summary in the primary KB.
+
+## Amendment 1 (2026-12-15): the repository pins the ADR store's content, prose included
+
+**Replaces** Phase E's header-only comparison and Phase C's test (2), the one that said a prose-only
+edit must not need a rebuild.
+
+**What changed.** Two things that Phase C's rule depended on are no longer true.
+- The store is no longer committed. `assets/mae-adr.cozo` was a 57 MB tracked file, so each
+  rebuild added to the repository's history. It has been a build output since #839, and
+  `make adr-kb` takes seconds once the tool is compiled.
+- The `.sha256` beside it pinned nothing. Measured on 2026-12-15, two builds from the same ADRs
+  differed in 1,107 of their 91,265 rows. Three things made them differ:
+  - each node's property map was written in hash order;
+  - each node got a random UUID;
+  - each node was stamped with the build time.
+
+  Even without those, a SQLite or Cozo upgrade would change the file's layout. So the checksum
+  only showed that someone had rerun the build. It never showed that the result was right.
+
+**Decision.**
+- **What is committed.** `assets/mae-adr.digest` holds one sha256 per ADR node, taken over the
+  node's canonical record. The record holds id, title, kind, body, tags, state, aliases,
+  properties (sorted), attachments and links (sorted). It leaves out what describes the build
+  rather than the ADRs: timestamps, the CRDT document and the version counter. The code is
+  `mae_kb::adr_digest`. `make adr-kb` writes the digest, and the byte checksum is removed.
+- **What CI checks.** `verify-adr-kb-sync` builds the store twice, in two directories, and fails
+  in two cases:
+  - the two digests differ, because a digest that is not reproducible pins nothing;
+  - they differ from the committed digest. The failure message names each ADR that changed, was
+    added or was removed, and the command that fixes it.
+
+  The `adr_digest` test in `mae-kb` checks the same two things.
+- **Prose is covered.** The store exists to answer questions from the ADRs, so a body that no
+  longer matches its ADR is exactly what should be caught. Any ADR edit, a typo fix included, now
+  costs one command (`make adr-kb`) and a one-line change to the digest.
+- **Phase C's rule falls away.** It feared contributors routing around a check that fired on
+  editorial fixes. That cost was a 57 MB rebuild committed to history; it is now a command and a
+  one-line diff, and the failure message names both.
+
+**Not changed.**
+- The store's write path is untouched. The UUIDs, build times and property order stay as they
+  are, and the digest does not depend on them.
+- A downloaded store is still verified against the release's `SHA256SUMS`. The digest is not a
+  hash of the store's bytes and cannot verify one.
+
+**Tests.**
+- Unit: a node's record ignores the build (property order, timestamps, the CRDT document, link
+  order). It changes with each thing a reader gets (body, title, tags, a status property, a link's
+  relation, a link's presence). A digest diff names each changed, added and removed node, and a
+  change of format.
+- Integration: the committed digest equals two fresh builds made in different directories.
+- Declared mutant (`mutants/adr-digest.toml`): a prose-only ADR edit with no new digest fails the
+  integration test.
