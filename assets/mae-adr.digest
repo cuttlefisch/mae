@@ -114,7 +114,7 @@ d1670ee241c57eedaa8081cef58013a25aefaa817d51cac8af8604de0904002c  concept:adr-11
 2be33b9963c4ee9165193940f0b9e7c55065f21efb8aa9219e5ca3c4b5942409  concept:adr-114-node-kinds-are-an-open-declared-multilingual-vocabulary
 52f41534e0aca6477b586d9e4d448da3fa1f22afa7655bc8e1ccaf410237697b  concept:adr-115-a-kb-s-attachments-live-in-a-per-kb-content-addressed-store-never-in-node-text
 3ede9a16bbe893c341df47f632e83d51a7c6072b1f32384f75464f7fc2480a5a  concept:adr-116-node-version-history-is-complete-attributed-tamper-evident-retained-by-policy-and-rolled-back-through-the-write-path
-0887a560aa62d38f21e9c3cf40c16138644ebe1718366d0b3256694615d3f9c2  concept:adr-117-access-administration-caller-scoped-reads-signed-origins-and-a-local-directory-sync
+b9e2b5e40744a12747f668e13a30830a73686b1ac5ffd05b2462c52a5f6a5d1b  concept:adr-117-access-administration-caller-scoped-reads-signed-origins-and-a-local-directory-sync
 ee254556bf16386ec4e15bbb19be36ea790922212c43e98f18a1496037ce9a22  concept:adr-118-delegated-agent-tokens-and-mcp-on-the-https-listener
 86bf7ef6e16a861b2ab215a699f6f99e305d885b3d581d236c0da254e40e3579  concept:adr-119-the-mae-web-core-one-core-for-the-live-web-app-and-the-static-export
 c0298af9846fdee9987ddd4103ddfae563e733156a2c1e4e41a06fa0e8ead1b7  concept:adr-120-the-daemon-s-activity-record

@@ -77,3 +77,18 @@ ref = "source = claims refuses file settings"
 file = "daemon/src/directory/mod.rs"
 find = '''                if set {'''
 replace = '''                if set && false {'''
+
+[[mutant]]
+id = "directory-claims/any-owner-is-read"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mapping_grants_nothing_in_a_kb_the_daemon_does_not_own)"
+ref = "a directory reader reads only a KB the daemon owns, on either source"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if !daemon_owns {
+        return None;
+    }'''
+replace = '''    if !daemon_owns && false {
+        return None;
+    }'''

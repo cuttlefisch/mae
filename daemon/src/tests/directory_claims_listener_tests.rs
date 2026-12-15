@@ -19,7 +19,7 @@ use mae_daemon::oauth_self_issue::Credential;
 use mae_mcp::identity::Identity;
 use serde_json::{json, Value};
 
-use super::directory_listener_tests::{call, NODE};
+use super::directory_listener_tests::{call, grants_of, NODE};
 use super::identity_binding_listener_tests::{config, idp_key, idp_token, kb_ids};
 use super::kb_query_tests::{fresh_doc_store, seed_e2e_kb, seed_unencrypted_kb};
 use crate::oauth::{validate_bearer_token, JwkOwned, ValidatedPrincipal};
@@ -174,4 +174,41 @@ async fn a_claim_never_writes_nor_admits_a_daemon_token_nor_an_e2e_kb() {
     let p = json!({"kb_id": "kb-sealed"});
     let caps = call(&store, &alice, "kb/query.capabilities", p).await;
     assert!(refused(&caps), "{caps}");
+}
+
+/// A mapping grants only into a KB this daemon owns: an id someone else
+/// shared first grants nothing, whatever the mapping says, through a claim
+/// and through a file grant alike; the daemon's own KB, mapped the same way,
+/// is read (the control). Kills: the ownership check, on either source.
+#[tokio::test]
+async fn a_mapping_grants_nothing_in_a_kb_the_daemon_does_not_own() {
+    for source in ["claims", "file"] {
+        let store = fresh_doc_store().await;
+        let daemon = Arc::new(Identity::generate("daemon"));
+        seed_unencrypted_kb(&store, &daemon, "kb-open", None, NODE, "Hello", "b", &[]).await;
+        // The signer is set once: this KB's owner is not the daemon.
+        let squatter = Arc::new(Identity::generate("squatter"));
+        seed_unencrypted_kb(&store, &squatter, "kb-squat", None, NODE, "Hello", "b", &[]).await;
+        let mapped = [("kb-open", vec!["readers"]), ("kb-squat", vec!["readers"])];
+        let _dir = match source {
+            "claims" => {
+                let kbs = mapped
+                    .iter()
+                    .map(|(k, g)| (k.to_string(), vec![g[0].to_string()]));
+                store.set_directory_claims(kbs.collect());
+                None
+            }
+            _ => Some(grants_of(&store, &[("readers", &["alice"])], &mapped)),
+        };
+        let (pem, jwk) = idp_key();
+        let w = World { store, pem, jwk };
+        let alice = w.token("alice", json!(["readers"]));
+        assert!(
+            read(&get(&w, &alice, "kb-open").await),
+            "{source}: the control"
+        );
+        let squat = get(&w, &alice, "kb-squat").await;
+        assert!(refused(&squat), "{source}: {squat}");
+        assert_eq!(my_kbs(&w, &alice).await.0, vec!["kb-open"], "{source}");
+    }
 }

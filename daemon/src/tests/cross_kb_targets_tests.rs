@@ -22,7 +22,12 @@ const ALL: &str = "oauth:all@example.com";
 
 /// A plaintext KB with `members` as viewers and `(id, title, body)` nodes.
 async fn kb(store: &DocStore, kb_id: &str, members: &[&str], nodes: &[(&str, &str, &str)]) {
-    let owner = Arc::new(Identity::generate("owner"));
+    // Every KB is the daemon's own, as a seeded KB is: a directory grant
+    // reads only a KB this daemon owns (ADR-117 Amendment 2).
+    let owner = match store.signer() {
+        Some(daemon) => Arc::clone(daemon),
+        None => Arc::new(Identity::generate("daemon")),
+    };
     store.set_signer(Arc::clone(&owner));
     let mut coll = KbCollectionDoc::new_owned(kb_id, &owner.fingerprint(), "owner");
     coll.set_transport_policy(TransportPolicy::Hub);

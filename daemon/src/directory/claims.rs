@@ -141,6 +141,10 @@ mod tests {
             toml::from_str("source = \"claims\"\n[kbs]\ndocs = [\"readers\"]\n").unwrap();
         assert_eq!(parsed.source, ReaderSource::Claims);
         assert!(toml::from_str::<DirectorySettings>("source = \"Claims\"").is_err());
+        // No `source`: the file, as before this amendment.
+        let unset: DirectorySettings = toml::from_str("file = \"/etc/r.json\"").unwrap();
+        assert_eq!(unset.source, ReaderSource::File);
+        assert!(toml::from_str::<DirectorySettings>("").unwrap().source == ReaderSource::File);
     }
 
     /// Outside a scope nothing reads; inside one, only its own subject does.
