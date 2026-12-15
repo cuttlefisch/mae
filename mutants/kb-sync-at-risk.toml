@@ -33,8 +33,8 @@ filter = "test(sync_removes_nothing_while_a_listed_file_cannot_be_read)"
 ref = "a pass that could not read every listed file removes nothing"
 [[mutant.edit]]
 file = "shared/kb/src/federation.rs"
-find = '''        if unread == 0 {'''
-replace = '''        if true {'''
+find = '''    if unread == 0 {'''
+replace = '''    if true {'''
 
 [[mutant]]
 id = "kb-sync/at-risk-parses-everything"

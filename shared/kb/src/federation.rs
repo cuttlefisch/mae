@@ -1683,6 +1683,42 @@ fn refuse_full_ingest_of_missing_dir(
     Ok(())
 }
 
+/// Every `.org` file under `org_dir` but the instance sentinel, in walk order.
+fn org_listing(org_dir: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(org_dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("org"))
+        .filter(|p| !is_instance_sentinel(p))
+        .collect()
+}
+
+/// Removal spares what a listed file declares, which is unknown for a file
+/// this pass could not read: then remove nothing, and say so. Stale nodes wait
+/// for a pass that reads every file; a lost node would not come back.
+fn remove_unless_unread(
+    store: &crate::CozoKbStore,
+    org_dir: &Path,
+    (visited_files, seen_ids): (
+        &std::collections::HashSet<String>,
+        &std::collections::HashSet<String>,
+    ),
+    unread: usize,
+    report: &mut ImportReport,
+) {
+    if unread == 0 {
+        report.nodes_removed += remove_vanished_files(store, visited_files, seen_ids);
+    } else {
+        report.errors.push((
+            org_dir.to_path_buf(),
+            format!("removed nothing: {unread} listed file(s) could not be read"),
+        ));
+    }
+}
+
 /// Full-mode deletion: drop every tracked file this pass did not visit, and the
 /// nodes it produced — except ids this same pass re-imported from another key
 /// (a renamed file, or the directory walked under another spelling). Returns
@@ -1725,15 +1761,7 @@ pub fn import_org_dir_to_store(
     let mut seen_ids = std::collections::HashSet::new();
 
     // Listed before reading, so `AtRisk` knows which tracked files are gone.
-    let listing: Vec<PathBuf> = walkdir::WalkDir::new(org_dir)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(walkdir::DirEntry::into_path)
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("org"))
-        .filter(|p| !is_instance_sentinel(p))
-        .collect();
+    let listing = org_listing(org_dir);
     let at_risk = AtRisk::of(store, &listing, mode);
 
     // Track which files we visit (for detecting deletions in Full mode).
@@ -1857,18 +1885,14 @@ pub fn import_org_dir_to_store(
         report.path_to_ids.push((path.to_path_buf(), file_node_ids));
     }
 
-    // Removal spares what a listed file declares, which is unknown for a file
-    // this pass could not read: remove nothing, and say so. Stale nodes wait
-    // for a pass that reads every file; a lost node would not come back.
     if matches!(mode, IngestMode::Full | IngestMode::Sync) {
-        if unread == 0 {
-            report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
-        } else {
-            report.errors.push((
-                org_dir.to_path_buf(),
-                format!("removed nothing: {unread} listed file(s) could not be read"),
-            ));
-        }
+        remove_unless_unread(
+            store,
+            org_dir,
+            (&visited_files, &seen_ids),
+            unread,
+            &mut report,
+        );
     }
     // A bulk write: fold the WAL back now rather than at the store's next
     // periodic checkpoint (see `CozoKbStore::checkpoint`).
