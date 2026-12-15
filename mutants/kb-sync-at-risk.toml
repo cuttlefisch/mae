@@ -1,0 +1,26 @@
+# `Sync` keeps a node that an unchanged file still declares when the file
+# its id was recorded against goes (shared/kb/src/federation.rs `AtRisk`).
+# Each is pinned by sync_keeps_an_id_whose_record_went_with_a_deleted_copy.
+
+[[mutant]]
+id = "kb-sync/at-risk-file-skipped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(sync_keeps_an_id_whose_record_went_with_a_deleted_copy)"
+ref = "a file naming an id at risk is parsed, never skipped"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            && !at_risk.named_in(&content)
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-sync/at-risk-from-listed-files"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(sync_keeps_an_id_whose_record_went_with_a_deleted_copy)"
+ref = "the ids at risk are those of tracked files the walk no longer lists"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''.filter(|(p, _, _)| !listed.contains(p))'''
+replace = '''.filter(|(p, _, _)| listed.contains(p))'''

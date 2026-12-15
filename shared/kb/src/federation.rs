@@ -1614,6 +1614,57 @@ fn unchanged_fast_path(
     true
 }
 
+/// The ids `Sync` removes at the end of a pass unless a file it reads declares
+/// them: those recorded against tracked files the walk no longer lists.
+///
+/// A file's record lists only the ids it claimed first in its pass, so an id
+/// two files declare is recorded against one of them. When that file goes,
+/// the other still declares the id, but it is unchanged, so the fast path
+/// would skip it, and its record does not list the id: the node was deleted
+/// and no later pass re-created it. So a file whose text names an id at risk
+/// is parsed, never skipped. A substring match over-approximates (a link to
+/// the id matches too), which costs a parse and loses nothing; any doubt about
+/// the records parses every file, as `Full` does.
+enum AtRisk {
+    Nothing,
+    Ids(aho_corasick::AhoCorasick),
+    Unknown,
+}
+
+impl AtRisk {
+    fn of(store: &crate::CozoKbStore, listing: &[PathBuf], mode: &IngestMode) -> Self {
+        if !matches!(mode, IngestMode::Sync) {
+            return Self::Nothing;
+        }
+        let listed: std::collections::HashSet<String> = listing
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let Ok(tracked) = store.list_source_files() else {
+            return Self::Unknown;
+        };
+        let mut ids = Vec::new();
+        for (path, _, _) in tracked.iter().filter(|(p, _, _)| !listed.contains(p)) {
+            match store.get_source_file_node_ids(path) {
+                Ok(recorded) => ids.extend(recorded.into_iter().filter(|i| !i.is_empty())),
+                Err(_) => return Self::Unknown,
+            }
+        }
+        if ids.is_empty() {
+            return Self::Nothing;
+        }
+        aho_corasick::AhoCorasick::new(&ids).map_or(Self::Unknown, Self::Ids)
+    }
+
+    fn named_in(&self, text: &str) -> bool {
+        match self {
+            Self::Nothing => false,
+            Self::Ids(ids) => ids.is_match(text),
+            Self::Unknown => true,
+        }
+    }
+}
+
 /// A Full ingest deletes the nodes of every tracked file it does not find. A
 /// directory that is gone (moved project, unmounted disk) finds none, so it
 /// would empty the store. Refused here because every Full caller — reimport,
@@ -1673,25 +1724,23 @@ pub fn import_org_dir_to_store(
     };
     let mut seen_ids = std::collections::HashSet::new();
 
-    let walker = walkdir::WalkDir::new(org_dir)
+    // Listed before reading, so `AtRisk` knows which tracked files are gone.
+    let listing: Vec<PathBuf> = walkdir::WalkDir::new(org_dir)
         .follow_links(false)
         .into_iter()
-        .filter_map(|e| e.ok());
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("org"))
+        .filter(|p| !is_instance_sentinel(p))
+        .collect();
+    let at_risk = AtRisk::of(store, &listing, mode);
 
     // Track which files we visit (for detecting deletions in Full mode).
     let mut visited_files = std::collections::HashSet::new();
 
-    for entry in walker {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("org") {
-            continue;
-        }
-        if is_instance_sentinel(path) {
-            continue;
-        }
+    for path in &listing {
+        let path = path.as_path();
         census.push(path.to_path_buf()); // see `reconcile_census`
 
         let file_path_str = path.to_string_lossy().to_string();
@@ -1710,6 +1759,7 @@ pub fn import_org_dir_to_store(
 
         // In incremental mode, skip files whose content hasn't changed.
         if matches!(mode, IngestMode::Incremental | IngestMode::Sync)
+            && !at_risk.named_in(&content)
             && unchanged_fast_path(
                 store,
                 &mut kb,
