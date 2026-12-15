@@ -96,3 +96,36 @@ ref = "a span closes every span_close_secs while its session is open"
 file = "daemon/src/collab_handler/mod.rs"
 find = '''                    w.close_aged(&doc_store).await;'''
 replace = '''                    let _ = &w;'''
+
+[[mutant]]
+id = "ws-activity/stray-doc-keys-the-span"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a span is keyed on the document the handler writes"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    if route.starts_with("kb/") {'''
+replace = '''    if route.starts_with("kb/") && params.get("doc").is_none() {'''
+
+[[mutant]]
+id = "ws-activity/missing-doc-unrecorded"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_socket_edit_is_a_span_with_its_wal_range_and_no_text)"
+ref = "a write naming no document is recorded on the handler's default"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    Some(s("doc").unwrap_or("default").to_string())'''
+replace = '''    s("doc").map(str::to_string)'''
+
+[[mutant]]
+id = "ws-activity/open-spans-unbounded"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_session_holds_a_bounded_number_of_open_spans)"
+ref = "a session holds at most MAX_OPEN_SPANS open spans"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''        if self.spans.len() < MAX_OPEN_SPANS {'''
+replace = '''        if true {'''

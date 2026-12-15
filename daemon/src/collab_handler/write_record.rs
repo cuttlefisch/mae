@@ -29,7 +29,6 @@ use mae_mcp::protocol::{JsonRpcResponse, McpError};
 use serde_json::{json, Value};
 use tracing::warn;
 
-use super::governor::requested_doc;
 use super::method_authz::{Method, WriteClass};
 use crate::activity::event::{
     rpc_error_outcome, truncate, Event, EventKind, OutcomeResult, Principal, Transport,
@@ -40,6 +39,34 @@ use crate::activity::store::Entry;
 use crate::activity::writer::{ActivityRecord, Unavailable};
 use crate::doc_editors::EditorsSince;
 use crate::doc_store::DocStore;
+
+/// Most write spans one session holds open at once. At the cap, the oldest
+/// is closed before another opens: a session naming many documents costs a
+/// bounded amount of memory, and every span is still opened and closed.
+pub const MAX_OPEN_SPANS: usize = 256;
+
+/// The document a write lands in, as its handler names it.
+///
+/// @ai-caution: [activity-record] This must be the document the handler
+/// writes, or a span is keyed, ranged and attributed to the wrong one. `kb/*`
+/// handlers read `kb_id`/`node_id` and never `doc`, so a stray `doc` is
+/// ignored for them; `sync/*` and `docs/*` handlers read `doc`, and
+/// `sync/share` and `docs/delete` default a missing one to `"default"`
+/// (`sync/update` refuses it).
+fn written_doc(route: &str, params: &Value) -> Option<String> {
+    let s = |k: &str| params.get(k).and_then(Value::as_str);
+    if route.starts_with("kb/") {
+        let kb_id = s("kb_id")?;
+        return Some(match s("node_id") {
+            Some(node_id) => mae_sync::kb_node_doc_name(kb_id, node_id),
+            None => mae_sync::DocAddress::KbCollection {
+                kb_id: kb_id.to_string(),
+            }
+            .to_doc_name(),
+        });
+    }
+    Some(s("doc").unwrap_or("default").to_string())
+}
 
 /// One write a message asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,7 +137,7 @@ impl WriteRecorder {
             return None;
         }
         let params = v.get("params").cloned().unwrap_or(Value::Null);
-        let doc = requested_doc(&params);
+        let doc = written_doc(route, &params);
         let s = |k: &str| params.get(k).and_then(Value::as_str).map(str::to_string);
         let (kb_id, node_id) = match doc.as_deref().and_then(mae_sync::DocAddress::parse) {
             Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) => (Some(kb_id), Some(node_id)),
@@ -147,6 +174,7 @@ impl WriteRecorder {
                     let span = self.spans.remove(&doc).expect("just read");
                     let _ = self.close(&doc, span, None, store, false).await;
                 }
+                self.make_room(store).await;
                 let span = self.open(op, &doc, store).await?;
                 self.spans.insert(doc, span);
                 Ok(())
@@ -222,6 +250,22 @@ impl WriteRecorder {
                 }
                 Some((result, kind)) => self.refusal(op, result, kind).await,
             },
+        }
+    }
+
+    /// At [`MAX_OPEN_SPANS`], close the oldest span.
+    async fn make_room(&mut self, store: &DocStore) {
+        if self.spans.len() < MAX_OPEN_SPANS {
+            return;
+        }
+        let oldest = self
+            .spans
+            .iter()
+            .min_by_key(|(_, s)| s.opened_us)
+            .map(|(d, _)| d.clone());
+        if let Some(doc) = oldest {
+            let span = self.spans.remove(&doc).expect("just found");
+            let _ = self.close(&doc, span, None, store, false).await;
         }
     }
 

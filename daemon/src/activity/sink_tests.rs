@@ -12,18 +12,15 @@ use super::event::*;
 use super::export::{self, Filter};
 use super::session::SessionKey;
 use super::store::{ActivityDb, Entry};
-use super::writer::{ActivityRecord, Sink};
+use super::writer::{ActivityRecord, Sink, SINK_QUEUE_BATCHES};
 use super::{ActivitySettings, JsonLines};
 
-/// A sink a test can read back. Each write takes 50 ms, as a slow pipe
-/// would, so a line written after the commit is acknowledged is still missing
-/// when the test looks: the ordering is checked, not raced.
+/// A sink a test can read back.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Captured {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        std::thread::sleep(std::time::Duration::from_millis(50));
         self.0.lock().unwrap().extend_from_slice(b);
         Ok(b.len())
     }
@@ -41,6 +38,31 @@ impl Captured {
             .map(|l| serde_json::from_str(l).expect("each line is one JSON object"))
             .collect()
     }
+}
+
+/// A sink that never returns, as a pipe nobody reads would.
+struct Stuck;
+
+impl Write for Stuck {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        loop {
+            std::thread::park();
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Wait, bounded, for `f` to hold: the sink runs on its own thread.
+async fn eventually(f: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(f(), "never held");
 }
 
 /// A sink whose every write fails, as a closed stdout would.
@@ -75,12 +97,11 @@ fn b64(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-/// Every committed event is one line, there by the time its commit is
-/// acknowledged (so before the request it records is answered), and the line
-/// carries the exact bytes the chain hashes: its `body_hash` and its `gseq`
-/// check out, and the readable `event` is that body.
+/// Every committed event is one line, in commit order, carrying the exact
+/// bytes the chain hashes: its `body_hash` and its `gseq` check out, and the
+/// readable `event` is that body.
 #[tokio::test]
-async fn json_lines_print_each_event_before_its_commit_is_acknowledged() {
+async fn json_lines_print_each_committed_event_with_its_chain_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
     let sink = Captured::default();
@@ -89,16 +110,13 @@ async fn json_lines_print_each_event_before_its_commit_is_acknowledged() {
         settings(),
         SessionKey::generate(),
         Some(Box::new(sink.clone()) as Sink),
+        SINK_QUEUE_BATCHES,
     );
     let kbs = ["kb-alpha", "kb-beta", "kb-gamma"];
-    for (i, kb) in kbs.iter().enumerate() {
+    for kb in kbs {
         rec.commit(read_of(kb)).await.unwrap();
-        assert_eq!(
-            sink.lines().len(),
-            i + 1,
-            "the line must be written before the commit is acknowledged"
-        );
     }
+    eventually(|| sink.lines().len() == kbs.len()).await;
 
     let lines = sink.lines();
     for (i, line) in lines.iter().enumerate() {
@@ -147,13 +165,44 @@ async fn a_failing_sink_never_fails_the_commit() {
         settings(),
         SessionKey::generate(),
         Some(Box::new(Broken) as Sink),
+        SINK_QUEUE_BATCHES,
     );
     rec.commit(read_of("kb-alpha")).await.unwrap();
     rec.commit(read_of("kb-beta")).await.unwrap();
+    eventually(|| rec.json_lines_failed() == 2).await;
     assert!(rec.healthy(), "a sink failure is not a record failure");
-    assert_eq!(rec.json_lines_failed(), 2);
     let db = ActivityDb::open(&path).unwrap();
     assert_eq!(db.last_gseq().unwrap(), 2, "both events are in the record");
+}
+
+/// A sink nobody reads never holds a commit: each is acknowledged, the record stays healthy, and the batches the
+/// full queue could not take are counted, still in the record.
+#[tokio::test]
+async fn a_stuck_sink_never_delays_a_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(super::DB_FILE);
+    let rec = ActivityRecord::start_with_sink(
+        &path,
+        settings(),
+        SessionKey::generate(),
+        Some(Box::new(Stuck) as Sink),
+        2,
+    );
+    // A commit held by the sink would fail at `commit_timeout_ms`
+    // (`Unavailable`): each succeeding is the check, with no clock in it.
+    for i in 0..6 {
+        rec.commit(read_of(&format!("kb-{i}"))).await.unwrap();
+    }
+    assert!(rec.healthy());
+    // One batch is in the stuck write and two wait in the queue: the rest
+    // are dropped, counted.
+    assert!(
+        rec.json_lines_dropped() >= 3,
+        "{}",
+        rec.json_lines_dropped()
+    );
+    let db = ActivityDb::open(&path).unwrap();
+    assert_eq!(db.last_gseq().unwrap(), 6, "every event is in the record");
 }
 
 /// `json_lines` parses from daemon.toml, refuses anything but its three

@@ -104,7 +104,8 @@ async fn a_socket_edit_is_a_span_with_its_wal_range_and_no_text() {
         .enumerate()
     {
         let update = update_to_base64(&doc.set_title(title));
-        let p = json!({"kb_id": "ka", "node_id": "n1", "update": update});
+        // A stray `doc` the handler never reads must not re-key the span.
+        let p = json!({"kb_id": "ka", "node_id": "n1", "update": update, "doc": "stray"});
         let r = ws.call(10 + i as u64, "kb/node_update", p).await;
         assert!(ok(&r), "{r}");
     }
@@ -116,6 +117,8 @@ async fn a_socket_edit_is_a_span_with_its_wal_range_and_no_text() {
     let p = json!({"kb_id": "ka", "node_id": "n1", "name": format!("{TEXT}-name")});
     let r = ws.call(13, "kb/history.checkpoint", p).await;
     assert!(ok(&r), "{r}");
+    // A delete naming no document acts on the handler's "default": recorded.
+    let _ = ws.call(14, "docs/delete", json!({})).await;
 
     let mut stranger = connect_bearer(&d, &d.token(STRANGER, 3600)).await;
     let p = json!({"kb_id": "ka", "node_id": "n1", "update": update});
@@ -129,7 +132,7 @@ async fn a_socket_edit_is_a_span_with_its_wal_range_and_no_text() {
             .iter()
             .filter(|e| e["kind"] == "write_span_close")
             .count()
-            == 2
+            == 3
     })
     .await;
     let text = serde_json::to_string(&all).unwrap();
@@ -150,10 +153,14 @@ async fn a_socket_edit_is_a_span_with_its_wal_range_and_no_text() {
             "write_span_open",
             "write_span_close",
             "write_span_open",
+            "write_span_close",
+            "write_span_open",
             "write_span_close"
         ],
         "{editor:#?}"
     );
+    assert_eq!(editor[4]["route"], "docs/delete");
+    assert_eq!(editor[5]["route"], "docs/delete");
     let (open, close) = (&editor[0], &editor[1]);
     for e in [open, close] {
         assert_eq!(e["kb_id"], "ka");
@@ -262,5 +269,41 @@ async fn an_open_session_closes_its_span_on_the_tick() {
         .filter(|e| e["kind"] == "write_span_open")
         .count();
     assert_eq!(opens, 2, "the update after a close opens a new span");
+    drop(ws);
+}
+
+/// A session that writes more documents than `MAX_OPEN_SPANS` holds at most
+/// that many spans open: the oldest is closed, recorded, to make room, so a
+/// session naming many documents costs bounded memory.
+#[tokio::test]
+async fn a_session_holds_a_bounded_number_of_open_spans() {
+    use mae_sync::text::TextSync;
+    let max = mae_daemon::collab_handler::write_record::MAX_OPEN_SPANS;
+    let d = daemon(10_000).await;
+    let mut ws = connect_bearer(&d, &d.token(EDITOR, 3600)).await;
+    for i in 0..=max {
+        let mut t = TextSync::with_client_id("", 7);
+        let u = update_to_base64(&t.insert(0, "x"));
+        let p = json!({"doc": format!("cap-{i}.txt"), "update": u});
+        let r = ws.call(i as u64 + 1, "sync/update", p).await;
+        assert!(ok(&r), "{r}");
+    }
+    let closes = |all: &[Value]| {
+        of(all, EDITOR)
+            .into_iter()
+            .filter(|e| e["kind"] == "write_span_close")
+            .count()
+    };
+    let all = record_until(&d, |all| closes(all) >= 1).await;
+    assert_eq!(
+        closes(&all),
+        1,
+        "only the oldest is closed; the socket is open"
+    );
+    let opens = of(&all, EDITOR)
+        .into_iter()
+        .filter(|e| e["kind"] == "write_span_open")
+        .count();
+    assert_eq!(opens, max + 1);
     drop(ws);
 }

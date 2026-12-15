@@ -1,30 +1,38 @@
 # ADR-120: the activity record's JSON-lines sink ([activity] json_lines).
-# Each committed event is one line, written before its commit is acknowledged,
-# with the chain's own bytes; a sink failure never fails a commit.
+# Each committed event is one line with the chain's own bytes, written on its own
+# thread; a stuck or failing sink never holds or fails a commit.
 # Tests: daemon/src/activity/sink_tests.rs (--lib).
 
 [[mutant]]
-id = "activity-json-lines/written-after-the-answer"
+id = "activity-json-lines/sink-blocks-the-writer"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(json_lines_print_each_event_before_its_commit_is_acknowledged)"
-ref = "a line is written before the request it records is answered"
+filter = "test(a_stuck_sink_never_delays_a_commit)"
+ref = "a reader that stops reading never holds a commit"
 [[mutant.edit]]
 file = "daemon/src/activity/writer.rs"
-find = '''                if let Some(sink) = sink.as_mut() {
-                    write_lines(sink, &done.sealed, shared);
-                }
-                answer(shared, batch, true);'''
-replace = '''                answer(shared, batch, true);
-                if let Some(sink) = sink.as_mut() {
-                    write_lines(sink, &done.sealed, shared);
-                }'''
+find = '''    let counter = match tx.try_send(sealed) {'''
+replace = '''    let counter = match tx
+        .send(sealed)
+        .map_err(|e| std::sync::mpsc::TrySendError::Disconnected(e.0))
+    {'''
+
+[[mutant]]
+id = "activity-json-lines/drop-not-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_stuck_sink_never_delays_a_commit)"
+ref = "what the stream misses is counted"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''        Err(std::sync::mpsc::TrySendError::Full(_)) => &shared.json_lines_dropped,'''
+replace = '''        Err(std::sync::mpsc::TrySendError::Full(_)) => &shared.json_lines_failed,'''
 
 [[mutant]]
 id = "activity-json-lines/sealed-not-collected"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(json_lines_print_each_event_before_its_commit_is_acknowledged)"
+filter = "test(json_lines_print_each_committed_event_with_its_chain_bytes)"
 ref = "every committed event reaches the sink"
 [[mutant.edit]]
 file = "daemon/src/activity/store.rs"
