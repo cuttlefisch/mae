@@ -2,10 +2,62 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.311] - 2026-12-15
+
+
+
+
+### Documentation
+
+- *(research)* Why AI agents reach for the shell instead of MAE ([58e8ff1](https://github.com/cuttlefisch/mae/commit/58e8ff1634251ef010223915a1773248dfea770e))
+- *(research)* Event-driven refresh prior art, and the editor/agent backlog ([470d8d0](https://github.com/cuttlefisch/mae/commit/470d8d0e42ebe3da6cc6d2b887446acded48e843))
+- *(research)* Which copy of a node MAE serves, and the watcher's dropped events ([e44ff0c](https://github.com/cuttlefisch/mae/commit/e44ff0cbe3a9460a12fc36f5070d254c3400d8c0))
+
+### Ai
+
+- Advertise the KB reads agents need; cap search_tools descriptions ([8f0b3db](https://github.com/cuttlefisch/mae/commit/8f0b3db2d407b89e11d955c31e255fd23a4c68f4))
+- Refusals that teach the fix ([f3dcf28](https://github.com/cuttlefisch/mae/commit/f3dcf28c559689a330c7f174aa907e95c89794de))
+
+### Daemon
+
+- Lock mae-kb's ignore and regex dependencies ([7c91700](https://github.com/cuttlefisch/mae/commit/7c91700ef017b649e70b8aa5904d8e66596a2dcd))
+
+### Editor
+
+- A goto-line command taking a 1-based line ([9d78894](https://github.com/cuttlefisch/mae/commit/9d78894f2c1672dc6f3e1759d26143bfa48f5e55))
+
+### Kb
+
+- One scope rule for a KB's org files (org_tree) ([c24b5bd](https://github.com/cuttlefisch/mae/commit/c24b5bd3e8d3116de58e9d88052572c83b286404))
+- Test the recursive watcher's scope filter on every OS ([3e7ef52](https://github.com/cuttlefisch/mae/commit/3e7ef52067b433c785ea4b651f7706e19e895c99))
+- Links, kb_get and file_read answer in one call ([5ffb4b4](https://github.com/cuttlefisch/mae/commit/5ffb4b49d0690dc3345d47c85ccb1dd560b4613a))
+- Review fixes — never empty a KB on a bad listing, recover lost events ([40c4fe4](https://github.com/cuttlefisch/mae/commit/40c4fe48571c2a19e19d040bcf13dabd7487897f))
+- Split the watcher drains; bless table growth ([8a5227c](https://github.com/cuttlefisch/mae/commit/8a5227c7fb727d0fcf35f3231bd55b0704c2e4a9))
+- Watch module example handles OrgChange::Rescan as a statement ([88db058](https://github.com/cuttlefisch/mae/commit/88db058eb80f418404e041383b376aa2ba087bf8))
+- Compare the canonical copy's path canonicalized (macOS /private, Windows \\?\) ([5094922](https://github.com/cuttlefisch/mae/commit/5094922bfb721b8b33a64257b37376f6b4c9af5a))
+
+### Kb_search
+
+- Exhaustive exact and regex modes ([ef49b07](https://github.com/cuttlefisch/mae/commit/ef49b07cf3f1686ababc545fb59bd874d791bf51))
+- A `kb` argument naming one KB ([fd3fcc6](https://github.com/cuttlefisch/mae/commit/fd3fcc634f24a31fa1307003b39a8519ab041117))
+
+### Mcp
+
+- An "Asking MAE" section in the initialize instructions ([3686051](https://github.com/cuttlefisch/mae/commit/3686051d959f047b7ceb47c670b39a9cd8ebe01b))
+
+### Org
+
+- Mae org, reads of an org tree by path (search, get, links-to, links-check, probe, --rev) ([7eaf3d9](https://github.com/cuttlefisch/mae/commit/7eaf3d9451b7c2392f5e73a41c6c163246a33096))
+- One function per subcommand in org_cmd ([d3ee950](https://github.com/cuttlefisch/mae/commit/d3ee9505011d02f5ca5877b1101e5f10d4705074))
+
 ## [0.14.310] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.310 ([c25118b](https://github.com/cuttlefisch/mae/commit/c25118bbdccb793f5abbe5ddeee89167a3984b66))
 
 ### Backup
 
