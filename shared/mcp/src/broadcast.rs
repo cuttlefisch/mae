@@ -395,6 +395,15 @@ impl EventBroadcaster {
         self.release_awareness_doc(session_id, doc_id);
     }
 
+    /// Unsubscribe every client from one document's events: the document has
+    /// become one no session may follow (the daemon's private notes).
+    pub fn unsubscribe_doc_all(&mut self, doc_id: &str) {
+        let sessions: Vec<u64> = self.clients.keys().copied().collect();
+        for session_id in sessions {
+            self.unsubscribe_doc(session_id, doc_id);
+        }
+    }
+
     /// Check if a client should receive an event based on event type and doc scope.
     fn should_deliver(entry: &ClientEntry, event: &EditorEvent) -> bool {
         let event_type = event.event_type();

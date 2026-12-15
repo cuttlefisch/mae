@@ -116,3 +116,14 @@ ref = "the published list leaves out a withheld note"
 file = "daemon/src/review/published.rs"
 find = '''        .filter(|(r, _)| !g.hides(&r.node_id))'''
 replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/turning-private-is-broadcast"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_update_that_makes_a_note_private_reaches_no_earlier_subscriber)"
+ref = "the update that makes a note private is sent to no session, and every subscription to it is dropped"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            if !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {'''
+replace = '''            if false && !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {'''

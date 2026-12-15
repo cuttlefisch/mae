@@ -576,6 +576,22 @@ pub(super) async fn handle_kb_node_update(
     let applied = write_node(doc_store, &node_doc, &update_bytes, reseal || rebirth, by).await;
     match applied {
         Ok(result) => {
+            // A note this update made private is no session's to follow: its
+            // earlier subscribers subscribed while it was public, and the
+            // update itself may carry new text with the tag. Nothing is sent,
+            // and every subscription to it is dropped (`crate::private_view`).
+            let e2e = match pre_coll.as_ref() {
+                Some(c) => super::kb_is_e2e(doc_store, &kb_id, c).await,
+                None => false,
+            };
+            if !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {
+                broadcaster
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unsubscribe_doc_all(&node_doc);
+                info!(session = session_id, kb_id = %kb_id, node_id = %node_id, wal_seq = result.wal_seq, "kb/node_update: applied; the note is private, so it is not broadcast");
+                return JsonRpcResponse::success(id, serde_json::json!({ "applied": true }));
+            }
             // Broadcast to other subscribers of the collection.
             {
                 let mut bc = broadcaster.lock().unwrap_or_else(|e| e.into_inner());

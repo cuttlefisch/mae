@@ -145,6 +145,82 @@ async fn node_update_to_a_private_note_is_refused_and_subscribes_nothing() {
     );
 }
 
+/// The owner's update to `node_id` made by `f` on the stored document, as an
+/// editor would send it.
+async fn edit_msg(
+    store: &Arc<DocStore>,
+    node_id: &str,
+    f: impl FnOnce(&mut KbNodeDoc),
+) -> serde_json::Value {
+    let state = store
+        .encode_state(&mae_sync::kb_node_doc_name("kb-p", node_id))
+        .await
+        .unwrap();
+    let cid = mae_sync::kb::derive_kb_client_id(&fp("owner"), 0);
+    let mut doc = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+    let before = doc.state_vector();
+    f(&mut doc);
+    let upd = doc.encode_diff(&before).unwrap();
+    serde_json::json!({"jsonrpc":"2.0","id":6,"method":"kb/node_update",
+        "params":{"kb_id":"kb-p","node_id":node_id,"update":update_to_base64(&upd)}})
+}
+
+/// A session that followed a note while it was public gets nothing of the
+/// update that makes it private, though that update brings new text with the
+/// tag, and follows it no longer.
+#[tokio::test]
+async fn the_update_that_makes_a_note_private_reaches_no_earlier_subscriber() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let node_doc = mae_sync::kb_node_doc_name("kb-p", "n:public");
+    let mut rx = {
+        let mut b = bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["*".into()]);
+        b.subscribe_doc(99, &node_doc);
+        rx
+    };
+    let mut docs = HashSet::new();
+    let owner = fp("owner");
+
+    let msg = edit_msg(&store, "n:public", |d| {
+        let _ = d.set_body("a public line\n");
+    })
+    .await;
+    let r = dispatch_as(&store, &bc, Some("owner"), Some(&owner), msg, &mut docs).await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(
+        rx.try_recv().is_ok(),
+        "the follower gets a public note's update"
+    );
+
+    let msg = edit_msg(&store, "n:public", |d| {
+        let _ = d.add_tag("private");
+        let _ = d.set_body(&format!("{SECRET} written with the tag\n"));
+    })
+    .await;
+    let r = dispatch_as(&store, &bc, Some("owner"), Some(&owner), msg, &mut docs).await;
+    assert!(
+        r.error.is_none(),
+        "the write itself is taken: {:?}",
+        r.error
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "the update that made the note private must not be sent"
+    );
+
+    // Still followed, a later relay of the doc would reach the session.
+    bc.lock()
+        .unwrap()
+        .broadcast(&mae_mcp::broadcast::EditorEvent::SyncUpdate {
+            buffer_name: node_doc.clone(),
+            update_base64: String::new(),
+            wal_seq: 0,
+            content_header: None,
+        });
+    assert!(rx.try_recv().is_err(), "no session follows a private note");
+}
+
 #[tokio::test]
 async fn a_kb_holding_a_private_note_is_not_replicated_by_join() {
     let (store, bc) = (test_doc_store(), test_broadcaster());

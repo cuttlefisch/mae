@@ -155,3 +155,17 @@ pub async fn replica_refused(doc_store: &DocStore, kb_id: &str) -> bool {
         Err(_) => false,
     }
 }
+
+/// Whether `node_doc`, as stored now, is a private note: what a write path
+/// asks before broadcasting the update it just applied. Fail closed: a
+/// document that cannot be read or decoded counts as private. Not for an E2E
+/// KB, whose fields the daemon cannot read; its caller skips it.
+pub async fn node_doc_private(doc_store: &DocStore, node_doc: &str) -> bool {
+    let Ok(state) = doc_store.encode_state(node_doc).await else {
+        return true;
+    };
+    match KbNodeDoc::from_bytes(&state) {
+        Ok(doc) => mae_kb::privacy::fields_private(&doc.properties(), &doc.tags()),
+        Err(_) => true,
+    }
+}
