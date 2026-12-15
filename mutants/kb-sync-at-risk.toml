@@ -24,3 +24,25 @@ ref = "the ids at risk are those of tracked files the walk no longer lists"
 file = "shared/kb/src/federation.rs"
 find = '''.filter(|(p, _, _)| !listed.contains(p))'''
 replace = '''.filter(|(p, _, _)| listed.contains(p))'''
+
+[[mutant]]
+id = "kb-sync/unread-file-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(sync_removes_nothing_while_a_listed_file_cannot_be_read)"
+ref = "a pass that could not read every listed file removes nothing"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''        if unread == 0 {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-sync/at-risk-parses-everything"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(sync_keeps_a_shared_id_two_survivors_declare_and_skips_unrelated_files)"
+ref = "a file naming no id at risk keeps its fast path"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            Self::Ids(ids) => ids.is_match(text),'''
+replace = '''            Self::Ids(_) => true,'''

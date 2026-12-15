@@ -1738,6 +1738,8 @@ pub fn import_org_dir_to_store(
 
     // Track which files we visit (for detecting deletions in Full mode).
     let mut visited_files = std::collections::HashSet::new();
+    // A listed file this pass could not read declares ids nobody knows.
+    let mut unread = 0usize;
 
     for path in &listing {
         let path = path.as_path();
@@ -1750,6 +1752,7 @@ pub fn import_org_dir_to_store(
             Ok(c) => c,
             Err(e) => {
                 report.errors.push((path.to_path_buf(), e.to_string()));
+                unread += 1;
                 continue;
             }
         };
@@ -1854,8 +1857,18 @@ pub fn import_org_dir_to_store(
         report.path_to_ids.push((path.to_path_buf(), file_node_ids));
     }
 
+    // Removal spares what a listed file declares, which is unknown for a file
+    // this pass could not read: remove nothing, and say so. Stale nodes wait
+    // for a pass that reads every file; a lost node would not come back.
     if matches!(mode, IngestMode::Full | IngestMode::Sync) {
-        report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
+        if unread == 0 {
+            report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
+        } else {
+            report.errors.push((
+                org_dir.to_path_buf(),
+                format!("removed nothing: {unread} listed file(s) could not be read"),
+            ));
+        }
     }
     // A bulk write: fold the WAL back now rather than at the store's next
     // periodic checkpoint (see `CozoKbStore::checkpoint`).

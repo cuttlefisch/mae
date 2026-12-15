@@ -273,3 +273,103 @@ fn sync_keeps_an_id_whose_record_went_with_a_deleted_copy() {
     ingest(org.path(), &fresh, IngestMode::Full);
     assert_eq!(contents(&store), contents(&fresh), "Sync and Full disagree");
 }
+
+/// Delete the file the shared id is recorded against; return the survivors.
+fn delete_owner_of(
+    org: &TempDir,
+    store: &crate::CozoKbStore,
+    files: &[&str],
+    id: &str,
+) -> Vec<String> {
+    let owner = files
+        .iter()
+        .find(|f| {
+            let key = org.path().join(f).to_string_lossy().into_owned();
+            store
+                .get_source_file_node_ids(&key)
+                .unwrap()
+                .iter()
+                .any(|i| i == id)
+        })
+        .expect("one file holds the record");
+    std::fs::remove_file(org.path().join(owner)).unwrap();
+    files
+        .iter()
+        .filter(|f| *f != owner)
+        .map(|f| f.to_string())
+        .collect()
+}
+
+/// The survivor cannot be read this pass (bytes that are not UTF-8: a file
+/// mid-write, or a bad encoding). Nothing says what it declares, so a pass
+/// with an unread file removes nothing; once it reads again, the next one
+/// ends where `Full` would.
+#[test]
+fn sync_removes_nothing_while_a_listed_file_cannot_be_read() {
+    let org = TempDir::new().unwrap();
+    let files = ["a.org", "b.org"];
+    for f in files {
+        std::fs::write(org.path().join(f), note("n:shared", f)).unwrap();
+    }
+    std::fs::write(org.path().join("gone.org"), note("n:gone", "g")).unwrap();
+    let store = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &store, IngestMode::Full);
+    let survivor = delete_owner_of(&org, &store, &files, "n:shared").remove(0);
+    std::fs::remove_file(org.path().join("gone.org")).unwrap();
+    let text = std::fs::read(org.path().join(&survivor)).unwrap();
+    let mut broken = text.clone();
+    broken.extend_from_slice(&[0xff, 0xfe]);
+    std::fs::write(org.path().join(&survivor), &broken).unwrap();
+
+    let report = ingest(org.path(), &store, IngestMode::Sync);
+    assert_eq!(report.nodes_removed, 0, "{report:?}");
+    assert!(store.get_node("n:shared").unwrap().is_some());
+    assert!(
+        store.get_node("n:gone").unwrap().is_some(),
+        "removal ran despite an unread file"
+    );
+
+    std::fs::write(org.path().join(&survivor), &text).unwrap();
+    ingest(org.path(), &store, IngestMode::Sync);
+    let fresh = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &fresh, IngestMode::Full);
+    assert_eq!(contents(&store), contents(&fresh));
+}
+
+/// Two files still declare the id after the one holding its record goes:
+/// the node survives once, and a file naming no id at risk keeps its fast path.
+#[test]
+fn sync_keeps_a_shared_id_two_survivors_declare_and_skips_unrelated_files() {
+    let org = TempDir::new().unwrap();
+    let files = ["a.org", "b.org", "c.org"];
+    for f in files {
+        std::fs::write(org.path().join(f), note("n:shared", "same")).unwrap();
+    }
+    std::fs::write(org.path().join("unrelated.org"), note("n:unrelated", "u")).unwrap();
+    let store = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &store, IngestMode::Full);
+    let survivors = delete_owner_of(&org, &store, &files, "n:shared");
+    let report = ingest(org.path(), &store, IngestMode::Sync);
+
+    assert!(store.get_node("n:shared").unwrap().is_some(), "{report:?}");
+    assert!(
+        !report
+            .path_to_ids
+            .iter()
+            .any(|(p, _)| p.ends_with("unrelated.org")),
+        "a file naming no id at risk was parsed: {report:?}"
+    );
+    let recorded: Vec<String> = survivors
+        .iter()
+        .flat_map(|f| {
+            store
+                .get_source_file_node_ids(&org.path().join(f).to_string_lossy())
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        recorded,
+        ["n:shared"],
+        "exactly one survivor holds the record"
+    );
+}
