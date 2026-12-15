@@ -298,6 +298,38 @@ impl ActivityRecord {
         }
     }
 
+    /// A refusal is coalesced (D6): the first of its window commits before its
+    /// answer; the rest are counted and answered at once. Past half the queue,
+    /// a refusal made before authentication goes into its kind's aggregate.
+    /// While the record is unhealthy, a refusal is not queued at all: it is
+    /// counted into the aggregate and answered `503` ([`Self::shed_refusal`]).
+    /// The one path for a refusal, on the HTTPS listener and in a session.
+    pub async fn commit_refusal(&self, entry: Entry, ev: &Event) -> Result<(), Unavailable> {
+        let now = super::now_us();
+        if !self.healthy() {
+            self.shed_refusal(ev, now);
+            return Err(Unavailable);
+        }
+        let pre_auth = ev.principal.id.is_none();
+        let half = self.settings().queue_capacity / 2;
+        let aggregate = pre_auth && self.pre_auth_in_flight() >= half.max(1);
+        let admit = self.coalescer().admit(ev, now, aggregate);
+        // Kept for the sweep (and a clean stop's drain), not queued from a
+        // task of its own that a stop would not wait for.
+        self.coalescer().requeue(admit.flushed);
+        if !admit.commit {
+            return Ok(());
+        }
+        let committed = self.commit_as(entry, pre_auth).await;
+        if committed.is_err() {
+            // The window's first was never recorded: close it, or the
+            // refusals after it would be answered with their real body
+            // during the outage.
+            self.coalescer().abandon(ev, now);
+        }
+        committed
+    }
+
     /// Queue `entry` without waiting for its commit: a coalesced window's
     /// count, whose refusals were already answered (D6). Waits for space.
     pub async fn submit(&self, entry: Entry) -> Result<(), Unavailable> {

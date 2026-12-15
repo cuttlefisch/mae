@@ -122,6 +122,8 @@ impl ActivitySettings {
             ("queue_capacity", self.queue_capacity as u64),
             ("commit_timeout_ms", self.commit_timeout_ms),
             ("refusal_window_secs", self.refusal_window_secs),
+            // A session's write spans are closed on a tick of this period.
+            ("span_close_secs", self.span_close_secs),
         ] {
             if v == 0 {
                 out.push(format!("activity.{name} must be at least 1"));

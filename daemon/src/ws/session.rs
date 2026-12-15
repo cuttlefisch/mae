@@ -25,6 +25,7 @@ use futures_util::{SinkExt, StreamExt};
 use hyper::upgrade::{OnUpgrade, Upgraded};
 use hyper_util::rt::TokioIo;
 use mae_daemon::collab_handler::governor::{governor, GovernorHandle};
+use mae_daemon::collab_handler::write_record::WriteRecorder;
 use mae_mcp::identity::PeerIdentity;
 use mae_mcp::protocol::McpError;
 use serde_json::{json, Value};
@@ -86,6 +87,7 @@ pub(super) async fn run(
     auth: SessionAuth,
     listener: Arc<Listener>,
     conn: Arc<ConnGuard>,
+    connection: Option<String>,
 ) {
     let upgraded = match on_upgrade.await {
         Ok(u) => u,
@@ -107,6 +109,22 @@ pub(super) async fn run(
     // The pump below closes the socket on any reply over this, so the session
     // must size the replies it pages (`kb/join`) to it, not to the store's bound.
     let gov = gov.with_reply_bound(settings.max_outbound_bytes);
+    // ADR-120 D6: the session's writes go into the activity record, under the
+    // connection's own session id, when the listener keeps one.
+    let gov = match &listener.activity {
+        Some(record) => gov.with_write_record(WriteRecorder::new(
+            Arc::clone(record),
+            crate::oauth_activity::principal_of(
+                &auth.principal,
+                auth.actor,
+                &auth.issuer,
+                &auth.subject,
+            ),
+            auth.principal.clone(),
+            connection,
+        )),
+        None => gov,
+    };
     let (client_end, session_end) = tokio::io::duplex(PIPE_BYTES);
     let (from_session, to_session) = tokio::io::split(client_end);
     let principal = auth.principal.clone();
