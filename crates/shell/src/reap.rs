@@ -148,10 +148,11 @@ mod tests {
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
     }
 
-    /// A child that has already been reaped is not signalled: its PID may
-    /// belong to another process by now.
+    /// A child that has already been reaped is seen as gone, so it is not
+    /// signalled (its PID may belong to another process by now). What this
+    /// can observe is the check: a signal to a free PID fails unseen.
     #[test]
-    fn a_reaped_child_is_left_alone() {
+    fn a_reaped_child_is_seen_as_gone() {
         let mut child = sh("echo ready");
         let pid = child.id();
         assert!(child.wait().unwrap().success());

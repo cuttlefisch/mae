@@ -1199,10 +1199,13 @@ mod tests {
         let returned = rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
         // And the shell does not outlive it: killed after the grace, reaped.
         let gone = mae_mcp::ready::wait_until_blocking(|| !alive(pid));
-        // Whatever happened, leave no shell behind.
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status();
+        // If it is still there, leave no shell behind. Only then: once it
+        // is gone its PID is free, and could be another process's.
+        if !gone {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status();
+        }
         assert!(
             returned,
             "dropping the terminal waited on a shell that ignores SIGHUP"
