@@ -185,22 +185,6 @@
       "test_count": 0
     },
     {
-      "path": "crates/ai/src/asking_mae.rs",
-      "lines": 124,
-      "test_lines": 16,
-      "code_lines": 108,
-      "is_test_file": false,
-      "max_fn_lines": 18,
-      "max_fn_name": "asking_mae_section",
-      "max_match_arms": 0,
-      "max_struct_fields": 3,
-      "max_struct_name": "AskingMaeRow",
-      "max_nesting": 2,
-      "use_count": 1,
-      "pub_items": 2,
-      "test_count": 1
-    },
-    {
       "path": "crates/ai/src/claude.rs",
       "lines": 522,
       "test_lines": 196,
@@ -282,8 +266,8 @@
     },
     {
       "path": "crates/ai/src/executor/authorization_tests.rs",
-      "lines": 449,
-      "test_lines": 449,
+      "lines": 419,
+      "test_lines": 419,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 51,
@@ -294,7 +278,7 @@
       "max_nesting": 3,
       "use_count": 4,
       "pub_items": 0,
-      "test_count": 11
+      "test_count": 10
     },
     {
       "path": "crates/ai/src/executor/collab_exec.rs",
@@ -314,16 +298,16 @@
     },
     {
       "path": "crates/ai/src/executor/core_exec.rs",
-      "lines": 217,
+      "lines": 197,
       "test_lines": 0,
-      "code_lines": 217,
+      "code_lines": 197,
       "is_test_file": false,
       "max_fn_lines": 63,
       "max_fn_name": "dispatch",
       "max_match_arms": 45,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 3,
+      "max_nesting": 2,
       "use_count": 3,
       "pub_items": 0,
       "test_count": 0
@@ -362,13 +346,13 @@
     },
     {
       "path": "crates/ai/src/executor/kb_exec.rs",
-      "lines": 159,
+      "lines": 158,
       "test_lines": 0,
-      "code_lines": 159,
+      "code_lines": 158,
       "is_test_file": false,
-      "max_fn_lines": 101,
+      "max_fn_lines": 100,
       "max_fn_name": "dispatch",
-      "max_match_arms": 49,
+      "max_match_arms": 48,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 2,
@@ -426,8 +410,8 @@
     },
     {
       "path": "crates/ai/src/executor/mod_tests.rs",
-      "lines": 1928,
-      "test_lines": 1928,
+      "lines": 1832,
+      "test_lines": 1832,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 64,
@@ -436,9 +420,9 @@
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 4,
-      "use_count": 11,
+      "use_count": 10,
       "pub_items": 0,
-      "test_count": 86
+      "test_count": 82
     },
     {
       "path": "crates/ai/src/executor/model_exam.rs",
@@ -586,9 +570,9 @@
     },
     {
       "path": "crates/ai/src/executor/tool_dispatch.rs",
-      "lines": 1413,
-      "test_lines": 357,
-      "code_lines": 1056,
+      "lines": 1317,
+      "test_lines": 316,
+      "code_lines": 1001,
       "is_test_file": false,
       "max_fn_lines": 552,
       "max_fn_name": "execute_tool_dispatch_body",
@@ -598,7 +582,7 @@
       "max_nesting": 7,
       "use_count": 7,
       "pub_items": 2,
-      "test_count": 19
+      "test_count": 17
     },
     {
       "path": "crates/ai/src/gemini.rs",
@@ -650,9 +634,9 @@
     },
     {
       "path": "crates/ai/src/lib.rs",
-      "lines": 65,
+      "lines": 64,
       "test_lines": 0,
-      "code_lines": 65,
+      "code_lines": 64,
       "is_test_file": false,
       "max_fn_lines": 0,
       "max_fn_name": "",
@@ -890,13 +874,13 @@
     },
     {
       "path": "crates/ai/src/tool_impls/buffer.rs",
-      "lines": 565,
+      "lines": 542,
       "test_lines": 300,
-      "code_lines": 265,
+      "code_lines": 242,
       "is_test_file": false,
       "max_fn_lines": 82,
       "max_fn_name": "buffer_write_unsaved_unaware",
-      "max_match_arms": 3,
+      "max_match_arms": 2,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 2,
@@ -922,9 +906,9 @@
     },
     {
       "path": "crates/ai/src/tool_impls/editor_tools.rs",
-      "lines": 1606,
-      "test_lines": 343,
-      "code_lines": 1263,
+      "lines": 1566,
+      "test_lines": 312,
+      "code_lines": 1254,
       "is_test_file": false,
       "max_fn_lines": 342,
       "max_fn_name": "execute_audit_configuration",
@@ -934,7 +918,7 @@
       "max_nesting": 3,
       "use_count": 11,
       "pub_items": 33,
-      "test_count": 18
+      "test_count": 17
     },
     {
       "path": "crates/ai/src/tool_impls/file.rs",
@@ -1034,35 +1018,19 @@
     },
     {
       "path": "crates/ai/src/tool_impls/kb.rs",
-      "lines": 6946,
+      "lines": 6748,
       "test_lines": 4115,
-      "code_lines": 2831,
+      "code_lines": 2633,
       "is_test_file": false,
       "max_fn_lines": 183,
       "max_fn_name": "kb_search_context_dev_practices_shaped_kb_surfaces_all_six_originally_reported_queries",
       "max_match_arms": 10,
-      "max_struct_fields": 4,
-      "max_struct_name": "LinkEnd",
-      "max_nesting": 5,
-      "use_count": 22,
-      "pub_items": 47,
-      "test_count": 138
-    },
-    {
-      "path": "crates/ai/src/tool_impls/kb_agent_reads_tests.rs",
-      "lines": 508,
-      "test_lines": 508,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 49,
-      "max_fn_name": "editor_with_open_and_secret",
-      "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 5,
-      "pub_items": 0,
-      "test_count": 19
+      "max_nesting": 5,
+      "use_count": 22,
+      "pub_items": 46,
+      "test_count": 138
     },
     {
       "path": "crates/ai/src/tool_impls/kb_anchor_tests.rs",
@@ -1097,25 +1065,9 @@
       "test_count": 25
     },
     {
-      "path": "crates/ai/src/tool_impls/kb_grep.rs",
-      "lines": 176,
-      "test_lines": 0,
-      "code_lines": 176,
-      "is_test_file": false,
-      "max_fn_lines": 63,
-      "max_fn_name": "execute",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 0
-    },
-    {
       "path": "crates/ai/src/tool_impls/kb_property_tests.rs",
-      "lines": 117,
-      "test_lines": 117,
+      "lines": 90,
+      "test_lines": 90,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 22,
@@ -1126,7 +1078,7 @@
       "max_nesting": 1,
       "use_count": 2,
       "pub_items": 0,
-      "test_count": 4
+      "test_count": 3
     },
     {
       "path": "crates/ai/src/tool_impls/kb_scope_tests.rs",
@@ -1178,9 +1130,9 @@
     },
     {
       "path": "crates/ai/src/tool_impls/mod.rs",
-      "lines": 122,
+      "lines": 121,
       "test_lines": 0,
-      "code_lines": 122,
+      "code_lines": 121,
       "is_test_file": false,
       "max_fn_lines": 11,
       "max_fn_name": "resolve_buffer_idx",
@@ -1274,8 +1226,8 @@
     },
     {
       "path": "crates/ai/src/tools/advertised_surface_tests.rs",
-      "lines": 231,
-      "test_lines": 231,
+      "lines": 180,
+      "test_lines": 180,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 18,
@@ -1286,7 +1238,7 @@
       "max_nesting": 1,
       "use_count": 4,
       "pub_items": 0,
-      "test_count": 7
+      "test_count": 5
     },
     {
       "path": "crates/ai/src/tools/ai_tools.rs",
@@ -1306,9 +1258,9 @@
     },
     {
       "path": "crates/ai/src/tools/authorization.rs",
-      "lines": 783,
+      "lines": 778,
       "test_lines": 411,
-      "code_lines": 372,
+      "code_lines": 367,
       "is_test_file": false,
       "max_fn_lines": 45,
       "max_fn_name": "authorization_change_ops_are_privileged_on_every_surface",
@@ -1322,13 +1274,13 @@
     },
     {
       "path": "crates/ai/src/tools/categories.rs",
-      "lines": 636,
+      "lines": 623,
       "test_lines": 0,
-      "code_lines": 636,
+      "code_lines": 623,
       "is_test_file": false,
       "max_fn_lines": 92,
       "max_fn_name": "classify_tool_category",
-      "max_match_arms": 17,
+      "max_match_arms": 15,
       "max_struct_fields": 4,
       "max_struct_name": "PermissionPolicy",
       "max_nesting": 2,
@@ -1370,9 +1322,9 @@
     },
     {
       "path": "crates/ai/src/tools/core_tools.rs",
-      "lines": 719,
+      "lines": 712,
       "test_lines": 0,
-      "code_lines": 719,
+      "code_lines": 712,
       "is_test_file": false,
       "max_fn_lines": 423,
       "max_fn_name": "agent_and_introspection_tools",
@@ -1402,12 +1354,12 @@
     },
     {
       "path": "crates/ai/src/tools/decision.rs",
-      "lines": 205,
+      "lines": 149,
       "test_lines": 0,
-      "code_lines": 205,
+      "code_lines": 149,
       "is_test_file": false,
       "max_fn_lines": 20,
-      "max_fn_name": "deny_message_base",
+      "max_fn_name": "deny_message",
       "max_match_arms": 2,
       "max_struct_fields": 2,
       "max_struct_name": "HardCeiling",
@@ -1418,8 +1370,8 @@
     },
     {
       "path": "crates/ai/src/tools/decision_tests.rs",
-      "lines": 551,
-      "test_lines": 551,
+      "lines": 495,
+      "test_lines": 495,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 40,
@@ -1430,7 +1382,7 @@
       "max_nesting": 3,
       "use_count": 3,
       "pub_items": 0,
-      "test_count": 16
+      "test_count": 14
     },
     {
       "path": "crates/ai/src/tools/dispatch_contract_tests.rs",
@@ -1466,11 +1418,11 @@
     },
     {
       "path": "crates/ai/src/tools/kb_tools.rs",
-      "lines": 811,
+      "lines": 792,
       "test_lines": 0,
-      "code_lines": 811,
+      "code_lines": 792,
       "is_test_file": false,
-      "max_fn_lines": 737,
+      "max_fn_lines": 718,
       "max_fn_name": "kb_tool_definitions",
       "max_match_arms": 0,
       "max_struct_fields": 0,
@@ -1594,9 +1546,9 @@
     },
     {
       "path": "crates/ai/src/tools/tool_search.rs",
-      "lines": 259,
-      "test_lines": 120,
-      "code_lines": 139,
+      "lines": 211,
+      "test_lines": 94,
+      "code_lines": 117,
       "is_test_file": false,
       "max_fn_lines": 78,
       "max_fn_name": "search_tools",
@@ -1606,7 +1558,7 @@
       "max_nesting": 4,
       "use_count": 3,
       "pub_items": 2,
-      "test_count": 9
+      "test_count": 8
     },
     {
       "path": "crates/ai/src/tools/web_tools.rs",
@@ -2122,11 +2074,11 @@
     },
     {
       "path": "crates/core/src/commands.rs",
-      "lines": 2040,
+      "lines": 2032,
       "test_lines": 460,
-      "code_lines": 1580,
+      "code_lines": 1572,
       "is_test_file": false,
-      "max_fn_lines": 1337,
+      "max_fn_lines": 1333,
       "max_fn_name": "with_builtins",
       "max_match_arms": 2,
       "max_struct_fields": 3,
@@ -2329,38 +2281,6 @@
       "test_count": 0
     },
     {
-      "path": "crates/core/src/editor/auto_revert.rs",
-      "lines": 198,
-      "test_lines": 0,
-      "code_lines": 198,
-      "is_test_file": false,
-      "max_fn_lines": 39,
-      "max_fn_name": "apply_disk_change",
-      "max_match_arms": 4,
-      "max_struct_fields": 4,
-      "max_struct_name": "AutoRevertState",
-      "max_nesting": 3,
-      "use_count": 4,
-      "pub_items": 2,
-      "test_count": 0
-    },
-    {
-      "path": "crates/core/src/editor/auto_revert_tests.rs",
-      "lines": 176,
-      "test_lines": 176,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 42,
-      "max_fn_name": "a_dirty_buffer_is_never_reloaded_and_is_reported_once_per_change",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 7
-    },
-    {
       "path": "crates/core/src/editor/babel_ops.rs",
       "lines": 696,
       "test_lines": 0,
@@ -2410,13 +2330,13 @@
     },
     {
       "path": "crates/core/src/editor/command.rs",
-      "lines": 1767,
+      "lines": 1754,
       "test_lines": 311,
-      "code_lines": 1456,
+      "code_lines": 1443,
       "is_test_file": false,
-      "max_fn_lines": 1174,
+      "max_fn_lines": 1164,
       "max_fn_name": "dispatch_ex",
-      "max_match_arms": 85,
+      "max_match_arms": 84,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 6,
@@ -2666,13 +2586,13 @@
     },
     {
       "path": "crates/core/src/editor/dispatch/kb.rs",
-      "lines": 385,
+      "lines": 382,
       "test_lines": 0,
-      "code_lines": 385,
+      "code_lines": 382,
       "is_test_file": false,
-      "max_fn_lines": 272,
+      "max_fn_lines": 269,
       "max_fn_name": "dispatch_kb",
-      "max_match_arms": 53,
+      "max_match_arms": 52,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 4,
@@ -2730,13 +2650,13 @@
     },
     {
       "path": "crates/core/src/editor/dispatch/nav.rs",
-      "lines": 778,
+      "lines": 759,
       "test_lines": 0,
-      "code_lines": 778,
+      "code_lines": 759,
       "is_test_file": false,
-      "max_fn_lines": 616,
+      "max_fn_lines": 613,
       "max_fn_name": "dispatch_nav",
-      "max_match_arms": 61,
+      "max_match_arms": 60,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 5,
@@ -2874,9 +2794,9 @@
     },
     {
       "path": "crates/core/src/editor/file_ops.rs",
-      "lines": 2353,
+      "lines": 2376,
       "test_lines": 671,
-      "code_lines": 1682,
+      "code_lines": 1705,
       "is_test_file": false,
       "max_fn_lines": 281,
       "max_fn_name": "start_self_debug",
@@ -2954,9 +2874,9 @@
     },
     {
       "path": "crates/core/src/editor/help_ops.rs",
-      "lines": 3558,
+      "lines": 3504,
       "test_lines": 1669,
-      "code_lines": 1889,
+      "code_lines": 1835,
       "is_test_file": false,
       "max_fn_lines": 161,
       "max_fn_name": "kb_populate_buffer",
@@ -2965,7 +2885,7 @@
       "max_struct_name": "NeighborLink",
       "max_nesting": 6,
       "use_count": 24,
-      "pub_items": 21,
+      "pub_items": 20,
       "test_count": 66
     },
     {
@@ -3002,9 +2922,9 @@
     },
     {
       "path": "crates/core/src/editor/idle_ops.rs",
-      "lines": 200,
+      "lines": 199,
       "test_lines": 82,
-      "code_lines": 118,
+      "code_lines": 117,
       "is_test_file": false,
       "max_fn_lines": 26,
       "max_fn_name": "on_idle_tick_forces_redraw_exactly_once_per_activation",
@@ -3062,22 +2982,6 @@
       "max_nesting": 3,
       "use_count": 3,
       "pub_items": 5,
-      "test_count": 0
-    },
-    {
-      "path": "crates/core/src/editor/kb_ops/catch_up.rs",
-      "lines": 272,
-      "test_lines": 0,
-      "code_lines": 272,
-      "is_test_file": false,
-      "max_fn_lines": 76,
-      "max_fn_name": "drain_kb_catch_up",
-      "max_match_arms": 2,
-      "max_struct_fields": 2,
-      "max_struct_name": "CatchUpResult",
-      "max_nesting": 3,
-      "use_count": 2,
-      "pub_items": 3,
       "test_count": 0
     },
     {
@@ -3178,9 +3082,9 @@
     },
     {
       "path": "crates/core/src/editor/kb_ops/mod.rs",
-      "lines": 320,
+      "lines": 315,
       "test_lines": 0,
-      "code_lines": 320,
+      "code_lines": 315,
       "is_test_file": false,
       "max_fn_lines": 61,
       "max_fn_name": "to_json",
@@ -3188,7 +3092,7 @@
       "max_struct_fields": 12,
       "max_struct_name": "KbWatcherStats",
       "max_nesting": 1,
-      "use_count": 11,
+      "use_count": 10,
       "pub_items": 8,
       "test_count": 0
     },
@@ -3226,12 +3130,12 @@
     },
     {
       "path": "crates/core/src/editor/kb_ops/registry.rs",
-      "lines": 2158,
+      "lines": 2122,
       "test_lines": 356,
-      "code_lines": 1802,
+      "code_lines": 1766,
       "is_test_file": false,
-      "max_fn_lines": 122,
-      "max_fn_name": "kb_reimport",
+      "max_fn_lines": 123,
+      "max_fn_name": "kb_adopt_instance",
       "max_match_arms": 5,
       "max_struct_fields": 4,
       "max_struct_name": "AnchorHit",
@@ -3273,22 +3177,6 @@
       "test_count": 0
     },
     {
-      "path": "crates/core/src/editor/kb_ops/review.rs",
-      "lines": 241,
-      "test_lines": 0,
-      "code_lines": 241,
-      "is_test_file": false,
-      "max_fn_lines": 40,
-      "max_fn_name": "show_kb_review_queue",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 3,
-      "pub_items": 5,
-      "test_count": 0
-    },
-    {
       "path": "crates/core/src/editor/kb_ops/scoped.rs",
       "lines": 230,
       "test_lines": 0,
@@ -3306,9 +3194,9 @@
     },
     {
       "path": "crates/core/src/editor/kb_ops/search.rs",
-      "lines": 853,
+      "lines": 732,
       "test_lines": 0,
-      "code_lines": 853,
+      "code_lines": 732,
       "is_test_file": false,
       "max_fn_lines": 174,
       "max_fn_name": "kb_federated_search_scoped_impl",
@@ -3316,8 +3204,8 @@
       "max_struct_fields": 3,
       "max_struct_name": "QueryVector",
       "max_nesting": 6,
-      "use_count": 5,
-      "pub_items": 15,
+      "use_count": 3,
+      "pub_items": 14,
       "test_count": 0
     },
     {
@@ -3511,22 +3399,6 @@
       "use_count": 1,
       "pub_items": 0,
       "test_count": 24
-    },
-    {
-      "path": "crates/core/src/editor/kb_ops/tests/kb_ops_freshness_tests.rs",
-      "lines": 337,
-      "test_lines": 337,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 60,
-      "max_fn_name": "a_restart_watches_again_and_catches_up_with_edits_made_while_down",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 5,
-      "pub_items": 0,
-      "test_count": 8
     },
     {
       "path": "crates/core/src/editor/kb_ops/tests/kb_ops_human_archive_tests.rs",
@@ -3865,22 +3737,6 @@
       "test_count": 6
     },
     {
-      "path": "crates/core/src/editor/kb_ops/tests/kb_ops_review_tests.rs",
-      "lines": 178,
-      "test_lines": 178,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 34,
-      "max_fn_name": "a_change_from_elsewhere_queues_and_notifies_once",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 6
-    },
-    {
       "path": "crates/core/src/editor/kb_ops/tests/kb_ops_search_federation_tests.rs",
       "lines": 1033,
       "test_lines": 1033,
@@ -3962,8 +3818,8 @@
     },
     {
       "path": "crates/core/src/editor/kb_ops/tests/mod.rs",
-      "lines": 91,
-      "test_lines": 91,
+      "lines": 89,
+      "test_lines": 89,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 23,
@@ -3978,17 +3834,17 @@
     },
     {
       "path": "crates/core/src/editor/kb_ops/watchers.rs",
-      "lines": 731,
+      "lines": 625,
       "test_lines": 0,
-      "code_lines": 731,
+      "code_lines": 625,
       "is_test_file": false,
-      "max_fn_lines": 120,
+      "max_fn_lines": 133,
       "max_fn_name": "drain_kb_watchers",
       "max_match_arms": 4,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 4,
-      "use_count": 2,
+      "max_nesting": 6,
+      "use_count": 1,
       "pub_items": 8,
       "test_count": 0
     },
@@ -4026,14 +3882,14 @@
     },
     {
       "path": "crates/core/src/editor/kb_state.rs",
-      "lines": 953,
+      "lines": 916,
       "test_lines": 77,
-      "code_lines": 876,
+      "code_lines": 839,
       "is_test_file": false,
-      "max_fn_lines": 72,
+      "max_fn_lines": 63,
       "max_fn_name": "new",
       "max_match_arms": 4,
-      "max_struct_fields": 69,
+      "max_struct_fields": 60,
       "max_struct_name": "KbContext",
       "max_nesting": 3,
       "use_count": 7,
@@ -4186,17 +4042,17 @@
     },
     {
       "path": "crates/core/src/editor/mod.rs",
-      "lines": 2015,
+      "lines": 2009,
       "test_lines": 0,
-      "code_lines": 2015,
+      "code_lines": 2009,
       "is_test_file": false,
-      "max_fn_lines": 266,
+      "max_fn_lines": 265,
       "max_fn_name": "new_inner",
       "max_match_arms": 5,
-      "max_struct_fields": 262,
+      "max_struct_fields": 261,
       "max_struct_name": "Editor",
       "max_nesting": 3,
-      "use_count": 35,
+      "use_count": 34,
       "pub_items": 28,
       "test_count": 0
     },
@@ -4250,13 +4106,13 @@
     },
     {
       "path": "crates/core/src/editor/option_ops.rs",
-      "lines": 4263,
+      "lines": 4242,
       "test_lines": 1221,
-      "code_lines": 3042,
+      "code_lines": 3021,
       "is_test_file": false,
-      "max_fn_lines": 1358,
+      "max_fn_lines": 1341,
       "max_fn_name": "set_option",
-      "max_match_arms": 239,
+      "max_match_arms": 235,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 4,
@@ -5114,9 +4970,9 @@
     },
     {
       "path": "crates/core/src/hooks.rs",
-      "lines": 357,
+      "lines": 356,
       "test_lines": 169,
-      "code_lines": 188,
+      "code_lines": 187,
       "is_test_file": false,
       "max_fn_lines": 12,
       "max_fn_name": "add_advice",
@@ -5162,9 +5018,9 @@
     },
     {
       "path": "crates/core/src/kb_seed/concepts.rs",
-      "lines": 1857,
+      "lines": 1856,
       "test_lines": 0,
-      "code_lines": 1857,
+      "code_lines": 1856,
       "is_test_file": false,
       "max_fn_lines": 0,
       "max_fn_name": "",
@@ -5242,9 +5098,9 @@
     },
     {
       "path": "crates/core/src/kb_seed/scheme_api.rs",
-      "lines": 2584,
+      "lines": 2577,
       "test_lines": 480,
-      "code_lines": 2104,
+      "code_lines": 2097,
       "is_test_file": false,
       "max_fn_lines": 112,
       "max_fn_name": "install_scheme_nodes",
@@ -5498,11 +5354,11 @@
     },
     {
       "path": "crates/core/src/options.rs",
-      "lines": 1790,
+      "lines": 1769,
       "test_lines": 331,
-      "code_lines": 1459,
+      "code_lines": 1438,
       "is_test_file": false,
-      "max_fn_lines": 1143,
+      "max_fn_lines": 1122,
       "max_fn_name": "new",
       "max_match_arms": 5,
       "max_struct_fields": 7,
@@ -7242,11 +7098,11 @@
     },
     {
       "path": "crates/mae/src/bootstrap/mod.rs",
-      "lines": 3016,
+      "lines": 3013,
       "test_lines": 0,
-      "code_lines": 3016,
+      "code_lines": 3013,
       "is_test_file": false,
-      "max_fn_lines": 488,
+      "max_fn_lines": 485,
       "max_fn_name": "init_kb_federation",
       "max_match_arms": 10,
       "max_struct_fields": 1,
@@ -7354,17 +7210,17 @@
     },
     {
       "path": "crates/mae/src/check_cmd.rs",
-      "lines": 175,
+      "lines": 118,
       "test_lines": 0,
-      "code_lines": 175,
+      "code_lines": 118,
       "is_test_file": false,
-      "max_fn_lines": 66,
+      "max_fn_lines": 51,
       "max_fn_name": "parse",
-      "max_match_arms": 7,
-      "max_struct_fields": 4,
+      "max_match_arms": 5,
+      "max_struct_fields": 3,
       "max_struct_name": "CheckArgs",
       "max_nesting": 3,
-      "use_count": 3,
+      "use_count": 2,
       "pub_items": 0,
       "test_count": 0
     },
@@ -7386,9 +7242,9 @@
     },
     {
       "path": "crates/mae/src/cli.rs",
-      "lines": 1007,
+      "lines": 1004,
       "test_lines": 45,
-      "code_lines": 962,
+      "code_lines": 959,
       "is_test_file": false,
       "max_fn_lines": 117,
       "max_fn_name": "handle_setup_collab",
@@ -8106,8 +7962,8 @@
     },
     {
       "path": "crates/mae/src/hermetic.rs",
-      "lines": 108,
-      "test_lines": 22,
+      "lines": 104,
+      "test_lines": 18,
       "code_lines": 86,
       "is_test_file": false,
       "max_fn_lines": 41,
@@ -8330,11 +8186,11 @@
     },
     {
       "path": "crates/mae/src/main.rs",
-      "lines": 1611,
-      "test_lines": 279,
-      "code_lines": 1332,
+      "lines": 1599,
+      "test_lines": 276,
+      "code_lines": 1323,
       "is_test_file": false,
-      "max_fn_lines": 872,
+      "max_fn_lines": 864,
       "max_fn_name": "main",
       "max_match_arms": 4,
       "max_struct_fields": 1,
@@ -8375,22 +8231,6 @@
       "use_count": 6,
       "pub_items": 9,
       "test_count": 6
-    },
-    {
-      "path": "crates/mae/src/org_cmd.rs",
-      "lines": 429,
-      "test_lines": 0,
-      "code_lines": 429,
-      "is_test_file": false,
-      "max_fn_lines": 47,
-      "max_fn_name": "flags",
-      "max_match_arms": 8,
-      "max_struct_fields": 7,
-      "max_struct_name": "Flags",
-      "max_nesting": 2,
-      "use_count": 4,
-      "pub_items": 0,
-      "test_count": 0
     },
     {
       "path": "crates/mae/src/pkg/cli.rs",
@@ -8714,8 +8554,8 @@
     },
     {
       "path": "crates/mae/tests/check_e2e.rs",
-      "lines": 199,
-      "test_lines": 199,
+      "lines": 149,
+      "test_lines": 149,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 46,
@@ -8724,9 +8564,9 @@
       "max_struct_fields": 2,
       "max_struct_name": "User",
       "max_nesting": 3,
-      "use_count": 5,
+      "use_count": 4,
       "pub_items": 0,
-      "test_count": 4
+      "test_count": 3
     },
     {
       "path": "crates/mae/tests/collab_tcp_e2e_kb_protocol.rs",
@@ -9143,22 +8983,6 @@
       "use_count": 4,
       "pub_items": 0,
       "test_count": 3
-    },
-    {
-      "path": "crates/mae/tests/org_cli_e2e.rs",
-      "lines": 378,
-      "test_lines": 378,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 45,
-      "max_fn_name": "rev_reads_the_old_revision_and_leaves_the_repository_untouched",
-      "max_match_arms": 0,
-      "max_struct_fields": 2,
-      "max_struct_name": "Env",
-      "max_nesting": 1,
-      "use_count": 3,
-      "pub_items": 0,
-      "test_count": 12
     },
     {
       "path": "crates/mae/tests/test_clean_hermetic_e2e.rs",
@@ -10346,11 +10170,11 @@
     },
     {
       "path": "crates/scheme/src/runtime/state_sync_inject_kb.rs",
-      "lines": 498,
+      "lines": 487,
       "test_lines": 0,
-      "code_lines": 498,
+      "code_lines": 487,
       "is_test_file": false,
-      "max_fn_lines": 278,
+      "max_fn_lines": 267,
       "max_fn_name": "inject_buffer_list_and_command_fns",
       "max_match_arms": 2,
       "max_struct_fields": 0,
@@ -11322,11 +11146,11 @@
     },
     {
       "path": "daemon/src/backup/create.rs",
-      "lines": 341,
+      "lines": 330,
       "test_lines": 0,
-      "code_lines": 341,
+      "code_lines": 330,
       "is_test_file": false,
-      "max_fn_lines": 68,
+      "max_fn_lines": 57,
       "max_fn_name": "side_files",
       "max_match_arms": 3,
       "max_struct_fields": 3,
@@ -11402,9 +11226,9 @@
     },
     {
       "path": "daemon/src/backup/verify.rs",
-      "lines": 218,
+      "lines": 214,
       "test_lines": 0,
-      "code_lines": 218,
+      "code_lines": 214,
       "is_test_file": false,
       "max_fn_lines": 42,
       "max_fn_name": "verify",
@@ -11418,29 +11242,29 @@
     },
     {
       "path": "daemon/src/binding_cli.rs",
-      "lines": 424,
-      "test_lines": 80,
-      "code_lines": 344,
+      "lines": 336,
+      "test_lines": 49,
+      "code_lines": 287,
       "is_test_file": false,
-      "max_fn_lines": 63,
+      "max_fn_lines": 52,
       "max_fn_name": "show_log",
-      "max_match_arms": 9,
+      "max_match_arms": 6,
       "max_struct_fields": 4,
       "max_struct_name": "Args",
       "max_nesting": 2,
       "use_count": 4,
       "pub_items": 0,
-      "test_count": 4
+      "test_count": 3
     },
     {
       "path": "daemon/src/blob_store/access.rs",
-      "lines": 131,
+      "lines": 111,
       "test_lines": 0,
-      "code_lines": 131,
+      "code_lines": 111,
       "is_test_file": false,
-      "max_fn_lines": 51,
+      "max_fn_lines": 43,
       "max_fn_name": "authorize",
-      "max_match_arms": 3,
+      "max_match_arms": 2,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 2,
@@ -11626,9 +11450,9 @@
     },
     {
       "path": "daemon/src/cli.rs",
-      "lines": 430,
+      "lines": 429,
       "test_lines": 201,
-      "code_lines": 229,
+      "code_lines": 228,
       "is_test_file": false,
       "max_fn_lines": 75,
       "max_fn_name": "parse",
@@ -11642,9 +11466,9 @@
     },
     {
       "path": "daemon/src/collab_handler/access.rs",
-      "lines": 723,
+      "lines": 664,
       "test_lines": 0,
-      "code_lines": 723,
+      "code_lines": 664,
       "is_test_file": false,
       "max_fn_lines": 157,
       "max_fn_name": "verify_member_self_service_update",
@@ -11865,22 +11689,6 @@
       "test_count": 0
     },
     {
-      "path": "daemon/src/collab_handler/kb_withdraw.rs",
-      "lines": 57,
-      "test_lines": 0,
-      "code_lines": 57,
-      "is_test_file": false,
-      "max_fn_lines": 20,
-      "max_fn_name": "operator_set_withdrawn",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 1,
-      "pub_items": 2,
-      "test_count": 0
-    },
-    {
       "path": "daemon/src/collab_handler/kb_writers.rs",
       "lines": 42,
       "test_lines": 0,
@@ -11898,13 +11706,13 @@
     },
     {
       "path": "daemon/src/collab_handler/method_authz.rs",
-      "lines": 436,
-      "test_lines": 68,
-      "code_lines": 368,
+      "lines": 432,
+      "test_lines": 67,
+      "code_lines": 365,
       "is_test_file": false,
-      "max_fn_lines": 65,
+      "max_fn_lines": 64,
       "max_fn_name": "of",
-      "max_match_arms": 57,
+      "max_match_arms": 56,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 2,
@@ -11914,29 +11722,29 @@
     },
     {
       "path": "daemon/src/collab_handler/mod.rs",
-      "lines": 2507,
+      "lines": 2466,
       "test_lines": 29,
-      "code_lines": 2478,
+      "code_lines": 2437,
       "is_test_file": false,
-      "max_fn_lines": 520,
+      "max_fn_lines": 519,
       "max_fn_name": "handle_doc_request_inner",
       "max_match_arms": 38,
       "max_struct_fields": 6,
       "max_struct_name": "SessionDeps",
       "max_nesting": 4,
-      "use_count": 34,
+      "use_count": 33,
       "pub_items": 15,
       "test_count": 1
     },
     {
       "path": "daemon/src/collab_handler/published_view.rs",
-      "lines": 293,
+      "lines": 291,
       "test_lines": 0,
-      "code_lines": 293,
+      "code_lines": 291,
       "is_test_file": false,
-      "max_fn_lines": 75,
+      "max_fn_lines": 73,
       "max_fn_name": "reader_view",
-      "max_match_arms": 11,
+      "max_match_arms": 10,
       "max_struct_fields": 2,
       "max_struct_name": "Caller",
       "max_nesting": 2,
@@ -11946,13 +11754,13 @@
     },
     {
       "path": "daemon/src/collab_handler/refusal.rs",
-      "lines": 208,
+      "lines": 205,
       "test_lines": 0,
-      "code_lines": 208,
+      "code_lines": 205,
       "is_test_file": false,
       "max_fn_lines": 34,
       "max_fn_name": "storage_error",
-      "max_match_arms": 18,
+      "max_match_arms": 17,
       "max_struct_fields": 2,
       "max_struct_name": "Refusal",
       "max_nesting": 1,
@@ -12010,8 +11818,8 @@
     },
     {
       "path": "daemon/src/collab_handler/tests/collab_handler_bin_purge_tests.rs",
-      "lines": 647,
-      "test_lines": 647,
+      "lines": 646,
+      "test_lines": 646,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 84,
@@ -12794,8 +12602,8 @@
     },
     {
       "path": "daemon/src/collab_handler/tests/collab_handler_read_only_tests.rs",
-      "lines": 514,
-      "test_lines": 514,
+      "lines": 472,
+      "test_lines": 472,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 79,
@@ -12806,7 +12614,7 @@
       "max_nesting": 3,
       "use_count": 6,
       "pub_items": 0,
-      "test_count": 11
+      "test_count": 10
     },
     {
       "path": "daemon/src/collab_handler/tests/collab_handler_rebind_gate_tests.rs",
@@ -12871,22 +12679,6 @@
       "use_count": 3,
       "pub_items": 0,
       "test_count": 3
-    },
-    {
-      "path": "daemon/src/collab_handler/tests/collab_handler_revoked_key_tests.rs",
-      "lines": 227,
-      "test_lines": 227,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 63,
-      "max_fn_name": "a_silent_session_gets_no_event_once_its_key_is_revoked",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 6,
-      "pub_items": 0,
-      "test_count": 2
     },
     {
       "path": "daemon/src/collab_handler/tests/collab_handler_same_node_id_isolation_tests.rs",
@@ -13017,25 +12809,9 @@
       "test_count": 3
     },
     {
-      "path": "daemon/src/collab_handler/tests/collab_handler_withdraw_tests.rs",
-      "lines": 166,
-      "test_lines": 166,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 63,
-      "max_fn_name": "only_the_operator_can_withdraw",
-      "max_match_arms": 2,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 4
-    },
-    {
       "path": "daemon/src/collab_handler/tests/mod.rs",
-      "lines": 592,
-      "test_lines": 592,
+      "lines": 590,
+      "test_lines": 590,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 33,
@@ -13050,14 +12826,14 @@
     },
     {
       "path": "daemon/src/config.rs",
-      "lines": 1254,
+      "lines": 1250,
       "test_lines": 294,
-      "code_lines": 960,
+      "code_lines": 956,
       "is_test_file": false,
       "max_fn_lines": 80,
       "max_fn_name": "check_collab",
       "max_match_arms": 2,
-      "max_struct_fields": 17,
+      "max_struct_fields": 16,
       "max_struct_name": "DaemonConfig",
       "max_nesting": 4,
       "use_count": 6,
@@ -13177,118 +12953,6 @@
       "test_count": 10
     },
     {
-      "path": "daemon/src/directory/mod.rs",
-      "lines": 182,
-      "test_lines": 0,
-      "code_lines": 182,
-      "is_test_file": false,
-      "max_fn_lines": 48,
-      "max_fn_name": "issues",
-      "max_match_arms": 3,
-      "max_struct_fields": 4,
-      "max_struct_name": "DirectorySettings",
-      "max_nesting": 3,
-      "use_count": 6,
-      "pub_items": 6,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/directory/reader.rs",
-      "lines": 158,
-      "test_lines": 0,
-      "code_lines": 158,
-      "is_test_file": false,
-      "max_fn_lines": 26,
-      "max_fn_name": "merge",
-      "max_match_arms": 2,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 4,
-      "pub_items": 5,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/directory/source.rs",
-      "lines": 320,
-      "test_lines": 0,
-      "code_lines": 320,
-      "is_test_file": false,
-      "max_fn_lines": 43,
-      "max_fn_name": "read",
-      "max_match_arms": 7,
-      "max_struct_fields": 3,
-      "max_struct_name": "Source",
-      "max_nesting": 3,
-      "use_count": 8,
-      "pub_items": 8,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/directory/store.rs",
-      "lines": 658,
-      "test_lines": 0,
-      "code_lines": 658,
-      "is_test_file": false,
-      "max_fn_lines": 55,
-      "max_fn_name": "apply",
-      "max_match_arms": 2,
-      "max_struct_fields": 8,
-      "max_struct_name": "LogEntry",
-      "max_nesting": 2,
-      "use_count": 5,
-      "pub_items": 18,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/directory/sync.rs",
-      "lines": 163,
-      "test_lines": 0,
-      "code_lines": 163,
-      "is_test_file": false,
-      "max_fn_lines": 68,
-      "max_fn_name": "run_pass",
-      "max_match_arms": 2,
-      "max_struct_fields": 7,
-      "max_struct_name": "PassOutcome",
-      "max_nesting": 3,
-      "use_count": 4,
-      "pub_items": 3,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/directory/tests.rs",
-      "lines": 756,
-      "test_lines": 756,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 46,
-      "max_fn_name": "the_configuration_has_no_defaults",
-      "max_match_arms": 2,
-      "max_struct_fields": 4,
-      "max_struct_name": "Fixture",
-      "max_nesting": 1,
-      "use_count": 10,
-      "pub_items": 0,
-      "test_count": 29
-    },
-    {
-      "path": "daemon/src/directory_task.rs",
-      "lines": 418,
-      "test_lines": 133,
-      "code_lines": 285,
-      "is_test_file": false,
-      "max_fn_lines": 65,
-      "max_fn_name": "start",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 4,
-      "use_count": 13,
-      "pub_items": 0,
-      "test_count": 4
-    },
-    {
       "path": "daemon/src/doc_editors.rs",
       "lines": 663,
       "test_lines": 133,
@@ -13338,18 +13002,18 @@
     },
     {
       "path": "daemon/src/doc_store.rs",
-      "lines": 3907,
+      "lines": 3728,
       "test_lines": 1085,
-      "code_lines": 2822,
+      "code_lines": 2643,
       "is_test_file": false,
       "max_fn_lines": 86,
       "max_fn_name": "replace_doc",
       "max_match_arms": 4,
-      "max_struct_fields": 37,
+      "max_struct_fields": 34,
       "max_struct_name": "DocStore",
       "max_nesting": 3,
-      "use_count": 19,
-      "pub_items": 129,
+      "use_count": 18,
+      "pub_items": 118,
       "test_count": 44
     },
     {
@@ -13562,43 +13226,43 @@
     },
     {
       "path": "daemon/src/identity_binding.rs",
-      "lines": 589,
+      "lines": 454,
       "test_lines": 0,
-      "code_lines": 589,
+      "code_lines": 454,
       "is_test_file": false,
-      "max_fn_lines": 33,
-      "max_fn_name": "bind_in_tx",
-      "max_match_arms": 6,
+      "max_fn_lines": 32,
+      "max_fn_name": "select",
+      "max_match_arms": 5,
       "max_struct_fields": 6,
       "max_struct_name": "Binding",
       "max_nesting": 2,
-      "use_count": 5,
-      "pub_items": 18,
+      "use_count": 4,
+      "pub_items": 17,
       "test_count": 0
     },
     {
       "path": "daemon/src/identity_binding_log.rs",
-      "lines": 479,
+      "lines": 373,
       "test_lines": 0,
-      "code_lines": 479,
+      "code_lines": 373,
       "is_test_file": false,
       "max_fn_lines": 58,
       "max_fn_name": "append",
-      "max_match_arms": 5,
+      "max_match_arms": 3,
       "max_struct_fields": 14,
       "max_struct_name": "LogEntry",
       "max_nesting": 3,
       "use_count": 3,
-      "pub_items": 8,
+      "pub_items": 7,
       "test_count": 0
     },
     {
       "path": "daemon/src/identity_binding_log_tests.rs",
-      "lines": 343,
-      "test_lines": 343,
+      "lines": 341,
+      "test_lines": 341,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 68,
+      "max_fn_lines": 67,
       "max_fn_name": "every_change_is_logged_with_who_when_and_the_kind_before_and_after",
       "max_match_arms": 0,
       "max_struct_fields": 0,
@@ -13609,52 +13273,20 @@
       "test_count": 7
     },
     {
-      "path": "daemon/src/identity_binding_revoke.rs",
-      "lines": 183,
-      "test_lines": 0,
-      "code_lines": 183,
-      "is_test_file": false,
-      "max_fn_lines": 47,
-      "max_fn_name": "unrevoke",
-      "max_match_arms": 2,
-      "max_struct_fields": 4,
-      "max_struct_name": "RevokedKey",
-      "max_nesting": 2,
-      "use_count": 2,
-      "pub_items": 4,
-      "test_count": 0
-    },
-    {
-      "path": "daemon/src/identity_binding_revoke_tests.rs",
-      "lines": 206,
-      "test_lines": 206,
+      "path": "daemon/src/identity_binding_tests.rs",
+      "lines": 375,
+      "test_lines": 375,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 52,
-      "max_fn_name": "an_older_log_is_widened_without_touching_an_entry",
+      "max_fn_lines": 42,
+      "max_fn_name": "an_unbind_by_another_connection_holds_on_the_next_resolution",
       "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 2,
       "use_count": 3,
       "pub_items": 0,
-      "test_count": 4
-    },
-    {
-      "path": "daemon/src/identity_binding_tests.rs",
-      "lines": 494,
-      "test_lines": 494,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 63,
-      "max_fn_name": "with_person_groups_the_token_decides_and_the_flag_follows",
-      "max_match_arms": 2,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 3,
-      "pub_items": 0,
-      "test_count": 15
+      "test_count": 13
     },
     {
       "path": "daemon/src/import_cli.rs",
@@ -13722,13 +13354,13 @@
     },
     {
       "path": "daemon/src/kb_query.rs",
-      "lines": 1934,
+      "lines": 1826,
       "test_lines": 0,
-      "code_lines": 1934,
+      "code_lines": 1826,
       "is_test_file": false,
       "max_fn_lines": 75,
       "max_fn_name": "get_loaded",
-      "max_match_arms": 10,
+      "max_match_arms": 9,
       "max_struct_fields": 7,
       "max_struct_name": "AgendaNode",
       "max_nesting": 6,
@@ -13738,33 +13370,17 @@
     },
     {
       "path": "daemon/src/kb_query_node_fields.rs",
-      "lines": 230,
-      "test_lines": 17,
-      "code_lines": 213,
+      "lines": 182,
+      "test_lines": 0,
+      "code_lines": 182,
       "is_test_file": false,
-      "max_fn_lines": 35,
-      "max_fn_name": "modified",
+      "max_fn_lines": 31,
+      "max_fn_name": "content_fields",
       "max_match_arms": 4,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 1,
-      "use_count": 7,
-      "pub_items": 0,
-      "test_count": 1
-    },
-    {
-      "path": "daemon/src/kb_query_targets.rs",
-      "lines": 145,
-      "test_lines": 0,
-      "code_lines": 145,
-      "is_test_file": false,
-      "max_fn_lines": 34,
-      "max_fn_name": "resolve",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 4,
+      "use_count": 5,
       "pub_items": 0,
       "test_count": 0
     },
@@ -13802,9 +13418,9 @@
     },
     {
       "path": "daemon/src/lib.rs",
-      "lines": 54,
+      "lines": 53,
       "test_lines": 0,
-      "code_lines": 54,
+      "code_lines": 53,
       "is_test_file": false,
       "max_fn_lines": 0,
       "max_fn_name": "",
@@ -13818,13 +13434,13 @@
     },
     {
       "path": "daemon/src/main.rs",
-      "lines": 2499,
+      "lines": 2442,
       "test_lines": 0,
-      "code_lines": 2499,
+      "code_lines": 2442,
       "is_test_file": false,
-      "max_fn_lines": 447,
+      "max_fn_lines": 441,
       "max_fn_name": "spawn_collab_server",
-      "max_match_arms": 11,
+      "max_match_arms": 10,
       "max_struct_fields": 1,
       "max_struct_name": "StoreLocked",
       "max_nesting": 8,
@@ -13978,25 +13594,25 @@
     },
     {
       "path": "daemon/src/oauth.rs",
-      "lines": 1657,
+      "lines": 1554,
       "test_lines": 0,
-      "code_lines": 1657,
+      "code_lines": 1554,
       "is_test_file": false,
       "max_fn_lines": 73,
       "max_fn_name": "validate_bearer_token",
       "max_match_arms": 8,
-      "max_struct_fields": 23,
+      "max_struct_fields": 22,
       "max_struct_name": "ResourceServerConfig",
       "max_nesting": 3,
-      "use_count": 21,
+      "use_count": 20,
       "pub_items": 9,
       "test_count": 0
     },
     {
       "path": "daemon/src/oauth_activity.rs",
-      "lines": 818,
+      "lines": 816,
       "test_lines": 0,
-      "code_lines": 818,
+      "code_lines": 816,
       "is_test_file": false,
       "max_fn_lines": 50,
       "max_fn_name": "class_of",
@@ -14010,17 +13626,17 @@
     },
     {
       "path": "daemon/src/oauth_binding.rs",
-      "lines": 539,
+      "lines": 378,
       "test_lines": 0,
-      "code_lines": 539,
+      "code_lines": 378,
       "is_test_file": false,
-      "max_fn_lines": 60,
-      "max_fn_name": "unbind_own",
-      "max_match_arms": 5,
+      "max_fn_lines": 42,
+      "max_fn_name": "handle",
+      "max_match_arms": 4,
       "max_struct_fields": 6,
       "max_struct_name": "Pending",
-      "max_nesting": 2,
-      "use_count": 16,
+      "max_nesting": 1,
+      "use_count": 14,
       "pub_items": 0,
       "test_count": 0
     },
@@ -14042,11 +13658,11 @@
     },
     {
       "path": "daemon/src/oauth_blobs.rs",
-      "lines": 876,
+      "lines": 835,
       "test_lines": 0,
-      "code_lines": 876,
+      "code_lines": 835,
       "is_test_file": false,
-      "max_fn_lines": 71,
+      "max_fn_lines": 61,
       "max_fn_name": "handle",
       "max_match_arms": 6,
       "max_struct_fields": 9,
@@ -14058,14 +13674,14 @@
     },
     {
       "path": "daemon/src/oauth_config.rs",
-      "lines": 490,
+      "lines": 474,
       "test_lines": 0,
-      "code_lines": 490,
+      "code_lines": 474,
       "is_test_file": false,
-      "max_fn_lines": 59,
+      "max_fn_lines": 57,
       "max_fn_name": "default",
       "max_match_arms": 0,
-      "max_struct_fields": 56,
+      "max_struct_fields": 54,
       "max_struct_name": "OAuthConfig",
       "max_nesting": 1,
       "use_count": 3,
@@ -14090,24 +13706,24 @@
     },
     {
       "path": "daemon/src/oauth_self_issue.rs",
-      "lines": 569,
-      "test_lines": 219,
-      "code_lines": 350,
+      "lines": 542,
+      "test_lines": 203,
+      "code_lines": 339,
       "is_test_file": false,
-      "max_fn_lines": 50,
-      "max_fn_name": "validate_self_issued_token",
+      "max_fn_lines": 45,
+      "max_fn_name": "a_self_signed_token_without_aud_or_iss_is_refused",
       "max_match_arms": 7,
       "max_struct_fields": 8,
       "max_struct_name": "ValidatedPrincipal",
       "max_nesting": 2,
       "use_count": 6,
       "pub_items": 11,
-      "test_count": 8
+      "test_count": 7
     },
     {
       "path": "daemon/src/oauth_tests.rs",
-      "lines": 884,
-      "test_lines": 884,
+      "lines": 883,
+      "test_lines": 883,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 79,
@@ -14138,18 +13754,18 @@
     },
     {
       "path": "daemon/src/operator_socket.rs",
-      "lines": 405,
+      "lines": 317,
       "test_lines": 0,
-      "code_lines": 405,
+      "code_lines": 317,
       "is_test_file": false,
-      "max_fn_lines": 73,
+      "max_fn_lines": 63,
       "max_fn_name": "handle",
-      "max_match_arms": 7,
-      "max_struct_fields": 3,
-      "max_struct_name": "SeedCall",
+      "max_match_arms": 6,
+      "max_struct_fields": 0,
+      "max_struct_name": "",
       "max_nesting": 3,
       "use_count": 14,
-      "pub_items": 8,
+      "pub_items": 5,
       "test_count": 0
     },
     {
@@ -14298,12 +13914,12 @@
     },
     {
       "path": "daemon/src/review/acts.rs",
-      "lines": 911,
+      "lines": 906,
       "test_lines": 22,
-      "code_lines": 889,
+      "code_lines": 884,
       "is_test_file": false,
-      "max_fn_lines": 67,
-      "max_fn_name": "act",
+      "max_fn_lines": 66,
+      "max_fn_name": "record_approval",
       "max_match_arms": 3,
       "max_struct_fields": 9,
       "max_struct_name": "ApproveInput",
@@ -14442,9 +14058,9 @@
     },
     {
       "path": "daemon/src/review/methods.rs",
-      "lines": 1028,
+      "lines": 1018,
       "test_lines": 0,
-      "code_lines": 1028,
+      "code_lines": 1018,
       "is_test_file": false,
       "max_fn_lines": 79,
       "max_fn_name": "record_request",
@@ -14570,24 +14186,24 @@
     },
     {
       "path": "daemon/src/review/strength.rs",
-      "lines": 172,
+      "lines": 139,
       "test_lines": 0,
-      "code_lines": 172,
+      "code_lines": 139,
       "is_test_file": false,
-      "max_fn_lines": 35,
-      "max_fn_name": "fresh_factor",
+      "max_fn_lines": 45,
+      "max_fn_name": "check",
       "max_match_arms": 2,
       "max_struct_fields": 3,
       "max_struct_name": "Satisfied",
       "max_nesting": 1,
       "use_count": 6,
-      "pub_items": 4,
+      "pub_items": 0,
       "test_count": 0
     },
     {
       "path": "daemon/src/review/strength_tests.rs",
-      "lines": 167,
-      "test_lines": 167,
+      "lines": 166,
+      "test_lines": 166,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 36,
@@ -14618,8 +14234,8 @@
     },
     {
       "path": "daemon/src/review/tests/approver_upload_tests.rs",
-      "lines": 144,
-      "test_lines": 144,
+      "lines": 119,
+      "test_lines": 119,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 41,
@@ -14630,7 +14246,7 @@
       "max_nesting": 0,
       "use_count": 5,
       "pub_items": 0,
-      "test_count": 5
+      "test_count": 4
     },
     {
       "path": "daemon/src/review/tests/attach_tests.rs",
@@ -14679,22 +14295,6 @@
       "use_count": 4,
       "pub_items": 0,
       "test_count": 5
-    },
-    {
-      "path": "daemon/src/review/tests/cross_kb_target_tests.rs",
-      "lines": 76,
-      "test_lines": 76,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 17,
-      "max_fn_name": "linking",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 0,
-      "use_count": 3,
-      "pub_items": 0,
-      "test_count": 2
     },
     {
       "path": "daemon/src/review/tests/draft_reader_tests.rs",
@@ -14826,8 +14426,8 @@
     },
     {
       "path": "daemon/src/review/tests/mod.rs",
-      "lines": 256,
-      "test_lines": 256,
+      "lines": 254,
+      "test_lines": 254,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 20,
@@ -14874,11 +14474,11 @@
     },
     {
       "path": "daemon/src/review/tests/operator_policy_tests.rs",
-      "lines": 380,
-      "test_lines": 380,
+      "lines": 378,
+      "test_lines": 378,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 56,
+      "max_fn_lines": 55,
       "max_fn_name": "a_running_daemon_takes_it_on_the_operator_socket",
       "max_match_arms": 2,
       "max_struct_fields": 0,
@@ -14905,45 +14505,29 @@
       "test_count": 8
     },
     {
-      "path": "daemon/src/review/tests/published_anchor_fixture_tests.rs",
-      "lines": 108,
-      "test_lines": 108,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 56,
-      "max_fn_name": "get_by_headline_id_answers_as_its_fixture_says",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 5,
-      "pub_items": 0,
-      "test_count": 1
-    },
-    {
       "path": "daemon/src/review/tests/published_anchor_tests.rs",
-      "lines": 365,
-      "test_lines": 365,
+      "lines": 277,
+      "test_lines": 277,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 75,
-      "max_fn_name": "a_reader_resolves_only_what_is_published",
+      "max_fn_lines": 47,
+      "max_fn_name": "a_reader_resolves_a_published_headline_and_never_a_draft_one",
       "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 3,
+      "max_nesting": 1,
       "use_count": 4,
       "pub_items": 0,
-      "test_count": 7
+      "test_count": 6
     },
     {
       "path": "daemon/src/review/tests/published_search_tests.rs",
-      "lines": 357,
-      "test_lines": 357,
+      "lines": 336,
+      "test_lines": 336,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 57,
-      "max_fn_name": "published_search_answers_in_its_fixtures_shape",
+      "max_fn_lines": 44,
+      "max_fn_name": "a_reader_searches_the_in_force_revisions_and_nothing_else",
       "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
@@ -14970,8 +14554,8 @@
     },
     {
       "path": "daemon/src/review/tests/reader_view_tests.rs",
-      "lines": 709,
-      "test_lines": 709,
+      "lines": 708,
+      "test_lines": 708,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 78,
@@ -15002,8 +14586,8 @@
     },
     {
       "path": "daemon/src/review/tests/strength_act_tests.rs",
-      "lines": 455,
-      "test_lines": 455,
+      "lines": 338,
+      "test_lines": 338,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 73,
@@ -15011,10 +14595,10 @@
       "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 2,
+      "max_nesting": 1,
       "use_count": 6,
       "pub_items": 0,
-      "test_count": 7
+      "test_count": 5
     },
     {
       "path": "daemon/src/review/tests/switch_race_tests.rs",
@@ -15209,58 +14793,42 @@
       "test_count": 1
     },
     {
-      "path": "daemon/src/seed/manifest.rs",
-      "lines": 163,
-      "test_lines": 0,
-      "code_lines": 163,
-      "is_test_file": false,
-      "max_fn_lines": 37,
-      "max_fn_name": "parse",
-      "max_match_arms": 0,
-      "max_struct_fields": 2,
-      "max_struct_name": "AttachmentsManifest",
-      "max_nesting": 2,
-      "use_count": 5,
-      "pub_items": 5,
-      "test_count": 0
-    },
-    {
       "path": "daemon/src/seed/mod.rs",
-      "lines": 271,
+      "lines": 263,
       "test_lines": 0,
-      "code_lines": 271,
+      "code_lines": 263,
       "is_test_file": false,
-      "max_fn_lines": 48,
+      "max_fn_lines": 46,
       "max_fn_name": "as_str",
-      "max_match_arms": 44,
+      "max_match_arms": 42,
       "max_struct_fields": 2,
       "max_struct_name": "Problem",
       "max_nesting": 0,
-      "use_count": 13,
+      "use_count": 12,
       "pub_items": 6,
       "test_count": 0
     },
     {
       "path": "daemon/src/seed/plan.rs",
-      "lines": 1042,
+      "lines": 931,
       "test_lines": 0,
-      "code_lines": 1042,
+      "code_lines": 931,
       "is_test_file": false,
-      "max_fn_lines": 74,
-      "max_fn_name": "plan_attachments",
+      "max_fn_lines": 61,
+      "max_fn_name": "plan",
       "max_match_arms": 3,
-      "max_struct_fields": 17,
+      "max_struct_fields": 15,
       "max_struct_name": "SeedPlan",
       "max_nesting": 3,
-      "use_count": 14,
+      "use_count": 11,
       "pub_items": 17,
       "test_count": 0
     },
     {
       "path": "daemon/src/seed/report.rs",
-      "lines": 392,
+      "lines": 379,
       "test_lines": 0,
-      "code_lines": 392,
+      "code_lines": 379,
       "is_test_file": false,
       "max_fn_lines": 71,
       "max_fn_name": "summary",
@@ -15449,28 +15017,12 @@
       "test_count": 9
     },
     {
-      "path": "daemon/src/seed/tests/manifest_tests.rs",
-      "lines": 308,
-      "test_lines": 308,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 55,
-      "max_fn_name": "a_registered_download_is_stored_byte_for_byte",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 12,
-      "pub_items": 0,
-      "test_count": 7
-    },
-    {
       "path": "daemon/src/seed/tests/member_tests.rs",
-      "lines": 325,
-      "test_lines": 325,
+      "lines": 324,
+      "test_lines": 324,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 69,
+      "max_fn_lines": 68,
       "max_fn_name": "a_running_daemon_takes_membership_changes_on_its_operator_socket",
       "max_match_arms": 0,
       "max_struct_fields": 0,
@@ -15498,8 +15050,8 @@
     },
     {
       "path": "daemon/src/seed/tests/mod.rs",
-      "lines": 75,
-      "test_lines": 75,
+      "lines": 71,
+      "test_lines": 71,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 13,
@@ -15511,22 +15063,6 @@
       "use_count": 1,
       "pub_items": 0,
       "test_count": 0
-    },
-    {
-      "path": "daemon/src/seed/tests/modified_source_tests.rs",
-      "lines": 137,
-      "test_lines": 137,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 27,
-      "max_fn_name": "a_receipt_time_is_never_reported_as_a_git_date",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 10,
-      "pub_items": 0,
-      "test_count": 3
     },
     {
       "path": "daemon/src/seed/tests/object_tests.rs",
@@ -15546,8 +15082,8 @@
     },
     {
       "path": "daemon/src/seed/tests/plan_tests.rs",
-      "lines": 546,
-      "test_lines": 546,
+      "lines": 544,
+      "test_lines": 544,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 62,
@@ -15591,22 +15127,6 @@
       "use_count": 3,
       "pub_items": 0,
       "test_count": 3
-    },
-    {
-      "path": "daemon/src/seed/tests/resolve_tests.rs",
-      "lines": 166,
-      "test_lines": 166,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 62,
-      "max_fn_name": "missing_and_forbidden_ids_are_one_answer",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 8,
-      "pub_items": 0,
-      "test_count": 2
     },
     {
       "path": "daemon/src/seed/tests/revision_guard_tests.rs",
@@ -15722,11 +15242,11 @@
     },
     {
       "path": "daemon/src/seed/update.rs",
-      "lines": 808,
+      "lines": 790,
       "test_lines": 0,
-      "code_lines": 808,
+      "code_lines": 790,
       "is_test_file": false,
-      "max_fn_lines": 46,
+      "max_fn_lines": 44,
       "max_fn_name": "begin",
       "max_match_arms": 4,
       "max_struct_fields": 9,
@@ -15754,15 +15274,15 @@
     },
     {
       "path": "daemon/src/seed_apply_cli.rs",
-      "lines": 449,
+      "lines": 349,
       "test_lines": 21,
-      "code_lines": 428,
+      "code_lines": 328,
       "is_test_file": false,
-      "max_fn_lines": 42,
-      "max_fn_name": "run_export",
+      "max_fn_lines": 33,
+      "max_fn_name": "parse_export_args",
       "max_match_arms": 3,
       "max_struct_fields": 3,
-      "max_struct_name": "Report",
+      "max_struct_name": "ExportArgs",
       "max_nesting": 2,
       "use_count": 9,
       "pub_items": 0,
@@ -15770,41 +15290,25 @@
     },
     {
       "path": "daemon/src/seed_cli.rs",
-      "lines": 698,
-      "test_lines": 312,
-      "code_lines": 386,
+      "lines": 654,
+      "test_lines": 283,
+      "code_lines": 371,
       "is_test_file": false,
       "max_fn_lines": 60,
       "max_fn_name": "update_flags_are_checked_before_reading",
-      "max_match_arms": 18,
-      "max_struct_fields": 20,
+      "max_match_arms": 17,
+      "max_struct_fields": 19,
       "max_struct_name": "SeedArgs",
       "max_nesting": 3,
       "use_count": 4,
       "pub_items": 0,
-      "test_count": 9
-    },
-    {
-      "path": "daemon/src/seed_live.rs",
-      "lines": 250,
-      "test_lines": 96,
-      "code_lines": 154,
-      "is_test_file": false,
-      "max_fn_lines": 38,
-      "max_fn_name": "run_live",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 6,
-      "pub_items": 0,
-      "test_count": 2
+      "test_count": 8
     },
     {
       "path": "daemon/src/sign_in.rs",
-      "lines": 179,
+      "lines": 175,
       "test_lines": 0,
-      "code_lines": 179,
+      "code_lines": 175,
       "is_test_file": false,
       "max_fn_lines": 19,
       "max_fn_name": "second_factor",
@@ -15898,29 +15402,29 @@
     },
     {
       "path": "daemon/src/site_highlight.rs",
-      "lines": 166,
-      "test_lines": 39,
-      "code_lines": 127,
+      "lines": 111,
+      "test_lines": 0,
+      "code_lines": 111,
       "is_test_file": false,
-      "max_fn_lines": 28,
-      "max_fn_name": "the_reported_languages_are_the_ones_highlighted",
+      "max_fn_lines": 19,
+      "max_fn_name": "plain_block_lines",
       "max_match_arms": 9,
       "max_struct_fields": 1,
       "max_struct_name": "SyntaxHighlighter",
       "max_nesting": 2,
-      "use_count": 5,
-      "pub_items": 4,
-      "test_count": 1
+      "use_count": 4,
+      "pub_items": 3,
+      "test_count": 0
     },
     {
       "path": "daemon/src/storage.rs",
-      "lines": 2427,
+      "lines": 2369,
       "test_lines": 790,
-      "code_lines": 1637,
+      "code_lines": 1579,
       "is_test_file": false,
-      "max_fn_lines": 83,
+      "max_fn_lines": 78,
       "max_fn_name": "fmt",
-      "max_match_arms": 14,
+      "max_match_arms": 13,
       "max_struct_fields": 5,
       "max_struct_name": "SqlitePool",
       "max_nesting": 3,
@@ -16057,28 +15561,12 @@
       "test_count": 0
     },
     {
-      "path": "daemon/src/storage_kb_withdrawn.rs",
-      "lines": 112,
-      "test_lines": 23,
-      "code_lines": 89,
-      "is_test_file": false,
-      "max_fn_lines": 32,
-      "max_fn_name": "set",
-      "max_match_arms": 2,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 1
-    },
-    {
       "path": "daemon/src/storage_kb_writers.rs",
-      "lines": 68,
+      "lines": 74,
       "test_lines": 0,
-      "code_lines": 68,
+      "code_lines": 74,
       "is_test_file": false,
-      "max_fn_lines": 25,
+      "max_fn_lines": 31,
       "max_fn_name": "set",
       "max_match_arms": 2,
       "max_struct_fields": 0,
@@ -16106,13 +15594,13 @@
     },
     {
       "path": "daemon/src/storage_seed_record.rs",
-      "lines": 288,
+      "lines": 276,
       "test_lines": 0,
-      "code_lines": 288,
+      "code_lines": 276,
       "is_test_file": false,
       "max_fn_lines": 25,
       "max_fn_name": "insert_rows",
-      "max_match_arms": 2,
+      "max_match_arms": 0,
       "max_struct_fields": 10,
       "max_struct_name": "SeedRecord",
       "max_nesting": 2,
@@ -16218,8 +15706,8 @@
     },
     {
       "path": "daemon/src/tests/activity_listener_tests.rs",
-      "lines": 1398,
-      "test_lines": 1398,
+      "lines": 1397,
+      "test_lines": 1397,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 79,
@@ -16234,8 +15722,8 @@
     },
     {
       "path": "daemon/src/tests/backup_tests.rs",
-      "lines": 1001,
-      "test_lines": 1001,
+      "lines": 998,
+      "test_lines": 998,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 50,
@@ -16266,8 +15754,8 @@
     },
     {
       "path": "daemon/src/tests/blob_limits_tests.rs",
-      "lines": 524,
-      "test_lines": 524,
+      "lines": 507,
+      "test_lines": 507,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 45,
@@ -16278,23 +15766,23 @@
       "max_nesting": 4,
       "use_count": 11,
       "pub_items": 0,
-      "test_count": 12
+      "test_count": 11
     },
     {
       "path": "daemon/src/tests/blob_route_tests.rs",
-      "lines": 1211,
-      "test_lines": 1211,
+      "lines": 1135,
+      "test_lines": 1135,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 77,
+      "max_fn_lines": 76,
       "max_fn_name": "harness_limits",
       "max_match_arms": 0,
-      "max_struct_fields": 7,
+      "max_struct_fields": 6,
       "max_struct_name": "Harness",
       "max_nesting": 4,
       "use_count": 15,
       "pub_items": 0,
-      "test_count": 23
+      "test_count": 22
     },
     {
       "path": "daemon/src/tests/connection_observability_tests.rs",
@@ -16309,54 +15797,6 @@
       "max_struct_name": "",
       "max_nesting": 2,
       "use_count": 1,
-      "pub_items": 0,
-      "test_count": 5
-    },
-    {
-      "path": "daemon/src/tests/cross_kb_targets_tests.rs",
-      "lines": 391,
-      "test_lines": 391,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 49,
-      "max_fn_name": "the_targets_fixture_is_the_daemons_answer",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 10,
-      "pub_items": 0,
-      "test_count": 9
-    },
-    {
-      "path": "daemon/src/tests/directory_fixture_tests.rs",
-      "lines": 163,
-      "test_lines": 163,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 50,
-      "max_fn_name": "my_kbs_lists_a_directory_grant_next_to_a_membership",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 9,
-      "pub_items": 0,
-      "test_count": 2
-    },
-    {
-      "path": "daemon/src/tests/directory_listener_tests.rs",
-      "lines": 344,
-      "test_lines": 344,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 59,
-      "max_fn_name": "binding_never_removes_reads_and_a_member_keeps_its_role",
-      "max_match_arms": 0,
-      "max_struct_fields": 6,
-      "max_struct_name": "World",
-      "max_nesting": 1,
-      "use_count": 13,
       "pub_items": 0,
       "test_count": 5
     },
@@ -16410,19 +15850,19 @@
     },
     {
       "path": "daemon/src/tests/identity_binding_listener_tests.rs",
-      "lines": 432,
-      "test_lines": 432,
+      "lines": 376,
+      "test_lines": 376,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 50,
+      "max_fn_lines": 49,
       "max_fn_name": "an_idp_subject_spelling_a_member_fingerprint_reads_nothing_until_bound",
       "max_match_arms": 2,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 2,
+      "max_nesting": 1,
       "use_count": 12,
       "pub_items": 0,
-      "test_count": 7
+      "test_count": 6
     },
     {
       "path": "daemon/src/tests/kb_query_agenda_health_tests.rs",
@@ -16474,8 +15914,8 @@
     },
     {
       "path": "daemon/src/tests/kb_query_error_kind_tests.rs",
-      "lines": 190,
-      "test_lines": 190,
+      "lines": 189,
+      "test_lines": 189,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 38,
@@ -16522,8 +15962,8 @@
     },
     {
       "path": "daemon/src/tests/kb_query_tests.rs",
-      "lines": 1985,
-      "test_lines": 1985,
+      "lines": 1983,
+      "test_lines": 1983,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 76,
@@ -16634,8 +16074,8 @@
     },
     {
       "path": "daemon/src/tests/mod.rs",
-      "lines": 230,
-      "test_lines": 230,
+      "lines": 226,
+      "test_lines": 226,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 51,
@@ -16663,22 +16103,6 @@
       "use_count": 3,
       "pub_items": 0,
       "test_count": 6
-    },
-    {
-      "path": "daemon/src/tests/seed_live_tests.rs",
-      "lines": 207,
-      "test_lines": 207,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 92,
-      "max_fn_name": "a_running_daemon_refreshes_a_read_only_mirror",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 6,
-      "pub_items": 0,
-      "test_count": 1
     },
     {
       "path": "daemon/src/tests/seed_store_access_tests.rs",
@@ -16810,12 +16234,12 @@
     },
     {
       "path": "daemon/src/token_cli.rs",
-      "lines": 285,
+      "lines": 275,
       "test_lines": 70,
-      "code_lines": 215,
+      "code_lines": 205,
       "is_test_file": false,
-      "max_fn_lines": 32,
-      "max_fn_name": "try_mint",
+      "max_fn_lines": 29,
+      "max_fn_name": "parse_mint_args",
       "max_match_arms": 5,
       "max_struct_fields": 2,
       "max_struct_name": "MintArgs",
@@ -16905,22 +16329,6 @@
       "test_count": 3
     },
     {
-      "path": "daemon/src/withdraw_cli.rs",
-      "lines": 257,
-      "test_lines": 34,
-      "code_lines": 223,
-      "is_test_file": false,
-      "max_fn_lines": 36,
-      "max_fn_name": "parse",
-      "max_match_arms": 3,
-      "max_struct_fields": 3,
-      "max_struct_name": "Args",
-      "max_nesting": 2,
-      "use_count": 6,
-      "pub_items": 0,
-      "test_count": 1
-    },
-    {
       "path": "daemon/src/writers_cli.rs",
       "lines": 131,
       "test_lines": 38,
@@ -16970,13 +16378,13 @@
     },
     {
       "path": "daemon/src/ws/credential.rs",
-      "lines": 164,
+      "lines": 159,
       "test_lines": 0,
-      "code_lines": 164,
+      "code_lines": 159,
       "is_test_file": false,
-      "max_fn_lines": 21,
+      "max_fn_lines": 19,
       "max_fn_name": "still_bound",
-      "max_match_arms": 7,
+      "max_match_arms": 6,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 1,
@@ -17002,9 +16410,9 @@
     },
     {
       "path": "daemon/src/ws/session.rs",
-      "lines": 552,
+      "lines": 510,
       "test_lines": 0,
-      "code_lines": 552,
+      "code_lines": 510,
       "is_test_file": false,
       "max_fn_lines": 71,
       "max_fn_name": "run",
@@ -17242,24 +16650,24 @@
     },
     {
       "path": "daemon/tests/identity_binding_e2e.rs",
-      "lines": 651,
-      "test_lines": 651,
+      "lines": 483,
+      "test_lines": 483,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 133,
-      "max_fn_name": "a_person_unbinds_their_own_key_and_it_is_revoked_everywhere",
+      "max_fn_lines": 79,
+      "max_fn_name": "spawn",
       "max_match_arms": 0,
       "max_struct_fields": 6,
       "max_struct_name": "Daemon",
       "max_nesting": 2,
       "use_count": 5,
       "pub_items": 0,
-      "test_count": 3
+      "test_count": 2
     },
     {
       "path": "daemon/tests/idp_common/mod.rs",
-      "lines": 104,
-      "test_lines": 104,
+      "lines": 95,
+      "test_lines": 95,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 22,
@@ -17269,7 +16677,7 @@
       "max_struct_name": "",
       "max_nesting": 3,
       "use_count": 7,
-      "pub_items": 5,
+      "pub_items": 4,
       "test_count": 0
     },
     {
@@ -17287,22 +16695,6 @@
       "use_count": 2,
       "pub_items": 0,
       "test_count": 7
-    },
-    {
-      "path": "daemon/tests/kb_withdraw_e2e.rs",
-      "lines": 375,
-      "test_lines": 375,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 178,
-      "max_fn_name": "a_withdrawn_kb_answers_no_one_and_a_restore_serves_it_again",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 4,
-      "pub_items": 0,
-      "test_count": 1
     },
     {
       "path": "daemon/tests/multi_tenant_process_isolation_e2e.rs",
@@ -17433,22 +16825,6 @@
       "test_count": 2
     },
     {
-      "path": "daemon/tests/revoked_key_without_oauth_e2e.rs",
-      "lines": 139,
-      "test_lines": 139,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 66,
-      "max_fn_name": "without_oauth_a_key_revoked_before_start_is_refused_from_the_first_frame",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 5,
-      "pub_items": 0,
-      "test_count": 1
-    },
-    {
       "path": "daemon/tests/rfc8032_iroh_keys.rs",
       "lines": 111,
       "test_lines": 111,
@@ -17562,19 +16938,19 @@
     },
     {
       "path": "daemon/tests/ws_bound_idp_e2e.rs",
-      "lines": 576,
-      "test_lines": 576,
+      "lines": 439,
+      "test_lines": 439,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 32,
-      "max_fn_name": "a_silent_session_is_sent_nothing_once_its_key_is_revoked",
+      "max_fn_lines": 30,
+      "max_fn_name": "with_the_switch_off_a_bound_token_is_refused_as_before",
       "max_match_arms": 0,
       "max_struct_fields": 2,
       "max_struct_name": "Pilot",
       "max_nesting": 1,
       "use_count": 5,
       "pub_items": 0,
-      "test_count": 15
+      "test_count": 12
     },
     {
       "path": "daemon/tests/ws_client_script_e2e.rs",
@@ -17594,8 +16970,8 @@
     },
     {
       "path": "daemon/tests/ws_common/mod.rs",
-      "lines": 691,
-      "test_lines": 691,
+      "lines": 663,
+      "test_lines": 663,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 51,
@@ -17605,13 +16981,13 @@
       "max_struct_name": "Opts",
       "max_nesting": 2,
       "use_count": 16,
-      "pub_items": 42,
+      "pub_items": 40,
       "test_count": 0
     },
     {
       "path": "daemon/tests/ws_renew_ticket_e2e.rs",
-      "lines": 542,
-      "test_lines": 542,
+      "lines": 531,
+      "test_lines": 531,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 38,
@@ -18186,18 +17562,18 @@
     },
     {
       "path": "shared/kb/src/check/dangling.rs",
-      "lines": 151,
+      "lines": 109,
       "test_lines": 0,
-      "code_lines": 151,
+      "code_lines": 109,
       "is_test_file": false,
-      "max_fn_lines": 36,
-      "max_fn_name": "problem_findings",
+      "max_fn_lines": 62,
+      "max_fn_name": "dangling",
       "max_match_arms": 2,
-      "max_struct_fields": 5,
-      "max_struct_name": "LinkProblem",
+      "max_struct_fields": 0,
+      "max_struct_name": "",
       "max_nesting": 3,
       "use_count": 3,
-      "pub_items": 3,
+      "pub_items": 1,
       "test_count": 0
     },
     {
@@ -18218,9 +17594,9 @@
     },
     {
       "path": "shared/kb/src/check/mod.rs",
-      "lines": 11,
+      "lines": 9,
       "test_lines": 0,
-      "code_lines": 11,
+      "code_lines": 9,
       "is_test_file": false,
       "max_fn_lines": 0,
       "max_fn_name": "",
@@ -18233,77 +17609,13 @@
       "test_count": 0
     },
     {
-      "path": "shared/kb/src/check/near.rs",
-      "lines": 156,
-      "test_lines": 0,
-      "code_lines": 156,
-      "is_test_file": false,
-      "max_fn_lines": 56,
-      "max_fn_name": "link_findings",
-      "max_match_arms": 2,
-      "max_struct_fields": 6,
-      "max_struct_name": "NearFinding",
-      "max_nesting": 3,
-      "use_count": 4,
-      "pub_items": 5,
-      "test_count": 0
-    },
-    {
-      "path": "shared/kb/src/check/near_tests.rs",
-      "lines": 130,
-      "test_lines": 130,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 17,
-      "max_fn_name": "deleting_a_node_reports_the_links_it_broke_elsewhere",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 6
-    },
-    {
-      "path": "shared/kb/src/check/reach.rs",
-      "lines": 200,
-      "test_lines": 0,
-      "code_lines": 200,
-      "is_test_file": false,
-      "max_fn_lines": 47,
-      "max_fn_name": "of",
-      "max_match_arms": 2,
-      "max_struct_fields": 4,
-      "max_struct_name": "ReachReport",
-      "max_nesting": 3,
-      "use_count": 6,
-      "pub_items": 3,
-      "test_count": 0
-    },
-    {
-      "path": "shared/kb/src/check/reach_tests.rs",
-      "lines": 211,
-      "test_lines": 211,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 28,
-      "max_fn_name": "a_walk_out_of_budget_is_never_a_pass",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 2,
-      "pub_items": 0,
-      "test_count": 9
-    },
-    {
       "path": "shared/kb/src/check/report.rs",
-      "lines": 100,
+      "lines": 90,
       "test_lines": 0,
-      "code_lines": 100,
+      "code_lines": 90,
       "is_test_file": false,
-      "max_fn_lines": 9,
-      "max_fn_name": "exit_code",
+      "max_fn_lines": 7,
+      "max_fn_name": "to_jsonl",
       "max_match_arms": 0,
       "max_struct_fields": 10,
       "max_struct_name": "Finding",
@@ -19338,11 +18650,11 @@
     },
     {
       "path": "shared/kb/src/federation.rs",
-      "lines": 3164,
+      "lines": 3160,
       "test_lines": 1163,
-      "code_lines": 2001,
+      "code_lines": 1997,
       "is_test_file": false,
-      "max_fn_lines": 148,
+      "max_fn_lines": 157,
       "max_fn_name": "import_org_dir_to_store",
       "max_match_arms": 5,
       "max_struct_fields": 19,
@@ -19386,8 +18698,8 @@
     },
     {
       "path": "shared/kb/src/federation_sync_tests.rs",
-      "lines": 257,
-      "test_lines": 257,
+      "lines": 221,
+      "test_lines": 221,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 42,
@@ -19398,7 +18710,7 @@
       "max_nesting": 2,
       "use_count": 3,
       "pub_items": 0,
-      "test_count": 8
+      "test_count": 7
     },
     {
       "path": "shared/kb/src/fuzzy.rs",
@@ -19466,9 +18778,9 @@
     },
     {
       "path": "shared/kb/src/import_plan.rs",
-      "lines": 1054,
+      "lines": 1060,
       "test_lines": 332,
-      "code_lines": 722,
+      "code_lines": 728,
       "is_test_file": false,
       "max_fn_lines": 42,
       "max_fn_name": "loss_report_node",
@@ -19562,9 +18874,9 @@
     },
     {
       "path": "shared/kb/src/lib.rs",
-      "lines": 5851,
+      "lines": 5849,
       "test_lines": 2729,
-      "code_lines": 3122,
+      "code_lines": 3120,
       "is_test_file": false,
       "max_fn_lines": 119,
       "max_fn_name": "extract_subgraph_for",
@@ -19674,9 +18986,9 @@
     },
     {
       "path": "shared/kb/src/org_ingest.rs",
-      "lines": 1258,
+      "lines": 1267,
       "test_lines": 0,
-      "code_lines": 1258,
+      "code_lines": 1267,
       "is_test_file": false,
       "max_fn_lines": 68,
       "max_fn_name": "declare_edges",
@@ -19703,86 +19015,6 @@
       "use_count": 2,
       "pub_items": 0,
       "test_count": 4
-    },
-    {
-      "path": "shared/kb/src/org_query/mod.rs",
-      "lines": 492,
-      "test_lines": 0,
-      "code_lines": 492,
-      "is_test_file": false,
-      "max_fn_lines": 34,
-      "max_fn_name": "search",
-      "max_match_arms": 2,
-      "max_struct_fields": 9,
-      "max_struct_name": "NodeRecord",
-      "max_nesting": 3,
-      "use_count": 4,
-      "pub_items": 20,
-      "test_count": 0
-    },
-    {
-      "path": "shared/kb/src/org_query/rev.rs",
-      "lines": 325,
-      "test_lines": 23,
-      "code_lines": 302,
-      "is_test_file": false,
-      "max_fn_lines": 59,
-      "max_fn_name": "extract",
-      "max_match_arms": 3,
-      "max_struct_fields": 2,
-      "max_struct_name": "Entry",
-      "max_nesting": 3,
-      "use_count": 5,
-      "pub_items": 2,
-      "test_count": 2
-    },
-    {
-      "path": "shared/kb/src/org_query/tests.rs",
-      "lines": 147,
-      "test_lines": 147,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 31,
-      "max_fn_name": "links_to_finds_both_forms_and_check_finds_the_dangling_one",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 0,
-      "use_count": 2,
-      "pub_items": 0,
-      "test_count": 5
-    },
-    {
-      "path": "shared/kb/src/org_tree.rs",
-      "lines": 216,
-      "test_lines": 0,
-      "code_lines": 216,
-      "is_test_file": false,
-      "max_fn_lines": 36,
-      "max_fn_name": "walk_counting_errors",
-      "max_match_arms": 3,
-      "max_struct_fields": 2,
-      "max_struct_name": "OrgScope",
-      "max_nesting": 3,
-      "use_count": 3,
-      "pub_items": 9,
-      "test_count": 0
-    },
-    {
-      "path": "shared/kb/src/org_tree_tests.rs",
-      "lines": 205,
-      "test_lines": 205,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 25,
-      "max_fn_name": "maeignore_overrides_and_gitignore_negation_does_not_unhide",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 2,
-      "use_count": 3,
-      "pub_items": 0,
-      "test_count": 10
     },
     {
       "path": "shared/kb/src/paths.rs",
@@ -19994,9 +19226,9 @@
     },
     {
       "path": "shared/kb/src/traverse.rs",
-      "lines": 554,
+      "lines": 545,
       "test_lines": 0,
-      "code_lines": 554,
+      "code_lines": 545,
       "is_test_file": false,
       "max_fn_lines": 55,
       "max_fn_name": "parse",
@@ -20330,35 +19562,35 @@
     },
     {
       "path": "shared/kb/src/watch.rs",
-      "lines": 833,
+      "lines": 626,
       "test_lines": 0,
-      "code_lines": 833,
+      "code_lines": 626,
       "is_test_file": false,
-      "max_fn_lines": 49,
-      "max_fn_name": "drain",
+      "max_fn_lines": 42,
+      "max_fn_name": "pump",
       "max_match_arms": 4,
-      "max_struct_fields": 5,
-      "max_struct_name": "OrgDirWatcher",
+      "max_struct_fields": 4,
+      "max_struct_name": "Registration",
       "max_nesting": 5,
       "use_count": 5,
-      "pub_items": 15,
+      "pub_items": 14,
       "test_count": 0
     },
     {
       "path": "shared/kb/src/watch_tests.rs",
-      "lines": 513,
-      "test_lines": 513,
+      "lines": 330,
+      "test_lines": 330,
       "code_lines": 0,
       "is_test_file": true,
-      "max_fn_lines": 64,
-      "max_fn_name": "per_directory_mode_watches_only_the_scope_and_adopts_new_dirs",
-      "max_match_arms": 2,
+      "max_fn_lines": 44,
+      "max_fn_name": "every_watched_dir_still_receives_only_its_own_events",
+      "max_match_arms": 0,
       "max_struct_fields": 0,
       "max_struct_name": "",
       "max_nesting": 4,
       "use_count": 2,
       "pub_items": 0,
-      "test_count": 17
+      "test_count": 12
     },
     {
       "path": "shared/kb/tests/continuation_corpus.rs",
@@ -21018,18 +20250,18 @@
     },
     {
       "path": "shared/mcp/src/protocol.rs",
-      "lines": 1572,
-      "test_lines": 326,
-      "code_lines": 1246,
+      "lines": 1555,
+      "test_lines": 324,
+      "code_lines": 1231,
       "is_test_file": false,
-      "max_fn_lines": 66,
+      "max_fn_lines": 65,
       "max_fn_name": "every_kinded_error",
       "max_match_arms": 2,
       "max_struct_fields": 5,
       "max_struct_name": "ToolInfo",
       "max_nesting": 2,
       "use_count": 2,
-      "pub_items": 116,
+      "pub_items": 114,
       "test_count": 12
     },
     {
@@ -24858,19 +24090,19 @@
     },
     {
       "path": "shared/syntax/src/grammar.rs",
-      "lines": 218,
-      "test_lines": 47,
-      "code_lines": 171,
+      "lines": 188,
+      "test_lines": 20,
+      "code_lines": 168,
       "is_test_file": false,
-      "max_fn_lines": 28,
-      "max_fn_name": "name",
-      "max_match_arms": 21,
+      "max_fn_lines": 29,
+      "max_fn_name": "from_name",
+      "max_match_arms": 22,
       "max_struct_fields": 0,
       "max_struct_name": "",
-      "max_nesting": 2,
+      "max_nesting": 1,
       "use_count": 1,
-      "pub_items": 5,
-      "test_count": 2
+      "pub_items": 4,
+      "test_count": 1
     },
     {
       "path": "shared/syntax/src/highlight.rs",
@@ -25866,14 +25098,14 @@
     },
     {
       "path": "tools/mutate/src/main.rs",
-      "lines": 178,
+      "lines": 148,
       "test_lines": 0,
-      "code_lines": 178,
+      "code_lines": 148,
       "is_test_file": false,
-      "max_fn_lines": 75,
+      "max_fn_lines": 54,
       "max_fn_name": "real_main",
-      "max_match_arms": 11,
-      "max_struct_fields": 5,
+      "max_match_arms": 10,
+      "max_struct_fields": 4,
       "max_struct_name": "Args",
       "max_nesting": 3,
       "use_count": 4,
@@ -25898,9 +25130,9 @@
     },
     {
       "path": "tools/mutate/src/run.rs",
-      "lines": 405,
+      "lines": 384,
       "test_lines": 0,
-      "code_lines": 405,
+      "code_lines": 384,
       "is_test_file": false,
       "max_fn_lines": 52,
       "max_fn_name": "controls",
@@ -25911,54 +25143,6 @@
       "use_count": 7,
       "pub_items": 2,
       "test_count": 0
-    },
-    {
-      "path": "tools/mutate/src/run_schemata.rs",
-      "lines": 186,
-      "test_lines": 0,
-      "code_lines": 186,
-      "is_test_file": false,
-      "max_fn_lines": 63,
-      "max_fn_name": "serve",
-      "max_match_arms": 3,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 3,
-      "use_count": 7,
-      "pub_items": 0,
-      "test_count": 0
-    },
-    {
-      "path": "tools/mutate/src/schemata.rs",
-      "lines": 797,
-      "test_lines": 0,
-      "code_lines": 797,
-      "is_test_file": false,
-      "max_fn_lines": 72,
-      "max_fn_name": "plan",
-      "max_match_arms": 11,
-      "max_struct_fields": 6,
-      "max_struct_name": "Site",
-      "max_nesting": 4,
-      "use_count": 7,
-      "pub_items": 7,
-      "test_count": 0
-    },
-    {
-      "path": "tools/mutate/src/schemata_tests.rs",
-      "lines": 340,
-      "test_lines": 340,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 28,
-      "max_fn_name": "every_case_renders_a_file_that_parses",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 2,
-      "pub_items": 0,
-      "test_count": 18
     },
     {
       "path": "tools/mutate/src/select.rs",
@@ -26042,8 +25226,8 @@
     },
     {
       "path": "tools/mutate/tests/runs.rs",
-      "lines": 303,
-      "test_lines": 303,
+      "lines": 299,
+      "test_lines": 299,
       "code_lines": 0,
       "is_test_file": true,
       "max_fn_lines": 35,
@@ -26055,22 +25239,6 @@
       "use_count": 2,
       "pub_items": 0,
       "test_count": 13
-    },
-    {
-      "path": "tools/mutate/tests/schemata.rs",
-      "lines": 180,
-      "test_lines": 180,
-      "code_lines": 0,
-      "is_test_file": true,
-      "max_fn_lines": 34,
-      "max_fn_name": "a_failing_test_on_healthy_code_stops_a_schemata_run_and_judges_nothing",
-      "max_match_arms": 0,
-      "max_struct_fields": 0,
-      "max_struct_name": "",
-      "max_nesting": 1,
-      "use_count": 1,
-      "pub_items": 0,
-      "test_count": 5
     }
   ],
   "markers": {
@@ -26112,7 +25280,7 @@
       },
       {
         "path": "crates/ai/src/executor/tool_dispatch.rs",
-        "line": 928,
+        "line": 873,
         "category": "dispatch"
       },
       {
@@ -26167,12 +25335,7 @@
       },
       {
         "path": "crates/ai/src/tool_impls/kb.rs",
-        "line": 433,
-        "category": "security"
-      },
-      {
-        "path": "crates/ai/src/tool_impls/kb.rs",
-        "line": 2636,
+        "line": 2442,
         "category": "datalog-injection"
       },
       {
@@ -26187,47 +25350,47 @@
       },
       {
         "path": "crates/ai/src/tools/authorization.rs",
-        "line": 137,
+        "line": 132,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/authorization.rs",
-        "line": 257,
+        "line": 252,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/authorization.rs",
-        "line": 283,
+        "line": 278,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/authorization.rs",
-        "line": 345,
+        "line": 340,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/categories.rs",
-        "line": 403,
+        "line": 390,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/categories.rs",
-        "line": 540,
+        "line": 527,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/categories.rs",
-        "line": 569,
+        "line": 556,
         "category": "permission"
       },
       {
         "path": "crates/ai/src/tools/categories.rs",
-        "line": 583,
+        "line": 570,
         "category": "security"
       },
       {
         "path": "crates/ai/src/tools/categories.rs",
-        "line": 588,
+        "line": 575,
         "category": "permission"
       },
       {
@@ -26327,12 +25490,12 @@
       },
       {
         "path": "crates/core/src/editor/command.rs",
-        "line": 1115,
+        "line": 1102,
         "category": "permission"
       },
       {
         "path": "crates/core/src/editor/command.rs",
-        "line": 1228,
+        "line": 1215,
         "category": "permission"
       },
       {
@@ -26387,7 +25550,7 @@
       },
       {
         "path": "crates/core/src/editor/idle_ops.rs",
-        "line": 69,
+        "line": 68,
         "category": "docs-drift"
       },
       {
@@ -26404,11 +25567,6 @@
         "path": "crates/core/src/editor/kb_ops/attach.rs",
         "line": 20,
         "category": "kb-truth"
-      },
-      {
-        "path": "crates/core/src/editor/kb_ops/catch_up.rs",
-        "line": 17,
-        "category": "kb-watch"
       },
       {
         "path": "crates/core/src/editor/kb_ops/dir_owner.rs",
@@ -26442,27 +25600,27 @@
       },
       {
         "path": "crates/core/src/editor/kb_ops/registry.rs",
-        "line": 219,
+        "line": 160,
         "category": "kb-truth"
       },
       {
         "path": "crates/core/src/editor/kb_ops/registry.rs",
-        "line": 1006,
+        "line": 982,
         "category": "kb-provenance"
       },
       {
         "path": "crates/core/src/editor/kb_ops/registry.rs",
-        "line": 1080,
+        "line": 1056,
         "category": "kb-truth"
       },
       {
         "path": "crates/core/src/editor/kb_ops/registry.rs",
-        "line": 1255,
+        "line": 1231,
         "category": "correctness"
       },
       {
         "path": "crates/core/src/editor/kb_ops/registry.rs",
-        "line": 1464,
+        "line": 1440,
         "category": "security"
       },
       {
@@ -26481,11 +25639,6 @@
         "category": "kb-truth"
       },
       {
-        "path": "crates/core/src/editor/kb_ops/review.rs",
-        "line": 16,
-        "category": "permission"
-      },
-      {
         "path": "crates/core/src/editor/kb_ops/search.rs",
         "line": 306,
         "category": "kb-truth"
@@ -26502,12 +25655,12 @@
       },
       {
         "path": "crates/core/src/editor/kb_ops/watchers.rs",
-        "line": 185,
+        "line": 183,
         "category": "kb-truth"
       },
       {
         "path": "crates/core/src/editor/kb_ops/watchers.rs",
-        "line": 292,
+        "line": 268,
         "category": "kb-truth"
       },
       {
@@ -26522,12 +25675,12 @@
       },
       {
         "path": "crates/core/src/editor/kb_state.rs",
-        "line": 440,
+        "line": 412,
         "category": "kb-truth"
       },
       {
         "path": "crates/core/src/editor/kb_state.rs",
-        "line": 713,
+        "line": 685,
         "category": "runtime"
       },
       {
@@ -26537,22 +25690,22 @@
       },
       {
         "path": "crates/core/src/editor/mod.rs",
-        "line": 793,
+        "line": 791,
         "category": "architecture-debt"
       },
       {
         "path": "crates/core/src/editor/mod.rs",
-        "line": 1285,
+        "line": 1280,
         "category": "guidance-delivery"
       },
       {
         "path": "crates/core/src/editor/option_ops.rs",
-        "line": 1861,
+        "line": 1840,
         "category": "security"
       },
       {
         "path": "crates/core/src/editor/option_ops.rs",
-        "line": 1876,
+        "line": 1855,
         "category": "test-safety"
       },
       {
@@ -26597,12 +25750,12 @@
       },
       {
         "path": "crates/core/src/kb_seed/scheme_api.rs",
-        "line": 2363,
+        "line": 2356,
         "category": "architecture-debt"
       },
       {
         "path": "crates/core/src/kb_seed/scheme_api.rs",
-        "line": 2452,
+        "line": 2445,
         "category": "architecture-debt"
       },
       {
@@ -26617,12 +25770,12 @@
       },
       {
         "path": "crates/core/src/options.rs",
-        "line": 621,
+        "line": 611,
         "category": "guidance-delivery"
       },
       {
         "path": "crates/core/src/options.rs",
-        "line": 1414,
+        "line": 1393,
         "category": "config-corruption"
       },
       {
@@ -26842,7 +25995,7 @@
       },
       {
         "path": "crates/mae/src/main.rs",
-        "line": 360,
+        "line": 359,
         "category": "guidance-delivery"
       },
       {
@@ -27142,7 +26295,7 @@
       },
       {
         "path": "daemon/src/binding_cli.rs",
-        "line": 24,
+        "line": 18,
         "category": "security"
       },
       {
@@ -27157,22 +26310,12 @@
       },
       {
         "path": "daemon/src/collab_handler/access.rs",
-        "line": 76,
+        "line": 73,
         "category": "security"
       },
       {
         "path": "daemon/src/collab_handler/access.rs",
-        "line": 105,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/collab_handler/access.rs",
-        "line": 221,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/collab_handler/access.rs",
-        "line": 272,
+        "line": 189,
         "category": "security"
       },
       {
@@ -27221,11 +26364,6 @@
         "category": "security"
       },
       {
-        "path": "daemon/src/collab_handler/kb_withdraw.rs",
-        "line": 11,
-        "category": "security"
-      },
-      {
         "path": "daemon/src/collab_handler/kb_writers.rs",
         "line": 10,
         "category": "security"
@@ -27242,47 +26380,47 @@
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 811,
+        "line": 771,
         "category": "authz"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 909,
+        "line": 869,
         "category": "security"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1289,
+        "line": 1249,
         "category": "kb-scoping"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1292,
+        "line": 1252,
         "category": "security"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1306,
+        "line": 1266,
         "category": "kb-scoping"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1409,
+        "line": 1369,
         "category": "architecture-debt"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1724,
+        "line": 1684,
         "category": "kb-scoping"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 1908,
+        "line": 1868,
         "category": "kb-scoping"
       },
       {
         "path": "daemon/src/collab_handler/mod.rs",
-        "line": 2017,
+        "line": 1977,
         "category": "dispatch-authz"
       },
       {
@@ -27317,12 +26455,12 @@
       },
       {
         "path": "daemon/src/config.rs",
-        "line": 337,
+        "line": 334,
         "category": "config"
       },
       {
         "path": "daemon/src/config.rs",
-        "line": 789,
+        "line": 785,
         "category": "multi-instance"
       },
       {
@@ -27346,48 +26484,33 @@
         "category": "kb-scoping"
       },
       {
-        "path": "daemon/src/directory/mod.rs",
-        "line": 47,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/directory/reader.rs",
-        "line": 45,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/directory/store.rs",
-        "line": 19,
-        "category": "security"
-      },
-      {
         "path": "daemon/src/doc_store.rs",
-        "line": 220,
+        "line": 209,
         "category": "sync"
       },
       {
         "path": "daemon/src/doc_store.rs",
-        "line": 424,
+        "line": 413,
         "category": "kb-scoping"
       },
       {
         "path": "daemon/src/doc_store.rs",
-        "line": 1347,
+        "line": 1297,
         "category": "security"
       },
       {
         "path": "daemon/src/doc_store.rs",
-        "line": 1354,
+        "line": 1304,
         "category": "security"
       },
       {
         "path": "daemon/src/doc_store.rs",
-        "line": 2056,
+        "line": 1908,
         "category": "sync"
       },
       {
         "path": "daemon/src/doc_store.rs",
-        "line": 2258,
+        "line": 2110,
         "category": "kb-scoping"
       },
       {
@@ -27451,53 +26574,33 @@
         "category": "security"
       },
       {
-        "path": "daemon/src/identity_binding.rs",
-        "line": 486,
-        "category": "security"
-      },
-      {
         "path": "daemon/src/identity_binding_log.rs",
         "line": 21,
         "category": "security"
       },
       {
-        "path": "daemon/src/identity_binding_log.rs",
-        "line": 88,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/identity_binding_revoke.rs",
-        "line": 16,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/kb_query_targets.rs",
-        "line": 29,
-        "category": "security"
-      },
-      {
         "path": "daemon/src/main.rs",
-        "line": 113,
+        "line": 110,
         "category": "multi-instance"
       },
       {
         "path": "daemon/src/main.rs",
-        "line": 199,
+        "line": 196,
         "category": "cli"
       },
       {
         "path": "daemon/src/main.rs",
-        "line": 281,
+        "line": 278,
         "category": "kb-truth"
       },
       {
         "path": "daemon/src/main.rs",
-        "line": 402,
+        "line": 399,
         "category": "daemon-state"
       },
       {
         "path": "daemon/src/main.rs",
-        "line": 2170,
+        "line": 2113,
         "category": "deploy"
       },
       {
@@ -27527,12 +26630,12 @@
       },
       {
         "path": "daemon/src/oauth.rs",
-        "line": 395,
+        "line": 392,
         "category": "security"
       },
       {
         "path": "daemon/src/oauth.rs",
-        "line": 460,
+        "line": 457,
         "category": "security"
       },
       {
@@ -27542,12 +26645,12 @@
       },
       {
         "path": "daemon/src/oauth_activity.rs",
-        "line": 433,
+        "line": 431,
         "category": "security"
       },
       {
         "path": "daemon/src/oauth_binding.rs",
-        "line": 32,
+        "line": 23,
         "category": "security"
       },
       {
@@ -27592,12 +26695,12 @@
       },
       {
         "path": "daemon/src/review/acts.rs",
-        "line": 141,
+        "line": 142,
         "category": "security"
       },
       {
         "path": "daemon/src/review/acts.rs",
-        "line": 223,
+        "line": 224,
         "category": "security"
       },
       {
@@ -27696,18 +26799,13 @@
         "category": "git-env"
       },
       {
-        "path": "daemon/src/seed/manifest.rs",
-        "line": 39,
-        "category": "kb-truth"
-      },
-      {
         "path": "daemon/src/seed/mod.rs",
         "line": 61,
         "category": "kb-truth"
       },
       {
         "path": "daemon/src/seed/plan.rs",
-        "line": 729,
+        "line": 695,
         "category": "kb-truth"
       },
       {
@@ -27717,7 +26815,7 @@
       },
       {
         "path": "daemon/src/seed/update.rs",
-        "line": 464,
+        "line": 448,
         "category": "seed-update"
       },
       {
@@ -27732,11 +26830,6 @@
       },
       {
         "path": "daemon/src/seed_cli.rs",
-        "line": 18,
-        "category": "security"
-      },
-      {
-        "path": "daemon/src/seed_live.rs",
         "line": 18,
         "category": "security"
       },
@@ -27771,11 +26864,6 @@
         "category": "security"
       },
       {
-        "path": "daemon/src/withdraw_cli.rs",
-        "line": 12,
-        "category": "security"
-      },
-      {
         "path": "daemon/src/writers_cli.rs",
         "line": 6,
         "category": "security"
@@ -27797,12 +26885,12 @@
       },
       {
         "path": "daemon/src/ws/session.rs",
-        "line": 18,
+        "line": 17,
         "category": "security"
       },
       {
         "path": "daemon/src/ws/session.rs",
-        "line": 425,
+        "line": 392,
         "category": "security"
       },
       {
@@ -28097,32 +27185,32 @@
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 309,
+        "line": 307,
         "category": "correctness"
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 365,
+        "line": 363,
         "category": "kb-truth"
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 659,
+        "line": 657,
         "category": "crdt"
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 910,
+        "line": 908,
         "category": "health-reporting"
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 2544,
+        "line": 2542,
         "category": "kb-provenance"
       },
       {
         "path": "shared/kb/src/lib.rs",
-        "line": 2898,
+        "line": 2896,
         "category": "kb-links"
       },
       {
@@ -28139,11 +27227,6 @@
         "path": "shared/kb/src/org_ingest.rs",
         "line": 2,
         "category": "kb-links"
-      },
-      {
-        "path": "shared/kb/src/org_tree.rs",
-        "line": 30,
-        "category": "kb-scope"
       },
       {
         "path": "shared/kb/src/query.rs",
@@ -28172,17 +27255,17 @@
       },
       {
         "path": "shared/kb/src/traverse.rs",
-        "line": 14,
+        "line": 13,
         "category": "kb-links"
       },
       {
         "path": "shared/kb/src/watch.rs",
-        "line": 41,
+        "line": 37,
         "category": "resource-exhaustion"
       },
       {
         "path": "shared/kb/src/watch.rs",
-        "line": 694,
+        "line": 483,
         "category": "storage"
       },
       {

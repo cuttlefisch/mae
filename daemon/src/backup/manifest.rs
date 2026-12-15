@@ -69,6 +69,18 @@ pub(crate) struct Manifest {
     pub databases: Vec<DatabaseEntry>,
     /// Whether the daemon's private identity key is among `files`.
     pub identity: bool,
+    /// Sealed to one recipient only, by the operator's explicit choice
+    /// (`--single-recipient`): losing that one identity loses the backup.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_recipient: bool,
+    /// Why an unsealed backup is unsealed: `"chosen"` (`--unencrypted`) or
+    /// `"no-recipients"` (none named; warned, refused in a later release).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unencrypted: Option<String>,
+    /// The class of recipient a sealed backup was sealed to: `"pq"` or
+    /// `"x25519"` (one class per backup).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_class: Option<String>,
 }
 
 impl Manifest {
