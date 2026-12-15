@@ -1249,16 +1249,25 @@ impl KnowledgeBase {
     /// node found in the file (file-level + heading-level) and returns
     /// the list of upserted ids. Returns an empty vec if nothing parsed.
     pub fn ingest_org_file(&mut self, path: impl AsRef<std::path::Path>) -> Vec<String> {
-        let Ok(content) = std::fs::read_to_string(path.as_ref()) else {
-            return Vec::new();
-        };
+        self.try_ingest_org_file(path).unwrap_or_default()
+    }
+
+    /// [`Self::ingest_org_file`], but an unreadable file is an error rather
+    /// than a file that declares nothing: a caller that retracts what a file
+    /// stopped declaring must not read a failed read (a file mid-write) as
+    /// "every id removed".
+    pub fn try_ingest_org_file(
+        &mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> std::io::Result<Vec<String>> {
+        let content = std::fs::read_to_string(path.as_ref())?;
         let nodes = parse_nodes(&content);
         let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
         for mut n in nodes {
             n.source_file = Some(path.as_ref().to_path_buf());
             self.insert(n);
         }
-        ids
+        Ok(ids)
     }
 }
 

@@ -35,21 +35,48 @@ impl CozoKbStore {
         mtime: i64,
         node_ids: &[String],
     ) -> Result<(), KbStoreError> {
+        let dropped = self.record_source_file_deferred(file_path, content_hash, mtime, node_ids)?;
+        self.retract_ids(&dropped)
+    }
+
+    /// [`Self::record_source_file`] without the retraction: records the file
+    /// and returns the ids it previously produced, no longer does, and no
+    /// other record claims. Deletes nothing.
+    ///
+    /// @ai-caution: [kb-ingest] A record lists what its file declared when it
+    /// was written, and records written before duplicates were recorded list
+    /// only the ids their file claimed first. So "no other record claims it"
+    /// does not mean "no file declares it": a caller retracts these only after
+    /// checking the files themselves (`federation::still_declared`).
+    pub fn record_source_file_deferred(
+        &self,
+        file_path: &str,
+        content_hash: &str,
+        mtime: i64,
+        node_ids: &[String],
+    ) -> Result<Vec<String>, KbStoreError> {
         let prev_ids = self.get_source_file_node_ids(file_path)?;
+        let mut dropped = Vec::new();
         for old_id in prev_ids.iter().filter(|id| !node_ids.contains(id)) {
             // An id another tracked file now claims has MOVED, not gone: a
             // node split out into a new file that the walk reached first.
             // Deleting it here removed a node that is still on disk (until the
             // next full pass re-parsed its new file). If that claimant is
             // itself a deleted file, the vanished-file sweep removes the node.
-            if self.claimed_by_another_file(old_id, file_path)? {
-                continue;
+            if !self.claimed_by_another_file(old_id, file_path)? {
+                dropped.push(old_id.clone());
             }
-            // Its file no longer makes it a node (a headline removed, or a
-            // type note's headline now read as an anchor of the note). Keep
-            // what it held restorable first (ADR-116): node history outlives
-            // the node. Seeded content is regenerable and is not versioned,
-            // as on insert.
+        }
+        self.put_source_file(file_path, content_hash, mtime, node_ids)?;
+        Ok(dropped)
+    }
+
+    /// Delete `ids`, nodes no file makes any more (a headline removed, or a
+    /// type note's headline now read as an anchor of the note). What each held
+    /// stays restorable (ADR-116): node history outlives the node. Seeded
+    /// content is regenerable and is not versioned, as on insert.
+    pub fn retract_ids(&self, ids: &[String]) -> Result<(), KbStoreError> {
+        for old_id in ids {
             if self
                 .get_node_light(old_id)?
                 .is_some_and(|n| n.source != Some(crate::NodeSource::Seed))
@@ -58,6 +85,16 @@ impl CozoKbStore {
             }
             self.delete_node(old_id)?;
         }
+        Ok(())
+    }
+
+    fn put_source_file(
+        &self,
+        file_path: &str,
+        content_hash: &str,
+        mtime: i64,
+        node_ids: &[String],
+    ) -> Result<(), KbStoreError> {
         let node_ids_json =
             serde_json::to_string(node_ids).map_err(|e| KbStoreError::Storage(e.to_string()))?;
         let now = self.now_epoch();

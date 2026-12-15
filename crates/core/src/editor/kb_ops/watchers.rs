@@ -335,6 +335,11 @@ impl Editor {
                 self.kb.watcher_stats.suppressed_timebox += skipped as u64;
             }
 
+            // Ids this tick's events would delete, decided once after them:
+            // the check reads the KB's files, so once per instance per tick,
+            // never per event, and outside the event time box. A file removed
+            // and recreated within the tick then keeps its ids.
+            let mut to_retract: Vec<String> = Vec::new();
             for change in changes.into_iter().take(max_events) {
                 // Time-boxing: break if we've exceeded the 50ms budget
                 if std::time::Instant::now() > deadline {
@@ -344,56 +349,21 @@ impl Editor {
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
-                        // Suppress events for paths MAE is currently writing
-                        // (activity tracking, chain-fill) to prevent cascade.
-                        if self.kb.write_guard.remove(&path) {
-                            self.kb.watcher_stats.events_suppressed += 1;
-                            total_processed += 1;
-                            continue;
-                        }
-                        let prev_ids = self
-                            .kb
-                            .watchers
-                            .get(&uuid)
-                            .and_then(|w| w.ids_for_path(&path));
-                        let ids = match self.kb.instances.get_mut(&uuid) {
-                            Some(kb) => kb.ingest_org_file(&path),
-                            None => continue,
-                        };
-                        // Retract ids this path no longer produces (e.g. an in-place
-                        // `:ID:` edit) — otherwise the old id lingers as a ghost node
-                        // in the index/search forever, since re-ingest only upserts.
-                        if let Some(prev_ids) = prev_ids {
-                            for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
-                                if let Some(kb) = self.kb.instances.get_mut(&uuid) {
-                                    kb.remove(old_id);
-                                }
-                                self.kb_persist_instance_delete(&uuid, old_id);
+                        match self.kb_apply_watched_upsert(&uuid, path) {
+                            WatchedUpsert::Applied(dropped) => {
+                                to_retract.extend(dropped);
+                                changed = true;
+                                total_processed += 1;
                             }
+                            WatchedUpsert::Skipped => total_processed += 1,
+                            WatchedUpsert::NoInstance => {}
                         }
-                        // Phase 0a: write-through to the durable instance store BEFORE
-                        // handing ownership of `ids` to the watcher record. Without this
-                        // the watcher-ingested nodes live only in the in-memory mirror
-                        // and are lost on restart (same class as the :kb-ingest bug).
-                        self.kb_persist_file_ingest(&uuid, &path, &ids);
-                        if let Some(w) = self.kb.watchers.get(&uuid) {
-                            w.record_ids(path, ids);
-                        }
-                        self.kb.watcher_stats.events_upserted += 1;
-                        changed = true;
-                        total_processed += 1;
                     }
                     mae_kb::watch::OrgChange::Removed(ids) => {
                         if self.kb.instances.contains_key(&uuid) {
-                            if let Some(kb) = self.kb.instances.get_mut(&uuid) {
-                                for id in &ids {
-                                    kb.remove(id);
-                                }
-                            }
-                            // Phase 0a: mirror the removals into the durable instance store.
-                            for id in &ids {
-                                self.kb_persist_instance_delete(&uuid, id);
-                            }
+                            // Phase 0a: mirror the removals into the durable
+                            // instance store, sparing what another file declares.
+                            to_retract.extend(ids);
                             self.kb.watcher_stats.events_removed += 1;
                             changed = true;
                             total_processed += 1;
@@ -401,6 +371,7 @@ impl Editor {
                     }
                 }
             }
+            self.kb_retract_unless_declared(&uuid, to_retract);
         }
 
         // Record timing in both watcher stats and perf stats
@@ -419,6 +390,54 @@ impl Editor {
         if changed {
             self.fire_hook("after-kb-change");
         }
+    }
+
+    /// Apply one watched file's upsert to the mirror and the store, returning
+    /// the ids it no longer declares, for the tick's retraction to decide.
+    fn kb_apply_watched_upsert(&mut self, uuid: &str, path: std::path::PathBuf) -> WatchedUpsert {
+        // Suppress events for paths MAE is currently writing
+        // (activity tracking, chain-fill) to prevent cascade.
+        if self.kb.write_guard.remove(&path) {
+            self.kb.watcher_stats.events_suppressed += 1;
+            return WatchedUpsert::Skipped;
+        }
+        let prev_ids = self
+            .kb
+            .watchers
+            .get(uuid)
+            .and_then(|w| w.ids_for_path(&path));
+        let ids = match self.kb.instances.get_mut(uuid) {
+            Some(kb) => match kb.try_ingest_org_file(&path) {
+                Ok(ids) => ids,
+                // Mid-write or gone: an unread file is not a file that
+                // declares nothing. Its removal, if that is what this was,
+                // arrives as `Removed`.
+                Err(e) => {
+                    tracing::debug!(path = %path.display(), error = %e,
+                        "KB watcher: file unreadable, change skipped");
+                    return WatchedUpsert::Skipped;
+                }
+            },
+            None => return WatchedUpsert::NoInstance,
+        };
+        // Ids this path no longer produces (e.g. an in-place `:ID:` edit) —
+        // otherwise the old id lingers as a ghost node in the index/search
+        // forever, since re-ingest only upserts.
+        let mut dropped: Vec<String> = prev_ids
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| !ids.contains(id))
+            .collect();
+        // Phase 0a: write-through to the durable instance store BEFORE handing
+        // ownership of `ids` to the watcher record. Without this the
+        // watcher-ingested nodes live only in the in-memory mirror and are lost
+        // on restart (same class as the :kb-ingest bug).
+        dropped.extend(self.kb_persist_file_ingest(uuid, &path, &ids));
+        if let Some(w) = self.kb.watchers.get(uuid) {
+            w.record_ids(path, ids);
+        }
+        self.kb.watcher_stats.events_upserted += 1;
+        WatchedUpsert::Applied(dropped)
     }
 
     /// Validate links in the current buffer's KB node after save.
@@ -622,4 +641,14 @@ impl Editor {
         }
         Ok(report.orphan_ids)
     }
+}
+
+/// What one watched file's upsert did.
+enum WatchedUpsert {
+    /// Ingested; the ids the file no longer declares.
+    Applied(Vec<String>),
+    /// MAE's own write, or a file that could not be read: counted, not applied.
+    Skipped,
+    /// The instance is gone: not counted.
+    NoInstance,
 }

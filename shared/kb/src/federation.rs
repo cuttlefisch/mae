@@ -1739,6 +1739,187 @@ fn remove_vanished_files(
         .sum()
 }
 
+/// Which of `ids` a file listed under `org_dir` still declares, and the files
+/// declaring them. `None` when a listed file cannot be read, since it might
+/// declare any of them: a caller then deletes none.
+///
+/// Every delete of an id its own file stopped declaring goes through this:
+/// another file (a copy, a split, a duplicate) may declare it still, and the
+/// store's records cannot say so (records written before duplicates were
+/// recorded list only first claims). Reads every listed file, so it runs only
+/// when something was dropped; a substring prefilter limits parsing to files
+/// that name a candidate.
+pub fn still_declared(
+    org_dir: &Path,
+    ids: &std::collections::HashSet<String>,
+) -> Option<Vec<(PathBuf, Vec<String>)>> {
+    if ids.is_empty() {
+        return Some(Vec::new());
+    }
+    let finder = aho_corasick::AhoCorasick::new(ids).ok()?;
+    let mut declaring = Vec::new();
+    for path in org_listing(org_dir) {
+        let text = std::fs::read_to_string(&path).ok()?;
+        if !finder.is_match(&text) {
+            continue;
+        }
+        let found: Vec<String> = crate::org_ingest::parse_file(&text)
+            .nodes
+            .into_iter()
+            .map(|n| n.id)
+            .filter(|id| ids.contains(id))
+            .collect();
+        if !found.is_empty() {
+            declaring.push((path, found));
+        }
+    }
+    Some(declaring)
+}
+
+/// Retract the ids files dropped this pass, except those a listed file still
+/// declares: those files are ingested again, so the node takes their text and
+/// their record lists it. With a listed file unreadable, retract nothing.
+fn retract_unless_declared(
+    store: &crate::CozoKbStore,
+    org_dir: &Path,
+    (kb, report, seen_ids): (
+        &mut KnowledgeBase,
+        &mut ImportReport,
+        &mut std::collections::HashSet<String>,
+    ),
+    candidates: std::collections::HashSet<String>,
+) -> Result<(), KbStoreError> {
+    let Some(declaring) = still_declared(org_dir, &candidates) else {
+        report.errors.push((
+            org_dir.to_path_buf(),
+            format!(
+                "retracted nothing: {} id(s) dropped, and a listed file could not be read",
+                candidates.len()
+            ),
+        ));
+        return Ok(());
+    };
+    let mut kept = std::collections::HashSet::new();
+    for (path, ids) in declaring {
+        kept.extend(ids);
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue; // read a moment ago; its ids are kept either way
+        };
+        // Its own drops are not candidates: it was unchanged this pass (its
+        // old record lacks the id it now gains), or it was parsed, and then
+        // no candidate is one of its ids.
+        ingest_parsed_file(
+            store,
+            (kb, report, seen_ids),
+            &path,
+            &source_content_hash(&content),
+            crate::org_ingest::parse_file(&content),
+        )?;
+    }
+    let gone: Vec<String> = candidates
+        .into_iter()
+        .filter(|id| !kept.contains(id))
+        .collect();
+    store.retract_ids(&gone)
+}
+
+/// One parsed file into the store: insert each id this pass has not seen yet,
+/// record the file, and return the ids it dropped since its last record, for
+/// [`retract_unless_declared`] to decide once every file is read.
+fn ingest_parsed_file(
+    store: &crate::CozoKbStore,
+    (kb, report, seen_ids): (
+        &mut KnowledgeBase,
+        &mut ImportReport,
+        &mut std::collections::HashSet<String>,
+    ),
+    path: &Path,
+    content_hash: &str,
+    parse_result: crate::org::OrgParseResult,
+) -> Result<Vec<String>, KbStoreError> {
+    let file_path_str = path.to_string_lossy().to_string();
+    let mut file_node_ids = Vec::new();
+    let mut also_declared = Vec::new();
+    // The source-file hash is per-file (constant across this file's nodes),
+    // so look it up ONCE instead of re-querying per heading. Capturing it
+    // before the loop also fixes a miscount: an insert mid-loop could make
+    // later nodes of a brand-new file look like updates.
+    let file_already_known = matches!(
+        store.get_source_file_hash(&file_path_str),
+        Ok(Some(ref h)) if !h.is_empty()
+    );
+    for mut node in parse_result.nodes {
+        node.source_file = Some(path.to_path_buf());
+        report.links_created += node.links().len();
+
+        if seen_ids.insert(node.id.clone()) {
+            // #265: write to CozoDB FIRST and tolerate a single bad node — do NOT
+            // `?`-abort the whole import. A failure at node k of N used to leave the
+            // persistent store partially populated (no rollback) while the caller
+            // silently swapped to an unpersisted in-memory copy; instead record the
+            // error and keep importing the rest. Only track the node (dedup id, kb
+            // mirror, counts) once it actually persisted.
+            let node_id = node.id.clone();
+            // Snapshot whatever this ingest is about to overwrite, so a
+            // clobber is undoable via `kb_restore`. No-op when the node is
+            // new or its content is unchanged, which is the overwhelmingly
+            // common case for a re-ingest.
+            if let Err(e) =
+                store.insert_node_with_history(&node, "replaced by org-directory ingest")
+            {
+                report.errors.push((
+                    path.to_path_buf(),
+                    format!("node '{node_id}': persist failed: {e}"),
+                ));
+                seen_ids.remove(&node_id);
+                // links were counted optimistically at parse time; undo this node's.
+                report.links_created = report.links_created.saturating_sub(node.links().len());
+                continue;
+            }
+            file_node_ids.push(node_id);
+            kb.insert(node);
+
+            // Update vs new is a per-file property (captured before the loop).
+            if file_already_known {
+                report.nodes_updated += 1;
+            } else {
+                report.nodes_imported += 1;
+            }
+        } else {
+            report
+                .duplicate_ids
+                .push((node.id.clone(), path.to_path_buf()));
+            also_declared.push(node.id);
+        }
+    }
+
+    // Wire transclusions to meta_members.
+    for (order, (meta_id, member_id, role)) in parse_result.transclusions.iter().enumerate() {
+        if let Err(e) = store.add_meta_member(meta_id, member_id, order as i32, role) {
+            tracing::debug!(meta = %meta_id, member = %member_id, error = %e, "meta_member insert failed");
+        }
+    }
+
+    // Record source file metadata for incremental reimport: every id the
+    // file declares, those another file claimed first included. A record
+    // that lists only first claims lets a pass delete a node a surviving
+    // file still declares (#1277).
+    let recorded: Vec<String> = file_node_ids
+        .iter()
+        .chain(&also_declared)
+        .cloned()
+        .collect();
+    let dropped = store.record_source_file_deferred(
+        &file_path_str,
+        content_hash,
+        source_mtime_secs(path),
+        &recorded,
+    )?;
+
+    report.path_to_ids.push((path.to_path_buf(), file_node_ids));
+    Ok(dropped)
+}
+
 /// Returns a report and also populates an in-memory KB for the caller
 /// to use as a read cache.
 pub fn import_org_dir_to_store(
@@ -1768,6 +1949,8 @@ pub fn import_org_dir_to_store(
     let mut visited_files = std::collections::HashSet::new();
     // A listed file this pass could not read declares ids nobody knows.
     let mut unread = 0usize;
+    // Ids files dropped since their last record; retracted after the walk.
+    let mut dropped: Vec<String> = Vec::new();
 
     for path in &listing {
         let path = path.as_path();
@@ -1814,76 +1997,27 @@ pub fn import_org_dir_to_store(
             continue;
         }
 
-        let mut file_node_ids = Vec::new();
-        // The source-file hash is per-file (constant across this file's nodes),
-        // so look it up ONCE instead of re-querying per heading. Capturing it
-        // before the loop also fixes a miscount: an insert mid-loop could make
-        // later nodes of a brand-new file look like updates.
-        let file_already_known = matches!(
-            store.get_source_file_hash(&file_path_str),
-            Ok(Some(ref h)) if !h.is_empty()
-        );
-        for mut node in parse_result.nodes {
-            node.source_file = Some(path.to_path_buf());
-            report.links_created += node.links().len();
-
-            if seen_ids.insert(node.id.clone()) {
-                // #265: write to CozoDB FIRST and tolerate a single bad node — do NOT
-                // `?`-abort the whole import. A failure at node k of N used to leave the
-                // persistent store partially populated (no rollback) while the caller
-                // silently swapped to an unpersisted in-memory copy; instead record the
-                // error and keep importing the rest. Only track the node (dedup id, kb
-                // mirror, counts) once it actually persisted.
-                let node_id = node.id.clone();
-                // Snapshot whatever this ingest is about to overwrite, so a
-                // clobber is undoable via `kb_restore`. No-op when the node is
-                // new or its content is unchanged, which is the overwhelmingly
-                // common case for a re-ingest.
-                if let Err(e) =
-                    store.insert_node_with_history(&node, "replaced by org-directory ingest")
-                {
-                    report.errors.push((
-                        path.to_path_buf(),
-                        format!("node '{node_id}': persist failed: {e}"),
-                    ));
-                    seen_ids.remove(&node_id);
-                    // links were counted optimistically at parse time; undo this node's.
-                    report.links_created = report.links_created.saturating_sub(node.links().len());
-                    continue;
-                }
-                file_node_ids.push(node_id);
-                kb.insert(node);
-
-                // Update vs new is a per-file property (captured before the loop).
-                if file_already_known {
-                    report.nodes_updated += 1;
-                } else {
-                    report.nodes_imported += 1;
-                }
-            } else {
-                report
-                    .duplicate_ids
-                    .push((node.id.clone(), path.to_path_buf()));
-            }
-        }
-
-        // Wire transclusions to meta_members.
-        for (order, (meta_id, member_id, role)) in parse_result.transclusions.iter().enumerate() {
-            if let Err(e) = store.add_meta_member(meta_id, member_id, order as i32, role) {
-                tracing::debug!(meta = %meta_id, member = %member_id, error = %e, "meta_member insert failed");
-            }
-        }
-
-        // Record source file metadata for incremental reimport.
-        store.record_source_file(
-            &file_path_str,
+        dropped.extend(ingest_parsed_file(
+            store,
+            (&mut kb, &mut report, &mut seen_ids),
+            path,
             &content_hash,
-            source_mtime_secs(path),
-            &file_node_ids,
-        )?;
-
-        report.path_to_ids.push((path.to_path_buf(), file_node_ids));
+            parse_result,
+        )?);
     }
+
+    // Only once every file is read: a file reached later may declare an id
+    // one reached earlier dropped.
+    let candidates = dropped
+        .into_iter()
+        .filter(|id| !seen_ids.contains(id))
+        .collect();
+    retract_unless_declared(
+        store,
+        org_dir,
+        (&mut kb, &mut report, &mut seen_ids),
+        candidates,
+    )?;
 
     if matches!(mode, IngestMode::Full | IngestMode::Sync) {
         remove_unless_unread(
@@ -1962,14 +2096,17 @@ pub fn source_mtime_secs(path: &Path) -> i64 {
 /// editor save, the watcher). Without it those files were in the store but
 /// invisible to retirement, the stale-archive guard, and a full ingest's
 /// deletion step (#832).
+///
+/// Returns the ids the file's last record listed that it no longer declares,
+/// and deletes none: the caller retracts them only after [`still_declared`].
 pub fn record_ingested_file(
     store: &crate::CozoKbStore,
     path: &Path,
     ids: &[String],
-) -> Result<(), KbStoreError> {
+) -> Result<Vec<String>, KbStoreError> {
     let content =
         std::fs::read_to_string(path).map_err(|e| KbStoreError::Storage(e.to_string()))?;
-    store.record_source_file(
+    store.record_source_file_deferred(
         &path.to_string_lossy(),
         &source_content_hash(&content),
         source_mtime_secs(path),
@@ -3245,3 +3382,7 @@ mod full_ingest_deletion_tests {
         assert_eq!(report.nodes_removed, 1);
     }
 }
+
+#[cfg(test)]
+#[path = "federation_retract_tests.rs"]
+mod retract_tests;

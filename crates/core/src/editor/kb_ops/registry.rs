@@ -907,24 +907,97 @@ impl Editor {
     /// What every path-driven ingest (editor save, watcher) must do after
     /// parsing a file: persist its nodes AND record the file as their source, as
     /// a full import does. One call, so a new ingest path cannot do half (#832).
+    ///
+    /// Returns the ids the file's last record listed that it no longer
+    /// declares, for [`Self::kb_retract_unless_declared`]; deletes none.
     pub(super) fn kb_persist_file_ingest(
         &mut self,
         uuid: &str,
         path: &std::path::Path,
         ids: &[String],
-    ) {
+    ) -> Vec<String> {
         self.kb_persist_instance_ids(uuid, ids);
-        self.kb_record_source_file(uuid, path, ids);
+        self.kb_record_source_file(uuid, path, ids)
     }
 
     /// Track `path` as the source of `ids` in `uuid`'s durable store, as a full
-    /// import does.
-    fn kb_record_source_file(&self, uuid: &str, path: &std::path::Path, ids: &[String]) {
+    /// import does; returns what the record dropped.
+    fn kb_record_source_file(
+        &self,
+        uuid: &str,
+        path: &std::path::Path,
+        ids: &[String],
+    ) -> Vec<String> {
         let Some(store) = self.kb.instance_stores.get(uuid) else {
+            return Vec::new();
+        };
+        mae_kb::federation::record_ingested_file(store, path, ids).unwrap_or_else(|e| {
+            tracing::warn!(path = %path.display(), error = %e, "could not record the source file");
+            Vec::new()
+        })
+    }
+
+    /// Retract `ids`, which a file stopped declaring or which a removed file
+    /// declared, from instance `uuid`'s mirror and store, except those a file
+    /// under the KB's directory still declares: those files are ingested
+    /// again, so the node takes their text. Retracts nothing when a listed
+    /// file cannot be read or the KB has no directory.
+    ///
+    /// @ai-caution: [kb-ingest] The one way the editor deletes a node because
+    /// of a file. A watcher event or a save names one file; a copy, a split or
+    /// a duplicate elsewhere may declare the same id, and deleting it there
+    /// lost nodes whose files were still on disk (#1277).
+    pub(super) fn kb_retract_unless_declared(&mut self, uuid: &str, ids: Vec<String>) {
+        let candidates: std::collections::HashSet<String> = ids.into_iter().collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let org_dir = self
+            .kb
+            .registry
+            .instances
+            .iter()
+            .find(|i| i.uuid == uuid)
+            .map(|i| i.org_dir.clone())
+            .filter(|d| !d.as_os_str().is_empty());
+        let Some(declaring) = org_dir
+            .as_deref()
+            .and_then(|d| mae_kb::federation::still_declared(d, &candidates))
+        else {
+            tracing::warn!(uuid = %uuid, ids = candidates.len(),
+                "kept dropped KB ids: the KB's directory is unknown or a file in it could not be read");
             return;
         };
-        if let Err(e) = mae_kb::federation::record_ingested_file(store, path, ids) {
-            tracing::warn!(path = %path.display(), error = %e, "could not record the source file");
+        let mut kept = std::collections::HashSet::new();
+        for (path, found) in declaring {
+            kept.extend(found);
+            let Some(Ok(ids)) = self
+                .kb
+                .instances
+                .get_mut(uuid)
+                .map(|kb| kb.try_ingest_org_file(&path))
+            else {
+                continue;
+            };
+            // Its own drops are none: it still declares what it declared.
+            self.kb_persist_file_ingest(uuid, &path, &ids);
+            if let Some(w) = self.kb.watchers.get(uuid) {
+                w.record_ids(path, ids);
+            }
+        }
+        let gone: Vec<String> = candidates
+            .into_iter()
+            .filter(|id| !kept.contains(id))
+            .collect();
+        if let Some(kb) = self.kb.instances.get_mut(uuid) {
+            for id in &gone {
+                kb.remove(id);
+            }
+        }
+        if let Some(store) = self.kb.instance_stores.get(uuid) {
+            if let Err(e) = store.retract_ids(&gone) {
+                tracing::warn!(uuid = %uuid, error = %e, "KB instance store retraction failed");
+            }
         }
     }
 
@@ -961,16 +1034,6 @@ impl Editor {
             return Err("KB store unavailable — the durable store failed to open (another mae instance may hold it, or it is corrupt). Changes cannot be saved; see *Messages*.".into());
         }
         Ok(())
-    }
-
-    /// Mirror a watcher-driven removal into the durable instance store so a node
-    /// deleted from an org file does not resurrect on restart. Best-effort.
-    pub(super) fn kb_persist_instance_delete(&self, uuid: &str, id: &str) {
-        if let Some(store) = self.kb.instance_stores.get(uuid) {
-            if let Err(e) = store.delete_node(id) {
-                tracing::warn!(node_id = %id, error = %e, "KB instance store delete (watcher) failed");
-            }
-        }
     }
 
     /// Phase D3b: snapshot the in-memory primary mirror back to the local store so

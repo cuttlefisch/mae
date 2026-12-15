@@ -1,0 +1,158 @@
+//! The editor deletes a node because of a file only when no file under the KB
+//! still declares its id (#1277).
+//!
+//! A watcher event or a save names one file. A copy elsewhere in the KB (an
+//! agent's worktree, a scratch export) may declare the same id, and the
+//! watcher's `Removed` arm and both upsert paths used to delete it anyway.
+//! Each test pairs the copy case with a control id that no other file
+//! declares, which must still go: otherwise a test passes because the event
+//! never arrived.
+
+use super::*;
+
+fn note(id: &str, body: &str) -> String {
+    format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: {id}\n\n{body}\n")
+}
+
+/// A KB with `notes/n.org` and `copies/n.org` declaring `n:shared`, and
+/// `solo.org` declaring `n:solo` alone, registered with a live watcher.
+fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path) -> String {
+    std::fs::create_dir_all(dir.join("notes")).unwrap();
+    std::fs::create_dir_all(dir.join("copies")).unwrap();
+    std::fs::write(dir.join("notes/n.org"), note("n:shared", "the note")).unwrap();
+    std::fs::write(dir.join("copies/n.org"), note("n:shared", "the copy")).unwrap();
+    std::fs::write(dir.join("solo.org"), note("n:solo", "alone")).unwrap();
+    let uuid = editor.kb_register("RetractTest", dir).unwrap().uuid;
+    editor.kb.watcher_debounce_ms = 0;
+    uuid
+}
+
+fn stored_body(editor: &Editor, uuid: &str, id: &str) -> Option<String> {
+    use mae_kb::store::KbStore as _;
+    editor.kb.instance_stores[uuid]
+        .get_node(id)
+        .unwrap()
+        .map(|n| n.body.trim().to_string())
+}
+
+fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        editor.drain_kb_watchers();
+        if done(editor) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+/// The watcher's `Removed` arm: the note is deleted, the copy is not.
+#[test]
+fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = kb_with_a_copy(&mut editor, dir.path());
+
+    std::fs::remove_file(dir.path().join("notes/n.org")).unwrap();
+    std::fs::remove_file(dir.path().join("solo.org")).unwrap();
+    let control = drain_until(&mut editor, |e| stored_body(e, &uuid, "n:solo").is_none());
+    assert!(control, "control: a deleted file's own id must go");
+    drain_until(&mut editor, |_| false);
+
+    assert_eq!(
+        stored_body(&editor, &uuid, "n:shared").as_deref(),
+        Some("the copy")
+    );
+    assert!(
+        editor.kb.instances[&uuid].get("n:shared").is_some(),
+        "the mirror lost it"
+    );
+}
+
+/// The watcher's upsert: the note's `:ID:` is edited away, the copy keeps it.
+#[test]
+fn an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = kb_with_a_copy(&mut editor, dir.path());
+
+    std::fs::write(dir.path().join("solo.org"), note("n:solo-renamed", "alone")).unwrap();
+    let control = drain_until(&mut editor, |e| stored_body(e, &uuid, "n:solo").is_none());
+    assert!(
+        control,
+        "control: an id edited away with no copy must go (solo {:?}, renamed {:?}, \
+         mirror solo {}, upserted {}, removed {})",
+        stored_body(&editor, &uuid, "n:solo"),
+        stored_body(&editor, &uuid, "n:renamed"),
+        editor.kb.instances[&uuid].get("n:solo").is_some(),
+        editor.kb.watcher_stats.events_upserted,
+        editor.kb.watcher_stats.events_removed,
+    );
+
+    std::fs::write(
+        dir.path().join("notes/n.org"),
+        note("n:renamed", "the note"),
+    )
+    .unwrap();
+    let landed = drain_until(&mut editor, |e| {
+        stored_body(e, &uuid, "n:renamed").is_some()
+    });
+    assert!(landed, "the note's edit never arrived");
+    assert_eq!(
+        stored_body(&editor, &uuid, "n:shared").as_deref(),
+        Some("the copy")
+    );
+    assert!(
+        editor.kb.instances[&uuid].get("n:shared").is_some(),
+        "the mirror lost it"
+    );
+}
+
+/// The save path (`kb_reimport_file`), with the watcher off.
+#[test]
+fn a_save_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    editor.set_option("kb_watcher_enabled", "false").unwrap();
+    let uuid = kb_with_a_copy(&mut editor, dir.path());
+
+    let n = dir.path().join("notes/n.org");
+    std::fs::write(&n, note("n:renamed", "the note")).unwrap();
+    editor.kb_reimport_file(&n);
+    let solo = dir.path().join("solo.org");
+    std::fs::write(&solo, note("n:solo-renamed", "alone")).unwrap();
+    editor.kb_reimport_file(&solo);
+
+    assert!(stored_body(&editor, &uuid, "n:solo").is_none(), "control");
+    assert!(stored_body(&editor, &uuid, "n:renamed").is_some());
+    assert_eq!(
+        stored_body(&editor, &uuid, "n:shared").as_deref(),
+        Some("the copy")
+    );
+}
+
+/// A file the watcher cannot read (mid-write, a bad encoding) declares
+/// nothing anyone knows; its ids stay.
+#[test]
+fn an_unreadable_file_retracts_nothing() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = kb_with_a_copy(&mut editor, dir.path());
+
+    let mut bad = note("n:solo", "alone").into_bytes();
+    bad.extend_from_slice(&[0xff, 0xfe]);
+    std::fs::write(dir.path().join("solo.org"), bad).unwrap();
+    std::fs::write(dir.path().join("notes/n.org"), note("n:shared", "edited")).unwrap();
+    let control = drain_until(&mut editor, |e| {
+        stored_body(e, &uuid, "n:shared").as_deref() == Some("edited")
+    });
+    assert!(control, "control: the readable edit must land");
+    drain_until(&mut editor, |_| false);
+
+    assert!(stored_body(&editor, &uuid, "n:solo").is_some());
+}

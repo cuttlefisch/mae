@@ -1,0 +1,37 @@
+# A node is deleted because of a file only when no listed file still declares
+# its id (#1277): a pass's deferred retraction (shared/kb/src/federation.rs),
+# records that list every declared id, and the editor's one retraction path
+# (crates/core/src/editor/kb_ops/registry.rs `kb_retract_unless_declared`).
+
+[[mutant]]
+id = "kb-retract/pass-skips-the-declared-check"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node)"
+ref = "a pass retracts a dropped id only when no listed file declares it"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    let Some(declaring) = still_declared(org_dir, &candidates) else {'''
+replace = '''    let Some(declaring) = Some(Vec::<(PathBuf, Vec<String>)>::new()) else {'''
+
+[[mutant]]
+id = "kb-retract/record-omits-duplicates"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_record_lists_ids_another_file_claimed_first)"
+ref = "a record lists every id its file declares, first claims or not"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            also_declared.push(node.id);'''
+replace = '''            let _ = node.id;'''
+
+[[mutant]]
+id = "kb-retract/editor-skips-the-declared-check"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(deleting_a_file_keeps_an_id_a_copy_still_declares)"
+ref = "the editor retracts an id only when no file under the KB declares it"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''.and_then(|d| mae_kb::federation::still_declared(d, &candidates))'''
+replace = '''.map(|_| Vec::<(std::path::PathBuf, Vec<String>)>::new())'''

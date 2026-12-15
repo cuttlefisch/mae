@@ -1,0 +1,168 @@
+//! Retraction: a pass deletes an id its file stopped declaring only when no
+//! listed file declares it any more (#1277).
+//!
+//! The failure this guards: a file's record listed only the ids it claimed
+//! first, so when it dropped an id that a copy also declared, the store saw no
+//! other claimant and deleted the node, and the copy, unchanged and so
+//! skipped, never put it back.
+
+use super::*;
+use tempfile::TempDir;
+
+fn note(id: &str, body: &str) -> String {
+    format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: {id}\n\n{body}\n")
+}
+
+fn ingest(dir: &Path, store: &crate::CozoKbStore, mode: IngestMode) -> ImportReport {
+    import_org_dir_to_store(dir, store, &mode)
+        .expect("ingest")
+        .1
+}
+
+fn body_of(store: &crate::CozoKbStore, id: &str) -> Option<String> {
+    use crate::store::KbStore as _;
+    store.get_node(id).unwrap().map(|n| n.body)
+}
+
+/// Rewrite `file`'s record without `id`, as a record written before
+/// duplicates were recorded holds it. Deletes nothing.
+fn record_without(store: &crate::CozoKbStore, file: &Path, id: &str) {
+    let key = file.to_string_lossy();
+    let ids: Vec<String> = store
+        .get_source_file_node_ids(&key)
+        .unwrap()
+        .into_iter()
+        .filter(|i| i != id)
+        .collect();
+    let hash = store.get_source_file_hash(&key).unwrap().expect("tracked");
+    store
+        .record_source_file_deferred(&key, &hash, source_mtime_secs(file), &ids)
+        .unwrap();
+}
+
+const MODES: [IngestMode; 3] = [IngestMode::Full, IngestMode::Sync, IngestMode::Incremental];
+
+/// #1277: the note's `:ID:` is edited away while a copy, whose record does not
+/// list the id, still declares it. The node survives, with the copy's text.
+#[test]
+fn an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node() {
+    for mode in MODES {
+        let org = TempDir::new().unwrap();
+        let (notes, copies) = (org.path().join("notes"), org.path().join("copies"));
+        std::fs::create_dir_all(&notes).unwrap();
+        std::fs::create_dir_all(&copies).unwrap();
+        let (n, c) = (notes.join("n.org"), copies.join("n.org"));
+        std::fs::write(&n, note("n:shared", "the note")).unwrap();
+        std::fs::write(&c, note("n:shared", "the copy")).unwrap();
+        std::fs::write(org.path().join("other.org"), note("n:other", "x")).unwrap();
+        let store = crate::CozoKbStore::open_mem().unwrap();
+        ingest(org.path(), &store, IngestMode::Full);
+        record_without(&store, &c, "n:shared");
+
+        std::fs::write(&n, note("n:renamed", "the note")).unwrap();
+        let r = ingest(org.path(), &store, mode.clone());
+
+        assert_eq!(
+            body_of(&store, "n:shared").as_deref().map(str::trim),
+            Some("the copy"),
+            "{mode:?}: {r:?}"
+        );
+        assert!(body_of(&store, "n:renamed").is_some(), "{mode:?}");
+        if !matches!(mode, IngestMode::Full) {
+            assert!(r.nodes_unchanged > 0, "{mode:?}: the fast path never ran");
+        }
+        // The copy's record now lists the id, so the next pass has it.
+        let rec = store
+            .get_source_file_node_ids(&c.to_string_lossy())
+            .unwrap();
+        assert!(rec.contains(&"n:shared".to_string()), "{mode:?}: {rec:?}");
+    }
+}
+
+/// The ghost-node fix this must not undo: an id no file declares is still
+/// retracted, even when another file links to it (a mention is not a
+/// declaration).
+#[test]
+fn an_id_no_file_declares_is_still_retracted() {
+    for mode in MODES {
+        let org = TempDir::new().unwrap();
+        let p = org.path().join("a.org");
+        std::fs::write(&p, note("n:old", "text")).unwrap();
+        std::fs::write(
+            org.path().join("links.org"),
+            note("n:links", "see [[id:n:old][the old one]]"),
+        )
+        .unwrap();
+        let store = crate::CozoKbStore::open_mem().unwrap();
+        ingest(org.path(), &store, IngestMode::Full);
+
+        std::fs::write(&p, note("n:new", "text")).unwrap();
+        ingest(org.path(), &store, mode.clone());
+
+        assert_eq!(body_of(&store, "n:old"), None, "{mode:?}");
+        assert!(body_of(&store, "n:new").is_some(), "{mode:?}");
+    }
+}
+
+/// An unreadable listed file might declare the dropped id, so nothing is
+/// retracted, and the pass says why.
+#[test]
+fn nothing_is_retracted_while_a_listed_file_cannot_be_read() {
+    let org = TempDir::new().unwrap();
+    let p = org.path().join("a.org");
+    std::fs::write(&p, note("n:old", "text")).unwrap();
+    let store = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &store, IngestMode::Full);
+
+    std::fs::write(&p, note("n:new", "text")).unwrap();
+    let mut bad = note("n:unread", "x").into_bytes();
+    bad.extend_from_slice(&[0xff, 0xfe]);
+    std::fs::write(org.path().join("unread.org"), bad).unwrap();
+    let r = ingest(org.path(), &store, IngestMode::Sync);
+
+    assert!(body_of(&store, "n:old").is_some(), "{r:?}");
+    assert!(
+        r.errors
+            .iter()
+            .any(|(_, e)| e.starts_with("retracted nothing")),
+        "{:?}",
+        r.errors
+    );
+}
+
+/// A record lists every id its file declares, those another file claimed
+/// first included, so the next pass's records already know the copy.
+#[test]
+fn a_record_lists_ids_another_file_claimed_first() {
+    let org = TempDir::new().unwrap();
+    let (a, b) = (org.path().join("a.org"), org.path().join("b.org"));
+    std::fs::write(&a, note("n:shared", "one")).unwrap();
+    std::fs::write(&b, note("n:shared", "two")).unwrap();
+    let store = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &store, IngestMode::Full);
+    for f in [&a, &b] {
+        let rec = store
+            .get_source_file_node_ids(&f.to_string_lossy())
+            .unwrap();
+        assert_eq!(rec, ["n:shared"], "{}", f.display());
+    }
+}
+
+#[test]
+fn still_declared_names_declarers_only_and_refuses_on_an_unread_file() {
+    let org = TempDir::new().unwrap();
+    std::fs::write(org.path().join("a.org"), note("n:a", "x")).unwrap();
+    std::fs::write(
+        org.path().join("mention.org"),
+        note("n:m", "[[id:n:b][n:b]]"),
+    )
+    .unwrap();
+    let ids: std::collections::HashSet<String> =
+        ["n:a", "n:b"].iter().map(|s| s.to_string()).collect();
+    let found = still_declared(org.path(), &ids).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].1, ["n:a"]);
+
+    std::fs::write(org.path().join("bad.org"), [0xffu8, 0xfe]).unwrap();
+    assert!(still_declared(org.path(), &ids).is_none());
+}
