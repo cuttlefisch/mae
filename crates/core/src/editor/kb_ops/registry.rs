@@ -952,25 +952,37 @@ impl Editor {
         if candidates.is_empty() {
             return;
         }
-        let org_dir = self
-            .kb
-            .registry
-            .instances
-            .iter()
-            .find(|i| i.uuid == uuid)
-            .map(|i| i.org_dir.clone())
-            .filter(|d| !d.as_os_str().is_empty());
-        let Some(declaring) = org_dir
-            .as_deref()
-            .and_then(|d| mae_kb::federation::still_declared(d, &candidates))
-        else {
-            tracing::warn!(uuid = %uuid, ids = candidates.len(),
-                "kept dropped KB ids: the KB's directory is unknown or a file in it could not be read");
-            return;
-        };
-        let mut kept = std::collections::HashSet::new();
-        for (path, found) in declaring {
-            kept.extend(found);
+        // Cheap first: an id a record on a file still on disk lists is kept
+        // without reading the KB. Keeping is the safe direction: a stale
+        // record costs a ghost node until that file's own event or the next
+        // pass, never a lost one.
+        let (mut kept, mut reingest) = self.kb_kept_by_live_records(uuid, &candidates);
+        let rest: std::collections::HashSet<String> =
+            candidates.difference(&kept).cloned().collect();
+        if !rest.is_empty() {
+            // Reads every listed file: only for ids no live record lists.
+            let org_dir = self
+                .kb
+                .registry
+                .instances
+                .iter()
+                .find(|i| i.uuid == uuid)
+                .map(|i| i.org_dir.clone())
+                .filter(|d| !d.as_os_str().is_empty());
+            let Some(declaring) = org_dir
+                .as_deref()
+                .and_then(|d| mae_kb::federation::still_declared(d, &rest))
+            else {
+                tracing::warn!(uuid = %uuid, ids = rest.len(),
+                    "kept dropped KB ids: the KB's directory is unknown or a file in it could not be read");
+                return;
+            };
+            for (path, found) in declaring {
+                kept.extend(found);
+                reingest.insert(path);
+            }
+        }
+        for path in reingest {
             let Some(Ok(ids)) = self
                 .kb
                 .instances
@@ -999,6 +1011,54 @@ impl Editor {
                 tracing::warn!(uuid = %uuid, error = %e, "KB instance store retraction failed");
             }
         }
+    }
+
+    /// The `candidates` a record on a file still on disk lists, and for those
+    /// whose node's text came from another file, one of those live files to
+    /// ingest again so the node takes its text.
+    fn kb_kept_by_live_records(
+        &self,
+        uuid: &str,
+        candidates: &std::collections::HashSet<String>,
+    ) -> (
+        std::collections::HashSet<String>,
+        std::collections::BTreeSet<std::path::PathBuf>,
+    ) {
+        let mut kept = std::collections::HashSet::new();
+        let mut reingest = std::collections::BTreeSet::new();
+        let Some(recorded) = self
+            .kb
+            .instance_stores
+            .get(uuid)
+            .and_then(|s| s.files_recording(candidates).ok())
+        else {
+            return (kept, reingest);
+        };
+        for (id, files) in recorded {
+            let live: Vec<std::path::PathBuf> = files
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_file())
+                .collect();
+            let Some(first) = live.first() else {
+                continue;
+            };
+            // The node's text must come from a file that declares it now: not
+            // a deleted file, nor one that was edited to drop it (an edited
+            // file's record is rewritten before its drops are retracted).
+            let text_is_live = self
+                .kb
+                .instances
+                .get(uuid)
+                .and_then(|kb| kb.get(&id))
+                .and_then(|n| n.source_file.as_ref())
+                .is_some_and(|p| live.contains(p));
+            if !text_is_live {
+                reingest.insert(first.clone());
+            }
+            kept.insert(id);
+        }
+        (kept, reingest)
     }
 
     pub(super) fn kb_persist_instance_ids(&mut self, uuid: &str, ids: &[String]) -> usize {

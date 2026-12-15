@@ -33,5 +33,28 @@ filter = "test(deleting_a_file_keeps_an_id_a_copy_still_declares)"
 ref = "the editor retracts an id only when no file under the KB declares it"
 [[mutant.edit]]
 file = "crates/core/src/editor/kb_ops/registry.rs"
-find = '''.and_then(|d| mae_kb::federation::still_declared(d, &candidates))'''
+find = '''.and_then(|d| mae_kb::federation::still_declared(d, &rest))'''
 replace = '''.map(|_| Vec::<(std::path::PathBuf, Vec<String>)>::new())'''
+
+[[mutant]]
+id = "kb-retract/editor-keeps-a-dead-files-text"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(deleting_a_file_keeps_an_id_a_copy_still_declares)"
+ref = "a node kept by a live record takes that file's text"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''            if !text_is_live {'''
+replace = '''            if false && !text_is_live {'''
+
+[[mutant]]
+id = "kb-retract/editor-trusts-a-deleted-files-record"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(deleting_a_file_keeps_an_id_a_copy_still_declares)"
+ref = "only a record on a file still on disk keeps an id"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''                .filter(|p| p.is_file())
+                .collect();'''
+replace = '''                .collect();'''

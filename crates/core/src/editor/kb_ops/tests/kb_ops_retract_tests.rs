@@ -6,7 +6,9 @@
 //! watcher's `Removed` arm and both upsert paths used to delete it anyway.
 //! Each test pairs the copy case with a control id that no other file
 //! declares, which must still go: otherwise a test passes because the event
-//! never arrived.
+//! never arrived. And each runs twice: with records as this version writes
+//! them (every declared id, so a live record keeps the id) and as earlier
+//! versions wrote them (first claims only, so only reading the files can).
 
 use super::*;
 
@@ -14,9 +16,19 @@ fn note(id: &str, body: &str) -> String {
     format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: {id}\n\n{body}\n")
 }
 
+/// Records as this version writes them, or as earlier versions did.
+const SHAPES: [Records; 2] = [Records::Current, Records::FirstClaimsOnly];
+
+#[derive(Debug, Clone, Copy)]
+enum Records {
+    Current,
+    FirstClaimsOnly,
+}
+
 /// A KB with `notes/n.org` and `copies/n.org` declaring `n:shared`, and
 /// `solo.org` declaring `n:solo` alone, registered with a live watcher.
-fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path) -> String {
+/// With `FirstClaimsOnly`, the copy's record does not list `n:shared`.
+fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path, records: Records) -> String {
     std::fs::create_dir_all(dir.join("notes")).unwrap();
     std::fs::create_dir_all(dir.join("copies")).unwrap();
     std::fs::write(dir.join("notes/n.org"), note("n:shared", "the note")).unwrap();
@@ -24,6 +36,28 @@ fn kb_with_a_copy(editor: &mut Editor, dir: &std::path::Path) -> String {
     std::fs::write(dir.join("solo.org"), note("n:solo", "alone")).unwrap();
     let uuid = editor.kb_register("RetractTest", dir).unwrap().uuid;
     editor.kb.watcher_debounce_ms = 0;
+    if let Records::FirstClaimsOnly = records {
+        let store = &editor.kb.instance_stores[&uuid];
+        let ids: std::collections::HashSet<String> = ["n:shared".to_string()].into();
+        let keys = store
+            .files_recording(&ids)
+            .unwrap()
+            .remove("n:shared")
+            .unwrap();
+        let copy = keys
+            .iter()
+            .find(|k| k.ends_with("copies/n.org"))
+            .expect("copy recorded");
+        let _note = keys
+            .iter()
+            .find(|k| k.ends_with("notes/n.org"))
+            .expect("note recorded");
+        let hash = store.get_source_file_hash(copy).unwrap().unwrap();
+        let mtime = mae_kb::federation::source_mtime_secs(std::path::Path::new(copy));
+        store
+            .record_source_file_deferred(copy, &hash, mtime, &[])
+            .unwrap();
+    }
     uuid
 }
 
@@ -50,10 +84,16 @@ fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
 /// The watcher's `Removed` arm: the note is deleted, the copy is not.
 #[test]
 fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
+    for records in SHAPES {
+        deleting_a_file_keeps_an_id_a_copy_still_declares_with(records);
+    }
+}
+
+fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
     let dir = TempDir::new().unwrap();
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
-    let uuid = kb_with_a_copy(&mut editor, dir.path());
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), records);
 
     std::fs::remove_file(dir.path().join("notes/n.org")).unwrap();
     std::fs::remove_file(dir.path().join("solo.org")).unwrap();
@@ -63,7 +103,8 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
 
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),
-        Some("the copy")
+        Some("the copy"),
+        "{records:?}"
     );
     assert!(
         editor.kb.instances[&uuid].get("n:shared").is_some(),
@@ -74,10 +115,16 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
 /// The watcher's upsert: the note's `:ID:` is edited away, the copy keeps it.
 #[test]
 fn an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
+    for records in SHAPES {
+        an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it_with(records);
+    }
+}
+
+fn an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it_with(records: Records) {
     let dir = TempDir::new().unwrap();
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
-    let uuid = kb_with_a_copy(&mut editor, dir.path());
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), records);
 
     std::fs::write(dir.path().join("solo.org"), note("n:solo-renamed", "alone")).unwrap();
     let control = drain_until(&mut editor, |e| stored_body(e, &uuid, "n:solo").is_none());
@@ -103,7 +150,8 @@ fn an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
     assert!(landed, "the note's edit never arrived");
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),
-        Some("the copy")
+        Some("the copy"),
+        "{records:?}"
     );
     assert!(
         editor.kb.instances[&uuid].get("n:shared").is_some(),
@@ -114,11 +162,17 @@ fn an_edit_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
 /// The save path (`kb_reimport_file`), with the watcher off.
 #[test]
 fn a_save_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
+    for records in SHAPES {
+        a_save_that_drops_an_id_keeps_it_while_a_copy_declares_it_with(records);
+    }
+}
+
+fn a_save_that_drops_an_id_keeps_it_while_a_copy_declares_it_with(records: Records) {
     let dir = TempDir::new().unwrap();
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
     editor.set_option("kb_watcher_enabled", "false").unwrap();
-    let uuid = kb_with_a_copy(&mut editor, dir.path());
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), records);
 
     let n = dir.path().join("notes/n.org");
     std::fs::write(&n, note("n:renamed", "the note")).unwrap();
@@ -131,7 +185,8 @@ fn a_save_that_drops_an_id_keeps_it_while_a_copy_declares_it() {
     assert!(stored_body(&editor, &uuid, "n:renamed").is_some());
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),
-        Some("the copy")
+        Some("the copy"),
+        "{records:?}"
     );
 }
 
@@ -142,7 +197,7 @@ fn an_unreadable_file_retracts_nothing() {
     let dir = TempDir::new().unwrap();
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
-    let uuid = kb_with_a_copy(&mut editor, dir.path());
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), Records::Current);
 
     let mut bad = note("n:solo", "alone").into_bytes();
     bad.extend_from_slice(&[0xff, 0xfe]);

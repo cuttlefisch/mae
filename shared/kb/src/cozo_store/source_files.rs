@@ -116,6 +116,30 @@ impl CozoKbStore {
         .map_err(cozo_err)?;
         Ok(())
     }
+    /// For each of `ids`, the tracked files whose record lists it. Reads the
+    /// records once, whatever the number of ids.
+    pub fn files_recording(
+        &self,
+        ids: &std::collections::HashSet<String>,
+    ) -> Result<HashMap<String, Vec<String>>, KbStoreError> {
+        let result = self
+            .run_immut_params(
+                r#"?[fp, node_ids_json] := *source_files{file_path: fp, node_ids_json}"#,
+                btree_params([]),
+            )
+            .map_err(cozo_err)?;
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        for row in result.rows {
+            let (Some(fp), Some(json)) = (row[0].get_str(), row[1].get_str()) else {
+                continue;
+            };
+            let listed: Vec<String> = serde_json::from_str(json).unwrap_or_default();
+            for id in listed.into_iter().filter(|i| ids.contains(i)) {
+                out.entry(id).or_default().push(fp.to_string());
+            }
+        }
+        Ok(out)
+    }
     /// Whether a tracked source file other than `except` lists `id` among the
     /// nodes it produced.
     fn claimed_by_another_file(&self, id: &str, except: &str) -> Result<bool, KbStoreError> {
