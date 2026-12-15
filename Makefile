@@ -101,7 +101,7 @@ ICON_FILE    := assets/mae.svg
 	clean clean-cache prune-artifacts disk-report \
 	code-map code-map-check heavy-e2e-check tool-args-check \
 	audit-metrics audit-metrics-check audit-metrics-bless audit-metrics-test \
-	mutate mutate-check mutate-test \
+	mutate mutate-check mutate-require mutate-test \
 	org-wasm org-wasm-repro org-wasm-test \
 	verify-lean verify-lean-diff \
 	crypto-wasm crypto-wasm-repro crypto-wasm-test \
@@ -695,6 +695,13 @@ audit-metrics-bless:
 ## anchor matches exactly once, ids are unique, runners exist. Runs no cargo.
 mutate-check:
 	cd tools/mutate && $(CARGO) run --release -q -- --root ../.. --check
+
+## mutate-require: a branch that changes a guarded source file (mutants/
+## guarded.toml) adds or changes a mutant in one of those files. Runs no cargo
+## beyond the tool. MUTATE_BASE is the branch compared with.
+MUTATE_BASE ?= origin/main
+mutate-require:
+	cd tools/mutate && $(CARGO) run --release -q -- --root ../.. require --base $(MUTATE_BASE)
 
 ## mutate: run declared mutants (tools/mutate/README.md), e.g.
 ## make mutate ARGS="--since origin/main" or ARGS="--area hub-verify".

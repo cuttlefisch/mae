@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.313] - 2026-12-15
+
+
+
+
+### CI
+
+- A change to a guarded stored-data file comes with a declared mutant ([cfb4372](https://github.com/cuttlefisch/mae/commit/cfb4372578d8534e72d3ad85a0f80c9aae0ff3b4))
+
+### Kb
+
+- Sync keeps a node an unchanged file declares when its record's file goes ([d2e62c1](https://github.com/cuttlefisch/mae/commit/d2e62c141c64e548a25a1105c7b3454be4aeb0ad))
+- A pass that could not read every listed file removes nothing ([90d1297](https://github.com/cuttlefisch/mae/commit/90d1297cdee26ae239a26f03e87130bed00d49a8))
+- Name the ingest listing and the guarded removal ([aa4d2c9](https://github.com/cuttlefisch/mae/commit/aa4d2c9d89a6f62ccfb0bd814c00858aa23df784))
+
+## [0.14.312] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.312 ([dcaa52e](https://github.com/cuttlefisch/mae/commit/dcaa52ea496a71a97df3e4a3f688acd2d1a7b65f))
+
 ## [0.14.311] - 2026-12-15
 
 
