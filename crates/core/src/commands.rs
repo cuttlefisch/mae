@@ -1556,6 +1556,10 @@ fn register_kb_federation_commands(reg: &mut CommandRegistry) {
     );
     reg.register_builtin("kb-instances", "List all registered KB instances");
     reg.register_builtin(
+        "kb-review-queue",
+        "Show broken links found near KB changes and not yet fixed (*KB Review*)",
+    );
+    reg.register_builtin(
         "kb-init-project",
         "Register a Project-kind KB instance for the current project (ADR-058)",
     );

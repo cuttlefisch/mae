@@ -226,6 +226,9 @@ impl Editor {
             "kb-health" => {
                 self.show_kb_health_report();
             }
+            "kb-review-queue" => {
+                self.show_kb_review_queue();
+            }
             "kb-cleanup-orphans" => match self.kb_cleanup_orphans() {
                 Ok(0) => self.set_status("No orphan user notes to remove"),
                 Ok(count) => self.set_status(format!("Removed {} orphan note(s)", count)),

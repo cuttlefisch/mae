@@ -64,6 +64,7 @@
 |-----------|------------|
 | ~option-change~ | After an option is set (parameterized: ~option-change:name~) |
 | ~after-kb-change~ | After knowledge base content changes |
+| ~kb-check-findings~ | A check on change found broken links not seen before; ~(kb-review-queue)~ lists them |
 | ~sync-update~ | After a remote CRDT sync update is applied |
 | ~idle~ | After a period of user inactivity (reserved — needs timer infrastructure) |
 

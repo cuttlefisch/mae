@@ -1064,29 +1064,8 @@ pub fn execute_kb_review_queue(
     editor: &Editor,
     args: &serde_json::Value,
 ) -> Result<String, String> {
-    let only = kb_arg(args);
-    let items: Vec<serde_json::Value> = editor
-        .kb_review_queue()
-        .into_iter()
-        .filter(|(kb, _)| only.is_none_or(|k| k == kb))
-        .map(|(kb, f)| {
-            serde_json::json!({
-                "kb": kb,
-                "node_id": f.node_id,
-                "target": f.target,
-                "class": f.class,
-                "file": f.file.map(|p| p.display().to_string()),
-                "line": f.line,
-                "holders": f.holders,
-            })
-        })
-        .collect();
-    serde_json::to_string_pretty(&serde_json::json!({
-        "check_on_change": editor.kb.check_on_change,
-        "count": items.len(),
-        "items": items,
-    }))
-    .map_err(|e| e.to_string())
+    serde_json::to_string_pretty(&editor.kb_review_queue_json(kb_arg(args)))
+        .map_err(|e| e.to_string())
 }
 
 pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {

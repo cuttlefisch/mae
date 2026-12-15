@@ -877,7 +877,7 @@ Customize MAE's behavior at runtime via Scheme: bind new keys, add hooks that tr
 - `init.scm` configuration (XDG-compliant: `~/.config/mae/init.scm`)
 - `(define-key MAP KEY CMD)` — runtime-redefinable keybindings
 - `(define-command NAME DOC LAMBDA)` — custom command registration
-- `(add-hook! HOOK LAMBDA)` — 25 hook points
+- `(add-hook! HOOK LAMBDA)` — the hook points in `WELL_KNOWN_HOOKS` (`crates/core/src/hooks.rs`)
 - `:open-scheme-repl` — live R7RS-small REPL in a MAE buffer
 - `eval-region` / `eval-buffer` / `:eval` — evaluate Scheme in context
 - `:reload-config` — hot-reload without restart

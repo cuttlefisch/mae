@@ -152,6 +152,78 @@ impl Editor {
         q.dedup();
     }
 
+    /// The queue as JSON, for every surface (principle #8: one builder): the
+    /// `kb_review_queue` tool, `(kb-review-queue)` and the `*KB Review*`
+    /// buffer. `only` keeps one KB (its name, or `primary`).
+    pub fn kb_review_queue_json(&self, only: Option<&str>) -> serde_json::Value {
+        let items: Vec<serde_json::Value> = self
+            .kb_review_queue()
+            .into_iter()
+            .filter(|(kb, _)| only.is_none_or(|k| k == kb))
+            .map(|(kb, f)| {
+                serde_json::json!({
+                    "kb": kb,
+                    "node_id": f.node_id,
+                    "target": f.target,
+                    "class": f.class,
+                    "file": f.file.map(|p| p.display().to_string()),
+                    "line": f.line,
+                    "holders": f.holders,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "check_on_change": self.kb.check_on_change,
+            "count": items.len(),
+            "items": items,
+        })
+    }
+
+    /// `:kb-review-queue`: the queue in a read-only `*KB Review*` buffer,
+    /// one `file:line: class node -> target` line per finding (the shape
+    /// compilation-mode style navigation reads), reusing the buffer.
+    pub fn show_kb_review_queue(&mut self) {
+        let mut lines = vec![
+            "KB Review: broken links found near changes".to_string(),
+            String::new(),
+        ];
+        let q = self.kb_review_queue();
+        if q.is_empty() {
+            lines.push("Nothing to review.".to_string());
+        }
+        for (kb, f) in &q {
+            let place = match (&f.file, f.line) {
+                (Some(p), Some(l)) => format!("{}:{l}", p.display()),
+                (Some(p), None) => p.display().to_string(),
+                _ => format!("[{kb}]"),
+            };
+            lines.push(format!(
+                "{place}: {} {} -> {}",
+                f.class, f.node_id, f.target
+            ));
+        }
+        if !self.kb.check_on_change {
+            lines.push(String::new());
+            lines.push("(kb_check_on_change is off: changes are not being checked)".to_string());
+        }
+        let content = lines.join("\n");
+        let idx = match self.buffers.iter().position(|b| b.name == "*KB Review*") {
+            Some(i) => i,
+            None => {
+                let mut buf = crate::buffer::Buffer::new();
+                buf.name = "*KB Review*".to_string();
+                self.buffers.push(buf);
+                self.buffers.len() - 1
+            }
+        };
+        let buf = &mut self.buffers[idx];
+        buf.read_only = false;
+        buf.replace_contents(&content);
+        buf.modified = false;
+        buf.read_only = true;
+        self.display_buffer(idx);
+    }
+
     /// The review queue: every broken link found near a change and not yet
     /// fixed, per KB (`""` = the primary KB), sorted.
     pub fn kb_review_queue(&self) -> Vec<(String, NearFinding)> {

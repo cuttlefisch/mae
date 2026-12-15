@@ -901,6 +901,7 @@ editor events without the core knowing anything about Scheme.\n\n\
 |-----------|------------|\n\
 | `option-change` | After an option is set (parameterized: `option-change:name`) |\n\
 | `after-kb-change` | After knowledge base content changes |\n\
+| `kb-check-findings` | A check on change found broken links not seen before; `(kb-review-queue)` lists them |\n\
 | `sync-update` | After a remote CRDT sync update is applied |\n\
 | `idle` | After a period of user inactivity (reserved — needs timer infrastructure) |\n\n\
 ** Usage from Scheme\n\

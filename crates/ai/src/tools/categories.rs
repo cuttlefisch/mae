@@ -387,6 +387,8 @@ fn classify_command_permission_by_name(name: &str) -> PermissionTier {
         n if n.starts_with("move-") => PermissionTier::ReadOnly,
         // A cursor move by line number, the same effect as `G` with a count.
         "goto-line" => PermissionTier::ReadOnly,
+        // Opens the read-only `*KB Review*` buffer; the tool is ReadOnly too.
+        "kb-review-queue" => PermissionTier::ReadOnly,
         "enter-normal-mode"
         | "enter-insert-mode"
         | "enter-command-mode"

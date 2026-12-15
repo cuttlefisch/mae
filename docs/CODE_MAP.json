@@ -2294,6 +2294,10 @@
       "source": "scheme/src/runtime/io_packages.rs"
     },
     {
+      "name": "kb-review-queue",
+      "source": "scheme/src/runtime/state_sync_inject_kb.rs"
+    },
+    {
       "name": "kb-search",
       "source": "scheme/src/runtime/kb_crud.rs"
     },
@@ -4951,6 +4955,10 @@
     {
       "name": "kb-instances",
       "doc": "List all registered KB instances"
+    },
+    {
+      "name": "kb-review-queue",
+      "doc": "Show broken links found near KB changes and not yet fixed (*KB Review*)"
     },
     {
       "name": "kb-init-project",

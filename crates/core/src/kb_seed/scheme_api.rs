@@ -598,6 +598,13 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
             "kb-authoring",
         ),
         (
+            "kb-review-queue",
+            "(kb-review-queue)",
+            "Return JSON of the broken links found near KB changes and not yet fixed (ADR-121 Amendment 4): count, and items with kb, node_id, target, class (dangling or ambiguous-target), file and line. The same queue as :kb-review-queue and the kb_review_queue tool. Parse it Scheme-side; the hook kb-check-findings fires when a check finds something new.",
+            "(kb-review-queue)",
+            "kb-graph",
+        ),
+        (
             "kb-agenda",
             "(kb-agenda FILTER [ARGS])",
             "Query the KB graph via CozoDB Datalog. Filters: todo, priority, tag, orphan, stale, dead-end, custom.",

@@ -144,6 +144,15 @@ Registered 'MyNotes': 2,342 nodes, 4,891 links
 
 - `:kb-health` — orphan nodes, broken links, namespace distribution.
 - Health metrics are also reported automatically after `:kb-register` and `:kb-reimport`.
+- **Checks on change** (ADR-121 Amendment 4): after every KB write, the links
+  in the changed nodes and in the nodes linking to them are checked
+  (`kb_check_on_change`, default on; Privileged for agents, so an agent cannot
+  turn it off). An agent's own write returns the broken links it introduced as
+  `review` in its result. Other changes fill the review queue with one
+  notification: `:kb-review-queue` (a `*KB Review*` buffer of
+  `file:line: class node -> target` lines), `(kb-review-queue)`, the
+  `kb_review_queue` tool, and `needs_review` in `kb_sync_status`. The hook
+  `kb-check-findings` runs when a check finds something new.
 
 ### From the shell: `mae check` and `mae org`
 

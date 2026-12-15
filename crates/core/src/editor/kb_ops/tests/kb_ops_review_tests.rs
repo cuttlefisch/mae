@@ -154,3 +154,25 @@ fn a_file_edit_applied_by_the_watcher_is_checked() {
         ("broken-1", Some(7))
     );
 }
+
+/// `:kb-review-queue` shows the queue, one finding per line, and opening it
+/// again refreshes the same buffer rather than stacking another.
+#[test]
+fn the_review_buffer_lists_the_queue_and_is_reused() {
+    let mut editor = Editor::new();
+    create(&mut editor, "note:a", "[[id:note:gone][g]]");
+    editor.dispatch_builtin("kb-review-queue");
+    editor.dispatch_builtin("kb-review-queue");
+    let bufs: Vec<_> = editor
+        .buffers
+        .iter()
+        .filter(|b| b.name == "*KB Review*")
+        .collect();
+    assert_eq!(bufs.len(), 1);
+    let text = bufs[0].text();
+    assert!(text.contains("dangling note:a -> note:gone"), "{text}");
+    assert!(bufs[0].read_only);
+    let json = editor.kb_review_queue_json(Some("primary"));
+    assert_eq!(json["count"], 1);
+    assert_eq!(editor.kb_review_queue_json(Some("other"))["count"], 0);
+}
