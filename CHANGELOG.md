@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.310] - 2026-12-15
+
+
+
+
+### Backup
+
+- Close the sweep race and never reuse an existing <out>.parcial ([3199fa6](https://github.com/cuttlefisch/mae/commit/3199fa6951ec6f5d79108fa536e93f05bcc90604))
+- Doc placement, and a restore undo that counts unreadable entries ([8a224ca](https://github.com/cuttlefisch/mae/commit/8a224ca23d9ae26e0ec26cdcfdb911a17829ed53))
+- A crash-left <out>.parcial is replaced, a live one refused ([e276f87](https://github.com/cuttlefisch/mae/commit/e276f87c66b24fd54a310f68e4d5c43953457ecb))
+- Hold the partial file's lock through a failed run's removal ([0ef1b87](https://github.com/cuttlefisch/mae/commit/0ef1b8785840038320916dd80ac82aebf8b3da5e))
+
+### Daemon
+
+- Age-encrypted whole-instance backups ([c963d6d](https://github.com/cuttlefisch/mae/commit/c963d6d4a78c28cf1e28558b011d0332cfb4811f))
+
 ## [0.14.309] - 2026-12-14
 
 
@@ -11,6 +27,10 @@ All notable changes to this project will be documented in this file.
 
 - The seeded KB's capabilities show highlight_languages ([99bf1da](https://github.com/cuttlefisch/mae/commit/99bf1dad162f005e901768afc44d673134876ff3))
 - The read-only KB's capabilities show highlight_languages ([8c9781c](https://github.com/cuttlefisch/mae/commit/8c9781c5bac498e63f228630f2d8bbe908e83d6e))
+
+### Miscellaneous
+
+- Bump version to 0.14.309 ([f259bbf](https://github.com/cuttlefisch/mae/commit/f259bbfeb0e52e92f0a39af96c477d37beb5387a))
 
 ### Daemon
 
