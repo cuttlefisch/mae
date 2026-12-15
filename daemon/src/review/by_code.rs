@@ -86,7 +86,10 @@ pub(super) async fn by_code(
         })
         .await
         .map_err(storage_fault)?;
-    let f = found.ok_or_else(unknown_code)?;
+    // A private note's code answers as one that names nothing.
+    let f = found
+        .filter(|f| !g.hides(&f.node_id))
+        .ok_or_else(unknown_code)?;
     let published = |r: &&Revision| PUBLISHED_STATES.contains(&r.state.as_str());
     let (view, pick) = match rev {
         Some(n) => {

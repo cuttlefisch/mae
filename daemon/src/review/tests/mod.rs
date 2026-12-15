@@ -33,6 +33,7 @@ mod my_pending_access_tests;
 mod my_pending_tests;
 mod operator_policy_tests;
 mod policy_read_tests;
+mod private_note_tests;
 mod published_anchor_fixture_tests;
 mod published_anchor_tests;
 mod published_search_tests;

@@ -226,7 +226,7 @@ pub(super) async fn status(
         signed,
         imports,
     } = node_record(store, kb_id, &node_id).await?;
-    if !g.coll.has_node(&node_id) && revs.is_empty() {
+    if g.hides(&node_id) || (!g.coll.has_node(&node_id) && revs.is_empty()) {
         return Err(node_not_in_kb());
     }
     let working = working_version(store, kb_id, &node_id).await;
@@ -348,8 +348,10 @@ pub(super) async fn pending(
         })?;
     let more = page.len() > limit;
     let page = &page[..page.len().min(limit)];
+    // A request naming a private note is left out whole (`Gated::hides`).
     let requests: Vec<Value> = page
         .iter()
+        .filter(|(_, members)| !members.iter().any(|r| g.hides(&r.node_id)))
         .map(|(q, members)| {
             let waiting: Vec<Value> = members
                 .iter()
@@ -526,7 +528,7 @@ pub(super) async fn revisions(
     if reader {
         revs.retain(|r| super::PUBLISHED_STATES.contains(&r.state.as_str()));
     }
-    if (reader || !g.coll.has_node(&node_id)) && revs.is_empty() {
+    if g.hides(&node_id) || ((reader || !g.coll.has_node(&node_id)) && revs.is_empty()) {
         return Err(node_not_in_kb());
     }
     let entries: Vec<Value> = revs
@@ -594,7 +596,7 @@ pub(super) async fn revision_reply(
         .map_err(storage_fault)?;
     let unknown = || McpError::unknown_revision("no such revision in this KB".into());
     let (r, src, (acts, files)) = found.ok_or_else(unknown)?;
-    if named_node.is_some_and(|n| n != r.node_id.as_str()) {
+    if named_node.is_some_and(|n| n != r.node_id.as_str()) || g.hides(&r.node_id) {
         return Err(unknown());
     }
     let fault = |what: &str| McpError::internal_fault(format!("revision {revision_id}: {what}"));

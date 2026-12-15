@@ -206,10 +206,12 @@ async fn kb_work(
         return Ok(Vec::new());
     }
     let kb = kb_id.to_string();
-    let open = store
+    let mut open = store
         .review_read(move |c| read_open(c, &kb))
         .await
         .map_err(storage_fault)?;
+    // A request naming a private note is left out whole (`Gated::hides`).
+    open.retain(|o| !o.members.iter().any(|m| g.hides(&m.rev.node_id)));
     if open.is_empty() {
         return Ok(Vec::new());
     }
