@@ -86,20 +86,29 @@ pub fn execute_command_list(editor: &Editor, args: &serde_json::Value) -> Result
         .get("format")
         .and_then(|v| v.as_str())
         .unwrap_or("full");
+    // R8: agents called this with a `filter` and were refused. Case-insensitive
+    // substring of the name or the doc; absent or empty lists every command.
+    let filter = args
+        .get("filter")
+        .and_then(|v| v.as_str())
+        .map(str::to_lowercase)
+        .filter(|f| !f.is_empty());
+    let all = editor.commands.list_commands();
+    let listed: Vec<_> = all
+        .iter()
+        .filter(|cmd| {
+            filter.as_deref().is_none_or(|f| {
+                cmd.name.to_lowercase().contains(f) || cmd.doc.to_lowercase().contains(f)
+            })
+        })
+        .collect();
 
     if format == "names" {
         // Compact output: just command names, one per line
-        let names: Vec<&str> = editor
-            .commands
-            .list_commands()
-            .iter()
-            .map(|cmd| cmd.name.as_str())
-            .collect();
+        let names: Vec<&str> = listed.iter().map(|cmd| cmd.name.as_str()).collect();
         Ok(format!("{} commands:\n{}", names.len(), names.join("\n")))
     } else {
-        let commands: Vec<serde_json::Value> = editor
-            .commands
-            .list_commands()
+        let commands: Vec<serde_json::Value> = listed
             .iter()
             .map(|cmd| {
                 serde_json::json!({
@@ -1254,6 +1263,37 @@ pub fn execute_keymap_query(editor: &Editor, args: &serde_json::Value) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R8: `filter` narrows the list by name or doc, case-insensitively, in
+    /// both formats; a filter matching nothing lists nothing rather than all.
+    #[test]
+    fn command_list_filter_narrows_by_name_or_doc() {
+        let editor = Editor::new();
+        let total = editor.commands.list_commands().len();
+        let names = execute_command_list(
+            &editor,
+            &serde_json::json!({"format": "names", "filter": "SAVE"}),
+        )
+        .unwrap();
+        let listed: Vec<&str> = names.lines().skip(1).collect();
+        assert!(listed.contains(&"save"), "{names}");
+        assert!(listed.len() < total, "{} of {total}", listed.len());
+        assert!(listed.iter().all(|n| {
+            let doc = &editor.commands.get(n).unwrap().doc;
+            n.contains("save") || doc.to_lowercase().contains("save")
+        }));
+        let full: Vec<serde_json::Value> = serde_json::from_str(
+            &execute_command_list(&editor, &serde_json::json!({"filter": "save"})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(full.len(), listed.len());
+        let none = execute_command_list(
+            &editor,
+            &serde_json::json!({"format": "names", "filter": "zz-no-such-command-zz"}),
+        )
+        .unwrap();
+        assert_eq!(none.trim_end(), "0 commands:");
+    }
 
     // --- #304: wrappers reflect the command's own outcome, not status_msg ---
 

@@ -178,6 +178,7 @@ impl super::Editor {
             "babel_cxx_std" => self.babel_cxx_std.clone(),
             "org_agenda_files" => self.org_agenda_files.join(", "),
             "kb_watcher_enabled" => self.kb.watcher_enabled.to_string(),
+            "kb_startup_catch_up" => self.kb.startup_catch_up.to_string(),
             "kb_watcher_debounce_ms" => self.kb.watcher_debounce_ms.to_string(),
             "kb_max_drain_events" => self.kb.max_drain_events.to_string(),
             "kb_max_node_bytes" => self.kb.max_node_bytes.to_string(),
@@ -269,6 +270,8 @@ impl super::Editor {
             }
             "which_key_idle_delay" => self.which_key_idle_delay.to_string(),
             "kb_preview_idle_delay" => self.kb_preview_idle_delay.to_string(),
+            "auto_revert" => self.auto_revert.enabled.to_string(),
+            "auto_revert_interval_ms" => self.auto_revert.interval_ms.to_string(),
             "kb_preview_on_hover" => self.kb_preview_on_hover.to_string(),
             "kb_preview_max_lines" => self.kb_preview_max_lines.to_string(),
             "kb_graph_default_depth" => self.kb_graph_default_depth.to_string(),
@@ -994,6 +997,9 @@ impl super::Editor {
             "kb_watcher_enabled" => {
                 self.kb.watcher_enabled = parse_option_bool(value)?;
             }
+            "kb_startup_catch_up" => {
+                self.kb.startup_catch_up = parse_option_bool(value)?;
+            }
             "kb_watcher_debounce_ms" => {
                 let v: u64 = value
                     .parse()
@@ -1368,6 +1374,17 @@ impl super::Editor {
                     .parse()
                     .map_err(|_| format!("Invalid integer: '{}'", value))?;
                 self.kb_preview_idle_delay = v.clamp(0, 60_000);
+            }
+            "auto_revert" => {
+                self.auto_revert.enabled = parse_option_bool(value)?;
+            }
+            "auto_revert_interval_ms" => {
+                let v: u64 = value
+                    .parse()
+                    .map_err(|_| format!("Invalid integer: '{}'", value))?;
+                // Below 250 ms the stat loop is busy-work; above 10 minutes it
+                // is not "auto" any more.
+                self.auto_revert.interval_ms = v.clamp(250, 600_000);
             }
             "kb_preview_on_hover" => {
                 self.kb_preview_on_hover = parse_option_bool(value)?;

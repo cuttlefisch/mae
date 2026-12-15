@@ -452,6 +452,12 @@ in `principal_claim` must bind its subjects instead.
 # groups_claim = "groups"                  # where the token lists its groups
 # allowed_groups = ["mae-readers", "staff"] # D4 session gate: ANY ONE of them admits the token (exact match);
 #                                          # empty (default) = no gate. Not applied to self-issued tokens.
+# person_groups = ["mae-people"]           # a bound sign-in is a PERSON when its token carries ANY ONE of
+#                                          # these, read on every request (ADR-098 Amendment 4); the binding's
+#                                          # kind flag then only records it, and `binding set-kind` is refused.
+#                                          # Empty (default) = the flag decides.
+# person_acts_require_second_factor = false # true: every act only a person may perform needs a second factor
+#                                          # within second_factor_max_age_secs, on every KB, whatever its policy
 # second_factor_amr = []                   # amr values that count as a second factor — NO default (below)
 # second_factor_acr = []                   # acr values that count as one (exact match) — NO default
 # second_factor_max_age_secs = 300         # longest sign-in age for a controlled act (ADR-113 E8); >= 60
@@ -530,33 +536,74 @@ identity_binding_enabled = true            # POST /identity/challenge + /identit
   The daemon refuses to start when `second_factor_amr` lists `pwd`, or when the window is under 60.
 
   Each act's event records the sign-in that met it.
-- **Administration is local only** — no network method, MCP tool or Scheme primitive unbinds,
-  rebinds or sets `kind`. `mae-daemon binding` works while the daemon serves; a change holds on the
-  listener's next request:
+- **Administration is local only**, with one exception: a person may unbind their own key (below).
+  No network method, MCP tool or Scheme primitive rebinds, unrevokes or sets `kind`.
+  `mae-daemon binding` works while the daemon serves; a change holds on the listener's next request:
 
   ```bash
   mae-daemon binding list                       # issuer subject fingerprint kind bound_by bound_at
   mae-daemon binding bind --issuer <iss> --subject <sub> --fingerprint SHA256:…   # no proof: bound_by=admin
-  mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>
-  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent
+  mae-daemon binding unbind --fingerprint SHA256:…        # or --issuer <iss> --subject <sub>; revokes the key
+  mae-daemon binding revoked                    # fingerprint issuer subject revoked_at
+  mae-daemon binding unrevoke --fingerprint SHA256:…      # the only way to lift a revocation
+  mae-daemon binding set-kind --fingerprint SHA256:… --kind person|agent  # refused when person_groups is set
   mae-daemon binding log                        # every change, then "chain ok: N entries, head <hash>; …"
   ```
 
   An administrator's `bind` needs no proof (development, tests, recovery): whoever runs it can
   already `token mint` for any fingerprint. `list` shows `admin` or `proof` for each binding.
-- **The binding log** (ADR-117 D7). Every `bind`, `unbind` and `set-kind` appends an entry to
+
+  With `[oauth] person_groups` set, nobody runs `set-kind`: a bound sign-in is a person exactly
+  when its token carries one of those groups, read on every request (ADR-098 Amendment 4). The
+  `kind` column then records what a token showed; the daemon rewrites it when the two differ, at
+  most once per binding every ten minutes, logged with actor `daemon` and command `kind from
+  [oauth] person_groups`. Each request is still decided by its own token. Removing a
+  person from the group at the identity provider makes them an agent on their next token.
+- **Unbinding revokes the key** (ADR-098 Amendment 5). The key is then refused everywhere until
+  `binding unrevoke`:
+  - on the collab listener, at the mTLS accept and on every frame an open session sends or would
+    be sent, so a session that never speaks again is sent nothing more;
+  - on every HTTPS route, `403 key_revoked`;
+  - on the sync socket, close `4410 key_revoked` at the next frame read or sent, or the next ping;
+  - and `binding bind` and `POST /identity/bind` refuse it (`409 key_revoked`).
+
+  A person whose key is lost or exposed unbinds it themselves, without an operator:
+
+  - `POST /identity/unbind` with their IdP token and `{"fingerprint": "SHA256:…"}`, the key their
+    subject is bound to. They must be a person and have a second factor within
+    `second_factor_max_age_secs`.
+  - The answer is `200 {unbound, issuer, subject, revoked: true}`.
+  - Refusals:
+    - `403 agent_forbidden`, `mfa_required`, `reauthentication_required` or
+      `second_factor_unconfigured`;
+    - `409 identity_not_bound`, or `binding_conflict` (`field: "fingerprint"`) when their subject
+      is not bound to that key;
+    - `400` for a missing or malformed fingerprint.
+
+  `GET /identity/binding` returns their own binding: `{fingerprint, bound_at, bound_by}`, or
+  `409 identity_not_bound`. With `second_factor_amr` set, `POST /identity/challenge` and
+  `POST /identity/bind` also need a second factor within the window.
+
+  To reset a key: the person unbinds (or the operator runs `binding unbind`), then binds the new
+  key by proof. The old key stays revoked.
+- **The binding log** (ADR-117 D7). Every `bind`, `unbind`, `revoke`, `unrevoke` and `set-kind`
+  appends an entry to
   `identity_binding_log` in `identity-bindings.db`, in the same transaction as the change. Each
   entry records:
   - when (Unix seconds), the action, the issuer, subject and fingerprint, and the kind before and
     after;
   - who: `cli` with the OS user that ran the command (the effective uid's name) and the command as
-    parsed, or `proof` with the key that proved itself on `POST /identity/bind`. The OS user is the
+    parsed; `proof` with the key that proved itself on `POST /identity/bind`; `self` with the key a
+    person unbound on `POST /identity/unbind`, its command naming the sign-in's `amr` and
+    `auth_time`; or `daemon`. The OS user is the
     effective user: under `sudo` it is `root`, and under `sudo -u <daemon account>` it is that account,
     so run `binding` as yourself where the file's permissions allow it.
 
   A refused change logs nothing. Entries are hash-chained and the table refuses `UPDATE` and
   `DELETE`. `binding log` exits `1` when either check fails, and says where:
   - the chain: an entry edited, removed or re-hashed in the middle of the log;
+  - the revoked keys: replaying the `revoke` and `unrevoke` entries must give exactly the revoked
+    set;
   - the table: replaying the log must give exactly the bindings in the table, so a binding
     added, removed or changed in the table with no entry shows (a direct edit of the file, or an
     older daemon or CLI still writing it). `bound_at` is not compared.
@@ -730,6 +777,7 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `proof_invalid` | The key's fingerprint is not the one the challenge names, or the signature over the challenge does not verify. HTTP `403`, `error: "access_denied"`. | `POST /identity/bind` | — |
 | `binding_conflict` | The subject already has a key, or the key already has a subject. An administrator must `binding unbind` first. HTTP `409`, `error: "conflict"`. | `POST /identity/bind` | `field` (`subject`/`fingerprint`) |
 | `too_many_challenges` | The subject already holds `identity_max_pending_challenges` unused challenges. Use one or let it expire. HTTP `429`, `error: "too_many_requests"`. | `POST /identity/challenge` | `limit` |
+| `key_revoked` | The key was revoked when its binding was removed (ADR-098 Amendment 5). Refused until the operator runs `binding unrevoke`. On every HTTPS route: HTTP `403`, `error: "access_denied"`. On a bind: HTTP `409`, `error: "conflict"`. On the collab listener: JSON-RPC `-32603`, and the session ends. On the sync socket: close `4410`. | every route | — |
 | `identity_not_bound` | An identity-provider token whose `(iss, sub)` is bound to no member key, on the sync WebSocket with `ws_accept_bound_idp` on (ADR-099 Amendment 2). It is never admitted as its raw subject; bind it first (proof of possession, or `mae-daemon binding bind`). HTTP `403`, `error: "access_denied"`. At a renewal, the subject was unbound since the socket opened: the socket closes `4403 principal_changed` instead. | `GET /ws`, `POST /ws/ticket` | — |
 | `attachments_disabled` | Attachments are off on this daemon (`oauth.attachments_enabled = false`). A daemon-wide setting, nothing about any KB; the body is never read. HTTP `404`, `error: "not_found"`. | every `/kb/<kb-id>/blobs[/<sha256>]` request | — |
 | `blob_missing` | The KB holds no blob at that address: never uploaded, or collected. Only a caller who may read the KB gets it; anyone else gets `not_member` whether or not the blob exists (ADR-115 D2). HTTP `404`, `error: "not_found"`. | `GET`/`HEAD /kb/<kb-id>/blobs/<sha256>` | — |
@@ -1357,8 +1405,10 @@ From the editor: `collab-status` / `collab-doctor`, and `kb_health` for KB-level
 ### A whole daemon instance: `mae-daemon backup`
 
 ```bash
-mae-daemon backup create /backups/mae-$(date +%F).tar   # safe while the daemon runs
-mae-daemon backup restore /backups/mae-2026-06-30.tar /tmp/mae-restore   # into an EMPTY dir
+mae-daemon backup create --recipients-file /etc/mae/backup-recipients \
+    /backups/mae-$(date +%F).tar.age                    # safe while the daemon runs
+mae-daemon backup restore --identity ~/keys/mae-backup.txt \
+    /backups/mae-2026-06-30.tar.age /tmp/mae-restore    # into an EMPTY dir
 mae-daemon backup verify /tmp/mae-restore               # key=number lines; exit 1 on any mismatch
 ```
 
@@ -1393,15 +1443,68 @@ It exits non-zero if any hash, count or integrity check disagrees with the manif
 printed even then, so a failure shows what WAS restored. This is the shape a scheduled restore
 rehearsal can check (`validar`-style `key=number` output, a minimum of `identity=1`).
 
-> **The archive contains the daemon's private key, unencrypted.** It is written mode 0600, but
-> whatever stores the archive holds the key. Encrypt it before it leaves the host if the storage is
-> not trusted to that level.
+#### Encryption (age)
+
+The archive holds the daemon's private key and every store, so `create` seals it with
+[age](https://age-encryption.org/v1) to recipients: public keys, never a secret. Two classes are
+accepted, and one backup is sealed to one class only (a mixed set is refused before anything is
+written); the manifest records which (`"recipient_class"`):
+
+- **Post-quantum** (`age1pq1…`, hybrid ML-KEM-768 + X25519; `age-keygen -pq` in age 1.3 or later).
+  **Recommended** for copies kept off-host for years: a backup holds the daemon's identity key,
+  and a recording of it today should not open to a quantum computer later. Opening one needs age
+  1.3+ (or rage 0.13+) if not this daemon.
+- **Classic X25519** (`age1…`), which every age tool opens. age 0.13 deprecates it for new keys;
+  it stays for keys operators already hold. Whether new backups must be post-quantum is open
+  (`docs/DECISIONS_FOR_REVIEW.md` §16).
+
+- **Recipients** are the union of `--recipient <age1…>` (repeatable), `--recipients-file <file>`
+  (one per line; blank lines and `#` comments skipped) and `[backup] recipients` in `daemon.toml`,
+  each counted once. Every one of them can open the backup, and `create` prints them.
+- **At least two**, of the same class, so one lost identity is not a lost backup. One alone is refused unless
+  `--single-recipient` is given; that choice is recorded in the manifest
+  (`"single_recipient": true`) and warned about on every create.
+- **Opening:** `restore --identity <file>`, or `--identity -` to read it from stdin. The identity
+  (`AGE-SECRET-KEY-PQ-1…` or `AGE-SECRET-KEY-1…`, as `age-keygen` writes it) is never taken from argv or the environment,
+  and a file others can read (anything wider than 0600) is refused. Keep it off the daemon's host,
+  so a compromise of the host does not also open its own backups. The stock `age` tool opens the
+  archive too: `age -d -i key.txt backup.tar.age > backup.tar`.
+- **No key is echoed:** a value that is not a recipient is reported by where it came from
+  (`--recipient #2`, `file line 3`), never by its text, so a secret key pasted where a recipient
+  belongs does not end up in a log.
+- **Plaintext never leaves the data directory.** `create` stages its snapshots in
+  `<data_dir>/.backup-staging/` (mode 0700, same filesystem and owner as the stores), and the
+  output is age ciphertext from its first byte, written as `<out>.parcial` and renamed. Staging is
+  removed however `create` ends; if the process is killed, the next `create` and the next daemon
+  start remove what it left. A test kills `create` mid-write and finds only ciphertext beside the
+  output.
+- **A killed `create` does not stop the next one.** `create` holds a lock on `<out>.parcial`
+  while it writes, until the rename. The next `create` to the same output:
+  - replaces a `.parcial` that no live run holds, which is what a stopped run left, and prints
+    `replacing an abandoned partial from <time>`;
+  - refuses one that another `create` is still writing;
+  - never writes through a link planted there.
+- **A scheduled backup must alert when `create` fails.** `create` exits non-zero on any failure,
+  and a sidecar or timer that only logs it stops producing backups without anyone noticing. Watch
+  its exit status (or the age of the newest backup), the same way infra's monitor watches
+  `directory status`.
+- **Restore fails closed.** A wrong identity, a truncated file or a changed byte is refused (each
+  64 KiB chunk is authenticated, and the file is read to its end, so a cut one is caught), and
+  whatever the restore had written is removed: a target it created is gone, an empty one is empty
+  again. A sealed archive without `--identity` is refused, and so is an unsealed one with it (an
+  encrypted one was expected).
+- **Without any recipient** `create` still writes a plaintext archive, as releases before this one
+  did, and warns on every run: `WARNING: UNENCRYPTED BACKUP`. The manifest records it
+  (`"unencrypted": "no-recipients"`). A later release refuses this (when is open:
+  `docs/DECISIONS_FOR_REVIEW.md` §16). `--unencrypted` makes plaintext a stated choice, recorded as
+  `"chosen"`; it cannot be combined with recipients.
+- `ssh-ed25519` recipients are not supported in this release.
 
 **To restore for real:**
 
 ```bash
 systemctl --user stop mae-daemon                          # or stop the container
-mae-daemon backup restore /backups/mae-2026-06-30.tar /tmp/mae-restore
+mae-daemon backup restore --identity ~/keys/mae-backup.txt /backups/mae-2026-06-30.tar.age /tmp/mae-restore
 mae-daemon backup verify  /tmp/mae-restore                # optional: install verifies again
 mae-daemon backup install /tmp/mae-restore                # onto an empty instance
 mae-daemon backup install /tmp/mae-restore --replace      # over an existing one
@@ -1730,6 +1833,11 @@ mae-daemon kb seed --update --git /srv/notes --rev v1.2 --kb-id notes --plan-has
   daemon; run it again to see it finish (`already at this plan`) or resume it.
 - **Collab sessions** connected to the KB are sent nothing: they get the new content when they next
   sync. Readers over `kb/query` read the store, so they see it at once.
+- **Which source-block languages are highlighted** is in `kb/query.capabilities` as
+  `highlight_languages`: `[{"name": "bash", "aliases": ["sh", "shell", "zsh"]}, …]`, sorted by
+  name. Every grammar this daemon carries is listed by its name and the aliases a `#+begin_src`
+  line may use instead, case ignored: exactly the names the site highlighter matches (one table,
+  `mae_syntax::Grammar`). Org has no grammar and is not listed. The list is the same for every KB.
 - **What the KB was seeded from** is in `kb/query.capabilities` as `seed`: `plan_hash`, `rev`,
   `commit` and `applied_at` (RFC 3339 UTC) of the last seed that finished, or `null`. Fixture:
   `docs/verification/fixtures/kb-seed/capabilities_seeded.json`. The repository's path is not

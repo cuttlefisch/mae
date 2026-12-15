@@ -217,6 +217,8 @@ async fn main() {
         tracing::warn!(error = %e, path = %data_dir.display(), "Failed to create data directory");
     }
     let db_path = data_dir.join("daemon-kb.cozo");
+    // Plaintext a crashed `backup create` left in its staging.
+    backup::sweep_at_start(&config);
 
     let state = Arc::new(Mutex::new(DaemonState::new()));
 
@@ -421,6 +423,12 @@ async fn main() {
                 let mut st = state.lock().await;
                 st.doc_store = Some(Arc::clone(&doc_store));
                 st.broadcaster = Some(broadcaster.clone());
+            }
+            // ADR-098 Amendment 5: a revoked key is refused from the first
+            // accept, on every listener, whether or not OAuth is on. The OAuth
+            // listener reuses this store (`DocStore::bindings`).
+            if let Some(b) = open_identity_bindings(&config) {
+                doc_store.set_bindings(b);
             }
             spawn_operator_socket(&config, Arc::clone(&doc_store), broadcaster.clone()).await;
             spawn_projector(&config, Arc::clone(&state), Arc::clone(&doc_store)).await;
@@ -716,6 +724,7 @@ async fn spawn_oauth_listener(
         principal_claim: config.oauth.principal_claim.clone(),
         groups_claim: config.oauth.groups_claim.clone(),
         allowed_groups: config.oauth.allowed_groups.clone(),
+        person_groups: config.oauth.person_groups.clone().into(),
         jwks_url: config.oauth.jwks_url.clone(),
         jwks_ca_file: config.oauth.jwks_ca_file.clone(),
         issuer: config.oauth.issuer.clone(),
@@ -753,7 +762,7 @@ async fn spawn_oauth_listener(
     )
     .await;
     state.lock().await.oauth_conn = Some(oauth_limiter.clone());
-    let (bindings, binding_routes) = oauth_identity_binding(config);
+    let (bindings, binding_routes) = oauth_identity_binding(config, doc_store.as_ref());
     // ADR-113: publication review checks a named performer against them.
     if let (Some(ds), Some(b)) = (doc_store.as_ref(), bindings.as_ref()) {
         ds.set_bindings(Arc::clone(b));
@@ -831,21 +840,14 @@ fn oauth_blob_routes(
 /// subject (fail closed), and the routes do not exist.
 fn oauth_identity_binding(
     config: &DaemonConfig,
+    doc_store: Option<&Arc<doc_store::DocStore>>,
 ) -> (
     Option<Arc<mae_daemon::identity_binding::BindingStore>>,
     Option<oauth_binding::BindingRoutes>,
 ) {
-    let path = config
-        .resolve_collab_data_dir()
-        .join(mae_daemon::identity_binding::BINDINGS_FILE);
-    let bindings = match mae_daemon::identity_binding::BindingStore::open(&path) {
-        Ok(s) => Some(Arc::new(s)),
-        Err(e) => {
-            error!(error = %e, path = %path.display(), "cannot open the identity binding table; \
-                   every identity-provider token will be an unbound subject");
-            None
-        }
-    };
+    let bindings = doc_store
+        .and_then(|d| d.bindings().cloned())
+        .or_else(|| open_identity_bindings(config));
     let routes = config.oauth.identity_binding_enabled.then(|| {
         oauth_binding::BindingRoutes::new(
             config.oauth.identity_challenge_ttl_secs,
@@ -853,6 +855,25 @@ fn oauth_identity_binding(
         )
     });
     (bindings, routes)
+}
+
+/// The identity binding table, opened once per process: it carries the
+/// revoked keys every listener refuses (ADR-098 Amendment 5).
+fn open_identity_bindings(
+    config: &DaemonConfig,
+) -> Option<Arc<mae_daemon::identity_binding::BindingStore>> {
+    let path = config
+        .resolve_collab_data_dir()
+        .join(mae_daemon::identity_binding::BINDINGS_FILE);
+    match mae_daemon::identity_binding::BindingStore::open(&path) {
+        Ok(s) => Some(Arc::new(s)),
+        Err(e) => {
+            error!(error = %e, path = %path.display(), "cannot open the identity binding table; \
+                   every identity-provider token will be an unbound subject, and no revoked key \
+                   is refused");
+            None
+        }
+    }
 }
 
 /// The sync WebSocket's state (ADR-099), when `oauth.ws_enabled`: the collab
@@ -1526,6 +1547,12 @@ async fn spawn_collab_server(
                                         warn!(%addr, "TLS peer cert not resolvable to an identity");
                                         return;
                                     };
+                                    // ADR-098 Amendment 5: a revoked key ends here,
+                                    // and on every frame after (the session loop).
+                                    if store.key_refusal(&peer.fingerprint).await.is_some() {
+                                        warn!(%addr, peer = %peer.label, "mTLS client's key is revoked or uncheckable; refused");
+                                        return;
+                                    }
                                     info!(%addr, peer = %peer.label, "mTLS client authenticated");
                                     let (r, w) = tokio::io::split(tls);
                                     collab_handler::handle_client_authenticated(
@@ -1782,6 +1809,16 @@ fn run_check_config(config: &DaemonConfig) {
     if !bin_problems.is_empty() {
         eprintln!("Bin configuration issues:");
         for issue in &bin_problems {
+            eprintln!("  - {issue}");
+        }
+        std::process::exit(1);
+    }
+    // `[backup] recipients`: public keys only, each one valid.
+    let backup_problems = config.backup.problems();
+    println!("Backup recipients: {}", config.backup.recipients.len());
+    if !backup_problems.is_empty() {
+        eprintln!("Backup configuration issues:");
+        for issue in &backup_problems {
             eprintln!("  - {issue}");
         }
         std::process::exit(1);

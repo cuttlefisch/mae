@@ -2,10 +2,84 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.310] - 2026-12-15
+
+
+
+
+### Backup
+
+- Close the sweep race and never reuse an existing <out>.parcial ([3199fa6](https://github.com/cuttlefisch/mae/commit/3199fa6951ec6f5d79108fa536e93f05bcc90604))
+- Doc placement, and a restore undo that counts unreadable entries ([8a224ca](https://github.com/cuttlefisch/mae/commit/8a224ca23d9ae26e0ec26cdcfdb911a17829ed53))
+- A crash-left <out>.parcial is replaced, a live one refused ([e276f87](https://github.com/cuttlefisch/mae/commit/e276f87c66b24fd54a310f68e4d5c43953457ecb))
+- Hold the partial file's lock through a failed run's removal ([0ef1b87](https://github.com/cuttlefisch/mae/commit/0ef1b8785840038320916dd80ac82aebf8b3da5e))
+
+### Daemon
+
+- Age-encrypted whole-instance backups ([c963d6d](https://github.com/cuttlefisch/mae/commit/c963d6d4a78c28cf1e28558b011d0332cfb4811f))
+
+## [0.14.309] - 2026-12-14
+
+
+
+
+### Bug Fixes
+
+- The seeded KB's capabilities show highlight_languages ([99bf1da](https://github.com/cuttlefisch/mae/commit/99bf1dad162f005e901768afc44d673134876ff3))
+- The read-only KB's capabilities show highlight_languages ([8c9781c](https://github.com/cuttlefisch/mae/commit/8c9781c5bac498e63f228630f2d8bbe908e83d6e))
+
+### Miscellaneous
+
+- Bump version to 0.14.309 ([f259bbf](https://github.com/cuttlefisch/mae/commit/f259bbfeb0e52e92f0a39af96c477d37beb5387a))
+
+### Daemon
+
+- Report the source-block languages it highlights in kb/query.capabilities ([ac8a7ab](https://github.com/cuttlefisch/mae/commit/ac8a7abdd2967bf0bddbd9f60b2070520e636ffc))
+
+## [0.14.308] - 2026-12-14
+
+
+
+
+### Testing
+
+- A revoked key's write after the unbind never lands ([6fc0ffd](https://github.com/cuttlefisch/mae/commit/6fc0ffd37e8feac43f7203a96dad1e0e03adcab4))
+
+### Miscellaneous
+
+- Bump version to 0.14.308 ([5610a60](https://github.com/cuttlefisch/mae/commit/5610a601cd36a11f00e0dde26f0fc566ad58f7b5))
+
+### Daemon
+
+- Unbinding a key revokes it, and a person may unbind their own ([38c34f3](https://github.com/cuttlefisch/mae/commit/38c34f36e06948098a3ca8e2695d6874b7538e5a))
+- A revoked key is sent nothing, and is refused from the first accept ([f671929](https://github.com/cuttlefisch/mae/commit/f671929961976d7093aff892c2747bc1526886bd))
+
+## [0.14.307] - 2026-12-14
+
+
+
+
+### Documentation
+
+- Say the recorded kind is rewritten at most every ten minutes ([71243b4](https://github.com/cuttlefisch/mae/commit/71243b4f86e5c9462fc3c5bcdc05fbe5a7a02525))
+
+### Miscellaneous
+
+- Bump version to 0.14.307 ([e436325](https://github.com/cuttlefisch/mae/commit/e436325377a41fbb281b788cc51eea0279bb2d76))
+
+### Daemon
+
+- Decide who is a person from the token's groups, per request ([aa9a471](https://github.com/cuttlefisch/mae/commit/aa9a47141e16839b7bc194dcfbf9494c820c7b56))
+- Hold every person's act to the floor; bound the recorded kinds ([ee8edaf](https://github.com/cuttlefisch/mae/commit/ee8edafa987e56d951c5ef87372f997c6c133c63))
+
 ## [0.14.306] - 2026-12-14
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.306 ([9f24f26](https://github.com/cuttlefisch/mae/commit/9f24f26e617b2e7a1c56a04e5123cd5ba797c002))
 
 ### Daemon
 

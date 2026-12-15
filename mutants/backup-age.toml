@@ -1,0 +1,269 @@
+# Age-encrypted whole-instance backups. A sealed backup restores exactly for
+# every recipient; a wrong identity, a cut or a changed byte restores nothing;
+# no key is echoed; plaintext never leaves the data directory; two recipients
+# or an explicit, recorded --single-recipient. Tests: daemon
+# tests::backup_crypt_tests (bin) and tests/backup_cli_e2e.rs (the binary).
+
+[[mutant]]
+id = "backup-age/failed-restore-left-in-place"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_wrong_identity_a_truncation_or_a_flipped_byte_restores_nothing)"
+ref = "a failed restore removes what it wrote"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        Err(e) => match undo_restore(dir, existed) {'''
+replace = '''        Err(e) => match Ok::<(), String>(()) {'''
+
+[[mutant]]
+id = "backup-age/stops-at-the-tar-end"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_error_after_the_tar_end_marker_fails_the_restore)"
+ref = "restore reads past tar's end, so a sealed file's last chunk is authenticated"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''    std::io::copy(&mut rest, &mut std::io::sink()).map_err(|e| format!("read archive: {e}"))?;'''
+replace = '''    let _ = &mut rest;'''
+
+[[mutant]]
+id = "backup-age/sealed-output-written-in-clear"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output)"
+ref = "the output is ciphertext from its first byte"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''            let sealed = super::crypt::seal(file, r)?;
+            write_tar(m, staging, sealed)?
+                .finish()
+                .map_err(|e| format!("finish encryption: {e}"))?'''
+replace = '''            let _ = r;
+            write_tar(m, staging, file)?'''
+
+[[mutant]]
+id = "backup-age/staging-outside-the-data-dir"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_output_holds_no_plaintext_and_staging_stays_in_the_data_dir)"
+ref = "staging stays inside the data directory's boundary"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''    config.effective_data_dir().join(".backup-staging")'''
+replace = '''    std::env::temp_dir().join(".backup-staging")'''
+
+[[mutant]]
+id = "backup-age/crash-staging-never-swept"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output)"
+ref = "the next create sweeps the staging a crash left"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        sweep_held(root);'''
+replace = ''''''
+
+[[mutant]]
+id = "backup-age/sweep-takes-a-live-run"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(staging_a_crash_left_is_swept_and_a_live_one_is_kept)"
+ref = "a sweep never removes a live run's staging"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''            .map(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))'''
+replace = '''            .map(|f| f.try_lock().is_err() && false)'''
+
+[[mutant]]
+id = "backup-age/shared-identity-file-accepted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(no_key_is_echoed_and_a_shared_identity_file_is_refused)"
+ref = "an identity file others can read is refused"
+[[mutant.edit]]
+file = "daemon/src/backup/crypt.rs"
+find = '''    if mode & 0o077 != 0 {'''
+replace = '''    if mode & 0o007 != 0 {'''
+
+[[mutant]]
+id = "backup-age/secret-recipient-echoed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(no_key_is_echoed_and_a_shared_identity_file_is_refused)"
+ref = "a secret key given as a recipient is never printed"
+[[mutant.edit]]
+file = "daemon/src/backup/crypt.rs"
+find = '''            "{from}: that is an age SECRET key, not a recipient (it was not printed); \
+             give the public key (age1pq1… or age1…) it belongs to"'''
+replace = '''            "{from}: that is an age SECRET key, not a recipient: {v}"'''
+
+[[mutant]]
+id = "backup-age/one-recipient-accepted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(recipients_are_two_or_more_unless_single_is_chosen_and_recorded)"
+ref = "one recipient needs --single-recipient"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        (1, false) => Err(
+            "only one recipient: a lost identity would lose the backup. Name a \
+                           second, or pass --single-recipient to accept that"
+                .into(),
+        ),'''
+replace = '''        (1, false) => Ok(Seal::To {
+            recipients,
+            single: false,
+        }),'''
+
+[[mutant]]
+id = "backup-age/single-recipient-unrecorded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(recipients_are_two_or_more_unless_single_is_chosen_and_recorded)"
+ref = "--single-recipient is recorded in the manifest"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''            m.single_recipient = *single;'''
+replace = '''            let _ = single;'''
+
+[[mutant]]
+id = "backup-age/unencrypted-unrecorded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(recipients_are_two_or_more_unless_single_is_chosen_and_recorded)"
+ref = "an unsealed backup records why in its manifest (warn-first)"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''            m.unencrypted = Some(if *chosen { "chosen" } else { "no-recipients" }.into());'''
+replace = '''            let _ = chosen;'''
+
+[[mutant]]
+id = "backup-age/identity-opens-a-plain-archive"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sealed_archive_needs_an_identity_and_an_identity_needs_a_sealed_archive)"
+ref = "--identity with an unsealed archive is refused (no downgrade)"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        (false, Some(_)) => {
+            return Err(format!(
+                "{} is not encrypted, but --identity was given: refusing an unencrypted \
+                 archive where an encrypted one was expected",
+                archive_path.display()
+            ))
+        }'''
+replace = '''        (false, Some(_)) => Box::new(input),'''
+
+[[mutant]]
+id = "backup-age/mixed-classes-accepted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mixed_set_is_refused_before_anything_is_written)"
+ref = "one backup, one class: a mixed recipient set is refused before staging"
+[[mutant.edit]]
+file = "daemon/src/backup/crypt.rs"
+find = '''        if all.iter().any(|r| r.class() != first.class()) {'''
+replace = '''        if all.iter().any(|r| r.class() != first.class()) && false {'''
+
+[[mutant]]
+id = "backup-age/class-unrecorded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sealed_backup_restores_byte_for_byte_with_either_identity_of_either_class)"
+ref = "the manifest records the recipient class"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''            m.recipient_class = recipients.first().map(|r| r.class().name().to_string());'''
+replace = ''''''
+
+[[mutant]]
+id = "backup-age/wrong-case-panics"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_recipient_in_the_wrong_case_gets_our_message)"
+ref = "a key in the wrong case gets our message, never a panic"
+[[mutant.edit]]
+file = "daemon/src/backup/crypt.rs"
+find = '''    let parsed = if v.starts_with("age1pq1") {
+        v.parse::<age::pq::Recipient>()
+            .ok()
+            .map(|r| Recipient(Key::Pq(r)))'''
+replace = '''    let parsed = if v.to_ascii_lowercase().starts_with("age1pq1") {
+        Some(Recipient(Key::Pq(
+            v.parse::<age::pq::Recipient>().expect("a post-quantum key"),
+        )))'''
+
+[[mutant]]
+id = "backup-age/sweep-ignores-the-root-lock"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sweep_never_takes_a_run_directory_before_its_lock)"
+ref = "a sweep never takes a run directory between its creation and its lock"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''        Ok(()) => sweep_held(root),
+        Err(_) => 0,'''
+replace = '''        _ => sweep_held(root),'''
+
+[[mutant]]
+id = "backup-age/partial-file-truncated"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
+ref = "an existing <out>.parcial is never opened, truncated or removed"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''    opts.write(true).create_new(true);'''
+replace = '''    opts.write(true).create(true).truncate(true);'''
+
+[[mutant]]
+id = "backup-age/check-config-passes-mixed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(check_config_refuses_configured_recipients_of_two_classes)"
+ref = "--check-config refuses configured recipients of two classes"
+[[mutant.edit]]
+file = "daemon/src/backup/mod.rs"
+find = '''                problems.push(format!("[backup] recipients: {}", crypt::MIXED));'''
+replace = ''''''
+
+[[mutant]]
+id = "backup-age/abandoned-partial-blocks-for-good"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(a_create_killed_mid_write_leaves_only_ciphertext_beside_the_output)"
+ref = "after a crash mid-write, a create to the same output replaces the abandoned partial file"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (
+            open_existing(partial).map_err(|e| format!("{shown}: {e}"))?,
+            true,
+        ),'''
+replace = '''        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("{shown} exists: remove it and run again"))
+        }'''
+
+[[mutant]]
+id = "backup-age/live-partial-taken-over"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
+ref = "a partial file a live run holds is refused, never replaced"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(format!('''
+replace = '''        Err(std::fs::TryLockError::WouldBlock) => {}
+        _ if false => {
+            return Err(format!('''
+
+[[mutant]]
+id = "backup-age/hard-linked-partial-truncated"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_partial_a_live_run_holds_is_refused_and_an_abandoned_one_replaced)"
+ref = "a partial file with other links (a planted hard link) is refused, never truncated"
+[[mutant.edit]]
+file = "daemon/src/backup/archive.rs"
+find = '''    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {'''
+replace = '''    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 && false {'''

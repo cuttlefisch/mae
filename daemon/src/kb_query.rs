@@ -731,6 +731,9 @@ async fn capabilities(
         "floor_map": floor_map,
         "read_only": read_only,
         "seed": seed,
+        // Daemon-wide, but answered here so a client that lints a KB's
+        // source blocks needs one call (mae-web's pre-export check).
+        "highlight_languages": crate::site_highlight::highlight_languages(),
     }))
 }
 

@@ -238,7 +238,8 @@ async fn published_search_answers_in_its_fixtures_shape() {
     assert_eq!(
         caps,
         json!({"kb_id": KB, "encryption": "none", "searchable": true, "floor_map": false,
-            "read_only": false, "seed": null})
+            "read_only": false, "seed": null,
+            "highlight_languages": crate::site_highlight::highlight_languages()})
     );
     assert_shape("capabilities", &example_result(&f, 3), &caps);
     // A seeded KB: the seed tracks the working copy, so its editor is told

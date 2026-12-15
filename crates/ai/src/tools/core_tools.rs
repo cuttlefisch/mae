@@ -71,9 +71,11 @@ fn buffer_project_and_option_tools(
         // --- File tools ---
         ToolDefBuilder::new(
             "file_read",
-            "Read a file from disk. Returns contents with line numbers. Path supports ~ (home dir). If not found, call audit_configuration for correct paths.",
+            "Read a file from disk. Returns contents with line numbers. Path supports ~ (home dir). Optional `offset` (1-based first line) and `limit` (line count) read a range; a range past the end returns no lines and says so. If not found, call audit_configuration for correct paths.",
         )
         .prop("path", "string", "File path to read")
+        .prop("offset", "integer", "1-based number of the first line to return (default 1)")
+        .prop("limit", "integer", "How many lines to return (default: to the end of the file)")
         .required(["path"])
         .permission(PermissionTier::ReadOnly)
         .build(),
@@ -148,6 +150,11 @@ fn buffer_project_and_option_tools(
             "format",
             "string",
             "Output format: 'names' for compact name-only list, 'full' for JSON with docs (default: 'full')",
+        )
+        .prop(
+            "filter",
+            "string",
+            "Only commands whose name or doc contains this text (case-insensitive)",
         )
         .permission(PermissionTier::ReadOnly)
         .build(),

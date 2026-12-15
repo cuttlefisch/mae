@@ -47,12 +47,37 @@ When you register a directory, MAE creates ~eor-instance.org~ with the instance 
 - ~eor:uuid/node-id~ -- targeted lookup in a specific instance.
 
 ** Import pipeline
-1. Recursive ~walkdir~ over the org directory.
+1. Walk the org directory, taking only the KB's own files (see /Which files are the KB/ below).
 2. Parse each ~.org~ file for ~:ID:~ properties (file-level + heading-level).
 3. Files without ~:ID:~ are counted but skipped.
 4. File-path links (images, attachments) are NOT treated as KB links.
 5. Duplicate ~:ID:~ values are detected and reported.
 6. Health metrics (orphans, broken links, namespaces) computed automatically.
+
+** Which files are the KB
+A ~.org~ file under the org directory belongs to the KB unless:
+- a directory or file on its path below the org directory starts with ~.~ (hidden: ~.git~,
+  agents' worktrees under ~.claude/~, editor state), or
+- a ~.gitignore~ in the org directory, or in a directory below it, ignores it (scratch copies,
+  build output).
+
+Ignore files *above* the org directory, and your global git excludes, do not count: two
+machines holding the same tree agree on what the KB is.
+
+To override, put a ~.maeignore~ file (gitignore syntax) in the org directory or a directory
+below it. It is read after that directory's ~.gitignore~: ~!scratch/~ brings back a
+gitignored directory, ~!.notes/~ brings back a hidden one (a ~.gitignore~ negation never
+does), and a plain pattern excludes more. The import, the watcher, ~mae check --kb-dir~ and
+~mae org~ all use this one rule.
+
+** Staying current with the files
+Every editor watches each file-backed KB (~kb_watcher_enabled~) from startup, not only the
+editor that registered it. At startup each such KB is also re-read in the background for
+files changed while no editor ran (~kb_startup_catch_up~): changed files are re-parsed, and the
+nodes of files that are gone -- or now outside the KB's scope -- are removed. A burst of
+changes larger than one tick's ~kb_max_drain_events~ is applied over the next ticks; none
+are dropped. ~kb_sync_status~ shows, per KB, whether it is watched, how many changes are
+waiting (~pending_changes~) and whether its catch-up is still running.
 
 ** Source of truth: the three states
 A KB is in exactly one of three states, and which one decides whether your ~.org~ files still
@@ -79,7 +104,7 @@ Keybindings live under ~SPC n t~ (+truth).
 ** Commands
 - ~:kb-register <name> <path>~ -- register and import.
 - ~:kb-unregister <name>~ -- remove instance.
-- ~:kb-reimport <name>~ -- refresh after editing org files.
+- ~:kb-reimport <name>~ -- rebuild from the org files (recovery: a watched KB picks up edits itself).
 - ~:kb-instances~ -- list registered instances.
 - ~:kb-health~ -- health report (orphans, broken links, namespace counts).
 

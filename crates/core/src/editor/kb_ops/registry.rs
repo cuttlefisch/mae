@@ -138,6 +138,65 @@ impl Editor {
         (ImportReport::default(), health)
     }
 
+    /// Attach the live watcher for a file-backed instance, seeded with the
+    /// path→ids map an import produced (so a removal reports its ids). Records
+    /// an attach failure for `kb_sync_status` instead of failing registration.
+    ///
+    /// The one place an `OrgDirWatcher` is attached: registration, another
+    /// process's registration, and editor startup all come here (research 126,
+    /// R1 — startup used not to, so no KB was watched after a restart).
+    pub(crate) fn kb_attach_org_watcher(
+        &mut self,
+        uuid: &str,
+        org_dir: &Path,
+        seed: Vec<(std::path::PathBuf, Vec<String>)>,
+    ) {
+        match mae_kb::watch::OrgDirWatcher::new(org_dir) {
+            Ok(watcher) => {
+                watcher.seed(seed);
+                self.kb.watchers.insert(uuid.to_string(), watcher);
+                self.kb.watcher_attach_errors.remove(uuid);
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                // Watcher is optional — registration still succeeds — but every
+                // attach failure is now surfaced, not just the inotify-limit
+                // case: `watcher_count: 0` alone is otherwise ambiguous between
+                // "no instance was ever registered" and "a watcher should exist
+                // but silently didn't attach." Tracked in watcher_attach_errors
+                // for kb_sync_status; also always logged/status'd.
+                tracing::warn!(uuid = %uuid, org_dir = %org_dir.display(), error = %msg, "KB watcher failed to attach");
+                self.kb
+                    .watcher_attach_errors
+                    .insert(uuid.to_string(), msg.clone());
+                if msg.contains("inotify")
+                    || msg.contains("No space left")
+                    || msg.contains("Too many open files")
+                {
+                    // Deliberately does NOT tell the user to raise
+                    // fs.inotify.max_user_instances/max_user_watches: MAE
+                    // now spends ONE instance per process no matter how
+                    // many KBs are registered (see mae_kb::watch's
+                    // @ai-caution), so hitting the cap means something
+                    // else on the machine is monopolising it — most often
+                    // leftover mae processes from a crashed session.
+                    // Raising the cap would hide that, and the cap exists
+                    // precisely to stop one application starving the rest.
+                    self.set_status(
+                        "KB watcher failed: the system inotify limit is exhausted. \
+                         Check for stray processes holding watches \
+                         (`ls -l /proc/*/fd | grep inotify`), \
+                         or set `kb_watcher_enabled=false` to run without live updates.",
+                    );
+                } else {
+                    self.set_status(format!(
+                        "KB watcher failed to attach for this instance: {msg}"
+                    ));
+                }
+            }
+        }
+    }
+
     /// Open the durable store for a registered org-dir KB instance, import
     /// its org files, insert it into `self.kb.instances`, and start a file
     /// watcher for live updates — the common "adopt this instance" tail
@@ -222,55 +281,12 @@ impl Editor {
 
         // Start file watcher for live updates (if enabled)
         if self.kb.watcher_enabled {
-            match mae_kb::watch::OrgDirWatcher::new(org_dir) {
-                Ok(watcher) => {
-                    watcher.seed(
-                        report
-                            .path_to_ids
-                            .iter()
-                            .map(|(p, ids)| (p.clone(), ids.clone())),
-                    );
-                    self.kb.watchers.insert(uuid.to_string(), watcher);
-                    self.kb.watcher_attach_errors.remove(uuid);
-                }
-                Err(e) => {
-                    let msg = e.to_string();
-                    // Watcher is optional — registration still succeeds — but every
-                    // attach failure is now surfaced, not just the inotify-limit
-                    // case: `watcher_count: 0` alone is otherwise ambiguous between
-                    // "no instance was ever registered" and "a watcher should exist
-                    // but silently didn't attach." Tracked in watcher_attach_errors
-                    // for kb_sync_status; also always logged/status'd.
-                    tracing::warn!(uuid = %uuid, org_dir = %org_dir.display(), error = %msg, "KB watcher failed to attach");
-                    self.kb
-                        .watcher_attach_errors
-                        .insert(uuid.to_string(), msg.clone());
-                    if msg.contains("inotify")
-                        || msg.contains("No space left")
-                        || msg.contains("Too many open files")
-                    {
-                        // Deliberately does NOT tell the user to raise
-                        // fs.inotify.max_user_instances/max_user_watches: MAE
-                        // now spends ONE instance per process no matter how
-                        // many KBs are registered (see mae_kb::watch's
-                        // @ai-caution), so hitting the cap means something
-                        // else on the machine is monopolising it — most often
-                        // leftover mae processes from a crashed session.
-                        // Raising the cap would hide that, and the cap exists
-                        // precisely to stop one application starving the rest.
-                        self.set_status(
-                            "KB watcher failed: the system inotify limit is exhausted. \
-                             Check for stray processes holding watches \
-                             (`ls -l /proc/*/fd | grep inotify`), \
-                             or set `kb_watcher_enabled=false` to run without live updates.",
-                        );
-                    } else {
-                        self.set_status(format!(
-                            "KB watcher failed to attach for this instance: {msg}"
-                        ));
-                    }
-                }
-            }
+            let seed: Vec<(std::path::PathBuf, Vec<String>)> = report
+                .path_to_ids
+                .iter()
+                .map(|(p, ids)| (p.clone(), ids.clone()))
+                .collect();
+            self.kb_attach_org_watcher(uuid, org_dir, seed);
         }
 
         (report, health)
@@ -649,6 +665,7 @@ impl Editor {
                 self.kb.instances.remove(&uuid);
                 self.kb.instance_stores.remove(&uuid);
                 self.kb.watchers.remove(&uuid);
+                self.kb.watch_backlog.remove(&uuid);
                 // Rebuild query layer without the removed instance.
                 self.kb.rebuild_query_layer();
                 self.set_status(format!("KB instance '{}' unregistered", name_or_uuid));
@@ -788,6 +805,13 @@ impl Editor {
                 self.kb.instances.insert(instance.uuid.clone(), kb);
                 if let Some(store) = store_for_layer {
                     self.kb.instance_stores.insert(instance.uuid.clone(), store);
+                }
+                // The watcher's path→ids map is what a file deletion reports;
+                // add what this import parsed, or its new files are invisible
+                // to the next removal. `seed`, not `reseed`: an incremental
+                // pass reports only the files it re-parsed.
+                if let Some(w) = self.kb.watchers.get(&instance.uuid) {
+                    w.seed(report.path_to_ids.iter().cloned());
                 }
 
                 self.kb_write_loss_report(&instance, &report);
@@ -1967,6 +1991,18 @@ impl Editor {
         name_or_uuid: &str,
         policy: mae_kb::federation::IngestPolicy,
     ) -> Result<String, String> {
+        // Detaching while the startup catch-up is still importing files into
+        // the store would let that import write over a store that has just
+        // become the KB's truth (`catch_up`'s caution).
+        if let Some(inst) = self.kb.registry.find(name_or_uuid) {
+            if self.kb.catching_up.contains(&inst.uuid) {
+                return Err(format!(
+                    "KB '{}' is still catching up with its files after startup; \
+                     try again in a moment (kb_sync_status shows `catching_up`)",
+                    inst.name
+                ));
+            }
+        }
         // A system KB's truth is the binary, not an org dir — so "detached" is
         // not a state it can be in. It has no `KbInstance` and therefore nowhere
         // to record a policy, and the corpus is rebuilt from the embedded

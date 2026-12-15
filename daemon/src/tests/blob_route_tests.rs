@@ -111,6 +111,7 @@ fn config() -> ResourceServerConfig {
         principal_claim: "sub".into(),
         groups_claim: "groups".into(),
         allowed_groups: Vec::new(),
+        person_groups: Vec::new().into(),
         jwks_url: String::new(),
         jwks_ca_file: None,
         issuer: None,

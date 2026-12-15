@@ -303,7 +303,8 @@ binding takes an explicit unbind first; binding grants no membership — members
 owner-authored (D4).
 
 The binding table, the person flag (C3) and unbinding are administered by a **local** daemon CLI,
-like the token CLI, never by a network method, an MCP tool or Scheme (principle #16). That CLI may
+like the token CLI, never by a network method, an MCP tool or Scheme (principle #16). *(Amendment 5
+adds one network form: a person removing their own binding, which also revokes the key.)* That CLI may
 also bind **without** proof of possession, for development, tests and recovery: a local operator can
 already mint a token for any fingerprint, so this adds no power. Such a binding is recorded as made
 by the administrator rather than by proof, and the binding list shows which is which (decided
@@ -322,6 +323,8 @@ A request counts as a **person** only when both hold:
 
 Every other request counts as an **agent**: self-issued tokens, the native editor's mTLS session,
 and IdP sessions whose binding is unflagged. A binding is `agent` until an administrator sets it.
+*(Amendment 4 replaces condition 2 when `[oauth] person_groups` is set: the token's groups decide,
+on every request.)*
 This is the "whether a principal is an agent is daemon state" ADR-113 relies on, and it is what a
 version history record (ADR-116) and a publication approval (ADR-113) read.
 
@@ -412,3 +415,71 @@ bound a key or signed in before**. The request is answered under a directory pri
 listener's own making, never one a token carries, whose role is `viewer` at most and whose kind is
 never `person`. A grant is therefore no exception to D1: it reaches no op-log, no epoch and no
 content key, and it is refused on every E2E KB, where reading needs a key D1's member holds.
+
+## Amendment 4 (2026-12-14): a person is decided by the token's groups, on every request
+
+*(Owner, 2026-12-14: design the flow so that it works, with no operator step per person.)* C3's
+second condition is a flag on a **key**, and a person and the agent in their editor sign with the
+same key (C3's own reason). No setting of the flag was right: flagged, the agent would carry the
+person's authority wherever the flag is read from the table; left `agent`, the person lost every
+act, and until ADR-117 Amendment 1 was amended the same day, every directory read too. Each person
+also cost an operator step at onboarding and after every key reset, for a fact the identity
+provider already holds.
+
+- **The rule.** With `[oauth] person_groups` set, a request is a person when both hold: (1) its
+  credential is an IdP token bound to a key, as C3 condition 1 and C1 require; and (2) that token
+  carries one of `person_groups` in `groups_claim`, matched exactly, **read on that request**. The
+  binding's flag is not consulted. Leaving the group makes an agent on the next token; a token minted
+  before the change keeps what it says until it expires (this ADR's D4 gate has the same bound).
+- **The flag records, it does not decide.** Reads that list persons without a token in hand (who may
+  be named on a review list, the bin's persons) still read the table. The daemon rewrites a binding's
+  flag to what a token showed when the two differ, in a logged `set_kind` whose actor is the daemon
+  (`kind from [oauth] person_groups`), at most once per binding every ten minutes: a subject
+  presenting tokens with and without the group in turn cannot grow the chained log without bound.
+  Each request's own kind is always its token's; only the recorded flag can lag, and the act itself
+  is decided by the live token. `binding set-kind` is refused in this mode.
+- **What it does not change.** The agent in a person's editor presents the person's key over mTLS or
+  a self-issued token, never an IdP token, so it stays an agent whatever groups the person holds:
+  condition 1 is what separates them, as before. An agent driving a browser that holds the person's
+  live session still counts as the person (C3, stated); the second factor at the act is the guard
+  there, and `[oauth] person_acts_require_second_factor` makes it apply to every act only a person
+  may perform, on every KB, whatever a KB's review policy says.
+- **Default unchanged.** With `person_groups` empty the flag decides, as C3 was first written, so an
+  existing deployment changes nothing until it opts in.
+
+## Amendment 5 (2026-12-14): a person can unbind their own key, and unbinding revokes it
+
+*(Owner, 2026-12-14: design the flow so that it works.)* A person whose key is lost or exposed
+could not act on it: unbinding was the local CLI's alone (C2), and an unbind removed only the IdP
+subject's mapping. The same key, held by the agent in their editor, kept every mTLS session and
+every self-issued token it could mint, because neither reads the binding.
+
+- **Unbinding revokes.** Every unbind, by the CLI or the network, also revokes the key, in the same
+  transaction, logged as its own `revoke` entry beside the `unbind`. A revoked key is refused on the
+  collab listener at the mTLS accept and on every frame a session sends or would be sent, on every
+  HTTPS route (`403 key_revoked`), and on the sync socket (close `4410 key_revoked`, at the next
+  frame read or sent or the next ping, and `key_revoked` on a renewal): a session that never
+  speaks again is sent nothing more. The binding table opens before any listener accepts, OAuth
+  or not, so this holds on every daemon from its first connection. Nothing binds it
+  again until `mae-daemon binding unrevoke`, which only the local CLI offers, and which is logged as
+  an `unrevoke` entry. A read of the revoked set that fails refuses; it never admits.
+- **The person's own network unbind.** `POST /identity/unbind` with an IdP token and the
+  fingerprint its subject is bound to removes that binding and revokes the key, for a **person**
+  (C3, or Amendment 4) with a second factor inside the operator's window (ADR-113 E8's four checks,
+  in order). The binding is removed only if it is still that key, checked in the same transaction.
+  The log entry's actor is the key (`self`), and its command names the sign-in's `amr` and
+  `auth_time`. `GET /identity/binding` reads the token's own binding. Neither route reaches another
+  subject's binding, and rebinding, unrevoking and setting a kind stay local (principle #16): the
+  network form only takes authority away.
+- **Binding needs the second factor too.** With a second factor configured, the challenge and the
+  bind need one inside the window.
+- **Why an agent cannot use it.** The agent presents the person's key, never the person's IdP
+  sign-in with a fresh second factor. An agent driving a browser that holds both can unbind, which
+  only removes the person's own authority.
+- **Stated limits.** If the binding table cannot be opened at start, the daemon logs it and
+  refuses no revoked key (nor binds any subject); `authorized_keys` still governs collab. A
+  listener outside the daemon's own collab, HTTPS and sync sockets (the P2P mesh) does not check
+  revocation. An IdP token for an account disabled at the
+  provider still validates until it expires: validation is local against the cached JWKS (D4's
+  bound). The binding notice to the person (ADR-117's outbox) is not built.
+

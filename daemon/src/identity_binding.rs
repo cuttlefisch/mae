@@ -15,10 +15,11 @@
 //! `BEGIN IMMEDIATE`) serialises the two writers.
 //!
 //! @ai-caution: [security] Only two writers may exist: the local CLI
-//! (`binding_cli`, principle #16) and the proof-of-possession route
-//! (`oauth_binding`), which can only ADD a binding for the presenting token's
-//! own subject after a verified signature. No network method may unbind, rebind
-//! or change a `kind`.
+//! (`binding_cli`, principle #16) and the identity routes (`oauth_binding`),
+//! which act only on the presenting token's own subject: ADD its binding after
+//! a verified signature, or REMOVE it and revoke its key (ADR-098 Amendment 5)
+//! for a person with a fresh second factor. No network method may rebind
+//! another subject, unrevoke a key or change a `kind`.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -27,7 +28,10 @@ use crate::oauth_self_issue::{Credential, PrincipalKind, ValidatedPrincipal};
 
 #[path = "identity_binding_log.rs"]
 pub mod log;
+#[path = "identity_binding_revoke.rs"]
+mod revoke;
 pub use log::{Actor, ChainBreak, LogEntry, TableMismatch};
+pub use revoke::RevokedKey;
 
 /// The bindings file, in the collab data directory beside `state.db`.
 pub const BINDINGS_FILE: &str = "identity-bindings.db";
@@ -82,6 +86,9 @@ pub enum BindingError {
     /// The fingerprint is not the shape of a member key's ([`is_fingerprint`]),
     /// or the subject is empty.
     Malformed,
+    /// The key was revoked when its binding was removed (ADR-098 Amendment
+    /// 5): nothing binds it again until the local CLI unrevokes it.
+    KeyRevoked,
     Storage(String),
 }
 
@@ -97,6 +104,7 @@ impl std::fmt::Display for BindingError {
                 f,
                 "the fingerprint must be a member key's (SHA256:…) and the subject non-empty"
             ),
+            Self::KeyRevoked => write!(f, "this key was revoked; only the local CLI unrevokes it"),
             Self::Storage(e) => write!(f, "binding store: {e}"),
         }
     }
@@ -120,6 +128,13 @@ const SCHEMA: &str = "PRAGMA journal_mode=WAL;
          bound_by TEXT NOT NULL CHECK (bound_by IN ('proof', 'admin')),
          bound_at INTEGER NOT NULL,
          PRIMARY KEY (issuer, subject)
+     );
+     CREATE TABLE IF NOT EXISTS revoked_keys (
+         fingerprint TEXT PRIMARY KEY,
+         issuer TEXT NOT NULL,
+         subject TEXT NOT NULL,
+         bound_by TEXT NOT NULL,
+         revoked_at INTEGER NOT NULL
      );";
 
 /// `SHA256:` and 43 characters of unpadded standard base64: the only shape
@@ -144,7 +159,18 @@ pub enum Selector {
 /// The table, behind one connection.
 pub struct BindingStore {
     conn: Mutex<sqlite::Connection>,
+    /// When the daemon last recorded a token's kind for `(issuer, subject)`
+    /// (ADR-098 Amendment 4), unix seconds: bounds those writes per binding.
+    observed: Mutex<std::collections::HashMap<(String, String), i64>>,
+    /// The revoked keys, as last read ([`revoke::Cache`]).
+    revoked: Mutex<revoke::Cache>,
 }
+
+/// The least time between two kinds the daemon records for one binding: a
+/// subject presenting tokens with different groups in turn writes the
+/// chained log at most this often, not on every request. Each request's own
+/// kind is still its token's; only the recorded flag can lag, by at most this.
+pub const OBSERVE_EVERY_SECS: i64 = 600;
 
 impl BindingStore {
     /// Open (creating if absent) the bindings file at `path`.
@@ -163,6 +189,7 @@ impl BindingStore {
     fn from_conn(conn: sqlite::Connection) -> Result<Self, BindingError> {
         conn.execute(SCHEMA)?;
         conn.execute(log::SCHEMA)?;
+        log::migrate(&conn)?;
         // Only a log with no entry yet needs its baseline, under the write
         // lock (baseline checks again inside it). Every later open only
         // reads, so it never waits on, or blocks, another writer.
@@ -173,6 +200,8 @@ impl BindingStore {
         }
         Ok(BindingStore {
             conn: Mutex::new(conn),
+            observed: Mutex::default(),
+            revoked: Mutex::default(),
         })
     }
 
@@ -231,15 +260,48 @@ impl BindingStore {
         finish_tx(&conn, result)
     }
 
-    /// Remove the binding `sel` names. `NotFound` when none does. Logged as
-    /// `actor`'s, in the same transaction.
+    /// Remove the binding `sel` names and revoke its key (ADR-098 Amendment
+    /// 5): until the local CLI unrevokes it, the key is refused on every
+    /// session and nothing binds it again. `NotFound` when no binding matches.
+    /// Logged as `actor`'s (`unbind`, then `revoke`), in the same transaction.
     pub fn unbind(&self, sel: &Selector, actor: &Actor, now: i64) -> Result<Binding, BindingError> {
+        self.unbind_if(sel, None, actor, now)
+    }
+
+    /// [`unbind`](Self::unbind) for a subject unbinding its own key over the
+    /// network: only while `(issuer, subject)` is still bound to
+    /// `fingerprint`, checked in the same transaction, so a binding the
+    /// operator changed since the request was authenticated is never the one
+    /// removed. `NotFound` otherwise.
+    pub fn unbind_own(
+        &self,
+        issuer: &str,
+        subject: &str,
+        fingerprint: &str,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<Binding, BindingError> {
+        let sel = Selector::Subject {
+            issuer: issuer.to_string(),
+            subject: subject.to_string(),
+        };
+        self.unbind_if(&sel, Some(fingerprint), actor, now)
+    }
+
+    fn unbind_if(
+        &self,
+        sel: &Selector,
+        expect: Option<&str>,
+        actor: &Actor,
+        now: i64,
+    ) -> Result<Binding, BindingError> {
         let conn = self.lock();
         conn.execute("BEGIN IMMEDIATE")?;
         let result = (|| -> Result<Binding, BindingError> {
             let found = select(&conn, Some(sel))?
                 .into_iter()
                 .next()
+                .filter(|b| expect.is_none_or(|fp| b.fingerprint == fp))
                 .ok_or(BindingError::NotFound)?;
             let mut st =
                 conn.prepare("DELETE FROM identity_bindings WHERE issuer = ?1 AND subject = ?2")?;
@@ -255,8 +317,10 @@ impl BindingStore {
                 at: now,
             };
             log::append(&conn, &change)?;
+            revoke::revoke_in_tx(&conn, &found, actor, now)?;
             Ok(found)
         })();
+        self.forget_revoked();
         finish_tx(&conn, result)
     }
 
@@ -347,6 +411,9 @@ fn bind_in_tx(
     if !select(conn, Some(&by_fp))?.is_empty() {
         return Err(BindingError::FingerprintBound);
     }
+    if revoke::in_table(conn, fingerprint)? {
+        return Err(BindingError::KeyRevoked);
+    }
     let mut st = conn.prepare(
         "INSERT INTO identity_bindings (issuer, subject, fingerprint, kind, bound_by, bound_at) \
          VALUES (?1, ?2, ?3, 'agent', ?4, ?5)",
@@ -406,12 +473,35 @@ fn select(conn: &sqlite::Connection, sel: Option<&Selector>) -> Result<Vec<Bindi
 /// Only an `IdpUnbound` principal is looked up: a self-issued token's
 /// principal already is a fingerprint, and it is an agent whatever the
 /// fingerprint's binding says (C3 needs an IdP sign-in). A bound subject
-/// becomes the bound fingerprint, a person only if the binding is flagged so.
-/// With no store, or no binding, the principal stays an unbound subject —
-/// a member of nothing.
+/// becomes the bound fingerprint. With no store, or no binding, the principal
+/// stays an unbound subject — a member of nothing.
+///
+/// Whether a bound subject is a person: with `people` empty, the binding's
+/// flag (C3 as first written). With `people` configured (`[oauth]
+/// person_groups`, C3 as amended 2026-12-14), the token alone decides: a
+/// person when its groups hold one of `people`, else an agent, whatever the
+/// flag says. The flag is then rewritten to what this token showed (logged,
+/// as the daemon's) for the reads that list persons without a token in hand.
+///
+/// @ai-caution: [security] With `people` configured, kind comes from the
+/// token on every request, never from the stored flag: a person removed from
+/// the group is an agent on their next token. Never read `b.kind` here in
+/// that mode.
 pub fn resolve(
     vp: ValidatedPrincipal,
     store: Option<&BindingStore>,
+    people: &[String],
+) -> Result<ValidatedPrincipal, BindingError> {
+    resolve_at(vp, store, people, unix_now())
+}
+
+/// [`resolve`] at `now` (unix seconds), the time a recorded kind is stamped
+/// with and throttled by.
+pub(crate) fn resolve_at(
+    vp: ValidatedPrincipal,
+    store: Option<&BindingStore>,
+    people: &[String],
+    now: i64,
 ) -> Result<ValidatedPrincipal, BindingError> {
     if vp.credential != Credential::IdpUnbound {
         return Ok(vp);
@@ -419,15 +509,59 @@ pub fn resolve(
     let Some(store) = store else {
         return Ok(vp);
     };
-    Ok(match store.lookup(&vp.issuer, &vp.subject)? {
-        Some(b) => ValidatedPrincipal {
-            principal: b.fingerprint,
-            credential: Credential::IdpBound,
-            kind: b.kind,
-            ..vp
-        },
-        None => vp,
+    let Some(b) = store.lookup(&vp.issuer, &vp.subject)? else {
+        return Ok(vp);
+    };
+    let kind = match people.is_empty() {
+        true => b.kind,
+        false => {
+            let observed = person_by_groups(&vp, people);
+            if observed != b.kind {
+                record_observed(store, &b, observed, now);
+            }
+            observed
+        }
+    };
+    Ok(ValidatedPrincipal {
+        principal: b.fingerprint,
+        credential: Credential::IdpBound,
+        kind,
+        ..vp
     })
+}
+
+/// A person when the token's groups hold one of `people`, matched exactly.
+fn person_by_groups(vp: &ValidatedPrincipal, people: &[String]) -> PrincipalKind {
+    let held = vp.sign_in.as_ref().map(|s| s.groups.as_slice());
+    match held.is_some_and(|g| people.iter().any(|p| g.contains(p))) {
+        true => PrincipalKind::Person,
+        false => PrincipalKind::Agent,
+    }
+}
+
+/// The kind a token showed, into the stored flag, for the reads that list
+/// persons without a token in hand; at most once per binding per
+/// [`OBSERVE_EVERY_SECS`]. Best effort: the request's own kind is the
+/// token's whatever happens here.
+fn record_observed(store: &BindingStore, b: &Binding, kind: PrincipalKind, now: i64) {
+    let key = (b.issuer.clone(), b.subject.clone());
+    {
+        let mut seen = store.observed.lock().unwrap_or_else(|e| e.into_inner());
+        if seen
+            .get(&key)
+            .is_some_and(|last| now.saturating_sub(*last) < OBSERVE_EVERY_SECS)
+        {
+            return;
+        }
+        seen.insert(key, now);
+    }
+    let sel = Selector::Subject {
+        issuer: b.issuer.clone(),
+        subject: b.subject.clone(),
+    };
+    if let Err(e) = store.set_kind(&sel, kind, &Actor::Groups, now) {
+        tracing::warn!(error = %e, "binding: the kind the token showed was not recorded");
+    }
 }
 
 /// [`resolve`] for the async listener: the lookup is blocking SQLite behind a
@@ -437,15 +571,16 @@ pub fn resolve(
 pub async fn resolve_off_runtime(
     vp: ValidatedPrincipal,
     store: Option<std::sync::Arc<BindingStore>>,
+    people: std::sync::Arc<[String]>,
 ) -> Result<ValidatedPrincipal, BindingError> {
     match store {
         // Only an unbound IdP principal is looked up; the rest need no hop.
         Some(store) if vp.credential == Credential::IdpUnbound => {
-            tokio::task::spawn_blocking(move || resolve(vp, Some(&store)))
+            tokio::task::spawn_blocking(move || resolve(vp, Some(&store), &people))
                 .await
                 .map_err(|e| BindingError::Storage(format!("binding lookup task: {e}")))?
         }
-        store => resolve(vp, store.as_deref()),
+        store => resolve(vp, store.as_deref(), &people),
     }
 }
 

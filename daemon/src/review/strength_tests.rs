@@ -14,6 +14,7 @@ fn op(amr: &[&str], acr: &[&str]) -> StepUpRule {
             acr: acr.iter().map(|s| s.to_string()).collect(),
         },
         max_age_secs: 300,
+        every_person_act: false,
     }
 }
 

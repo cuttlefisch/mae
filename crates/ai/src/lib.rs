@@ -3,6 +3,7 @@
 //! @stability: stable
 //! @since: 0.3.0
 
+pub mod asking_mae;
 pub mod claude;
 pub mod connectivity;
 pub mod context_limits;

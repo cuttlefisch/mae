@@ -33,6 +33,11 @@ async fn pilot(accept: bool) -> Pilot {
 
 /// [`pilot`], with `ws_max_idp_session_secs = cap` and `ws_renew_lead_secs = lead`.
 async fn pilot_capped(accept: bool, cap: Option<u64>, lead: u64) -> Pilot {
+    pilot_with(accept, cap, lead, None).await
+}
+
+/// [`pilot_capped`], with `ws_ping_secs = ping` (`None`: the default, 30 s).
+async fn pilot_with(accept: bool, cap: Option<u64>, lead: u64, ping: Option<u64>) -> Pilot {
     let (pem, jwks) = idp_keys();
     let jwks_port = spawn_jwks(&jwks).await.port();
     let d = spawn(Opts {
@@ -44,6 +49,7 @@ async fn pilot_capped(accept: bool, cap: Option<u64>, lead: u64) -> Pilot {
             max_session_secs: cap,
         }),
         renew_lead_secs: lead,
+        ping_secs: ping,
         ..Opts::default()
     })
     .await;
@@ -89,6 +95,11 @@ impl Pilot {
         assert_eq!(r.status, 200, "{}", r.body);
         r.json()["principal"].clone()
     }
+}
+
+/// The key `token`'s subject is bound to now.
+async fn ws_principal(p: &Pilot, token: &str) -> String {
+    p.probe(token).await.as_str().unwrap().to_string()
 }
 
 /// A fresh member key's fingerprint.
@@ -308,9 +319,11 @@ async fn renewed_session(p: &Pilot) -> (Ws, String) {
     (ws, token)
 }
 
-/// E2: unbinding the subject, then renewing with the same token, closes 4403.
+/// E2 with ADR-098 Amendment 5: unbinding the subject revokes the session's
+/// key, so renewing with the same token closes `4410 key_revoked`, before the
+/// binding is even compared.
 #[tokio::test]
-async fn unbinding_then_renewing_closes_4403() {
+async fn unbinding_then_renewing_closes_4410() {
     let p = pilot(true).await;
     p.bind("alice@idp", &member());
     let (mut ws, token) = renewed_session(&p).await;
@@ -319,16 +332,56 @@ async fn unbinding_then_renewing_closes_4403() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
     )
     .await;
-    assert_eq!(ws.closed().await, (4403, "principal_changed".to_string()));
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
 }
 
-/// E2: rebinding the subject to another key, then renewing, closes 4403.
+/// ADR-098 Amendment 5: any frame after the session's key is revoked closes
+/// `4410`, not only a renewal, and does nothing: a write sent after the unbind
+/// never lands, as bob reads the document back. Kills: the driver's check on
+/// received frames dropped (the check on what is sent would still close the
+/// socket, but only after the write had applied).
+#[tokio::test]
+async fn any_frame_after_the_key_is_revoked_closes_4410() {
+    let p = pilot(true).await;
+    p.bind("alice@idp", &member());
+    let (mut ws, _token) = renewed_session(&p).await;
+    let doc = "revoked-write.txt";
+    let mut text = mae_sync::text::TextSync::with_client_id("", 11);
+    let write = |n: u64, upd: Vec<u8>| {
+        json!({"jsonrpc": "2.0", "id": n, "method": "sync/update",
+            "params": {"doc": doc, "update": update_to_base64(&upd)}})
+    };
+    let r = ws
+        .call(
+            2,
+            "sync/update",
+            write(2, text.insert(0, "kept "))["params"].clone(),
+        )
+        .await;
+    assert!(ok(&r), "{r}");
+    p.unbind("alice@idp");
+    ws.send(write(3, text.insert(0, "LATE "))).await;
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
+
+    let mut bob = connect_bearer(&p.d, &p.d.token("SHA256:bob", 3600)).await;
+    let r = bob.call(1, "sync/full_state", json!({"doc": doc})).await;
+    let state = r["result"]["state"].as_str().expect("state");
+    let mut read = mae_sync::text::TextSync::with_client_id("", 12);
+    read.apply_update(&mae_sync::encoding::base64_to_update(state).unwrap())
+        .unwrap();
+    assert_eq!(read.content(), "kept ", "a revoked key's write landed");
+}
+
+/// E2: rebinding the subject to another key, then renewing, closes 4403. The
+/// old key is unrevoked first, so the change of key is what the renewal sees.
 #[tokio::test]
 async fn rebinding_to_another_key_then_renewing_closes_4403() {
     let p = pilot(true).await;
     p.bind("alice@idp", &member());
     let (mut ws, token) = renewed_session(&p).await;
+    let old = ws_principal(&p, &token).await;
     p.unbind("alice@idp");
+    p.cli(&["unrevoke", "--fingerprint", &old]);
     p.bind("alice@idp", &member());
     ws.send(
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
@@ -392,7 +445,8 @@ async fn renew_capped(ws: &mut Ws, id: u64, token: &str) -> u64 {
 }
 
 /// E2: an IdP token living an hour still gets `session/renew_needed` by the
-/// cap, and an unbind made meanwhile is enforced at that renewal (`4403`).
+/// cap, and an unbind made meanwhile is enforced at that renewal (`4410`: the
+/// unbind revoked the key, ADR-098 Amendment 5).
 #[tokio::test]
 async fn the_cap_brings_the_renewal_forward_and_an_unbind_is_enforced_there() {
     let p = pilot_capped(true, Some(CAP), LEAD).await;
@@ -414,7 +468,7 @@ async fn the_cap_brings_the_renewal_forward_and_an_unbind_is_enforced_there() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "session/renew", "params": {"token": token}}),
     )
     .await;
-    assert_eq!(ws.closed().await, (4403, "principal_changed".to_string()));
+    assert_eq!(ws.closed().await, (4410, "key_revoked".to_string()));
 }
 
 /// E2: the cap is for bound IdP sessions only. A self-issued session on the
@@ -468,4 +522,55 @@ async fn a_ticket_presented_after_an_unbind_or_a_rebind_opens_nothing() {
 
     let (_ws, hello) = ticket_session(&p.d, &token).await;
     assert_eq!(hello["params"]["principal"], json!(new));
+}
+
+/// ADR-098 Amendment 5: a session that never sends again is sent nothing once
+/// its key is revoked. Alice subscribes to a document and goes silent; after
+/// the unbind, bob's write to it closes her socket `4410` instead of reaching
+/// her. Pings are at their 30 s default, so only the check on what is sent can
+/// close it in time. Kills: revocation checked on received frames only.
+#[tokio::test]
+async fn a_silent_session_is_sent_nothing_once_its_key_is_revoked() {
+    let p = pilot(true).await;
+    p.bind("alice@idp", &member());
+    let (mut alice, _) = renewed_session(&p).await;
+    let doc = "silent.txt";
+    alice
+        .call(
+            2,
+            "notifications/subscribe",
+            json!({"types": ["sync_update"]}),
+        )
+        .await;
+    let r = alice.call(3, "sync/resync", json!({"doc": doc})).await;
+    assert!(ok(&r), "{r}");
+    let mut bob = connect_bearer(&p.d, &p.d.token("SHA256:bob", 3600)).await;
+    let mut text = mae_sync::text::TextSync::with_client_id("", 7);
+    let write = |n: u64, upd: Vec<u8>| {
+        json!({"jsonrpc": "2.0", "id": n, "method": "sync/update",
+            "params": {"doc": doc, "update": update_to_base64(&upd)}})
+    };
+    // Before: bob's write reaches alice.
+    let upd = text.insert(0, "before ");
+    bob.send(write(1, upd)).await;
+    let got = alice
+        .until(|v| v["method"] == "notifications/sync_update")
+        .await;
+    assert_eq!(got["params"]["event"]["data"]["buffer_name"], doc, "{got}");
+
+    p.unbind("alice@idp");
+    let upd = text.insert(0, "after ");
+    bob.send(write(2, upd)).await;
+    assert_eq!(alice.closed().await, (4410, "key_revoked".to_string()));
+}
+
+/// The same with nothing to send: the next ping closes the silent session.
+/// Kills: the ping sent without the check.
+#[tokio::test]
+async fn a_silent_session_is_closed_at_the_next_ping_once_its_key_is_revoked() {
+    let p = pilot_with(true, None, Opts::default().renew_lead_secs, Some(1)).await;
+    p.bind("alice@idp", &member());
+    let (mut alice, _) = renewed_session(&p).await;
+    p.unbind("alice@idp");
+    assert_eq!(alice.closed().await, (4410, "key_revoked".to_string()));
 }

@@ -29,7 +29,7 @@ use crate::sign_in::{SecondFactor, SecondFactorRule, StepUpRule};
 
 /// The sign-in that satisfied the check: what the act records (E8).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Satisfied {
+pub struct Satisfied {
     pub amr: Vec<String>,
     pub auth_time: u64,
     pub second_factor: SecondFactor,
@@ -53,9 +53,14 @@ pub(crate) fn accepted(op: &StepUpRule) -> Vec<String> {
         .collect()
 }
 
+/// Whether the operator accepts any second factor at all.
+pub fn accepted_any(op: &StepUpRule) -> bool {
+    !accepted(op).is_empty()
+}
+
 /// E8's four checks, in order, for `who` acting at `now_secs` under the
 /// operator's `op` with a window of `window` seconds.
-pub(crate) fn check(
+pub fn check(
     who: &ValidatedPrincipal,
     op: &StepUpRule,
     window: u64,
@@ -71,10 +76,22 @@ pub(crate) fn check(
             ))
         }
     };
+    fresh_factor(sign_in, op, window, now_secs)
+}
+
+/// E8's steps 2 to 4 for a `sign_in`, whoever it resolved to: the identity
+/// routes (ADR-098 Amendment 5) hold a sign-in that is not yet bound, so not
+/// yet anyone's person, to them too.
+pub fn fresh_factor(
+    sign_in: &crate::sign_in::SignIn,
+    op: &StepUpRule,
+    window: u64,
+    now_secs: u64,
+) -> Result<Satisfied, McpError> {
     let accepted = accepted(op);
     if accepted.is_empty() {
         return Err(McpError::second_factor_unconfigured(
-            "this KB requires a second factor, and this daemon accepts none \
+            "this act requires a second factor, and this daemon accepts none \
              ([oauth] second_factor_amr is empty)"
                 .into(),
         ));
@@ -108,17 +125,33 @@ pub(crate) fn check(
 }
 
 /// For an act on a KB with `policy`: E8's check when the policy requires it,
-/// else nothing (the plain act, as before PR-8).
+/// or the operator requires it for every person's act, else nothing (the
+/// plain act, as before PR-8).
 pub(crate) fn required(
     store: &DocStore,
     policy: &Policy,
     who: &ValidatedPrincipal,
 ) -> Result<Option<Satisfied>, McpError> {
-    if !policy.approval_requires_mfa {
+    let op = store.step_up_rule();
+    if !policy.approval_requires_mfa && !op.every_person_act {
         return Ok(None);
     }
-    let op = store.step_up_rule();
     check(who, &op, window(&op, policy), store.now_ms() / 1000).map(Some)
+}
+
+/// For a person's act that no KB policy puts under E8 (a reviewer's act, a
+/// rejection, an approver's withdrawal): the check only when the operator
+/// requires it for every person's act (`[oauth]
+/// person_acts_require_second_factor`), else nothing.
+pub(crate) fn floor(
+    store: &DocStore,
+    who: &ValidatedPrincipal,
+) -> Result<Option<Satisfied>, McpError> {
+    let op = store.step_up_rule();
+    if !op.every_person_act {
+        return Ok(None);
+    }
+    check(who, &op, op.max_age_secs, store.now_ms() / 1000).map(Some)
 }
 
 /// The event's actor (B4), with the sign-in that satisfied the check (E8).

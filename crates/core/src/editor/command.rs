@@ -5,6 +5,9 @@ use crate::theme::bundled_theme_names;
 use super::ex_parse::{self, ExWriteQuit, SetAction};
 use super::Editor;
 
+/// The usage line `goto-line` reports when it has no valid line number.
+pub(crate) const GOTO_LINE_USAGE: &str = "Usage: :goto-line <N>, N a 1-based line number";
+
 impl Editor {
     /// Parse and execute a command-line string (the text after ':').
     pub fn execute_command(&mut self, cmd: &str) -> bool {
@@ -1091,6 +1094,16 @@ impl Editor {
             }
             "lookup-online" => {
                 self.dispatch_builtin("lookup-online");
+                true
+            }
+            "goto-line" => {
+                match args.map(str::trim).and_then(|a| a.parse::<usize>().ok()) {
+                    Some(line) if line >= 1 => {
+                        self.record_jump();
+                        self.move_to_line(line);
+                    }
+                    _ => self.set_status(GOTO_LINE_USAGE),
+                }
                 true
             }
             _ => {
