@@ -1,0 +1,73 @@
+# P3: the daemon withholds a private note from every reader it serves
+# (daemon/src/private_view.rs). Tests: daemon bin private_view_tests and lib
+# collab_handler_private_note_tests. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-private/read-gate-keeps-private-nodes"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_answers_every_query_as_a_missing_one)"
+ref = "the read gate drops withheld nodes from its manifest"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if encryption == Encryption::None {
+        crate::private_view::hide_withheld'''
+replace = '''    if false {
+        crate::private_view::hide_withheld'''
+
+[[mutant]]
+id = "daemon-private/withheld-set-never-refreshed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_answers_every_query_as_a_missing_one)"
+ref = "a write to the KB moves the generation the withheld set is cached at"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''.filter(|(g, _)| *g == generation)'''
+replace = '''.filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/node-fetch-serves-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(node_fetch_answers_for_a_private_note_as_for_an_unlisted_one)"
+ref = "kb/node_fetch answers for a private note as for an unlisted one"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''            .contains(node_id)
+    {'''
+replace = '''            .contains("")
+    {'''
+
+[[mutant]]
+id = "daemon-private/join-replicates-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_holding_a_private_note_is_not_replicated_by_join)"
+ref = "kb/join is refused for a KB holding a private note"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    if crate::private_view::replica_refused(doc_store, &kb_id).await {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "daemon-private/history-serves-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_history_answers_as_a_missing_nodes)"
+ref = "a private note's history answers as a missing node's"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if crate::private_view::history_withheld(doc_store, kb_id, node_id, &h).await {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "daemon-private/history-forgets-private-versions"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_history_answers_as_a_missing_nodes)"
+ref = "a version recorded while private keeps the history withheld"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        Some(Ok(n)) => mae_kb::privacy::fields_private(&n.properties, &n.tags),'''
+replace = '''        Some(Ok(_)) => false,'''
