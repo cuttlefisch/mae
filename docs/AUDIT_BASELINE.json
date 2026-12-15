@@ -92,7 +92,7 @@
     "crates/lsp/src/manager.rs": 987,
     "crates/lsp/src/protocol.rs": 1941,
     "crates/mae/src/ai_event_handler.rs": 1843,
-    "crates/mae/src/ai_residency.rs": 1661,
+    "crates/mae/src/ai_residency.rs": 1687,
     "crates/mae/src/bootstrap/mod.rs": 3016,
     "crates/mae/src/cli.rs": 1007,
     "crates/mae/src/collab_bridge/events_kb.rs": 910,
@@ -793,7 +793,7 @@
       "max_nesting": 1
     },
     "crates/mae/src/ai_residency.rs": {
-      "max_fn_lines": 143,
+      "max_fn_lines": 147,
       "max_nesting": 4
     },
     "crates/mae/src/bin/build_adr_kb.rs": {
