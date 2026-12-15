@@ -133,3 +133,35 @@ fn a_private_tag_makes_a_node_private_whatever_its_mark() {
         assert_eq!(is_private(&n), private, "{tags:?} {mark:?}");
     }
 }
+
+/// A share carries no private note (design C1): `to_collection` neither lists
+/// one nor encodes its document, whichever rule makes it private, while the
+/// public note beside it is shared, whether every node or named ones are asked for.
+#[cfg(feature = "crdt")]
+#[test]
+fn a_share_carries_no_private_note() {
+    let mut kb = crate::KnowledgeBase::new();
+    let mut tagged = Node::new(
+        "n:tagged",
+        "zqxcanary tagged",
+        NodeKind::Note,
+        "zqxcanary\n",
+    );
+    tagged.tags.push("private".into());
+    let mut marked = node_with(&[("MAE_VISIBILITY", "private")]);
+    marked.id = "n:marked".into();
+    kb.insert(Node::new("n:public", "Public", NodeKind::Note, "public\n"));
+    kb.insert(tagged);
+    kb.insert(marked);
+    let every: Vec<String> = Vec::new();
+    let named: Vec<String> = ["n:public", "n:tagged", "n:marked"]
+        .map(String::from)
+        .to_vec();
+    for ids in [every, named] {
+        let (coll, states) = kb.to_collection("kb", "me", &ids).unwrap();
+        let listed: Vec<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
+        let sent: Vec<&str> = states.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(listed, vec!["n:public".to_string()], "{ids:?}");
+        assert_eq!(sent, vec!["n:public"], "{ids:?}");
+    }
+}

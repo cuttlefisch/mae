@@ -217,6 +217,7 @@ mod import_audit;
 mod literal_guard;
 pub(crate) mod node_buffer;
 mod nodes;
+pub mod private_outbound;
 pub(crate) mod registry;
 mod remote_hub;
 pub(crate) mod retire;

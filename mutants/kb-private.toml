@@ -218,3 +218,58 @@ ref = "the kb-insert-link command takes its notes from the filtered list"
 file = "crates/core/src/editor/dispatch/kb.rs"
 find = '''            "kb-insert-link" => match self.kb_link_candidates() {'''
 replace = '''            "kb-insert-link" => match Ok::<_, String>(self.kb_all_node_pairs()) {'''
+
+[[mutant]]
+id = "kb-private/share-carries-private"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_share_carries_no_private_note)"
+ref = "a share neither lists nor encodes a private note (C1)"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''.filter(|n| !crate::privacy::is_private(n))'''
+replace = '''.filter(|_| true)'''
+
+[[mutant]]
+id = "kb-private/drain-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "the drain holds a private note's updates (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_kb.rs"
+find = '''        PrivateOutbound::Hold { unlist: false } => return false,'''
+replace = '''        PrivateOutbound::Hold { unlist: false } => return true,'''
+
+[[mutant]]
+id = "kb-private/private-note-stays-listed"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "a shared note made private is taken out of the daemon's manifest (C1)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/private_outbound.rs"
+find = '''                unlist: self.collab.kb_unlisted_private.insert(key),'''
+replace = '''                unlist: !self.collab.kb_unlisted_private.insert(key) && false,'''
+
+[[mutant]]
+id = "kb-private/public-again-not-relisted"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "a note public again is listed before its held updates go (C1)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/private_outbound.rs"
+find = '''            n if self.collab.kb_unlisted_private.remove(&key) => PrivateOutbound::Relist {'''
+replace = '''            n if false && self.collab.kb_unlisted_private.remove(&key) => PrivateOutbound::Relist {'''
+
+[[mutant]]
+id = "kb-private/created-private-listed"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_note_created_private_is_never_listed)"
+ref = "a manifest add for a private note is not sent (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_kb.rs"
+find = '''        if add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''
+replace = '''        if false && add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''

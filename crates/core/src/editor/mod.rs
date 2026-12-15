@@ -35,6 +35,7 @@ mod idle_ops;
 mod jumps;
 pub(crate) mod kb_ops;
 pub use file_ops::WriteOrigin;
+pub use kb_ops::private_outbound::PrivateOutbound;
 pub use kb_ops::stale_archive::ArchiveAccess;
 mod kb_preview_ops;
 mod kb_sharing_ops;
@@ -483,6 +484,11 @@ pub struct CollabState {
     /// drain from re-sending an in-flight row every tick; cleared on ack, requeue,
     /// or disconnect (so unconfirmed updates retry on reconnect).
     pub inflight_kb_updates: std::collections::HashSet<i64>,
+    /// Shared notes this editor has taken out of their KB's daemon manifest
+    /// because they are private (`kb_ops::private_outbound`), as (collab kb id,
+    /// node id). Their queued updates stay unsent until the note is public
+    /// again, when it is listed again first.
+    pub kb_unlisted_private: std::collections::HashSet<(String, String)>,
     /// KBs whose queued outbound ops the drain is holding back because the KB
     /// declares a body format MAE does not write (`kb_ops::literal_guard`), by
     /// collab id. Caches the refusal (decoding a large collection replica every
@@ -587,6 +593,7 @@ impl CollabState {
             pending_share_targets: HashMap::new(),
             share_id_remint_attempts: HashMap::new(),
             pending_kb_manifest: Vec::new(),
+            kb_unlisted_private: std::collections::HashSet::new(),
             kb_sync_mode: KB_SYNC_MODE_DEFAULT.to_string(),
             fence_resolution: "prompt".to_string(),
             pending_kb_updates: Vec::new(),

@@ -1701,7 +1701,12 @@ impl KnowledgeBase {
         };
 
         for id in ids_to_include {
-            if let Some(node) = self.nodes.get(id) {
+            // A private note is never shared (design C1): not listed, not sent.
+            if let Some(node) = self
+                .nodes
+                .get(id)
+                .filter(|n| !crate::privacy::is_private(n))
+            {
                 let crdt_doc = node.to_crdt_doc()?;
                 coll.add_node(&node.id, &node.title);
                 node_states.push((node.id.clone(), crdt_doc.encode()));
