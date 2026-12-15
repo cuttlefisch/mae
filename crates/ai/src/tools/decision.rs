@@ -88,61 +88,6 @@ impl Decision {
 /// the wording cannot drift between the MCP path, the Scheme bridge, and the
 /// agent CLI.
 pub fn deny_message(tool_name: &str, tier: PermissionTier, reason: DenyReason) -> String {
-    let base = deny_message_base(tool_name, tier, reason);
-    with_structured_alternatives(tool_name, base)
-}
-
-/// The structured reads that answer most of what a refused tool was called
-/// for, named in its refusal (R8 of docs/research/126-agent-tool-usage-study.md).
-///
-/// `kb_raw_query` stays Privileged (ADR-085: arbitrary Datalog bypasses every
-/// per-tool result filter, AI residency among them; principle #16). Agents
-/// that hit the refusal went to grep. The fix is to name the reads that cover
-/// the need under the filters, never to lower the tier.
-///
-/// A read a refusal points at: `(tool, arguments, what it answers)`.
-pub type StructuredRead = (&'static str, &'static str, &'static str);
-
-/// `(refused tool, the reads that cover it)`. Every tool named must exist; a
-/// test holds the table to that.
-pub const STRUCTURED_ALTERNATIVES: &[(&str, &[StructuredRead])] = &[(
-    "kb_raw_query",
-    &[
-        (
-            "kb_search",
-            "mode=regex",
-            "every matching line, with context",
-        ),
-        ("kb_links_to", "", "backlinks"),
-        ("kb_links_from", "", "forward links"),
-        ("kb_agenda", "", "by todo state, tag or priority"),
-        ("kb_list", "", "node ids"),
-        ("kb_get", "", "one node"),
-    ],
-)];
-
-/// `message`, followed by the structured reads that cover `tool_name`'s usual
-/// need, when it has some. The generated `command_*` mirror is covered too.
-fn with_structured_alternatives(tool_name: &str, message: String) -> String {
-    let tool = tool_name.strip_prefix("command_").unwrap_or(tool_name);
-    let Some((_, reads)) = STRUCTURED_ALTERNATIVES.iter().find(|(t, _)| *t == tool) else {
-        return message;
-    };
-    let reads: Vec<String> = reads
-        .iter()
-        .map(|(name, args, what)| match *args {
-            "" => format!("{name} ({what})"),
-            args => format!("{name} {args} ({what})"),
-        })
-        .collect();
-    format!(
-        "{message} Most KB questions do not need arbitrary Datalog; these reads answer \
-         them under the same filters: {}.",
-        reads.join(", ")
-    )
-}
-
-fn deny_message_base(tool_name: &str, tier: PermissionTier, reason: DenyReason) -> String {
     match reason {
         DenyReason::Category => {
             format!("Category denied: {tool_name} is not in this session's allowed tool categories")
@@ -180,7 +125,7 @@ pub fn ask_denied_message(
     // conclude there was no way to write at all (#623). The ceiling lives in
     // the editor the client is connected to.
     let want = format!("{tier:?}").to_lowercase();
-    let message = format!(
+    format!(
         "Permission denied: {tool_name} requires {tier:?} tier, above the auto-approval \
          ceiling ({auto_approve_up_to:?}). There is no human to confirm this on {surface}, \
          so the call is denied rather than queued for approval. If this call is expected, \
@@ -188,8 +133,7 @@ pub fn ask_denied_message(
          (set-option! \"ai-tier\" \"{want}\") in its init.scm, or MAE_AI_PERMISSIONS={want} \
          in its environment. The client's own tool allow-list does not govern this; \
          MAE_MCP_PERMISSION_CEILING on the client can only narrow it."
-    );
-    with_structured_alternatives(tool_name, message)
+    )
 }
 
 /// The prompt line shown to a human resolving a [`Decision::Ask`].

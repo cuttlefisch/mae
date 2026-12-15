@@ -9,7 +9,6 @@ mod image;
 mod introspect;
 pub(crate) mod kb;
 mod kb_export_html;
-mod kb_grep;
 #[cfg(test)]
 mod kb_scope_tests;
 #[cfg(test)]
