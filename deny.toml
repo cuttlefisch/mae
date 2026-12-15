@@ -21,6 +21,10 @@ ignore = [
     { id = "RUSTSEC-2026-0041", reason = "cozo transitive dep, no upstream fix; data is trusted local" },
     # adler unmaintained (cozo → sled → …)
     { id = "RUSTSEC-2024-0384", reason = "sled transitive dep, no upstream fix" },
+    # basic-toml unmaintained (age → i18n-embed-fl/i18n-embed-impl proc-macros → i18n-config →
+    # basic-toml). Build-time only: it parses age's i18n.toml inside a proc-macro and is never
+    # linked into mae-daemon. Present in age 0.12 and 0.13 alike.
+    { id = "RUSTSEC-2026-0374", reason = "age's i18n proc-macros only, build time, never linked" },
     # instant unmaintained (cozo → sled → parking_lot 0.11 → …)
     { id = "RUSTSEC-2025-0056", reason = "sled transitive dep, no upstream fix" },
     # ttf-parser unmaintained (winit → sctk-adwaita → ab_glyph → owned_ttf_parser → ttf-parser);

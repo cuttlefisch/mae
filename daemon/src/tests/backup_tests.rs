@@ -28,19 +28,19 @@ fn fill(store: &CozoKbStore, prefix: &str, n: usize) {
     }
 }
 
-struct Fixture {
-    _tmp: tempfile::TempDir,
-    root: PathBuf,
-    config: DaemonConfig,
+pub(super) struct Fixture {
+    pub(super) _tmp: tempfile::TempDir,
+    pub(super) root: PathBuf,
+    pub(super) config: DaemonConfig,
     /// (expected key, inserted node count)
-    expected: Vec<(String, u64)>,
+    pub(super) expected: Vec<(String, u64)>,
 }
 
 /// A daemon instance with: an unnamed main store, two registered KBs of
 /// different sizes (one named with spaces and non-ASCII, so its key is
 /// sanitised), one registered KB whose store is missing, a collab store, an
 /// identity and an authorized_keys file.
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().to_path_buf();
     let config = isolated(&root);
@@ -90,7 +90,7 @@ fn fixture() -> Fixture {
     }
 }
 
-fn lines(dir: &Path) -> Vec<String> {
+pub(super) fn lines(dir: &Path) -> Vec<String> {
     let report = crate::backup::verify_report(dir).unwrap();
     assert!(
         report.problems.is_empty(),

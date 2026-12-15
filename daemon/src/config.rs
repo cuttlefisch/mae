@@ -90,6 +90,8 @@ pub struct DaemonConfig {
     /// G5.7: reader grants from an infra-written directory file. Off unless
     /// set; once set, every field is required and has no default.
     pub directory: mae_daemon::directory::DirectorySettings,
+    /// `[backup]`: the age recipients every `backup create` is sealed to.
+    pub backup: crate::backup::BackupSettings,
 }
 
 /// ADR-061 Phase C: background embedding-enrichment sweep settings. Disabled
@@ -519,6 +521,7 @@ impl Default for DaemonConfig {
             bin: Default::default(),
             verify: Default::default(),
             directory: Default::default(),
+            backup: Default::default(),
         }
     }
 }
