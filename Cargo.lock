@@ -3595,6 +3595,7 @@ name = "mae-shell"
 version = "0.14.314"
 dependencies = [
  "alacritty_terminal",
+ "libc",
  "mae-mcp",
  "portable-pty",
  "rustix-openpty",

@@ -13,6 +13,11 @@ tracing = { workspace = true }
 # #965: open the PTY ourselves (the same call alacritty's `tty::new` makes) so
 # the terminal keeps its own handle on the PTY's terminal side. Linux only:
 # that is where the output loss happens.
+# #1265: end a terminal's child without waiting on it (`reap.rs`: kill, and
+# `waitid` with WNOWAIT so the owner still reaps it).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix-openpty = "0.2"
 
