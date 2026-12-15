@@ -95,6 +95,12 @@ fn kind(e: &Value) -> &str {
 #[tokio::test]
 async fn a_stranger_cannot_tell_a_missing_kb_from_one_they_cannot_read() {
     let store = estate().await;
+    // The control: the KBs exist, and their member reads one, so the
+    // answers compared below are the gate's, not an empty store's.
+    let caller = Caller::keyed(Some(MEMBER));
+    let p = params("kb-hub");
+    let got = kb_query::dispatch("kb/query.get", &p, &store, caller, KbQueryLimits::default());
+    assert_eq!(got.await.unwrap()["title"], "One");
     for method in METHODS {
         let missing = refusal(&store, method, "kb-missing", Some(STRANGER)).await;
         let hub = refusal(&store, method, "kb-hub", Some(STRANGER)).await;
