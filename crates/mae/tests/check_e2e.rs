@@ -147,3 +147,53 @@ fn a_run_that_cannot_happen_exits_2_and_prints_no_findings() {
         assert!(!out.stderr.is_empty(), "{args:?} gave no reason");
     }
 }
+
+/// `--from ID --path SPEC` through the binary: only the links within reach
+/// are reported, the exit code follows them, the stderr summary's report
+/// digest is the SHA-256 of stdout exactly, and a start the KB does not
+/// hold (or a path without a start, or a path that does not parse) is a run
+/// that could not happen (2), never a clean one.
+#[test]
+fn a_scoped_run_reports_within_reach_and_names_its_digests() {
+    use sha2::Digest as _;
+    let user = User::new();
+    let kb = tempfile::tempdir().unwrap();
+    let note = |id: &str, body: &str| format!(":PROPERTIES:\n:ID: {id}\n:END:\n{body}\n");
+    std::fs::write(kb.path().join("a.org"), note("a", "[[id:b][b]]")).unwrap();
+    std::fs::write(kb.path().join("b.org"), note("b", "[[id:c][c]]")).unwrap();
+    std::fs::write(kb.path().join("c.org"), note("c", "[[id:gone][g]]")).unwrap();
+    let d = kb.path().to_str().unwrap();
+
+    let near = user.check(&["--kb-dir", d, "--from", "a", "--path", "over * depth 1"]);
+    assert_eq!(
+        near.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&near.stderr)
+    );
+    assert!(near.stdout.is_empty());
+
+    let far = user.check(&["--kb-dir", d, "--from", "a", "--path", "over * depth 2"]);
+    assert_eq!(far.status.code(), Some(1));
+    let out = String::from_utf8(far.stdout.clone()).unwrap();
+    assert_eq!(out.lines().count(), 1);
+    assert!(out.contains("\"node_id\":\"c\"") && out.contains("gone"));
+    let digest: String = sha2::Sha256::digest(&far.stdout)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let err = String::from_utf8_lossy(&far.stderr);
+    assert!(err.contains("checked 3 node(s) from a"), "{err}");
+    assert!(err.contains(&format!("report sha256:{digest}")), "{err}");
+    assert!(err.contains("corpus sha256:"), "{err}");
+
+    for args in [
+        vec!["--kb-dir", d, "--from", "nope"],
+        vec!["--kb-dir", d, "--path", "over *"],
+        vec!["--kb-dir", d, "--from", "a", "--path", "over * depth 99"],
+    ] {
+        let out = user.check(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?} printed findings");
+    }
+}

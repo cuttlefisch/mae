@@ -4,7 +4,8 @@
 //!
 //! A path spec is `over REL {, REL} [inverse] [depth N]`: the relations are
 //! the edges a hop may follow (any of them, compared by ADR-121 D5.5's match
-//! key, so `has-step` and `has_step` are one relation), `inverse` walks them
+//! key, so `has-step` and `has_step` are one relation; `*` is every relation,
+//! the untyped `[[id:]]` links' `references` included), `inverse` walks them
 //! backwards, and `depth` bounds the hops (1 when absent). Origins (`body`,
 //! `continuation`, `property`) narrow which edges count, as a covering path
 //! declares (D16). The walk is the only recursion and it is bounded: by the
@@ -23,6 +24,12 @@ use crate::store::{rel_match_key, KbStoreError};
 /// (`has-step, covers` is two); the bound keeps a hostile spec from turning a
 /// walk into a full scan.
 pub const MAX_DEPTH: u32 = 16;
+
+/// The relation `*` in a path spec: every relation. A KB whose links are
+/// mostly untyped `[[id:]]` links (relation `references`) has almost no
+/// typed graph, so a typed path alone could not walk it (ADR-121
+/// Amendment 4).
+pub const ANY_REL: &str = "*";
 
 /// One typed edge with its origin (`body`, `continuation`, `property`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -138,7 +145,7 @@ impl PathSpec {
         loop {
             match word(i) {
                 Some(w) if w != "," && !is_keyword(w) => {
-                    if !mae_org::is_valid_rel(&w.to_ascii_lowercase()) {
+                    if w != ANY_REL && !mae_org::is_valid_rel(&w.to_ascii_lowercase()) {
                         return Err(err(i, "not a relation name"));
                     }
                     rels.push(w.to_string());
@@ -184,7 +191,9 @@ impl PathSpec {
 
     fn matches(&self, e: &TypedEdge) -> bool {
         let key = rel_match_key(&e.rel);
-        self.rels.iter().any(|r| rel_match_key(r) == key)
+        self.rels
+            .iter()
+            .any(|r| r == ANY_REL || rel_match_key(r) == key)
             && (self.origins.is_empty() || self.origins.contains(&e.origin))
     }
 }

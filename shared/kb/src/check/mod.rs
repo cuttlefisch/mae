@@ -4,6 +4,7 @@
 //! through the same [`report`] contract.
 
 pub mod dangling;
+pub mod reach;
 pub mod report;
 
-pub use report::{exit_code, Finding, Severity};
+pub use report::{exit_code, Finding, Severity, NOT_EVALUATED};
