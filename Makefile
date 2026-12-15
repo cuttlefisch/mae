@@ -184,7 +184,6 @@ install: build
 	@if [ -e assets/mae-adr.cozo ]; then \
 		rm -rf $(DATADIR)/mae/mae-adr.cozo; \
 		cp -r assets/mae-adr.cozo $(DATADIR)/mae/mae-adr.cozo; \
-		[ -f assets/mae-adr.cozo.sha256 ] && cp assets/mae-adr.cozo.sha256 $(DATADIR)/mae/mae-adr.cozo.sha256 || true; \
 		echo "Installed ADR KB -> $(DATADIR)/mae/mae-adr.cozo"; \
 	else \
 		echo "Skipped ADR KB (build with 'make adr-kb' or fetch with 'make fetch-adr-kb')"; \
@@ -515,10 +514,10 @@ pre-commit: fmt-check tool-args-check heavy-e2e-check code-map-check clippy-chan
 clippy-changed:
 	@./scripts/clippy-changed.sh
 
-## adr-kb-sync-if-staged: verify the ADR KB checksum only when an ADR or the checksum
+## adr-kb-sync-if-staged: verify the ADR KB digest only when an ADR or the digest
 ## is staged (the verifier is a release build: ~90 s even when nothing changed)
 adr-kb-sync-if-staged:
-	@if git diff --cached --name-only | grep -q -E '^(docs/adr/|assets/mae-adr\.cozo\.sha256)'; then \
+	@if git diff --cached --name-only | grep -q -E '^(docs/adr/|assets/mae-adr\.digest)'; then \
 		$(MAKE) --no-print-directory verify-adr-kb-sync; \
 	else echo "verify-adr-kb-sync: no ADR change staged"; fi
 
@@ -854,7 +853,8 @@ install-devpractices: devpractices-kb
 	@cp assets/mae-devpractices.cozo.sha256 $(DATADIR)/mae/mae-devpractices.cozo.sha256
 	@echo "Installed DevPractices KB -> $(DATADIR)/mae/mae-devpractices.cozo"
 
-## adr-kb: build the pre-built ADR-as-KB-node KB (ADR-059, molecularly-structured decision records)
+## adr-kb: build the ADR-as-KB-node KB (ADR-059) and write its content digest,
+## assets/mae-adr.digest, which is committed whenever an ADR changes
 adr-kb:
 	@mkdir -p assets
 	$(CARGO) run --release --bin build-adr-kb -- assets/mae-adr.cozo
@@ -908,17 +908,14 @@ install-adr: adr-kb
 	@mkdir -p $(DATADIR)/mae
 	@rm -rf $(DATADIR)/mae/mae-adr.cozo
 	@cp -r assets/mae-adr.cozo $(DATADIR)/mae/mae-adr.cozo
-	@cp assets/mae-adr.cozo.sha256 $(DATADIR)/mae/mae-adr.cozo.sha256
 	@echo "Installed ADR KB -> $(DATADIR)/mae/mae-adr.cozo"
 
-## verify-adr-kb-sync: CI staleness gate (ADR-059 Phase E) -- fails if a structured ADR
-## header field (Status/Extends/Relates to/Depends on/Supersedes) changed relative to
-## BASE without assets/mae-adr.cozo(.sha256) being regenerated in the same range.
-## BASE defaults to origin/main (a PR's target branch); override for a local check
-## against a different ref, e.g. `make verify-adr-kb-sync BASE=HEAD~3`.
-BASE ?= origin/main
+## verify-adr-kb-sync: CI staleness gate (ADR-059 Phase E, Amendment 1) -- builds the
+## ADR KB twice from docs/adr and fails if the two content digests differ, or if they
+## differ from the committed assets/mae-adr.digest, naming each ADR that changed.
+## Any ADR edit, prose included, needs `make adr-kb` and the digest committed.
 verify-adr-kb-sync:
-	$(CARGO) run --release --bin verify-adr-kb-sync -- --base $(BASE)
+	$(CARGO) run --release --bin verify-adr-kb-sync
 
 ## install-vscode: pointer to the extracted "MAE for VS Code" extension repo
 install-vscode:

@@ -797,6 +797,10 @@
           "kind": "mod"
         },
         {
+          "name": "adr_digest",
+          "kind": "mod"
+        },
+        {
           "name": "adr_kb",
           "kind": "mod"
         },

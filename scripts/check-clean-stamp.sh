@@ -10,7 +10,8 @@
 # Every Linux release from at least v0.14.122 to v0.14.285 shipped a `-dirty`
 # mae-daemon (#839, #1015, #1117): the ADR KB build rewrote the tracked
 # assets/mae-adr.cozo.sha256 (its store is not byte-reproducible) between the
-# editor's build and the daemon's.
+# editor's build and the daemon's. That file is gone: the repository now pins
+# the store's content digest (ADR-059 Amendment 1).
 #
 # Usage: scripts/check-clean-stamp.sh BINARY...
 # Runs each with `--version` under an empty, throwaway HOME, so no binary can

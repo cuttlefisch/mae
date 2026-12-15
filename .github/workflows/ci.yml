@@ -141,7 +141,10 @@ jobs:
             adr:
               - 'docs/adr/**'
               - 'assets/mae-adr.cozo/**'
-              - 'assets/mae-adr.cozo.sha256'
+              - 'assets/mae-adr.digest'
+              - 'shared/kb/src/adr_digest.rs'
+              - 'shared/kb/src/adr_kb.rs'
+              - 'shared/kb/src/adr_parse.rs'
               - 'crates/mae/src/bin/build_adr_kb.rs'
               - 'crates/mae/src/bin/verify_adr_kb_sync.rs'
               - '.github/workflows/ci.yml'
@@ -1759,5 +1762,5 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-rust
-      - name: Verify ADR-header-only changes ship a regenerated ADR KB
-        run: make verify-adr-kb-sync BASE=origin/${{ github.base_ref || 'main' }}
+      - name: The committed ADR digest matches a fresh, reproducible build
+        run: make verify-adr-kb-sync

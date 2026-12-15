@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub mod activity;
+pub mod adr_digest;
 pub mod adr_kb;
 pub mod adr_parse;
 #[cfg(feature = "storage-sqlite")]
