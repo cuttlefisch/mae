@@ -36,18 +36,31 @@ impl CozoKbStore {
         node_ids: &[String],
     ) -> Result<(), KbStoreError> {
         let dropped = self.record_source_file_deferred(file_path, content_hash, mtime, node_ids)?;
-        self.retract_ids(&dropped)
+        // An id another tracked file now claims has MOVED, not gone: a node
+        // split out into a new file that the walk reached first. Deleting it
+        // here removed a node that is still on disk (until the next full pass
+        // re-parsed its new file). If that claimant is itself a deleted file,
+        // the vanished-file sweep removes the node.
+        let mut unclaimed = Vec::new();
+        for id in dropped {
+            if !self.claimed_by_another_file(&id, file_path)? {
+                unclaimed.push(id);
+            }
+        }
+        self.retract_ids(&unclaimed)
     }
 
     /// [`Self::record_source_file`] without the retraction: records the file
-    /// and returns the ids it previously produced, no longer does, and no
-    /// other record claims. Deletes nothing.
+    /// and returns every id it previously produced and no longer does, whether
+    /// or not another record lists it. Deletes nothing.
     ///
     /// @ai-caution: [kb-ingest] A record lists what its file declared when it
     /// was written, and records written before duplicates were recorded list
     /// only the ids their file claimed first. So "no other record claims it"
     /// does not mean "no file declares it": a caller retracts these only after
-    /// checking the files themselves (`federation::still_declared`).
+    /// checking the files themselves (`federation::still_declared`). And an
+    /// id another record does list still holds this file's old text, so the
+    /// caller takes its text from a file that declares it now.
     pub fn record_source_file_deferred(
         &self,
         file_path: &str,
@@ -55,18 +68,11 @@ impl CozoKbStore {
         mtime: i64,
         node_ids: &[String],
     ) -> Result<Vec<String>, KbStoreError> {
-        let prev_ids = self.get_source_file_node_ids(file_path)?;
-        let mut dropped = Vec::new();
-        for old_id in prev_ids.iter().filter(|id| !node_ids.contains(id)) {
-            // An id another tracked file now claims has MOVED, not gone: a
-            // node split out into a new file that the walk reached first.
-            // Deleting it here removed a node that is still on disk (until the
-            // next full pass re-parsed its new file). If that claimant is
-            // itself a deleted file, the vanished-file sweep removes the node.
-            if !self.claimed_by_another_file(old_id, file_path)? {
-                dropped.push(old_id.clone());
-            }
-        }
+        let dropped: Vec<String> = self
+            .get_source_file_node_ids(file_path)?
+            .into_iter()
+            .filter(|id| !node_ids.contains(id))
+            .collect();
         self.put_source_file(file_path, content_hash, mtime, node_ids)?;
         Ok(dropped)
     }

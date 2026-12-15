@@ -42,11 +42,15 @@ fn record_without(store: &crate::CozoKbStore, file: &Path, id: &str) {
 
 const MODES: [IngestMode; 3] = [IngestMode::Full, IngestMode::Sync, IngestMode::Incremental];
 
-/// #1277: the note's `:ID:` is edited away while a copy, whose record does not
-/// list the id, still declares it. The node survives, with the copy's text.
+/// #1277: the note's `:ID:` is edited away while a copy still declares it.
+/// The node survives, with the copy's text, whether the copy's record lists
+/// the id (as this version writes records) or not (as earlier ones did).
 #[test]
 fn an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node() {
-    for mode in MODES {
+    for (mode, old_records) in MODES
+        .into_iter()
+        .flat_map(|m| [(m.clone(), false), (m, true)])
+    {
         let org = TempDir::new().unwrap();
         let (notes, copies) = (org.path().join("notes"), org.path().join("copies"));
         std::fs::create_dir_all(&notes).unwrap();
@@ -57,25 +61,36 @@ fn an_edit_that_drops_an_id_a_copy_still_declares_keeps_the_node() {
         std::fs::write(org.path().join("other.org"), note("n:other", "x")).unwrap();
         let store = crate::CozoKbStore::open_mem().unwrap();
         ingest(org.path(), &store, IngestMode::Full);
-        record_without(&store, &c, "n:shared");
+        if old_records {
+            record_without(&store, &c, "n:shared");
+        }
 
         std::fs::write(&n, note("n:renamed", "the note")).unwrap();
         let r = ingest(org.path(), &store, mode.clone());
+        let mode = format!("{mode:?}, old records {old_records}");
 
         assert_eq!(
             body_of(&store, "n:shared").as_deref().map(str::trim),
             Some("the copy"),
-            "{mode:?}: {r:?}"
+            "{mode}: {r:?}"
         );
-        assert!(body_of(&store, "n:renamed").is_some(), "{mode:?}");
-        if !matches!(mode, IngestMode::Full) {
-            assert!(r.nodes_unchanged > 0, "{mode:?}: the fast path never ran");
+        assert!(body_of(&store, "n:renamed").is_some(), "{mode}");
+        if !mode.starts_with("Full") {
+            assert!(r.nodes_unchanged > 0, "{mode}: the fast path never ran");
         }
+        // Taking the copy's text reports nothing twice: the watcher seeds
+        // its path->ids map from `path_to_ids`.
+        assert!(r.duplicate_ids.is_empty(), "{mode}: {:?}", r.duplicate_ids);
+        let mut paths: Vec<_> = r.path_to_ids.iter().map(|(p, _)| p).collect();
+        let n_paths = paths.len();
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), n_paths, "{mode}: a path reported twice");
         // The copy's record now lists the id, so the next pass has it.
         let rec = store
             .get_source_file_node_ids(&c.to_string_lossy())
             .unwrap();
-        assert!(rec.contains(&"n:shared".to_string()), "{mode:?}: {rec:?}");
+        assert!(rec.contains(&"n:shared".to_string()), "{mode}: {rec:?}");
     }
 }
 

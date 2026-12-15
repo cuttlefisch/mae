@@ -1817,26 +1817,64 @@ fn retract_unless_declared(
     };
     let mut kept = std::collections::HashSet::new();
     for (path, ids) in declaring {
-        kept.extend(ids);
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue; // read a moment ago; its ids are kept either way
-        };
-        // Its own drops are not candidates: it was unchanged this pass (its
-        // old record lacks the id it now gains), or it was parsed, and then
-        // no candidate is one of its ids.
-        ingest_parsed_file(
-            store,
-            (kb, report, seen_ids),
-            &path,
-            &source_content_hash(&content),
-            crate::org_ingest::parse_file(&content),
-        )?;
+        // The first declaring file in listing order gives the node its text.
+        let wanted: std::collections::HashSet<String> = ids
+            .into_iter()
+            .filter(|id| kept.insert(id.clone()))
+            .collect();
+        if !wanted.is_empty() {
+            take_text_from(store, (kb, report, seen_ids), &path, &wanted)?;
+        }
     }
     let gone: Vec<String> = candidates
         .into_iter()
         .filter(|id| !kept.contains(id))
         .collect();
     store.retract_ids(&gone)
+}
+
+/// Give each of `wanted` the text `path` declares for it, and rewrite the
+/// file's record to list everything it declares. It was not parsed this pass
+/// (or a candidate would be one of its own ids), so nothing else of it is
+/// re-inserted, and the report gains no duplicates, links or `path_to_ids`
+/// entry for it: the watcher seeds its path→ids map from `path_to_ids`.
+fn take_text_from(
+    store: &crate::CozoKbStore,
+    (kb, report, seen_ids): (
+        &mut KnowledgeBase,
+        &mut ImportReport,
+        &mut std::collections::HashSet<String>,
+    ),
+    path: &Path,
+    wanted: &std::collections::HashSet<String>,
+) -> Result<(), KbStoreError> {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return Ok(()); // read a moment ago; its ids are kept either way
+    };
+    let nodes = crate::org_ingest::parse_file(&content).nodes;
+    let declared: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
+    for mut node in nodes.into_iter().filter(|n| wanted.contains(&n.id)) {
+        node.source_file = Some(path.to_path_buf());
+        let id = node.id.clone();
+        match store.insert_node_with_history(&node, "replaced by org-directory ingest") {
+            Ok(_) => {
+                seen_ids.insert(id);
+                kb.insert(node);
+            }
+            Err(e) => report.errors.push((
+                path.to_path_buf(),
+                format!("node '{id}': persist failed: {e}"),
+            )),
+        }
+    }
+    // Its drops are not this pass's to decide: it was not parsed.
+    store.record_source_file_deferred(
+        &path.to_string_lossy(),
+        &source_content_hash(&content),
+        source_mtime_secs(path),
+        &declared,
+    )?;
+    Ok(())
 }
 
 /// One parsed file into the store: insert each id this pass has not seen yet,
@@ -2023,10 +2061,14 @@ pub fn import_org_dir_to_store(
     }
 
     // Only once every file is read: a file reached later may declare an id
-    // one reached earlier dropped.
+    // one reached earlier dropped. An id a parse inserted this pass has its
+    // text from a file that declares it; any other dropped id, even one an
+    // unchanged file's record lists, may hold the dropping file's old text.
+    let parsed: std::collections::HashSet<&String> =
+        report.path_to_ids.iter().flat_map(|(_, ids)| ids).collect();
     let candidates = dropped
         .into_iter()
-        .filter(|id| !seen_ids.contains(id))
+        .filter(|id| !parsed.contains(id))
         .collect();
     retract_unless_declared(
         store,
