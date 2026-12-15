@@ -179,6 +179,7 @@ impl super::Editor {
             "org_agenda_files" => self.org_agenda_files.join(", "),
             "kb_watcher_enabled" => self.kb.watcher_enabled.to_string(),
             "kb_startup_catch_up" => self.kb.startup_catch_up.to_string(),
+            "kb_check_on_change" => self.kb.check_on_change.to_string(),
             "kb_watcher_debounce_ms" => self.kb.watcher_debounce_ms.to_string(),
             "kb_max_drain_events" => self.kb.max_drain_events.to_string(),
             "kb_max_node_bytes" => self.kb.max_node_bytes.to_string(),
@@ -999,6 +1000,9 @@ impl super::Editor {
             }
             "kb_startup_catch_up" => {
                 self.kb.startup_catch_up = parse_option_bool(value)?;
+            }
+            "kb_check_on_change" => {
+                self.kb.check_on_change = parse_option_bool(value)?;
             }
             "kb_watcher_debounce_ms" => {
                 let v: u64 = value

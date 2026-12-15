@@ -534,6 +534,11 @@ impl OptionRegistry {
                      so edits made while no editor ran are picked up without :kb-reimport. \
                      Also removes nodes whose files are gone or now outside the KB's scope (.maeignore).",
                     OptionKind::Bool, "true", Some("kb.startup_catch_up"), &[]),
+                opt!("kb_check_on_change", &["kb-check-on-change"],
+                    "After each KB write, check the links in the written nodes and in the nodes linking \
+                     to them. An agent's write returns the broken links it introduced; other changes go to \
+                     the review queue (kb_review_queue) with one notification. Privileged for the agent.",
+                    OptionKind::Bool, "true", Some("kb.check_on_change"), &[]),
                 opt!("kb_watcher_debounce_ms", &["kb-watcher-debounce-ms"],
                     "Min ms between watcher drains per instance (coalesce rapid saves)",
                     OptionKind::Int, "500", Some("kb.watcher_debounce_ms"), &[]),

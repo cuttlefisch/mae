@@ -212,6 +212,7 @@ impl KbImportResult {
 mod activity;
 pub(crate) mod attach;
 mod catch_up;
+mod review;
 pub use catch_up::{is_watchable, CatchUpResult};
 mod collab_id;
 mod daily;

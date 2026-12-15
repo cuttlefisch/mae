@@ -266,6 +266,13 @@ pub(super) fn kb_tool_definitions() -> Vec<ToolDefinition> {
         .permission(PermissionTier::ReadOnly)
         .build(),
         ToolDefBuilder::new(
+            "kb_review_queue",
+            "Broken links found near KB changes and not yet fixed (ADR-121 Amendment 4): after every write, MAE checks the links in the changed nodes and in the nodes linking to them. Each item: kb, node_id (where the link is written), target, class (`dangling`: names no node; `ambiguous-target`: several nodes hold it), file and line. Your own KB writes already return what they introduced as `review`; this lists everything, including changes made by people and by file edits. kb_sync_status shows each KB's `needs_review` count.",
+        )
+        .prop("kb", "string", "Only this KB (a registered name, or `primary`)")
+        .permission(PermissionTier::ReadOnly)
+        .build(),
+        ToolDefBuilder::new(
             "kb_id_audit",
             "Detect ghost/stale node ids that no longer match reality: either an id no longer produced by its (still-existing) source file's current content (an in-place :ID: edit/rename), or a node whose source_file has been deleted/renamed entirely. Also flags reimport_stale_files: still file-tethered nodes whose org file's on-disk mtime/content has drifted from what was recorded at last import (a candidate for :kb-reimport) — promoted nodes never appear here. Re-parses/stats each distinct source file on demand — more expensive than kb_health, call when investigating id-rename, duplicate-node, or stale-content symptoms, not routinely.",
         )

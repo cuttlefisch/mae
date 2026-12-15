@@ -1,0 +1,169 @@
+//! Checks on change (ADR-121 Amendment 4, E3): after a KB write, the links
+//! near it are checked, and what needs review is said.
+//!
+//! - A write made through an agent's tool returns, in its own result, the
+//!   broken links the write introduced ([`Editor::kb_write_checked`]):
+//!   compared with the same scope just before the write, so a broken link that
+//!   was already there is not the write's.
+//! - A change the agent did not make (a save, the file watcher) updates the
+//!   review queue and raises one notification ([`Editor::kb_review_changed`]).
+//!   With no "before" to compare, a node's first check reports what it holds.
+//! - Every check fires `kb-check-findings` when it found something new.
+//!
+//! The queue is the current state, not a log: each check replaces the
+//! findings of the nodes it covered, so a fixed link leaves the queue.
+//!
+//! @ai-caution: [permission] `kb_check_on_change` bounds what an agent's
+//! writes are flagged for, so the agent cannot turn it off (principle #16;
+//! it is in `NON_AI_AUTHORITY_OPTIONS`). Do not add a path that suppresses or
+//! clears findings for the agent.
+
+use std::collections::BTreeSet;
+
+use mae_kb::check::near::{self, NearFinding};
+
+use crate::editor::Editor;
+
+/// The queue's key for the primary KB (`None` owner).
+const PRIMARY: &str = "";
+
+impl Editor {
+    /// The KB a write of `id` lands in (`None` = the primary KB): the write
+    /// path's own router for an existing node ([`Self::kb_write_owner`]); for
+    /// a node not created yet, the KB named, else a registered instance named
+    /// by the id's prefix, as `kb_create_node` routes it.
+    fn kb_check_owner(&self, kb: Option<&str>, id: &str) -> Option<String> {
+        if let Ok(owner) = self.kb_write_owner(id, kb) {
+            return owner;
+        }
+        if let Some(name) = kb {
+            return self.kb_resolve_target(name).ok().flatten();
+        }
+        id.split_once(':')
+            .and_then(|(p, _)| self.kb.registry.find(p).map(|i| i.uuid.clone()))
+    }
+
+    fn kb_mirror(&self, owner: Option<&str>) -> Option<&mae_kb::KnowledgeBase> {
+        match owner {
+            None => Some(&self.kb.primary),
+            Some(uuid) => self.kb.instances.get(uuid),
+        }
+    }
+
+    /// The nodes a change to `ids` puts in scope in `owner`'s KB, and the
+    /// broken links written in them.
+    fn kb_check_near(
+        &self,
+        owner: Option<&str>,
+        ids: &[String],
+    ) -> (BTreeSet<String>, Vec<NearFinding>) {
+        let Some(kb) = self.kb_mirror(owner) else {
+            return (BTreeSet::new(), Vec::new());
+        };
+        let scope = near::scope(kb, ids);
+        let found = near::link_findings(kb, &scope);
+        (scope, found)
+    }
+
+    /// Run `write` (an agent's KB write touching `ids`), and return its result
+    /// with the broken links it introduced. Nothing is checked when
+    /// `kb_check_on_change` is off.
+    pub fn kb_write_checked<R>(
+        &mut self,
+        kb: Option<&str>,
+        ids: &[String],
+        write: impl FnOnce(&mut Self) -> Result<R, String>,
+    ) -> Result<(R, Vec<NearFinding>), String> {
+        let Some(first) = ids.first().filter(|_| self.kb.check_on_change) else {
+            return write(self).map(|r| (r, Vec::new()));
+        };
+        let before_owner = self.kb_check_owner(kb, first);
+        let (_, before) = self.kb_check_near(before_owner.as_deref(), ids);
+        let out = write(self)?;
+        // A create lands where the write routed it; re-resolve after.
+        let owner = self.kb_check_owner(kb, first);
+        let (scope, after) = self.kb_check_near(owner.as_deref(), ids);
+        let introduced = near::introduced(&before, &after);
+        self.kb_review_store(owner.as_deref(), &scope, &after);
+        if !introduced.is_empty() {
+            self.fire_hook("kb-check-findings");
+        }
+        Ok((out, introduced))
+    }
+
+    /// A change the agent did not make (the watcher applied `ids` to
+    /// `owner`'s KB): check near it, update the queue, and say so once when
+    /// something new needs review.
+    pub fn kb_review_changed(&mut self, owner: Option<&str>, ids: &[String]) {
+        if !self.kb.check_on_change || ids.is_empty() {
+            return;
+        }
+        let (scope, after) = self.kb_check_near(owner, ids);
+        let key = owner.unwrap_or(PRIMARY).to_string();
+        let before: Vec<NearFinding> = self
+            .kb
+            .review
+            .get(&key)
+            .map(|q| {
+                q.iter()
+                    .filter(|f| scope.contains(&f.node_id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let new = near::introduced(&before, &after);
+        self.kb_review_store(owner, &scope, &after);
+        if new.is_empty() {
+            return;
+        }
+        let name = owner
+            .and_then(|u| self.kb.registry.find_by_uuid(u))
+            .map_or_else(|| "primary".to_string(), |i| i.name.clone());
+        let first = &new[0];
+        self.notify(
+            crate::notifications::Notification::warning(
+                "kb",
+                format!("KB '{name}': {} broken link(s) need review", new.len()),
+            )
+            .key(format!("kb-review:{key}"))
+            .body(format!(
+                "{} in {} links to {}. The full list: kb_review_queue.",
+                first.class, first.node_id, first.target
+            )),
+        );
+        self.fire_hook("kb-check-findings");
+    }
+
+    /// Replace the queue's findings for the nodes of `scope` with `found`.
+    fn kb_review_store(
+        &mut self,
+        owner: Option<&str>,
+        scope: &BTreeSet<String>,
+        found: &[NearFinding],
+    ) {
+        let q = self
+            .kb
+            .review
+            .entry(owner.unwrap_or(PRIMARY).to_string())
+            .or_default();
+        q.retain(|f| !scope.contains(&f.node_id));
+        q.extend(found.iter().cloned());
+        q.sort();
+        q.dedup();
+    }
+
+    /// The review queue: every broken link found near a change and not yet
+    /// fixed, per KB (`""` = the primary KB), sorted.
+    pub fn kb_review_queue(&self) -> Vec<(String, NearFinding)> {
+        let mut out = Vec::new();
+        for (owner, q) in &self.kb.review {
+            let name = self
+                .kb
+                .registry
+                .find_by_uuid(owner)
+                .map_or_else(|| "primary".to_string(), |i| i.name.clone());
+            out.extend(q.iter().map(|f| (name.clone(), f.clone())));
+        }
+        out
+    }
+}

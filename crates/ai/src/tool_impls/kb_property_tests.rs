@@ -88,3 +88,30 @@ fn role_through_kb_set_property_is_kb_set_role() {
     assert!(err.contains("Invalid role"), "{err}");
     assert_eq!(get_props(&e)["role"], "hub", "the refusal changed nothing");
 }
+
+/// ADR-121 Amendment 4 E3: an agent's write returns, in its own result, the
+/// broken link it introduced; a clean write's result has no `review`.
+#[test]
+fn a_write_names_the_broken_link_it_introduced() {
+    let mut e = editor();
+    let clean = execute_kb_update(
+        &mut e,
+        &serde_json::json!({"id": "note:mcp-props", "body": "fine"}),
+    )
+    .unwrap();
+    assert!(!clean.contains("\"review\""), "{clean}");
+    let out = execute_kb_update(
+        &mut e,
+        &serde_json::json!({"id": "note:mcp-props", "body": "see [[id:note:missing][m]]"}),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let items = v["review"]["broken_links_introduced"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{out}");
+    assert_eq!(items[0]["target"], "note:missing");
+    assert_eq!(items[0]["class"], "dangling");
+    let q: serde_json::Value =
+        serde_json::from_str(&execute_kb_review_queue(&e, &serde_json::json!({})).unwrap())
+            .unwrap();
+    assert_eq!(q["count"], 1);
+}

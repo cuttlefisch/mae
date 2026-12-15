@@ -4,6 +4,7 @@
 //! through the same [`report`] contract.
 
 pub mod dangling;
+pub mod near;
 pub mod reach;
 pub mod report;
 

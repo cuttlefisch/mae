@@ -52,6 +52,7 @@ pub const WELL_KNOWN_HOOKS: &[&str] = &[
     "module-loaded",
     "module-unloaded",
     "after-kb-change",
+    "kb-check-findings",
     "after-insert",
     "after-delete",
     "buffer-switch",
