@@ -307,3 +307,35 @@ async fn a_session_holds_a_bounded_number_of_open_spans() {
     assert_eq!(opens, max + 1);
     drop(ws);
 }
+
+/// A document name longer than a span key may be is never held: its write is
+/// a span of its own, closed before the answer, with the socket still open.
+#[tokio::test]
+async fn a_long_document_name_is_not_held_open() {
+    use mae_sync::text::TextSync;
+    let limit = mae_daemon::collab_handler::write_record::MAX_SPAN_KEY_BYTES;
+    let d = daemon(10_000).await;
+    let mut ws = connect_bearer(&d, &d.token(EDITOR, 3600)).await;
+    let mut t = TextSync::with_client_id("", 7);
+    let u = update_to_base64(&t.insert(0, "x"));
+    let doc = format!("{}.txt", "l".repeat(limit + 1));
+    let r = ws
+        .call(1, "sync/update", json!({"doc": doc, "update": u}))
+        .await;
+    assert!(ok(&r), "{r}");
+    let close = |all: &[Value]| {
+        of(all, EDITOR)
+            .into_iter()
+            .filter(|e| e["kind"] == "write_span_close")
+            .count()
+    };
+    let all = record_until(&d, |all| close(all) == 1).await;
+    let mine = of(&all, EDITOR);
+    let c = mine
+        .iter()
+        .find(|e| e["kind"] == "write_span_close")
+        .unwrap();
+    assert_eq!(c["detail"]["updates"], 1);
+    assert_eq!(c["outcome"]["result"], "ok");
+    drop(ws);
+}

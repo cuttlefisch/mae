@@ -129,3 +129,25 @@ ref = "a session holds at most MAX_OPEN_SPANS open spans"
 file = "daemon/src/collab_handler/write_record.rs"
 find = '''        if self.spans.len() < MAX_OPEN_SPANS {'''
 replace = '''        if true {'''
+
+[[mutant]]
+id = "ws-activity/collection-write-keyed-on-its-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_span_is_keyed_on_the_document_the_handler_writes)"
+ref = "a collection write is keyed on the collection whatever node_id says"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''    if route.starts_with("kb/collection_") {'''
+replace = '''    if route.starts_with("kb/collection_") && params.get("node_id").is_none() {'''
+
+[[mutant]]
+id = "ws-activity/long-document-name-held"
+runner = "daemon"
+targets = ["--test", "ws_activity_e2e"]
+filter = "test(a_long_document_name_is_not_held_open)"
+ref = "a document name past MAX_SPAN_KEY_BYTES is never held as a key"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/write_record.rs"
+find = '''                if doc.len() > MAX_SPAN_KEY_BYTES {'''
+replace = '''                if doc.len() > usize::MAX - 1 {'''

@@ -48,25 +48,38 @@ pub const MAX_OPEN_SPANS: usize = 256;
 /// The document a write lands in, as its handler names it.
 ///
 /// @ai-caution: [activity-record] This must be the document the handler
-/// writes, or a span is keyed, ranged and attributed to the wrong one. `kb/*`
-/// handlers read `kb_id`/`node_id` and never `doc`, so a stray `doc` is
-/// ignored for them; `sync/*` and `docs/*` handlers read `doc`, and
-/// `sync/share` and `docs/delete` default a missing one to `"default"`
-/// (`sync/update` refuses it).
+/// writes, or a span is keyed, ranged and attributed to the wrong one, and the
+/// caller chooses which. `kb/node_update` and `kb/history.*` write the node
+/// (`kb_id` + `node_id`); `kb/collection_*` write the collection whatever
+/// `node_id` says (it stays the event's claim); no `kb/*` handler reads `doc`.
+/// `sync/*` and `docs/*` handlers read `doc`, and `sync/share` and
+/// `docs/delete` default a missing one to `"default"` (`sync/update` refuses
+/// it).
 fn written_doc(route: &str, params: &Value) -> Option<String> {
     let s = |k: &str| params.get(k).and_then(Value::as_str);
+    let collection = |kb_id: &str| {
+        mae_sync::DocAddress::KbCollection {
+            kb_id: kb_id.to_string(),
+        }
+        .to_doc_name()
+    };
+    if route.starts_with("kb/collection_") {
+        return Some(collection(s("kb_id")?));
+    }
     if route.starts_with("kb/") {
         let kb_id = s("kb_id")?;
         return Some(match s("node_id") {
             Some(node_id) => mae_sync::kb_node_doc_name(kb_id, node_id),
-            None => mae_sync::DocAddress::KbCollection {
-                kb_id: kb_id.to_string(),
-            }
-            .to_doc_name(),
+            None => collection(kb_id),
         });
     }
     Some(s("doc").unwrap_or("default").to_string())
 }
+
+/// The longest document name held as a span's key. A longer one (a client's
+/// choice, up to the frame size) gets a span of its own, opened before the
+/// write and closed after it, so nothing of that size is kept.
+pub const MAX_SPAN_KEY_BYTES: usize = 1024;
 
 /// One write a message asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,6 +187,10 @@ impl WriteRecorder {
                     let span = self.spans.remove(&doc).expect("just read");
                     let _ = self.close(&doc, span, None, store, false).await;
                 }
+                if doc.len() > MAX_SPAN_KEY_BYTES {
+                    self.act = Some(self.open(op, &doc, store).await?);
+                    return Ok(());
+                }
                 self.make_room(store).await;
                 let span = self.open(op, &doc, store).await?;
                 self.spans.insert(doc, span);
@@ -210,6 +227,8 @@ impl WriteRecorder {
         });
         match op.class {
             WriteClass::NoWrite => Ok(()),
+            // A span of its own (a document name too long to hold).
+            WriteClass::Update if self.act.is_some() => self.close_act(op, outcome, store).await,
             WriteClass::Update => {
                 let span = op.doc.as_ref().and_then(|d| self.spans.get_mut(d));
                 match (span, outcome) {
@@ -230,25 +249,37 @@ impl WriteRecorder {
                     (None, None) => Ok(()),
                 }
             }
-            WriteClass::Act => match (self.act.take(), op.doc.clone()) {
-                (Some(span), Some(doc)) => {
-                    let span = Span {
-                        updates: u64::from(outcome.is_none()),
-                        ..span
-                    };
-                    self.close(&doc, span, outcome, store, true).await
-                }
-                _ => match outcome {
-                    Some((result, kind)) => self.refusal(op, result, kind).await,
-                    None => Ok(()),
-                },
-            },
+            WriteClass::Act => self.close_act(op, outcome, store).await,
             WriteClass::Admin => match outcome {
                 None => {
                     let ev = self.event(EventKind::Admin, op);
                     self.record.commit(Entry::of(ev)).await
                 }
                 Some((result, kind)) => self.refusal(op, result, kind).await,
+            },
+        }
+    }
+
+    /// Close the one-write span [`Self::before`] opened for `op`, with its
+    /// outcome, before the answer. With none open (the write named no
+    /// document), a refusal is still recorded.
+    async fn close_act(
+        &mut self,
+        op: &WriteOp,
+        outcome: Option<(OutcomeResult, String)>,
+        store: &DocStore,
+    ) -> Result<(), Unavailable> {
+        match (self.act.take(), op.doc.clone()) {
+            (Some(span), Some(doc)) => {
+                let span = Span {
+                    updates: u64::from(outcome.is_none()),
+                    ..span
+                };
+                self.close(&doc, span, outcome, store, true).await
+            }
+            _ => match outcome {
+                Some((result, kind)) => self.refusal(op, result, kind).await,
+                None => Ok(()),
             },
         }
     }
@@ -398,4 +429,55 @@ impl WriteRecorder {
 
 fn wal_i64(id: u64) -> i64 {
     i64::try_from(id).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod written_doc_tests {
+    use super::written_doc;
+    use serde_json::json;
+
+    fn node(kb: &str, n: &str) -> Option<String> {
+        Some(mae_sync::kb_node_doc_name(kb, n))
+    }
+
+    fn coll(kb: &str) -> Option<String> {
+        Some(
+            mae_sync::DocAddress::KbCollection {
+                kb_id: kb.to_string(),
+            }
+            .to_doc_name(),
+        )
+    }
+
+    /// Each route is keyed on the document its handler writes, whatever else
+    /// the caller sends: a stray `doc` on a node write, or a stray `node_id`
+    /// on a collection write, must not choose the span.
+    #[test]
+    fn a_span_is_keyed_on_the_document_the_handler_writes() {
+        let stray = json!({"kb_id": "k", "node_id": "n", "doc": "stray"});
+        for route in [
+            "kb/node_update",
+            "kb/history.checkpoint",
+            "kb/history.rollback",
+        ] {
+            assert_eq!(written_doc(route, &stray), node("k", "n"), "{route}");
+        }
+        for route in [
+            "kb/collection_op",
+            "kb/collection_node_add",
+            "kb/collection_node_remove",
+        ] {
+            assert_eq!(written_doc(route, &stray), coll("k"), "{route}");
+        }
+        assert_ne!(node("k", "n"), coll("k"), "the oracle tells them apart");
+        let p = json!({"doc": "a.txt", "kb_id": "k", "node_id": "n"});
+        assert_eq!(written_doc("sync/update", &p).as_deref(), Some("a.txt"));
+        for route in ["sync/share", "docs/delete"] {
+            assert_eq!(written_doc(route, &json!({})).as_deref(), Some("default"));
+        }
+        assert_eq!(
+            written_doc("kb/node_update", &json!({"node_id": "n"})),
+            None
+        );
+    }
 }

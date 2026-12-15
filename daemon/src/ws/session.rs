@@ -109,20 +109,8 @@ pub(super) async fn run(
     // The pump below closes the socket on any reply over this, so the session
     // must size the replies it pages (`kb/join`) to it, not to the store's bound.
     let gov = gov.with_reply_bound(settings.max_outbound_bytes);
-    // ADR-120 D6: the session's writes go into the activity record, under the
-    // connection's own session id, when the listener keeps one.
-    let gov = match &listener.activity {
-        Some(record) => gov.with_write_record(WriteRecorder::new(
-            Arc::clone(record),
-            crate::oauth_activity::principal_of(
-                &auth.principal,
-                auth.actor,
-                &auth.issuer,
-                &auth.subject,
-            ),
-            auth.principal.clone(),
-            connection,
-        )),
+    let gov = match write_recorder(&listener, &auth, connection) {
+        Some(rec) => gov.with_write_record(rec),
         None => gov,
     };
     let (client_end, session_end) = tokio::io::duplex(PIPE_BYTES);
@@ -567,4 +555,26 @@ impl Driver {
         };
         let _ = tokio::time::timeout(WRITE_TIMEOUT, drain).await;
     }
+}
+
+/// ADR-120 D6: the session's writes go into the activity record, under the
+/// connection's own session id, when the listener keeps one.
+fn write_recorder(
+    listener: &Listener,
+    auth: &SessionAuth,
+    connection: Option<String>,
+) -> Option<WriteRecorder> {
+    let record = listener.activity.as_ref()?;
+    let principal = crate::oauth_activity::principal_of(
+        &auth.principal,
+        auth.actor,
+        &auth.issuer,
+        &auth.subject,
+    );
+    Some(WriteRecorder::new(
+        Arc::clone(record),
+        principal,
+        auth.principal.clone(),
+        connection,
+    ))
 }
