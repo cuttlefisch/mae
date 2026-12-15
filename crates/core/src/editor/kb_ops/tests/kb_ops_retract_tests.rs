@@ -110,13 +110,17 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
         let ids: std::collections::HashSet<String> =
             ["n:solo".to_string(), "n:shared".to_string()].into();
         let keys = store.files_recording(&ids).unwrap();
+        let w = &editor.kb.watchers[&uuid];
         panic!(
             "control: both removals must arrive, and the lone id go\n\
-             stats: {:?}\nn:solo stored: {:?}\nrecorded keys: {:?}\norg dir: {:?}",
+             stats: {:?}\nn:solo stored: {:?}\nrecorded keys: {:?}\norg dir: {:?}\n\
+             watcher keys: {:?}\nmissed removals (raw, keyed): {:?}",
             editor.kb.watcher_stats,
             stored_body(&editor, &uuid, "n:solo"),
             keys,
             dir.path().canonicalize(),
+            w.recorded_paths(),
+            w.missed_removals(),
         );
     }
 

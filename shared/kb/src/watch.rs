@@ -347,7 +347,13 @@ pub struct OrgDirWatcher {
     core: Arc<SharedDirWatcher>,
     id: RegId,
     path_to_ids: Mutex<HashMap<PathBuf, Vec<String>>>,
+    /// The last few `Remove` event paths, raw and as keyed, that matched no
+    /// recorded path: what a platform's missed removal looked like.
+    missed_removals: Mutex<std::collections::VecDeque<(PathBuf, PathBuf)>>,
 }
+
+/// How many missed removals [`OrgDirWatcher::missed_removals`] keeps.
+const MISSED_REMOVALS_KEPT: usize = 16;
 
 impl Drop for OrgDirWatcher {
     fn drop(&mut self) {
@@ -366,6 +372,7 @@ impl OrgDirWatcher {
             core,
             id,
             path_to_ids: Mutex::new(HashMap::new()),
+            missed_removals: Mutex::new(std::collections::VecDeque::new()),
         })
     }
 
@@ -405,6 +412,25 @@ impl OrgDirWatcher {
         }
     }
 
+    /// Every path this watcher has ids recorded for, as keyed.
+    pub fn recorded_paths(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self.path_to_ids.lock().unwrap().keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// The last few `Remove` event paths that matched no recorded path, each
+    /// as the event gave it and as it was keyed. Empty when every removal
+    /// found its key.
+    pub fn missed_removals(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.missed_removals
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect()
+    }
+
     /// Cumulative count of watcher errors since creation, attributed to this
     /// watcher's own registration.
     pub fn error_count(&self) -> u64 {
@@ -435,7 +461,15 @@ impl OrgDirWatcher {
                         if !is_org(&p) {
                             continue;
                         }
-                        let ids = self.path_to_ids.lock().unwrap().remove(&normalize_path(&p));
+                        let key = normalize_path(&p);
+                        let ids = self.path_to_ids.lock().unwrap().remove(&key);
+                        if ids.is_none() {
+                            let mut missed = self.missed_removals.lock().unwrap();
+                            if missed.len() == MISSED_REMOVALS_KEPT {
+                                missed.pop_front();
+                            }
+                            missed.push_back((p.clone(), key));
+                        }
                         if let Some(ids) = ids {
                             if !ids.is_empty() {
                                 changes.push(OrgChange::Removed(ids));
