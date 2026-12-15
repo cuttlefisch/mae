@@ -107,7 +107,7 @@ pub(crate) fn actor_kind(vp: &ValidatedPrincipal) -> ActorKind {
     }
 }
 
-fn principal_of(id: &str, kind: ActorKind, iss: &str, sub: &str) -> Principal {
+pub(crate) fn principal_of(id: &str, kind: ActorKind, iss: &str, sub: &str) -> Principal {
     let opt = |s: &str| (!s.is_empty()).then(|| truncate(s, CLAIM_MAX_BYTES));
     Principal {
         id: opt(id),
@@ -250,17 +250,7 @@ pub(crate) fn rpc(method: &str, params: &Value) {
 pub(crate) fn rpc_answer(answer: &Value) {
     with_draft(|d, _| {
         if let Some(err) = answer.get("error") {
-            let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
-            let kind = err
-                .pointer("/data/kind")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| rpc_code_kind(code));
-            let result = match kind.as_str() {
-                "internal" => OutcomeResult::Error,
-                _ => OutcomeResult::Refused,
-            };
-            d.rpc_outcome = Some((result, kind));
+            d.rpc_outcome = Some(mae_daemon::activity::event::rpc_error_outcome(err));
             return;
         }
         if let Some(result) = answer.get("result") {
@@ -306,17 +296,6 @@ fn returned_node_ids(result: &Value) -> Vec<String> {
         }
     }
     out
-}
-
-fn rpc_code_kind(code: i64) -> String {
-    match code {
-        -32700 => "parse_error".into(),
-        -32600 => "invalid_request".into(),
-        -32601 => "method_not_found".into(),
-        -32602 => "invalid_params".into(),
-        -32603 => "internal".into(),
-        c => format!("code_{c}"),
-    }
 }
 
 /// Every JSON-RPC method the listener dispatches, classed (D1). `None` for a
@@ -609,38 +588,13 @@ pub(crate) fn built_in_scope(record: Arc<ActivityRecord>, fill: impl FnOnce()) -
     build_entry(draft, now_us(), OutcomeResult::Ok, None, None, None)
 }
 
-/// A refusal is coalesced (D6): the first of its window commits before its
-/// answer; the rest are counted and answered at once. Past half the queue, a
-/// refusal made before authentication goes into its kind's aggregate. While
-/// the record is unhealthy, a refusal is not queued at all: it is counted into
-/// the aggregate and answered `503` (`ActivityRecord::shed_refusal`).
+/// A refusal, coalesced (D6): [`ActivityRecord::commit_refusal`].
 async fn commit_refusal(
     record: &Arc<ActivityRecord>,
     entry: Entry,
     ev: &Event,
 ) -> Result<(), mae_daemon::activity::writer::Unavailable> {
-    let now = now_us();
-    if !record.healthy() {
-        record.shed_refusal(ev, now);
-        return Err(mae_daemon::activity::writer::Unavailable);
-    }
-    let pre_auth = ev.principal.id.is_none();
-    let half = record.settings().queue_capacity / 2;
-    let aggregate = pre_auth && record.pre_auth_in_flight() >= half.max(1);
-    let admit = record.coalescer().admit(ev, now, aggregate);
-    // Kept for the sweep (and a clean stop's drain), not queued from a task of
-    // its own that a stop would not wait for.
-    record.coalescer().requeue(admit.flushed);
-    if !admit.commit {
-        return Ok(());
-    }
-    let committed = record.commit_as(entry, pre_auth).await;
-    if committed.is_err() {
-        // The window's first was never recorded: close it, or the refusals
-        // after it would be answered with their real body during the outage.
-        record.coalescer().abandon(ev, now);
-    }
-    committed
+    record.commit_refusal(entry, ev).await
 }
 
 /// The outcome the caller is about to receive (D2): a JSON-RPC refusal's own

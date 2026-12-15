@@ -207,7 +207,16 @@ async fn main() {
     // Initialize tracing
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&config.log_level));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    // The activity record's JSON lines own stdout when sent there: the text
+    // log then goes to stderr, so stdout carries one JSON object per line.
+    let json_on_stdout = config.activity.enabled
+        && config.activity.json_lines == mae_daemon::activity::JsonLines::Stdout;
+    let log = tracing_subscriber::fmt().with_env_filter(filter);
+    if json_on_stdout {
+        log.with_writer(std::io::stderr).init();
+    } else {
+        log.init();
+    }
 
     tracing::info!(version = VERSION, build = BUILD_SHA, "mae-daemon starting");
 
