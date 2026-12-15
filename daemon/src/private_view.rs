@@ -38,22 +38,29 @@ const CAPACITY: usize = 256;
 /// A KB's withheld ids.
 type Ids = Arc<BTreeSet<String>>;
 
-/// Each KB's withheld ids at a content generation.
+/// A KB's withheld ids, and the attachment hashes only they reference.
+#[derive(Clone, Default)]
+struct Judged {
+    ids: Ids,
+    blobs: Ids,
+}
+
+/// Each KB's judgement at a content generation.
 #[derive(Default)]
 pub struct PrivateView {
-    cache: Mutex<HashMap<String, (u64, Ids)>>,
+    cache: Mutex<HashMap<String, (u64, Judged)>>,
 }
 
 impl PrivateView {
-    fn cached(&self, kb_id: &str, generation: u64) -> Option<Arc<BTreeSet<String>>> {
+    fn cached(&self, kb_id: &str, generation: u64) -> Option<Judged> {
         let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache
             .get(kb_id)
             .filter(|(g, _)| *g == generation)
-            .map(|(_, ids)| Arc::clone(ids))
+            .map(|(_, j)| j.clone())
     }
 
-    fn keep(&self, kb_id: &str, generation: u64, ids: Arc<BTreeSet<String>>) {
+    fn keep(&self, kb_id: &str, generation: u64, ids: Judged) {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if cache.len() >= CAPACITY && !cache.contains_key(kb_id) {
             cache.clear();
@@ -68,27 +75,56 @@ pub async fn withheld(
     kb_id: &str,
     coll: &KbCollectionDoc,
 ) -> Arc<BTreeSet<String>> {
+    judge(doc_store, kb_id, coll).await.ids
+}
+
+/// The attachment hashes that withheld nodes reference and no other listed
+/// node does: a download of one answers as for an absent blob. A hash a
+/// public node also references is served, since that node shows it.
+///
+/// Limit, stated: judged on each node's current document. A hash only a
+/// private node's earlier version held, or a node that does not decode,
+/// contributes nothing here.
+pub async fn private_blobs(
+    doc_store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+) -> Arc<BTreeSet<String>> {
+    judge(doc_store, kb_id, coll).await.blobs
+}
+
+async fn judge(doc_store: &DocStore, kb_id: &str, coll: &KbCollectionDoc) -> Judged {
     // Taken before reading, so a write racing the scan only makes the cached
     // set older than its key, and the next read scans again.
     let generation = doc_store.kb_generation(kb_id);
     let view = doc_store.private_view();
-    if let Some(ids) = view.cached(kb_id, generation) {
-        return ids;
+    if let Some(j) = view.cached(kb_id, generation) {
+        return j;
     }
     // Key-blind: an E2E KB's node documents are ciphertext the daemon cannot
     // judge, and must not refuse wholesale. Its editor never sends a private
     // note (design C1).
     if crate::collab_handler::kb_is_e2e(doc_store, kb_id, coll).await {
-        let none = Arc::new(BTreeSet::new());
-        view.keep(kb_id, generation, Arc::clone(&none));
+        let none = Judged::default();
+        view.keep(kb_id, generation, none.clone());
         return none;
     }
     let mut ids = BTreeSet::new();
+    let (mut private_refs, mut public_refs) = (BTreeSet::new(), BTreeSet::new());
     for (node_id, _) in coll.list_nodes() {
         let name = mae_sync::kb_node_doc_name(kb_id, &node_id);
         let private = match doc_store.encode_state_and_sv(&name).await {
             Ok((state, _)) => match KbNodeDoc::from_bytes(&state) {
-                Ok(doc) => mae_kb::privacy::fields_private(&doc.properties(), &doc.tags()),
+                Ok(doc) => {
+                    let private = mae_kb::privacy::fields_private(&doc.properties(), &doc.tags());
+                    let refs = if private {
+                        &mut private_refs
+                    } else {
+                        &mut public_refs
+                    };
+                    refs.extend(doc.referenced_hashes().unwrap_or_default());
+                    private
+                }
                 Err(_) => true,
             },
             // No document: no content to withhold, and every reader answers
@@ -103,9 +139,12 @@ pub async fn withheld(
             ids.insert(node_id);
         }
     }
-    let ids = Arc::new(ids);
-    view.keep(kb_id, generation, Arc::clone(&ids));
-    ids
+    let judged = Judged {
+        ids: Arc::new(ids),
+        blobs: Arc::new(private_refs.difference(&public_refs).cloned().collect()),
+    };
+    view.keep(kb_id, generation, judged.clone());
+    judged
 }
 
 /// `coll` as a reader of a plaintext KB may see it: its manifest without the

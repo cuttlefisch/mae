@@ -127,3 +127,25 @@ ref = "the update that makes a note private is sent to no session, and every sub
 file = "daemon/src/collab_handler/kb_content.rs"
 find = '''            if !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {'''
 replace = '''            if false && !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {'''
+
+[[mutant]]
+id = "daemon-private/private-blob-served"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_blob_only_a_private_note_references_is_not_served)"
+ref = "a blob only private notes reference answers as an absent one"
+[[mutant.edit]]
+file = "daemon/src/oauth_blobs.rs"
+find = '''            if private.contains(sha.as_str()) {'''
+replace = '''            if false && private.contains(sha.as_str()) {'''
+
+[[mutant]]
+id = "daemon-private/shared-blob-withheld"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_blob_only_a_private_note_references_is_not_served)"
+ref = "a blob a public note also references is served"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        blobs: Arc::new(private_refs.difference(&public_refs).cloned().collect()),'''
+replace = '''        blobs: Arc::new(private_refs.iter().cloned().collect()),'''

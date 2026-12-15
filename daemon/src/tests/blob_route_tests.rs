@@ -498,6 +498,79 @@ async fn a_non_reader_gets_one_identical_refusal_whatever_exists() {
     }
 }
 
+/// List `node_id` in `kb` with a document whose tags are `tags` and whose
+/// attachment map binds `shot.png` to `att`, if given.
+async fn note_with(
+    h: &Harness,
+    kb: &str,
+    node_id: &str,
+    tags: &[String],
+    att: Option<&mae_sync::kb::AttachmentRef>,
+) {
+    let coll_name = format!("kbc:{kb}");
+    let (state, _) = h.docs.encode_state_and_sv(&coll_name).await.unwrap();
+    let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();
+    let edit = coll.add_node(node_id, node_id);
+    h.docs
+        .apply_update(&coll_name, &edit, None, BY)
+        .await
+        .unwrap();
+    let mut node = mae_sync::kb::KbNodeDoc::new(node_id, node_id, "body\n", tags);
+    if let Some(a) = att {
+        let _ = node.set_attachment("shot.png", a).unwrap();
+    }
+    h.docs
+        .share_doc(
+            &mae_sync::kb_node_doc_name(kb, node_id),
+            &node.encode_state(),
+            BY,
+        )
+        .await
+        .unwrap();
+}
+
+/// A blob only a private note references answers as an absent one, to a
+/// member as to anyone; once a public note references it too, that note
+/// shows it, and it is served.
+#[tokio::test]
+async fn a_blob_only_a_private_note_references_is_not_served() {
+    let h = harness().await;
+    let up = h
+        .upload(&h.people.editor, "kb-a", &png(4, 4, 7), "")
+        .await
+        .json();
+    let sha = up["sha256"].as_str().unwrap().to_string();
+    let att = mae_sync::kb::AttachmentRef {
+        sha256: sha.clone(),
+        size: up["size"].as_u64().unwrap(),
+        media_type: "image/png".into(),
+    };
+    let before = h.fetch("GET", &h.people.viewer, "kb-a", &sha, "").await;
+    assert_eq!(before.status, 200, "an unreferenced upload is served");
+
+    note_with(
+        &h,
+        "kb-a",
+        "n:private",
+        &["private".to_string()],
+        Some(&att),
+    )
+    .await;
+    for who in [&h.people.viewer, &h.people.editor] {
+        let got = h.fetch("GET", who, "kb-a", &sha, "").await;
+        let missing = h.fetch("GET", who, "kb-a", &"0".repeat(64), "").await;
+        assert_eq!(
+            (got.status, got.kind()),
+            (missing.status, missing.kind()),
+            "a private note's blob answers as an absent one"
+        );
+    }
+
+    note_with(&h, "kb-a", "n:public", &[], Some(&att)).await;
+    let shown = h.fetch("GET", &h.people.viewer, "kb-a", &sha, "").await;
+    assert_eq!(shown.status, 200, "a public note that shows it serves it");
+}
+
 #[tokio::test]
 async fn a_member_of_one_kb_cannot_read_anothers_blob_by_its_hash() {
     let h = harness().await;
