@@ -4,7 +4,7 @@
 
 [[mutant]]
 id = "adr-digest/prose-edit-without-rebuild"
-runner = "editor"
+runner = "editor-data"
 targets = ["-p", "mae-kb", "--test", "adr_digest"]
 filter = "test(the_committed_adr_digest_matches_a_fresh_build)"
 ref = "ADR-059 Amendment 1: a prose-only edit with no new digest must fail"
