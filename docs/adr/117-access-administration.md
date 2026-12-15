@@ -577,7 +577,9 @@ above reader.
   member keeps its own role; `kb/query.my_kbs` lists the KB with `"via": "directory"`.
 - **Configuration.** `source = "claims"` needs `[directory.kbs]` and reads no file:
   `file`, `interval_secs` and `max_source_age_secs` alongside it refuse startup, so an operator never
-  believes a file is in force when it is not.
+  believes a file is in force when it is not. Map only KB ids the daemon owns: a mapping names an id,
+  not an owner, so an id nobody holds yet could be taken with `kb/share` by anyone and then read by
+  every holder of the group (as under Amendment 1).
 - **The record.** No grant rows and no grant log, since nothing is granted ahead of a request. Each
   read is in the activity record (ADR-120) under its directory principal; which groups a person held
   on a date is the identity provider's record.
