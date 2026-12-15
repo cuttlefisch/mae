@@ -1833,11 +1833,16 @@ fn retract_unless_declared(
     store.retract_ids(&gone)
 }
 
-/// Give each of `wanted` the text `path` declares for it, and rewrite the
-/// file's record to list everything it declares. It was not parsed this pass
-/// (or a candidate would be one of its own ids), so nothing else of it is
-/// re-inserted, and the report gains no duplicates, links or `path_to_ids`
-/// entry for it: the watcher seeds its path→ids map from `path_to_ids`.
+/// Give each of `wanted` the text `path` declares for it. Nothing else of
+/// the file is re-inserted, and the report gains no duplicates, links or
+/// `path_to_ids` entry for it: the watcher seeds its path→ids map from
+/// `path_to_ids`.
+///
+/// Its record is rewritten to list everything it declares only when its
+/// bytes still match the stored hash (it was skipped this pass, unchanged).
+/// A file that changed after the walk, or that the walk could not read, had
+/// its other nodes inserted by nobody: recording its new hash would let every
+/// later pass skip them. Its record is left for the next pass to parse.
 fn take_text_from(
     store: &crate::CozoKbStore,
     (kb, report, seen_ids): (
@@ -1867,13 +1872,12 @@ fn take_text_from(
             )),
         }
     }
-    // Its drops are not this pass's to decide: it was not parsed.
-    store.record_source_file_deferred(
-        &path.to_string_lossy(),
-        &source_content_hash(&content),
-        source_mtime_secs(path),
-        &declared,
-    )?;
+    let key = path.to_string_lossy();
+    let hash = source_content_hash(&content);
+    if store.get_source_file_hash(&key)?.as_deref() == Some(hash.as_str()) {
+        // Its drops are not this pass's to decide: it was not parsed.
+        store.record_source_file_deferred(&key, &hash, source_mtime_secs(path), &declared)?;
+    }
     Ok(())
 }
 

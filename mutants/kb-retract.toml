@@ -81,3 +81,14 @@ ref = "an id an unchanged file's record lists still takes that file's text"
 file = "shared/kb/src/federation.rs"
 find = '''        .filter(|id| !parsed.contains(id))'''
 replace = '''        .filter(|id| !parsed.contains(id) && !seen_ids.contains(id))'''
+
+[[mutant]]
+id = "kb-retract/take-text-records-a-changed-file"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(taking_text_from_a_changed_file_leaves_its_record_for_the_next_pass)"
+ref = "a file whose bytes changed since the walk keeps its old record"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    if store.get_source_file_hash(&key)?.as_deref() == Some(hash.as_str()) {'''
+replace = '''    if true {'''

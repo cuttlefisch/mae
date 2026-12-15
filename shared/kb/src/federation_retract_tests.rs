@@ -181,3 +181,42 @@ fn still_declared_names_declarers_only_and_refuses_on_an_unread_file() {
     std::fs::write(org.path().join("bad.org"), [0xffu8, 0xfe]).unwrap();
     assert!(still_declared(org.path(), &ids).is_none());
 }
+
+/// Taking a node's text from a file whose bytes differ from its stored hash
+/// (it changed after the walk, or the walk could not read it) must not
+/// record the new hash: only the wanted ids were inserted, and a recorded
+/// hash would let the next pass skip the file's other nodes for good.
+#[test]
+fn taking_text_from_a_changed_file_leaves_its_record_for_the_next_pass() {
+    let org = TempDir::new().unwrap();
+    let a = org.path().join("a.org");
+    std::fs::write(&a, note("n:x", "old")).unwrap();
+    let store = crate::CozoKbStore::open_mem().unwrap();
+    ingest(org.path(), &store, IngestMode::Full);
+    let key = a.to_string_lossy().into_owned();
+    let old_hash = store.get_source_file_hash(&key).unwrap();
+
+    std::fs::write(
+        &a,
+        format!(
+            "{}* Added\n:PROPERTIES:\n:ID: n:y\n:END:\nadded\n",
+            note("n:x", "new")
+        ),
+    )
+    .unwrap();
+    let (mut kb, mut report) = (KnowledgeBase::new(), ImportReport::default());
+    let mut seen = std::collections::HashSet::new();
+    let wanted: std::collections::HashSet<String> = ["n:x".to_string()].into();
+    take_text_from(&store, (&mut kb, &mut report, &mut seen), &a, &wanted).unwrap();
+    assert_eq!(
+        body_of(&store, "n:x").as_deref().map(str::trim),
+        Some("new")
+    );
+    assert_eq!(store.get_source_file_hash(&key).unwrap(), old_hash);
+
+    let r = ingest(org.path(), &store, IngestMode::Sync);
+    assert!(
+        body_of(&store, "n:y").is_some(),
+        "the next pass skipped it: {r:?}"
+    );
+}
