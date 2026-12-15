@@ -261,10 +261,34 @@ async fn dispatch_one(
     let kb_id = required_str(params, "kb_id")?.to_string();
     // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
     // view only, whatever it asks for.
-    if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {
-        return reader_dispatch(method, params, doc_store, &kb_id, caller, limits).await;
+    let answer =
+        if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)
+            .await
+        {
+            reader_dispatch(method, params, doc_store, &kb_id, caller, limits).await
+        } else {
+            member_dispatch(method, params, doc_store, &kb_id, caller, limits).await
+        };
+    answer.map_err(|e| no_existence_oracle(e, &kb_id, principal))
+}
+
+/// @ai-caution: [access-control] To a signed-in caller, a KB that does not
+/// exist is refused exactly as one they are not a member of: the same kind,
+/// code, message and data, so `kb/query.*` is no oracle for which KB ids exist.
+/// The gate refuses a non-member before anything else (`role_decision`), so
+/// this is the only other answer a stranger could get. The operator (`None`:
+/// the `none`/loopback auth mode) keeps `kb_not_found`, and a caller asks
+/// `kb/query.my_kbs` for the KBs it can read.
+fn no_existence_oracle(e: McpError, kb_id: &str, principal: Option<&str>) -> McpError {
+    let kind = e
+        .data
+        .as_deref()
+        .and_then(|d| d.get("kind"))
+        .and_then(Value::as_str);
+    if principal.is_some() && kind == Some("kb_not_found") {
+        return collab_handler::Refusal::not_member(format!("not a member of KB '{kb_id}'")).into();
     }
-    member_dispatch(method, params, doc_store, &kb_id, caller, limits).await
+    e
 }
 
 /// A member's `kb/query.get`: the published revision when it asked for that
