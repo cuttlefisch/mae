@@ -1197,18 +1197,9 @@ impl KnowledgeBase {
     pub fn ingest_org_dir(&mut self, dir: impl AsRef<std::path::Path>) -> IngestReport {
         let mut report = IngestReport::default();
         let mut seen_ids = std::collections::HashSet::new();
-        for entry in walkdir::WalkDir::new(dir.as_ref())
-            .follow_links(false)
-            .into_iter()
-            .filter_map(|e| e.ok())
-        {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("org") {
-                continue;
-            }
+        // The KB's one scope rule (`org_tree`): not hidden, not gitignored.
+        for path in crate::org_tree::org_files(dir.as_ref()) {
+            let path = path.as_path();
             match std::fs::read_to_string(path) {
                 Ok(content) => {
                     let nodes = parse_nodes(&content);

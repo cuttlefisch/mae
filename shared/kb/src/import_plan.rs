@@ -278,15 +278,9 @@ pub fn plan_key(canonical_source: &str) -> String {
     hex::encode(Sha256::digest(canonical_source.as_bytes()))[..16].to_string()
 }
 
+/// The files an import of `org_dir` would read: the KB's one scope rule.
 fn walk_org_files(org_dir: &Path) -> Vec<PathBuf> {
-    walkdir::WalkDir::new(org_dir)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().to_path_buf())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("org"))
-        .collect()
+    crate::org_tree::org_files(org_dir)
 }
 
 fn hash_file(path: &Path) -> Option<String> {

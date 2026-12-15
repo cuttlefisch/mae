@@ -81,6 +81,9 @@ pub(crate) fn handle_help(args: &[String]) -> Option<io::Result<()>> {
             "  check --kb-dir DIR      KB checks (ADR-121 D6) as JSONL; exit 0 clean, 1 findings, 2 could not run"
         );
         println!(
+            "  org SUB --dir DIR       Read an org tree by path (search, get, links-to, links-check, probe); see mae org --help"
+        );
+        println!(
             "  --test-filter TEXT      Run only tests whose \"group > step\" name contains TEXT"
         );
         println!("  --test-output FORMAT    Output format: tap (default) | human");

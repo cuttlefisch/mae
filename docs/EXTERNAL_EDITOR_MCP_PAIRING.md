@@ -105,7 +105,8 @@ is not a capability restriction: any tool not shown in the 🔧 picker is still 
 reachable once you know its name — Copilot (or any agent) is expected to call
 `search_tools` to find a tool by keyword, then `request_tools {"tools": "name1,name2"}` to
 add it: MAE returns the definitions and announces the new tools (`tools/list_changed`).
-`kb_search` and `kb_get` are Core and always listed. Set `mcp_tools_tiered_by_default = false` (`:set-save`) to go back to the full flat
+`kb_search`, `kb_get` and the KB reads agents most need (`kb_links_to`, `kb_links_from`,
+`kb_list`, `kb_agenda`, `kb_set_property`, `kb_sync_status`) are Core and always listed. Set `mcp_tools_tiered_by_default = false` (`:set-save`) to go back to the full flat
 list for a deployment already tuned around it.
 
 **Minimum VS Code version:** ADR-050's research found broad MCP support landing around VS
@@ -128,7 +129,7 @@ config-fragmentation risk noted below).
 in this repo drives the shim exactly as any generic MCP host would — spawns it, does a
 real `initialize` → `notifications/initialized` → `tools/list` → `tools/call` round trip
 over stdio, confirms the tiered-by-default tool list (K2) carries a correctly-annotated
-Core-tier tool, and proves an Extended-tier tool (`kb_list`, deliberately absent from
+Core-tier tool, and proves an Extended-tier tool (`kb_health`, deliberately absent from
 the default list) is discoverable via `request_tools` with a usable schema.
 Run it against a live MAE instance to confirm the pairing mechanism itself is sound before
 troubleshooting a specific host's own MCP client:
