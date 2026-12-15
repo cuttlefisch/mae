@@ -108,7 +108,6 @@ Source: `crates/ai/src/lib.rs`
 
 | Item | Kind |
 |------|------|
-| `asking_mae` | mod |
 | `claude` | mod |
 | `connectivity` | mod |
 | `context_limits` | mod |
@@ -371,8 +370,6 @@ Source: `shared/kb/src/lib.rs`
 | `node_property` | mod |
 | `org` | mod |
 | `org_ingest` | mod |
-| `org_query` | mod |
-| `org_tree` | mod |
 | `project_identity` | mod |
 | `resolve` | mod |
 | `store` | mod |
@@ -926,7 +923,7 @@ Source: `shared/verify/src/lib.rs`
 | `which-key-open?` | `scheme/src/runtime/test_primitives.rs` |
 | `write-file` | `scheme/src/runtime/test_primitives.rs` |
 
-## Commands (568 built-in)
+## Commands (567 built-in)
 
 | Command | Documentation |
 |---------|---------------|
@@ -942,7 +939,6 @@ Source: `shared/verify/src/lib.rs`
 | `move-display-line-end` | Move to end of display line (g$) |
 | `move-to-first-line` | Move cursor to first line |
 | `move-to-last-line` | Move cursor to last line |
-| `goto-line` | Move cursor to line N, 1-based (:goto-line N; past the end goes to the last line) |
 | `move-word-forward` | Move to start of next word (w) |
 | `move-word-backward` | Move to start of previous word (b) |
 | `move-word-end` | Move to end of word (e) |

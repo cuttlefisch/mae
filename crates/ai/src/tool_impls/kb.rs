@@ -97,10 +97,6 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
         "links_from": links_from,
         "links_to": links_to,
     });
-    let owner = match &resolution {
-        mae_core::KbResolution::Instance(uuid) => Some(uuid.as_str()),
-        _ => None,
-    };
     if let mae_core::KbResolution::Instance(uuid) = &resolution {
         let inst_name = editor
             .kb
@@ -110,30 +106,12 @@ fn node_json(editor: &Editor, id: &str) -> Result<Option<serde_json::Value>, Str
             .unwrap_or("unknown");
         val["instance"] = serde_json::json!(inst_name);
     }
-    val["source_file"] = source_file_json(editor, id, owner);
     Ok(Some(val))
-}
-
-/// The `source_file` field a KB read reports: the node's `.org` file, or
-/// `null` when it has none or it is not known here (R5/R1c of
-/// docs/research/126-agent-tool-usage-study.md: an agent that has a node and
-/// wants its file should not have to grep for the id).
-pub(super) fn source_file_json(
-    editor: &Editor,
-    id: &str,
-    instance: Option<&str>,
-) -> serde_json::Value {
-    match editor.kb_source_file_of(id, instance) {
-        Some(p) => serde_json::json!(p.to_string_lossy()),
-        None => serde_json::Value::Null,
-    }
 }
 
 /// A node read from one named KB. `anchor` is present only when the id asked
 /// for names a place inside the node rather than the node.
-fn scoped_json(editor: &Editor, s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
-    let instance = (!kb.eq_ignore_ascii_case("local")).then_some(kb);
-    let source_file = source_file_json(editor, &s.node.id, instance);
+fn scoped_json(s: mae_core::ScopedNode, kb: &str) -> serde_json::Value {
     let mut v = serde_json::json!({
         "id": s.node.id,
         "title": s.node.title,
@@ -143,7 +121,6 @@ fn scoped_json(editor: &Editor, s: mae_core::ScopedNode, kb: &str) -> serde_json
         "links_from": s.links_from,
         "links_to": s.links_to,
         "instance": kb,
-        "source_file": source_file,
     });
     if let Some(anchor) = s.anchor {
         v["anchor"] = serde_json::json!(anchor);
@@ -157,9 +134,7 @@ pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<Strin
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let found = match args.get("kb").and_then(|v| v.as_str()) {
-        Some(kb) => editor
-            .kb_get_in(kb, id)?
-            .map(|s| scoped_json(editor, s, kb)),
+        Some(kb) => editor.kb_get_in(kb, id)?.map(|s| scoped_json(s, kb)),
         // An id no tier holds as a node may name a place inside one (an
         // anchor, ADR-121 D10): it reads as that node, saying so.
         None => match node_json(editor, id)? {
@@ -167,7 +142,7 @@ pub fn execute_kb_get(editor: &Editor, args: &serde_json::Value) -> Result<Strin
             None => match editor.kb_anchor_anywhere(id)? {
                 Some(hit) => editor.kb_get_in(&hit.kb, &hit.node)?.map(|mut s| {
                     s.anchor = hit.anchor;
-                    scoped_json(editor, s, &hit.name)
+                    scoped_json(s, &hit.name)
                 }),
                 None => None,
             },
@@ -203,16 +178,14 @@ pub fn execute_kb_search(
     requester_provider: Option<&str>,
 ) -> Result<String, String> {
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-    let scope = kb_search_scope(editor, args)?;
-    // R4: `exact` and `regex` scan every node in scope and return every
-    // match; `ranked` (the default) is unchanged.
-    let mode = args
-        .get("mode")
+    // Optional `scope` ("all" | "local" | "remote" | "<instance-name>") selects
+    // which federated layers participate; an explicit arg wins, else the
+    // `kb_search_scope` option default. Optional `limit` caps the returned objects.
+    let scope = args
+        .get("scope")
         .and_then(|v| v.as_str())
-        .unwrap_or("ranked");
-    if mode != "ranked" {
-        return super::kb_grep::execute(editor, args, mode, &scope, requester_provider);
-    }
+        .map(|s| editor.resolve_kb_scope(s))
+        .unwrap_or_else(|| editor.resolve_kb_scope(&editor.kb.search_scope));
     let limit = args
         .get("limit")
         .and_then(|v| v.as_u64())
@@ -234,7 +207,7 @@ pub fn execute_kb_search(
                 "title": node.title,
                 "kind": node.kind_str(),
                 "instance": instance,
-                "excerpt": kb_excerpt(&node.body, query, 160),
+                "excerpt": kb_excerpt(&node.body, 160),
             })
         })
         .collect();
@@ -250,79 +223,19 @@ pub fn execute_kb_search(
     serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
 }
 
-/// Which KBs a `kb_search` reads: `kb` (one KB, the meaning `kb_get` gives
-/// it), else `scope`, else the `kb_search_scope` option.
-///
-/// A `kb` that names no KB is an error, never a fallback to a wider search: a
-/// caller that named one KB and silently got all of them would read another
-/// KB's matches as this one's. Both given and naming different KBs is refused,
-/// naming both, rather than one quietly winning.
-fn kb_search_scope(editor: &Editor, args: &serde_json::Value) -> Result<mae_kb::KbScope, String> {
-    let scope_arg = args.get("scope").and_then(|v| v.as_str());
-    let Some(kb) = kb_arg(args) else {
-        let token = scope_arg.unwrap_or(&editor.kb.search_scope);
-        return Ok(editor.resolve_kb_scope(token));
-    };
-    let named = if kb.eq_ignore_ascii_case("local") {
-        // The primary store alone, as `kb_get`'s `kb: "local"` reads it.
-        mae_kb::KbScope::Named("primary".to_string())
-    } else if let Some(system) = mae_kb::system_kb::find(kb) {
-        mae_kb::KbScope::Named(system.name.to_string())
-    } else {
-        let inst = editor.kb.registry.find(kb).ok_or_else(|| {
-            format!(
-                "No KB named '{kb}' (kb_search's `kb` names one registered KB; \
-                 kb_instances lists them)"
-            )
-        })?;
-        mae_kb::KbScope::Named(inst.name.clone())
-    };
-    if let Some(scope) = scope_arg {
-        let same =
-            scope.trim().eq_ignore_ascii_case(kb.trim()) || editor.resolve_kb_scope(scope) == named;
-        if !same {
-            return Err(format!(
-                "kb_search was given kb='{kb}' and scope='{scope}', which name different \
-                 KBs; give one of them"
-            ));
-        }
-    }
-    Ok(named)
-}
-
-/// A one-line preview of `body` for a ranked result: the line holding the
-/// first occurrence of a query term (case-insensitive), windowed around it,
-/// or the first non-empty line when no term occurs in the body (a title-only
-/// hit). At most `max` chars, cut on char boundaries, `…` where cut.
-fn kb_excerpt(body: &str, query: &str, max: usize) -> String {
-    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let hit = body.lines().find_map(|line| {
-        let lower = line.to_lowercase();
-        terms
-            .iter()
-            .filter_map(|t| lower.find(t.as_str()))
-            .min()
-            // A char index, not a byte offset: lowercasing can change byte
-            // lengths, so only the char count is carried back to `line`.
-            .map(|pos| (line, lower[..pos].chars().count()))
-    });
-    let (line, at) = hit.unwrap_or_else(|| {
-        let first = body.lines().map(str::trim).find(|l| !l.is_empty());
-        (first.unwrap_or(""), 0)
-    });
-    let line = line.trim();
-    let chars: Vec<char> = line.chars().collect();
-    if chars.len() <= max {
+/// First non-empty line of `body`, trimmed and truncated to `max` chars (on a
+/// char boundary) with an ellipsis. Used for compact search-result previews.
+fn kb_excerpt(body: &str, max: usize) -> String {
+    let line = body
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if line.chars().count() <= max {
         return line.to_string();
     }
-    // Start a third of the window before the match, so it reads in context.
-    // `at` counts from the untrimmed line, so it may be a few chars late,
-    // which only shifts the window; it never indexes out of range.
-    let start = at.saturating_sub(max / 3).min(chars.len() - max);
-    let window: String = chars[start..start + max].iter().collect();
-    let lead = if start > 0 { "…" } else { "" };
-    let tail = if start + max < chars.len() { "…" } else { "" };
-    format!("{lead}{}{tail}", window.trim())
+    let truncated: String = line.chars().take(max).collect();
+    format!("{}…", truncated.trim_end())
 }
 
 pub fn execute_kb_list(editor: &Editor, args: &serde_json::Value) -> Result<String, String> {
@@ -360,95 +273,17 @@ impl LinksBackend<'_> {
     /// protect, so it's always kept (mirrors `execute_kb_graph`'s treatment
     /// of missing/dangling BFS nodes).
     pub(crate) fn describe_for_filter(&self, id: &str) -> (Option<String>, bool) {
-        let d = self.describe_link_end(id);
-        (d.instance, d.is_seed)
-    }
-
-    /// Everything a link tool reports about one end of a link, plus whether
-    /// it is seed content (for the AI-residency filter). A dangling target
-    /// describes as no title, no kind, no instance, and seed (kept), as in
-    /// [`Self::describe_for_filter`].
-    fn describe_link_end(&self, id: &str) -> LinkEnd {
         use mae_kb::graph_query::GraphNeighbors;
         let described = match self {
             LinksBackend::Query(b) => b.describe(id),
             LinksBackend::InMemory(b) => b.describe(id),
         };
         match described {
-            Some((title, kind, instance, is_seed)) => LinkEnd {
-                title: Some(title),
-                kind: Some(kind),
-                instance,
-                is_seed,
-            },
-            None => LinkEnd {
-                title: None,
-                kind: None,
-                instance: None,
-                is_seed: true,
-            },
+            Some((_, _, instance, is_seed)) => (instance, is_seed),
+            None => (None, true),
         }
     }
 }
-
-/// One end of a link, as [`LinksBackend::describe_link_end`] reads it.
-struct LinkEnd {
-    title: Option<String>,
-    kind: Option<String>,
-    instance: Option<String>,
-    is_seed: bool,
-}
-
-/// The link list `kb_links_from`/`kb_links_to` return: each linked id under
-/// `end_key` (`dst` or `src`), with its title, kind, instance and source file
-/// (R5 of docs/research/126-agent-tool-usage-study.md: id-only links cost a
-/// `kb_get` per link, so agents grepped instead).
-///
-/// @ai-caution: [security] The AI-residency filter runs FIRST, on every
-/// link, exactly as before this enrichment existed; only what survives it is
-/// described. Enriching before filtering would put a restricted KB's titles
-/// into the answer.
-fn links_json(
-    editor: &Editor,
-    requester_provider: Option<&str>,
-    raw: Vec<(String, Option<String>)>,
-    end_key: &str,
-) -> Result<String, String> {
-    let backend = links_backend(editor);
-    let described: Vec<(String, Option<String>, LinkEnd)> = raw
-        .into_iter()
-        .map(|(id, rel_type)| {
-            let end = backend.describe_link_end(&id);
-            (id, rel_type, end)
-        })
-        .collect();
-    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
-        editor,
-        requester_provider,
-        described,
-        |(_, _, end)| end.instance.as_deref(),
-        |(_, _, end)| end.is_seed,
-    );
-    let links: Vec<serde_json::Value> = filtered
-        .into_iter()
-        .map(|(id, rel_type, end)| {
-            let mut v = serde_json::json!({
-                (end_key): id,
-                "title": end.title,
-                "kind": end.kind,
-                "instance": end.instance,
-                "source_file": source_file_json(editor, &id, end.instance.as_deref()),
-            });
-            if let Some(rel_type) = rel_type {
-                v["rel_type"] = serde_json::json!(rel_type);
-            }
-            v
-        })
-        .collect();
-    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
-}
-
-impl LinksBackend<'_> {}
 
 pub(crate) fn links_backend(editor: &Editor) -> LinksBackend<'_> {
     if let Some(q) = editor.kb.query_layer() {
@@ -534,7 +369,31 @@ pub fn execute_kb_links_from(
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let raw = links_from_raw(editor, id, kb_arg(args))?;
-    links_json(editor, requester_provider, raw, "dst")
+
+    let backend = links_backend(editor);
+    let enriched: Vec<(String, Option<String>, Option<String>, bool)> = raw
+        .into_iter()
+        .map(|(dst, rel_type)| {
+            let (instance, is_seed) = backend.describe_for_filter(&dst);
+            (dst, rel_type, instance, is_seed)
+        })
+        .collect();
+    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
+        editor,
+        requester_provider,
+        enriched,
+        |(_, _, instance, _)| instance.as_deref(),
+        |(_, _, _, is_seed)| *is_seed,
+    );
+
+    let links: Vec<serde_json::Value> = filtered
+        .into_iter()
+        .map(|(dst, rel_type, _, _)| match rel_type {
+            Some(rel_type) => serde_json::json!({ "dst": dst, "rel_type": rel_type }),
+            None => serde_json::json!({ "dst": dst }),
+        })
+        .collect();
+    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
 }
 
 /// Incoming links of `id` as `(src, rel_type)`: within the KB `kb` names, or,
@@ -596,7 +455,31 @@ pub fn execute_kb_links_to(
         .and_then(|v| v.as_str())
         .ok_or_else(|| "Missing required argument: id".to_string())?;
     let raw = links_to_raw(editor, id, kb_arg(args))?;
-    links_json(editor, requester_provider, raw, "src")
+
+    let backend = links_backend(editor);
+    let enriched: Vec<(String, Option<String>, Option<String>, bool)> = raw
+        .into_iter()
+        .map(|(src, rel_type)| {
+            let (instance, is_seed) = backend.describe_for_filter(&src);
+            (src, rel_type, instance, is_seed)
+        })
+        .collect();
+    let filtered = mae_core::ai_residency::filter_residency_exempt_by(
+        editor,
+        requester_provider,
+        enriched,
+        |(_, _, instance, _)| instance.as_deref(),
+        |(_, _, _, is_seed)| *is_seed,
+    );
+
+    let links: Vec<serde_json::Value> = filtered
+        .into_iter()
+        .map(|(src, rel_type, _, _)| match rel_type {
+            Some(rel_type) => serde_json::json!({ "src": src, "rel_type": rel_type }),
+            None => serde_json::json!({ "src": src }),
+        })
+        .collect();
+    serde_json::to_string_pretty(&links).map_err(|e| e.to_string())
 }
 
 /// The ranked related nodes of `id`: within the KB `kb` names, else federated
@@ -1061,24 +944,13 @@ pub fn execute_kb_sync_status(editor: &Editor) -> Result<String, String> {
                 .last_drain
                 .get(&inst.uuid)
                 .map(|t| t.elapsed().as_secs());
-            // Research 126 R1/R1b: whether MAE is current with the files.
-            // `pending_changes` > 0 or `catching_up` means a file edit is seen
-            // but not yet in the KB; neither is ever dropped.
-            let pending_changes = editor
-                .kb
-                .watch_backlog
-                .get(&inst.uuid)
-                .map_or(0, |b| b.len());
             serde_json::json!({
                 "name": inst.name,
                 "uuid": inst.uuid,
                 "org_dir": inst.org_dir.display().to_string(),
-                "file_backed": mae_core::editor::kb_is_watchable(inst),
                 "watcher_attached": watcher_attached,
                 "watcher_attach_error": attach_error,
                 "seconds_since_last_drain": seconds_since_last_drain,
-                "pending_changes": pending_changes,
-                "catching_up": editor.kb.catching_up.contains(&inst.uuid),
             })
         })
         .collect();
@@ -2751,7 +2623,7 @@ pub fn execute_kb_vector_search(
                 "title": node.title,
                 "kind": node.kind_str(),
                 "instance": instance,
-                "excerpt": kb_excerpt(&node.body, query, 160),
+                "excerpt": kb_excerpt(&node.body, 160),
             })
         })
         .collect();
@@ -6874,7 +6746,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "kb_agent_reads_tests.rs"]
-mod agent_reads_tests;

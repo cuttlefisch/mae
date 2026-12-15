@@ -52,28 +52,8 @@ fn execute_command_dispatch(
     if editor.dispatch_ex_command(cmd, cmd_args) {
         Ok(command_outcome(editor, cmd))
     } else {
-        Err(unknown_command_error(editor, cmd, cmd_args))
+        Err(format!("Unknown command: {}", cmd))
     }
-}
-
-/// The refusal for a command name that dispatched nothing. When the name is a
-/// real command followed by its arguments in the same string (agents sent
-/// `{"command": "goto-line 118"}`), say where the arguments go instead: the
-/// name is never parsed out of the string and run, so an argument can never
-/// become a second command.
-fn unknown_command_error(editor: &Editor, cmd: &str, cmd_args: Option<&str>) -> String {
-    if cmd_args.is_none() {
-        if let Some((name, rest)) = cmd.trim().split_once(char::is_whitespace) {
-            if editor.commands.get(name).is_some() {
-                return format!(
-                    "Unknown command: '{cmd}'. Arguments go in `args`, not in the name: \
-                     {}",
-                    serde_json::json!({"command": name, "args": rest.trim()})
-                );
-            }
-        }
-    }
-    format!("Unknown command: {}", cmd)
 }
 
 /// What actually happened, not merely that dispatch returned.

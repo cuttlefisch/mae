@@ -13,7 +13,6 @@
 mod agenda_ops;
 mod agent_session;
 pub mod ai_state;
-pub mod auto_revert;
 mod babel_ops;
 mod changes;
 mod command;
@@ -82,7 +81,6 @@ pub use git_ops::{BlameEntry, BlameOverlay, PendingGitDiff};
 pub use help_ops::is_builtin_node;
 pub use jumps::{JumpEntry, JUMP_LIST_CAP};
 pub use kb_ops::open_instance_store_with_engine;
-pub use kb_ops::{is_watchable as kb_is_watchable, CatchUpResult as KbCatchUpResult};
 pub use kb_ops::{
     AnchorHit, KbPromoteResult, KbResolution, KbWatcherStats, PromoteDedup, QueryVector, ScopedNode,
 };
@@ -874,9 +872,6 @@ pub struct Editor {
     /// yet — this field and its idle-dispatch hook (`maybe_show_kb_preview_popup`)
     /// are the forward-compatible hook point only.
     pub kb_preview_idle_delay: u64,
-    /// Keeping file buffers current with their files (research 126 R2):
-    /// `auto_revert` and `auto_revert_interval_ms`.
-    pub auto_revert: auto_revert::AutoRevertState,
     /// Default hop radius (`SubgraphSpec::max_depth`) for `(kb-graph-view-open)`
     /// when no explicit depth is given. Mirrors the `kb_graph_default_depth`
     /// option.
@@ -1665,7 +1660,6 @@ impl Editor {
             which_key_max_height_pct: crate::text_utils::WK_MAX_HEIGHT_PCT_DEFAULT,
             which_key_sort_order: "key".to_string(),
             kb_preview_idle_delay: 300,
-            auto_revert: auto_revert::AutoRevertState::default(),
             kb_graph_default_depth: 1,
             kb_graph_include_backlinks: true,
             kb_graph_node_count_cap: 300,

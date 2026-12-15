@@ -1,0 +1,41 @@
+# Paths whose source changes need a new or changed declared mutant in the same
+# branch (`make mutate-require`, run on every pull request). The #1262 review,
+# F5: a stored-data PR claimed eleven declared mutants and committed none.
+#
+# A path is a prefix from the repository root: `daemon/src/doc_store` covers
+# doc_store.rs and everything under doc_store/. Test files (`*_tests.rs`,
+# `tests.rs`, `tests/`, `benches/`, `bench.rs`) are never guarded.
+#
+# The upgrade check (F1) reads the `kb-ingest` guard's paths too, so the two
+# cannot drift apart.
+
+[[guard]]
+name = "kb-ingest"
+reason = "decides which notes a KB's files produce, or removes stored nodes when files change"
+paths = [
+    "shared/kb/src/federation.rs",
+    "shared/kb/src/org_ingest",
+    "shared/kb/src/org_tree",
+    "shared/kb/src/watch.rs",
+    "shared/kb/src/kb_build.rs",
+    "shared/kb/src/store.rs",
+    "shared/kb/src/cozo_store/",
+    "crates/core/src/editor/kb_ops/",
+    "crates/core/src/editor/kb_state.rs",
+    "daemon/src/scheduler.rs",
+]
+
+[[guard]]
+name = "daemon-store"
+reason = "creates, rewrites or deletes rows in a daemon store"
+paths = [
+    "daemon/src/doc_store",
+    "daemon/src/storage",
+    "daemon/src/identity_binding",
+    "daemon/src/activity/store.rs",
+    "daemon/src/directory/store.rs",
+    "daemon/src/review/store.rs",
+    "daemon/src/review/attach_store.rs",
+    "daemon/src/review/import.rs",
+    "daemon/src/blob_store/",
+]

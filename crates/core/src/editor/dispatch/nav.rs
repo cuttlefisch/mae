@@ -240,11 +240,16 @@ impl Editor {
                     win.scroll_offset = 0;
                     win.cursor_row = 0;
                     win.cursor_col = 0;
-                } else if let Some(target) = count {
-                    self.move_to_line(target);
                 } else {
                     let buf = &self.buffers[idx];
-                    self.window_mgr.focused_window_mut().move_to_first_line(buf);
+                    if let Some(target) = count {
+                        let row = (target.saturating_sub(1))
+                            .min(buf.display_line_count().saturating_sub(1));
+                        self.window_mgr.focused_window_mut().cursor_row = row;
+                        self.window_mgr.focused_window_mut().clamp_cursor(buf);
+                    } else {
+                        self.window_mgr.focused_window_mut().move_to_first_line(buf);
+                    }
                 }
             }
             "move-to-last-line" => {
@@ -259,26 +264,18 @@ impl Editor {
                     win.scroll_offset = total.saturating_sub(vh);
                     win.cursor_row = last_line;
                     win.cursor_col = 0;
-                } else if let Some(target) = count {
-                    self.move_to_line(target);
                 } else {
                     let buf = &self.buffers[idx];
-                    self.window_mgr.focused_window_mut().move_to_last_line(buf);
+                    if let Some(target) = count {
+                        let row = (target.saturating_sub(1))
+                            .min(buf.display_line_count().saturating_sub(1));
+                        self.window_mgr.focused_window_mut().cursor_row = row;
+                        self.window_mgr.focused_window_mut().clamp_cursor(buf);
+                    } else {
+                        self.window_mgr.focused_window_mut().move_to_last_line(buf);
+                    }
                 }
             }
-            // Bound to no key: `G`/`gg` with a count already do this. It
-            // exists so a caller with a NUMBER can name it, `:goto-line 118`
-            // or execute_command {"command": "goto-line", "args": "118"};
-            // that path arrives through `dispatch_ex`, which parses the
-            // argument. Here (a keypad or palette dispatch) only a count can
-            // supply the line.
-            "goto-line" => match count {
-                Some(line) => {
-                    self.record_jump();
-                    self.move_to_line(line);
-                }
-                None => self.set_status(super::super::command::GOTO_LINE_USAGE),
-            },
             "move-word-forward" => {
                 let buf = &self.buffers[self.active_buffer_idx()];
                 for _ in 0..n {
@@ -758,21 +755,5 @@ impl Editor {
                 }
             }
         }
-    }
-}
-
-impl Editor {
-    /// Move the focused window's cursor to 1-based `line` of the active
-    /// buffer, clamped to its last line; `0` is line 1. The one
-    /// implementation behind `G`/`gg` with a count and `goto-line`.
-    pub(crate) fn move_to_line(&mut self, line: usize) {
-        let idx = self.active_buffer_idx();
-        let buf = &self.buffers[idx];
-        let row = line
-            .saturating_sub(1)
-            .min(buf.display_line_count().saturating_sub(1));
-        let win = self.window_mgr.focused_window_mut();
-        win.cursor_row = row;
-        win.clamp_cursor(buf);
     }
 }

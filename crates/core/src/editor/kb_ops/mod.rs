@@ -45,9 +45,7 @@ pub struct KbWatcherStats {
     pub events_removed: u64,
     /// Events skipped due to debounce (too recent).
     pub suppressed_debounce: u64,
-    /// Ticks that ended with changes still in the backlog, because the tick's
-    /// event cap or 50 ms budget ran out. Nothing is dropped: the next tick
-    /// carries on from the backlog. (Until research 126 these were discarded.)
+    /// Events skipped due to 50ms timebox deadline.
     pub suppressed_timebox: u64,
     /// Events suppressed by write-guard (MAE-initiated writes).
     pub events_suppressed: u64,
@@ -211,8 +209,6 @@ impl KbImportResult {
 
 mod activity;
 pub(crate) mod attach;
-mod catch_up;
-pub use catch_up::{is_watchable, CatchUpResult};
 mod collab_id;
 mod daily;
 pub(crate) mod dir_owner;
@@ -228,7 +224,7 @@ mod scoped;
 mod search;
 pub(crate) mod stale_archive;
 mod sync;
-pub(crate) mod watchers;
+mod watchers;
 
 /// Result of a dailies chain-fill operation.
 pub struct ChainFillResult {

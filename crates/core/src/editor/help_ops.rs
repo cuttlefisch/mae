@@ -1456,60 +1456,6 @@ impl Editor {
             .get(node_id)
             .or_else(|| self.kb.instances.values().find_map(|kb| kb.get(node_id)))
             .and_then(|n| n.source_file.clone())?;
-        self.kb_current_source_path(node_id, path)
-    }
-
-    /// The source file a tool reports for node `id` of the KB labelled
-    /// `instance` (a registered instance's name or uuid; `None` for the
-    /// primary or an unlabelled hit), as `kb_get`, `kb_search` and the link
-    /// tools show it.
-    ///
-    /// `None` when the node has no file (a native, promoted or system-KB
-    /// node), when this editor does not hold the node in memory (so the path
-    /// is unknown here, not absent), or when the file is a detached KB's
-    /// stale archive: that file is no longer the node's source, and the file
-    /// tools refuse to read it (`kb_archive_refusal`), so naming it would send
-    /// an agent to a read that is refused.
-    ///
-    /// With a label, the node is read from THAT instance, so an id two KBs
-    /// share is never answered with the other KB's file.
-    pub fn kb_source_file_of(
-        &self,
-        id: &str,
-        instance: Option<&str>,
-    ) -> Option<std::path::PathBuf> {
-        let path = match instance {
-            None => self.kb_node_source_file(id)?,
-            Some(label) => {
-                let inst = self.kb.registry.find(label)?;
-                let path = self
-                    .kb
-                    .instances
-                    .get(&inst.uuid)?
-                    .get(id)?
-                    .source_file
-                    .clone()?;
-                if path.exists() {
-                    path
-                } else {
-                    mae_kb::federation::resolve_stale_source_file(&inst.org_dir, &path)
-                        .unwrap_or(path)
-                }
-            }
-        };
-        let archived = self
-            .kb_archive_refusal(&path, crate::ArchiveAccess::Read, "kb_source_file_of")
-            .is_some();
-        (!archived).then_some(path)
-    }
-
-    /// `path`, the recorded source of `node_id`, or its re-derivation against
-    /// the owning instance's current `org_dir` when it no longer exists (#303).
-    fn kb_current_source_path(
-        &self,
-        node_id: &str,
-        path: std::path::PathBuf,
-    ) -> Option<std::path::PathBuf> {
         if path.exists() {
             return Some(path);
         }

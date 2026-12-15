@@ -47,10 +47,6 @@
       ],
       "public_items": [
         {
-          "name": "asking_mae",
-          "kind": "mod"
-        },
-        {
           "name": "claude",
           "kind": "mod"
         },
@@ -886,14 +882,6 @@
         },
         {
           "name": "org_ingest",
-          "kind": "mod"
-        },
-        {
-          "name": "org_query",
-          "kind": "mod"
-        },
-        {
-          "name": "org_tree",
           "kind": "mod"
         },
         {
@@ -2763,10 +2751,6 @@
     {
       "name": "move-to-last-line",
       "doc": "Move cursor to last line"
-    },
-    {
-      "name": "goto-line",
-      "doc": "Move cursor to line N, 1-based (:goto-line N; past the end goes to the last line)"
     },
     {
       "name": "move-word-forward",
