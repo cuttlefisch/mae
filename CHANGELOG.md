@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.314] - 2026-12-15
+
+
+
+
+### Kb
+
+- The upgrade probe, and one source for a pass's ingest mode ([9ecb853](https://github.com/cuttlefisch/mae/commit/9ecb85398ae1b46e31795c5d36ace491a068d987))
+- The upgrade check meets the worst shape before every event ([728a7a9](https://github.com/cuttlefisch/mae/commit/728a7a94b792c4c540c8f6836737582e2d0aaffa))
+- The upgrade check judges a fixed list of notes and their text ([21cde38](https://github.com/cuttlefisch/mae/commit/21cde386fffe3e1e8628c7a646aa297163c5abac))
+
+## [0.14.313] - 2026-12-15
+
+
+
+
+### CI
+
+- A change to a guarded stored-data file comes with a declared mutant ([cfb4372](https://github.com/cuttlefisch/mae/commit/cfb4372578d8534e72d3ad85a0f80c9aae0ff3b4))
+
+### Miscellaneous
+
+- Bump version to 0.14.313 ([c3e5485](https://github.com/cuttlefisch/mae/commit/c3e548568dcb69d2d01b40de6daa835a65e9929a))
+
+### Kb
+
+- Sync keeps a node an unchanged file declares when its record's file goes ([d2e62c1](https://github.com/cuttlefisch/mae/commit/d2e62c141c64e548a25a1105c7b3454be4aeb0ad))
+- A pass that could not read every listed file removes nothing ([90d1297](https://github.com/cuttlefisch/mae/commit/90d1297cdee26ae239a26f03e87130bed00d49a8))
+- Name the ingest listing and the guarded removal ([aa4d2c9](https://github.com/cuttlefisch/mae/commit/aa4d2c9d89a6f62ccfb0bd814c00858aa23df784))
+
+## [0.14.312] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.312 ([dcaa52e](https://github.com/cuttlefisch/mae/commit/dcaa52ea496a71a97df3e4a3f688acd2d1a7b65f))
+
 ## [0.14.311] - 2026-12-15
 
 
