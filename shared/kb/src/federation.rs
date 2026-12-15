@@ -1542,7 +1542,7 @@ pub fn import_org_dir(org_dir: &Path) -> (KnowledgeBase, ImportReport, ImportHea
                     skipped_paths.push(path.to_path_buf());
                 } else {
                     for mut node in nodes {
-                        node.source_file = Some(path.to_path_buf());
+                        crate::privacy::from_file(&mut node, path);
                         report.links_created += node.links().len();
                         if seen_ids.insert(node.id.clone()) {
                             let nid = node.id.clone();
@@ -1784,6 +1784,10 @@ pub fn import_org_dir_to_store(
     let mut visited_files = std::collections::HashSet::new();
     // A listed file this pass could not read declares ids nobody knows.
     let mut unread = 0usize;
+    // A store not yet stamped holds private notes unmarked: this pass
+    // re-ingests every file that may be private instead of trusting its
+    // stored rows (`crate::privacy`).
+    let unstamped = !crate::privacy::is_stamped(store)?;
 
     for path in &listing {
         let path = path.as_path();
@@ -1807,6 +1811,7 @@ pub fn import_org_dir_to_store(
         // In incremental mode, skip files whose content hasn't changed.
         if matches!(mode, IngestMode::Incremental | IngestMode::Sync)
             && !at_risk.named_in(&content)
+            && !(unstamped && crate::privacy::may_be_private(path, &content))
             && unchanged_fast_path(
                 store,
                 &mut kb,
@@ -1840,7 +1845,7 @@ pub fn import_org_dir_to_store(
             Ok(Some(ref h)) if !h.is_empty()
         );
         for mut node in parse_result.nodes {
-            node.source_file = Some(path.to_path_buf());
+            crate::privacy::from_file(&mut node, path);
             report.links_created += node.links().len();
 
             if seen_ids.insert(node.id.clone()) {
@@ -1909,6 +1914,12 @@ pub fn import_org_dir_to_store(
             unread,
             &mut report,
         );
+    }
+    // Every listed file was read, and every one that may be private was
+    // parsed, so every private node now carries its mark. A file not read
+    // may be private: the next pass tries again.
+    if unstamped && unread == 0 {
+        crate::privacy::record_stamp(store)?;
     }
     // A bulk write: fold the WAL back now rather than at the store's next
     // periodic checkpoint (see `CozoKbStore::checkpoint`).
@@ -2955,6 +2966,10 @@ mod durability_tests;
 #[cfg(test)]
 #[path = "federation_sync_tests.rs"]
 mod sync_tests;
+
+#[cfg(test)]
+#[path = "federation_privacy_tests.rs"]
+mod privacy_tests;
 
 #[cfg(test)]
 mod import_census_tests {

@@ -24,6 +24,7 @@ mod kb_ops_node_buffer_tests;
 mod kb_ops_node_size_tests;
 mod kb_ops_orphan_property_tests;
 mod kb_ops_primary_naming_tests;
+mod kb_ops_private_tests;
 mod kb_ops_project_identity_tests;
 mod kb_ops_provenance_tests;
 mod kb_ops_read_clobber_tests;

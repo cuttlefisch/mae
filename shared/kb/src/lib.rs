@@ -61,6 +61,7 @@ pub mod migrate;
 pub mod node_property;
 pub mod org;
 pub mod org_ingest;
+pub mod privacy;
 pub mod project_identity;
 #[cfg(test)]
 mod storage_feature_guard_tests;

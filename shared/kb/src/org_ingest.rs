@@ -267,13 +267,20 @@ pub fn parse_nodes(text: &str) -> Vec<Node> {
 /// `(source, member, role)`, each in document order. Links and
 /// transclusions outside every node are not returned (they have no
 /// source); a node's are its own, never also its ancestors'.
+///
+/// A file whose `#+filetags:` carry `:private:` has every node marked
+/// private here (`crate::privacy`), so no reader of the text can miss it.
 pub fn parse_file(text: &str) -> OrgParseResult {
     let (doc, sem) = derive(text);
     let edits = checked_edits(text, &doc, &sem);
-    match type_note(&sem) {
+    let mut result = match type_note(&sem) {
         Some(file) => whole(text, &sem, file, &edits),
         None => split(text, &sem, &edits),
+    };
+    if crate::privacy::tags_make_private(&sem.file_tags) {
+        result.nodes.iter_mut().for_each(crate::privacy::mark);
     }
+    result
 }
 
 /// Every node of the file its own node, as every file but a type note reads.
@@ -1228,7 +1235,7 @@ impl KnowledgeBase {
                         // the watcher path instead) — `help_edit_source`/
                         // `kb_node_source_file` then report "No source
                         // file" for a node whose file plainly exists.
-                        node.source_file = Some(path.to_path_buf());
+                        crate::privacy::from_file(&mut node, path);
                         let id = node.id.clone();
                         if seen_ids.insert(id.clone()) {
                             self.insert(node);
@@ -1255,7 +1262,7 @@ impl KnowledgeBase {
         let nodes = parse_nodes(&content);
         let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
         for mut n in nodes {
-            n.source_file = Some(path.as_ref().to_path_buf());
+            crate::privacy::from_file(&mut n, path.as_ref());
             self.insert(n);
         }
         ids

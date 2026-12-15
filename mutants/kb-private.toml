@@ -1,0 +1,84 @@
+# Private notes carry a mark (shared/kb/src/privacy.rs): ingest stamps it on
+# every node of a private file, a store written before the mark gets it from
+# its next ordinary pass (federation.rs, `unstamped`), and an agent may not
+# clear it (crates/core/src/editor/kb_ops/nodes.rs
+# `kb_refuse_agent_unmarking_private`).
+
+[[mutant]]
+id = "kb-private/unstamped-store-trusts-its-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_old_store_is_marked_by_its_next_sync_without_a_full)"
+ref = "a store not yet stamped re-reads every file that may be private"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            && !(unstamped && crate::privacy::may_be_private(path, &content))'''
+replace = '''            && !(unstamped && false)'''
+
+[[mutant]]
+id = "kb-private/stamped-despite-an-unread-file"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_pass_that_cannot_read_a_file_leaves_the_store_unstamped)"
+ref = "a pass that could not read a file does not record the stamp"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    if unstamped && unread == 0 {'''
+replace = '''    if unstamped {'''
+
+[[mutant]]
+id = "kb-private/file-tag-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_private_file_tag_marks_every_node_and_a_heading_tag_does_not)"
+ref = "a :private: file tag marks every node of its file"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''    if crate::privacy::tags_make_private(&sem.file_tags) {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "kb-private/file-name-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_full_pass_marks_the_private_files_nodes_and_no_others)"
+ref = "a *.private.org file's nodes are marked at ingest"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    if path_is_private(path) {
+        mark(node);'''
+replace = '''    if false {
+        mark(node);'''
+
+[[mutant]]
+id = "kb-private/a-typo-reads-as-public"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(any_value_but_public_is_private_and_the_key_is_caseless)"
+ref = "any value of the mark but public is private"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''        k.eq_ignore_ascii_case(VISIBILITY_KEY) && !v.trim().eq_ignore_ascii_case(PUBLIC)'''
+replace = '''        k.eq_ignore_ascii_case(VISIBILITY_KEY) && v.trim().eq_ignore_ascii_case(PRIVATE)'''
+
+[[mutant]]
+id = "kb-private/agent-may-unmark"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_remove_or_change_the_mark)"
+ref = "an agent may not remove or change a private note's mark"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/nodes.rs"
+find = '''        if !self.is_ai_originated_dispatch() || !was_private || now_private {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-private/agent-may-create-over-a-private-note"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_replace_a_private_note_by_creating_over_it)"
+ref = "an agent's create over a private note's id is refused"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/nodes.rs"
+find = '''                mae_kb::privacy::is_private(existing),'''
+replace = '''                { let _ = existing; false },'''

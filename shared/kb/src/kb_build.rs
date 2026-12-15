@@ -410,7 +410,10 @@ pub fn ingest_org_dir(
                 continue;
             }
         };
-        let result = crate::org_ingest::parse_file(&content);
+        let mut result = crate::org_ingest::parse_file(&content);
+        if crate::privacy::path_is_private(path) {
+            result.nodes.iter_mut().for_each(crate::privacy::mark);
+        }
         all_nodes.extend(result.nodes);
         all_typed_links.extend(result.typed_links);
         all_transclusions.extend(result.transclusions);
