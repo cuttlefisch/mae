@@ -385,3 +385,30 @@ fn sync_keeps_a_shared_id_two_survivors_declare_and_skips_unrelated_files() {
         "every survivor's record lists the id it declares"
     );
 }
+
+/// #1281: every mode a caller can name parses to that mode, and anything else
+/// is refused with the valid values named. The lossy parser this replaced ran
+/// `Full` for `"sync"` and for any typo, so the cases that matter are exactly
+/// `"sync"` and the unknown ones: each must NOT come back as `Full`.
+#[test]
+fn ingest_mode_parse_is_strict() {
+    for (input, want) in [
+        ("full", "Full"),
+        ("FULL", "Full"),
+        (" full ", "Full"),
+        ("sync", "Sync"),
+        ("Sync", "Sync"),
+        ("incremental", "Incremental"),
+        ("incr", "Incremental"),
+    ] {
+        let got = IngestMode::parse(input).unwrap_or_else(|e| panic!("{input:?}: {e}"));
+        assert_eq!(format!("{got:?}"), want, "{input:?}");
+    }
+    for bad in ["", "fulll", "syncs", "fast", "none", "full sync"] {
+        let err = IngestMode::parse(bad).expect_err(bad);
+        assert!(
+            err.contains("full, sync or incremental"),
+            "{bad:?}: the refusal must name the valid modes, got {err:?}"
+        );
+    }
+}
