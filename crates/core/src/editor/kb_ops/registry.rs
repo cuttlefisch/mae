@@ -177,7 +177,7 @@ impl Editor {
                     match mae_kb::federation::import_org_dir_to_store(
                         org_dir,
                         &store,
-                        &mae_kb::IngestMode::Full,
+                        &mae_kb::federation::pass_mode(true),
                     ) {
                         Ok((kb, report)) => {
                             let health = mae_kb::ImportHealth::from_kb(&kb);

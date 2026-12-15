@@ -84,6 +84,7 @@ pub mod system_kb;
 pub mod text_search;
 pub mod traverse;
 pub mod types;
+pub mod upgrade_probe;
 pub mod watch;
 
 pub mod cache;

@@ -378,6 +378,7 @@ Source: `shared/kb/src/lib.rs`
 | `text_search` | mod |
 | `traverse` | mod |
 | `types` | mod |
+| `upgrade_probe` | mod |
 | `watch` | mod |
 | `cache` | mod |
 | `cozo_store` | mod |
