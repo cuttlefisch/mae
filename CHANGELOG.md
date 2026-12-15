@@ -2,10 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.315] - 2026-12-15
+
+
+
+
+### Shell
+
+- Dropping a terminal never waits on its child (#1265) ([06b01cf](https://github.com/cuttlefisch/mae/commit/06b01cf0e20ce650d3395f86a7e86501d06513f9))
+- Guard the teardown test's cleanup kill; name the reaped-child test for what it checks ([914ed27](https://github.com/cuttlefisch/mae/commit/914ed2701455c0267064727c39c135f662fa9f47))
+
 ## [0.14.314] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.314 ([165f837](https://github.com/cuttlefisch/mae/commit/165f83793e4c310340a30e7c4266313d1a54315d))
 
 ### Kb
 
