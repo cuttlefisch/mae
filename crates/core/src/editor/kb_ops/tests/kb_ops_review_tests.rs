@@ -211,3 +211,54 @@ fn a_deleted_nodes_findings_leave_the_queue() {
         editor.kb_review_queue()
     );
 }
+
+/// The AI read of the queue leaves out exactly the restricted KB's findings:
+/// a registered KB's and the primary's are told apart, either way round.
+#[test]
+fn the_ai_read_of_the_queue_withholds_exactly_the_restricted_kb() {
+    use mae_kb::federation::AiResidency;
+    let dir = create_test_org_dir();
+    let mut editor = Editor::new();
+    let _tmp = with_test_dirs(&mut editor);
+    let uuid = editor.kb_register("Open", dir.path()).unwrap().uuid;
+    let quiet = tempfile::tempdir().unwrap();
+    editor.kb.watchers.insert(
+        uuid.clone(),
+        mae_kb::watch::OrgDirWatcher::new(quiet.path()).unwrap(),
+    );
+    let path = dir.path().join("reg.org");
+    std::fs::write(
+        &path,
+        ":PROPERTIES:\n:ID: reg-1\n:END:\n#+title: R\n\n[[id:reg-gone][x]]\n",
+    )
+    .unwrap();
+    editor
+        .kb
+        .watch_backlog
+        .entry(uuid.clone())
+        .or_default()
+        .push_back(mae_kb::watch::OrgChange::Upserted(path));
+    editor.drain_kb_watchers();
+    create(&mut editor, "note:prim", "[[id:note:prim-gone][y]]");
+
+    let seen = |e: &Editor, provider: Option<&str>| -> Vec<String> {
+        let v = e.kb_review_queue_json_for_ai(None, provider);
+        let mut kbs: Vec<String> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["kb"].as_str().unwrap().to_string())
+            .collect();
+        kbs.sort();
+        kbs
+    };
+    assert_eq!(seen(&editor, Some("claude")), vec!["Open", "primary"]);
+
+    editor.kb.registry.primary_ai_residency = AiResidency::LocalModelsOnly;
+    assert_eq!(seen(&editor, Some("claude")), vec!["Open"]);
+    assert_eq!(seen(&editor, Some("ollama")), vec!["Open", "primary"]);
+
+    editor.kb.registry.primary_ai_residency = AiResidency::Open;
+    editor.kb.registry.find_mut("Open").unwrap().ai_residency = AiResidency::LocalModelsOnly;
+    assert_eq!(seen(&editor, None), vec!["primary"]);
+}
