@@ -1746,6 +1746,30 @@ jobs:
       - name: The mutation tool's own tests
         run: make mutate-test
 
+  mutate-require:
+    # The #1262 review, F5: a pull request that changes a guarded source file
+    # (mutants/guarded.toml: KB ingest and the daemon's stores) adds or changes
+    # a declared mutant in one of those files. #1262 claimed eleven and
+    # committed none. Whether the mutant is caught is mutation.yml's job.
+    name: stored-data changes come with a mutant
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MUTATE_QUEUE: "off"
+    steps:
+      # The merge commit and its first parent, the base branch's tip.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-rust
+        with:
+          workspaces: tools/mutate -> target
+      - name: A changed guarded file comes with a new or changed mutant
+        run: make mutate-require MUTATE_BASE=HEAD^1
+
   adr-kb-sync:
     name: ADR KB staleness gate (ADR-059 Phase E)
     runs-on: ubuntu-latest
