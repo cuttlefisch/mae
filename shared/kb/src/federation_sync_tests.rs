@@ -219,39 +219,3 @@ fn sync_keeps_a_node_an_unchanged_file_still_declares_when_another_is_deleted() 
         "Sync removed a node b.org declares"
     );
 }
-
-/// Review finding (research 126): `Sync` now runs unattended at every editor
-/// startup. A KB root that exists but is empty — an unmounted network share,
-/// an emptied encrypted volume — read as "every file deleted" and removed the
-/// whole KB. An empty listing over a store that tracks files removes nothing,
-/// and says why; a real deletion of some files still removes theirs.
-#[test]
-fn sync_removes_nothing_when_the_directory_comes_back_empty() {
-    let src = TempDir::new().unwrap();
-    let db = TempDir::new().unwrap();
-    let (store, _) = sqlite_store(&db);
-    std::fs::write(src.path().join("a.org"), note("a", "A")).unwrap();
-    std::fs::write(src.path().join("b.org"), note("b", "B")).unwrap();
-    ingest(src.path(), &store, IngestMode::Full);
-    assert_eq!(contents(&store).len(), 2);
-
-    // A real deletion of one file is still applied.
-    std::fs::remove_file(src.path().join("b.org")).unwrap();
-    let rep = ingest(src.path(), &store, IngestMode::Sync);
-    assert!(rep.removal_skipped.is_none());
-    assert_eq!(contents(&store).len(), 1);
-
-    // The directory is there but empty: nothing is removed.
-    std::fs::remove_file(src.path().join("a.org")).unwrap();
-    let rep = ingest(src.path(), &store, IngestMode::Sync);
-    assert!(
-        rep.removal_skipped.is_some(),
-        "an empty listing was trusted"
-    );
-    assert_eq!(rep.nodes_removed, 0);
-    assert_eq!(
-        contents(&store).len(),
-        1,
-        "an empty directory emptied the KB"
-    );
-}

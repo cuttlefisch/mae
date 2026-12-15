@@ -1371,9 +1371,6 @@ pub struct ImportReport {
     /// `.org` files that produced NO node and were recorded by no counter — the
     /// unaccounted delta. See [`unaccounted`](Self::unaccounted).
     pub unaccounted_files: Vec<PathBuf>,
-    /// Why a `Sync` pass removed nothing although files looked vanished:
-    /// the directory listing could not be trusted. `None` when removal ran.
-    pub removal_skipped: Option<String>,
 }
 
 impl ImportReport {
@@ -1458,14 +1455,19 @@ impl ImportHealth {
 pub fn resolve_stale_source_file(org_dir: &Path, stale_path: &Path) -> Option<PathBuf> {
     let file_name = stale_path.file_name()?;
     let mut found: Option<PathBuf> = None;
-    // Only the KB's own files: a scratch copy or a worktree with the same name
-    // must not be offered as the node's source.
-    for path in crate::org_tree::org_files(org_dir) {
-        if path.file_name() == Some(file_name) {
+    for entry in walkdir::WalkDir::new(org_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if path.is_file()
+            && path.extension().and_then(|e| e.to_str()) == Some("org")
+            && path.file_name() == Some(file_name)
+        {
             if found.is_some() {
                 return None; // ambiguous
             }
-            found = Some(path);
+            found = Some(path.to_path_buf());
         }
     }
     found
@@ -1513,10 +1515,24 @@ pub fn import_org_dir(org_dir: &Path) -> (KnowledgeBase, ImportReport, ImportHea
     let mut seen_ids = std::collections::HashSet::new();
     let mut file_id_map: HashMap<PathBuf, Vec<String>> = HashMap::new();
 
-    // The KB's scope rule: `.org`, not the sentinel, not hidden, not gitignored.
-    for path in crate::org_tree::org_files(org_dir) {
-        let path = path.as_path();
+    let walker = walkdir::WalkDir::new(org_dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok());
+
+    for entry in walker {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("org") {
+            continue;
+        }
         census.push(path.to_path_buf()); // see `reconcile_census`
+                                         // Skip sentinel file
+        if is_instance_sentinel(path) {
+            continue;
+        }
 
         match std::fs::read_to_string(path) {
             Ok(content) => {
@@ -1638,35 +1654,6 @@ fn remove_vanished_files(
 
 /// Returns a report and also populates an in-memory KB for the caller
 /// to use as a read cache.
-/// Why a pass must not remove vanished files, or `None` when it may.
-///
-/// `Sync` runs unattended (the editor's startup catch-up, the daemon's
-/// watcher). A listing with gaps — an unreadable directory — or an empty
-/// listing while the store still tracks files — an unmounted or emptied
-/// root — would read as "every file was deleted". An explicit `Full`
-/// re-import is the user's call and is never second-guessed.
-fn untrusted_listing(
-    mode: &IngestMode,
-    walk_errors: usize,
-    listed_nothing: bool,
-    store: &crate::CozoKbStore,
-) -> Option<String> {
-    if !matches!(mode, IngestMode::Sync) {
-        return None;
-    }
-    if walk_errors > 0 {
-        return Some(format!(
-            "{walk_errors} entries under the KB's directory could not be read"
-        ));
-    }
-    let store_tracks_files = store
-        .list_source_files()
-        .map(|f| !f.is_empty())
-        .unwrap_or(true);
-    (listed_nothing && store_tracks_files)
-        .then(|| "the KB's directory holds no org files, but the store tracks some".to_string())
-}
-
 pub fn import_org_dir_to_store(
     org_dir: &Path,
     store: &crate::CozoKbStore,
@@ -1686,15 +1673,25 @@ pub fn import_org_dir_to_store(
     };
     let mut seen_ids = std::collections::HashSet::new();
 
-    // Track which files we visit (for detecting deletions in Full mode). A file
-    // the scope rule excludes is not visited, so a Full import removes what it
-    // produced earlier: that is how a KB sheds scratch copies and worktrees.
+    let walker = walkdir::WalkDir::new(org_dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok());
+
+    // Track which files we visit (for detecting deletions in Full mode).
     let mut visited_files = std::collections::HashSet::new();
 
-    let (listing, walk_errors) = crate::org_tree::org_files_checked(org_dir);
-    let listed_nothing = listing.is_empty();
-    for path in listing {
-        let path = path.as_path();
+    for entry in walker {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("org") {
+            continue;
+        }
+        if is_instance_sentinel(path) {
+            continue;
+        }
         census.push(path.to_path_buf()); // see `reconcile_census`
 
         let file_path_str = path.to_string_lossy().to_string();
@@ -1807,8 +1804,7 @@ pub fn import_org_dir_to_store(
         report.path_to_ids.push((path.to_path_buf(), file_node_ids));
     }
 
-    report.removal_skipped = untrusted_listing(mode, walk_errors, listed_nothing, store);
-    if report.removal_skipped.is_none() && matches!(mode, IngestMode::Full | IngestMode::Sync) {
+    if matches!(mode, IngestMode::Full | IngestMode::Sync) {
         report.nodes_removed += remove_vanished_files(store, &visited_files, &seen_ids);
     }
     // A bulk write: fold the WAL back now rather than at the store's next

@@ -89,7 +89,7 @@ pub fn search_tools(tools: &[ToolDefinition], query: &str, limit: usize) -> Vec<
 
         results.push(ToolSearchResult {
             name: tool.name.clone(),
-            description: cap_description(&tool.description),
+            description: tool.description.clone(),
             score: total_score,
         });
     }
@@ -97,28 +97,6 @@ pub fn search_tools(tools: &[ToolDefinition], query: &str, limit: usize) -> Vec<
     results.sort_by_key(|r| std::cmp::Reverse(r.score));
     results.truncate(limit);
     results
-}
-
-/// The most of a tool's description a search result carries, in characters.
-///
-/// A result is for choosing a tool, not for using it: the full description and
-/// schema arrive with `request_tools`. Uncapped, `set_option`'s description (it
-/// enumerates every registered option, ~10 kB) matched nearly every query and
-/// buried the other results (docs/research/126-agent-tool-usage-study.md, R6).
-/// 300 characters holds the first sentence or two of every hand-authored
-/// description, which is where each one states what the tool is for.
-pub const SEARCH_RESULT_DESCRIPTION_CAP: usize = 300;
-
-/// `description` cut to [`SEARCH_RESULT_DESCRIPTION_CAP`] characters on a char
-/// boundary, ending in `…` when anything was dropped.
-fn cap_description(description: &str) -> String {
-    match description
-        .char_indices()
-        .nth(SEARCH_RESULT_DESCRIPTION_CAP)
-    {
-        None => description.to_string(),
-        Some((cut, _)) => format!("{}…", &description[..cut]),
-    }
 }
 
 /// Check if `needle` is a subsequence of `haystack`.
@@ -222,32 +200,6 @@ mod tests {
         let tools = test_tools();
         let results = search_tools(&tools, "buffer", 1);
         assert_eq!(results.len(), 1);
-    }
-
-    /// A long description still matches on any of its words (scoring reads the
-    /// whole text), but the result carries at most the cap, cut on a char
-    /// boundary: a multi-byte character straddling the cut must not panic.
-    #[test]
-    fn result_descriptions_are_capped_but_scored_in_full() {
-        let long = format!("{}needle at the very end", "ñ".repeat(4000));
-        let tools = vec![
-            make_tool("set_option", &long),
-            make_tool("short_tool", "needle"),
-        ];
-        let results = search_tools(&tools, "needle", 10);
-        let long_hit = results.iter().find(|r| r.name == "set_option");
-        let long_hit = long_hit.expect("a match past the cap must still be found");
-        assert_eq!(
-            long_hit.description.chars().count(),
-            SEARCH_RESULT_DESCRIPTION_CAP + 1,
-            "the cap plus the ellipsis"
-        );
-        assert!(long_hit.description.ends_with('…'));
-        let short = results.iter().find(|r| r.name == "short_tool").unwrap();
-        assert_eq!(
-            short.description, "needle",
-            "a short description is untouched"
-        );
     }
 
     #[test]

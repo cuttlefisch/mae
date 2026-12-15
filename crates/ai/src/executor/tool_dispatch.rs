@@ -855,70 +855,15 @@ fn unknown_param_error(tool_def: &ToolDefinition, key: &str) -> String {
         .map(String::as_str)
         .collect();
     valid.sort_unstable();
-    let hint = closest_param(key, &valid)
-        .map(|p| format!(" Did you mean '{p}'?"))
-        .unwrap_or_default();
     let valid = if valid.is_empty() {
         "none".to_string()
     } else {
         valid.join(", ")
     };
     format!(
-        "Unknown parameter '{key}' for tool '{}' (nothing was done).{hint} Valid parameters: {valid}.",
+        "Unknown parameter '{key}' for tool '{}' (nothing was done). Valid parameters: {valid}.",
         tool_def.name
     )
-}
-
-/// Names clients guess for a parameter that is spelt differently, where edit
-/// distance cannot see the link: `(guessed, declared)`. Offered only when the
-/// tool declares the right-hand name.
-const PARAM_SYNONYMS: &[(&str, &str)] = &[
-    // The KB a call is about: `kb` on the reads, `scope` on the searches,
-    // `name` on registry management, `kb_id` on sharing.
-    ("kb", "scope"),
-    ("kb", "name"),
-    ("kb", "kb_id"),
-    ("scope", "kb"),
-    ("incremental", "mode"),
-];
-
-/// The declared parameter a mistyped or guessed `key` most likely meant, if
-/// one is close (R8 of docs/research/126-agent-tool-usage-study.md: a refusal
-/// should teach the fix, not only list the options).
-///
-/// Close means a known synonym the tool declares, else an edit distance of at
-/// most 2 that is also at most a third of the key's length, so a short key is
-/// not "close" to every other short name (`kb` is not `id`). `valid` is sorted,
-/// so ties go to the alphabetically first name and the answer is stable.
-fn closest_param<'a>(key: &str, valid: &[&'a str]) -> Option<&'a str> {
-    if let Some(&(_, declared)) = PARAM_SYNONYMS
-        .iter()
-        .find(|(guess, declared)| *guess == key && valid.contains(declared))
-    {
-        return valid.iter().copied().find(|v| *v == declared);
-    }
-    let key_lower = key.to_ascii_lowercase();
-    valid
-        .iter()
-        .map(|v| (edit_distance(&key_lower, v), *v))
-        .filter(|(d, _)| *d <= 2 && d * 3 <= key.chars().count())
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, v)| v)
-}
-
-/// Levenshtein distance over chars.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let sub = prev[j] + usize::from(ca != *cb);
-            cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
 }
 
 /// Validate tool arguments against the schema defined in `ToolDefinition`.
@@ -1205,47 +1150,6 @@ mod tests {
             &serde_json::json!({"query": "q", "scope": "k", "context_budget_pct": 50})
         )
         .is_ok());
-    }
-
-    /// R8: the refusal names the closest declared parameter when one is
-    /// close, and stays silent when none is (a wrong guess is worse than none).
-    #[test]
-    fn an_unknown_param_names_the_closest_valid_one_only_when_close() {
-        let tools = crate::tools::ai_specific_tools(&mae_core::OptionRegistry::new());
-        let def = |n: &str| tools.iter().find(|t| t.name == n).unwrap().clone();
-        let err = |tool: &str, args: serde_json::Value| {
-            validate_tool_args(&def(tool), &args).unwrap_err()
-        };
-        // A typo.
-        let e = err(
-            "kb_search",
-            serde_json::json!({"query": "q", "querry": "x"}),
-        );
-        assert!(e.contains("Did you mean 'query'?"), "{e}");
-        let e = err("file_read", serde_json::json!({"path": "p", "ofset": 3}));
-        assert!(e.contains("Did you mean 'offset'?"), "{e}");
-        // A synonym edit distance cannot see.
-        let e = err(
-            "kb_search_context",
-            serde_json::json!({"query": "q", "kb": "k"}),
-        );
-        assert!(e.contains("Did you mean 'scope'?"), "{e}");
-        // Nothing close: no guess, but still the valid list.
-        let e = err("kb_get", serde_json::json!({"id": "x", "filter": "y"}));
-        assert!(!e.contains("Did you mean"), "{e}");
-        assert!(e.contains("Valid parameters: id, kb"), "{e}");
-        // A short key is not close to every short name.
-        assert_eq!(closest_param("kb", &["id"]), None);
-        assert_eq!(closest_param("x", &["y"]), None);
-    }
-
-    #[test]
-    fn edit_distance_is_levenshtein() {
-        assert_eq!(edit_distance("", ""), 0);
-        assert_eq!(edit_distance("abc", ""), 3);
-        assert_eq!(edit_distance("kitten", "sitting"), 3);
-        assert_eq!(edit_distance("offest", "offset"), 2);
-        assert_eq!(edit_distance("ñu", "nu"), 1);
     }
 
     /// A legacy alias is accepted only by the tool that still reads it.

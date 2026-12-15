@@ -34,10 +34,6 @@ serde_json = "1"
 toml = "1.1"
 tracing = "0.1"
 walkdir = "2"
-# The KB scope rule (`org_tree`): gitignore matching, as ripgrep does it.
-ignore = "0.4"
-# `org_query`'s `--regex` search, with a size limit.
-regex = "1"
 notify = "8"
 lru = "0.19"
 mae-sync = { path = "../sync" }
