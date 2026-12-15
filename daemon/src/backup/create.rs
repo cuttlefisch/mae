@@ -292,6 +292,15 @@ fn remove_with_sidecars(path: &Path) {
 }
 
 /// Stage every source and build the manifest over what was staged.
+pub(crate) const NOTHING: &str =
+    "no KB store found to back up: a backup of nothing is not a backup";
+
+/// Whether `sources` names any KB store: without one there is nothing to back
+/// up, decided before anything (staging included) is created.
+pub(crate) fn any_store(sources: &[Source]) -> bool {
+    sources.iter().any(|s| matches!(s.kind, Kind::Store { .. }))
+}
+
 pub(crate) fn stage_all(sources: &[Source], staging: &Path, now: u64) -> Result<Manifest, String> {
     let mut stores = Vec::new();
     let mut databases = Vec::new();
@@ -323,7 +332,7 @@ pub(crate) fn stage_all(sources: &[Source], staging: &Path, now: u64) -> Result<
         }
     }
     if stores.is_empty() {
-        return Err("no KB store found to back up: a backup of nothing is not a backup".into());
+        return Err(NOTHING.into());
     }
     let identity = files
         .iter()
@@ -337,5 +346,8 @@ pub(crate) fn stage_all(sources: &[Source], staging: &Path, now: u64) -> Result<
         stores,
         databases,
         identity,
+        single_recipient: false,
+        unencrypted: None,
+        recipient_class: None,
     })
 }

@@ -1,0 +1,12 @@
+# Changes to a guarded file (mutants/guarded.toml) that need no mutant: a
+# read-only query, a doc comment, a rename. One [[exemption]] per changed file,
+# added in the same branch as the change:
+#
+#   [[exemption]]
+#   file = "daemon/src/review/store.rs"
+#   reason = "adds timed_acts, a SELECT over kb_review_acts; it writes no row and changes no schema"
+#
+# `make mutate-require` counts an exemption only when it is new in the branch,
+# so an old one never excuses a later change, and only with a reason of 40 or
+# more characters saying what the change does and why no stored data can go
+# wrong. Entries stay as the record of what was exempted, and why.

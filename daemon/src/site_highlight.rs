@@ -12,6 +12,20 @@ use std::sync::{Arc, OnceLock};
 use mae_site::{CodeRole, CodeSpan, Highlighter, PlainBlock};
 use mae_syntax::{Grammar, HighlightConfiguration, Role};
 
+/// The source-block languages this daemon highlights, for
+/// `kb/query.capabilities`: every grammar it carries, by its name and the
+/// aliases a block may use instead, exactly the names
+/// [`Grammar::from_name`] accepts (case ignored), sorted by name. Org has no
+/// grammar and is not listed.
+pub fn highlight_languages() -> serde_json::Value {
+    let mut out: Vec<_> = Grammar::ALL
+        .iter()
+        .map(|g| serde_json::json!({"name": g.name(), "aliases": g.aliases()}))
+        .collect();
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    serde_json::Value::Array(out)
+}
+
 /// Tree-sitter highlighting with a configuration cache per grammar.
 pub struct SyntaxHighlighter {
     configs: HashMap<Grammar, OnceLock<Option<HighlightConfiguration>>>,
@@ -108,4 +122,45 @@ pub fn plain_block_lines(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The list `kb/query.capabilities` reports is exactly what this
+    /// daemon's highlighter colours: every name and alias in it is
+    /// highlighted, under that entry's grammar, every grammar is listed once,
+    /// and a name outside it is not highlighted. Kills: a grammar left out of
+    /// the list, an alias listed that no block could use, the list unsorted.
+    #[test]
+    fn the_reported_languages_are_the_ones_highlighted() {
+        let list = highlight_languages();
+        let list = list.as_array().unwrap();
+        let names: Vec<&str> = list.iter().map(|e| e["name"].as_str().unwrap()).collect();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(names, sorted, "sorted by name, each once");
+        assert_eq!(names.len(), Grammar::ALL.len(), "every grammar listed");
+        let h = shared();
+        for e in list {
+            let name = e["name"].as_str().unwrap();
+            let aliases = e["aliases"].as_array().unwrap();
+            for n in std::iter::once(name).chain(aliases.iter().map(|a| a.as_str().unwrap())) {
+                assert_eq!(Grammar::from_name(n).map(Grammar::name), Some(name), "{n}");
+                assert!(
+                    h.highlight(n, "x").is_some(),
+                    "{n} is listed, so it is highlighted"
+                );
+            }
+        }
+        for n in ["org", "example", "emacs-lisp", "text"] {
+            assert!(!names.contains(&n), "{n}");
+            assert!(
+                h.highlight(n, "x").is_none(),
+                "{n} is not listed, so not highlighted"
+            );
+        }
+    }
 }

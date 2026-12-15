@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.307"
+version = "0.14.312"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -77,6 +77,7 @@ sha1_smol = "1"
 # `mae-daemon backup`: the archive format. No xattr feature: entries are
 # plain regular files written and read by this binary alone.
 tar = { version = "0.4", default-features = false }
+age = { version = "=0.13.0", default-features = false, features = ["legacy"] } # in-process encryption of whole-instance backups (backup/crypt.rs)
 hex = "0.4"
 iroh = "1.0.0"
 data-encoding = "2"
