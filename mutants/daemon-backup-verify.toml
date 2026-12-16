@@ -169,3 +169,20 @@ ref = "an archive file named like a sidecar is never installed"
 file = "daemon/src/backup/install.rs"
 find = '''        if let Some(sfx) = REFUSED_SUFFIXES.iter().find(|x| name.contains(*x)) {'''
 replace = '''        if let Some(sfx) = REFUSED_SUFFIXES[..0].iter().find(|x| name.contains(*x)) {'''
+
+[[mutant]]
+id = "daemon-backup-verify/blobs-snapshotted-before-the-collab-store"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_blob_database_is_snapshotted_after_every_store_that_can_name_a_blob)"
+ref = "the blob database is staged after every store that can name a blob"
+[[mutant.edit]]
+file = "daemon/src/backup/create.rs"
+find = '''    out.extend(side_files(config, &data_dir));
+    out.extend(super::blobs::db_source(
+        &config.instance_paths().collab_data_dir,
+    ));'''
+replace = '''    out.extend(super::blobs::db_source(
+        &config.instance_paths().collab_data_dir,
+    ));
+    out.extend(side_files(config, &data_dir));'''

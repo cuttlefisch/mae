@@ -225,3 +225,29 @@ async fn a_mapping_grants_nothing_in_a_kb_the_daemon_does_not_own() {
         assert_eq!(my_kbs(&w, &alice).await.0, vec!["kb-open"], "{source}");
     }
 }
+
+/// A browser gateway lets a claim-only reader (no binding, no key) read a
+/// read-only KB's working copy only once `kb/query.capabilities` answers
+/// `read_only: true` to that reader's own token. The control: before the KB
+/// is made read-only the same call answers `false`. `list` and `get` read the
+/// working copy with no view, and a KB the reader's groups do not map is
+/// refused, not described.
+#[tokio::test]
+async fn a_claim_reader_is_told_a_read_only_kb_is_read_only() {
+    let w = world().await;
+    let alice = w.token("alice", json!(["readers"]));
+    let caps = |kb: &str| json!({"kb_id": kb});
+    let before = call(&w.store, &alice, "kb/query.capabilities", caps("kb-open")).await;
+    assert_eq!(before["result"]["read_only"], false, "{before}");
+    w.store
+        .set_kb_read_only("kb-open", true, "operator")
+        .await
+        .unwrap();
+    let after = call(&w.store, &alice, "kb/query.capabilities", caps("kb-open")).await;
+    assert_eq!(after["result"]["read_only"], true, "{after}");
+    assert!(read(&get(&w, &alice, "kb-open").await));
+    let list = call(&w.store, &alice, "kb/query.list", caps("kb-open")).await;
+    assert!(list["result"].to_string().contains(NODE), "{list}");
+    let other = call(&w.store, &alice, "kb/query.capabilities", caps("kb-other")).await;
+    assert!(refused(&other), "{other}");
+}
