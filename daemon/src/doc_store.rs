@@ -2806,6 +2806,10 @@ pub use review_freeze::{FreezeError, Frozen};
 mod replace_race_tests;
 
 #[cfg(test)]
+#[path = "doc_store_d2_writers_tests.rs"]
+mod d2_writers_tests;
+
+#[cfg(test)]
 #[path = "doc_store_rollback_tests.rs"]
 mod rollback_tests;
 
