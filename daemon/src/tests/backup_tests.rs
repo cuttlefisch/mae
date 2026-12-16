@@ -473,6 +473,43 @@ fn a_backup_carries_every_rowed_blob_and_nothing_else_of_the_blob_store() {
     assert!(!restored.join(TMP_DIR).exists());
 }
 
+/// ADR-115 D1: a node names an attachment only after the attachment's row is
+/// committed, so the blob database is snapshotted AFTER every database that
+/// can name a blob (the collab store holds the node documents and their
+/// attachment maps). Then every name in the archive's collab store has its
+/// blob in the archive. Reordered, a node written between the two snapshots
+/// would restore naming a blob the archive lacks, and nothing else would say
+/// so: the manifest lists files in the order they were staged.
+#[test]
+fn the_blob_database_is_snapshotted_after_every_store_that_can_name_a_blob() {
+    use mae_daemon::blob_store::{BlobStore, DB_FILE, DIR};
+    let f = fixture();
+    BlobStore::open(&f.config.instance_paths().collab_data_dir.join(DIR)).unwrap();
+    let archive = f.root.join("out/backup.tar");
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    backup::run_create(&f.config, &archive).unwrap();
+    let dir = f.root.join("restored");
+    backup::run_restore(&archive, &dir).unwrap();
+
+    let m = read_manifest(&dir);
+    let at = |path: &str| m.files.iter().position(|e| e.path == path);
+    // The controls: each file the order is about is in the backup.
+    let blobs = at(&format!("collab/{DIR}/{DB_FILE}")).expect("the blob database");
+    let collab = at("collab/state.db").expect("the collab store");
+    let stores: Vec<usize> = (0..m.files.len())
+        .filter(|&i| m.files[i].path.starts_with("stores/"))
+        .collect();
+    assert_eq!(stores.len(), 3, "{:?}", m.files);
+    assert!(
+        collab < blobs,
+        "collab store at {collab}, blob database at {blobs}"
+    );
+    assert!(
+        stores.iter().all(|&i| i < blobs),
+        "{stores:?} before {blobs}"
+    );
+}
+
 /// A writer committing one row per transaction to `path` until told to stop,
 /// with automatic checkpoints off: every commit stays in the WAL, as every
 /// commit since the last automatic checkpoint does on a running daemon. The
