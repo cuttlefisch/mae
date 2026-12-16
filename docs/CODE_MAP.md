@@ -349,6 +349,7 @@ Source: `shared/kb/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `activity` | mod |
+| `adr_digest` | mod |
 | `adr_kb` | mod |
 | `adr_parse` | mod |
 | `backup` | mod |

@@ -754,14 +754,14 @@ pub(super) fn kb_property_tool_definitions() -> Vec<ToolDefinition> {
 fn kb_reimport_def() -> ToolDefinition {
     ToolDefBuilder::new(
         "kb_reimport",
-        "Re-import a registered file-source KB from its org directory. This is a RECOVERY step, not routine: an editor that watches the KB (kb_sync_status `watcher_attached`, or this result's `watched`) already picks up file edits. Re-import when the editor does not watch it, or after git checkout/pull/rebase/revert (an incremental run skips files whose bytes match the last import). Both modes block the editor while they run. Result: `mode` (\"full\"/\"incremental\"; \"none\" when the store could not be opened and only an in-memory import ran); `watched`; `files_seen` (every .org file found); `files_reparsed` (files parsed this run that yielded at least one id); `files_unchanged` (skipped by content hash, incremental only); `nodes_imported` = nodes from files not imported before, `nodes_rewritten` = nodes from files imported before (in full mode, every such node, changed or not); `nodes_removed` (full mode only); `links_created` counts the links in parsed nodes, not new links.",
+        "Re-import a registered file-source KB from its org directory. This is a RECOVERY step, not routine: an editor that watches the KB (kb_sync_status `watcher_attached`, or this result's `watched`) already picks up file edits. Re-import when the editor does not watch it, or after git checkout/pull/rebase/revert (an incremental run skips files whose bytes match the last import). Both modes block the editor while they run. Result: `mode` (\"full\"/\"sync\"/\"incremental\"; \"none\" when the store could not be opened and only an in-memory import ran); `watched`; `files_seen` (every .org file found); `files_reparsed` (files parsed this run that yielded at least one id); `files_unchanged` (skipped by content hash, incremental only); `nodes_imported` = nodes from files not imported before, `nodes_rewritten` = nodes from files imported before (in full mode, every such node, changed or not); `nodes_removed` (full mode only); `links_created` counts the links in parsed nodes, not new links.",
     )
     .prop("name", "string", "Name or UUID of the instance to reimport")
     .prop_enum(
         "mode",
         "string",
-        "Ingest mode (default: full). \"incremental\" re-parses only files whose content hash changed since the last import and never removes nodes: fast, and enough after edits that deleted no file. \"full\" re-parses every file and removes the nodes of deleted files: use it after checkout/pull/rebase/revert or an ingestion-logic change.",
-        ["full", "incremental"],
+        "Ingest mode (default: full). \"incremental\" re-parses only files whose content hash changed since the last import and never removes nodes: fast, and enough after edits that deleted no file. \"sync\" re-parses only changed files and removes the nodes of deleted files: incremental's cost with full's removals, but an unchanged file is not re-derived. \"full\" re-parses every file and removes the nodes of deleted files: use it after checkout/pull/rebase/revert or an ingestion-logic change. Any other value is refused.",
+        ["full", "sync", "incremental"],
     )
     .required(["name"])
     .permission(PermissionTier::Shell)

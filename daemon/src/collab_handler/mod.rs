@@ -49,6 +49,7 @@ mod kb_share_ownership;
 mod method_authz;
 mod refusal;
 mod sync_methods;
+pub mod write_record;
 
 pub(crate) use access::*;
 pub use access::{kb_membership_source, roster_only_members_report, MembershipSource};
@@ -419,6 +420,17 @@ async fn run_session<R, W>(
     // Track which docs this session has interacted with for disconnect cleanup.
     let mut session_docs: HashSet<String> = HashSet::new();
 
+    // ADR-120 D6: this session's writes, when its transport records them
+    // (`/ws`), and the tick that closes spans that have run their period.
+    let mut write_record = governor
+        .as_mut()
+        .and_then(governor::SessionGovernor::take_write_record);
+    let mut span_tick = write_record.as_ref().map(|w| {
+        let mut t = tokio::time::interval(w.tick_every());
+        t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        t
+    });
+
     // Create a dummy tool channel — the state server has no editor tools,
     // but handle_request needs one for the type signature.
     let (tool_tx, mut tool_rx) = mpsc::channel::<McpToolRequest>(16);
@@ -574,6 +586,20 @@ async fn run_session<R, W>(
                     continue;
                 }
 
+                // ADR-120 D6: a write's span opens, committed, before it is
+                // applied; a write the record cannot take is not applied.
+                let write_op = match write_record {
+                    Some(_) if is_doc => write_record::WriteRecorder::classify(&msg),
+                    _ => None,
+                };
+                if let (Some(w), Some(op)) = (write_record.as_mut(), write_op.as_ref()) {
+                    if w.before(op, &doc_store).await.is_err() {
+                        let resp = write_record::WriteRecorder::unavailable(op.id.clone());
+                        if governor::write_json(&mut writer, &resp, write_timeout).await.is_err() { break; }
+                        continue;
+                    }
+                }
+
                 let mut response = if is_doc {
                     let (_, groups) = governor::SessionGovernor::sign_in_groups(governor.as_ref());
                     handle_doc_request_inner(&msg, &doc_store, quota.as_ref(), &broadcaster, start_time, session_id, auth_label.as_deref(), auth_principal.as_deref(), &groups, auth_pubkey.as_ref(), &mut session_docs, transport, reply_bound, artifact_store.as_ref(), kb_query_limits, self_issue.clone()).await
@@ -583,10 +609,28 @@ async fn run_session<R, W>(
                     ).await
                 };
 
+                // The write's event is recorded before its answer is sent.
+                if let (Some(w), Some(op)) = (write_record.as_mut(), write_op.as_ref()) {
+                    if w.after(op, &response, &doc_store).await.is_err() {
+                        response = write_record::WriteRecorder::unavailable(op.id.clone());
+                    }
+                }
+
                 augment_initialize(&msg, &mut response, &broadcaster, session_id, request_cap, reply_bound);
                 if governor::write_json(&mut writer, &response, write_timeout).await.is_err() {
                     warn!(session = session_id, "write error; closing client");
                     break;
+                }
+            }
+
+            _ = async {
+                match span_tick.as_mut() {
+                    Some(t) => { t.tick().await; }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                if let Some(w) = write_record.as_mut() {
+                    w.close_aged(&doc_store).await;
                 }
             }
 
@@ -614,6 +658,11 @@ async fn run_session<R, W>(
                 }
             }
         }
+    }
+
+    // ADR-120 D6: the session's open spans close with it.
+    if let Some(w) = write_record.as_mut() {
+        w.close_all(&doc_store).await;
     }
 
     // Track client disconnect for all docs this session touched.

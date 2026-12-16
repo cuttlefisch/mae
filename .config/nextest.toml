@@ -158,6 +158,15 @@ test-group = "kb-ops-filesystem-watchers"
 # Do not re-add a retry here without first showing the test is non-deterministic
 # again -- a retry on this test buys a green run, not a working guard.
 
+[[profile.default.overrides]]
+filter = 'package(mae-shell)'
+# #1265: a terminal test that blocks outside its own bounded waits (each is
+# 30 s, `mae_mcp::ready`) once held CI's test job until its 30-minute step
+# limit, and nothing named where. A terminal test takes 1 to 2 s (the one that
+# waits out the 5 s hangup grace, a few more); past 3 x 60 s it is hung:
+# nextest kills it, reports `TIMEOUT [` with its name, and the job goes on.
+slow-timeout = { period = "60s", terminate-after = 3 }
+
 # The profile mae-mutate runs every test under (mutants/runners.toml passes
 # `--profile mutate`). A mutant can make a guarding test HANG instead of fail;
 # without a limit it held a queue slot until the job time limit. nextest

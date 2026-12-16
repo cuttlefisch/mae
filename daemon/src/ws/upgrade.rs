@@ -50,6 +50,9 @@ pub(super) struct SessionAuth {
     /// what a draft-read grant by group is decided against (ADR-113
     /// Amendment 6). A renewal replaces them.
     pub groups: Vec<String>,
+    /// `principal.kind` for the activity record (ADR-120 D2): the session's
+    /// writes are recorded under it.
+    pub actor: mae_daemon::activity::event::ActorKind,
 }
 
 impl SessionAuth {
@@ -223,6 +226,7 @@ async fn bearer_auth(
 ) -> Result<SessionAuth, Refusal> {
     let vp = bearer_principal(token, listener).await?;
     Ok(SessionAuth {
+        actor: crate::oauth_activity::actor_kind(&vp),
         groups: sign_in_groups(&vp),
         deadline: credential::session_deadline(&vp, listener),
         issuer: vp.issuer,
@@ -280,6 +284,7 @@ pub(super) async fn spend_ticket(
         principal: g.principal,
         origin: g.origin,
         groups: g.groups,
+        actor: g.actor,
     })
 }
 
@@ -433,13 +438,14 @@ async fn upgrade(
     }
     // ADR-120 D4: the connection's own session id, which the upgrade's
     // response carries and its later events use.
-    let _connection = crate::oauth_activity::connection_opened();
+    let connection = crate::oauth_activity::connection_opened();
     let on_upgrade = hyper::upgrade::on(&mut req);
     tokio::spawn(super::session::run(
         on_upgrade,
         auth,
         Arc::clone(listener),
         conn,
+        connection,
     ));
     switching_protocols(&key)
 }

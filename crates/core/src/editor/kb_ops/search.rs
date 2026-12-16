@@ -374,27 +374,30 @@ impl Editor {
                         .unwrap_or_default(),
                 };
                 let ids = match self.kb.instances.get_mut(&uuid) {
-                    Some(kb) => kb.ingest_org_file(path),
+                    Some(kb) => match kb.try_ingest_org_file(path) {
+                        Ok(ids) => ids,
+                        // An unread file is not a file that declares nothing.
+                        Err(_) => return,
+                    },
                     None => return,
                 };
-                // Retract ids this path no longer produces (e.g. an in-place `:ID:`
+                // Ids this path no longer produces (e.g. an in-place `:ID:`
                 // edit followed by a save) — same class of fix as the watcher path.
-                for old_id in prev_ids.iter().filter(|id| !ids.contains(id)) {
-                    if let Some(kb) = self.kb.instances.get_mut(&uuid) {
-                        kb.remove(old_id);
-                    }
-                    self.kb_persist_instance_delete(&uuid, old_id);
-                }
+                let mut dropped: Vec<String> = prev_ids
+                    .into_iter()
+                    .filter(|id| !ids.contains(id))
+                    .collect();
                 // Phase 0b: persist the reimported nodes to the durable instance
                 // store — parity with the watcher drain (0a); otherwise a save-driven
                 // reimport is lost on restart.
-                self.kb_persist_file_ingest(&uuid, path, &ids);
+                dropped.extend(self.kb_persist_file_ingest(&uuid, path, &ids));
                 // Keep the watcher's own path->ids map in sync too, so a subsequent
                 // watcher-driven event for this same path diffs against the truth
                 // rather than a stale pre-save mapping.
                 if let Some(w) = self.kb.watchers.get(&uuid) {
                     w.record_ids(path, ids);
                 }
+                self.kb_retract_unless_declared(&uuid, dropped);
                 return;
             }
         }

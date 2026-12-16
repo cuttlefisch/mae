@@ -10,6 +10,8 @@ mod introspect;
 pub(crate) mod kb;
 mod kb_export_html;
 #[cfg(test)]
+mod kb_reimport_mode_tests;
+#[cfg(test)]
 mod kb_scope_tests;
 #[cfg(test)]
 mod kb_target_tests;

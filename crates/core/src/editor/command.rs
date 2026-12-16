@@ -316,12 +316,22 @@ impl Editor {
             }
             "kb-reimport" => {
                 match args.map(str::trim).filter(|s| !s.is_empty()) {
-                    None => self.set_status("Usage: :kb-reimport <name> [full|incremental]"),
+                    None => self.set_status("Usage: :kb-reimport <name> [full|sync|incremental]"),
                     Some(args_str) => {
                         let parts: Vec<&str> = args_str.splitn(2, ' ').collect();
                         let name = parts[0];
-                        let mode = parts.get(1).map(|m| mae_kb::IngestMode::from_str_lossy(m));
-                        self.kb_reimport(name, mode);
+                        // An unknown mode is refused before anything is read or
+                        // written, never run as `Full` (#1281).
+                        match parts
+                            .get(1)
+                            .map(|m| mae_kb::IngestMode::parse(m))
+                            .transpose()
+                        {
+                            Ok(mode) => {
+                                self.kb_reimport(name, mode);
+                            }
+                            Err(e) => self.set_status(format!("kb-reimport: {e}")),
+                        }
                     }
                 }
                 true

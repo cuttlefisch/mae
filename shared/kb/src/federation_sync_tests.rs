@@ -243,20 +243,10 @@ fn sync_keeps_an_id_whose_record_went_with_a_deleted_copy() {
     let store = crate::CozoKbStore::open_mem().unwrap();
     ingest(org.path(), &store, IngestMode::Full);
 
-    // Whichever order the walk took, one file holds the record and the
-    // other does not: delete the one that holds it.
-    let holds = |f: &str| {
-        let key = p(f).to_string_lossy().into_owned();
-        store
-            .get_source_file_node_ids(&key)
-            .unwrap()
-            .contains(&"n:shared".to_string())
-    };
-    let (owner, survivor) = match (holds("copies/n.org"), holds("notes/n.org")) {
-        (true, false) => ("copies", "notes"),
-        (false, true) => ("notes", "copies"),
-        other => panic!("the fixture lost its shape, records are {other:?}"),
-    };
+    // A store written before records listed duplicates: the copy, reached
+    // first, holds the record and the note does not. Delete the copy.
+    old_store_shape(&org, &store, &["copies/n.org", "notes/n.org"], "n:shared");
+    let (owner, survivor) = ("copies", "notes");
     std::fs::remove_dir_all(p(owner)).unwrap();
     let report = ingest(org.path(), &store, IngestMode::Sync);
 
@@ -272,6 +262,26 @@ fn sync_keeps_an_id_whose_record_went_with_a_deleted_copy() {
     let fresh = crate::CozoKbStore::open_mem().unwrap();
     ingest(org.path(), &fresh, IngestMode::Full);
     assert_eq!(contents(&store), contents(&fresh), "Sync and Full disagree");
+}
+
+/// Leave `id` on the record of `files[0]` only, as a store written before
+/// records listed duplicates holds it: there, a file's record listed only the
+/// ids it claimed first. Deletes nothing. `AtRisk` exists for these stores.
+pub(super) fn old_store_shape(org: &TempDir, store: &crate::CozoKbStore, files: &[&str], id: &str) {
+    for f in &files[1..] {
+        let file = org.path().join(f);
+        let key = file.to_string_lossy();
+        let ids: Vec<String> = store
+            .get_source_file_node_ids(&key)
+            .unwrap()
+            .into_iter()
+            .filter(|i| i != id)
+            .collect();
+        let hash = store.get_source_file_hash(&key).unwrap().expect("tracked");
+        store
+            .record_source_file_deferred(&key, &hash, source_mtime_secs(&file), &ids)
+            .unwrap();
+    }
 }
 
 /// Delete the file the shared id is recorded against; return the survivors.
@@ -314,6 +324,7 @@ fn sync_removes_nothing_while_a_listed_file_cannot_be_read() {
     std::fs::write(org.path().join("gone.org"), note("n:gone", "g")).unwrap();
     let store = crate::CozoKbStore::open_mem().unwrap();
     ingest(org.path(), &store, IngestMode::Full);
+    old_store_shape(&org, &store, &files, "n:shared");
     let survivor = delete_owner_of(&org, &store, &files, "n:shared").remove(0);
     std::fs::remove_file(org.path().join("gone.org")).unwrap();
     let text = std::fs::read(org.path().join(&survivor)).unwrap();
@@ -348,6 +359,7 @@ fn sync_keeps_a_shared_id_two_survivors_declare_and_skips_unrelated_files() {
     std::fs::write(org.path().join("unrelated.org"), note("n:unrelated", "u")).unwrap();
     let store = crate::CozoKbStore::open_mem().unwrap();
     ingest(org.path(), &store, IngestMode::Full);
+    old_store_shape(&org, &store, &files, "n:shared");
     let survivors = delete_owner_of(&org, &store, &files, "n:shared");
     let report = ingest(org.path(), &store, IngestMode::Sync);
 
@@ -369,7 +381,34 @@ fn sync_keeps_a_shared_id_two_survivors_declare_and_skips_unrelated_files() {
         .collect();
     assert_eq!(
         recorded,
-        ["n:shared"],
-        "exactly one survivor holds the record"
+        ["n:shared", "n:shared"],
+        "every survivor's record lists the id it declares"
     );
+}
+
+/// #1281: every mode a caller can name parses to that mode, and anything else
+/// is refused with the valid values named. The lossy parser this replaced ran
+/// `Full` for `"sync"` and for any typo, so the cases that matter are exactly
+/// `"sync"` and the unknown ones: each must NOT come back as `Full`.
+#[test]
+fn ingest_mode_parse_is_strict() {
+    for (input, want) in [
+        ("full", "Full"),
+        ("FULL", "Full"),
+        (" full ", "Full"),
+        ("sync", "Sync"),
+        ("Sync", "Sync"),
+        ("incremental", "Incremental"),
+        ("incr", "Incremental"),
+    ] {
+        let got = IngestMode::parse(input).unwrap_or_else(|e| panic!("{input:?}: {e}"));
+        assert_eq!(format!("{got:?}"), want, "{input:?}");
+    }
+    for bad in ["", "fulll", "syncs", "fast", "none", "full sync"] {
+        let err = IngestMode::parse(bad).expect_err(bad);
+        assert!(
+            err.contains("full, sync or incremental"),
+            "{bad:?}: the refusal must name the valid modes, got {err:?}"
+        );
+    }
 }

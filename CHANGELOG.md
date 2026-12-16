@@ -2,10 +2,135 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.320] - 2026-12-16
+
+
+
+
+### Testing
+
+- A missing KB answers kb/query as not_member ([b919c63](https://github.com/cuttlefisch/mae/commit/b919c63b1f4b20baf30e50fc0fb5ec20f9824cc7))
+- The stranger test reads first, so it cannot pass on an empty store ([795a7a7](https://github.com/cuttlefisch/mae/commit/795a7a77c93aa31bd2c26cc21967dd911372fdfd))
+
+### Kb/query
+
+- A stranger cannot tell a missing KB from one they cannot read ([d6e3790](https://github.com/cuttlefisch/mae/commit/d6e37903f615403d9ce2450eb754c62b3c8a69ca))
+
+### Mutants
+
+- Retarget two anchors at the reflowed reader check ([ec7aa80](https://github.com/cuttlefisch/mae/commit/ec7aa80267e585d689208390302ba8b35fe444da))
+
+## [0.14.319] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.319 ([ea7f1dd](https://github.com/cuttlefisch/mae/commit/ea7f1dda62de10a4aa7e013ef85cc8b515a36794))
+
+### Kb
+
+- A reimport runs the mode it names, or refuses (#1281) ([5c52bb7](https://github.com/cuttlefisch/mae/commit/5c52bb763be8b14577b6264f0118e9374ebd0ba7))
+
+## [0.14.318] - 2026-12-15
+
+
+
+
+### Features
+
+- *(daemon)* The activity record as JSON lines for a log store ([f4639dd](https://github.com/cuttlefisch/mae/commit/f4639ddb3833ab75e7957c8672cd65f63043fd97))
+- *(daemon)* Record what a /ws session writes (ADR-120 D6) ([bc7f1a9](https://github.com/cuttlefisch/mae/commit/bc7f1a9a247248a9f892dd7151429bba9750398c))
+
+### Bug Fixes
+
+- *(daemon)* Key /ws write spans on the written doc; bound spans and the sink ([02d938d](https://github.com/cuttlefisch/mae/commit/02d938ddc927481599b5bf1f32286b36d86f7095))
+
+### Miscellaneous
+
+- Bump version to 0.14.318 ([1147ef7](https://github.com/cuttlefisch/mae/commit/1147ef7e72da7bc227132c1f55d8db012dfae817))
+
+### Activity
+
+- Key a collection write on its collection; never hold a long key ([9b26bf0](https://github.com/cuttlefisch/mae/commit/9b26bf00001ecc34069edafc2ea57f8033f68a30))
+
+## [0.14.317] - 2026-12-15
+
+
+
+
+### Performance
+
+- Measure kb/query.search against generated KBs of varied shape ([78a50c1](https://github.com/cuttlefisch/mae/commit/78a50c14b37041d98cace3e19b0452e01fce6e1e))
+
+### Documentation
+
+- How kb/query.search scales, and why its bound stays at 10,000 (#1229) ([0c2c523](https://github.com/cuttlefisch/mae/commit/0c2c52387d5ef0f813d6745bc19bc9ad9df23fda))
+- ADR-126, PDF rendering in a separate, sandboxed mae-render styled by configuration ([9e4681d](https://github.com/cuttlefisch/mae/commit/9e4681d6147d0a9e82435e61f9168d6ab7ced3dd))
+- ADR-126 takes its first review ([33ddd4c](https://github.com/cuttlefisch/mae/commit/33ddd4c276d1ff9cfd5d0f5fac59f4cc59978d1a))
+- ADR-126 D4 says what happens on a kernel without Landlock ([b512617](https://github.com/cuttlefisch/mae/commit/b51261729360d2af8eb56d45a309e26b50864165))
+- ADR-126 D4 refuses every socket family, AF_UNIX included ([3792523](https://github.com/cuttlefisch/mae/commit/3792523db6abf1c633e1d57995093f73774e6b98))
+- ADR-126 D4 reads the Landlock ABI, not the kernel's version line ([6f0b10a](https://github.com/cuttlefisch/mae/commit/6f0b10a22ba3622979d015005eba2817a951e148))
+- ADR-126 D6 checks hyphenation by a positive marker, on the operator's side ([2ee02fc](https://github.com/cuttlefisch/mae/commit/2ee02fcf73c5c4fa0c09171789f7341c89bdbe5a))
+
+### Miscellaneous
+
+- Bump version to 0.14.317 ([83d4995](https://github.com/cuttlefisch/mae/commit/83d49954ee9f006a98dc81ed9c9d61b58c7861d6))
+
+### Adr-kb
+
+- Pin the ADR store's content, prose included (ADR-059 Amendment 1) ([5107be2](https://github.com/cuttlefisch/mae/commit/5107be26ac5cc82d1ac6ab32ba61c7c04f079009))
+
+### Daemon
+
+- The search index cache keeps what it can hold (#1259) ([c519a22](https://github.com/cuttlefisch/mae/commit/c519a229a24f439368c3daa666ff8355b0e78306))
+
+### Mutants
+
+- A runner for mutants of files read at run time ([9d2419e](https://github.com/cuttlefisch/mae/commit/9d2419e1959ba1640502ee728e36d08d895d4c2e))
+
+## [0.14.316] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.316 ([96023c9](https://github.com/cuttlefisch/mae/commit/96023c942cad5910071594e15c355be8ae502f3b))
+
+### Kb
+
+- Delete a node for a file only when no file declares its id ([926cf6b](https://github.com/cuttlefisch/mae/commit/926cf6b6018a87679bdab8715c33e28035b1b9f4))
+- The editor keeps ids live records list before reading the KB ([52ec017](https://github.com/cuttlefisch/mae/commit/52ec01725300e74f5daebcfe4a111f69de693371))
+- A pass takes a dropped id's text from a file that declares it ([91bbc21](https://github.com/cuttlefisch/mae/commit/91bbc21e1b27f4e60cfd05a284c9389c5dca3d66))
+- Count unreadable watcher events; editor tests wait on markers ([65684bc](https://github.com/cuttlefisch/mae/commit/65684bca7470af2fb04ad3b961a74c8fa510552f))
+- Keep the activity buffer's stats list as it was; introspect shows the new counter ([ab24313](https://github.com/cuttlefisch/mae/commit/ab24313bcfcd0fc95a13eac6cdf5d2df1952e07e))
+- Take a node's text without recording a file that changed ([e2c3074](https://github.com/cuttlefisch/mae/commit/e2c3074de7a49f8de5832ac209d8fde0187ec8d8))
+- Compare record paths by component in the retract tests ([e05f76e](https://github.com/cuttlefisch/mae/commit/e05f76e7df374c94620e5dc76fd2e06ec332c4f1))
+
+## [0.14.315] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.315 ([5055377](https://github.com/cuttlefisch/mae/commit/505537790d65055baaa54274e07e7e1fd484a743))
+
+### Shell
+
+- Dropping a terminal never waits on its child (#1265) ([06b01cf](https://github.com/cuttlefisch/mae/commit/06b01cf0e20ce650d3395f86a7e86501d06513f9))
+- Guard the teardown test's cleanup kill; name the reaped-child test for what it checks ([914ed27](https://github.com/cuttlefisch/mae/commit/914ed2701455c0267064727c39c135f662fa9f47))
+
 ## [0.14.314] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.314 ([165f837](https://github.com/cuttlefisch/mae/commit/165f83793e4c310340a30e7c4266313d1a54315d))
 
 ### Kb
 

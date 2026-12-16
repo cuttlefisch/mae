@@ -194,3 +194,31 @@ fn a_document_holds_private_text_by_name_tag_or_any_note() {
         );
     }
 }
+
+/// Every ingest site records a node's file through `from_file`, which marks a
+/// note from a `*.private.org` file; one that sets `source_file` itself stores
+/// that note unmarked. A merge once brought in such a site
+/// (`take_text_from`), so the ingest modules are held to it here.
+#[test]
+fn ingest_sets_a_nodes_file_only_through_from_file() {
+    let sources = [
+        ("federation.rs", include_str!("federation.rs")),
+        ("kb_build.rs", include_str!("kb_build.rs")),
+        ("org_ingest.rs", include_str!("org_ingest.rs")),
+        (
+            "continuations.rs",
+            include_str!("cozo_store/continuations.rs"),
+        ),
+        ("drawer_pass.rs", include_str!("cozo_store/drawer_pass.rs")),
+        (
+            "typed_repair.rs",
+            include_str!("cozo_store/typed_repair.rs"),
+        ),
+    ];
+    for (name, src) in sources {
+        assert!(
+            !src.contains(".source_file = Some("),
+            "{name} sets source_file itself; use privacy::from_file"
+        );
+    }
+}

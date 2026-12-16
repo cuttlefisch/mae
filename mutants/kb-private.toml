@@ -350,3 +350,16 @@ ref = "a body under the window run is matched whole (review finding 2)"
 file = "shared/kb/src/privacy_index.rs"
 find = '''                if t.len() < WINDOW_RUN {'''
 replace = '''                if t.len() < SHINGLE {'''
+
+[[mutant]]
+id = "kb-private/take-text-unmarked"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(ingest_sets_a_nodes_file_only_through_from_file)"
+ref = "every ingest site records a node's file through privacy::from_file"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    for mut node in nodes.into_iter().filter(|n| wanted.contains(&n.id)) {
+        crate::privacy::from_file(&mut node, path);'''
+replace = '''    for mut node in nodes.into_iter().filter(|n| wanted.contains(&n.id)) {
+        node.source_file = Some(path.to_path_buf());'''
