@@ -313,6 +313,7 @@ impl CozoKbStore {
             path,
             #[cfg(feature = "storage-sqlite")]
             checkpointer,
+            generation: Default::default(),
         };
         store.ensure_schema()?;
         // The pass runs after the creation lock is released (other openers
@@ -331,6 +332,7 @@ impl CozoKbStore {
             path: PathBuf::from(":memory:"),
             #[cfg(feature = "storage-sqlite")]
             checkpointer: None,
+            generation: Default::default(),
         };
         store.ensure_schema()?;
         store.ensure_derivation_current()?;

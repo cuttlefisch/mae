@@ -156,13 +156,15 @@ impl Editor {
                 Ok(()) => self.set_status("Won't ask again for this project's KB"),
                 Err(e) => self.set_status(format!("KB decline-provisioning error: {e}")),
             },
-            "kb-insert-link" => {
-                let nodes = self.kb_all_node_pairs();
-                self.command_palette = Some(
-                    crate::command_palette::CommandPalette::for_kb_insert_link(&nodes),
-                );
-                self.set_mode(Mode::CommandPalette);
-            }
+            "kb-insert-link" => match self.kb_link_candidates() {
+                Ok(nodes) => {
+                    self.command_palette = Some(
+                        crate::command_palette::CommandPalette::for_kb_insert_link(&nodes),
+                    );
+                    self.set_mode(Mode::CommandPalette);
+                }
+                Err(e) => self.set_status(format!("KB insert-link: private notes unreadable: {e}")),
+            },
             "kb-delete" => {
                 self.set_mode(Mode::Command);
                 self.vi.command_line = "kb-delete ".to_string();

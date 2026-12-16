@@ -208,7 +208,15 @@ impl CozoKbStore {
             .ok_or_else(|| KbStoreError::NotFound(id.to_string()))?;
         node.title = title;
         node.body = body;
+        // A restore never removes the private tag: privacy is not versioned
+        // content, as the properties a restore leaves alone are not, and
+        // this path does not pass the write path's unmarking check.
+        let tagged = |t: &String| t.eq_ignore_ascii_case(crate::privacy::PRIVATE_TAG);
+        let keep_private = node.tags.iter().any(tagged) && !tags.iter().any(tagged);
         node.tags = tags;
+        if keep_private {
+            node.tags.push(crate::privacy::PRIVATE_TAG.to_string());
+        }
         node.todo_state = todo_state;
         node.priority = priority;
 

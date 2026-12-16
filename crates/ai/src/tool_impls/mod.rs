@@ -120,4 +120,7 @@ pub fn resolve_buffer_idx(editor: &Editor, args: &serde_json::Value) -> Result<u
 mod kb_property_tests;
 
 #[cfg(test)]
+mod privacy_canary_tests;
+
+#[cfg(test)]
 mod kb_anchor_tests;

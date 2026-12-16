@@ -526,6 +526,10 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
                 .push((kb_id, node_id, title, add));
             continue;
         }
+        // C1: a private note is never listed (`kb_ops::private_outbound`).
+        if add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {
+            continue;
+        }
         tracing::debug!(target: "kb_sync", kb_id = %kb_id, node_id = %node_id, add, "drain: send kb/collection_node");
         // #156 F5: never write a cleartext node title into the manifest of an E2e KB —
         // the key-blind daemon/relay stores the manifest in the clear and would read it.
@@ -570,6 +574,10 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
         if hold.refuses(editor, &pu.kb_id) {
             continue;
         }
+        // C1: a private note's row stays queued, unsent.
+        if !private_gate(editor, collab_tx, &pu.kb_id, &pu.node_id) {
+            continue;
+        }
         // Skip rows already on the wire awaiting the daemon's apply-confirmation.
         if !editor.collab.inflight_kb_updates.insert(pu.rowid) {
             continue;
@@ -609,6 +617,13 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
                 .push((kb_id, node_id, update));
             continue;
         }
+        if !private_gate(editor, collab_tx, &kb_id, &node_id) {
+            editor
+                .collab
+                .pending_kb_updates
+                .push((kb_id, node_id, update));
+            continue;
+        }
         tracing::debug!(target: "kb_sync", kb_id = %kb_id, node_id = %node_id, bytes = update.len(), "drain: send kb/node_update (in-mem)");
         let epoch = editor.collab.kb_epochs.get(&kb_id).copied().unwrap_or(0);
         let e2e = editor
@@ -632,6 +647,42 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
         tracing::debug!(target: "kb_sync", count = in_mem, "drain: flushed in-memory kb updates");
     }
     hold.report(editor);
+}
+
+/// C1 (`kb_ops::private_outbound`): whether an update to `node_id` may be
+/// sent now. A private note's is not; the first time it is seen private its id
+/// is taken out of the daemon's manifest, and a note public again is listed
+/// again before its update goes.
+fn private_gate(
+    editor: &mut Editor,
+    collab_tx: &mpsc::Sender<CollabCommand>,
+    kb_id: &str,
+    node_id: &str,
+) -> bool {
+    use mae_core::editor::PrivateOutbound;
+    let (add, title) = match editor.kb_private_outbound(kb_id, node_id) {
+        PrivateOutbound::Send => return true,
+        PrivateOutbound::Hold { unlist: false } => return false,
+        PrivateOutbound::Hold { unlist: true } => (false, String::new()),
+        PrivateOutbound::Relist { title } => (true, title),
+    };
+    // #156 F5: an E2e manifest carries no cleartext title.
+    let e2e = editor
+        .collab
+        .kb_collection_state
+        .get(kb_id)
+        .is_some_and(|s| kb_collection_is_e2e(s));
+    let cmd = CollabCommand::KbCollectionNode {
+        kb_id: kb_id.to_string(),
+        node_id: node_id.to_string(),
+        title: if e2e { String::new() } else { title },
+        add,
+        epoch: editor.collab.kb_epochs.get(kb_id).copied().unwrap_or(0),
+    };
+    if collab_tx.try_send(cmd).is_err() {
+        warn!("collab command channel full — private-note manifest op dropped");
+    }
+    add
 }
 
 /// Send-time body-format check for one drain (`kb_ops::literal_guard`).
@@ -786,8 +837,13 @@ fn translate_kb_intent(editor: &mut Editor, intent: CollabIntent) -> Option<Coll
             // `name` metadata, which is what a peer shows a human. Duplicate names
             // there are merely confusing, never load-bearing — that separation is
             // the whole of D4.
+            // C1: `to_collection` leaves private notes out; record them as
+            // not listed, so one made public later is listed then.
+            let private = mae_kb::privacy::private_ids(kb);
             match kb.to_collection(&kb_name, &creator, &node_ids) {
                 Ok((coll, node_states)) => {
+                    let unlisted = private.into_iter().map(|id| (kb_id.clone(), id));
+                    editor.collab.kb_unlisted_private.extend(unlisted);
                     let collection_state = coll.encode_state();
                     let node_count = node_states.len();
                     info!(

@@ -196,6 +196,7 @@ Source: `crates/core/src/lib.rs`
 | `editor` | mod |
 | `effect_sandbox` | mod |
 | `permission_tier` | mod |
+| `privacy_guard` | mod |
 | `event_record` | mod |
 | `file_browser` | mod |
 | `file_lock` | mod |
@@ -371,6 +372,8 @@ Source: `shared/kb/src/lib.rs`
 | `node_property` | mod |
 | `org` | mod |
 | `org_ingest` | mod |
+| `privacy` | mod |
+| `privacy_index` | mod |
 | `project_identity` | mod |
 | `resolve` | mod |
 | `store` | mod |
@@ -482,6 +485,7 @@ Source: `shared/mcp/src/lib.rs`
 | `RequesterContext` | struct |
 | `McpToolRequest` | struct |
 | `McpToolResult` | struct |
+| `ToolResultGuard` | trait |
 | `McpServer` | struct |
 | `write_framed` | fn |
 | `tune_request_stream` | fn |

@@ -1,0 +1,365 @@
+# Private notes carry a mark (shared/kb/src/privacy.rs): ingest stamps it on
+# every node of a private file, a store written before the mark gets it from
+# its next ordinary pass (federation.rs, `unstamped`), and an agent may not
+# clear it (crates/core/src/editor/kb_ops/nodes.rs
+# `kb_refuse_agent_unmarking_private`).
+
+[[mutant]]
+id = "kb-private/unstamped-store-trusts-its-rows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_old_store_is_marked_by_its_next_sync_without_a_full)"
+ref = "a store not yet stamped re-reads every file that may be private"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            && !(unstamped && crate::privacy::may_be_private(path, &content))'''
+replace = '''            && !(unstamped && false)'''
+
+[[mutant]]
+id = "kb-private/stamped-despite-an-unread-file"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_pass_that_cannot_read_a_file_leaves_the_store_unstamped)"
+ref = "a pass that could not read a file does not record the stamp"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    if unstamped && unread == 0 {'''
+replace = '''    if unstamped {'''
+
+[[mutant]]
+id = "kb-private/file-name-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_full_pass_marks_the_private_files_nodes_and_no_others)"
+ref = "a *.private.org file's nodes are marked at ingest"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    if path_is_private(path) {
+        mark(node);'''
+replace = '''    if false {
+        mark(node);'''
+
+[[mutant]]
+id = "kb-private/a-typo-reads-as-public"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(any_value_but_public_is_private_and_the_key_is_caseless)"
+ref = "any value of the mark but public is private"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''        k.eq_ignore_ascii_case(VISIBILITY_KEY) && !v.trim().eq_ignore_ascii_case(PUBLIC)'''
+replace = '''        k.eq_ignore_ascii_case(VISIBILITY_KEY) && v.trim().eq_ignore_ascii_case(PRIVATE)'''
+
+[[mutant]]
+id = "kb-private/agent-may-unmark"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_remove_or_change_the_mark)"
+ref = "an agent may not remove or change a private note's mark"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/nodes.rs"
+find = '''        if !self.is_ai_originated_dispatch() || !was_private || now_private {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "kb-private/agent-may-create-over-a-private-note"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_replace_a_private_note_by_creating_over_it)"
+ref = "an agent's create over a private note's id is refused"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/nodes.rs"
+find = '''                mae_kb::privacy::is_private(existing),'''
+replace = '''                { let _ = existing; false },'''
+
+# P2: every MCP tool result passes the editor's PrivacyGuard on its way to an
+# external client (shared/mcp/src/lib.rs `ToolResultGuard`,
+# crates/core/src/privacy_guard.rs, crates/mae/src/privacy_result_guard.rs).
+
+[[mutant]]
+id = "kb-private/guard-never-withholds"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(no_tool_sends_a_private_note_to_a_remote_client)"
+ref = "a result carrying a private note is withheld from a remote client"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''            Ok(ids) if ids.is_empty() => None,'''
+replace = '''            Ok(ids) if ids.is_empty() || true => None,'''
+
+[[mutant]]
+id = "kb-private/unproven-client-counts-as-local"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(only_a_proven_local_provider_counts_as_local)"
+ref = "only a PSK-proven client declaring a local provider is local"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''    psk_authenticated && declared_provider.is_some_and(mae_kb::federation::is_local_provider)'''
+replace = '''    declared_provider.is_some_and(mae_kb::federation::is_local_provider)'''
+
+[[mutant]]
+id = "kb-private/server-skips-the-guard"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_result_the_guard_withholds_never_reaches_the_client)"
+ref = "the MCP server sends what the session's guard decides, never the raw result"
+[[mutant.edit]]
+file = "shared/mcp/src/lib.rs"
+find = '''                        .and_then(|g| g.withhold(&requester, &tool_name, &result.output))'''
+replace = '''                        .and_then(|_g| None::<String>)'''
+
+[[mutant]]
+id = "kb-private/adapter-trusts-every-requester"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(only_a_proven_local_client_gets_a_private_note)"
+ref = "the server's guard passes the requester's own proof to the locality rule"
+[[mutant.edit]]
+file = "crates/mae/src/privacy_result_guard.rs"
+find = '''            requester.psk_authenticated,'''
+replace = '''            true,'''
+
+[[mutant]]
+id = "kb-private/index-never-rebuilt"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "the index is rebuilt when a store it reads is written"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''            .is_some_and(|c| c.built_from == now && c.at.elapsed() < MAX_AGE);'''
+replace = '''            .is_some();'''
+
+[[mutant]]
+id = "kb-private/write-leaves-generation"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "a write through the store moves its generation"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/db.rs"
+find = '''            .fetch_add(1, std::sync::atomic::Ordering::Release);'''
+replace = '''            .load(std::sync::atomic::Ordering::Acquire);'''
+
+[[mutant]]
+id = "kb-private/unstamped-kb-files-unread"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_unstamped_kb_is_checked_against_its_files)"
+ref = "an attached KB not yet stamped is checked against its files"
+[[mutant.edit]]
+file = "crates/core/src/privacy_guard.rs"
+find = '''    if mae_kb::privacy::is_stamped(&s.store).map_err(|e| format!("KB '{}': {e}", s.name))? {'''
+replace = '''    if mae_kb::privacy::is_stamped(&s.store).map_err(|e| format!("KB '{}': {e}", s.name))? || true {'''
+
+[[mutant]]
+id = "kb-private/store-misses-its-marked-rows"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_made_private_after_the_index_was_built_is_withheld)"
+ref = "the store's private rows are what the property rule says"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/private_text.rs"
+find = '''            if !crate::privacy::fields_private(&props, &tags) {'''
+replace = '''            if true {'''
+
+[[mutant]]
+id = "kb-private/tag-alone-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_private_tag_makes_a_node_private_whatever_its_mark)"
+ref = "a private tag makes a node private by itself, for the editor and the daemon alike"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    properties_private(properties) || tags_make_private(tags)'''
+replace = '''    properties_private(properties) || (tags_make_private(tags) && false)'''
+
+[[mutant]]
+id = "kb-private/store-skips-tagged-rows"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_note_tagged_private_is_withheld)"
+ref = "the store's private rows include a node private by its tag alone"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/private_text.rs"
+find = '''                       str_includes(lowercase(tags_json), "private"))"#,'''
+replace = '''                       false)"#,'''
+
+[[mutant]]
+id = "kb-private/link-picker-offers-private"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "kb-insert-link offers a private note only from a private note"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/search.rs"
+find = '''            .filter(|(id, _)| !private.contains(id))'''
+replace = '''            .filter(|_| true)'''
+
+[[mutant]]
+id = "kb-private/every-note-counts-as-private"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "only a private-named or private-tagged file counts as a private note"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/search.rs"
+find = '''        !nodes.is_empty() && nodes.iter().all(mae_kb::privacy::is_private)'''
+replace = '''        true'''
+
+[[mutant]]
+id = "kb-private/picker-skips-the-filter"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_private_note_is_offered_as_a_link_target_only_from_a_private_note)"
+ref = "the kb-insert-link command takes its notes from the filtered list"
+[[mutant.edit]]
+file = "crates/core/src/editor/dispatch/kb.rs"
+find = '''            "kb-insert-link" => match self.kb_link_candidates() {'''
+replace = '''            "kb-insert-link" => match Ok::<_, String>(self.kb_all_node_pairs()) {'''
+
+[[mutant]]
+id = "kb-private/share-carries-private"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_share_carries_no_private_note)"
+ref = "a share neither lists nor encodes a private note (C1)"
+[[mutant.edit]]
+file = "shared/kb/src/lib.rs"
+find = '''.filter(|n| !crate::privacy::is_private(n))'''
+replace = '''.filter(|_| true)'''
+
+[[mutant]]
+id = "kb-private/drain-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "the drain holds a private note's updates (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_kb.rs"
+find = '''        PrivateOutbound::Hold { unlist: false } => return false,'''
+replace = '''        PrivateOutbound::Hold { unlist: false } => return true,'''
+
+[[mutant]]
+id = "kb-private/private-note-stays-listed"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "a shared note made private is taken out of the daemon's manifest (C1)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/private_outbound.rs"
+find = '''                unlist: self.collab.kb_unlisted_private.insert(key),'''
+replace = '''                unlist: !self.collab.kb_unlisted_private.insert(key) && false,'''
+
+[[mutant]]
+id = "kb-private/public-again-not-relisted"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_shared_note_made_private_is_held_and_unlisted_then_relisted_when_public)"
+ref = "a note public again is listed before its held updates go (C1)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/private_outbound.rs"
+find = '''            n if self.collab.kb_unlisted_private.remove(&key) => PrivateOutbound::Relist {'''
+replace = '''            n if false && self.collab.kb_unlisted_private.remove(&key) => PrivateOutbound::Relist {'''
+
+[[mutant]]
+id = "kb-private/created-private-listed"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_note_created_private_is_never_listed)"
+ref = "a manifest add for a private note is not sent (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_kb.rs"
+find = '''        if add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''
+replace = '''        if false && add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''
+
+[[mutant]]
+id = "kb-private/buffer-share-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_is_not_shared)"
+ref = "a buffer holding a private note is not shared as a document (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''            if idx.is_some_and(|i| editor.buffer_holds_private(i)) {'''
+replace = '''            if false && idx.is_some_and(|i| editor.buffer_holds_private(i)) {'''
+
+[[mutant]]
+id = "kb-private/force-sync-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_is_not_shared)"
+ref = "a buffer holding a private note is not force-synced (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''            if held {'''
+replace = '''            if false && held {'''
+
+[[mutant]]
+id = "kb-private/sync-state-given-out"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(a_buffer_holding_a_private_note_gives_out_no_sync_state)"
+ref = "a sync state of a buffer holding a private note is not given out (C1)"
+[[mutant.edit]]
+file = "crates/ai/src/executor/sync_exec.rs"
+find = '''    if editor.buffer_holds_private(idx) {'''
+replace = '''    if false && editor.buffer_holds_private(idx) {'''
+
+[[mutant]]
+id = "kb-private/drain-sends-private-buffer"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_sends_no_update_until_public)"
+ref = "a sync-enabled buffer holding a private note sends no update (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/sync_broadcast.rs"
+find = '''        if mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text()) {'''
+replace = '''        if false && mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text()) {'''
+
+[[mutant]]
+id = "kb-private/file-tag-not-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_document_holds_private_text_by_name_tag_or_any_note)"
+ref = "a #+filetags: line carrying the tag makes a document private"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    file_tag || crate::org_ingest::parse_nodes(text).iter().any(is_private)'''
+replace = '''    crate::org_ingest::parse_nodes(text).iter().any(is_private)'''
+
+[[mutant]]
+id = "kb-private/restore-unmarks"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_restore_keeps_the_private_tag_and_restores_the_rest)"
+ref = "a restore never removes the private tag (review of the private-notes branch, finding 1)"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/versioning.rs"
+find = '''        if keep_private {'''
+replace = '''        if false && keep_private {'''
+
+[[mutant]]
+id = "kb-private/short-body-by-windows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_body_too_short_for_the_window_run_is_found_whole)"
+ref = "a body under the window run is matched whole (review finding 2)"
+[[mutant.edit]]
+file = "shared/kb/src/privacy_index.rs"
+find = '''                if t.len() < WINDOW_RUN {'''
+replace = '''                if t.len() < SHINGLE {'''
+
+[[mutant]]
+id = "kb-private/take-text-unmarked"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(ingest_sets_a_nodes_file_only_through_from_file)"
+ref = "every ingest site records a node's file through privacy::from_file"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''    for mut node in nodes.into_iter().filter(|n| wanted.contains(&n.id)) {
+        crate::privacy::from_file(&mut node, path);'''
+replace = '''    for mut node in nodes.into_iter().filter(|n| wanted.contains(&n.id)) {
+        node.source_file = Some(path.to_path_buf());'''

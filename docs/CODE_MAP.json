@@ -347,6 +347,10 @@
           "kind": "mod"
         },
         {
+          "name": "privacy_guard",
+          "kind": "mod"
+        },
+        {
           "name": "event_record",
           "kind": "mod"
         },
@@ -889,6 +893,14 @@
           "kind": "mod"
         },
         {
+          "name": "privacy",
+          "kind": "mod"
+        },
+        {
+          "name": "privacy_index",
+          "kind": "mod"
+        },
+        {
           "name": "project_identity",
           "kind": "mod"
         },
@@ -1227,6 +1239,10 @@
         {
           "name": "McpToolResult",
           "kind": "struct"
+        },
+        {
+          "name": "ToolResultGuard",
+          "kind": "trait"
         },
         {
           "name": "McpServer",

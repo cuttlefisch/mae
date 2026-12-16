@@ -178,6 +178,23 @@ pub struct McpToolResult {
     pub output: String,
 }
 
+/// Decides what a tool result may carry to the client that asked for it.
+///
+/// The one place every tool result passes on its way to an external client,
+/// whatever tool produced it: a guard here covers tools nobody has listed.
+/// The editor's guard withholds a result that carries a private note's text
+/// from a client that is not known to run a local model
+/// (`mae_kb::privacy`).
+pub trait ToolResultGuard: Send + Sync {
+    /// `None` sends `output` as it is. `Some(notice)` sends `notice` instead,
+    /// as an error result, and nothing of `output`.
+    fn withhold(&self, requester: &RequesterContext, tool: &str, output: &str) -> Option<String>;
+}
+
+#[cfg(test)]
+#[path = "result_guard_tests.rs"]
+mod result_guard_tests;
+
 /// MCP server configuration.
 pub struct McpServer {
     socket_path: PathBuf,
@@ -193,6 +210,8 @@ pub struct McpServer {
     /// connecting to this server (see `with_instructions`). `None` preserves
     /// today's behavior (field omitted from the response entirely).
     instructions: Option<String>,
+    /// See [`ToolResultGuard`]. `None`: every result is sent.
+    result_guard: Option<Arc<dyn ToolResultGuard>>,
 }
 
 impl McpServer {
@@ -207,6 +226,7 @@ impl McpServer {
             broadcaster,
             psk_auth: None,
             instructions: None,
+            result_guard: None,
         }
     }
 
@@ -230,6 +250,12 @@ impl McpServer {
     /// of its own, so the content is entirely caller-supplied; the editor
     /// binary is the typical caller, building it from a designated guidance
     /// KB + registered KB names (`mae_ai::guidance`).
+    /// Pass every tool result through `guard` before it reaches a client.
+    pub fn with_result_guard(mut self, guard: Arc<dyn ToolResultGuard>) -> Self {
+        self.result_guard = Some(guard);
+        self
+    }
+
     pub fn with_instructions(mut self, s: impl Into<String>) -> Self {
         self.instructions = Some(s.into());
         self
@@ -265,6 +291,7 @@ impl McpServer {
                 Ok(stream) => {
                     let mut session = ClientSession::new();
                     session.instructions = self.instructions.clone();
+                    session.result_guard = self.result_guard.clone();
                     let session_id = session.id;
                     info!(session = session_id, "MCP client connected");
 
@@ -1100,17 +1127,18 @@ pub async fn handle_request(
                 .unwrap_or(serde_json::json!({}));
 
             let (reply_tx, reply_rx) = oneshot::channel();
+            let requester = RequesterContext {
+                psk_authenticated: session.authenticated_principal().is_some(),
+                declared_provider: session.declared_ai_provider.clone(),
+                session_id: session.id,
+                declared_permission_ceiling: session.declared_permission_ceiling.clone(),
+                declared_tool_categories: session.declared_tool_categories.clone(),
+            };
             let req = McpToolRequest {
                 tool_name: tool_name.clone(),
                 arguments,
                 reply: reply_tx,
-                requester: RequesterContext {
-                    psk_authenticated: session.authenticated_principal().is_some(),
-                    declared_provider: session.declared_ai_provider.clone(),
-                    session_id: session.id,
-                    declared_permission_ceiling: session.declared_permission_ceiling.clone(),
-                    declared_tool_categories: session.declared_tool_categories.clone(),
-                },
+                requester: requester.clone(),
             };
 
             debug!(session = session.id, tool = %tool_name, "tool call dispatched");
@@ -1139,12 +1167,22 @@ pub async fn handle_request(
                             session.unlocked_extended_tools.insert(t.name.clone(), t);
                         }
                     }
+                    // After the unlock above, which reads only tool
+                    // definitions, never note text.
+                    let (success, text) = match session
+                        .result_guard
+                        .as_ref()
+                        .and_then(|g| g.withhold(&requester, &tool_name, &result.output))
+                    {
+                        Some(notice) => (false, notice),
+                        None => (result.success, result.output),
+                    };
                     let call_result = ToolCallResult {
                         content: vec![ContentItem {
                             content_type: "text".to_string(),
-                            text: result.output,
+                            text,
                         }],
-                        is_error: Some(!result.success),
+                        is_error: Some(!success),
                     };
                     JsonRpcResponse::success(id, serde_json::to_value(call_result).unwrap())
                 }

@@ -356,6 +356,19 @@ impl Editor {
         }
         // A created node is minted from `Node`, i.e. in MAE's format.
         self.kb_refuse_foreign_body_format(&owner)?;
+        // A create over an existing id replaces it, and the new node carries
+        // no mark.
+        let replacing = match &owner {
+            None => self.kb.primary.get(id),
+            Some(uuid) => self.kb.instances.get(uuid).and_then(|kb| kb.get(id)),
+        };
+        if let Some(existing) = replacing {
+            self.kb_refuse_agent_unmarking_private(
+                id,
+                mae_kb::privacy::is_private(existing),
+                false,
+            )?;
+        }
         // Guard: refuse to overwrite seed nodes
         if let Some(existing) = self.kb.primary.get(id) {
             if existing.source == Some(mae_kb::NodeSource::Seed) {
@@ -707,6 +720,32 @@ impl Editor {
         Ok(stored)
     }
 
+    /// Refuse an AI-originated write that would leave a private node public:
+    /// an edit that drops or changes its mark, or a create over its id, which
+    /// replaces it with an unmarked node.
+    ///
+    /// @ai-caution: [security] Principle #16: an agent that can unmark a note
+    /// can then send it anywhere the guard lets public notes go. Gated on AI
+    /// origin, like `kb_refuse_agent_shadowing_system_node`: the person may
+    /// still make their own note public. This covers MAE's KB write path only;
+    /// an agent renaming or editing the private file itself is a file-tool
+    /// exit (design C5).
+    fn kb_refuse_agent_unmarking_private(
+        &self,
+        id: &str,
+        was_private: bool,
+        now_private: bool,
+    ) -> Result<(), String> {
+        if !self.is_ai_originated_dispatch() || !was_private || now_private {
+            return Ok(());
+        }
+        Err(format!(
+            "KB node '{id}' is private, and an agent may not make it public: only \
+             a person can remove its {} property or replace it.",
+            mae_kb::privacy::VISIBILITY_KEY
+        ))
+    }
+
     /// ADR-109 D6: refuse a write that would grow node `id`'s body from
     /// `before` to `after` bytes past `kb_max_node_bytes`. A node already past
     /// the cap may shrink or stay, so its owner can split it.
@@ -778,7 +817,10 @@ impl Editor {
         // ADR-114 D1: compare an edit against the document's kind, not the
         // row's enum, so a change back to an enum kind is a change.
         updated.hydrate_kind_from_doc();
+        let was_private = mae_kb::privacy::is_private(&updated);
         mutate(&mut updated);
+        let now_private = mae_kb::privacy::is_private(&updated);
+        self.kb_refuse_agent_unmarking_private(id, was_private, now_private)?;
         self.kb_refuse_oversized_body(id, before, updated.body.len())?;
 
         // Does this node's OWNING KB sync, per durable registry markers

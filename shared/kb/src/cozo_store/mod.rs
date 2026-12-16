@@ -45,6 +45,8 @@ mod health;
 mod kb_store_impl;
 mod kind_index;
 mod links;
+mod private_text;
+pub use private_text::PrivateText;
 mod rederive;
 mod schema;
 mod source_files;
@@ -67,6 +69,11 @@ pub struct CozoKbStore {
     /// `wal::Checkpointer`). `None` for an in-memory or sled store.
     #[cfg(feature = "storage-sqlite")]
     checkpointer: Option<wal::Checkpointer>,
+    /// Mutating scripts run through this handle (`after_write`). A reader
+    /// that derives something from the store (the privacy guard's index)
+    /// compares it to know whether to derive again. It does not see writes
+    /// by another process to the same file.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for CozoKbStore {

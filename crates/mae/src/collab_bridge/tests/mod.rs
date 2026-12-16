@@ -21,6 +21,7 @@ mod collab_bridge_literal_guard_tests;
 mod collab_bridge_manifest_op_tests;
 mod collab_bridge_message_handling_tests;
 mod collab_bridge_paged_transfer_tests;
+mod collab_bridge_private_outbound_tests;
 mod collab_bridge_psk_tests;
 mod collab_bridge_rotation_pending_tests;
 mod collab_bridge_rotation_reconnect_tests;

@@ -220,6 +220,7 @@ mod import_audit;
 mod literal_guard;
 pub(crate) mod node_buffer;
 mod nodes;
+pub mod private_outbound;
 pub(crate) mod registry;
 mod remote_hub;
 pub(crate) mod retire;
@@ -316,3 +317,30 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests;
+
+impl Editor {
+    /// Hand the privacy guard every user KB store this editor holds: the
+    /// primary and each federated instance, with its org directory when it is
+    /// attached to one. System KBs are MAE's own shipped text, never private.
+    pub fn privacy_guard_sync(&self) {
+        let mut stores = Vec::new();
+        if let Some(primary) = &self.kb.primary_cozo {
+            stores.push(crate::privacy_guard::GuardedStore {
+                name: "primary".to_string(),
+                store: primary.clone(),
+                org_dir: None,
+            });
+        }
+        for (uuid, store) in &self.kb.instance_stores {
+            let inst = self.kb.registry.find_by_uuid(uuid);
+            stores.push(crate::privacy_guard::GuardedStore {
+                name: inst.map_or_else(|| uuid.clone(), |i| i.name.clone()),
+                store: store.clone(),
+                org_dir: inst
+                    .map(|i| i.org_dir.clone())
+                    .filter(|d| !d.as_os_str().is_empty()),
+            });
+        }
+        self.kb.privacy_guard.set_stores(stores);
+    }
+}

@@ -31,8 +31,21 @@ fn find_buffer_idx(editor: &Editor, args: &Value) -> Result<usize, String> {
     Err("Missing 'buffer' parameter (name or index)".into())
 }
 
+/// A sync state is a buffer's whole text, base64-encoded past any phrase
+/// guard: a buffer holding a private note gives none out (design C1).
+fn refuse_private(editor: &Editor, idx: usize) -> Result<(), String> {
+    if editor.buffer_holds_private(idx) {
+        return Err(format!(
+            "Buffer '{}' holds a private note: its sync state is not given out",
+            editor.buffers[idx].name
+        ));
+    }
+    Ok(())
+}
+
 fn execute_sync_enable(editor: &mut Editor, args: &Value) -> Result<String, String> {
     let idx = find_buffer_idx(editor, args)?;
+    refuse_private(editor, idx)?;
     let client_id = args.get("client_id").and_then(|v| v.as_u64()).unwrap_or(1);
 
     let buf = &mut editor.buffers[idx];
@@ -131,6 +144,7 @@ fn execute_sync_update(editor: &mut Editor, args: &Value) -> Result<String, Stri
 
 fn execute_sync_full_state(editor: &mut Editor, args: &Value) -> Result<String, String> {
     let idx = find_buffer_idx(editor, args)?;
+    refuse_private(editor, idx)?;
     let buf = &editor.buffers[idx];
 
     let sync = buf
@@ -177,6 +191,31 @@ mod tests {
         assert_eq!(parsed["enabled"], true);
         assert_eq!(parsed["buffer"], "[scratch]");
         assert!(!parsed["state"].as_str().unwrap().is_empty());
+    }
+
+    /// A sync state is the whole text, base64-encoded past any phrase guard: a
+    /// buffer holding a private note gives none out, by `sync_enable` nor
+    /// `sync_full_state`, while the same text without the tag does.
+    #[test]
+    fn a_buffer_holding_a_private_note_gives_out_no_sync_state() {
+        for private in [true, false] {
+            let mut editor = Editor::new();
+            let tag = if private { " :private:" } else { "" };
+            let text = format!("* Note{tag}\n:PROPERTIES:\n:ID: n\n:END:\nzqxcanary\n");
+            editor.buffers[0].insert_text_at(0, &text);
+            let enable = make_call("__mcp_sync_enable", json!({"buffer": "[scratch]"}));
+            let full = make_call("__mcp_sync_full_state", json!({"buffer": "[scratch]"}));
+            let got = dispatch(&mut editor, &enable).unwrap();
+            assert_eq!(got.is_err(), private, "enable, private={private}: {got:?}");
+            if !private {
+                assert!(dispatch(&mut editor, &full).unwrap().is_ok());
+                continue;
+            }
+            editor.buffers[0].enable_sync(1);
+            let got = dispatch(&mut editor, &full).unwrap();
+            assert!(got.is_err(), "full state of a private buffer: {got:?}");
+            assert!(!format!("{got:?}").contains("zqxcanary"));
+        }
     }
 
     #[test]

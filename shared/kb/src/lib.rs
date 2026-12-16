@@ -62,6 +62,8 @@ pub mod migrate;
 pub mod node_property;
 pub mod org;
 pub mod org_ingest;
+pub mod privacy;
+pub mod privacy_index;
 pub mod project_identity;
 #[cfg(test)]
 mod storage_feature_guard_tests;
@@ -107,8 +109,8 @@ pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};
 pub use cozo_store::{
-    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, SplitTypeNote,
-    TypedRepairReport,
+    AnchorLookup, AnchorReport, CozoKbStore, DrawerRepairReport, FoldReport, PrivateText,
+    SplitTypeNote, TypedRepairReport,
 };
 
 /// The `source_version` MAE stamps on the nodes it seeds (`NodeSource::Seed`).
@@ -1700,7 +1702,12 @@ impl KnowledgeBase {
         };
 
         for id in ids_to_include {
-            if let Some(node) = self.nodes.get(id) {
+            // A private note is never shared (design C1): not listed, not sent.
+            if let Some(node) = self
+                .nodes
+                .get(id)
+                .filter(|n| !crate::privacy::is_private(n))
+            {
                 let crdt_doc = node.to_crdt_doc()?;
                 coll.add_node(&node.id, &node.title);
                 node_states.push((node.id.clone(), crdt_doc.encode()));

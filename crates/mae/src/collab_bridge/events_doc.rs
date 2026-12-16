@@ -473,6 +473,11 @@ pub(super) fn doc_intent_to_command(
         CollabIntent::ShareBuffer { buffer_name } => {
             // Enable sync on the buffer if not already enabled, then encode state.
             let idx = editor.find_buffer_by_name(&buffer_name);
+            // A buffer holding a private note is never shared (design C1).
+            if idx.is_some_and(|i| editor.buffer_holds_private(i)) {
+                editor.set_status(format!("Not shared: '{buffer_name}' holds a private note"));
+                return None;
+            }
             if let Some(idx) = idx {
                 // Compute DocAddress from file_path + project root.
                 let project_root = editor.active_project_root().map(|p| p.to_path_buf());
@@ -515,6 +520,14 @@ pub(super) fn doc_intent_to_command(
             }
         }
         CollabIntent::ForceSync { buffer_name } => {
+            let held = editor
+                .find_buffer_by_name(&buffer_name)
+                .or_else(|| editor.find_buffer_by_collab_doc_id(&buffer_name))
+                .is_some_and(|i| editor.buffer_holds_private(i));
+            if held {
+                editor.set_status(format!("Not synced: '{buffer_name}' holds a private note"));
+                return None;
+            }
             // #338 drive-by: some callers pass a literal buffer name
             // (`:collab-sync`, `dispatch/collab.rs`) while others already pass a
             // doc_id (gap-detected resync, offline-reconnect resync). Prefer the
