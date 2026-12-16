@@ -446,3 +446,78 @@ fn a_typoed_config_path_fails_loudly() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("not found"), "stderr was: {stderr}");
 }
+
+/// Run the binary and return (exit status, stdout, stderr), whatever it is.
+/// A serving invocation that does not exit within a minute is killed and
+/// reported as running: that bounds a hang, it is not a budget the test checks.
+fn run_any(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mae-daemon"))
+        .args(args)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env_remove("MAE_DAEMON_CONFIG")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run mae-daemon");
+    for _ in 0..600 {
+        if child.try_wait().expect("wait").is_some() {
+            let out = child.wait_with_output().expect("output");
+            let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+            return (out.status.code(), text(&out.stdout), text(&out.stderr));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    (None, String::new(), "still running after a minute".into())
+}
+
+/// A config file that exists but does not parse refuses every invocation,
+/// never the defaults. `--check-config` used to print "Config OK" and exit 0
+/// for such a file, and a serving daemon started with the defaults
+/// (`auth.mode = none`): a parse error fell back to the legacy format, which
+/// takes any table. Three mistakes (an unknown value, a wrong type, broken
+/// syntax), each in a `--config` file and in the default `daemon.toml`. The
+/// control: the same file without the mistake checks OK.
+#[test]
+fn a_config_that_does_not_parse_refuses_every_invocation() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = home_with_default_config(tmp.path());
+    let good = instance_config(tmp.path(), "inst", 19771);
+    let good_text = std::fs::read_to_string(&good).unwrap();
+    let ok = run(
+        &home,
+        &["--check-config", "--config", good.to_str().unwrap()],
+    );
+    assert!(ok.contains("Config OK"), "the control: {ok}");
+
+    let mistakes = [
+        ("unknown value", "\n[directory]\nsource = \"Claims\"\n"),
+        ("wrong type", "\n[activity]\nenabled = \"yes\"\n"),
+        ("broken syntax", "\n[collab.auth\n"),
+    ];
+    for (what, tail) in mistakes {
+        let bad = tmp.path().join("bad.toml");
+        std::fs::write(&bad, format!("{good_text}{tail}")).unwrap();
+        let named = ["--config", bad.to_str().unwrap()];
+        let check = [&["--check-config"][..], &named[..]].concat();
+        for args in [check.as_slice(), &named[..]] {
+            let (code, stdout, stderr) = run_any(&home, args);
+            assert_eq!(code, Some(2), "{what} {args:?}: {stderr}\n{stdout}");
+            assert!(!stdout.contains("Config OK"), "{what}: {stdout}");
+            assert!(
+                stderr.contains("Error: config: failed to parse "),
+                "{what}: {stderr}"
+            );
+        }
+        // The default `daemon.toml`, with no `--config`.
+        let default = home.join(".config/mae/daemon.toml");
+        let kept = std::fs::read_to_string(&default).unwrap();
+        std::fs::write(&default, format!("{kept}{tail}")).unwrap();
+        let (code, stdout, stderr) = run_any(&home, &["--check-config"]);
+        assert_eq!(code, Some(2), "{what}, default: {stderr}\n{stdout}");
+        std::fs::write(&default, kept).unwrap();
+    }
+}
