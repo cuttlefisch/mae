@@ -10,10 +10,14 @@
 //! What they found, in short:
 //! - a same-key map field converges, and the losing value survives in the WAL
 //!   always, but in history only when it was applied first;
-//! - a checkpoint import, a rebirth-style replace and a re-share each replace
-//!   the document wholesale: the replace deletes the document's WAL rows, and
-//!   no version is cut first, so content written since the last handoff is in
-//!   none of the three places afterwards.
+//! - a checkpoint import, a rebirth and any other wholesale share over an
+//!   existing node replace the document: the replace deletes the document's
+//!   WAL rows, and no version is cut first, so content written since the last
+//!   handoff is in none of the three places afterwards.
+//!
+//! A `kb/share` re-share is NOT one of these: it merges each node onto the
+//! daemon's copy (ADR-020 B-12), and keeps another writer's edit
+//! (`a_reshare_of_a_stale_replica_keeps_another_writers_edit`).
 
 use std::sync::Arc;
 
@@ -231,13 +235,14 @@ async fn an_edit_built_on_the_document_before_a_rebirth_is_accepted_but_not_appl
     assert_eq!(live(&store).await.body(), "base text");
 }
 
-/// A re-share by one writer replaces the node with that writer's replica. An
-/// edit another writer made since, which that replica never saw, is then in
-/// none of the three places: not live, not in a version (the handoff to the
-/// other writer cut the state before their edit), and not in the WAL (the
-/// replace deleted it).
+/// A wholesale share over an existing node (`share_doc`: what a rebirth, a
+/// reseal and a node's first share use) replaces it with the sender's
+/// replica. An edit another writer made since, which that replica never saw,
+/// is then in none of the three places: not live, not in a version (the
+/// handoff to the other writer cut the state before their edit), and not in
+/// the WAL (the replace deleted it). `kb/share` itself merges instead.
 #[tokio::test]
-async fn a_reshare_erases_another_writers_edit_from_the_node_its_history_and_the_wal() {
+async fn a_wholesale_share_erases_another_writers_edit_from_the_node_its_history_and_the_wal() {
     let (store, backend, alice) = seeded().await;
     let mut bob = replica(&store, 2).await;
     let edit = bob.set_body("bob's edit, which alice never saw");
