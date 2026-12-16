@@ -181,7 +181,10 @@ fn membership_cases() -> Vec<Case> {
         ),
         case("stranger", awareness, "not_member"),
         case("owner", node_fetch("no-such-kb", NODE), "kb_not_found"),
-        case("owner", query_get("no-such-kb", NODE), "kb_not_found"),
+        // `kb/query.*` is no oracle for which KB ids exist: a missing KB
+        // answers a caller who is not its member as one they cannot read
+        // (`kb_query_existence_tests`).
+        case("owner", query_get("no-such-kb", NODE), "not_member"),
         case("viewer", node_fetch(KB, "concept:absent"), "node_not_in_kb"),
         case("viewer", query_get(KB, "concept:absent"), "node_not_in_kb"),
     ]

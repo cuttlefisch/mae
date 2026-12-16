@@ -79,8 +79,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: kb/query serves a reader the published view"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''    if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {'''
-replace = '''    if false && collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub).await {'''
+find = '''        if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)'''
+replace = '''        if false && collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)'''
 
 [[mutant]]
 id = "published-view/working-view-served"

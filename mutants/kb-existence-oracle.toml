@@ -1,0 +1,47 @@
+# kb/query.* is no oracle for which KB ids exist: a signed-in non-member gets
+# one refusal for a missing KB, a KB they are not a member of, and a KB not
+# shared over the hub. Members and the operator keep the distinct refusals.
+
+[[mutant]]
+id = "kb-existence/missing-kb-not-folded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_stranger_cannot_tell_a_missing_kb_from_one_they_cannot_read)"
+ref = "a missing KB answers a stranger as one they are not a member of"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if principal.is_some() && kind == Some("kb_not_found") {'''
+replace = '''    if false && kind == Some("kb_not_found") {'''
+
+[[mutant]]
+id = "kb-existence/folded-for-the-operator"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_member_and_the_operator_keep_the_distinct_refusals)"
+ref = "the operator keeps kb_not_found"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if principal.is_some() && kind == Some("kb_not_found") {'''
+replace = '''    if kind == Some("kb_not_found") {'''
+
+[[mutant]]
+id = "kb-existence/transport-told-to-a-stranger"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_stranger_cannot_tell_a_missing_kb_from_one_they_cannot_read)"
+ref = "a non-member is refused before the transport policy is read"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if role.is_none() && op != KbOp::Join {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "kb-existence/member-refused-as-a-stranger"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_member_and_the_operator_keep_the_distinct_refusals)"
+ref = "a member keeps transport_forbidden"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    if role.is_none() && op != KbOp::Join {'''
+replace = '''    if op != KbOp::Join && !coll.transport_policy().allows(transport) {'''
