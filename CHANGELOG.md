@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 - A missing KB answers kb/query as not_member ([b919c63](https://github.com/cuttlefisch/mae/commit/b919c63b1f4b20baf30e50fc0fb5ec20f9824cc7))
 - The stranger test reads first, so it cannot pass on an empty store ([795a7a7](https://github.com/cuttlefisch/mae/commit/795a7a77c93aa31bd2c26cc21967dd911372fdfd))
 
+### Miscellaneous
+
+- Bump version to 0.14.320 ([4436dc4](https://github.com/cuttlefisch/mae/commit/4436dc49425bc246010b9ce524db59b8c40cae28))
+
 ### Kb/query
 
 - A stranger cannot tell a missing KB from one they cannot read ([d6e3790](https://github.com/cuttlefisch/mae/commit/d6e37903f615403d9ce2450eb754c62b3c8a69ca))
