@@ -358,3 +358,26 @@ async fn a_switch_waits_for_a_replace_and_then_sees_what_it_kept() {
     );
     assert_eq!(bodies(&history(&store).await), ["one".to_string()]);
 }
+
+/// Not this fix's path, pinned as it stands: an ordinary plaintext edit that
+/// lands after the KB's switch to E2E and before the node's reseal, by a
+/// writer who has not heard of the switch, cuts the node's readable state as
+/// a handoff version. ADR-116 A1 says the handoff must skip a node of a KB
+/// flagged E2E (H-E1, not built). Building it turns the last assertion.
+#[tokio::test]
+async fn an_edit_between_the_switch_and_the_reseal_still_cuts_a_readable_version() {
+    let store = store();
+    switched_with_a_readable_node(&store).await;
+    let (state, _) = store.state_with_high_water(&doc()).await.unwrap();
+    let mut bob = KbNodeDoc::from_bytes_with_client_id(&state, 2).unwrap();
+    let edit = bob.set_body("bob did not hear of the switch");
+    store.apply_update(&doc(), &edit, None, BOB).await.unwrap();
+    store
+        .reseal_doc(&doc(), &sealed("readable body"), ALICE)
+        .await
+        .unwrap();
+    assert_eq!(
+        bodies(&history(&store).await),
+        ["readable body".to_string()]
+    );
+}
