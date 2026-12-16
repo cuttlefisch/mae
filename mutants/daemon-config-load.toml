@@ -21,8 +21,17 @@ filter = "test(a_config_that_does_not_parse_refuses_every_invocation)"
 ref = "a parse error refuses the invocation, through the binary"
 [[mutant.edit]]
 file = "daemon/src/config.rs"
-find = '''        toml::from_str(&contents)
-            .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()))
-    }'''
-replace = '''        Ok(toml::from_str(&contents).unwrap_or_default())
-    }'''
+find = '''        let (config, unknown) = Self::parse(&contents)
+            .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()))?;'''
+replace = '''        let (config, unknown) = Self::parse(&contents).unwrap_or_default();'''
+
+[[mutant]]
+id = "daemon-config-load/unknown-keys-unnamed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unknown_key_is_named_wherever_it_is)"
+ref = "every key no setting reads is named"
+[[mutant.edit]]
+file = "daemon/src/config.rs"
+find = '''serde_ignored::deserialize(de, |key| unknown.push(key.to_string()))?;'''
+replace = '''serde_ignored::deserialize(de, |_| {})?;'''

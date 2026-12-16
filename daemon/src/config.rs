@@ -710,8 +710,25 @@ impl DaemonConfig {
                 .map(Self::from_legacy)
                 .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()));
         }
-        toml::from_str(&contents)
-            .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()))
+        let (config, unknown) = Self::parse(&contents)
+            .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()))?;
+        for key in unknown {
+            eprintln!(
+                "warning: config: unknown key {key} in {}: ignored",
+                path.display()
+            );
+        }
+        Ok(config)
+    }
+
+    /// Parse a `daemon.toml`, with every key it holds that no setting reads.
+    /// An unknown key is reported, not refused: refusing could stop a daemon
+    /// whose configuration works today, and is a separate, measured change.
+    fn parse(contents: &str) -> Result<(Self, Vec<String>), toml::de::Error> {
+        let mut unknown = Vec::new();
+        let de = toml::Deserializer::parse(contents)?;
+        let config = serde_ignored::deserialize(de, |key| unknown.push(key.to_string()))?;
+        Ok((config, unknown))
     }
 
     /// Load config from `~/.config/mae/daemon.toml`; with none there, migrate
@@ -1006,6 +1023,30 @@ mod tests {
             if let Err(e) = DaemonConfig::load_from(&path) {
                 panic!("{name}: {e}");
             }
+        }
+    }
+
+    /// Every key no setting reads is named, at any depth; a key that is read
+    /// is not. The control: each shipped configuration has no unknown key.
+    /// (`[directory]`, `[activity]`, `[backup]`, `[bin]` and `[verify]` refuse
+    /// an unknown key outright, so this concerns the older sections.)
+    #[test]
+    fn an_unknown_key_is_named_wherever_it_is() {
+        let text = "log_levle = \"debug\"\nlog_level = \"info\"\n\
+                    [collab]\nbindd = \"127.0.0.1:1\"\nbind = \"127.0.0.1:9555\"\n\
+                    [collab.auth]\nmodee = \"key\"\n";
+        let (config, mut unknown) = DaemonConfig::parse(text).unwrap();
+        unknown.sort();
+        assert_eq!(unknown, ["collab.auth.modee", "collab.bindd", "log_levle"]);
+        assert_eq!(config.collab.bind.port(), 9555, "the known keys are read");
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
+        for name in ["daemon-config.toml", "daemon-instance-config.toml"] {
+            let text = std::fs::read_to_string(assets.join(name)).unwrap();
+            assert_eq!(
+                DaemonConfig::parse(&text).unwrap().1,
+                Vec::<String>::new(),
+                "{name}"
+            );
         }
     }
 

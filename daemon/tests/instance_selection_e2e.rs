@@ -521,3 +521,31 @@ fn a_config_that_does_not_parse_refuses_every_invocation() {
         std::fs::write(&default, kept).unwrap();
     }
 }
+
+/// A misspelt key is named on stderr, and the invocation still runs: the key
+/// is reported, not refused. The control: the same file without it names none.
+#[test]
+fn an_unknown_key_is_named_and_does_not_stop_the_check() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = home_with_default_config(tmp.path());
+    let good = instance_config(tmp.path(), "inst", 19772);
+    let (code, _, stderr) = run_any(
+        &home,
+        &["--check-config", "--config", good.to_str().unwrap()],
+    );
+    assert_eq!(code, Some(0), "the control: {stderr}");
+    assert!(!stderr.contains("unknown key"), "the control: {stderr}");
+
+    let text = std::fs::read_to_string(&good).unwrap();
+    std::fs::write(&good, format!("{text}\n[oauth]\nenabeld = true\n")).unwrap();
+    let (code, stdout, stderr) = run_any(
+        &home,
+        &["--check-config", "--config", good.to_str().unwrap()],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("Config OK"), "{stdout}");
+    assert!(
+        stderr.contains("warning: config: unknown key oauth.enabeld in "),
+        "{stderr}"
+    );
+}
