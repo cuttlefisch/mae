@@ -2,10 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.326] - 2026-12-16
+
+
+
+
+### Daemon
+
+- Name every config key no setting reads ([d0a25ef](https://github.com/cuttlefisch/mae/commit/d0a25ef6d67a1e598ff23d2fb6c795104e820484))
+
+### Mutants
+
+- Re-anchor parse-error-is-the-defaults on the new parse call ([6184ef1](https://github.com/cuttlefisch/mae/commit/6184ef1466c2ca7b94705b93e9db4af0806fa5bf))
+
 ## [0.14.325] - 2026-12-16
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.325 ([f2476c5](https://github.com/cuttlefisch/mae/commit/f2476c59ae854aae1a700fa67d6e155b9958f3a0))
 
 ### Config
 
