@@ -797,6 +797,10 @@ pub(crate) fn register_session(
 /// client can tell "this edit is too large" from a daemon fault (ADR-109 D6);
 /// see [`storage_error`] for the rest of the mapping.
 fn write_failure(context: &str, e: crate::storage::StorageError) -> McpError {
+    // A private note's refusal reads exactly as the handler's own check's.
+    if matches!(e, crate::storage::StorageError::PrivateNote { .. }) {
+        return storage_error(e);
+    }
     let message = format!("{context}: {e}");
     McpError {
         message,

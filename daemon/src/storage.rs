@@ -120,6 +120,13 @@ pub enum StorageError {
         deleted_at: u64,
         undo_until: Option<u64>,
     },
+    /// `node_id` of KB `kb_id` is a private note, and the writer did not
+    /// alone write its latest update (`crate::private_view::wrote_last`).
+    /// Reads as an unlisted node's refusal, so it says nothing of the note.
+    PrivateNote {
+        kb_id: String,
+        node_id: String,
+    },
     /// ADR-125 Amendment 2: `node_id` of KB `kb_id` was purged at
     /// `purged_at`. A member's write editing it or re-listing it is refused
     /// whole, before it is logged, on every path: otherwise a client holding
@@ -176,6 +183,9 @@ impl std::fmt::Display for StorageError {
                 f,
                 "node {node_id} is in the bin; restore it before editing it"
             ),
+            Self::PrivateNote { kb_id, node_id } => {
+                write!(f, "node '{node_id}' is not in KB '{kb_id}'")
+            }
             Self::Purged { node_id, .. } => write!(
                 f,
                 "node {node_id} was purged; it cannot be edited or listed again"

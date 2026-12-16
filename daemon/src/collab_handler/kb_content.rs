@@ -604,6 +604,14 @@ pub(super) async fn handle_kb_node_update(
             JsonRpcResponse::success(id, serde_json::json!({ "applied": true }))
         }
         Err(e) => {
+            // Refused under the document's lock after the session was
+            // subscribed above (a write racing the note being made private):
+            // nobody follows a private note.
+            if matches!(e, crate::storage::StorageError::PrivateNote { .. }) {
+                let _ =
+                    crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc)
+                        .await;
+            }
             JsonRpcResponse::error(id, super::write_failure("failed to apply node update", e))
         }
     }

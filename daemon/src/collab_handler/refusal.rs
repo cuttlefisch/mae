@@ -203,6 +203,11 @@ pub(crate) fn storage_error(e: crate::storage::StorageError) -> McpError {
         crate::storage::StorageError::DurableDocMissing(_) => {
             McpError::doc_not_found(e.to_string())
         }
+        // Answered as the node's absence, as a handler's own check answers.
+        crate::storage::StorageError::PrivateNote {
+            ref kb_id,
+            ref node_id,
+        } => super::node_scope_denial(kb_id, node_id).into(),
         e => McpError::internal_fault(e.to_string()),
     }
 }

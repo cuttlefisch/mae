@@ -176,12 +176,12 @@ replace = '''            if false && crate::private_view::withdraw_if_withheld(d
 id = "daemon-private/any-writer-is-last"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(node_update_to_a_private_note_is_refused_and_subscribes_nothing)"
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
 ref = "only the writer of the latest update counts as its writer"
 [[mutant.edit]]
 file = "daemon/src/private_view.rs"
-find = '''                .any(|r| keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor))'''
-replace = '''                .any(|_| true)'''
+find = '''                        && keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor)'''
+replace = '''                        && true'''
 
 [[mutant]]
 id = "daemon-private/no-writer-is-last"
@@ -202,8 +202,8 @@ filter = "test(an_unlisted_private_note_is_written_by_its_latest_writer_only)"
 ref = "a private note no manifest lists is held to the rule"
 [[mutant.edit]]
 file = "daemon/src/private_view.rs"
-find = '''        || (doc_store.has_durable_doc(&doc).await'''
-replace = '''        || (false && doc_store.has_durable_doc(&doc).await'''
+find = '''            Ok(d) => mae_kb::privacy::fields_private(&d.properties(), &d.tags()),'''
+replace = '''            Ok(_) => false,'''
 
 [[mutant]]
 id = "daemon-private/raw-collection-read"
@@ -314,3 +314,69 @@ ref = "a private note's revision id names nothing"
 file = "daemon/src/review/reads.rs"
 find = '''    if named_node.is_some_and(|n| n != r.node_id.as_str()) || g.hides(&r.node_id) {'''
 replace = '''    if named_node.is_some_and(|n| n != r.node_id.as_str()) {'''
+
+[[mutant]]
+id = "daemon-private/store-refuses-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "the store refuses a private note write by anyone but its latest writer, on any path"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''        if !private {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "daemon-private/reshare-unmarks"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_owners_reshare_cannot_unmark_a_members_private_note)"
+ref = "an owner's re-share cannot unmark a member's private note"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''        if !private {'''
+replace = '''        if !private || true {'''
+
+[[mutant]]
+id = "daemon-private/relay-counts-as-writer"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a relay recorded at the latest update lets nobody write"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''                    r.kind == crate::doc_editors::EditorKind::Principal'''
+replace = '''                    true'''
+
+[[mutant]]
+id = "daemon-private/presence-on-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(presence_on_a_private_note_is_refused)"
+ref = "presence on a private note is refused"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''        if crate::private_view::stored_node_private(doc_store, &doc_name).await {'''
+replace = '''        if false && crate::private_view::stored_node_private(doc_store, &doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/missing-doc-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(presence_on_a_private_note_is_refused)"
+ref = "a note with no document is not private"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        Err(StorageError::DurableDocMissing(_)) => false,'''
+replace = '''        Err(StorageError::DurableDocMissing(_)) => true,'''
+
+[[mutant]]
+id = "daemon-private/node-writes-not-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_incremental_judgement_always_equals_a_fresh_one)"
+ref = "a node write moves its count, so its verdict is read again"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''                *w.entry(doc_name.to_string()).or_insert(0) += 1;'''
+replace = '''                let _ = w.entry(doc_name.to_string()).or_insert(0);'''

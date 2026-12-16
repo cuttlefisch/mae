@@ -694,6 +694,29 @@ impl KbNodeDoc {
         txn.encode_update_v1()
     }
 
+    /// A node document's properties and tags, read from `doc` without
+    /// changing it (no root type is created): what a store holding the
+    /// document in memory reads to judge it, e.g. whether it is private. A
+    /// document with no node map, or another shape there, reads as empty.
+    pub fn fields_of(doc: &Doc) -> (std::collections::HashMap<String, String>, Vec<String>) {
+        let txn = doc.transact();
+        let Some(root) = txn.get_map("node") else {
+            return Default::default();
+        };
+        let props = match root.get(&txn, PROPS_KEY) {
+            Some(Out::YMap(m)) => m
+                .iter(&txn)
+                .map(|(k, v)| (k.to_string(), v.to_string(&txn)))
+                .collect(),
+            _ => Default::default(),
+        };
+        let tags = match root.get(&txn, TAGS_KEY) {
+            Some(Out::YArray(arr)) => arr.iter(&txn).map(|v| v.to_string(&txn)).collect(),
+            _ => Vec::new(),
+        };
+        (props, tags)
+    }
+
     /// Properties (the org `:PROPERTIES:` drawer — where org-roam's `:ID:` and
     /// `:ROLE:` live). Absent ⇒ empty.
     pub fn properties(&self) -> std::collections::HashMap<String, String> {

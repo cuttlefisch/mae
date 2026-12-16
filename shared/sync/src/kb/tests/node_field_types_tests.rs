@@ -221,3 +221,31 @@ fn field_type_check_cost() {
         body.len() / 1024
     );
 }
+
+/// `fields_of` reads a document's properties and tags as the node's own
+/// readers do, and creates nothing in a document that has no node map: a
+/// store judging a document it holds must not change it.
+#[test]
+fn fields_of_reads_what_the_node_reads_and_changes_nothing() {
+    let mut node = KbNodeDoc::new(
+        "n",
+        "N",
+        "body\n",
+        &["a".to_string(), "private".to_string()],
+    );
+    let props: std::collections::HashMap<String, String> =
+        [("MAE_VISIBILITY".to_string(), "team".to_string())].into();
+    let _ = node.set_properties(&props);
+    assert_eq!(
+        KbNodeDoc::fields_of(node.doc()),
+        (node.properties(), node.tags())
+    );
+    assert_eq!(KbNodeDoc::fields_of(node.doc()).1, vec!["a", "private"]);
+
+    let empty = Doc::new();
+    assert_eq!(KbNodeDoc::fields_of(&empty), Default::default());
+    assert!(
+        empty.transact().get_map("node").is_none(),
+        "no root was made"
+    );
+}

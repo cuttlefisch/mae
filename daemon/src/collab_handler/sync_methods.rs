@@ -275,7 +275,17 @@ pub(super) async fn handle_sync_update(
                 }),
             )
         }
-        Err(e) => JsonRpcResponse::error(id, storage_error(e)),
+        Err(e) => {
+            // Refused under the document's lock after this session was
+            // subscribed above (a write that raced the note being made
+            // private): nobody follows a private note.
+            if matches!(e, crate::storage::StorageError::PrivateNote { .. }) {
+                let _ =
+                    crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name)
+                        .await;
+            }
+            JsonRpcResponse::error(id, storage_error(e))
+        }
     }
 }
 
@@ -441,6 +451,16 @@ pub(super) async fn handle_sync_awareness(
     if let Err(msg) = deny_kb_awareness(doc_store, &doc_name, auth_principal, transport).await {
         warn!(session = session_id, doc = %doc_name, reason = %msg, "sync/awareness denied");
         return JsonRpcResponse::error(id, msg.into());
+    }
+    // Presence on a private note would name it and who is in it, and the
+    // relay subscribes the session to it: refused as for an unlisted node.
+    if let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =
+        mae_sync::DocAddress::parse(&doc_name)
+    {
+        if crate::private_view::stored_node_private(doc_store, &doc_name).await {
+            warn!(session = session_id, doc = %doc_name, "sync/awareness refused: a private note");
+            return JsonRpcResponse::error(id, super::node_scope_denial(&kb_id, &node_id).into());
+        }
     }
     if let Some(update) = params.get("update") {
         let who = (session_id, auth_principal);

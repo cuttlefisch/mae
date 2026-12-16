@@ -15,9 +15,11 @@
 //! read a node by id only after `require_node_in_kb` finds it there, so a
 //! private node is absent from all of them at once, like one never added.
 //!
-//! **What it costs.** One read of every node of a KB per content generation
-//! (`DocStore::kb_generation`), cached per KB: a write to the KB moves the
-//! generation, so the next read sees the change.
+//! **What it costs.** A KB's judgement is cached per content generation
+//! (`DocStore::kb_generation`), and each node's verdict per write count
+//! (`DocStore::node_writes`): after a write, the next judgement re-reads only
+//! the nodes written since, and looks the others up. A write judges only the
+//! document it writes (`write_refused`, `DocStore::refuse_private_edit`).
 //!
 //! @ai-caution: [security] Fails closed: a node whose document cannot be read
 //! or decoded is withheld. An end-to-end-encrypted KB is not inspected (the
@@ -51,10 +53,25 @@ struct Judged {
     refs_unknown: bool,
 }
 
-/// Each KB's judgement at a content generation.
+/// The most node verdicts held; past it they start over.
+const NODE_CAPACITY: usize = 200_000;
+
+/// One node document's verdict, as read after its `writes`-th write.
+#[derive(Clone)]
+struct NodeVerdict {
+    writes: u64,
+    private: bool,
+    /// The hashes it references; `None` when they cannot be walked.
+    refs: Option<BTreeSet<String>>,
+}
+
+/// Each KB's judgement at a content generation, and each node document's
+/// verdict at its write count, so a judgement after a write re-reads only
+/// the nodes written since (`DocStore::node_writes`).
 #[derive(Default)]
 pub struct PrivateView {
     cache: Mutex<HashMap<String, (u64, Judged)>>,
+    nodes: Mutex<HashMap<String, NodeVerdict>>,
 }
 
 impl PrivateView {
@@ -72,6 +89,23 @@ impl PrivateView {
             cache.clear();
         }
         cache.insert(kb_id.to_string(), (generation, ids));
+    }
+
+    fn node(&self, doc: &str, writes: u64) -> Option<NodeVerdict> {
+        let nodes = self.nodes.lock().unwrap_or_else(|e| e.into_inner());
+        nodes.get(doc).filter(|v| v.writes == writes).cloned()
+    }
+
+    /// Keeps `v` unless a verdict read after a later write is held already.
+    fn keep_node(&self, doc: &str, v: NodeVerdict) {
+        let mut nodes = self.nodes.lock().unwrap_or_else(|e| e.into_inner());
+        if nodes.get(doc).is_some_and(|held| held.writes > v.writes) {
+            return;
+        }
+        if nodes.len() >= NODE_CAPACITY && !nodes.contains_key(doc) {
+            nodes.clear();
+        }
+        nodes.insert(doc.to_string(), v);
     }
 }
 
@@ -123,34 +157,27 @@ async fn judge(doc_store: &DocStore, kb_id: &str, coll: &KbCollectionDoc) -> Jud
     let mut refs_unknown = false;
     for (node_id, _) in coll.list_nodes() {
         let name = mae_sync::kb_node_doc_name(kb_id, &node_id);
-        let private = match doc_store.encode_state_and_sv(&name).await {
-            Ok((state, _)) => match KbNodeDoc::from_bytes(&state) {
-                Ok(doc) => {
-                    let private = mae_kb::privacy::fields_private(&doc.properties(), &doc.tags());
-                    match (doc.referenced_hashes(), private) {
-                        (Ok(refs), true) => private_refs.extend(refs),
-                        (Ok(refs), false) => public_refs.extend(refs),
-                        (Err(_), true) => refs_unknown = true,
-                        // A public node's unwalkable map shows nothing.
-                        (Err(_), false) => {}
-                    }
-                    private
+        // Read before the document, so a write after it only makes the
+        // verdict older than its count, and the next judgement reads again.
+        let writes = doc_store.node_writes(&name);
+        let v = match view.node(&name, writes) {
+            Some(v) => v,
+            None => {
+                let (v, keep) = read_node(doc_store, kb_id, &node_id, &name, writes).await;
+                if keep {
+                    view.keep_node(&name, v.clone());
                 }
-                Err(_) => {
-                    refs_unknown = true;
-                    true
-                }
-            },
-            // No document: no content to withhold, and every reader answers
-            // for it as missing already.
-            Err(StorageError::DurableDocMissing(_)) => false,
-            Err(e) => {
-                tracing::warn!(kb_id, node_id = %node_id, error = %e, "private view: a node could not be read; withheld");
-                refs_unknown = true;
-                true
+                v
             }
         };
-        if private {
+        match (v.refs, v.private) {
+            (Some(refs), true) => private_refs.extend(refs),
+            (Some(refs), false) => public_refs.extend(refs),
+            (None, true) => refs_unknown = true,
+            // A public node's unwalkable map shows nothing.
+            (None, false) => {}
+        }
+        if v.private {
             ids.insert(node_id);
         }
     }
@@ -162,6 +189,38 @@ async fn judge(doc_store: &DocStore, kb_id: &str, coll: &KbCollectionDoc) -> Jud
     };
     view.keep(kb_id, generation, judged.clone());
     judged
+}
+
+/// One listed node's verdict, and whether it may be kept: a read error is
+/// judged private (fail closed) but not kept, since it may pass.
+async fn read_node(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node_id: &str,
+    name: &str,
+    writes: u64,
+) -> (NodeVerdict, bool) {
+    let verdict = |private, refs| NodeVerdict {
+        writes,
+        private,
+        refs,
+    };
+    match doc_store.encode_state_and_sv(name).await {
+        Ok((state, _)) => match KbNodeDoc::from_bytes(&state) {
+            Ok(doc) => {
+                let private = mae_kb::privacy::fields_private(&doc.properties(), &doc.tags());
+                (verdict(private, doc.referenced_hashes().ok()), true)
+            }
+            Err(_) => (verdict(true, None), true),
+        },
+        // No document: no content to withhold, and every reader answers for
+        // it as missing already.
+        Err(StorageError::DurableDocMissing(_)) => (verdict(false, Some(BTreeSet::new())), true),
+        Err(e) => {
+            tracing::warn!(kb_id, node_id, error = %e, "private view: a node could not be read; withheld");
+            (verdict(true, None), false)
+        }
+    }
 }
 
 /// `coll` as a reader of a plaintext KB may see it: its manifest without the
@@ -247,16 +306,22 @@ pub async fn purged_withheld(doc_store: &DocStore, kb_id: &str, node_id: &str) -
 }
 
 /// Whether a write by `writer` to node `node_id` of `kb_id` must be refused:
-/// the note is private (withheld if listed; its stored document says so if
-/// not, since a write could untag it and a manifest add then list it), and
-/// `writer` did not write its latest update.
+/// the note's stored document is private (listed or not: a write could
+/// untag it, and a manifest add then list it), and `writer` alone did not
+/// write its latest update. A handler asks this before it subscribes the
+/// session; the store asks the same under the document's lock, on every path
+/// ([`DocStore::refuse_private_edit`]), so a write racing the check is still
+/// refused. One document is read, never the KB.
 ///
 /// While a note is private only its latest writer may write it, so that is
 /// whoever made it private: the editor releasing it (its held updates,
-/// design C1, which may end by removing the tag), or the person who marked it
-/// in a browser. Anyone else's write is refused: it would subscribe them to
-/// the note, and one that removed the mark would make it readable to them.
-/// Fails closed: a record that cannot say who wrote last refuses.
+/// design C1, which may end by removing the mark), or the person who marked
+/// it in a browser. Anyone else's write is refused: it would subscribe them
+/// to the note, and one that removed the mark would make it readable to them.
+/// Fails closed: a document that cannot be read, or a record that cannot say
+/// who alone wrote last, refuses.
+///
+/// [`DocStore::refuse_private_edit`]: crate::doc_store::DocStore
 pub async fn write_refused(
     doc_store: &DocStore,
     kb_id: &str,
@@ -264,16 +329,41 @@ pub async fn write_refused(
     writer: &crate::doc_editors::Writer<'_>,
 ) -> bool {
     let doc = mae_sync::kb_node_doc_name(kb_id, node_id);
-    let private = is_withheld(doc_store, kb_id, node_id).await
-        || (doc_store.has_durable_doc(&doc).await
-            && !node_kb_is_e2e(doc_store, kb_id).await
-            && node_doc_private(doc_store, &doc).await);
-    private && !wrote_last(doc_store, &doc, writer).await
+    stored_node_private(doc_store, &doc).await && !wrote_last(doc_store, &doc, writer).await
 }
 
-/// Whether `writer` is among those who wrote `doc`'s latest update, by the
-/// daemon's editor record (ADR-113 D3), which outlives a restart.
-async fn wrote_last(
+/// Whether node document `doc` as stored is private. A document that does
+/// not exist is not (a new note); one that cannot be read or decoded is.
+pub async fn stored_node_private(doc_store: &DocStore, doc: &str) -> bool {
+    match doc_store.encode_state_and_sv(doc).await {
+        Ok((state, _)) => match KbNodeDoc::from_bytes(&state) {
+            Ok(d) => mae_kb::privacy::fields_private(&d.properties(), &d.tags()),
+            Err(_) => true,
+        },
+        Err(StorageError::DurableDocMissing(_)) => false,
+        Err(e) => {
+            tracing::warn!(doc, error = %e, "private view: a node could not be read; private");
+            true
+        }
+    }
+}
+
+/// Whether a node document held in memory is private, read without changing
+/// it: what the store judges under the document's lock.
+pub(crate) fn doc_private(doc: &mae_sync::yrs::Doc) -> bool {
+    let (props, tags) = KbNodeDoc::fields_of(doc);
+    mae_kb::privacy::fields_private(&props, &tags)
+}
+
+/// Whether `writer` alone wrote `doc`'s latest update, by the daemon's
+/// editor record (ADR-113 D3), which outlives a restart and a compaction:
+/// every editor recorded at the record's high-water mark is a session
+/// principal among `writer`'s keys. A relay, the daemon itself, an
+/// unauthenticated session or another person recorded there (an update
+/// held back and integrated by the latest one is stamped there too) means
+/// nobody may write: the rule fails closed rather than letting a second
+/// writer release the note.
+pub(crate) async fn wrote_last(
     doc_store: &DocStore,
     doc: &str,
     writer: &crate::doc_editors::Writer<'_>,
@@ -285,8 +375,11 @@ async fn wrote_last(
     match doc_store.editors_since_wal(doc, high - 1).await {
         Ok(crate::doc_editors::EditorsSince::Known(rows)) => {
             let keys = writer.keys();
-            rows.iter()
-                .any(|r| keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor))
+            !rows.is_empty()
+                && rows.iter().all(|r| {
+                    r.kind == crate::doc_editors::EditorKind::Principal
+                        && keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor)
+                })
         }
         _ => false,
     }
@@ -328,8 +421,9 @@ pub async fn withdraw_if_withheld(
     doc: &str,
 ) -> bool {
     let withheld = match mae_sync::DocAddress::parse(doc) {
+        // The node first: the collection is read only for a private one.
         Some(mae_sync::DocAddress::KbNode { kb_id, .. }) => {
-            !node_kb_is_e2e(doc_store, &kb_id).await && node_doc_private(doc_store, doc).await
+            node_doc_private(doc_store, doc).await && !node_kb_is_e2e(doc_store, &kb_id).await
         }
         Some(mae_sync::DocAddress::KbCollection { kb_id }) => {
             replica_refused(doc_store, &kb_id).await
