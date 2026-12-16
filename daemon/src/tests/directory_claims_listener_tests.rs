@@ -131,6 +131,8 @@ async fn a_token_without_the_group_reads_nothing_after_one_with_it() {
 async fn outside_the_listener_a_claim_reads_nothing() {
     let w = world().await;
     let alice = w.token("alice", json!(["readers"]));
+    // The control: through the listener, the same token reads.
+    assert!(read(&get(&w, &alice, "kb-open").await));
     let reader = directory::reader::as_reader(&alice).unwrap();
     let p = json!({"kb_id": "kb-open", "node_id": NODE});
     let caller = Caller::signed_in(&reader);
@@ -167,10 +169,19 @@ async fn a_claim_never_writes_nor_admits_a_daemon_token_nor_an_e2e_kb() {
     let member = Identity::generate("member");
     let fp = member.fingerprint();
     seed_e2e_kb(&store, &owner, "kb-sealed", &fp, &member, NODE, "T", "b").await;
-    store.set_directory_claims(BTreeMap::from([(
-        "kb-sealed".into(),
-        vec!["readers".into()],
-    )]));
+    // The control: a plaintext KB of the same owner, mapped the same way.
+    seed_unencrypted_kb(&store, &owner, "kb-plain", None, NODE, "Hello", "b", &[]).await;
+    store.set_directory_claims(BTreeMap::from([
+        ("kb-sealed".into(), vec!["readers".into()]),
+        ("kb-plain".into(), vec!["readers".into()]),
+    ]));
+    let plain = call(
+        &store,
+        &alice,
+        "kb/query.get",
+        json!({"kb_id": "kb-plain", "node_id": NODE}),
+    );
+    assert!(read(&plain.await), "the control");
     let p = json!({"kb_id": "kb-sealed"});
     let caps = call(&store, &alice, "kb/query.capabilities", p).await;
     assert!(refused(&caps), "{caps}");
@@ -189,6 +200,8 @@ async fn a_mapping_grants_nothing_in_a_kb_the_daemon_does_not_own() {
         // The signer is set once: this KB's owner is not the daemon.
         let squatter = Arc::new(Identity::generate("squatter"));
         seed_unencrypted_kb(&store, &squatter, "kb-squat", None, NODE, "Hello", "b", &[]).await;
+        let signer = store.signer().map(|s| s.fingerprint());
+        assert_eq!(signer, Some(daemon.fingerprint()), "the daemon signs");
         let mapped = [("kb-open", vec!["readers"]), ("kb-squat", vec!["readers"])];
         let _dir = match source {
             "claims" => {

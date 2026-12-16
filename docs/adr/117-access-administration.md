@@ -584,6 +584,9 @@ above reader.
   mapping into anyone else's KB grants nothing. This applies to the file source (Amendment 1) too,
   from this change: rights over a KB are granted by its owner, and a rule an operator must remember
   is no control. A file grant mapped to a KB the daemon does not own stops reading when this ships.
+  A daemon with no identity of its own (any auth mode but `key`) has no owner to compare, so no
+  directory reader reads; rotating the daemon's own key does the same until the KB's owner follows.
+  Both fail closed.
 - **The record.** No grant rows and no grant log, since nothing is granted ahead of a request. Each
   read is in the activity record (ADR-120) under its directory principal; which groups a person held
   on a date is the identity provider's record.
