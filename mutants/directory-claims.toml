@@ -92,3 +92,14 @@ find = '''    if !daemon_owns {
 replace = '''    if !daemon_owns && false {
         return None;
     }'''
+
+[[mutant]]
+id = "directory-claims/active-only-for-the-file"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_sign_in_reads_the_kbs_its_groups_map_to)"
+ref = "a claims source makes the directory active, as file grants do"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.directory_grants.get().is_some() || self.directory_claims.get().is_some()'''
+replace = '''        self.directory_grants.get().is_some()'''
