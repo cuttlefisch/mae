@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.322] - 2026-12-16
+## [0.14.323] - 2026-12-16
 
 
 
@@ -10,6 +10,21 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.321 ([9d9c478](https://github.com/cuttlefisch/mae/commit/9d9c478ce75182f0bccd59a9d85411473ba09916))
+- Bump version to 0.14.322 ([aec2636](https://github.com/cuttlefisch/mae/commit/aec2636fb8d8a73809f3e1a6c6d9cde14bd29e7a))
+
+### Adr-117
+
+- Map only KB ids the daemon owns ([6b35967](https://github.com/cuttlefisch/mae/commit/6b35967b304798dccde5bad9aec9aca339101320))
+
+### Directory
+
+- Readers from the sign-in's group claim (ADR-117 Amendment 2) ([971b3a5](https://github.com/cuttlefisch/mae/commit/971b3a56ac13a7ef618eb7ab02ea6b08d220d45d))
+- A reader reads only a KB this daemon owns ([cbdb0a5](https://github.com/cuttlefisch/mae/commit/cbdb0a534e38149e666a11e46273a8880cb27d24))
+- Positive controls beside every absence; fail-closed cases stated ([409415d](https://github.com/cuttlefisch/mae/commit/409415ddb06d4249e1ebb268185acb35c161ece5))
+
+### Mutants
+
+- The claims source's own switch in doc_store ([e27a2ae](https://github.com/cuttlefisch/mae/commit/e27a2aeea786fb7cd4fea95f22e8c376ba2c8d56))
 
 ### Sync
 
