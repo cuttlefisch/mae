@@ -2,10 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.320] - 2026-12-16
+
+
+
+
+### Testing
+
+- A missing KB answers kb/query as not_member ([b919c63](https://github.com/cuttlefisch/mae/commit/b919c63b1f4b20baf30e50fc0fb5ec20f9824cc7))
+- The stranger test reads first, so it cannot pass on an empty store ([795a7a7](https://github.com/cuttlefisch/mae/commit/795a7a77c93aa31bd2c26cc21967dd911372fdfd))
+
+### Kb/query
+
+- A stranger cannot tell a missing KB from one they cannot read ([d6e3790](https://github.com/cuttlefisch/mae/commit/d6e37903f615403d9ce2450eb754c62b3c8a69ca))
+
+### Mutants
+
+- Retarget two anchors at the reflowed reader check ([ec7aa80](https://github.com/cuttlefisch/mae/commit/ec7aa80267e585d689208390302ba8b35fe444da))
+
 ## [0.14.319] - 2026-12-15
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.319 ([ea7f1dd](https://github.com/cuttlefisch/mae/commit/ea7f1dda62de10a4aa7e013ef85cc8b515a36794))
 
 ### Kb
 
