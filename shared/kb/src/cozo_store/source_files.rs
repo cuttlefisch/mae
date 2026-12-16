@@ -176,6 +176,29 @@ impl CozoKbStore {
             .and_then(|r| r[0].get_str())
             .map(|s| s.to_string()))
     }
+    /// Every file's record: the ids it declares, whichever file a pass read
+    /// first. An unreadable record is an error, never an empty list.
+    pub fn source_file_records(&self) -> Result<Vec<(String, Vec<String>)>, KbStoreError> {
+        let result = self
+            .run_immut_params(
+                r#"?[file_path, node_ids_json] := *source_files{file_path, node_ids_json}"#,
+                std::collections::BTreeMap::new(),
+            )
+            .map_err(cozo_err)?;
+        result
+            .rows
+            .iter()
+            .map(|row| {
+                let path = row[0].get_str().unwrap_or_default().to_string();
+                let json = row[1].get_str().unwrap_or("[]");
+                let ids = serde_json::from_str(json).map_err(|e| {
+                    KbStoreError::Storage(format!("source file record of {path}: {e}"))
+                })?;
+                Ok((path, ids))
+            })
+            .collect()
+    }
+
     /// Get node IDs associated with a source file (for deletion on file removal).
     pub fn get_source_file_node_ids(&self, file_path: &str) -> Result<Vec<String>, KbStoreError> {
         let result = self
