@@ -194,6 +194,7 @@ Evicted ──sync/share──> Active (fresh)
 
 - **Params:** None.
 - **Result:** `{ documents, doc_stats, version, uptime_secs, connection_count }`
+- **Scope:** like `docs/list`, no KB document (`kbn:`/`kbc:`, or any `kb`-prefixed name) is listed or counted: a KB's node and collection ids are reachable only through the membership-checked `kb/*` methods.
 
 ### 4.15 `sync/awareness`
 
