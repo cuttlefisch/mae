@@ -136,6 +136,14 @@ pub fn may_be_private(path: &Path, text: &str) -> bool {
     path_is_private(path) || text.to_ascii_lowercase().contains(PRIVATE_TAG)
 }
 
+/// The ids of a KB's private notes.
+pub fn private_ids(kb: &crate::KnowledgeBase) -> Vec<String> {
+    kb.iter()
+        .filter(|(_, n)| is_private(n))
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Whether a document's text holds a private note, as a buffer about to
 /// leave this editor whole (a shared document, a sync state) is judged: its
 /// file's name says so, a `#+filetags:` line carries the tag, or any note in

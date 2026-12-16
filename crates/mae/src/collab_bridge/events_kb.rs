@@ -839,19 +839,11 @@ fn translate_kb_intent(editor: &mut Editor, intent: CollabIntent) -> Option<Coll
             // the whole of D4.
             // C1: `to_collection` leaves private notes out; record them as
             // not listed, so one made public later is listed then.
-            let private: Vec<String> = kb
-                .iter()
-                .filter(|(_, n)| mae_kb::privacy::is_private(n))
-                .map(|(id, _)| id.clone())
-                .collect();
+            let private = mae_kb::privacy::private_ids(kb);
             match kb.to_collection(&kb_name, &creator, &node_ids) {
                 Ok((coll, node_states)) => {
-                    for id in private {
-                        editor
-                            .collab
-                            .kb_unlisted_private
-                            .insert((kb_id.clone(), id));
-                    }
+                    let unlisted = private.into_iter().map(|id| (kb_id.clone(), id));
+                    editor.collab.kb_unlisted_private.extend(unlisted);
                     let collection_state = coll.encode_state();
                     let node_count = node_states.len();
                     info!(
