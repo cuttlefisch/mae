@@ -2,6 +2,54 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.327] - 2026-12-16
+
+
+
+
+### Kb
+
+- The watcher reports a removed file under the key it was recorded under ([cb47e04](https://github.com/cuttlefisch/mae/commit/cb47e046605f2dbc8fa18d8149f38cd0c92f6977))
+- Say what the watcher saw when a removal does not arrive ([359e5a4](https://github.com/cuttlefisch/mae/commit/359e5a4e035dda49f5d42eff66a5f6f5f1146285))
+- Keep the removals a watcher could not match, and print its keys ([707268b](https://github.com/cuttlefisch/mae/commit/707268be3bb66721fe6b7681ac08233340b16e82))
+- Print the watcher's keys before the removals and the events it got ([4e7e816](https://github.com/cuttlefisch/mae/commit/4e7e816a71e5103a856b59159568ff91ad6db723))
+- Map a watched file to every id it declares, in any walk order ([23c6fb7](https://github.com/cuttlefisch/mae/commit/23c6fb7f2f21c842dadaa762968f9ebdfab49191))
+- The watcher's diagnostic buffer keeps org events only ([62daf27](https://github.com/cuttlefisch/mae/commit/62daf2733dffed274be0d350a47209f9167621c6))
+
+## [0.14.326] - 2026-12-16
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.326 ([de598db](https://github.com/cuttlefisch/mae/commit/de598db05bc8e1694c568d7ac6f88b6434f5f14b))
+
+### Daemon
+
+- Name every config key no setting reads ([d0a25ef](https://github.com/cuttlefisch/mae/commit/d0a25ef6d67a1e598ff23d2fb6c795104e820484))
+
+### Mutants
+
+- Re-anchor parse-error-is-the-defaults on the new parse call ([6184ef1](https://github.com/cuttlefisch/mae/commit/6184ef1466c2ca7b94705b93e9db4af0806fa5bf))
+
+## [0.14.325] - 2026-12-16
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.325 ([f2476c5](https://github.com/cuttlefisch/mae/commit/f2476c59ae854aae1a700fa67d6e155b9958f3a0))
+
+### Config
+
+- Every shipped daemon config loads ([ff08742](https://github.com/cuttlefisch/mae/commit/ff087425d37c769a904d245201413823659b0a2e))
+
+### Daemon
+
+- A config that does not parse refuses to run, never the defaults ([e0cb0fb](https://github.com/cuttlefisch/mae/commit/e0cb0fbd17d8ebcdf028a338a77a7bb336539e48))
+
 ## [0.14.324] - 2026-12-16
 
 
@@ -10,6 +58,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - A claim-only reader is told a read-only KB is read-only ([65f8fa8](https://github.com/cuttlefisch/mae/commit/65f8fa89e78316885bf0057c8ae084d6f1246c14))
+
+### Miscellaneous
+
+- Bump version to 0.14.324 ([7b68c3c](https://github.com/cuttlefisch/mae/commit/7b68c3c5a2463ebd11c731eb1b5b96fd06903f99))
 
 ### Backup
 

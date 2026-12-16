@@ -347,7 +347,19 @@ pub struct OrgDirWatcher {
     core: Arc<SharedDirWatcher>,
     id: RegId,
     path_to_ids: Mutex<HashMap<PathBuf, Vec<String>>>,
+    /// The last few `Remove` event paths, raw and as keyed, that matched no
+    /// recorded path: what a platform's missed removal looked like.
+    missed_removals: Mutex<std::collections::VecDeque<(PathBuf, PathBuf)>>,
+    /// The last few events this registration received, as `kind: paths`:
+    /// what a platform delivered, for a removal that never arrives.
+    recent_events: Mutex<std::collections::VecDeque<String>>,
 }
+
+/// How many missed removals [`OrgDirWatcher::missed_removals`] keeps.
+const MISSED_REMOVALS_KEPT: usize = 16;
+
+/// How many events [`OrgDirWatcher::recent_events`] keeps.
+const RECENT_EVENTS_KEPT: usize = 32;
 
 impl Drop for OrgDirWatcher {
     fn drop(&mut self) {
@@ -366,6 +378,8 @@ impl OrgDirWatcher {
             core,
             id,
             path_to_ids: Mutex::new(HashMap::new()),
+            missed_removals: Mutex::new(std::collections::VecDeque::new()),
+            recent_events: Mutex::new(std::collections::VecDeque::new()),
         })
     }
 
@@ -405,6 +419,31 @@ impl OrgDirWatcher {
         }
     }
 
+    /// Every path this watcher has ids recorded for, as keyed.
+    pub fn recorded_paths(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self.path_to_ids.lock().unwrap().keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// The last few `Remove` event paths that matched no recorded path, each
+    /// as the event gave it and as it was keyed. Empty when every removal
+    /// found its key.
+    pub fn missed_removals(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.missed_removals
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// The last few events naming an org file that this registration
+    /// received, oldest first.
+    pub fn recent_events(&self) -> Vec<String> {
+        self.recent_events.lock().unwrap().iter().cloned().collect()
+    }
+
     /// Cumulative count of watcher errors since creation, attributed to this
     /// watcher's own registration.
     pub fn error_count(&self) -> u64 {
@@ -417,6 +456,16 @@ impl OrgDirWatcher {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         for ev in self.core.take_events(self.id) {
+            // Kept for a missed removal's diagnosis: only an event naming an
+            // org file is formatted, so a storm of other events (a checkout,
+            // build output) costs nothing here.
+            if ev.paths.iter().any(|p| is_org(p)) {
+                let mut recent = self.recent_events.lock().unwrap();
+                if recent.len() == RECENT_EVENTS_KEPT {
+                    recent.pop_front();
+                }
+                recent.push_back(format!("{:?}: {:?}", ev.kind, ev.paths));
+            }
             match ev.kind {
                 EventKind::Create(_) | EventKind::Modify(_) => {
                     for p in ev.paths {
@@ -435,7 +484,15 @@ impl OrgDirWatcher {
                         if !is_org(&p) {
                             continue;
                         }
-                        let ids = self.path_to_ids.lock().unwrap().remove(&normalize_path(&p));
+                        let key = normalize_path(&p);
+                        let ids = self.path_to_ids.lock().unwrap().remove(&key);
+                        if ids.is_none() {
+                            let mut missed = self.missed_removals.lock().unwrap();
+                            if missed.len() == MISSED_REMOVALS_KEPT {
+                                missed.pop_front();
+                            }
+                            missed.push_back((p.clone(), key));
+                        }
                         if let Some(ids) = ids {
                             if !ids.is_empty() {
                                 changes.push(OrgChange::Removed(ids));
@@ -538,17 +595,26 @@ fn is_org(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()) == Some("org")
 }
 
-/// Normalize a path so map keys and event paths compare equal across platforms.
+/// Normalize a path so map keys and event paths compare equal across
+/// platforms: macOS FSEvents reports canonical paths (`/private/var/...`)
+/// while callers usually hold the symlinked form (`/var/...`).
 ///
-/// macOS FSEvents reports canonical paths (e.g. `/private/var/...`) while
-/// callers usually hold the symlinked form (`/var/...`, `/tmp/...`). Without
-/// normalizing, a removal event's path never matches the seeded key, so the
-/// removed node ids are lost and stale KB nodes linger. Canonicalize when the
-/// file still exists; fall back to the original path otherwise (e.g. a removal,
-/// where `canonicalize()` would fail because the file is already gone — by then
-/// FSEvents has already reported the canonical form anyway).
-fn normalize_path(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+/// The key a path is recorded and looked up under: the same for a file that
+/// exists and for one just removed. A removed file cannot be canonicalized,
+/// but its directory can, and must be: the raw path differs from the key the
+/// file was seeded under on Windows (`\\?\` and long names) and under a
+/// symlinked directory, and a `Remove` event that misses its key reports no
+/// ids, so the deletion never reaches the store.
+pub(crate) fn normalize_path(p: &Path) -> PathBuf {
+    if let Ok(c) = p.canonicalize() {
+        return c;
+    }
+    match (p.parent(), p.file_name()) {
+        (Some(dir), Some(name)) => dir
+            .canonicalize()
+            .map_or_else(|_| p.to_path_buf(), |d| d.join(name)),
+        _ => p.to_path_buf(),
+    }
 }
 
 /// Deadline for [`wait_for`]'s poll loop. Widened from an earlier 3s (issue

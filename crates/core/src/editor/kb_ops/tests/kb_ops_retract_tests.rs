@@ -83,6 +83,28 @@ fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
     false
 }
 
+/// Every file the watcher knows maps to every id it declares, not only the
+/// ids it was the first to declare: which file is first is the platform's
+/// walk order (Windows lists `copies/` before `notes/`, ext4 need not), and a
+/// file mapped to no ids has its deletion pass unseen.
+#[test]
+fn the_watcher_maps_each_file_to_every_id_it_declares() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), Records::Current);
+    let w = &editor.kb.watchers[&uuid];
+    for file in ["notes/n.org", "copies/n.org"] {
+        let ids = w.ids_for_path(dir.path().join(file).canonicalize().unwrap());
+        assert!(
+            ids.as_ref()
+                .is_some_and(|ids| ids.iter().any(|i| i == "n:shared")),
+            "{file}: {ids:?}; keys: {:?}",
+            w.recorded_paths()
+        );
+    }
+}
+
 /// The watcher's `Removed` arm: the note is deleted, the copy is not.
 #[test]
 fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
@@ -96,16 +118,37 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
     let uuid = kb_with_a_copy(&mut editor, dir.path(), records);
+    let keys_before = editor.kb.watchers[&uuid].recorded_paths();
 
     std::fs::remove_file(dir.path().join("notes/n.org")).unwrap();
     std::fs::remove_file(dir.path().join("solo.org")).unwrap();
     let control = drain_until(&mut editor, |e| {
         stored_body(e, &uuid, "n:solo").is_none() && e.kb.watcher_stats.events_removed >= 2
     });
-    assert!(
-        control,
-        "control: both removals must arrive, and the lone id go"
-    );
+    if !control {
+        // What the watcher saw, so a platform that misses the removals says
+        // which step it missed: no event, an event for a key the store does
+        // not hold, or a removal that left the id.
+        let store = &editor.kb.instance_stores[&uuid];
+        let ids: std::collections::HashSet<String> =
+            ["n:solo".to_string(), "n:shared".to_string()].into();
+        let keys = store.files_recording(&ids).unwrap();
+        let w = &editor.kb.watchers[&uuid];
+        panic!(
+            "control: both removals must arrive, and the lone id go\n\
+             stats: {:?}\nn:solo stored: {:?}\nrecorded keys: {:?}\norg dir: {:?}\n\
+             watcher keys: {:?}\nmissed removals (raw, keyed): {:?}\n\
+             watcher keys before the removals: {:?}\nevents received: {:#?}",
+            editor.kb.watcher_stats,
+            stored_body(&editor, &uuid, "n:solo"),
+            keys,
+            dir.path().canonicalize(),
+            w.recorded_paths(),
+            w.missed_removals(),
+            keys_before,
+            w.recent_events(),
+        );
+    }
 
     assert_eq!(
         stored_body(&editor, &uuid, "n:shared").as_deref(),

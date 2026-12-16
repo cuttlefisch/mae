@@ -165,7 +165,13 @@ async fn main() {
                         );
                         std::process::exit(2);
                     }
-                    Some(DaemonConfig::load_from(path))
+                    match DaemonConfig::load_from(path) {
+                        Ok(c) => Some(c),
+                        Err(e) => {
+                            eprintln!("Error: --compare-with: {e}");
+                            std::process::exit(2);
+                        }
+                    }
                 }
                 None => None,
             };
