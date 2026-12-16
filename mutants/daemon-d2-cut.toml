@@ -67,3 +67,35 @@ ref = "a rebirth keeps a rebirth version"
 file = "daemon/src/doc_store.rs"
 find = '''            Self::Rebirth => VersionKind::Rebirth,'''
 replace = '''            Self::Rebirth => VersionKind::Import,'''
+
+[[mutant]]
+id = "daemon-d2-cut/keeps-what-does-not-read-as-the-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reseal_of_an_e2e_node_keeps_no_version)"
+ref = "nothing that does not materialize as the node it names is kept (E2E, ADR-116 A5)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_state())
+                .map(|n| n.materialize())
+                .ok()
+                .filter(|c| c.id == node_id)
+        };
+        let Some(content) = content else {
+            return Ok(());
+        };
+        let cp = Checkpoint {
+            kb_id,
+            node_id,
+            kind: kind.version_kind(),'''
+replace = '''            mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_state())
+                .map(|n| n.materialize())
+                .ok()
+        };
+        let Some(content) = content else {
+            return Ok(());
+        };
+        let cp = Checkpoint {
+            kb_id,
+            node_id,
+            kind: kind.version_kind(),'''

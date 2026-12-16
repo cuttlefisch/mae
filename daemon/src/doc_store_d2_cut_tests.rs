@@ -187,3 +187,41 @@ async fn replacing_a_collection_keeps_nothing() {
     }
     assert_eq!(history(&store).await.len(), before);
 }
+
+/// An E2E node (ADR-037): the daemon holds an op-set of ciphertext, which
+/// does not read as the node, and a KB born E2E can still be given a history
+/// key by the cut path. A reseal over it keeps no version, so nothing the
+/// daemon cannot read is stored as history (ADR-116 A5). The control: the
+/// same reseal over the plaintext node keeps one.
+#[tokio::test]
+async fn a_reseal_of_an_e2e_node_keeps_no_version() {
+    use mae_sync::content_crypto::ContentKey;
+    use mae_sync::op_set::seal_op;
+    let plain = KbNodeDoc::new_with_client_id(NODE, "Title", "sealed body", &[], 1);
+
+    let store = store();
+    let (_, sealed) = seal_op(&[], &ContentKey::generate(), &plain.encode_state(), 7).unwrap();
+    store
+        .apply_update(&doc(), &sealed, None, ALICE)
+        .await
+        .unwrap();
+    let (_, resealed) = seal_op(&[], &ContentKey::generate(), &plain.encode_state(), 8).unwrap();
+    store.rebirth_doc(&doc(), &resealed, ALICE).await.unwrap();
+    assert!(history(&store).await.is_empty());
+
+    let store = self::store();
+    store
+        .apply_update(&doc(), &plain.encode_state(), None, ALICE)
+        .await
+        .unwrap();
+    let reborn = KbNodeDoc::new_with_client_id(NODE, "Title", "reborn", &[], 9);
+    store
+        .rebirth_doc(&doc(), &reborn.encode_state(), ALICE)
+        .await
+        .unwrap();
+    assert_eq!(
+        bodies(&history(&store).await),
+        ["sealed body".to_string()],
+        "the control"
+    );
+}
