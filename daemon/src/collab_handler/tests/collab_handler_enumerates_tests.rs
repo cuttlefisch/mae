@@ -36,6 +36,8 @@ async fn every_enumerating_method_names_no_kb_document() {
         ),
         ("kbc:kb-enum".to_string(), coll.encode_state()),
         ("file:proj/notes.txt".to_string(), plain.encode_state()),
+        // A KB-prefixed name that does not parse is a KB name too.
+        ("kbn:kb-enum-unparsed".to_string(), plain.encode_state()),
     ] {
         store.apply_update(&name, &state, None, by).await.unwrap();
     }
@@ -57,7 +59,7 @@ async fn every_enumerating_method_names_no_kb_document() {
             text.contains("file:proj/notes.txt"),
             "{m}: the control is listed: {text}"
         );
-        for kb in ["n:secret", "kb-enum"] {
+        for kb in ["n:secret", "kb-enum", "kbn:"] {
             assert!(!text.contains(kb), "{m} names {kb}: {text}");
         }
     }

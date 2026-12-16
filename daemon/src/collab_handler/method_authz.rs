@@ -525,10 +525,12 @@ pub(super) fn authorize_named_doc(
 /// changes here is that discovering a name no longer grants the content:
 /// [`authorize_named_doc`] requires the session to have joined the document.
 pub(super) fn is_enumerable(doc_name: &str) -> bool {
-    !matches!(
-        mae_sync::DocAddress::parse(doc_name),
-        Some(mae_sync::DocAddress::KbNode { .. } | mae_sync::DocAddress::KbCollection { .. })
-    )
+    // A KB-prefixed name that does not parse is still a KB name: fail closed.
+    !malformed_kb_name(doc_name)
+        && !matches!(
+            mae_sync::DocAddress::parse(doc_name),
+            Some(mae_sync::DocAddress::KbNode { .. } | mae_sync::DocAddress::KbCollection { .. })
+        )
 }
 
 #[cfg(test)]
