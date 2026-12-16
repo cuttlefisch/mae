@@ -549,7 +549,10 @@ This amendment is built (`daemon/src/directory/`); the rest of this ADR's status
 ## Amendment 2 (2026-12-15): readers from the sign-in's group claim
 
 *(Owner, 2026-12-15: "readers and other perms coming from the integrated auth service, in our case
-authentik is the desired behavior.")* Amendment 1's file needs an infra job holding a directory
+authentik is the desired behavior. or users create native users and permissions/roles scheme, or we
+read from a standard format like auth0 or authentik etc." This amendment adds one source, for
+readers only; it settles nothing about the other roles, and native membership is unchanged.)*
+Amendment 1's file needs an infra job holding a directory
 credential to export the groups, and a timer between a change in the directory and a change in
 access. The identity provider already names the person's groups in the token it signs at sign-in.
 **For the reader role, `[directory] source = "claims"` takes a reader's groups from the token
