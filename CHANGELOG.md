@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.325] - 2026-12-16
+
+
+
+
+### Config
+
+- Every shipped daemon config loads ([ff08742](https://github.com/cuttlefisch/mae/commit/ff087425d37c769a904d245201413823659b0a2e))
+
+### Daemon
+
+- A config that does not parse refuses to run, never the defaults ([e0cb0fb](https://github.com/cuttlefisch/mae/commit/e0cb0fbd17d8ebcdf028a338a77a7bb336539e48))
+
 ## [0.14.324] - 2026-12-16
 
 
@@ -10,6 +23,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - A claim-only reader is told a read-only KB is read-only ([65f8fa8](https://github.com/cuttlefisch/mae/commit/65f8fa89e78316885bf0057c8ae084d6f1246c14))
+
+### Miscellaneous
+
+- Bump version to 0.14.324 ([7b68c3c](https://github.com/cuttlefisch/mae/commit/7b68c3c5a2463ebd11c731eb1b5b96fd06903f99))
 
 ### Backup
 
