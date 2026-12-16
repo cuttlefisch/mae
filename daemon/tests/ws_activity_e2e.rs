@@ -35,8 +35,11 @@ fn kind(v: &Value) -> String {
         .to_string()
 }
 
+/// No span tick fires within a test (an hour): a test that wants one says so
+/// with [`daemon_with`]. A 60 s tick fired mid-test on a loaded host and
+/// closed spans the test counted on staying open.
 async fn daemon(commit_timeout_ms: u64) -> Daemon {
-    daemon_with(commit_timeout_ms, 60).await
+    daemon_with(commit_timeout_ms, 3600).await
 }
 
 async fn daemon_with(commit_timeout_ms: u64, span_close_secs: u64) -> Daemon {
@@ -72,10 +75,10 @@ fn of(events: &[Value], principal: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The record, once `pred` holds of it, within ten seconds: a span closed at
+/// The record, once `pred` holds of it, within a minute: a span closed at
 /// session end is queued, not waited for.
 async fn record_until(d: &Daemon, pred: impl Fn(&[Value]) -> bool) -> Vec<Value> {
-    for _ in 0..100 {
+    for _ in 0..600 {
         let all = activity_events(d);
         if pred(&all) {
             return all;
@@ -211,7 +214,10 @@ async fn a_socket_edit_is_a_span_with_its_wal_range_and_no_text() {
 /// be opened, so the update never reached the store.
 #[tokio::test]
 async fn an_edit_the_record_cannot_take_is_refused_and_not_applied() {
-    let d = daemon(300).await;
+    // The commit timeout decides only the commit the held lock blocks: it is
+    // far above any unblocked commit, even on a loaded host. At 300 ms the
+    // socket's own upgrade was refused under load before the test began.
+    let d = daemon(5_000).await;
     let _owner = shared(&d, "kb").await;
     let mut ws = connect_bearer(&d, &d.token(EDITOR, 3600)).await;
     let joined = ws.call(1, "kb/join", json!({"kb_id": "kb"})).await;
