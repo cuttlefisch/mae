@@ -9,12 +9,13 @@
 //! only storage and takes no document lock.
 //!
 //! @ai-caution: [security] The daemon's own writes (`Attribution::Internal`)
-//! pass: they act for no session, and none of them removes a mark. Every
+//! pass: they are run by the operator or the daemon, for no session. The one
+//! a member can ask for, a history rollback, does not. Every
 //! other writer of a private note that did not alone write its latest update
 //! is refused, which is what keeps another member from untagging it.
 
 use super::DocStore;
-use crate::doc_editors::{Attribution, Writer};
+use crate::doc_editors::{Attribution, InternalWriter, Writer};
 use crate::storage::StorageError;
 
 impl DocStore {
@@ -24,7 +25,10 @@ impl DocStore {
         private: bool,
         by: &Writer<'_>,
     ) -> Result<(), StorageError> {
-        if matches!(by.by, Attribution::Internal(_)) {
+        // The daemon's own writers pass, except a rollback: a member asks
+        // for it, and its target was judged before this lock, so a note made
+        // private since is refused here like any member's write.
+        if matches!(by.by, Attribution::Internal(w) if w != InternalWriter::HistoryRollback) {
             return Ok(());
         }
         let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =

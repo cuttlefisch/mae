@@ -535,6 +535,8 @@ async fn rollback(
             e @ (StorageError::InBin { .. } | StorageError::Purged { .. }) => {
                 super::storage_error(e)
             }
+            // Made private since its target was judged: as an absent node.
+            e @ StorageError::PrivateNote { .. } => super::storage_error(e),
             e => McpError::internal_fault(format!("rollback: {e}")),
         })?;
 

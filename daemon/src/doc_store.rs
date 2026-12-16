@@ -1273,8 +1273,6 @@ impl DocStore {
             .map_or(u64::MAX, |e| e.valid_until)
     }
 
-    /// KB `kb_id`'s content generation ([`Self::note_kb_write`]). Take it
-    /// BEFORE reading the content it vouches for.
     /// How many committed writes KB node document `doc` has had since start
     /// (0 if none). Moved after the write is visible, so a reader that reads
     /// it before reading the document sees at least that many writes.
@@ -1283,6 +1281,8 @@ impl DocStore {
         w.get(doc).copied().unwrap_or(0)
     }
 
+    /// KB `kb_id`'s content generation ([`Self::note_kb_write`]). Take it
+    /// BEFORE reading the content it vouches for.
     pub fn kb_generation(&self, kb_id: &str) -> u64 {
         let g = self
             .kb_generations

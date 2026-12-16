@@ -1023,62 +1023,150 @@ async fn the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer
         "still private"
     );
 
-    // bob's own op relayed is his write; but a relay is then recorded at the
-    // latest update, so nobody may write it after (fails closed).
-    let body = {
+    // A wholesale replace (a reseal, a rebirth, a share of an evicted
+    // document) is held to the rule as well.
+    let whole = {
         let state = store.encode_state(&doc).await.unwrap();
-        let cid = mae_sync::kb::derive_kb_client_id(&bob, 0);
-        let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
-        let before = node.state_vector();
-        let _ = node.set_body("bob's private line\n");
-        node.encode_diff(&before).unwrap()
+        let mut node = KbNodeDoc::from_bytes(&state).unwrap();
+        let _ = node.set_tags(&[]);
+        node.encode_state()
     };
-    let relay = Writer::signed(Attribution::MeshPeer("peer"), Some(&bob));
+    let by_carol = Attribution::Principal(&carol);
     assert!(
-        store.apply_update(&doc, &body, None, relay).await.is_ok(),
-        "bob's op, relayed"
+        matches!(
+            store.share_doc(&doc, &whole, by_carol).await,
+            Err(crate::storage::StorageError::PrivateNote { .. })
+        ),
+        "a replace by another member"
     );
-    let again = Writer::signed(Attribution::MeshPeer("peer"), Some(&bob));
+    // A rollback is the daemon's writer, but a member asks for it.
+    let rollback = Attribution::Internal(InternalWriter::HistoryRollback);
     assert!(
-        refused(store.apply_update(&doc, &body, None, again).await),
-        "a second relay"
+        refused(store.apply_update(&doc, &upd, None, rollback).await),
+        "a rollback raced by the mark"
     );
+    assert!(
+        crate::private_view::stored_node_private(&store, &doc).await,
+        "still private"
+    );
+
+    // bob's own op relayed to another daemon is his write, and leaves him
+    // able to write it: the relay's row stands beside his.
+    let body = |text: &'static str| {
+        let store = store.clone();
+        let bob = bob.clone();
+        async move {
+            let state = store.encode_state(&doc_name()).await.unwrap();
+            let cid = mae_sync::kb::derive_kb_client_id(&bob, 0);
+            let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+            let before = node.state_vector();
+            let _ = node.set_body(text);
+            node.encode_diff(&before).unwrap()
+        }
+    };
+    for (n, text) in ["bob's private line\n", "and another\n"]
+        .into_iter()
+        .enumerate()
+    {
+        let relay = Writer::signed(Attribution::MeshPeer("peer"), Some(&bob));
+        let r = store
+            .apply_update(&doc, &body(text).await, None, relay)
+            .await;
+        assert!(r.is_ok(), "bob's op, relayed ({n})");
+    }
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    let r = store
+        .apply_update(&doc, &body("his own\n").await, None, as_bob)
+        .await;
+    assert!(r.is_ok(), "bob after his relayed ops");
+
+    // carol's session submits bob's signed op: it is his content, so it is
+    // taken, and both are recorded at the latest update. Then nobody alone
+    // may write it, bob included (two people recorded: fails closed).
+    let forwarded = Writer::signed(Attribution::Principal(&carol), Some(&bob));
+    let r = store
+        .apply_update(&doc, &body("forwarded\n").await, None, forwarded)
+        .await;
+    assert!(r.is_ok(), "bob's signed op, forwarded by carol");
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    let r = store
+        .apply_update(&doc, &body("alone\n").await, None, as_bob)
+        .await;
+    assert!(refused(r), "two people recorded last");
+
+    // After the daemon's own write, no client may write it (fails closed),
+    // until the operator's own tools act again.
+    let seed = Attribution::Internal(InternalWriter::Seed);
+    let r = store
+        .apply_update(&doc, &body("seeded\n").await, None, seed)
+        .await;
+    assert!(r.is_ok(), "the daemon's own write");
     let upd = untag_update(&store, "bob").await;
     let as_bob = Writer::signed(Attribution::Principal(&bob), None);
     assert!(
         refused(store.apply_update(&doc, &upd, None, as_bob).await),
-        "a relay recorded last"
+        "the daemon's write recorded last"
     );
-
     let seed = Attribution::Internal(InternalWriter::Seed);
-    assert!(
-        store.apply_update(&doc, &upd, None, seed).await.is_ok(),
-        "the daemon's own write"
-    );
+    assert!(store.apply_update(&doc, &upd, None, seed).await.is_ok());
     assert!(!crate::private_view::stored_node_private(&store, &doc).await);
 }
 
+fn doc_name() -> String {
+    mae_sync::kb_node_doc_name("kb-p", "n:public")
+}
+
+/// An open note beside the private one, written by the owner.
+async fn an_open_note(store: &Arc<DocStore>) -> String {
+    let doc = mae_sync::kb_node_doc_name("kb-p", "n:open");
+    let node = KbNodeDoc::new("n:open", "Open", "open text\n", &[]);
+    let owner = fp("owner");
+    let by = crate::doc_editors::Attribution::Principal(&owner);
+    store
+        .share_doc(&doc, &node.encode_state(), by)
+        .await
+        .unwrap();
+    doc
+}
+
 /// The KB owner's `kb/share` re-share merges each node's state; it cannot
-/// remove a member's mark, nor subscribe the owner to the private note.
+/// remove a member's mark, nor subscribe the owner to the private note,
+/// while the open note beside it takes the owner's change (the control).
 #[tokio::test]
 async fn an_owners_reshare_cannot_unmark_a_members_private_note() {
     let (store, bc) = (test_doc_store(), test_broadcaster());
     bob_marks_it_private(&store, &bc).await;
+    let open = an_open_note(&store).await;
     let doc = mae_sync::kb_node_doc_name("kb-p", "n:public");
-    let mut node = {
-        let state = store.encode_state(&doc).await.unwrap();
-        let cid = mae_sync::kb::derive_kb_client_id(&fp("owner"), 0);
-        KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap()
+    let cid = mae_sync::kb::derive_kb_client_id(&fp("owner"), 0);
+    let state_of = |d: String| {
+        let store = store.clone();
+        async move {
+            let state = store.encode_state(&d).await.unwrap();
+            KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap()
+        }
     };
-    let _ = node.set_tags(&[]);
+    let mut private = state_of(doc.clone()).await;
+    let _ = private.set_tags(&[]);
+    let mut sibling = state_of(open.clone()).await;
+    let _ = sibling.set_body("the owner's change\n");
     let (coll, _) = store.encode_state_and_sv("kbc:kb-p").await.unwrap();
     let msg = serde_json::json!({"jsonrpc":"2.0","id":21,"method":"kb/share","params":{
         "kb_id":"kb-p","name":"kb-p","creator":"owner",
         "collection_state": update_to_base64(&coll),
-        "nodes":[{"id":"n:public","state":update_to_base64(&node.encode_state())}]}});
+        "nodes":[{"id":"n:public","state":update_to_base64(&private.encode_state())},
+                 {"id":"n:open","state":update_to_base64(&sibling.encode_state())}]}});
     let mut docs = HashSet::new();
     let owner = fp("owner");
-    let _ = dispatch_as(&store, &bc, Some("owner"), Some(&owner), msg, &mut docs).await;
+    let r = dispatch_as(&store, &bc, Some("owner"), Some(&owner), msg, &mut docs).await;
+    assert!(r.error.is_none(), "the re-share is taken: {:?}", r.error);
+    let merged = KbNodeDoc::from_bytes(&store.encode_state(&open).await.unwrap()).unwrap();
+    assert_eq!(
+        merged.body(),
+        "the owner's change\n",
+        "the open note merged"
+    );
+    assert!(docs.contains(&open), "and the owner follows it");
     assert!(
         crate::private_view::stored_node_private(&store, &doc).await,
         "the mark stays"
@@ -1112,6 +1200,17 @@ async fn presence_on_a_private_note_is_refused() {
         "a note that is not private: {:?}",
         r.error
     );
+    let _ = an_open_note(&store).await;
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("carol"),
+        Some(&carol),
+        presence("n:open"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "an open note's presence: {:?}", r.error);
     let mut docs = HashSet::new();
     let r = dispatch_as(
         &store,

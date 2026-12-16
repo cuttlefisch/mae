@@ -286,7 +286,8 @@ pub async fn binned_withheld(doc_store: &DocStore, kb_id: &str, node_id: &str) -
         return false;
     }
     let doc = mae_sync::kb_node_doc_name(kb_id, node_id);
-    if doc_store.has_durable_doc(&doc).await && node_doc_private(doc_store, &doc).await {
+    // A missing document is not private; an unreadable one is (fail closed).
+    if stored_node_private(doc_store, &doc).await {
         return true;
     }
     purged_withheld(doc_store, kb_id, node_id).await
@@ -357,12 +358,13 @@ pub(crate) fn doc_private(doc: &mae_sync::yrs::Doc) -> bool {
 
 /// Whether `writer` alone wrote `doc`'s latest update, by the daemon's
 /// editor record (ADR-113 D3), which outlives a restart and a compaction:
-/// every editor recorded at the record's high-water mark is a session
-/// principal among `writer`'s keys. A relay, the daemon itself, an
-/// unauthenticated session or another person recorded there (an update
-/// held back and integrated by the latest one is stamped there too) means
-/// nobody may write: the rule fails closed rather than letting a second
-/// writer release the note.
+/// every principal recorded at the record's high-water mark is among
+/// `writer`'s keys, and there is one. A relay of a verified signed op counts
+/// as its author (its row sits beside the author's). An unsigned relay, the
+/// daemon itself, an unauthenticated session or another person recorded
+/// there (an update held back and integrated by the latest one is stamped
+/// there too) means nobody may write: the rule fails closed rather than
+/// letting a second writer release the note.
 pub(crate) async fn wrote_last(
     doc_store: &DocStore,
     doc: &str,
@@ -374,11 +376,20 @@ pub(crate) async fn wrote_last(
     };
     match doc_store.editors_since_wal(doc, high - 1).await {
         Ok(crate::doc_editors::EditorsSince::Known(rows)) => {
+            use crate::doc_editors::EditorKind;
             let keys = writer.keys();
-            !rows.is_empty()
-                && rows.iter().all(|r| {
-                    r.kind == crate::doc_editors::EditorKind::Principal
-                        && keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor)
+            let is_writer = |r: &crate::doc_editors::EditorRecord| {
+                keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor)
+            };
+            // A relay of a verified signed op is recorded beside its author's
+            // principal row, so it adds no writer of its own: the author's
+            // edits relayed to another daemon leave the author able to write.
+            rows.iter()
+                .any(|r| r.kind == EditorKind::Principal && is_writer(r))
+                && rows.iter().all(|r| match r.kind {
+                    EditorKind::Principal => is_writer(r),
+                    EditorKind::SignedRelay => true,
+                    _ => false,
                 })
         }
         _ => false,

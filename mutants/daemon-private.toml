@@ -180,8 +180,8 @@ filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_
 ref = "only the writer of the latest update counts as its writer"
 [[mutant.edit]]
 file = "daemon/src/private_view.rs"
-find = '''                        && keys.iter().any(|(k, e)| *k == r.kind && *e == r.editor)'''
-replace = '''                        && true'''
+find = '''                    EditorKind::Principal => is_writer(r),'''
+replace = '''                    EditorKind::Principal => true,'''
 
 [[mutant]]
 id = "daemon-private/no-writer-is-last"
@@ -345,8 +345,10 @@ filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_
 ref = "a relay recorded at the latest update lets nobody write"
 [[mutant.edit]]
 file = "daemon/src/private_view.rs"
-find = '''                    r.kind == crate::doc_editors::EditorKind::Principal'''
-replace = '''                    true'''
+find = '''                    EditorKind::SignedRelay => true,
+                    _ => false,'''
+replace = '''                    EditorKind::SignedRelay => true,
+                    _ => true,'''
 
 [[mutant]]
 id = "daemon-private/presence-on-private"
@@ -380,3 +382,39 @@ ref = "a node write moves its count, so its verdict is read again"
 file = "daemon/src/doc_store.rs"
 find = '''                *w.entry(doc_name.to_string()).or_insert(0) += 1;'''
 replace = '''                let _ = w.entry(doc_name.to_string()).or_insert(0);'''
+
+[[mutant]]
+id = "daemon-private/replace-unguarded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a wholesale replace of a private note is held to the rule"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        // Nor a private note by anyone but its latest writer.
+        self.refuse_private_edit(doc_name, private, &by).await?;'''
+replace = '''        // Nor a private note by anyone but its latest writer.'''
+
+[[mutant]]
+id = "daemon-private/rollback-exempt"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a rollback a member asks for is held to the rule"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''if w != InternalWriter::HistoryRollback)'''
+replace = '''if true)'''
+
+[[mutant]]
+id = "daemon-private/signed-relay-is-a-writer"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a relay of the author's signed op leaves the author able to write"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''                    EditorKind::SignedRelay => true,
+                    _ => false,'''
+replace = '''                    EditorKind::SignedRelay => false,
+                    _ => false,'''
