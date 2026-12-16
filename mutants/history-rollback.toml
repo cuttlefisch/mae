@@ -90,8 +90,8 @@ filter = "test(a_signed_restore_is_applied_broadcast_and_recorded)"
 ref = "a joined session receives the restore"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_history.rs"
-find = '''            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),'''
-replace = '''            buffer_name: String::new(),'''
+find = '''                buffer_name: node_doc,'''
+replace = '''                buffer_name: String::new(),'''
 
 [[mutant]]
 id = "history-rollback/if-changed-ignored"
