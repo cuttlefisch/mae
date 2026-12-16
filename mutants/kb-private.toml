@@ -273,3 +273,58 @@ ref = "a manifest add for a private note is not sent (C1)"
 file = "crates/mae/src/collab_bridge/events_kb.rs"
 find = '''        if add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''
 replace = '''        if false && add && editor.kb_manifest_add_withheld(&kb_id, &node_id) {'''
+
+[[mutant]]
+id = "kb-private/buffer-share-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_is_not_shared)"
+ref = "a buffer holding a private note is not shared as a document (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''            if idx.is_some_and(|i| editor.buffer_holds_private(i)) {'''
+replace = '''            if false && idx.is_some_and(|i| editor.buffer_holds_private(i)) {'''
+
+[[mutant]]
+id = "kb-private/force-sync-sends-private"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_is_not_shared)"
+ref = "a buffer holding a private note is not force-synced (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''            if held {'''
+replace = '''            if false && held {'''
+
+[[mutant]]
+id = "kb-private/sync-state-given-out"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(a_buffer_holding_a_private_note_gives_out_no_sync_state)"
+ref = "a sync state of a buffer holding a private note is not given out (C1)"
+[[mutant.edit]]
+file = "crates/ai/src/executor/sync_exec.rs"
+find = '''    if editor.buffer_holds_private(idx) {'''
+replace = '''    if false && editor.buffer_holds_private(idx) {'''
+
+[[mutant]]
+id = "kb-private/drain-sends-private-buffer"
+runner = "editor"
+targets = ["-p", "mae", "--features", "gui", "--bin", "mae"]
+filter = "test(a_buffer_holding_a_private_note_sends_no_update_until_public)"
+ref = "a sync-enabled buffer holding a private note sends no update (C1)"
+[[mutant.edit]]
+file = "crates/mae/src/sync_broadcast.rs"
+find = '''        if mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text()) {'''
+replace = '''        if false && mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text()) {'''
+
+[[mutant]]
+id = "kb-private/file-tag-not-read"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_document_holds_private_text_by_name_tag_or_any_note)"
+ref = "a #+filetags: line carrying the tag makes a document private"
+[[mutant.edit]]
+file = "shared/kb/src/privacy.rs"
+find = '''    file_tag || crate::org_ingest::parse_nodes(text).iter().any(is_private)'''
+replace = '''    crate::org_ingest::parse_nodes(text).iter().any(is_private)'''

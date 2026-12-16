@@ -165,3 +165,32 @@ fn a_share_carries_no_private_note() {
         assert_eq!(sent, vec!["n:public"], "{ids:?}");
     }
 }
+
+/// A document is judged private by its name, its file tag, or any one private
+/// note in it, whichever rule makes that note private; a document that only
+/// mentions the word, or whose notes are all public, is not.
+#[test]
+fn a_document_holds_private_text_by_name_tag_or_any_note() {
+    let public = ":PROPERTIES:\n:ID: a\n:END:\n#+title: A\nprivately speaking\n";
+    let tagged_note =
+        "* One\n:PROPERTIES:\n:ID: b\n:END:\n* Two :private:\n:PROPERTIES:\n:ID: c\n:END:\n";
+    let marked_note = "* One\n:PROPERTIES:\n:ID: d\n:MAE_VISIBILITY: Private\n:END:\n";
+    let file_tag_no_ids = "#+FILETAGS: :work:private:\nnotes without ids\n";
+    let file_tag_other = "#+filetags: :privateer:\n";
+    let cases = [
+        (Some("a.org"), public, false),
+        (Some("a.private.org"), public, true),
+        (None, public, false),
+        (None, tagged_note, true),
+        (None, marked_note, true),
+        (None, file_tag_no_ids, true),
+        (None, file_tag_other, false),
+    ];
+    for (path, text, want) in cases {
+        assert_eq!(
+            text_holds_private(path.map(Path::new), text),
+            want,
+            "{path:?} {text:?}"
+        );
+    }
+}

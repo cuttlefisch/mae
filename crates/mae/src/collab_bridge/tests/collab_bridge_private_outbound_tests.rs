@@ -173,3 +173,46 @@ fn a_note_created_private_is_never_listed() {
         }
     }
 }
+
+/// Sharing an open buffer that holds a private note sends nothing: no
+/// `ShareBuffer` and no `ForceSync` reach the channel, and the buffer is not
+/// tracked as shared. The same buffer without the tag is shared.
+#[test]
+fn a_buffer_holding_a_private_note_is_not_shared() {
+    for private in [true, false] {
+        let case = format!("private={private}");
+        let (mut editor, _d) = editor(false);
+        let mut buf = mae_core::Buffer::new();
+        buf.name = "notes.org".into();
+        let tag = if private { " :private:" } else { "" };
+        buf.insert_text_at(
+            0,
+            &format!("* N{tag}\n:PROPERTIES:\n:ID: b\n:END:\n{SECRET}\n"),
+        );
+        editor.buffers.push(buf);
+        for intent in [
+            CollabIntent::ShareBuffer {
+                buffer_name: "notes.org".into(),
+            },
+            CollabIntent::ForceSync {
+                buffer_name: "notes.org".into(),
+            },
+        ] {
+            editor.collab.pending_intent = Some(intent);
+            let sent = drain(&mut editor);
+            let out = sent.iter().any(|c| {
+                matches!(
+                    c,
+                    CollabCommand::ShareBuffer { .. } | CollabCommand::ForceSync { .. }
+                )
+            });
+            assert_eq!(out, !private, "{case}: {sent:#?}");
+        }
+        let idx = editor.find_buffer_by_name("notes.org").unwrap();
+        assert_eq!(
+            editor.buffers[idx].collab_doc_id.is_some(),
+            !private,
+            "{case}: tracked as shared"
+        );
+    }
+}

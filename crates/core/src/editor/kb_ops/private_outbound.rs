@@ -28,6 +28,13 @@ pub enum PrivateOutbound {
 }
 
 impl Editor {
+    /// Whether buffer `idx` holds a private note, so its text must not leave
+    /// this editor whole: shared as a document, or given out as a sync state.
+    pub fn buffer_holds_private(&self, idx: usize) -> bool {
+        let buf = &self.buffers[idx];
+        mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text())
+    }
+
     /// The drain's decision for an update to `node_id` of the KB shared as
     /// `kb_id` (its collab id).
     pub fn kb_private_outbound(&mut self, kb_id: &str, node_id: &str) -> PrivateOutbound {

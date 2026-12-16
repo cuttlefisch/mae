@@ -136,6 +136,28 @@ pub fn may_be_private(path: &Path, text: &str) -> bool {
     path_is_private(path) || text.to_ascii_lowercase().contains(PRIVATE_TAG)
 }
 
+/// Whether a document's text holds a private note, as a buffer about to
+/// leave this editor whole (a shared document, a sync state) is judged: its
+/// file's name says so, a `#+filetags:` line carries the tag, or any note in
+/// it is private. A text that never names the tag is judged without parsing.
+pub fn text_holds_private(path: Option<&Path>, text: &str) -> bool {
+    if path.is_some_and(path_is_private) {
+        return true;
+    }
+    if !text.to_ascii_lowercase().contains(PRIVATE_TAG) {
+        return false;
+    }
+    let file_tag = text.lines().any(|l| {
+        let l = l.trim_start();
+        l.get(..11)
+            .is_some_and(|k| k.eq_ignore_ascii_case("#+filetags:"))
+            && l[11..]
+                .split(':')
+                .any(|t| t.trim().eq_ignore_ascii_case(PRIVATE_TAG))
+    });
+    file_tag || crate::org_ingest::parse_nodes(text).iter().any(is_private)
+}
+
 /// Whether `store` has been stamped by this version of the rule: every
 /// private note an org directory declares carries its mark. A store that is
 /// not may hold private notes unmarked, so an exit must treat all of its

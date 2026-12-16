@@ -45,6 +45,12 @@ pub fn drain_and_broadcast(
             continue;
         }
 
+        // A buffer holding a private note sends nothing out (design C1): its
+        // updates wait, as on a disconnect, and go if it is public again.
+        if mae_kb::privacy::text_holds_private(buf.file_path(), &buf.text()) {
+            tracing::debug!(buffer = %buffer_name, "deferring sync update drain — the buffer holds a private note");
+            continue;
+        }
         let updates: Vec<Vec<u8>> = std::mem::take(&mut buf.pending_sync_updates);
         info!(buffer = %buffer_name, doc = %doc_id, update_count = updates.len(), is_collab_synced, "draining sync updates");
 
@@ -101,6 +107,56 @@ mod tests {
         let bc = test_broadcaster();
         drain_and_broadcast(&mut editor, &bc, None);
         assert!(editor.buffers[0].pending_sync_updates.is_empty());
+    }
+
+    /// A sync-enabled buffer that holds a private note sends nothing out: its
+    /// updates wait, while a public buffer's go, and they go once the note is
+    /// public again.
+    #[tokio::test]
+    async fn a_buffer_holding_a_private_note_sends_no_update_until_public() {
+        let mut editor = Editor::default();
+        let tag = " :private:";
+        for (name, tagged) in [("private.org", true), ("public.org", false)] {
+            let mut buf = Buffer::new();
+            buf.name = name.to_string();
+            let t = if tagged { tag } else { "" };
+            buf.insert_text_at(0, &format!("* Note{t}\n:PROPERTIES:\n:ID: {name}\n:END:\n"));
+            buf.enable_sync(1);
+            let end = buf.rope().len_chars();
+            buf.insert_text_at(end, "zqxcanary\n");
+            editor.buffers.push(buf);
+        }
+        let bc = test_broadcaster();
+        let mut rx = bc
+            .lock()
+            .unwrap()
+            .subscribe(99, vec!["sync_update".to_string()]);
+        let names = |rx: &mut tokio::sync::mpsc::Receiver<EditorEvent>| {
+            let mut out = Vec::new();
+            while let Ok(EditorEvent::SyncUpdate { buffer_name, .. }) = rx.try_recv() {
+                out.push(buffer_name);
+            }
+            out
+        };
+
+        let p = editor.find_buffer_by_name("private.org").unwrap();
+        drain_and_broadcast(&mut editor, &bc, None);
+        assert_eq!(names(&mut rx), vec!["public.org".to_string()]);
+        assert!(
+            !editor.buffers[p].pending_sync_updates.is_empty(),
+            "the private buffer's wait"
+        );
+
+        let text = editor.buffers[p].text();
+        let at = text.find(tag).unwrap();
+        editor.buffers[p].delete_range(at, at + tag.len());
+        drain_and_broadcast(&mut editor, &bc, None);
+        let sent = names(&mut rx);
+        assert!(
+            !sent.is_empty() && sent.iter().all(|n| n == "private.org"),
+            "{sent:?}"
+        );
+        assert!(editor.buffers[p].pending_sync_updates.is_empty());
     }
 
     #[tokio::test]
