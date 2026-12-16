@@ -39,6 +39,7 @@ mod collab_handler_device_revocation_fence_tests;
 mod collab_handler_doc_address_guard_tests;
 mod collab_handler_doc_kb_binding_tests;
 mod collab_handler_editor_record_tests;
+mod collab_handler_enumerates_tests;
 mod collab_handler_error_kind_fault_tests;
 mod collab_handler_error_kind_no_oracle_tests;
 mod collab_handler_error_kind_tests;
