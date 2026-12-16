@@ -350,6 +350,9 @@ pub struct OrgDirWatcher {
     /// The last few `Remove` event paths, raw and as keyed, that matched no
     /// recorded path: what a platform's missed removal looked like.
     missed_removals: Mutex<std::collections::VecDeque<(PathBuf, PathBuf)>>,
+    /// The last few events this registration received, as `kind: paths`:
+    /// what a platform delivered, for a removal that never arrives.
+    recent_events: Mutex<std::collections::VecDeque<String>>,
 }
 
 /// How many missed removals [`OrgDirWatcher::missed_removals`] keeps.
@@ -373,6 +376,7 @@ impl OrgDirWatcher {
             id,
             path_to_ids: Mutex::new(HashMap::new()),
             missed_removals: Mutex::new(std::collections::VecDeque::new()),
+            recent_events: Mutex::new(std::collections::VecDeque::new()),
         })
     }
 
@@ -431,6 +435,11 @@ impl OrgDirWatcher {
             .collect()
     }
 
+    /// The last few events this registration received, oldest first.
+    pub fn recent_events(&self) -> Vec<String> {
+        self.recent_events.lock().unwrap().iter().cloned().collect()
+    }
+
     /// Cumulative count of watcher errors since creation, attributed to this
     /// watcher's own registration.
     pub fn error_count(&self) -> u64 {
@@ -443,6 +452,13 @@ impl OrgDirWatcher {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         for ev in self.core.take_events(self.id) {
+            {
+                let mut recent = self.recent_events.lock().unwrap();
+                if recent.len() == MISSED_REMOVALS_KEPT * 2 {
+                    recent.pop_front();
+                }
+                recent.push_back(format!("{:?}: {:?}", ev.kind, ev.paths));
+            }
             match ev.kind {
                 EventKind::Create(_) | EventKind::Modify(_) => {
                     for p in ev.paths {

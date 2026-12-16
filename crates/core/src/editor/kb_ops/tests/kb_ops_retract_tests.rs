@@ -96,6 +96,7 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
     let mut editor = Editor::new();
     let _dirs = with_test_dirs(&mut editor);
     let uuid = kb_with_a_copy(&mut editor, dir.path(), records);
+    let keys_before = editor.kb.watchers[&uuid].recorded_paths();
 
     std::fs::remove_file(dir.path().join("notes/n.org")).unwrap();
     std::fs::remove_file(dir.path().join("solo.org")).unwrap();
@@ -114,13 +115,16 @@ fn deleting_a_file_keeps_an_id_a_copy_still_declares_with(records: Records) {
         panic!(
             "control: both removals must arrive, and the lone id go\n\
              stats: {:?}\nn:solo stored: {:?}\nrecorded keys: {:?}\norg dir: {:?}\n\
-             watcher keys: {:?}\nmissed removals (raw, keyed): {:?}",
+             watcher keys: {:?}\nmissed removals (raw, keyed): {:?}\n\
+             watcher keys before the removals: {:?}\nevents received: {:#?}",
             editor.kb.watcher_stats,
             stored_body(&editor, &uuid, "n:solo"),
             keys,
             dir.path().canonicalize(),
             w.recorded_paths(),
             w.missed_removals(),
+            keys_before,
+            w.recent_events(),
         );
     }
 
