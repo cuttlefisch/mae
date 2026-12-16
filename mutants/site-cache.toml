@@ -9,8 +9,9 @@ filter = "test(an_edit_shows_on_the_next_request)"
 ref = "a committed write moves the KB's generation"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''        self.note_kb_write(doc_name); // committed: before anything below can fail'''
-replace = ''''''
+find = '''        self.note_kb_write(doc_name);
+        drop((gate, switch)); // before compacting, which takes the gate again'''
+replace = '''        drop((gate, switch)); // before compacting, which takes the gate again'''
 
 [[mutant]]
 id = "site-cache/replace-not-noted"

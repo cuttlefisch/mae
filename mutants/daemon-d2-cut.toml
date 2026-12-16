@@ -136,9 +136,9 @@ filter = "test(a_replace_over_an_unreadable_collection_is_refused_and_changes_no
 ref = "a KB whose collection cannot be read refuses the replace"
 [[mutant.edit]]
 file = "daemon/src/doc_store_e2e_switch.rs"
-find = '''            Err(StorageError::DurableDocMissing(_)) => Ok(false),
-            Err(e) => Err(e),'''
-replace = '''            Err(_) => Ok(false),'''
+find = '''            Err(StorageError::DurableDocMissing(_)) => false,
+            Err(e) => return Err(e),'''
+replace = '''            Err(_) => false,'''
 
 [[mutant]]
 id = "daemon-d2-cut/wire-reseal-is-a-rebirth"
@@ -150,3 +150,25 @@ ref = "kb/node_update's reseal is written as a reseal"
 file = "daemon/src/collab_handler/kb_content.rs"
 find = '''        doc_store.reseal_doc(node_doc, update, by).await'''
 replace = '''        doc_store.rebirth_doc(node_doc, update, by).await'''
+
+[[mutant]]
+id = "daemon-d2-cut/reseal-flag-is-believed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reseal_that_is_not_sealed_keeps_a_version)"
+ref = "a reseal that holds no sealed op keeps a version, whatever its flag says"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        let kind = if mae_sync::op_set::op_ids(update).is_empty() {'''
+replace = '''        let kind = if false {'''
+
+[[mutant]]
+id = "daemon-d2-cut/remembered-answer-outlives-a-switch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_switch_is_seen_by_the_next_replace_after_a_remembered_answer)"
+ref = "a remembered not-E2E does not outlive the switch"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''                .filter(|(was, _)| *was == on)'''
+replace = ''''''

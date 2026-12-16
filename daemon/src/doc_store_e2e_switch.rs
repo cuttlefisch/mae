@@ -85,6 +85,17 @@ pub(super) const REFUSAL_LOG_INTERVAL: Duration = Duration::from_secs(60);
 /// first, then all of them: at worst one extra warning per KB.
 const REFUSAL_LOG_KBS: usize = 1024;
 
+/// What a KB's "reads as E2E" was decided on ([`DocStore::kb_reads_as_e2e`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct E2eInputs {
+    generation: u64,
+    anchor: Option<[u8; 32]>,
+    signer: bool,
+}
+
+/// KB → its last answer and what it was decided on. One entry per KB.
+pub(super) type KnownE2e = std::sync::Mutex<HashMap<String, (E2eInputs, bool)>>;
+
 /// The per-KB rate limit on refusal warnings, and how many it let through.
 #[derive(Default)]
 pub(super) struct RefusalLog {
@@ -165,12 +176,40 @@ impl DocStore {
     /// Whether `kb_id` reads as E2E from its stored collection. A KB with no
     /// collection is not E2E; one whose collection cannot be read is an error,
     /// so the caller neither keeps plaintext nor drops a version on a guess.
+    ///
+    /// Remembered per KB: an import asks once per node, and answering decodes
+    /// the whole collection. The answer stands until the KB's access
+    /// generation moves (any write to its collection) or its anchor or this
+    /// daemon's signer is not the one it was decided with. Called with the
+    /// KB's switch gate held: every write that could turn the answer moves the
+    /// generation before releasing that gate.
     pub(super) async fn kb_reads_as_e2e(&self, kb_id: &str) -> Result<bool, StorageError> {
-        match self.encode_state(&format!("kbc:{kb_id}")).await {
-            Ok(state) => Ok(self.state_is_e2e(kb_id, &state).await),
-            Err(StorageError::DurableDocMissing(_)) => Ok(false),
-            Err(e) => Err(e),
+        // Before the collection is read, or a write landing meanwhile would
+        // pair its generation with the state before it.
+        let on = E2eInputs {
+            generation: self.kb_access_generation(kb_id),
+            anchor: self.kb_anchor(kb_id).await,
+            signer: self.signer().is_some(),
+        };
+        let known = |m: &KnownE2e| {
+            let m = m.lock().unwrap_or_else(|e| e.into_inner());
+            m.get(kb_id)
+                .filter(|(was, _)| *was == on)
+                .map(|(_, e2e)| *e2e)
+        };
+        if let Some(e2e) = known(&self.e2e_known) {
+            return Ok(e2e);
         }
+        let e2e = match self.encode_state(&format!("kbc:{kb_id}")).await {
+            Ok(state) => self.state_is_e2e(kb_id, &state).await,
+            Err(StorageError::DurableDocMissing(_)) => false,
+            Err(e) => return Err(e),
+        };
+        self.e2e_known
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(kb_id.to_string(), (on, e2e));
+        Ok(e2e)
     }
 
     /// The content trust anchor of `kb_id`, given its collection: the

@@ -235,6 +235,8 @@ pub struct DocStore {
     e2e_switches_refused: std::sync::atomic::AtomicU64,
     /// The per-KB rate limit on those refusals' warnings.
     e2e_refusal_log: e2e_switch::RefusalLog,
+    /// KB → whether it reads as E2E, and what that was decided on.
+    e2e_known: e2e_switch::KnownE2e,
     /// Test seams: one-shot pauses at the points where the races between a
     /// replace and the others can happen, so each interleaving is driven
     /// deterministically.
@@ -489,6 +491,7 @@ impl DocStore {
                 .collect(),
             e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
             e2e_refusal_log: e2e_switch::RefusalLog::default(),
+            e2e_known: e2e_switch::KnownE2e::default(),
             #[cfg(test)]
             pauses: Pauses::default(),
         }
@@ -2051,8 +2054,13 @@ impl DocStore {
             self.apply_locked(doc_name, &mut doc, kb, patch, client_id, by)
                 .await?
         };
+        // Committed: before anything below can fail, and before the switch gate
+        // goes. @ai-caution: [security] A replace holding that gate next trusts
+        // a remembered "not E2E" for as long as the KB's access generation
+        // stands (`kb_reads_as_e2e`): moved later, it would keep a readable
+        // version on a KB that has just switched.
+        self.note_kb_write(doc_name);
         drop((gate, switch)); // before compacting, which takes the gate again
-        self.note_kb_write(doc_name); // committed: before anything below can fail
 
         if should_compact {
             self.compact(doc_name).await?;
@@ -2588,13 +2596,22 @@ impl DocStore {
     /// [`Self::share_doc`] for a reseal (#171): the node's own content comes
     /// back sealed, and its readable document is purged. No version of it is
     /// kept (ADR-116 A5): that would leave readable what the reseal purges.
+    ///
+    /// @ai-caution: [security] The update decides, not the caller's word: one
+    /// that holds no sealed op is a replace like any other and keeps a version.
+    /// On the flag alone, a client could drop a node's content with no trace.
     pub async fn reseal_doc(
         &self,
         doc_name: &str,
         update: &[u8],
         by: impl Into<Writer<'_>>,
     ) -> Result<ApplyResult, StorageError> {
-        self.replace_doc(doc_name, update, by.into(), false, ReplaceKind::Reseal)
+        let kind = if mae_sync::op_set::op_ids(update).is_empty() {
+            ReplaceKind::Ingest
+        } else {
+            ReplaceKind::Reseal
+        };
+        self.replace_doc(doc_name, update, by.into(), false, kind)
             .await
     }
 
@@ -2643,7 +2660,9 @@ impl DocStore {
         else {
             return Ok(());
         };
-        if !self.has_durable_doc(doc_name).await {
+        // Not `has_durable_doc`: it reads a failed lookup as "no document", and
+        // the replace would then keep nothing.
+        if !self.has_doc(doc_name).await && !self.storage.doc_exists(doc_name).await? {
             return Ok(());
         }
         let entry = self.get_or_create_allowing_durable(doc_name).await?;

@@ -381,3 +381,82 @@ async fn an_edit_between_the_switch_and_the_reseal_still_cuts_a_readable_version
         ["readable body".to_string()]
     );
 }
+
+/// The `reseal` flag alone drops nothing: a "reseal" that carries a readable
+/// document on a plaintext KB is a replace like any other, and keeps what it
+/// replaces. The control is the test above it: a sealed one keeps nothing.
+#[tokio::test]
+async fn a_reseal_that_is_not_sealed_keeps_a_version() {
+    let (store, alice) = edited_by_bob().await;
+    let before = history(&store).await.len();
+    store
+        .reseal_doc(&doc(), &alice.encode_state(), ALICE)
+        .await
+        .unwrap();
+    let h = history(&store).await;
+    assert_eq!(h.len(), before + 1);
+    assert!(bodies(&h).contains(&"bob's text, in no version yet".to_string()));
+}
+
+/// "Not E2E" is remembered between replaces, so a switch must be seen by the
+/// very next one: on its answer, no readable version is kept.
+#[tokio::test]
+async fn a_switch_is_seen_by_the_next_replace_after_a_remembered_answer() {
+    let store = store();
+    let mut coll = KbCollectionDoc::new_owned(KB, "SHA256:alice", "alice");
+    let kbc = format!("kbc:{KB}");
+    store
+        .share_doc(&kbc, &coll.encode_state(), ALICE)
+        .await
+        .unwrap();
+    // Asked directly: a replace would keep a version, and the switch would
+    // rightly be refused for it.
+    assert!(!store.kb_reads_as_e2e(KB).await.unwrap());
+    let plain = KbNodeDoc::new_with_client_id(NODE, "Title", "readable body", &[], 1);
+    store
+        .apply_update(&doc(), &plain.encode_state(), None, ALICE)
+        .await
+        .unwrap();
+    assert!(!store.kb_reads_as_e2e(KB).await.unwrap());
+    let flip = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    store.apply_update(&kbc, &flip, None, ALICE).await.unwrap();
+    assert!(store.kb_reads_as_e2e(KB).await.unwrap());
+    store
+        .share_doc(&doc(), &sealed("other body"), ALICE)
+        .await
+        .unwrap();
+    assert!(history(&store).await.is_empty());
+}
+
+/// What keeping a version adds to a large import: the time to share N nodes
+/// that are new (nothing to keep), then N over them (each kept first).
+/// `cargo test -p mae-daemon --release --lib replacing_many -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "measurement: prints timings, asserts nothing about them"]
+async fn replacing_many_nodes_cost() {
+    for n in [1_000usize, 4_000] {
+        let store = store();
+        let mut coll = KbCollectionDoc::new_owned(KB, "SHA256:alice", "alice");
+        for i in 0..n {
+            let _ = coll.add_node(&format!("n{i}"), "Title");
+        }
+        store
+            .share_doc(&format!("kbc:{KB}"), &coll.encode_state(), ALICE)
+            .await
+            .unwrap();
+        for round in ["new", "over them"] {
+            let started = std::time::Instant::now();
+            for i in 0..n {
+                let id = format!("n{i}");
+                let node = KbNodeDoc::new_with_client_id(&id, "Title", round, &[], 1);
+                let name = mae_sync::kb_node_doc_name(KB, &id);
+                store
+                    .share_doc(&name, &node.encode_state(), ALICE)
+                    .await
+                    .unwrap();
+            }
+            let per = started.elapsed() / n as u32;
+            println!("replacing_many n={n} {round}: {per:?} per node");
+        }
+    }
+}
