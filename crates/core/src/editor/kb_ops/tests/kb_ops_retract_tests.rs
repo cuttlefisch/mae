@@ -84,6 +84,28 @@ fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
 }
 
 /// The watcher's `Removed` arm: the note is deleted, the copy is not.
+/// Every file the watcher knows maps to every id it declares, not only the
+/// ids it was the first to declare: which file is first is the platform's
+/// walk order (Windows lists `copies/` before `notes/`, ext4 need not), and a
+/// file mapped to no ids has its deletion pass unseen.
+#[test]
+fn the_watcher_maps_each_file_to_every_id_it_declares() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = kb_with_a_copy(&mut editor, dir.path(), Records::Current);
+    let w = &editor.kb.watchers[&uuid];
+    for file in ["notes/n.org", "copies/n.org"] {
+        let ids = w.ids_for_path(dir.path().join(file).canonicalize().unwrap());
+        assert!(
+            ids.as_ref()
+                .is_some_and(|ids| ids.iter().any(|i| i == "n:shared")),
+            "{file}: {ids:?}; keys: {:?}",
+            w.recorded_paths()
+        );
+    }
+}
+
 #[test]
 fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
     for records in SHAPES {

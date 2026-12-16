@@ -103,3 +103,15 @@ ref = "a removed file is looked up under the key it was recorded under, so the w
 file = "shared/kb/src/watch.rs"
 find = '''        (Some(dir), Some(name)) => dir'''
 replace = '''        (Some(dir), Some(name)) if false => dir'''
+
+[[mutant]]
+id = "kb-retract/watcher-seeded-first-claims-only"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_watcher_maps_each_file_to_every_id_it_declares)"
+ref = "the watcher maps a file to every id it declares, not walk-order first claims (#1288)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''            .map(|s| s.source_file_records());'''
+replace = '''            .map(|s| s.source_file_records())
+            .filter(|_| false);'''
