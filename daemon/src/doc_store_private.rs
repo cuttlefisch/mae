@@ -25,10 +25,7 @@ impl DocStore {
         private: bool,
         by: &Writer<'_>,
     ) -> Result<(), StorageError> {
-        // The daemon's own writers pass, except a rollback: a member asks
-        // for it, and its target was judged before this lock, so a note made
-        // private since is refused here like any member's write.
-        if matches!(by.by, Attribution::Internal(w) if w != InternalWriter::HistoryRollback) {
+        if daemons_own(by) {
             return Ok(());
         }
         let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =
@@ -45,4 +42,37 @@ impl DocStore {
         tracing::warn!(kb_id = %kb_id, node_id = %node_id, "refused a write to a private note");
         Err(StorageError::PrivateNote { kb_id, node_id })
     }
+
+    /// After an apply: a write to a private note that integrated content
+    /// held back from earlier submitters (`integrated`) is refused, whoever
+    /// writes it, since that content is not the writer's (it was submitted
+    /// while the note was open). The daemon's own writers pass, as above.
+    pub(super) fn refuse_held_into_private(
+        &self,
+        doc_name: &str,
+        private: bool,
+        integrated: bool,
+        by: &Writer<'_>,
+    ) -> Result<(), StorageError> {
+        if !(private && integrated) {
+            return Ok(());
+        }
+        if daemons_own(by) {
+            return Ok(());
+        }
+        let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =
+            mae_sync::DocAddress::parse(doc_name)
+        else {
+            return Ok(());
+        };
+        tracing::warn!(kb_id = %kb_id, node_id = %node_id, "refused held content into a private note");
+        Err(StorageError::PrivateNote { kb_id, node_id })
+    }
+}
+
+/// The daemon's own writers pass both checks, except a rollback: a member
+/// asks for it, and its target was judged before the document's lock, so a
+/// note made private since is refused like any member's write.
+fn daemons_own(by: &Writer<'_>) -> bool {
+    matches!(by.by, Attribution::Internal(w) if w != InternalWriter::HistoryRollback)
 }

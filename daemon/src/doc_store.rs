@@ -2105,6 +2105,14 @@ impl DocStore {
         let list = self.list_baseline(kb, &by, &doc.sync);
         let binned = self.bin_baseline(kb, &doc.sync);
         let touched = apply_in_memory(doc, &update, kb.is_some())?;
+        // Content held back from earlier submitters (`PendingChange`) is not
+        // the writer's: it does not enter a private note, whoever's write
+        // would integrate it.
+        let integrated = pending_before.is_some() && pending_before != doc.sync.pending_digest();
+        if let Err(e) = self.refuse_held_into_private(doc_name, private, integrated, &by) {
+            self.restore_from_storage(doc_name, doc).await?;
+            return Err(e);
+        }
         let coll_touched = kb.filter(|_| touched);
         self.refuse_applied(doc_name, doc, (before, coll_touched, removal), list)
             .await?;

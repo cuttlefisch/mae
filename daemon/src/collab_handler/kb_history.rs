@@ -112,6 +112,13 @@ async fn checkpoint(
         KbOp::Edit,
     )
     .await?;
+    // A version of a private note is cut by its latest writer only
+    // (`private_view`); anyone else is answered as for a node out of scope.
+    let as_who = crate::doc_editors::Attribution::Principal(auth_principal.unwrap_or(""));
+    let writer = crate::doc_editors::Writer::signed(as_who, None);
+    if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {
+        return Err(super::node_scope_denial(&kb_id, &node_id).into());
+    }
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
@@ -186,8 +193,16 @@ pub(super) async fn dispatch(
     }
 }
 
+/// The history reads [`https_read`] serves on the HTTPS listener.
+pub const HTTPS_READS: &[&str] = &[
+    "kb/history.list",
+    "kb/history.get",
+    "kb/history.diff",
+    "kb/history.verify",
+];
+
 /// The history READS on the HTTPS listener (ADR-116 D7, beside
-/// `kb/review.*`): `list`, `get`, `diff` and `verify`, for the bearer
+/// `kb/review.*`): [`HTTPS_READS`], for the bearer
 /// principal, gated as on `/ws` (`Read`, at the hub). `None` for any other
 /// method, so the caller falls through: the writes (`checkpoint`, and
 /// `rollback`, which carries a member-signed request) stay on the session.

@@ -412,6 +412,88 @@ pub async fn replica_refused(doc_store: &DocStore, kb_id: &str) -> bool {
         .is_none_or(|ids| !ids.is_empty())
 }
 
+/// Where a method the daemon serves could take a private note's content out.
+/// Every served method is classed: the collab methods by
+/// `Method::private_exit` (exhaustive, so a new method does not build until
+/// it is classed), the HTTP ones by [`http_exit`] (a test fails on a listed
+/// method with no class). `review/tests/private_exit_table_tests.rs` attacks
+/// every method from its class, taking the names from the dispatchers' own
+/// tables, never from a list of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// Returns and relays no note's content: membership, policy, keys,
+    /// leases, KB names, or a document that is not a KB's.
+    NoNote,
+    /// Answers from, or writes, many notes of a KB, and leaves a private one
+    /// out (a listing, a search, a re-share, the collection, the bin).
+    Filtered,
+    /// Reads one note, and answers for a private one exactly as for a note
+    /// the KB does not list.
+    Refused,
+    /// Writes one note, and is refused for a private one as for a note out
+    /// of the caller's scope (`node_not_in_kb`), changing nothing. A write
+    /// to a note that does not exist creates it, so this refusal tells an
+    /// editor the private note exists: a stated limit.
+    RefusedWrite,
+    /// Gives the KB's whole replica: refused while the KB holds a private
+    /// note (`collection_unavailable`).
+    WholeKb,
+}
+
+/// Every method served over HTTP JSON-RPC, list by list: the OAuth listener
+/// knows a method by these lists and no other.
+pub const HTTP_METHOD_LISTS: &[&[&str]] = &[
+    crate::kb_query::METHODS,
+    crate::review::METHODS,
+    crate::node_bin_reads::METHODS,
+    crate::node_bin_purge::METHODS,
+    crate::collab_handler::HISTORY_HTTPS_READS,
+];
+
+/// The class of an HTTP JSON-RPC method; `None` for a name no list holds.
+pub fn http_exit(method: &str) -> Option<Exit> {
+    use Exit::*;
+    Some(match method {
+        "kb/query.my_kbs" | "kb/query.capabilities" | "kb/query.my_wrapped_key" => NoNote,
+        "kb/review.set_policy" | "kb/review.policy" => NoNote,
+        "kb/query.get"
+        | "kb/query.resolve"
+        | "kb/query.revisions"
+        | "kb/query.links"
+        | "kb/query.neighborhood" => Refused,
+        "kb/query.search"
+        | "kb/query.graph"
+        | "kb/query.titles"
+        | "kb/query.list"
+        | "kb/query.agenda"
+        | "kb/query.health"
+        | "kb/query.floor_model" => Filtered,
+        "kb/review.request"
+        | "kb/review.withdraw"
+        | "kb/review.act"
+        | "kb/review.approve"
+        | "kb/review.reject"
+        | "kb/review.enter_into_force"
+        | "kb/review.derogate"
+        | "kb/review.attach_rendered_pdf"
+        | "kb/review.attach_signed_pdf"
+        | "kb/review.annul_attachment"
+        | "kb/review.set_code"
+        | "kb/review.by_code"
+        | "kb/review.status" => Refused,
+        "kb/review.pending"
+        | "kb/review.events"
+        | "kb/review.in_force"
+        | "kb/review.my_pending" => Filtered,
+        "kb/bin.list" | "kb/bin.purges" => Filtered,
+        // Destroys a binned note and returns no content.
+        "kb/bin.purge" => NoNote,
+        "kb/history.list" | "kb/history.get" | "kb/history.diff" => Refused,
+        "kb/history.verify" => Filtered,
+        _ => return None,
+    })
+}
+
 /// Whether an update to KB document `doc` may not be sent to anyone, and if
 /// so, every session's subscription to it dropped: the one gate every
 /// broadcast of a KB document's update passes through.

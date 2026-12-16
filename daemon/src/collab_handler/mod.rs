@@ -33,6 +33,35 @@ mod kb_rename;
 mod kb_withdraw;
 mod kb_writers;
 pub use kb_history::https_read as history_https_read;
+pub use kb_history::HTTPS_READS as HISTORY_HTTPS_READS;
+
+/// The private-note class of the collab method `name`; `None` for a name the
+/// dispatcher does not route. For the sweep that attacks every method.
+#[cfg(test)]
+pub(crate) fn private_exit_of(name: &str) -> Option<crate::private_view::Exit> {
+    method_authz::Method::parse(name).map(method_authz::Method::private_exit)
+}
+
+/// Every method name the collab dispatcher routes, read from
+/// `Method::parse`'s own arms, so a sweep over them needs no list of its own.
+#[cfg(test)]
+pub(crate) fn routed_method_names() -> Vec<String> {
+    let src = include_str!("method_authz.rs");
+    let start = src.find("fn parse(").expect("Method::parse");
+    let end = start + src[start..].find("_ => return None").expect("its last arm");
+    let mut names = Vec::new();
+    for line in src[start..end].lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix('"') {
+            if let Some((name, arm)) = rest.split_once('"') {
+                if arm.trim_start().starts_with("=> Self::") {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names
+}
 pub use published_view::Caller;
 mod kb_id_guard;
 pub mod kb_lease;

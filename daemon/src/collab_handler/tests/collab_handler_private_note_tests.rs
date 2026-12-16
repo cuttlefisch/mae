@@ -988,6 +988,113 @@ async fn untag_update(store: &Arc<DocStore>, who: &str) -> Vec<u8> {
     node.encode_diff(&before).unwrap()
 }
 
+/// An unsigned relay's update held back (its dependency missing), then
+/// integrated by the writer's own marking write, is recorded beside the
+/// writer: with an unverified submitter among the latest, nobody may write
+/// the note, the writer included (fails closed).
+#[tokio::test]
+async fn a_held_relay_integrated_by_the_marking_write_locks_the_note() {
+    use crate::doc_editors::{Attribution, Writer};
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let (doc, bob) = (doc_name(), fp("bob"));
+    let state = store.encode_state(&doc).await.unwrap();
+    let cid = mae_sync::kb::derive_kb_client_id(&bob, 0);
+    let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+    // The mark carries a text insert; the relayed edit continues it, so it
+    // depends on the mark and is held back until the mark arrives.
+    let base = node.state_vector();
+    let _ = node.add_tag("private");
+    let mark = node.encode_diff(&base).unwrap();
+    let marked = node.state_vector();
+    let _ = node.add_tag("relayed");
+    let on_top = node.encode_diff(&marked).unwrap();
+
+    let relay = Writer::signed(Attribution::MeshPeer("peer"), None);
+    let r = store.apply_update(&doc, &on_top, None, relay).await;
+    assert!(r.is_ok(), "accepted while the note is open");
+    let held = KbNodeDoc::from_bytes(&store.encode_state(&doc).await.unwrap()).unwrap();
+    assert!(
+        !held.tags().contains(&"relayed".to_string()),
+        "premise: held back, not applied"
+    );
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    let r = store.apply_update(&doc, &mark, None, as_bob).await;
+    assert!(r.is_ok(), "bob marks it, which integrates the relay");
+    let now = KbNodeDoc::from_bytes(&store.encode_state(&doc).await.unwrap()).unwrap();
+    assert!(
+        now.tags().contains(&"relayed".to_string()),
+        "premise: integrated"
+    );
+    assert!(crate::private_view::stored_node_private(&store, &doc).await);
+
+    let upd = untag_update(&store, "bob").await;
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    assert!(
+        matches!(
+            store.apply_update(&doc, &upd, None, as_bob).await,
+            Err(crate::storage::StorageError::PrivateNote { .. })
+        ),
+        "an unverified submitter recorded last"
+    );
+}
+
+/// Content held back while a note was open (its dependency missing) does
+/// not enter it once it is private, even inside its own writer's write:
+/// that write is refused and the store is put back, since the held content's
+/// submitter is not the note's writer.
+#[tokio::test]
+async fn held_content_does_not_enter_a_private_note_through_its_writers_write() {
+    use crate::doc_editors::{Attribution, Writer};
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let (doc, bob) = (doc_name(), fp("bob"));
+    let state = store.encode_state(&doc).await.unwrap();
+    // bob's second device makes an edit it has not sent; the relay holds an
+    // edit made on top of it, so the store holds that edit back.
+    let (cid0, cid1) = (0x5eed_0001, 0x5eed_0002); // bob's two devices
+    let mut second = KbNodeDoc::from_bytes_with_client_id(&state, cid1).unwrap();
+    let base = second.state_vector();
+    let _ = second.add_tag("second-device");
+    let unsent = second.encode_diff(&base).unwrap();
+    let after = second.state_vector();
+    let _ = second.add_tag("relayed");
+    let held = second.encode_diff(&after).unwrap();
+    let relay = Writer::signed(Attribution::MeshPeer("peer"), None);
+    assert!(store.apply_update(&doc, &held, None, relay).await.is_ok());
+    let tags = |s: Vec<u8>| KbNodeDoc::from_bytes(&s).unwrap().tags();
+    let now = tags(store.encode_state(&doc).await.unwrap());
+    assert!(!now.contains(&"relayed".to_string()), "premise: held back");
+
+    // bob marks it private from his first device; the held edit stays held.
+    let mut first = KbNodeDoc::from_bytes_with_client_id(&state, cid0).unwrap();
+    let base = first.state_vector();
+    let _ = first.add_tag("private");
+    let mark = first.encode_diff(&base).unwrap();
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    assert!(store.apply_update(&doc, &mark, None, as_bob).await.is_ok());
+    assert!(!tags(store.encode_state(&doc).await.unwrap()).contains(&"relayed".to_string()));
+    let before = store.encode_state(&doc).await.unwrap();
+
+    // The second device's edit would integrate the held one: refused.
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    assert!(
+        matches!(
+            store.apply_update(&doc, &unsent, None, as_bob).await,
+            Err(crate::storage::StorageError::PrivateNote { .. })
+        ),
+        "held content entering a private note"
+    );
+    assert_eq!(store.encode_state(&doc).await.unwrap(), before, "put back");
+    // bob's own write that integrates nothing is still his.
+    let mut first = KbNodeDoc::from_bytes_with_client_id(&before, cid0).unwrap();
+    let base = first.state_vector();
+    let _ = first.set_body("still bob's\n");
+    let own = first.encode_diff(&base).unwrap();
+    let as_bob = Writer::signed(Attribution::Principal(&bob), None);
+    assert!(store.apply_update(&doc, &own, None, as_bob).await.is_ok());
+}
+
 /// The store itself refuses a private note's write by anyone but its latest
 /// writer, under the document's lock, whatever the path: so a client write
 /// that passed a handler's check while the note was public, a relay, and any
