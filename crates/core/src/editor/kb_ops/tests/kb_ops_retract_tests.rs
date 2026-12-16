@@ -83,7 +83,6 @@ fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
     false
 }
 
-/// The watcher's `Removed` arm: the note is deleted, the copy is not.
 /// Every file the watcher knows maps to every id it declares, not only the
 /// ids it was the first to declare: which file is first is the platform's
 /// walk order (Windows lists `copies/` before `notes/`, ext4 need not), and a
@@ -106,6 +105,7 @@ fn the_watcher_maps_each_file_to_every_id_it_declares() {
     }
 }
 
+/// The watcher's `Removed` arm: the note is deleted, the copy is not.
 #[test]
 fn deleting_a_file_keeps_an_id_a_copy_still_declares() {
     for records in SHAPES {

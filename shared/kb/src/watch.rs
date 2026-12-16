@@ -358,6 +358,9 @@ pub struct OrgDirWatcher {
 /// How many missed removals [`OrgDirWatcher::missed_removals`] keeps.
 const MISSED_REMOVALS_KEPT: usize = 16;
 
+/// How many events [`OrgDirWatcher::recent_events`] keeps.
+const RECENT_EVENTS_KEPT: usize = 32;
+
 impl Drop for OrgDirWatcher {
     fn drop(&mut self) {
         self.core.unregister(self.id);
@@ -435,7 +438,8 @@ impl OrgDirWatcher {
             .collect()
     }
 
-    /// The last few events this registration received, oldest first.
+    /// The last few events naming an org file that this registration
+    /// received, oldest first.
     pub fn recent_events(&self) -> Vec<String> {
         self.recent_events.lock().unwrap().iter().cloned().collect()
     }
@@ -452,9 +456,12 @@ impl OrgDirWatcher {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         for ev in self.core.take_events(self.id) {
-            {
+            // Kept for a missed removal's diagnosis: only an event naming an
+            // org file is formatted, so a storm of other events (a checkout,
+            // build output) costs nothing here.
+            if ev.paths.iter().any(|p| is_org(p)) {
                 let mut recent = self.recent_events.lock().unwrap();
-                if recent.len() == MISSED_REMOVALS_KEPT * 2 {
+                if recent.len() == RECENT_EVENTS_KEPT {
                     recent.pop_front();
                 }
                 recent.push_back(format!("{:?}: {:?}", ev.kind, ev.paths));
@@ -588,15 +595,10 @@ fn is_org(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()) == Some("org")
 }
 
-/// Normalize a path so map keys and event paths compare equal across platforms.
+/// Normalize a path so map keys and event paths compare equal across
+/// platforms: macOS FSEvents reports canonical paths (`/private/var/...`)
+/// while callers usually hold the symlinked form (`/var/...`).
 ///
-/// macOS FSEvents reports canonical paths (e.g. `/private/var/...`) while
-/// callers usually hold the symlinked form (`/var/...`, `/tmp/...`). Without
-/// normalizing, a removal event's path never matches the seeded key, so the
-/// removed node ids are lost and stale KB nodes linger. Canonicalize when the
-/// file still exists; fall back to the original path otherwise (e.g. a removal,
-/// where `canonicalize()` would fail because the file is already gone — by then
-/// FSEvents has already reported the canonical form anyway).
 /// The key a path is recorded and looked up under: the same for a file that
 /// exists and for one just removed. A removed file cannot be canonicalized,
 /// but its directory can, and must be: the raw path differs from the key the

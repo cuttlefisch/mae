@@ -176,7 +176,6 @@ impl CozoKbStore {
             .and_then(|r| r[0].get_str())
             .map(|s| s.to_string()))
     }
-    /// Get node IDs associated with a source file (for deletion on file removal).
     /// Every file's record: the ids it declares, whichever file a pass read
     /// first. An unreadable record is an error, never an empty list.
     pub fn source_file_records(&self) -> Result<Vec<(String, Vec<String>)>, KbStoreError> {
@@ -200,6 +199,7 @@ impl CozoKbStore {
             .collect()
     }
 
+    /// Get node IDs associated with a source file (for deletion on file removal).
     pub fn get_source_file_node_ids(&self, file_path: &str) -> Result<Vec<String>, KbStoreError> {
         let result = self
             .run_immut_params(
