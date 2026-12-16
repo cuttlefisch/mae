@@ -353,6 +353,9 @@ pub struct KbContext {
     /// every new top-level field pushes it further past a gate whose remedy is
     /// meant to be local.
     pub edit_surface: String,
+    /// Instances whose watcher lost events and that have not been reimported
+    /// since: the user was told once, and is not told again until then.
+    pub missed_changes: HashSet<String>,
     /// KB option: enable/disable file watchers.
     pub watcher_enabled: bool,
     /// KB option: debounce interval in ms between watcher drains.
@@ -792,6 +795,7 @@ impl KbContext {
             watcher_attach_errors: HashMap::new(),
             last_drain: HashMap::new(),
             watcher_stats: KbWatcherStats::default(),
+            missed_changes: HashSet::new(),
             capture_state: None,
             ai_visited_ids: HashSet::new(),
             visit_log: HashMap::new(),

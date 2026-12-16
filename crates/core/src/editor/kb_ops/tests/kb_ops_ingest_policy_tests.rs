@@ -913,3 +913,33 @@ fn detaching_folds_continuations_and_repairs_drawers() {
     let old = mae_kb::KbStore::get_node(&*store, "old").unwrap().unwrap();
     assert_eq!(old.body, "Old text.\n", "repaired although its file exists");
 }
+
+/// Lost watcher events are said, with the command that catches up: once, not
+/// per drain, and again only after the KB has been imported since. A detached
+/// KB ignores its files, so it has nothing to catch up on.
+#[test]
+fn lost_watcher_events_are_told_once_until_the_next_import() {
+    let dir = TempDir::new().unwrap();
+    let mut editor = Editor::new();
+    let _dirs = with_test_dirs(&mut editor);
+    let uuid = registered_with_live_watcher(&mut editor, dir.path());
+    let lose = |editor: &mut Editor| {
+        editor.set_status("");
+        editor.kb.watchers[&uuid].mark_rescan_needed();
+        editor.drain_kb_watchers();
+        editor.status_msg.contains(":kb-reimport WatchTest")
+    };
+    assert!(lose(&mut editor));
+    assert!(!lose(&mut editor), "told again with no import since");
+    assert_eq!(editor.kb.watcher_stats.rescans_needed, 2, "still counted");
+
+    editor.kb_reimport("WatchTest", None).unwrap();
+    assert!(lose(&mut editor), "a later loss is news");
+
+    editor.kb_reimport("WatchTest", None).unwrap();
+    editor
+        .kb
+        .registry
+        .set_ingest_policy("WatchTest", IngestPolicy::StoreIsTruth);
+    assert!(!lose(&mut editor), "a detached KB");
+}

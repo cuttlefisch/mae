@@ -10,7 +10,7 @@
 # Log level filter (e.g. "info", "mae_daemon=debug,warn")
 # log_level = "info"
 
-# Watcher drain interval in milliseconds
+# Watcher drain interval in milliseconds (0: do not watch KB directories)
 # watcher_interval_ms = 500
 
 # DB maintenance interval in seconds
