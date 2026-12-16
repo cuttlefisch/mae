@@ -692,74 +692,59 @@ impl InstancePaths {
 }
 
 impl DaemonConfig {
-    /// Load config from the given path, falling back to defaults.
-    pub fn load_from(path: &std::path::Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(contents) => match toml::from_str(&contents) {
-                Ok(config) => config,
-                Err(e) => {
-                    eprintln!("Warning: failed to parse {}: {}", path.display(), e);
-                    // Try legacy format
-                    if let Ok(legacy) = toml::from_str::<LegacyServerConfig>(&contents) {
-                        let mut config = Self::default();
-                        config.collab.bind = legacy.bind;
-                        config.collab.storage = legacy.storage;
-                        config.collab.sync = legacy.sync;
-                        config.collab.auth = legacy.auth;
-                        return config;
-                    }
-                    Self::default()
-                }
-            },
-            Err(e) => {
-                eprintln!("Warning: failed to read {}: {}", path.display(), e);
-                Self::default()
-            }
+    /// Load config from the given path. A file that cannot be read or parsed
+    /// is an error, never the defaults. Only a file named `state-server.toml`
+    /// is read in the legacy format: that format takes any table, so a
+    /// `daemon.toml` falling back to it would accept every mistake.
+    ///
+    /// @ai-caution: [security] Fails closed. Until 2026-12 a parse error
+    /// printed a warning and returned `Self::default()`, so `--check-config`
+    /// said "Config OK" and exited 0 for a file it never read, and a serving
+    /// daemon started with the defaults (`auth.mode = none`) because of a
+    /// typo in its configuration.
+    pub fn load_from(path: &std::path::Path) -> Result<Self, String> {
+        let contents = std::fs::read_to_string(path)
+            .map_err(|e| format!("{CONFIG_ERROR} failed to read {}: {e}", path.display()))?;
+        if path.file_name().is_some_and(|n| n == LEGACY_FILE) {
+            return toml::from_str::<LegacyServerConfig>(&contents)
+                .map(Self::from_legacy)
+                .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()));
         }
+        toml::from_str(&contents)
+            .map_err(|e| format!("{CONFIG_ERROR} failed to parse {}: {e}", path.display()))
     }
 
-    /// Load config from `~/.config/mae/daemon.toml`, falling back to defaults.
-    /// Also checks for legacy `state-server.toml` and auto-migrates collab settings.
-    pub fn load() -> Self {
-        let config_dir = xdg_config_base();
-
-        if let Some(ref dir) = config_dir {
-            let daemon_path = dir.join("daemon.toml");
-            if daemon_path.exists() {
-                match std::fs::read_to_string(&daemon_path) {
-                    Ok(contents) => match toml::from_str(&contents) {
-                        Ok(config) => return config,
-                        Err(e) => {
-                            eprintln!("Warning: failed to parse {}: {}", daemon_path.display(), e);
-                        }
-                    },
-                    Err(e) => {
-                        eprintln!("Warning: failed to read {}: {}", daemon_path.display(), e);
-                    }
-                }
-            }
-
-            // Auto-migrate from legacy state-server.toml
-            let legacy_path = dir.join("state-server.toml");
-            if legacy_path.exists() {
-                eprintln!(
-                    "Note: migrating collab settings from {} (mae-state-server is now part of mae-daemon)",
-                    legacy_path.display()
-                );
-                if let Ok(contents) = std::fs::read_to_string(&legacy_path) {
-                    if let Ok(legacy) = toml::from_str::<LegacyServerConfig>(&contents) {
-                        let mut config = Self::default();
-                        config.collab.bind = legacy.bind;
-                        config.collab.storage = legacy.storage;
-                        config.collab.sync = legacy.sync;
-                        config.collab.auth = legacy.auth;
-                        return config;
-                    }
-                }
-            }
+    /// Load config from `~/.config/mae/daemon.toml`; with none there, migrate
+    /// the legacy `state-server.toml`'s collab settings; with neither, the
+    /// defaults. A file that is there but cannot be read or parsed is an
+    /// error (see [`Self::load_from`]).
+    pub fn load() -> Result<Self, String> {
+        let Some(dir) = xdg_config_base() else {
+            return Ok(Self::default());
+        };
+        let daemon_path = dir.join("daemon.toml");
+        if daemon_path.exists() {
+            return Self::load_from(&daemon_path);
         }
+        let legacy_path = dir.join(LEGACY_FILE);
+        if legacy_path.exists() {
+            eprintln!(
+                "Note: migrating collab settings from {} (mae-state-server is now part of mae-daemon)",
+                legacy_path.display()
+            );
+            return Self::load_from(&legacy_path);
+        }
+        Ok(Self::default())
+    }
 
-        Self::default()
+    /// The defaults, with a legacy `state-server.toml`'s collab settings.
+    fn from_legacy(legacy: LegacyServerConfig) -> Self {
+        let mut config = Self::default();
+        config.collab.bind = legacy.bind;
+        config.collab.storage = legacy.storage;
+        config.collab.sync = legacy.sync;
+        config.collab.auth = legacy.auth;
+        config
     }
 
     /// Effective KB data directory (explicit config or XDG-first default).
@@ -937,6 +922,14 @@ impl DaemonConfig {
     }
 }
 
+/// The stable start of every configuration load error, which `main` prints
+/// as `Error: config: failed to parse <path>: …` (or `failed to read`) and
+/// exits 2: a gate that runs `--check-config` can match it.
+pub const CONFIG_ERROR: &str = "config:";
+
+/// The legacy configuration's file name, the only one read in its format.
+const LEGACY_FILE: &str = "state-server.toml";
+
 /// Legacy state-server.toml format for migration.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
@@ -961,6 +954,45 @@ impl Default for LegacyServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that does not parse is an error naming the file, never the
+    /// defaults; the legacy format is read only from `state-server.toml`. The
+    /// controls: the corrected file parses, and a legacy file keeps its bind.
+    #[test]
+    fn a_file_that_does_not_parse_is_an_error_not_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str, text: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        let good = at("daemon.toml", "[directory]\nsource = \"claims\"\n");
+        assert!(DaemonConfig::load_from(&good).is_ok(), "the control");
+        for bad in [
+            "[directory]\nsource = \"Claims\"\n",
+            "[activity]\nenabled = \"yes\"\n",
+            "[collab.auth\n",
+        ] {
+            let p = at("daemon.toml", bad);
+            let e = DaemonConfig::load_from(&p).unwrap_err();
+            assert!(
+                e.starts_with("config: failed to parse ") && e.contains("daemon.toml"),
+                "{e}"
+            );
+        }
+        let legacy = "bind = \"127.0.0.1:9555\"\n";
+        let p = at("state-server.toml", legacy);
+        assert_eq!(
+            DaemonConfig::load_from(&p).unwrap().collab.bind.port(),
+            9555
+        );
+        let p = at(
+            "daemon.toml",
+            "[directory]\nsource = \"Claims\"\nbind = \"127.0.0.1:9555\"\n",
+        );
+        assert!(DaemonConfig::load_from(&p).is_err(), "no legacy fallback");
+        assert!(DaemonConfig::load_from(dir.path()).is_err(), "unreadable");
+    }
 
     #[test]
     fn default_config_has_reasonable_values() {
