@@ -2,10 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.327] - 2026-12-16
+
+
+
+
+### Kb
+
+- The watcher reports a removed file under the key it was recorded under ([cb47e04](https://github.com/cuttlefisch/mae/commit/cb47e046605f2dbc8fa18d8149f38cd0c92f6977))
+- Say what the watcher saw when a removal does not arrive ([359e5a4](https://github.com/cuttlefisch/mae/commit/359e5a4e035dda49f5d42eff66a5f6f5f1146285))
+- Keep the removals a watcher could not match, and print its keys ([707268b](https://github.com/cuttlefisch/mae/commit/707268be3bb66721fe6b7681ac08233340b16e82))
+- Print the watcher's keys before the removals and the events it got ([4e7e816](https://github.com/cuttlefisch/mae/commit/4e7e816a71e5103a856b59159568ff91ad6db723))
+- Map a watched file to every id it declares, in any walk order ([23c6fb7](https://github.com/cuttlefisch/mae/commit/23c6fb7f2f21c842dadaa762968f9ebdfab49191))
+- The watcher's diagnostic buffer keeps org events only ([62daf27](https://github.com/cuttlefisch/mae/commit/62daf2733dffed274be0d350a47209f9167621c6))
+
 ## [0.14.326] - 2026-12-16
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.326 ([de598db](https://github.com/cuttlefisch/mae/commit/de598db05bc8e1694c568d7ac6f88b6434f5f14b))
 
 ### Daemon
 
