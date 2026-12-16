@@ -369,6 +369,18 @@ async fn role_decision(
     // onto the unsigned `member_roles` map would be the exact spoofing risk ADR-067
     // Phase A's signed-field design avoids).
     let (role, replication) = member_role(doc_store, kb_id, coll, principal).await;
+    // @ai-caution: [access-control] A non-member is refused as a non-member
+    // BEFORE the transport policy is read: a KB's transport policy is its
+    // members' business, and `transport_forbidden` would tell a stranger that
+    // the KB exists (`kb_query::dispatch` folds `kb_not_found` into this same
+    // answer). A join keeps its order: its join policy decides after the
+    // transport check, so no request is recorded over a transport the KB is
+    // not shared on.
+    if role.is_none() && op != KbOp::Join {
+        return Ok(AccessDecision::Deny(Refusal::not_member(format!(
+            "not a member of KB '{kb_id}'"
+        ))));
+    }
     // Per-KB transport policy (ADR-018/025): a KB is reachable over a transport
     // only if its policy exposes it there — EXCEPT the owner, who always reaches
     // their own KB (e.g. their local editor over the hub socket) and is the one who

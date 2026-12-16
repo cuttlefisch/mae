@@ -91,6 +91,7 @@ mod kb_query_agenda_health_tests;
 mod kb_query_aliases_tests;
 mod kb_query_cross_kb_isolation_tests;
 mod kb_query_error_kind_tests;
+mod kb_query_existence_tests;
 mod kb_query_my_kbs_tests;
 mod kb_query_param_tests;
 mod kb_query_tests;
