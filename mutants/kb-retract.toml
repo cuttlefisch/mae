@@ -92,3 +92,26 @@ ref = "a file whose bytes changed since the walk keeps its old record"
 file = "shared/kb/src/federation.rs"
 find = '''    if store.get_source_file_hash(&key)?.as_deref() == Some(hash.as_str()) {'''
 replace = '''    if true {'''
+
+[[mutant]]
+id = "kb-retract/removed-file-key-unresolved"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_removed_file_keeps_the_key_it_was_recorded_under)"
+ref = "a removed file is looked up under the key it was recorded under, so the watcher reports its deletion"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        (Some(dir), Some(name)) => dir'''
+replace = '''        (Some(dir), Some(name)) if false => dir'''
+
+[[mutant]]
+id = "kb-retract/watcher-seeded-first-claims-only"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_watcher_maps_each_file_to_every_id_it_declares)"
+ref = "the watcher maps a file to every id it declares, not walk-order first claims (#1288)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/registry.rs"
+find = '''            .map(|s| s.source_file_records());'''
+replace = '''            .map(|s| s.source_file_records())
+            .filter(|_| false);'''

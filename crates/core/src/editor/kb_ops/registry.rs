@@ -224,12 +224,7 @@ impl Editor {
         if self.kb.watcher_enabled {
             match mae_kb::watch::OrgDirWatcher::new(org_dir) {
                 Ok(watcher) => {
-                    watcher.seed(
-                        report
-                            .path_to_ids
-                            .iter()
-                            .map(|(p, ids)| (p.clone(), ids.clone())),
-                    );
+                    watcher.seed(self.kb_watcher_seed(uuid, &report.path_to_ids));
                     self.kb.watchers.insert(uuid.to_string(), watcher);
                     self.kb.watcher_attach_errors.remove(uuid);
                 }
@@ -1692,6 +1687,44 @@ pub enum KbResolution {
     Primary,
     /// Resolved via a federated instance, identified by its uuid.
     Instance(String),
+}
+
+impl Editor {
+    /// What the watcher maps each file to: every id the file declares. The
+    /// report lists only the ids a file was the first to declare, which
+    /// depends on the platform's walk order, so a file whose ids were all
+    /// declared first elsewhere would map to none and its deletion pass
+    /// unseen. The store's record lists them all.
+    pub(crate) fn kb_watcher_seed(
+        &self,
+        uuid: &str,
+        first_declared: &[(std::path::PathBuf, Vec<String>)],
+    ) -> Vec<(std::path::PathBuf, Vec<String>)> {
+        let mut by_path: std::collections::BTreeMap<std::path::PathBuf, Vec<String>> =
+            first_declared.iter().cloned().collect();
+        let records = self
+            .kb
+            .instance_stores
+            .get(uuid)
+            .map(|s| s.source_file_records());
+        match records {
+            Some(Ok(records)) => {
+                for (path, ids) in records {
+                    let entry = by_path.entry(path.into()).or_default();
+                    for id in ids {
+                        if !entry.contains(&id) {
+                            entry.push(id);
+                        }
+                    }
+                }
+            }
+            Some(Err(e)) => {
+                tracing::warn!(kb = %uuid, error = %e, "watcher seeded from this pass only: the store's file records were unreadable");
+            }
+            None => {}
+        }
+        by_path.into_iter().collect()
+    }
 }
 
 #[cfg(test)]

@@ -147,6 +147,38 @@ mod tests {
         assert!(got, "did not observe upsert for newly-created file");
     }
 
+    /// The diagnostic event buffer keeps org events only: a burst of other
+    /// files (a checkout, build output) must neither be formatted nor push
+    /// the org events a missed removal is diagnosed from out of the buffer.
+    /// The other files are written first, so their events are queued before
+    /// the org file's and have arrived once its upsert has.
+    #[test]
+    fn the_event_buffer_keeps_org_events_only() {
+        let tmp = TempDir::new().unwrap();
+        let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        for i in 0..(RECENT_EVENTS_KEPT * 2) {
+            std::fs::write(tmp.path().join(format!("build-{i}.txt")), "x").unwrap();
+        }
+        let path = tmp.path().join("a.org");
+        std::fs::write(&path, SAMPLE).unwrap();
+        let expected = path.canonicalize().unwrap();
+        let got = wait_for(|| {
+            w.drain()
+                .iter()
+                .any(|c| matches!(c, OrgChange::Upserted(p) if p == &expected))
+        });
+        assert!(got, "did not observe upsert for the org file");
+        let recent = w.recent_events();
+        assert!(
+            recent.iter().all(|e| !e.contains("build-")),
+            "a non-org event entered the buffer: {recent:?}"
+        );
+        assert!(
+            recent.iter().any(|e| e.contains("a.org")),
+            "the org event is missing from the buffer: {recent:?}"
+        );
+    }
+
     #[test]
     fn watcher_ignores_non_org_files() {
         let tmp = TempDir::new().unwrap();
@@ -310,6 +342,26 @@ mod tests {
                 .any(|c| matches!(c, OrgChange::Upserted(p) if p == &expected))),
             "dropping one watcher must not stop delivery to the rest"
         );
+    }
+
+    /// A removed file keeps the key it was recorded under. Before, its
+    /// directory went unresolved once the file was gone, so through a
+    /// symlinked directory (and on Windows, through `\\?\`) the `Remove`
+    /// event missed the seeded ids: the deletion was never reported.
+    #[cfg(unix)]
+    #[test]
+    fn a_removed_file_keeps_the_key_it_was_recorded_under() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let path = link.join("a.org");
+        std::fs::write(&path, SAMPLE).unwrap();
+        let recorded = super::super::normalize_path(&path);
+        assert_eq!(recorded, real.canonicalize().unwrap().join("a.org"));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(super::super::normalize_path(&path), recorded);
     }
 
     #[test]
