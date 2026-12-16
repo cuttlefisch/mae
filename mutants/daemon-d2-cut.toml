@@ -1,0 +1,69 @@
+# The D2 fix (ADR-116 D2.2): before a KB node is replaced wholesale (a
+# checkpoint import, a share, a rebirth), its current content is kept as a
+# version. Tests: doc_store_d2_writers_tests.rs, doc_store_d2_cut_tests.rs and
+# the failing-cut case in collab_handler_error_kind_fault_tests.rs.
+
+[[mutant]]
+id = "daemon-d2-cut/replace-keeps-no-version"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_checkpoint_import_erases_later_edits_and_leaves_later_nodes_unlisted)"
+ref = "a checkpoint import keeps the node as an import version first"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.keep_before_replace(doc_name, kind).await?;
+        self.remove_for_replace(doc_name).await;'''
+replace = '''        self.remove_for_replace(doc_name).await;'''
+
+[[mutant]]
+id = "daemon-d2-cut/kept-after-the-delete"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_wholesale_share_erases_another_writers_edit_from_the_node_its_history_and_the_wal)"
+ref = "the version is cut before the old document is deleted"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.keep_before_replace(doc_name, kind).await?;
+        self.remove_for_replace(doc_name).await;'''
+replace = '''        self.remove_for_replace(doc_name).await;
+        self.keep_before_replace(doc_name, kind).await?;'''
+
+[[mutant]]
+id = "daemon-d2-cut/cut-error-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_replace_whose_version_cannot_be_cut_is_refused_and_changes_nothing)"
+ref = "a cut that fails refuses the replace"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.keep_before_replace(doc_name, kind).await?;
+        self.remove_for_replace(doc_name).await;'''
+replace = '''        let _ = self.keep_before_replace(doc_name, kind).await;
+        self.remove_for_replace(doc_name).await;'''
+
+[[mutant]]
+id = "daemon-d2-cut/kept-before-the-refusals"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_refused_replace_keeps_no_version)"
+ref = "a refused replace keeps no version"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        self.refuse_read_only(doc_name, &by).await?;
+
+        // ADR-109 D6'''
+replace = '''        self.keep_before_replace(doc_name, kind).await?;
+        self.refuse_read_only(doc_name, &by).await?;
+
+        // ADR-109 D6'''
+
+[[mutant]]
+id = "daemon-d2-cut/rebirth-kept-as-import"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rebirth_keeps_a_rebirth_version)"
+ref = "a rebirth keeps a rebirth version"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            Self::Rebirth => VersionKind::Rebirth,'''
+replace = '''            Self::Rebirth => VersionKind::Import,'''

@@ -597,7 +597,7 @@ async fn write_node(
     by: Writer<'_>,
 ) -> Result<crate::doc_store::ApplyResult, crate::storage::StorageError> {
     if replace {
-        doc_store.share_doc(node_doc, update, by).await
+        doc_store.rebirth_doc(node_doc, update, by).await
     } else {
         doc_store.apply_update(node_doc, update, None, by).await
     }

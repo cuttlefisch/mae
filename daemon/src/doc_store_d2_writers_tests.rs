@@ -11,9 +11,12 @@
 //! - a same-key map field converges, and the losing value survives in the WAL
 //!   always, but in history only when it was applied first;
 //! - a checkpoint import, a rebirth and any other wholesale share over an
-//!   existing node replace the document: the replace deletes the document's
-//!   WAL rows, and no version is cut first, so content written since the last
-//!   handoff is in none of the three places afterwards.
+//!   existing node replace the document, and the replace deletes the
+//!   document's WAL rows. Until the D2 fix no version was cut first, so content
+//!   written since the last handoff was in none of the three places
+//!   afterwards; now the node is kept as an `import` (or `rebirth`) version
+//!   before it is replaced (ADR-116 D2.2), and the two tests that pinned the
+//!   loss assert the kept version instead.
 //!
 //! A `kb/share` re-share is NOT one of these: it merges each node onto the
 //! daemon's copy (ADR-020 B-12), and keeps another writer's edit
@@ -58,6 +61,16 @@ async fn replica(store: &DocStore, client_id: u64) -> KbNodeDoc {
 async fn live(store: &DocStore) -> KbNodeDoc {
     let (state, _) = store.state_with_high_water(&doc()).await.unwrap();
     KbNodeDoc::from_bytes(&state).unwrap()
+}
+
+/// The version that keeps `body`, if any.
+async fn kept(store: &DocStore, body: &str) -> Option<mae_sync::kb::history::HistoryEntry> {
+    store
+        .history_list(KB, NODE)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.node().is_some_and(|n| n.unwrap().body == body))
 }
 
 /// Every history version of the node, materialized.
@@ -128,8 +141,9 @@ async fn a_same_key_conflict_converges_and_its_loser_is_in_history_only_if_appli
 
 /// A checkpoint import replaces each node in the checkpoint wholesale. An edit
 /// made after the export, in the same writer's session (so no handoff cut a
-/// version of it), is then in none of the three places: the import deleted
-/// the node's WAL rows and cut no version first. A node created after the
+/// version of it), is not live and not in the WAL afterwards (the import
+/// deleted the node's WAL rows); since the D2 fix it is in the `import`
+/// version cut first (before, it was in none of the three places). A node created after the
 /// export is not in the checkpoint, so the import leaves its document alone,
 /// while the restored collection no longer lists it.
 #[tokio::test]
@@ -184,10 +198,15 @@ async fn a_checkpoint_import_erases_later_edits_and_leaves_later_nodes_unlisted(
         .unwrap();
 
     assert_eq!(live(&store).await.body(), "base text");
-    assert!(!versions(&store)
-        .await
-        .iter()
-        .any(|v| v.body == "bob's second edit"));
+    // The D2 fix (ADR-116 D2.2): the node as the import found it is kept,
+    // credited to the writer whose edits it holds. This asserted the loss.
+    let kept = kept(&store, "bob's second edit").await.expect("kept");
+    assert_eq!(kept.kind, mae_sync::kb::history::VersionKind::Import);
+    assert!(
+        kept.editors.iter().any(|e| e.principal == "SHA256:bob"),
+        "{:?}",
+        kept.editors
+    );
     assert!(!wal_holds(&backend, &second));
     assert!(
         store.content(&later_doc).await.is_ok(),
@@ -238,9 +257,10 @@ async fn an_edit_built_on_the_document_before_a_rebirth_is_accepted_but_not_appl
 /// A wholesale share over an existing node (`share_doc`: what a rebirth, a
 /// reseal and a node's first share use) replaces it with the sender's
 /// replica. An edit another writer made since, which that replica never saw,
-/// is then in none of the three places: not live, not in a version (the
-/// handoff to the other writer cut the state before their edit), and not in
-/// the WAL (the replace deleted it). `kb/share` itself merges instead.
+/// is then not live and not in the WAL (the replace deleted it); since the D2
+/// fix it is in the version the share cuts first (before, it was in none: the
+/// handoff to the other writer had cut the state before their edit).
+/// `kb/share` itself merges instead.
 #[tokio::test]
 async fn a_wholesale_share_erases_another_writers_edit_from_the_node_its_history_and_the_wal() {
     let (store, backend, alice) = seeded().await;
@@ -259,9 +279,12 @@ async fn a_wholesale_share_erases_another_writers_edit_from_the_node_its_history
         .unwrap();
 
     assert_eq!(live(&store).await.body(), "base text");
-    assert!(!versions(&store)
-        .await
-        .iter()
-        .any(|v| v.body.contains("bob's edit")));
+    // The D2 fix (ADR-116 D2.2): the edit is kept as the version the share
+    // cut before replacing the node. This asserted the loss.
+    let kept = kept(&store, "bob's edit, which alice never saw").await;
+    assert_eq!(
+        kept.map(|k| k.kind),
+        Some(mae_sync::kb::history::VersionKind::Import)
+    );
     assert!(!wal_holds(&backend, &edit));
 }
