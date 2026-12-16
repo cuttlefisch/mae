@@ -204,13 +204,30 @@ pub(super) async fn handle_sync_update(
     // doc that stops matching here skips signature verification, `kb_access` AND the
     // epoch fence.
     let sync_content_header = match mae_sync::DocAddress::parse(&doc_name) {
-        Some(mae_sync::DocAddress::KbNode { node_id, .. }) => {
+        Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) => {
             let who = (session_id, auth_principal, auth_pubkey, transport);
             let node = (doc_name.as_str(), node_id.as_str());
-            match authorize_node_write(doc_store, who, node, &update_bytes, params).await {
-                Ok(header) => header,
-                Err(e) => return JsonRpcResponse::error(id, e),
+            let header =
+                match authorize_node_write(doc_store, who, node, &update_bytes, params).await {
+                    Ok(header) => header,
+                    Err(e) => return JsonRpcResponse::error(id, e),
+                };
+            // A private note is written by its latest writer only, as on
+            // `kb/node_update`, checked once the caller is authorized (so the
+            // refusal tells an outsider nothing): anyone else's write would
+            // subscribe them to it, and one removing the mark would make it
+            // readable to them (`crate::private_view::write_refused`).
+            let signer = crate::doc_editors::verified_signer(header.as_ref());
+            let writer = Writer::signed(by, signer);
+            if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {
+                warn!(session = session_id, kb_id = %kb_id, node_id = %node_id,
+                      "sync/update refused: a private note");
+                return JsonRpcResponse::error(
+                    id,
+                    super::node_scope_denial(&kb_id, &node_id).into(),
+                );
             }
+            header
         }
         _ => None,
     };
@@ -227,6 +244,15 @@ pub(super) async fn handle_sync_update(
         .await;
     match applied {
         Ok(result) => {
+            // A KB document this update left withheld (a note made private)
+            // is sent to no one, and nobody stays subscribed to it.
+            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {
+                info!(session = session_id, doc = %doc_name, wal_seq = result.wal_seq, "sync/update: applied; withheld, so not broadcast");
+                return JsonRpcResponse::success(
+                    id,
+                    serde_json::json!({ "doc": doc_name, "wal_seq": result.wal_seq }),
+                );
+            }
             // Broadcast to other subscribers (skip sender to avoid echo).
             {
                 let mut bc = broadcaster.lock().unwrap_or_else(|e| e.into_inner());

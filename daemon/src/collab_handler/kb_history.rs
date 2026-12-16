@@ -468,16 +468,21 @@ async fn verify(
             .map_err(unreadable)?;
         // A private note's broken chain is not named; the counts still
         // include it (the design doc's list of what remains).
-        let hidden = match load_collection(doc_store, &kb_id).await {
-            Ok(c) => crate::private_view::withheld(doc_store, &kb_id, &c).await,
-            Err(_) => Default::default(),
-        };
-        let failures: Vec<serde_json::Value> = r
-            .failures
-            .iter()
-            .filter(|(n, _)| !hidden.contains(n.as_str()))
-            .map(|(n, e)| serde_json::json!({ "node_id": n, "seq": e.seq, "broken": e.broken.as_str() }))
-            .collect();
+        // Each failing node is judged as its history reads are (listed and
+        // private now, or private in a version, a deleted note included), and
+        // `load` already fails closed on a history it cannot read.
+        let mut failures: Vec<serde_json::Value> = Vec::new();
+        for (n, e) in &r.failures {
+            if load(doc_store, &kb_id, n)
+                .await
+                .map_or(true, |h| h.is_empty())
+            {
+                continue;
+            }
+            failures.push(
+                serde_json::json!({ "node_id": n, "seq": e.seq, "broken": e.broken.as_str() }),
+            );
+        }
         return Ok(serde_json::json!({
             "kb_id": kb_id, "ok": r.ok(), "nodes": r.nodes, "versions": r.versions,
             "failures": failures, "head": hex::encode(r.head),
@@ -533,15 +538,20 @@ async fn rollback(
             e => McpError::internal_fault(format!("rollback: {e}")),
         })?;
 
-    broadcaster
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .broadcast(&EditorEvent::SyncUpdate {
-            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),
-            update_base64: update_to_base64(&update),
-            wal_seq,
-            content_header: None,
-        });
+    // A private note's history reads as empty, so `restore_target` refuses
+    // it before the write; this covers a note made private since.
+    let node_doc = mae_sync::kb_node_doc_name(&kb_id, &node_id);
+    if !crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {
+        broadcaster
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .broadcast(&EditorEvent::SyncUpdate {
+                buffer_name: node_doc,
+                update_base64: update_to_base64(&update),
+                wal_seq,
+                content_header: None,
+            });
+    }
     // Broadcast first: the restore is committed whatever the read back says.
     let Some(listed) = listed else {
         return Err(McpError::internal_fault(

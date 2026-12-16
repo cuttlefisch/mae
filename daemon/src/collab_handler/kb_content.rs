@@ -460,20 +460,6 @@ pub(super) async fn handle_kb_node_update(
         warn!(session = session_id, kb_id = %kb_id, reseal, reason = %msg, "kb/node_update denied");
         return JsonRpcResponse::error(id, msg.into());
     }
-    // A write subscribes its session to the node's later updates, so a
-    // private note's is refused as an unlisted node's would be: no session is
-    // fed it (`crate::private_view`). A node not yet listed may still be
-    // written, as before.
-    if let Some(c) = &pre_coll {
-        if crate::private_view::withheld(doc_store, &kb_id, c)
-            .await
-            .contains(node_id.as_str())
-        {
-            warn!(session = session_id, kb_id = %kb_id, node_id = %node_id,
-                  "kb/node_update refused: a private note");
-            return JsonRpcResponse::error(id, super::node_scope_denial(&kb_id, &node_id).into());
-        }
-    }
 
     let node_doc = mae_sync::kb_node_doc_name(&kb_id, &node_id);
 
@@ -535,6 +521,21 @@ pub(super) async fn handle_kb_node_update(
         }
     }
 
+    // A private note is written by its latest writer only, on this route and
+    // `sync/update` alike, decided before the session is subscribed below:
+    // anyone else's write would subscribe them to it, and one removing the
+    // mark would make it readable to them. Refused as an unlisted node's write
+    // reads (`crate::private_view::write_refused`).
+    {
+        let signer = crate::doc_editors::verified_signer(content_header.as_ref());
+        let writer = Writer::signed(Attribution::session(auth_principal, transport), signer);
+        if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {
+            warn!(session = session_id, kb_id = %kb_id, node_id = %node_id,
+                  "kb/node_update refused: a private note");
+            return JsonRpcResponse::error(id, super::node_scope_denial(&kb_id, &node_id).into());
+        }
+    }
+
     // ADR-020 liveness: an editing session keeps its node doc alive (count
     // it as a connected client on first touch) so the doc the member is
     // actively editing isn't idle-evicted out from under them.
@@ -580,15 +581,7 @@ pub(super) async fn handle_kb_node_update(
             // earlier subscribers subscribed while it was public, and the
             // update itself may carry new text with the tag. Nothing is sent,
             // and every subscription to it is dropped (`crate::private_view`).
-            let e2e = match pre_coll.as_ref() {
-                Some(c) => super::kb_is_e2e(doc_store, &kb_id, c).await,
-                None => false,
-            };
-            if !e2e && crate::private_view::node_doc_private(doc_store, &node_doc).await {
-                broadcaster
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unsubscribe_doc_all(&node_doc);
+            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {
                 info!(session = session_id, kb_id = %kb_id, node_id = %node_id, wal_seq = result.wal_seq, "kb/node_update: applied; the note is private, so it is not broadcast");
                 return JsonRpcResponse::success(id, serde_json::json!({ "applied": true }));
             }

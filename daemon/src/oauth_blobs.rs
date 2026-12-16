@@ -353,13 +353,12 @@ pub(crate) async fn handle(
                 return boxed(blob_missing());
             }
             // A blob only private notes reference answers as an absent one
-            // (`private_view::private_blobs`). A KB whose collection cannot
+            // (`private_view::blob_withheld`). A KB whose collection cannot
             // be read serves nothing: fail closed.
             let Ok(coll) = mae_daemon::collab_handler::load_collection(store, &kb).await else {
                 return boxed(blob_missing());
             };
-            let private = mae_daemon::private_view::private_blobs(store, &kb, &coll).await;
-            if private.contains(sha.as_str()) {
+            if mae_daemon::private_view::blob_withheld(store, &kb, &coll, &sha).await {
                 return boxed(blob_missing());
             }
             download(&req, routes, &kb, &sha).await

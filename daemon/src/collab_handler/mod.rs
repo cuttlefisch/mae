@@ -1413,6 +1413,10 @@ async fn persist_and_broadcast_collection_with(
     let result = doc_store
         .apply_update(&collection_doc, update, None, by)
         .await?;
+    // A KB holding a private note sends its manifest to no one.
+    if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &collection_doc).await {
+        return Ok(result.wal_seq);
+    }
     broadcaster
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1933,6 +1937,21 @@ async fn deny_kb_doc_read(
     match mae_sync::DocAddress::parse(doc_name) {
         Some(mae_sync::DocAddress::KbCollection { kb_id }) => {
             match kb_access(doc_store, &kb_id, principal, KbOp::Read, transport).await? {
+                // The raw collection is a replica's manifest: every listed
+                // note's id and title. A KB holding a private note is
+                // replicated to no one, raw reads included, the same refusal
+                // `kb/join` gives (`crate::private_view::replica_refused`).
+                AccessDecision::Allow
+                    if crate::private_view::replica_refused(doc_store, &kb_id).await =>
+                {
+                    Err(Refusal::new(
+                        RefusalKind::CollectionUnavailable,
+                        format!(
+                            "KB '{kb_id}' holds a private note, so it is not replicated: \
+                             read it through kb/query"
+                        ),
+                    ))
+                }
                 AccessDecision::Allow => Ok(()),
                 other => Err(Refusal::new(
                     denied_kind(other),

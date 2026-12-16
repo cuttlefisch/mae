@@ -115,3 +115,111 @@ async fn a_private_note_cannot_be_put_to_review() {
         missing.message
     );
 }
+
+/// The four reads that answer about requests, codes and revisions rather
+/// than nodes leave a private note out the same way: the pending list and
+/// the caller's own queue drop its request (its neighbour's stays), and its
+/// code and its revision id answer as ones that name nothing.
+#[tokio::test]
+async fn a_private_notes_requests_code_and_revisions_are_absent() {
+    use super::act_tests::{approver, as_};
+    let env = env().await;
+    policy(&env, json!({})).await;
+    let rq = approved(&env, &["n1", "n2"]).await;
+    into_force(&env, &rq).await;
+    for (n, c) in [("n1", "PRO-1"), ("n2", "PRO-2")] {
+        call(
+            &env,
+            &env.owner,
+            "kb/review.set_code",
+            json!({"kb_id": KB, "node_id": n, "doc_code": c}),
+        )
+        .await
+        .unwrap();
+    }
+    let mut revs = Vec::new();
+    for n in ["n1", "n2"] {
+        retitle(&env, n, &format!("Draft {n}")).await;
+        let r = request(&env, &env.editor, &[n]).await.unwrap();
+        revs.push(
+            r["revisions"][0]["revision_id"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    let (rev1, rev2) = (revs[0].clone(), revs[1].clone());
+    let ask = |who: String, m: &'static str, p: Value| {
+        let env = &env;
+        async move {
+            let r = if who == "approver" {
+                as_(env, &approver(env), m, p).await
+            } else {
+                call(env, &who, m, p).await
+            };
+            match r {
+                Ok(v) => v.to_string(),
+                Err(e) => format!("ERR {} {}", kind(&e), e.message),
+            }
+        }
+    };
+    let pending = || ask(env.owner.clone(), "kb/review.pending", json!({"kb_id": KB}));
+    let mine = || ask("approver".into(), "kb/review.my_pending", json!({}));
+    let code = |c: &'static str| {
+        ask(
+            env.editor.clone(),
+            "kb/review.by_code",
+            json!({"kb_id": KB, "code": c}),
+        )
+    };
+    let revision = |r: String| {
+        ask(
+            env.editor.clone(),
+            "kb/query.get",
+            json!({"kb_id": KB, "revision": r}),
+        )
+    };
+
+    for (what, text) in [("pending", pending().await), ("my_pending", mine().await)] {
+        assert!(
+            text.contains(&rev1) && text.contains(&rev2),
+            "{what} before: {text}"
+        );
+    }
+    assert!(
+        !code("PRO-2").await.starts_with("ERR"),
+        "the code opens n2 while public"
+    );
+    assert!(
+        !revision(rev2.clone()).await.starts_with("ERR"),
+        "its revision is read while public"
+    );
+
+    make_private(&env, "n2").await;
+    for (what, text) in [("pending", pending().await), ("my_pending", mine().await)] {
+        assert!(
+            text.contains(&rev1),
+            "{what}: the neighbour's request stays: {text}"
+        );
+        assert!(
+            !text.contains(&rev2) && !text.contains("\"n2\""),
+            "{what}: {text}"
+        );
+    }
+    assert_eq!(
+        code("PRO-2").await,
+        code("PRO-404").await,
+        "a code that names nothing"
+    );
+    let unknown = revision("rev-never".into()).await;
+    assert!(unknown.starts_with("ERR"), "{unknown}");
+    assert_eq!(
+        revision(rev2).await,
+        unknown,
+        "a revision id that names nothing"
+    );
+    assert!(
+        !revision(rev1).await.starts_with("ERR"),
+        "the neighbour's is still read"
+    );
+}

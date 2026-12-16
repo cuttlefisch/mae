@@ -126,10 +126,14 @@ async fn list(
     let labels = crate::review::Labels::of(&coll);
     let persons = persons(store)?;
     let (policy, now) = (store.bin_policy(), store.now_secs());
-    let entries: Vec<Value> = rows
-        .iter()
-        .map(|r| entry(r, &who, (&labels, &persons), policy, now))
-        .collect();
+    // A private note's row names it: left out, as from every other read
+    // (`crate::private_view`). The page may then hold fewer than `limit`.
+    let mut entries: Vec<Value> = Vec::with_capacity(rows.len());
+    for r in &rows {
+        if !crate::private_view::binned_withheld(store, kb_id, &r.node_id).await {
+            entries.push(entry(r, &who, (&labels, &persons), policy, now));
+        }
+    }
     Ok(json!({ "kb_id": kb_id, "entries": entries, "next": next.flatten() }))
 }
 
@@ -171,9 +175,16 @@ async fn purges(
         };
         json!({ "principal": p, "label": labels.label(p), "kind": kind })
     };
-    let entries: Vec<Value> = rows
-        .iter()
-        .map(|(_, r): &(PurgeCursor, PurgeRecord)| {
+    // A private note's record names it: left out (`crate::private_view`).
+    let mut kept: Vec<&PurgeRecord> = Vec::with_capacity(rows.len());
+    for (_, r) in &rows {
+        if !crate::private_view::purged_withheld(store, kb_id, &r.node_id).await {
+            kept.push(r);
+        }
+    }
+    let entries: Vec<Value> = kept
+        .into_iter()
+        .map(|r: &PurgeRecord| {
             json!({
                 "node_id": r.node_id,
                 "title": r.title,

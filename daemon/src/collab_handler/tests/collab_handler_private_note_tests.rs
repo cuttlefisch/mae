@@ -98,51 +98,128 @@ async fn node_fetch_answers_for_a_private_note_as_for_an_unlisted_one() {
     );
 }
 
-fn update_msg(node_id: &str) -> serde_json::Value {
-    let mut ts = TextSync::with_client_id("", derive_kb_client_id(&fp("owner"), 0));
+fn update_msg(who: &str, node_id: &str) -> serde_json::Value {
+    let mut ts = TextSync::with_client_id("", derive_kb_client_id(&fp(who), 0));
     let upd = ts.insert(0, "x");
     serde_json::json!({"jsonrpc":"2.0","id":5,"method":"kb/node_update",
         "params":{"kb_id":"kb-p","node_id":node_id,"update":update_to_base64(&upd)}})
 }
 
-/// A write subscribes its session to the node, so a private note's is
-/// refused, as an unlisted node's denial reads, and subscribes nothing.
+/// A member who did not write a private note last cannot write it: the
+/// write is refused as an unlisted node's denial reads, and subscribes
+/// nothing. Its latest writer (here the owner, who marked it) may, and the
+/// write is sent to no one. A note whose latest writer the record cannot name
+/// (installed wholesale) is written by no one: the rule fails closed.
 #[tokio::test]
 async fn node_update_to_a_private_note_is_refused_and_subscribes_nothing() {
     let (store, bc) = (test_doc_store(), test_broadcaster());
     let _ = kb_with_a_private_note(&store, &bc).await;
-    let mut docs = HashSet::new();
-    let owner = fp("owner");
-    let public = dispatch_as(
+    let (owner, bob) = (fp("owner"), fp("bob"));
+    let add = kb_member_msg("kb/add_member", "kb-p", &bob, Some("editor"));
+    let r = dispatch_as(
         &store,
         &bc,
         Some("owner"),
         Some(&owner),
-        update_msg("n:public"),
-        &mut docs,
+        add,
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "admit bob: {:?}", r.error);
+    let note = mae_sync::kb_node_doc_name("kb-p", "n:public");
+    let mut docs = HashSet::new();
+    let as_bob = |node: &str| update_msg("bob", node);
+
+    let r = dispatch_as(&store, &bc, None, Some(&bob), as_bob("n:public"), &mut docs).await;
+    assert!(r.error.is_none(), "bob writes a public note: {:?}", r.error);
+    docs.clear();
+
+    let tag = edit_msg(&store, "n:public", |d| {
+        let _ = d.add_tag("private");
+    })
+    .await;
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        tag,
+        &mut HashSet::new(),
     )
     .await;
     assert!(
-        public.error.is_none(),
-        "a public note's write is taken: {:?}",
-        public.error
+        r.error.is_none(),
+        "the owner marks it private: {:?}",
+        r.error
     );
 
-    let private = dispatch_as(
+    let r = dispatch_as(&store, &bc, None, Some(&bob), as_bob("n:public"), &mut docs).await;
+    let err = r.error.expect("bob's write to it is refused");
+    assert_eq!(err.message, "node 'n:public' is not in KB 'kb-p'");
+    assert!(
+        !docs.contains(&note),
+        "a refused write must not subscribe the session to the private note"
+    );
+
+    // A probe that somehow followed the note gets nothing of the next write.
+    let mut rx = {
+        let mut b = bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(99, vec!["*".into()]);
+        b.subscribe_doc(99, &note);
+        rx
+    };
+    let again = edit_msg(&store, "n:public", |d| {
+        let _ = d.set_body(&format!("{SECRET} the marker's own edit\n"));
+    })
+    .await;
+    let r = dispatch_as(
         &store,
         &bc,
         Some("owner"),
         Some(&owner),
-        update_msg("n:private"),
-        &mut docs,
+        again,
+        &mut HashSet::new(),
     )
     .await;
-    let err = private.error.expect("refused");
-    assert_eq!(err.message, "node 'n:private' is not in KB 'kb-p'");
+    assert!(r.error.is_none(), "its latest writer may: {:?}", r.error);
     assert!(
-        !docs.contains(&mae_sync::kb_node_doc_name("kb-p", "n:private")),
-        "a refused write must not subscribe the session to the private note"
+        rx.try_recv().is_err(),
+        "a private note's write is sent to no one"
     );
+    bc.lock()
+        .unwrap()
+        .broadcast(&mae_mcp::broadcast::EditorEvent::SyncUpdate {
+            buffer_name: note.clone(),
+            update_base64: String::new(),
+            wal_seq: 0,
+            content_header: None,
+        });
+    assert!(rx.try_recv().is_err(), "and nobody follows it after");
+
+    // `n:private` was installed wholesale: no record names its latest writer.
+    let r = dispatch_as(
+        &store,
+        &bc,
+        None,
+        Some(&bob),
+        as_bob("n:private"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_some(), "bob is refused");
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        update_msg("owner", "n:private"),
+        &mut HashSet::new(),
+    )
+    .await;
+    let err = r
+        .error
+        .expect("so is the owner, whose same write to the other note was taken");
+    assert_eq!(err.message, "node 'n:private' is not in KB 'kb-p'");
 }
 
 /// The owner's update to `node_id` made by `f` on the stored document, as an
@@ -272,6 +349,12 @@ async fn a_kb_holding_a_private_note_is_not_replicated_by_join() {
 
 mod history {
     use super::super::collab_handler_history_tests::{edit, retitle, shared_kb, Env, KB, NODE};
+
+    fn tamper(env: &Env, set: &str, seq: u64) {
+        env.backend.execute_for_test(&format!(
+            "UPDATE kb_node_history SET {set} WHERE kb_id = '{KB}' AND node_id = '{NODE}' AND seq = {seq}"
+        ));
+    }
     use super::*;
 
     async fn read(env: &mut Env, method: &str, params: serde_json::Value) -> String {
@@ -323,9 +406,36 @@ mod history {
         out
     }
 
+    /// `who`'s edit applied to the store directly, as a mesh peer's inbound
+    /// update lands: a path that writes a private note without a client
+    /// request, so versions recorded while it is private exist to be withheld.
+    async fn store_edit(env: &mut Env, who: &str, f: impl FnOnce(&mut KbNodeDoc) -> Vec<u8>) {
+        let name = mae_sync::kb_node_doc_name(KB, NODE);
+        let state = env.store.encode_state(&name).await.unwrap();
+        let cid = derive_kb_client_id(&fp(who), 0);
+        let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+        let update = f(&mut node);
+        let by = fp(who);
+        env.store
+            .apply_update(
+                &name,
+                &update,
+                None,
+                crate::doc_editors::Attribution::Principal(&by),
+            )
+            .await
+            .unwrap();
+    }
+
+    /// The `history.verify` of the whole KB, as alice reads it.
+    async fn kb_wide(env: &mut Env) -> String {
+        read(env, "kb/history.verify", serde_json::json!({"kb_id":KB})).await
+    }
+
     /// A private note's history answers as a node's that has none, both while
     /// it is private and after it is made public again, since a version
-    /// recorded while private still holds the private text.
+    /// recorded while private still holds the private text. A client other
+    /// than its latest writer cannot write it, so cannot make it public.
     #[tokio::test]
     async fn a_private_notes_history_answers_as_a_missing_nodes() {
         let mut env = shared_kb().await;
@@ -341,24 +451,499 @@ mod history {
 
         let r = edit(&mut env, "alice", |n| n.add_tag("private")).await;
         assert!(r.error.is_none(), "{:?}", r.error);
-        retitle(&mut env, "bob", &format!("{SECRET} while private")).await;
-        retitle(&mut env, "carol", "after").await;
+        let r = edit(&mut env, "bob", |n| n.set_title("bob's write")).await;
+        assert!(
+            r.error.is_some(),
+            "only the latest writer writes a private note"
+        );
+        store_edit(&mut env, "bob", |n| {
+            n.set_title(&format!("{SECRET} while private"))
+        })
+        .await;
+        store_edit(&mut env, "carol", |n| n.set_title("after")).await;
         assert_eq!(answers(&mut env, NODE).await, none, "while private");
 
         let r = edit(&mut env, "alice", |n| n.set_tags(&[])).await;
-        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.error.is_some(), "alice is no longer its latest writer");
+        let r = edit(&mut env, "carol", |n| n.set_tags(&[])).await;
+        assert!(r.error.is_none(), "its latest writer may: {:?}", r.error);
         retitle(&mut env, "bob", "public again").await;
         let after = answers(&mut env, NODE).await;
         assert_eq!(
             after, none,
             "a version recorded while private is never served"
         );
-        let kb_wide = read(
-            &mut env,
-            "kb/history.verify",
-            serde_json::json!({"kb_id":KB}),
+
+        // A broken chain is named for a public node, and not for this one.
+        let clean = kb_wide(&mut env).await;
+        tamper(&env, "summary = 'rewritten'", 1);
+        let broken = kb_wide(&mut env).await;
+        assert!(!broken.contains(SECRET), "{broken}");
+        assert!(
+            !broken.contains(&format!("\"{NODE}\"")),
+            "a private note's broken chain is not named: {broken}"
+        );
+        assert_ne!(
+            clean, broken,
+            "the tamper is seen: the check is not vacuous"
+        );
+    }
+}
+
+/// What an editor does when a shared note is made private in it and then
+/// public again (design C1): it takes the note out of the manifest, holds
+/// every update, lists it again, then sends the held updates in order, the
+/// one that added the tag first. The daemon must take every one of them and
+/// end with the note public and listed: refusing the later ones would leave
+/// the note private here for good, and its KB unjoinable.
+#[tokio::test]
+async fn an_editors_held_updates_land_after_its_note_is_listed_again() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let mut docs = HashSet::new();
+    let owner = fp("owner");
+    let manifest = |method: &str| {
+        serde_json::json!({"jsonrpc":"2.0","id":7,"method":method,
+            "params":{"kb_id":"kb-p","node_id":"n:public","title":"n:public"}})
+    };
+
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        manifest("kb/collection_node_remove"),
+        &mut docs,
+    )
+    .await;
+    assert!(r.error.is_none(), "unlist: {:?}", r.error);
+    // The editor's replica moves on while the note is private there; nothing
+    // is sent until it is public again.
+    let name = mae_sync::kb_node_doc_name("kb-p", "n:public");
+    let state = store.encode_state(&name).await.unwrap();
+    let cid = mae_sync::kb::derive_kb_client_id(&fp("owner"), 0);
+    let mut replica = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+    let tagged = replica.add_tag("private");
+    let text = replica.set_body(&format!("{SECRET} written while private\n"));
+    let untagged = replica.set_tags(&[]);
+
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        manifest("kb/collection_node_add"),
+        &mut docs,
+    )
+    .await;
+    assert!(r.error.is_none(), "relist: {:?}", r.error);
+    for (what, update) in [("tag", tagged), ("text", text), ("untag", untagged)] {
+        let msg = serde_json::json!({"jsonrpc":"2.0","id":8,"method":"kb/node_update",
+            "params":{"kb_id":"kb-p","node_id":"n:public","update":update_to_base64(&update)}});
+        let r = dispatch_as(&store, &bc, Some("owner"), Some(&owner), msg, &mut docs).await;
+        assert!(
+            r.error.is_none(),
+            "held update '{what}' refused: {:?}",
+            r.error
+        );
+    }
+
+    let state = store.encode_state(&name).await.unwrap();
+    let node = KbNodeDoc::from_bytes(&state).unwrap();
+    assert!(node.tags().is_empty(), "the note ends public");
+    assert!(
+        !crate::private_view::is_withheld(&store, "kb-p", "n:public").await,
+        "and is served again"
+    );
+}
+
+/// Makes `n:private` public by writing the store directly (no client is its
+/// recorded latest writer: it was installed wholesale).
+async fn untag_in_store(store: &Arc<DocStore>) {
+    let name = mae_sync::kb_node_doc_name("kb-p", "n:private");
+    let (state, _) = store.encode_state_and_sv(&name).await.unwrap();
+    let mut node = KbNodeDoc::from_bytes(&state).unwrap();
+    let untag = node.set_tags(&[]);
+    store
+        .apply_update(
+            &name,
+            &untag,
+            None,
+            crate::doc_editors::Attribution::Principal("owner"),
+        )
+        .await
+        .unwrap();
+}
+
+/// The collection document is a replica's manifest: every listed note's id
+/// and title. A reader cannot take it raw while the KB holds a private note,
+/// by any of the four raw reads; once the note is public it can.
+#[tokio::test]
+async fn a_reader_cannot_take_the_collection_raw_while_the_kb_holds_a_private_note() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let (owner, vic) = (fp("owner"), fp("vic"));
+    let add = kb_member_msg("kb/add_member", "kb-p", &vic, Some("viewer"));
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add,
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "admit vic: {:?}", r.error);
+    let read = |method: &str| serde_json::json!({"jsonrpc":"2.0","id":9,"method":method,"params":{"doc":"kbc:kb-p"}});
+    let methods = [
+        "sync/full_state",
+        "sync/state_vector",
+        "sync/diff",
+        "sync/resync",
+    ];
+
+    for m in methods {
+        let mut docs = HashSet::new();
+        let r = dispatch_as(&store, &bc, None, Some(&vic), read(m), &mut docs).await;
+        assert!(!format!("{:?}", r.result).contains("n:private"), "{m}");
+        let err = r.error.unwrap_or_else(|| panic!("{m} must be refused"));
+        assert!(err.message.contains("private note"), "{m}: {}", err.message);
+        assert!(docs.is_empty(), "{m} subscribes nothing");
+    }
+
+    untag_in_store(&store).await;
+    for m in methods {
+        let r = dispatch_as(&store, &bc, None, Some(&vic), read(m), &mut HashSet::new()).await;
+        let refused_as_private = r
+            .error
+            .as_ref()
+            .is_some_and(|e| e.message.contains("private note"));
+        assert!(!refused_as_private, "{m} once public: {:?}", r.error);
+    }
+    for m in ["sync/full_state", "sync/state_vector"] {
+        let r = dispatch_as(&store, &bc, None, Some(&vic), read(m), &mut HashSet::new()).await;
+        assert!(
+            r.error.is_none(),
+            "{m} is served once public: {:?}",
+            r.error
+        );
+    }
+}
+
+/// A manifest change on a KB holding a private note reaches no follower of
+/// the collection (it could list or rename the note), and the followers are
+/// dropped; on a KB holding none it is sent.
+#[tokio::test]
+async fn a_manifest_change_reaches_no_follower_while_the_kb_holds_a_private_note() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let owner = fp("owner");
+    let follow = |sid: u64| {
+        let mut b = bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(sid, vec!["*".into()]);
+        b.subscribe_doc(sid, "kbc:kb-p");
+        rx
+    };
+    let add = |id: &str| {
+        serde_json::json!({"jsonrpc":"2.0","id":10,"method":"kb/collection_node_add",
+            "params":{"kb_id":"kb-p","node_id":id,"title":id}})
+    };
+
+    let mut rx = follow(98);
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add("n:one"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(
+        rx.try_recv().is_err(),
+        "a manifest change is sent to no one"
+    );
+
+    untag_in_store(&store).await;
+    let mut rx = follow(97);
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add("n:two"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(rx.try_recv().is_ok(), "with no private note, it is sent");
+}
+
+/// `who`'s `sync/update` to `node_id`, made by `f` on the stored document.
+async fn raw_update(
+    store: &Arc<DocStore>,
+    who: &str,
+    node_id: &str,
+    f: impl FnOnce(&mut KbNodeDoc),
+) -> serde_json::Value {
+    let doc = mae_sync::kb_node_doc_name("kb-p", node_id);
+    let state = store.encode_state(&doc).await.unwrap();
+    let cid = mae_sync::kb::derive_kb_client_id(&fp(who), 0);
+    let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+    let before = node.state_vector();
+    f(&mut node);
+    let upd = node.encode_diff(&before).unwrap();
+    serde_json::json!({"jsonrpc":"2.0","id":11,"method":"sync/update",
+        "params":{"doc":doc,"kb_id":"kb-p","update":update_to_base64(&upd)}})
+}
+
+/// The raw route is held to the same rule as `kb/node_update`: an update
+/// that makes a note private reaches no follower, and a member who did not
+/// write the note last can neither write it (so cannot untag it) nor follow
+/// it by writing.
+#[tokio::test]
+async fn sync_update_is_held_to_the_private_note_rule() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let (owner, bob) = (fp("owner"), fp("bob"));
+    let add = kb_member_msg("kb/add_member", "kb-p", &bob, Some("editor"));
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add,
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "admit bob: {:?}", r.error);
+    let note = mae_sync::kb_node_doc_name("kb-p", "n:public");
+    let mut rx = {
+        let mut b = bc.lock().unwrap();
+        let rx = b.subscribe_doc_scoped(96, vec!["*".into()]);
+        b.subscribe_doc(96, &note);
+        rx
+    };
+
+    let msg = raw_update(&store, "bob", "n:public", |n| {
+        let _ = n.set_body("a public line\n");
+    })
+    .await;
+    let r = dispatch_as(&store, &bc, None, Some(&bob), msg, &mut HashSet::new()).await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(rx.try_recv().is_ok(), "a public note's update is sent");
+
+    let msg = raw_update(&store, "bob", "n:public", |n| {
+        let _ = n.add_tag("private");
+        let _ = n.set_body(&format!("{SECRET} written with the tag\n"));
+    })
+    .await;
+    let r = dispatch_as(&store, &bc, None, Some(&bob), msg, &mut HashSet::new()).await;
+    assert!(r.error.is_none(), "bob may mark it: {:?}", r.error);
+    assert!(
+        rx.try_recv().is_err(),
+        "the update that made it private is sent to no one"
+    );
+
+    let mut owner_docs = HashSet::new();
+    let msg = raw_update(&store, "owner", "n:public", |n| {
+        let _ = n.set_tags(&[]);
+    })
+    .await;
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        msg,
+        &mut owner_docs,
+    )
+    .await;
+    let err = r.error.expect("the owner did not write it last: refused");
+    assert_eq!(err.message, "node 'n:public' is not in KB 'kb-p'");
+    assert!(!owner_docs.contains(&note), "and is not subscribed");
+
+    let msg = raw_update(&store, "bob", "n:public", |n| {
+        let _ = n.set_tags(&[]);
+    })
+    .await;
+    let r = dispatch_as(&store, &bc, None, Some(&bob), msg, &mut HashSet::new()).await;
+    assert!(
+        r.error.is_none(),
+        "its latest writer may make it public: {:?}",
+        r.error
+    );
+    assert!(
+        !crate::private_view::is_withheld(&store, "kb-p", "n:public").await,
+        "and it is served again"
+    );
+}
+
+/// A deleted private note is left out of the bin's listing, which would
+/// otherwise name it and give its title; the deleted public note beside it
+/// is listed.
+#[tokio::test]
+async fn the_bin_lists_no_deleted_private_note() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let owner = fp("owner");
+    for id in ["n:public", "n:private"] {
+        let msg = serde_json::json!({"jsonrpc":"2.0","id":12,"method":"kb/collection_node_remove",
+            "params":{"kb_id":"kb-p","node_id":id}});
+        let r = dispatch_as(
+            &store,
+            &bc,
+            Some("owner"),
+            Some(&owner),
+            msg,
+            &mut HashSet::new(),
         )
         .await;
-        assert!(!kb_wide.contains(SECRET), "{kb_wide}");
+        assert!(r.error.is_none(), "delete {id}: {:?}", r.error);
     }
+    let msg = serde_json::json!({"jsonrpc":"2.0","id":13,"method":"kb/bin.list",
+        "params":{"kb_id":"kb-p"}});
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        msg,
+        &mut HashSet::new(),
+    )
+    .await;
+    let listed = r
+        .result
+        .unwrap_or_else(|| panic!("{:?}", r.error))
+        .to_string();
+    assert!(
+        listed.contains("n:public"),
+        "the public note is binned and listed: {listed}"
+    );
+    assert!(!listed.contains("n:private"), "{listed}");
+}
+
+/// A blob is withheld when only a private note references it. When a private
+/// note's attachment map cannot be walked (past `MAX_REFERENCE_VALUES`), any
+/// hash may be one of its, so every blob no public note references is
+/// withheld; a blob a public note references is still served.
+#[tokio::test]
+async fn a_private_notes_unwalkable_attachments_withhold_every_unshown_blob() {
+    use mae_sync::kb::{AttachmentRef, ATTACHMENTS_ROOT, MAX_REFERENCE_VALUES};
+    use mae_sync::yrs::{Any, Map, Transact};
+    let blob = |c: char| c.to_string().repeat(64);
+    let att = |c: char| AttachmentRef {
+        sha256: blob(c),
+        size: 1,
+        media_type: "image/png".into(),
+    };
+    for unwalkable in [false, true] {
+        let (store, bc) = (test_doc_store(), test_broadcaster());
+        let _ = kb_with_a_private_note(&store, &bc).await;
+        for (id, tags, c) in [
+            ("n:public", vec![], 'a'),
+            ("n:private", vec!["private".to_string()], 'c'),
+        ] {
+            let mut node = KbNodeDoc::new(id, id, "body\n", &tags);
+            let _ = node.set_attachment("x.png", &att(c)).unwrap();
+            if unwalkable && id == "n:private" {
+                let root = node.doc().get_or_insert_map(ATTACHMENTS_ROOT);
+                let mut txn = node.doc().transact_mut();
+                let wide = vec![Any::Null; MAX_REFERENCE_VALUES + 1];
+                root.insert(&mut txn, "wide", Any::Array(wide.into()));
+            }
+            let name = mae_sync::kb_node_doc_name("kb-p", id);
+            store
+                .share_doc(
+                    &name,
+                    &node.encode_state(),
+                    crate::doc_editors::Attribution::Principal("owner"),
+                )
+                .await
+                .unwrap();
+        }
+        let coll = load_collection(&store, "kb-p").await.unwrap();
+        let mut answers = Vec::new();
+        for c in ['a', 'c', 'z'] {
+            answers.push(crate::private_view::blob_withheld(&store, "kb-p", &coll, &blob(c)).await);
+        }
+        // a: a public note shows it. c: only the private note holds it (and
+        // its map is part of what cannot be walked). z: no note shows it.
+        assert_eq!(
+            answers,
+            vec![false, true, unwalkable],
+            "unwalkable={unwalkable}"
+        );
+    }
+}
+
+/// A private note no manifest lists yet is held to the same rule: another
+/// member cannot write it (an untag, then a manifest add, would list it
+/// public), while a never-private unlisted note is written as before.
+#[tokio::test]
+async fn an_unlisted_private_note_is_written_by_its_latest_writer_only() {
+    let (store, bc) = (test_doc_store(), test_broadcaster());
+    let _ = kb_with_a_private_note(&store, &bc).await;
+    let (owner, bob) = (fp("owner"), fp("bob"));
+    let add = kb_member_msg("kb/add_member", "kb-p", &bob, Some("editor"));
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add,
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "admit bob: {:?}", r.error);
+    for (node, tags) in [
+        ("n:draft", vec![]),
+        ("n:diary", vec!["private".to_string()]),
+    ] {
+        let doc = KbNodeDoc::new(node, node, &format!("{SECRET}\n"), &tags);
+        let name = mae_sync::kb_node_doc_name("kb-p", node);
+        let by = crate::doc_editors::Attribution::Principal(&owner);
+        store
+            .share_doc(&name, &doc.encode_state(), by)
+            .await
+            .unwrap();
+    }
+    let r = dispatch_as(
+        &store,
+        &bc,
+        None,
+        Some(&bob),
+        update_msg("bob", "n:draft"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(
+        r.error.is_none(),
+        "a never-private unlisted note: {:?}",
+        r.error
+    );
+    let mut docs = HashSet::new();
+    let r = dispatch_as(
+        &store,
+        &bc,
+        None,
+        Some(&bob),
+        update_msg("bob", "n:diary"),
+        &mut docs,
+    )
+    .await;
+    let err = r.error.expect("another member's write to it is refused");
+    assert_eq!(err.message, "node 'n:diary' is not in KB 'kb-p'");
+    assert!(docs.is_empty(), "and subscribes nothing");
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        update_msg("owner", "n:diary"),
+        &mut HashSet::new(),
+    )
+    .await;
+    assert!(r.error.is_none(), "its writer may: {:?}", r.error);
 }
