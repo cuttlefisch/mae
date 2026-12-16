@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.324] - 2026-12-16
+
+
+
+
+### Testing
+
+- A claim-only reader is told a read-only KB is read-only ([65f8fa8](https://github.com/cuttlefisch/mae/commit/65f8fa89e78316885bf0057c8ae084d6f1246c14))
+
+### Backup
+
+- Pin that the blob database is staged after the collab store ([c8a42e0](https://github.com/cuttlefisch/mae/commit/c8a42e008552b64e99bb75044a64fbae781b95fe))
+
 ## [0.14.323] - 2026-12-16
 
 
@@ -11,6 +24,7 @@ All notable changes to this project will be documented in this file.
 
 - Bump version to 0.14.321 ([9d9c478](https://github.com/cuttlefisch/mae/commit/9d9c478ce75182f0bccd59a9d85411473ba09916))
 - Bump version to 0.14.322 ([aec2636](https://github.com/cuttlefisch/mae/commit/aec2636fb8d8a73809f3e1a6c6d9cde14bd29e7a))
+- Bump version to 0.14.323 ([8662c2f](https://github.com/cuttlefisch/mae/commit/8662c2f03b03a924db012e0ec3faba9ac07cbacc))
 
 ### Adr-117
 
