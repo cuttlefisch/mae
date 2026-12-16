@@ -50,7 +50,10 @@
 //! the log. A mesh session ends at its first refusal (`dialer`).
 //!
 //! @ai-caution: [security] Lock order: the KB's switch gate, then the
-//! document's replace gate, then its entry lock. A review request takes the
+//! document's replace gate, then its entry lock. A replace of a NODE takes its
+//! KB's switch gate too, across the version it keeps (`keep_before_replace`),
+//! so a switch sees that version or the replace sees the switch. A review
+//! request takes the
 //! same switch gate across its E2E re-check, its freezes and its commit, so a
 //! request and a switch serialize: the switch sees every revision a request
 //! commits, and a request sees every switch that lands first. An anchor
@@ -145,6 +148,29 @@ impl DocStore {
         let kb = collection_kb(doc_name)?;
         let gate = self.e2e_switch_gate(&kb).await;
         Some((kb, gate))
+    }
+
+    /// For a node document: its KB's switch gate, held, so whether the KB is
+    /// E2E cannot change under a replace of the node (which may cut a version
+    /// of its readable content).
+    pub(super) async fn node_switch_gate(&self, doc_name: &str) -> Option<MutexGuard<'_, ()>> {
+        match mae_sync::DocAddress::parse(doc_name) {
+            Some(mae_sync::DocAddress::KbNode { kb_id, .. }) => {
+                Some(self.e2e_switch_gate(&kb_id).await)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `kb_id` reads as E2E from its stored collection. A KB with no
+    /// collection is not E2E; one whose collection cannot be read is an error,
+    /// so the caller neither keeps plaintext nor drops a version on a guess.
+    pub(super) async fn kb_reads_as_e2e(&self, kb_id: &str) -> Result<bool, StorageError> {
+        match self.encode_state(&format!("kbc:{kb_id}")).await {
+            Ok(state) => Ok(self.state_is_e2e(kb_id, &state).await),
+            Err(StorageError::DurableDocMissing(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// The content trust anchor of `kb_id`, given its collection: the

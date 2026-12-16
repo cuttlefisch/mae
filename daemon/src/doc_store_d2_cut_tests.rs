@@ -188,13 +188,12 @@ async fn replacing_a_collection_keeps_nothing() {
     assert_eq!(history(&store).await.len(), before);
 }
 
-/// An E2E node (ADR-037): the daemon holds an op-set of ciphertext, which
-/// does not read as the node, and a KB born E2E can still be given a history
-/// key by the cut path. A reseal over it keeps no version, so nothing the
-/// daemon cannot read is stored as history (ADR-116 A5). The control: the
-/// same reseal over the plaintext node keeps one.
+/// A sealed node (ADR-037) in a KB this daemon does not know to be E2E (no
+/// collection here): the document is an op-set of ciphertext, which does not
+/// read as the node, so a replace of it keeps no version. The control: the
+/// replace of the readable node keeps one.
 #[tokio::test]
-async fn a_reseal_of_an_e2e_node_keeps_no_version() {
+async fn a_replace_of_a_sealed_node_keeps_no_version() {
     use mae_sync::content_crypto::ContentKey;
     use mae_sync::op_set::seal_op;
     let plain = KbNodeDoc::new_with_client_id(NODE, "Title", "sealed body", &[], 1);
@@ -206,7 +205,7 @@ async fn a_reseal_of_an_e2e_node_keeps_no_version() {
         .await
         .unwrap();
     let (_, resealed) = seal_op(&[], &ContentKey::generate(), &plain.encode_state(), 8).unwrap();
-    store.rebirth_doc(&doc(), &resealed, ALICE).await.unwrap();
+    store.share_doc(&doc(), &resealed, ALICE).await.unwrap();
     assert!(history(&store).await.is_empty());
 
     let store = self::store();
@@ -224,4 +223,138 @@ async fn a_reseal_of_an_e2e_node_keeps_no_version() {
         ["sealed body".to_string()],
         "the control"
     );
+}
+
+/// Plaintext node `n1` in `store`, listed by a KB that then switches to E2E
+/// as the editor does it: the collection flips first, while the node's
+/// document is still readable (the switch is admitted: no history yet).
+async fn switched_with_a_readable_node(store: &DocStore) {
+    let mut coll = KbCollectionDoc::new_owned(KB, "SHA256:alice", "alice");
+    let _ = coll.add_node(NODE, "Title");
+    let kbc = format!("kbc:{KB}");
+    store
+        .share_doc(&kbc, &coll.encode_state(), ALICE)
+        .await
+        .unwrap();
+    let plain = KbNodeDoc::new_with_client_id(NODE, "Title", "readable body", &[], 1);
+    store
+        .apply_update(&doc(), &plain.encode_state(), None, ALICE)
+        .await
+        .unwrap();
+    let flip = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    store.apply_update(&kbc, &flip, None, ALICE).await.unwrap();
+    assert!(history(store).await.is_empty(), "nothing kept yet");
+}
+
+/// `plain` sealed as a reseal sends it: a fresh op-set holding one op.
+fn sealed(body: &str) -> Vec<u8> {
+    let plain = KbNodeDoc::new_with_client_id(NODE, "Title", body, &[], 1);
+    let key = mae_sync::content_crypto::ContentKey::generate();
+    mae_sync::op_set::seal_op(&[], &key, &plain.encode_state(), 7)
+        .unwrap()
+        .1
+}
+
+/// #171, the case the collab e2e caught: the reseal that follows a switch to
+/// E2E purges the node's readable document, so it must not keep it as a
+/// version either (ADR-116 A5: a reseal is not versioned).
+#[tokio::test]
+async fn the_reseal_that_follows_a_switch_to_e2e_keeps_no_readable_version() {
+    let store = store();
+    switched_with_a_readable_node(&store).await;
+    store
+        .reseal_doc(&doc(), &sealed("readable body"), ALICE)
+        .await
+        .unwrap();
+    assert!(history(&store).await.is_empty());
+}
+
+/// On a KB that reads as E2E no replace keeps a version, whatever it is and
+/// however readable the document it replaces (ADR-116 A5). The control is
+/// `a_rebirth_keeps_a_rebirth_version` and the import test: the same replaces
+/// on a plaintext KB keep one.
+#[tokio::test]
+async fn no_replace_on_an_e2e_kb_keeps_a_version() {
+    for replace in ["share", "restore", "rebirth"] {
+        let store = store();
+        switched_with_a_readable_node(&store).await;
+        let new = sealed("other body");
+        match replace {
+            "share" => store.share_doc(&doc(), &new, ALICE).await,
+            "restore" => store.restore_doc(&doc(), &new, ALICE).await,
+            _ => store.rebirth_doc(&doc(), &new, ALICE).await,
+        }
+        .unwrap();
+        assert!(history(&store).await.is_empty(), "{replace}");
+    }
+}
+
+/// A reseal carries the node's own content, sealed, so it keeps no version
+/// even where the KB does not read as E2E yet: the signed switch counts only
+/// once the KB's anchor is known, and a version kept here would refuse that
+/// anchor for holding plaintext. The control: a rebirth there keeps one.
+#[tokio::test]
+async fn a_reseal_keeps_no_version_before_the_kb_reads_as_e2e() {
+    let (store, _) = edited_by_bob().await;
+    let before = history(&store).await.len();
+    store
+        .reseal_doc(&doc(), &sealed("bob's text"), BOB)
+        .await
+        .unwrap();
+    assert_eq!(history(&store).await.len(), before);
+
+    let (store, alice) = edited_by_bob().await;
+    store
+        .rebirth_doc(&doc(), &alice.encode_state(), ALICE)
+        .await
+        .unwrap();
+    assert_eq!(history(&store).await.len(), before + 1, "the control");
+}
+
+/// A switch to E2E cannot land between a replace's "is this KB E2E?" and the
+/// version it keeps: the replace holds the KB's switch gate, so the switch
+/// waits, then sees the version and is refused. Either order leaves no E2E KB
+/// holding readable history.
+#[tokio::test]
+async fn a_switch_waits_for_a_replace_and_then_sees_what_it_kept() {
+    let store = store();
+    let mut coll = KbCollectionDoc::new_owned(KB, "SHA256:alice", "alice");
+    let _ = coll.add_node(NODE, "Title");
+    let kbc = format!("kbc:{KB}");
+    store
+        .share_doc(&kbc, &coll.encode_state(), ALICE)
+        .await
+        .unwrap();
+    let node = |body: &str, c| KbNodeDoc::new_with_client_id(NODE, "Title", body, &[], c);
+    store
+        .apply_update(&doc(), &node("one", 1).encode_state(), None, ALICE)
+        .await
+        .unwrap();
+
+    let pause = store.pause_next(|p| &p.replace);
+    let replacing = {
+        let (store, new) = (store.clone(), node("two", 2).encode_state());
+        tokio::spawn(async move { store.share_doc(&doc(), &new, BOB).await })
+    };
+    pause.reached.notified().await;
+    let flip = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    let mut switching = {
+        let (store, kbc) = (store.clone(), kbc.clone());
+        tokio::spawn(async move { store.apply_update(&kbc, &flip, None, ALICE).await })
+    };
+    // The window only lets a switch that does not wait land: a slow machine
+    // can miss that bug, never fail a correct store.
+    let window = std::time::Duration::from_millis(300);
+    let landed = tokio::time::timeout(window, &mut switching).await;
+    pause.proceed.notify_one();
+    replacing.await.unwrap().unwrap();
+    let refused = match landed {
+        Ok(ran_through) => panic!("the switch did not wait: {ran_through:?}"),
+        Err(_) => switching.await.unwrap(),
+    };
+    assert!(
+        matches!(refused, Err(StorageError::E2eSwitchRefused { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(bodies(&history(&store).await), ["one".to_string()]);
 }

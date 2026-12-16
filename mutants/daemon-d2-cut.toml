@@ -65,14 +65,14 @@ filter = "test(a_rebirth_keeps_a_rebirth_version)"
 ref = "a rebirth keeps a rebirth version"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''            Self::Rebirth => VersionKind::Rebirth,'''
-replace = '''            Self::Rebirth => VersionKind::Import,'''
+find = '''            Self::Rebirth => Some(VersionKind::Rebirth),'''
+replace = '''            Self::Rebirth => Some(VersionKind::Import),'''
 
 [[mutant]]
 id = "daemon-d2-cut/keeps-what-does-not-read-as-the-node"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_reseal_of_an_e2e_node_keeps_no_version)"
+filter = "test(a_replace_of_a_sealed_node_keeps_no_version)"
 ref = "nothing that does not materialize as the node it names is kept (E2E, ADR-116 A5)"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
@@ -84,10 +84,7 @@ find = '''            mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_state
         let Some(content) = content else {
             return Ok(());
         };
-        let cp = Checkpoint {
-            kb_id,
-            node_id,
-            kind: kind.version_kind(),'''
+        if self'''
 replace = '''            mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_state())
                 .map(|n| n.materialize())
                 .ok()
@@ -95,7 +92,61 @@ replace = '''            mae_sync::kb::KbNodeDoc::from_bytes(&doc.sync.encode_st
         let Some(content) = content else {
             return Ok(());
         };
-        let cp = Checkpoint {
-            kb_id,
-            node_id,
-            kind: kind.version_kind(),'''
+        if self'''
+
+[[mutant]]
+id = "daemon-d2-cut/reseal-keeps-a-version"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reseal_keeps_no_version_before_the_kb_reads_as_e2e)"
+ref = "a reseal is never versioned (ADR-116 A5, #171)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''            Self::Reseal => None,'''
+replace = '''            Self::Reseal => Some(VersionKind::Rebirth),'''
+
+[[mutant]]
+id = "daemon-d2-cut/e2e-kb-keeps-a-version"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(no_replace_on_an_e2e_kb_keeps_a_version)"
+ref = "no replace on an E2E KB keeps a version (ADR-116 A5)"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if self.kb_reads_as_e2e(&kb_id).await? {'''
+replace = '''        if false && self.kb_reads_as_e2e(&kb_id).await? {'''
+
+[[mutant]]
+id = "daemon-d2-cut/switch-lands-inside-a-replace"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_switch_waits_for_a_replace_and_then_sees_what_it_kept)"
+ref = "a replace holds the KB's switch gate across its E2E check and its cut"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        let _node_switch = self.node_switch_gate(doc_name).await;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "daemon-d2-cut/unreadable-collection-reads-as-plaintext"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_replace_over_an_unreadable_collection_is_refused_and_changes_nothing)"
+ref = "a KB whose collection cannot be read refuses the replace"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''            Err(StorageError::DurableDocMissing(_)) => Ok(false),
+            Err(e) => Err(e),'''
+replace = '''            Err(_) => Ok(false),'''
+
+[[mutant]]
+id = "daemon-d2-cut/wire-reseal-is-a-rebirth"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reseal_over_the_wire_keeps_no_version_and_a_rebirth_keeps_one)"
+ref = "kb/node_update's reseal is written as a reseal"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''        doc_store.reseal_doc(node_doc, update, by).await'''
+replace = '''        doc_store.rebirth_doc(node_doc, update, by).await'''

@@ -408,3 +408,42 @@ async fn a_replace_whose_version_cannot_be_cut_is_refused_and_changes_nothing() 
     let (state, _) = store.state_with_high_water(&doc).await.unwrap();
     assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "replacement");
 }
+
+/// When the KB's collection cannot be read, whether the KB is E2E is unknown:
+/// the replace is refused rather than keeping (or not keeping) a version on a
+/// guess, and the node is left as it was. The control: with reads working the
+/// same replace lands.
+#[tokio::test]
+async fn a_replace_over_an_unreadable_collection_is_refused_and_changes_nothing() {
+    use mae_sync::kb::{KbCollectionDoc, KbNodeDoc};
+    let backend = armed_backend();
+    let doc = mae_sync::kb_node_doc_name("kb-d2", "n1");
+    let by = crate::doc_editors::Attribution::Principal("SHA256:alice");
+    let coll = KbCollectionDoc::new_owned("kb-d2", "SHA256:alice", "alice");
+    DocStore::new(backend.clone(), 500)
+        .share_doc("kbc:kb-d2", &coll.encode_state(), by)
+        .await
+        .unwrap();
+    // A second store: the collection is on disk only, the node in memory.
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let node = KbNodeDoc::new_with_client_id("n1", "T", "kept text", &[], 1);
+    store
+        .apply_update(&doc, &node.encode_state(), None, by)
+        .await
+        .unwrap();
+    let other = KbNodeDoc::new_with_client_id("n1", "T", "replacement", &[], 2);
+
+    backend.fail_reads.store(true, Ordering::SeqCst);
+    let refused = store.share_doc(&doc, &other.encode_state(), by).await;
+    assert!(matches!(refused, Err(StorageError::Io(_))), "{refused:?}");
+    backend.fail_reads.store(false, Ordering::SeqCst);
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "kept text");
+
+    store
+        .share_doc(&doc, &other.encode_state(), by)
+        .await
+        .unwrap();
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "replacement");
+}

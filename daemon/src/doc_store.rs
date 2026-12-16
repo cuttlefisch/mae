@@ -2585,9 +2585,21 @@ impl DocStore {
             .await
     }
 
-    /// [`Self::share_doc`] for a reseal or a rebirth (ADR-107): the version
-    /// kept of the node it replaces is a `rebirth` one. On an E2E KB, which
-    /// every reseal is on, nothing is kept (ADR-116 A5).
+    /// [`Self::share_doc`] for a reseal (#171): the node's own content comes
+    /// back sealed, and its readable document is purged. No version of it is
+    /// kept (ADR-116 A5): that would leave readable what the reseal purges.
+    pub async fn reseal_doc(
+        &self,
+        doc_name: &str,
+        update: &[u8],
+        by: impl Into<Writer<'_>>,
+    ) -> Result<ApplyResult, StorageError> {
+        self.replace_doc(doc_name, update, by.into(), false, ReplaceKind::Reseal)
+            .await
+    }
+
+    /// [`Self::share_doc`] for a rebirth (ADR-107): the version kept of the
+    /// node it replaces is a `rebirth` one.
     pub async fn rebirth_doc(
         &self,
         doc_name: &str,
@@ -2602,9 +2614,18 @@ impl DocStore {
     /// content is kept as a version, so what was written since the last
     /// version survives the replace (which deletes the document and its WAL
     /// rows). Nothing is kept for a document that does not exist yet, or does
-    /// not read as its node (E2E ciphertext: the daemon cannot read it, A5);
-    /// on a KB whose history key is released the cut writes nothing either.
-    /// An error refuses the replace, before anything has been deleted.
+    /// not read as its node. An error refuses the replace, before anything has
+    /// been deleted.
+    ///
+    /// Plaintext KBs only (ADR-116 A5): a reseal is never versioned, and
+    /// nothing is on a KB that reads as E2E. A node's document stays readable
+    /// between the KB's switch and the node's reseal, so "does not read as its
+    /// node" does not cover it: a version cut there would keep for good the
+    /// plaintext the reseal purges (#171).
+    ///
+    /// @ai-caution: [security] Called with the KB's switch gate held, so a
+    /// switch to E2E cannot land between the E2E check and the cut: it waits,
+    /// then sees the version and is refused (`e2e_switch_refusal`).
     ///
     /// @ai-caution: [kb-history] Called with the replace gate held and after
     /// every refusal: an edit landing between this cut and the delete would
@@ -2614,6 +2635,9 @@ impl DocStore {
         doc_name: &str,
         kind: ReplaceKind,
     ) -> Result<(), StorageError> {
+        let Some(version_kind) = kind.version_kind() else {
+            return Ok(());
+        };
         let Some(mae_sync::DocAddress::KbNode { kb_id, node_id }) =
             mae_sync::DocAddress::parse(doc_name)
         else {
@@ -2633,10 +2657,13 @@ impl DocStore {
         let Some(content) = content else {
             return Ok(());
         };
+        if self.kb_reads_as_e2e(&kb_id).await? {
+            return Ok(());
+        }
         let cp = Checkpoint {
             kb_id,
             node_id,
-            kind: kind.version_kind(),
+            kind: version_kind,
             content,
             name: None,
             summary: None,
@@ -2674,6 +2701,9 @@ impl DocStore {
             .map_err(|e| StorageError::Sqlite(format!("invalid update: {e}")))?;
         let switch = self.collection_switch_gate(doc_name).await;
         let kb = switch.as_ref().map(|(k, _)| k.as_str());
+        // A node's replace takes its KB's switch gate too, in the same place
+        // in the lock order: see `keep_before_replace`.
+        let _node_switch = self.node_switch_gate(doc_name).await;
         let _gate = self.replace_gate(doc_name).write().await;
         self.refuse_read_only(doc_name, &by).await?;
 
@@ -2874,16 +2904,20 @@ pub use review_freeze::{FreezeError, Frozen};
 enum ReplaceKind {
     /// A share, a checkpoint import or a migration copy: an ingest.
     Ingest,
-    /// A reseal or a rebirth (ADR-107).
+    /// A reseal (#171): the node's own content, sealed.
+    Reseal,
+    /// A rebirth (ADR-107).
     Rebirth,
 }
 
 impl ReplaceKind {
-    fn version_kind(self) -> mae_sync::kb::history::VersionKind {
+    /// `None`: never versioned (ADR-116 A5).
+    fn version_kind(self) -> Option<mae_sync::kb::history::VersionKind> {
         use mae_sync::kb::history::VersionKind;
         match self {
-            Self::Ingest => VersionKind::Import,
-            Self::Rebirth => VersionKind::Rebirth,
+            Self::Ingest => Some(VersionKind::Import),
+            Self::Reseal => None,
+            Self::Rebirth => Some(VersionKind::Rebirth),
         }
     }
 }
