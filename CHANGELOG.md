@@ -2,10 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.328] - 2026-12-16
+
+
+
+
+### Daemon
+
+- $/debug names no KB document, as its Enumerates class requires ([3b3fb14](https://github.com/cuttlefisch/mae/commit/3b3fb14ca6989532ba3160eeb3c963d2730d5efd))
+- An enumerating method names no KB-prefixed document, parsed or not ([114879b](https://github.com/cuttlefisch/mae/commit/114879b332483b83c6d057a4da303a902f522f3c))
+
 ## [0.14.327] - 2026-12-16
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.327 ([df954ba](https://github.com/cuttlefisch/mae/commit/df954ba9654cc034fd322106fbf744d4092b145f))
 
 ### Kb
 
