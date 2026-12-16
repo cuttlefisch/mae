@@ -11,8 +11,9 @@
 //! - its id (when at least [`MIN_ID`] characters, so `n:a` in a test does not
 //!   match every text with an `n:a` in it);
 //! - its title or an alias (at least [`MIN_PHRASE`] characters);
-//! - a body or continuation shorter than [`SHINGLE`]: the whole of it (at
-//!   least [`MIN_PHRASE`]);
+//! - a body or continuation shorter than [`WINDOW_RUN`]: the whole of it (at
+//!   least [`MIN_PHRASE`]). One of 32 to 46 characters has fewer windows
+//!   than [`MIN_SHINGLES`], so it would never be found by its windows;
 //! - a longer one: [`MIN_SHINGLES`] of its [`SHINGLE`]-character windows,
 //!   which a run of 47 characters of it carries. A phrase shorter than that
 //!   which a private note shares with a public one (a template line) does
@@ -33,6 +34,9 @@ pub const SHINGLE: usize = 32;
 /// Windows of one body an output must carry to count as carrying it: a run
 /// of `SHINGLE + MIN_SHINGLES - 1` = 47 characters.
 pub const MIN_SHINGLES: usize = 16;
+/// The run of characters [`MIN_SHINGLES`] windows span: a body shorter than
+/// this is matched whole, as a phrase.
+pub const WINDOW_RUN: usize = SHINGLE + MIN_SHINGLES - 1;
 /// The shortest id matched.
 pub const MIN_ID: usize = 8;
 /// The shortest title, alias or short body matched.
@@ -78,7 +82,7 @@ impl PrivateIndex {
             }
             for text in n.texts {
                 let t: Vec<char> = normalize(text).chars().collect();
-                if t.len() < SHINGLE {
+                if t.len() < WINDOW_RUN {
                     phrase(t.into_iter().collect(), MIN_PHRASE);
                     continue;
                 }

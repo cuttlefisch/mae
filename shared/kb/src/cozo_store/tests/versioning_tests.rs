@@ -295,3 +295,44 @@ fn overwriting_seeded_content_records_no_version() {
         "content that is no longer Seed-provenanced must snapshot again"
     );
 }
+
+/// A restore never removes the `private` tag: privacy is not versioned
+/// content (a restore already leaves properties, and so `mae_visibility`,
+/// alone), and an agent restoring a version from before the tag would
+/// otherwise make the note public past the write path's check. Everything
+/// else is restored, and a note that was never private gets its tags back as
+/// they were.
+#[test]
+fn a_restore_keeps_the_private_tag_and_restores_the_rest() {
+    let (_tmp, store) = make_store();
+    for (id, then, now) in [
+        ("rp:1", vec!["work"], vec!["work", "Private"]),
+        ("rp:2", vec!["a"], vec!["b"]),
+    ] {
+        let mut node = Node::new(id, "Before", NodeKind::Note, "Old body");
+        node.tags = then.iter().map(|t| t.to_string()).collect();
+        store.insert_node(&node).unwrap();
+        store.snapshot_version(id, "initial").unwrap();
+        let mut node = Node::new(id, "After", NodeKind::Note, "New body");
+        node.tags = now.iter().map(|t| t.to_string()).collect();
+        store.update_node(&node).unwrap();
+        store.snapshot_version(id, "tagged").unwrap();
+
+        store.restore_version(id, 1).unwrap();
+        let got = store.get_node(id).unwrap().unwrap();
+        assert_eq!(
+            (got.title.as_str(), got.body.as_str()),
+            ("Before", "Old body")
+        );
+        let private = now.contains(&"Private");
+        assert_eq!(
+            crate::privacy::is_private(&got),
+            private,
+            "{id}: {:?}",
+            got.tags
+        );
+        if !private {
+            assert_eq!(got.tags, vec!["a".to_string()]);
+        }
+    }
+}

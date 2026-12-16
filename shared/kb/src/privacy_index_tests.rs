@@ -99,3 +99,39 @@ fn each_note_is_reported_once_and_sorted() {
 fn normalizing_undoes_json_escapes_and_whitespace() {
     assert_eq!(normalize("  A\\nB\\t\\\"c\\\\  d\r\n"), "a b \"c\\ d");
 }
+
+/// A body of `len` normalized characters, letters with a space every six,
+/// never at either end.
+fn body_of(len: usize, seed: usize) -> String {
+    (0..len)
+        .map(|i| {
+            if i % 6 == 5 && i + 1 != len {
+                ' '
+            } else {
+                (b'a' + ((i * 7 + seed) % 26) as u8) as char
+            }
+        })
+        .collect()
+}
+
+/// A body too short for the window run (under 47 characters) is matched
+/// whole: from 32 to 46 characters it has 1 to 15 windows, never the 16 a
+/// longer body needs, so it would otherwise never be found. The 31 and 47
+/// controls stand on either side, and the body is the only thing to match.
+#[test]
+fn a_body_too_short_for_the_window_run_is_found_whole() {
+    for (seed, len) in [31, 32, 40, 46, 47].into_iter().enumerate() {
+        let body = body_of(len, seed);
+        assert_eq!(normalize(&body).chars().count(), len, "fixture");
+        let index = PrivateIndex::build([NoteText {
+            id: "n",
+            title: "",
+            aliases: &[],
+            texts: [&body, ""],
+        }]);
+        let quoted = format!("{{\"snippet\": \"before {body} after\"}}");
+        assert_eq!(index.carried(&quoted), ["n"], "len {len}");
+        let other = body_of(len, seed + 13);
+        assert!(index.carried(&other).is_empty(), "len {len}: another body");
+    }
+}

@@ -328,3 +328,25 @@ ref = "a #+filetags: line carrying the tag makes a document private"
 file = "shared/kb/src/privacy.rs"
 find = '''    file_tag || crate::org_ingest::parse_nodes(text).iter().any(is_private)'''
 replace = '''    crate::org_ingest::parse_nodes(text).iter().any(is_private)'''
+
+[[mutant]]
+id = "kb-private/restore-unmarks"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_restore_keeps_the_private_tag_and_restores_the_rest)"
+ref = "a restore never removes the private tag (review of the private-notes branch, finding 1)"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/versioning.rs"
+find = '''        if keep_private {'''
+replace = '''        if false && keep_private {'''
+
+[[mutant]]
+id = "kb-private/short-body-by-windows"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_body_too_short_for_the_window_run_is_found_whole)"
+ref = "a body under the window run is matched whole (review finding 2)"
+[[mutant.edit]]
+file = "shared/kb/src/privacy_index.rs"
+find = '''                if t.len() < WINDOW_RUN {'''
+replace = '''                if t.len() < SHINGLE {'''
