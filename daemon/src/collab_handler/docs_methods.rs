@@ -176,7 +176,15 @@ pub(super) async fn handle_debug_stats(
     start_time: std::time::Instant,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
-    let names = doc_store.document_names().await;
+    // Scoped like `docs/list` (`DocScope::Enumerates`): no KB document is
+    // named, since a KB's node ids are reachable only through the gated
+    // `kb/*` surface, and a private note's not at all.
+    let names: Vec<String> = doc_store
+        .document_names()
+        .await
+        .into_iter()
+        .filter(|n| super::method_authz::is_enumerable(n))
+        .collect();
     let mut doc_stats = serde_json::Map::new();
     for name in &names {
         if let Ok(stats) = doc_store.doc_stats(name).await {

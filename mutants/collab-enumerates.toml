@@ -1,0 +1,44 @@
+# The collab methods marked `Enumerates` (daemon/src/collab_handler/method_authz.rs)
+# list the store: each must name no KB document, since a KB's node and
+# collection ids are reachable only through the membership-checked `kb/*`
+# surface. `$/debug` carried the mark without the filter.
+
+[[mutant]]
+id = "collab-enumerates/debug-names-kb-docs"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_enumerating_method_names_no_kb_document)"
+ref = "$/debug, marked Enumerates, names no KB document"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/docs_methods.rs"
+find = '''        .filter(|n| super::method_authz::is_enumerable(n))
+        .collect();
+    let mut doc_stats'''
+replace = '''        .collect();
+    let mut doc_stats'''
+
+[[mutant]]
+id = "collab-enumerates/docs-list-names-kb-docs"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_enumerating_method_names_no_kb_document)"
+ref = "docs/list, marked Enumerates, names no KB document"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/docs_methods.rs"
+find = '''        .filter(|n| super::method_authz::is_enumerable(n))
+        .collect();
+    JsonRpcResponse::success(id, serde_json::json!({ "documents": names }))'''
+replace = '''        .collect();
+    JsonRpcResponse::success(id, serde_json::json!({ "documents": names }))'''
+
+[[mutant]]
+id = "collab-enumerates/malformed-kb-name-listed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_enumerating_method_names_no_kb_document)"
+ref = "a KB-prefixed name that does not parse is not listed either (fail closed)"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/method_authz.rs"
+find = '''    !malformed_kb_name(doc_name)
+        && !matches!('''
+replace = '''    !matches!('''
