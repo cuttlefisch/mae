@@ -119,6 +119,10 @@ pub struct DocStore {
     /// `[directory]` is configured. Absent: no directory principal reads
     /// anything.
     directory_grants: std::sync::OnceLock<Arc<crate::directory::GrantStore>>,
+    /// ADR-117 Amendment 2: `[directory.kbs]`, set once at startup when
+    /// `[directory] source = "claims"`. A reader's groups then come from its
+    /// own token (`directory::claims`), and no grant store is attached.
+    directory_claims: std::sync::OnceLock<Arc<std::collections::BTreeMap<String, Vec<String>>>>,
     /// ADR-113 E8: the operator's second-factor values and window for
     /// controlled acts, set once at startup. Unset: no accepted value, so an
     /// act that needs one is refused (fail closed).
@@ -459,6 +463,7 @@ impl DocStore {
             bindings: std::sync::OnceLock::new(),
             blob_store: std::sync::OnceLock::new(),
             directory_grants: std::sync::OnceLock::new(),
+            directory_claims: std::sync::OnceLock::new(),
             step_up: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
@@ -1177,6 +1182,22 @@ impl DocStore {
     /// The directory reader grants, if `[directory]` is configured.
     pub fn directory_grants(&self) -> Option<&Arc<crate::directory::GrantStore>> {
         self.directory_grants.get()
+    }
+
+    /// Wire readers from the sign-in's group claim (ADR-117 Amendment 2):
+    /// `[directory.kbs]`. Called once at startup.
+    pub fn set_directory_claims(&self, kbs: std::collections::BTreeMap<String, Vec<String>>) {
+        let _ = self.directory_claims.set(Arc::new(kbs));
+    }
+
+    /// `[directory.kbs]`, when readers come from the sign-in's group claim.
+    pub fn directory_claims(&self) -> Option<&std::collections::BTreeMap<String, Vec<String>>> {
+        self.directory_claims.get().map(|k| k.as_ref())
+    }
+
+    /// Whether any directory source can admit a reader.
+    pub fn directory_active(&self) -> bool {
+        self.directory_grants.get().is_some() || self.directory_claims.get().is_some()
     }
 
     /// Wire the projector change feed (ADR-029 B2). Called once at startup; idempotent.

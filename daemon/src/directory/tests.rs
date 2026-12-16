@@ -46,6 +46,7 @@ fn groups(g: &[(&str, &[&str])]) -> String {
 
 fn settings(file: &Path, kbs: &[(&str, &[&str])]) -> DirectorySettings {
     DirectorySettings {
+        source: ReaderSource::File,
         file: Some(file.to_path_buf()),
         interval_secs: Some(INTERVAL),
         max_source_age_secs: Some(MAX_AGE),

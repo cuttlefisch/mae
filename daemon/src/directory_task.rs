@@ -28,6 +28,16 @@ pub(crate) fn start(
     if !settings.configured() {
         return;
     }
+    // ADR-117 Amendment 2: the sign-in's own claim, per request; no file,
+    // no grants, no passes.
+    if settings.source == directory::ReaderSource::Claims {
+        info!(
+            kbs = settings.kbs.len(),
+            "directory: readers from the sign-in's group claim"
+        );
+        store.set_directory_claims(settings.kbs);
+        return;
+    }
     let path = config
         .resolve_collab_data_dir()
         .join(directory::GRANTS_FILE);
@@ -368,6 +378,7 @@ mod tests {
         let mut config = DaemonConfig::default();
         config.collab.storage.data_dir = Some(dir.path().join("collab"));
         config.directory = directory::DirectorySettings {
+            source: Default::default(),
             file: Some(file),
             interval_secs: Some(60),
             max_source_age_secs: Some(3600),

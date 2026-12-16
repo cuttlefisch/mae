@@ -83,8 +83,24 @@ async fn directory_role(
     issuer: &str,
     subject: &str,
 ) -> Option<SyncRole> {
-    let grants = doc_store.directory_grants()?;
-    if !grants.reads(kb_id, issuer, subject, crate::directory::unix_now()) {
+    let reads = match doc_store.directory_claims() {
+        Some(kbs) => crate::directory::claims::reads(kbs, kb_id, issuer, subject),
+        None => {
+            let grants = doc_store.directory_grants()?;
+            grants.reads(kb_id, issuer, subject, crate::directory::unix_now())
+        }
+    };
+    if !reads {
+        return None;
+    }
+    // ADR-117 Amendment 2: a directory reader reads only a KB this daemon
+    // owns. `[directory.kbs]` names an id, not an owner; an id someone else
+    // took with `kb/share` grants nothing, whatever the mapping says. No
+    // signer, no owner to compare: nothing.
+    let daemon_owns = doc_store
+        .signer()
+        .is_some_and(|s| coll.owner() == s.fingerprint());
+    if !daemon_owns {
         return None;
     }
     if super::kb_is_e2e(doc_store, kb_id, coll).await {

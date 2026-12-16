@@ -545,3 +545,54 @@ This amendment is built (`daemon/src/directory/`); the rest of this ADR's status
   is reader). D5's snapshot command, dry run, held changes and approvals apply to roles above reader
   and are not built.
 - **D1.** `kb/query.my_kbs` lists a KB a grant reaches, with `"via": "directory"`.
+
+## Amendment 2 (2026-12-15): readers from the sign-in's group claim
+
+*(Owner, 2026-12-15: "readers and other perms coming from the integrated auth service, in our case
+authentik is the desired behavior. or users create native users and permissions/roles scheme, or we
+read from a standard format like auth0 or authentik etc." This amendment adds one source, for
+readers only; it settles nothing about the other roles, and native membership is unchanged.)*
+Amendment 1's file needs an infra job holding a directory
+credential to export the groups, and a timer between a change in the directory and a change in
+access. The identity provider already names the person's groups in the token it signs at sign-in.
+**For the reader role, `[directory] source = "claims"` takes a reader's groups from the token
+itself.** Amendment 1 stays, as `source = "file"`, the default; D5 stands, unbuilt, for every role
+above reader.
+
+- **What decides.** A request reads a KB when its own validated token lists, in
+  `oauth.groups_claim`, a group `[directory.kbs]` maps to that KB, matched exactly. Nothing is
+  stored, synced or cached: the decision is made per request, from that request's token alone, so
+  one token can never lend its groups to another request, and a token issued after a group was
+  removed reads nothing at once.
+- **How it is carried.** The HTTPS listener runs each authenticated request (`kb/query.*`, the live
+  site, an attachment download) inside a scope holding the token's issuer, subject and groups
+  (`directory::claims::scope`). `directory_role`, the one place a directory principal's role is
+  decided, answers from that scope and from nothing else: outside one (the `/ws` socket, another
+  transport, a spawned task) a claim reads nothing.
+- **Trust.** The claim is trusted as far as the token is: signature, issuer, audience and expiry,
+  validated by the listener, as the session gate (ADR-098 D4, `allowed_groups`) already trusts it.
+  A daemon-issued token never matches, whatever it claims (Amendment 1's `eligible`).
+- **Revocation.** Taking a person out of a group takes effect when their access token expires; the
+  operator sets that window at the identity provider. A token still valid keeps its groups until
+  then, as it keeps its admission.
+- **Unchanged from Amendment 1.** The role is `viewer`, through `member_role`'s one decision, so
+  every write, review, approval and administrative gate refuses it; HTTPS only; never an E2E KB; a
+  member keeps its own role; `kb/query.my_kbs` lists the KB with `"via": "directory"`.
+- **Configuration.** `source = "claims"` needs `[directory.kbs]` and reads no file:
+  `file`, `interval_secs` and `max_source_age_secs` alongside it refuse startup, so an operator never
+  believes a file is in force when it is not.
+- **Only into a KB the daemon owns, on both sources.** A mapping names a KB id, not an owner, and an
+  id nobody holds yet can be taken with `kb/share` by anyone. A directory reader therefore reads only
+  a KB whose owner is this daemon's own identity, decided in `directory_role` at every read; a
+  mapping into anyone else's KB grants nothing. This applies to the file source (Amendment 1) too,
+  from this change: rights over a KB are granted by its owner, and a rule an operator must remember
+  is no control. A file grant mapped to a KB the daemon does not own stops reading when this ships.
+  A daemon with no identity of its own (any auth mode but `key`) has no owner to compare, so no
+  directory reader reads; rotating the daemon's own key does the same until the KB's owner follows.
+  Both fail closed.
+- **The record.** No grant rows and no grant log, since nothing is granted ahead of a request. Each
+  read is in the activity record (ADR-120) under its directory principal; which groups a person held
+  on a date is the identity provider's record.
+- **Rejected.** Caching a person's groups between requests (it lets a token's groups outlive the
+  token, and lets two tokens of one person disagree); reading the directory service from the daemon
+  (a credential on the server, which this amendment exists to remove).
