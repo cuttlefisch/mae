@@ -1,0 +1,79 @@
+# #1281: a reimport runs the mode it names, or nothing. `IngestMode::parse`
+# (shared/kb/src/federation.rs) and its two callers, the `:kb-reimport`
+# command and the `kb_reimport` tool. Each mutant restores one way the lossy
+# parser it replaced ran `Full` instead.
+
+[[mutant]]
+id = "ingest-mode/sync-parses-as-full"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(ingest_mode_parse_is_strict)"
+ref = "\"sync\" parses to Sync, not Full"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            "sync" => Ok(IngestMode::Sync),'''
+replace = '''            "sync" => Ok(IngestMode::Full),'''
+
+[[mutant]]
+id = "ingest-mode/unknown-parses-as-full"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(ingest_mode_parse_is_strict)"
+ref = "an unknown mode is refused, not run as Full"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''            _ => Err(format!('''
+replace = '''            _ if true => Ok(IngestMode::Full),
+            _ => Err(format!('''
+
+[[mutant]]
+id = "ingest-mode/command-runs-full-on-refusal"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_unknown_mode_is_refused_and_nothing_is_ingested)"
+ref = ":kb-reimport with an unknown mode ingests nothing"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''                            Err(e) => self.set_status(format!("kb-reimport: {e}")),'''
+replace = '''                            Err(e) => {
+                                self.kb_reimport(name, None);
+                                self.set_status(format!("kb-reimport: {e}"));
+                            }'''
+
+[[mutant]]
+id = "ingest-mode/command-ignores-sync"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(sync_runs_sync_and_full_runs_full)"
+ref = ":kb-reimport NAME sync runs Sync"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''                                self.kb_reimport(name, mode);'''
+replace = '''                                self.kb_reimport(name, mode.map(|_| mae_kb::IngestMode::Full));'''
+
+[[mutant]]
+id = "ingest-mode/tool-ignores-non-string"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(an_unknown_or_malformed_mode_is_refused_and_nothing_is_ingested)"
+ref = "kb_reimport refuses a non-string mode instead of defaulting"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/kb.rs"
+find = '''    // An unknown or non-string mode is refused, never run as `Full` (#1281).
+    let mode = match args.get("mode") {
+        None | Some(serde_json::Value::Null) => None,'''
+replace = '''    // An unknown or non-string mode is refused, never run as `Full` (#1281).
+    let mode = match args.get("mode") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) if !v.is_string() => None,'''
+
+[[mutant]]
+id = "ingest-mode/tool-ignores-sync"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(sync_runs_sync)"
+ref = "kb_reimport with mode sync runs Sync"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/kb.rs"
+find = '''    match editor.kb_reimport(name, mode) {'''
+replace = '''    match editor.kb_reimport(name, mode.map(|_| mae_kb::IngestMode::Full)) {'''

@@ -947,7 +947,9 @@ async fn a_full_queue_refuses_at_the_timeout() {
 async fn a_writer_failure_fails_health_and_recovers_by_itself() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
-    let rec = ActivityRecord::start(&path, settings(8, 300), SessionKey::generate());
+    // The failure under test is the trigger's, at once: no commit here waits
+    // for the timeout, so it is set where no load reaches it.
+    let rec = ActivityRecord::start(&path, settings(8, 60_000), SessionKey::generate());
     rec.commit(read_entry()).await.unwrap();
     let saboteur = ActivityDb::open(&path).unwrap();
     saboteur
@@ -960,8 +962,8 @@ async fn a_writer_failure_fails_health_and_recovers_by_itself() {
     assert!(rec.commit(read_entry()).await.is_err());
     assert!(!rec.healthy());
     saboteur.connection().execute("DROP TRIGGER fail").unwrap();
-    // The failed batch is retried by itself.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // The failed batch is retried by itself (a bound on the wait, a minute).
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !rec.healthy() && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

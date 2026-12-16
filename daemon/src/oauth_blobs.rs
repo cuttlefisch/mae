@@ -307,6 +307,21 @@ pub(crate) async fn handle(
         Ok(p) => p,
         Err(resp) => return boxed(*resp),
     };
+    // ADR-117 Amendment 2: the request's own groups, for a download through
+    // the sign-in's group claim.
+    let vp = principal.clone();
+    let answer = authenticated(req, listener, routes, (op, kb, blob), principal);
+    mae_daemon::directory::claims::scope(&vp, answer).await
+}
+
+/// [`handle`] once the token validated.
+async fn authenticated(
+    req: Request<Incoming>,
+    listener: &Listener,
+    routes: &BlobRoutes,
+    (op, kb, blob): (BlobOp, String, Option<String>),
+    principal: ValidatedPrincipal,
+) -> Response<ResponseBody> {
     let quota_method = match op {
         BlobOp::Upload => "kb/blobs.upload",
         BlobOp::Read => "kb/blobs.get",

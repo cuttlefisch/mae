@@ -55,8 +55,9 @@ impl Write for Stuck {
 }
 
 /// Wait, bounded, for `f` to hold: the sink runs on its own thread.
+/// `f`, within a minute: a bound on a wait, never a budget the test checks.
 async fn eventually(f: impl Fn() -> bool) {
-    for _ in 0..200 {
+    for _ in 0..2400 {
         if f() {
             return;
         }
@@ -77,10 +78,15 @@ impl Write for Broken {
     }
 }
 
+/// A commit timeout no load reaches: these tests check what a commit
+/// does, never how fast. At the 2 s default, a commit on a host running
+/// the whole suite was refused, and `a_stuck_sink_never_delays_a_commit`
+/// failed for it.
 fn settings() -> ActivitySettings {
     ActivitySettings {
         enabled: true,
         json_lines: JsonLines::Stdout,
+        commit_timeout_ms: 60_000,
         ..ActivitySettings::default()
     }
 }

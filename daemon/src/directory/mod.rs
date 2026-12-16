@@ -50,6 +50,7 @@
 //! such a principal, a network method, an MCP tool or a Scheme primitive that
 //! writes [`GRANTS_FILE`] — makes it a way to grant access (principle #16).
 
+pub mod claims;
 pub mod reader;
 pub mod source;
 pub mod store;
@@ -86,6 +87,9 @@ pub const ACTOR: &str = "system:directory-sync";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DirectorySettings {
+    /// Where a reader's groups come from (ADR-117 Amendment 2): `file`, the
+    /// default, or `claims`, the sign-in's own `oauth.groups_claim`.
+    pub source: ReaderSource,
     /// The infra-written file of groups and subjects (absolute).
     pub file: Option<PathBuf>,
     /// How often a pass runs: the revocation window. No default.
@@ -97,10 +101,22 @@ pub struct DirectorySettings {
     pub kbs: BTreeMap<String, Vec<String>>,
 }
 
+/// Where a directory reader's groups come from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReaderSource {
+    /// An infra-written file, synced into local grants (Amendment 1).
+    #[default]
+    File,
+    /// The sign-in's own group claim, per request (Amendment 2).
+    Claims,
+}
+
 impl DirectorySettings {
-    /// Whether the operator configured the sync at all.
+    /// Whether the operator configured the directory at all.
     pub fn configured(&self) -> bool {
-        self.file.is_some()
+        self.source == ReaderSource::Claims
+            || self.file.is_some()
             || self.interval_secs.is_some()
             || self.max_source_age_secs.is_some()
             || !self.kbs.is_empty()
@@ -111,6 +127,21 @@ impl DirectorySettings {
     pub fn issues(&self) -> Vec<String> {
         let mut out = Vec::new();
         if !self.configured() {
+            return out;
+        }
+        self.kb_issues(&mut out);
+        if self.source == ReaderSource::Claims {
+            for (set, name) in [
+                (self.file.is_some(), "file"),
+                (self.interval_secs.is_some(), "interval_secs"),
+                (self.max_source_age_secs.is_some(), "max_source_age_secs"),
+            ] {
+                if set {
+                    out.push(format!(
+                        "[directory] {name} is for source = \"file\"; source = \"claims\" reads no file"
+                    ));
+                }
+            }
             return out;
         }
         if cfg!(not(unix)) {
@@ -140,6 +171,11 @@ impl DirectorySettings {
             )),
             _ => {}
         }
+        out
+    }
+
+    /// The `[directory.kbs]` problems every source shares.
+    fn kb_issues(&self, out: &mut Vec<String>) {
         if self.kbs.is_empty() {
             out.push("[directory] kbs names no KB".into());
         }
@@ -155,7 +191,6 @@ impl DirectorySettings {
                 }
             }
         }
-        out
     }
 }
 

@@ -2,6 +2,117 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.326] - 2026-12-16
+
+
+
+
+### Daemon
+
+- Name every config key no setting reads ([d0a25ef](https://github.com/cuttlefisch/mae/commit/d0a25ef6d67a1e598ff23d2fb6c795104e820484))
+
+### Mutants
+
+- Re-anchor parse-error-is-the-defaults on the new parse call ([6184ef1](https://github.com/cuttlefisch/mae/commit/6184ef1466c2ca7b94705b93e9db4af0806fa5bf))
+
+## [0.14.325] - 2026-12-16
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.325 ([f2476c5](https://github.com/cuttlefisch/mae/commit/f2476c59ae854aae1a700fa67d6e155b9958f3a0))
+
+### Config
+
+- Every shipped daemon config loads ([ff08742](https://github.com/cuttlefisch/mae/commit/ff087425d37c769a904d245201413823659b0a2e))
+
+### Daemon
+
+- A config that does not parse refuses to run, never the defaults ([e0cb0fb](https://github.com/cuttlefisch/mae/commit/e0cb0fbd17d8ebcdf028a338a77a7bb336539e48))
+
+## [0.14.324] - 2026-12-16
+
+
+
+
+### Testing
+
+- A claim-only reader is told a read-only KB is read-only ([65f8fa8](https://github.com/cuttlefisch/mae/commit/65f8fa89e78316885bf0057c8ae084d6f1246c14))
+
+### Miscellaneous
+
+- Bump version to 0.14.324 ([7b68c3c](https://github.com/cuttlefisch/mae/commit/7b68c3c5a2463ebd11c731eb1b5b96fd06903f99))
+
+### Backup
+
+- Pin that the blob database is staged after the collab store ([c8a42e0](https://github.com/cuttlefisch/mae/commit/c8a42e008552b64e99bb75044a64fbae781b95fe))
+
+## [0.14.323] - 2026-12-16
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.321 ([9d9c478](https://github.com/cuttlefisch/mae/commit/9d9c478ce75182f0bccd59a9d85411473ba09916))
+- Bump version to 0.14.322 ([aec2636](https://github.com/cuttlefisch/mae/commit/aec2636fb8d8a73809f3e1a6c6d9cde14bd29e7a))
+- Bump version to 0.14.323 ([8662c2f](https://github.com/cuttlefisch/mae/commit/8662c2f03b03a924db012e0ec3faba9ac07cbacc))
+
+### Adr-117
+
+- Map only KB ids the daemon owns ([6b35967](https://github.com/cuttlefisch/mae/commit/6b35967b304798dccde5bad9aec9aca339101320))
+
+### Directory
+
+- Readers from the sign-in's group claim (ADR-117 Amendment 2) ([971b3a5](https://github.com/cuttlefisch/mae/commit/971b3a56ac13a7ef618eb7ab02ea6b08d220d45d))
+- A reader reads only a KB this daemon owns ([cbdb0a5](https://github.com/cuttlefisch/mae/commit/cbdb0a534e38149e666a11e46273a8880cb27d24))
+- Positive controls beside every absence; fail-closed cases stated ([409415d](https://github.com/cuttlefisch/mae/commit/409415ddb06d4249e1ebb268185acb35c161ece5))
+
+### Mutants
+
+- The claims source's own switch in doc_store ([e27a2ae](https://github.com/cuttlefisch/mae/commit/e27a2aeea786fb7cd4fea95f22e8c376ba2c8d56))
+
+### Sync
+
+- Pin that deleted text is not in a node's served state ([465ac4d](https://github.com/cuttlefisch/mae/commit/465ac4d89b9908d8aa84a14aa24ad49aa25683f9))
+
+## [0.14.320] - 2026-12-16
+
+
+
+
+### Testing
+
+- A missing KB answers kb/query as not_member ([b919c63](https://github.com/cuttlefisch/mae/commit/b919c63b1f4b20baf30e50fc0fb5ec20f9824cc7))
+- The stranger test reads first, so it cannot pass on an empty store ([795a7a7](https://github.com/cuttlefisch/mae/commit/795a7a77c93aa31bd2c26cc21967dd911372fdfd))
+
+### Miscellaneous
+
+- Bump version to 0.14.320 ([4436dc4](https://github.com/cuttlefisch/mae/commit/4436dc49425bc246010b9ce524db59b8c40cae28))
+
+### Kb/query
+
+- A stranger cannot tell a missing KB from one they cannot read ([d6e3790](https://github.com/cuttlefisch/mae/commit/d6e37903f615403d9ce2450eb754c62b3c8a69ca))
+
+### Mutants
+
+- Retarget two anchors at the reflowed reader check ([ec7aa80](https://github.com/cuttlefisch/mae/commit/ec7aa80267e585d689208390302ba8b35fe444da))
+
+## [0.14.319] - 2026-12-15
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.319 ([ea7f1dd](https://github.com/cuttlefisch/mae/commit/ea7f1dda62de10a4aa7e013ef85cc8b515a36794))
+
+### Kb
+
+- A reimport runs the mode it names, or refuses (#1281) ([5c52bb7](https://github.com/cuttlefisch/mae/commit/5c52bb763be8b14577b6264f0118e9374ebd0ba7))
+
 ## [0.14.318] - 2026-12-15
 
 
@@ -15,6 +126,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(daemon)* Key /ws write spans on the written doc; bound spans and the sink ([02d938d](https://github.com/cuttlefisch/mae/commit/02d938ddc927481599b5bf1f32286b36d86f7095))
+
+### Miscellaneous
+
+- Bump version to 0.14.318 ([1147ef7](https://github.com/cuttlefisch/mae/commit/1147ef7e72da7bc227132c1f55d8db012dfae817))
 
 ### Activity
 

@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.318"
+version = "0.14.326"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -70,6 +70,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dirs = "7"
 toml = "1.1"
+# daemon.toml: name every key the configuration does not know (a misspelt key
+# is otherwise ignored without a word). dtolnay's; cargo uses it the same way.
+serde_ignored = "0.1"
 sha2 = "0.11"
 # `kb seed` verifies each selected blob against its sha1 object name. Already in
 # the lock (transitively), so this adds no crate.

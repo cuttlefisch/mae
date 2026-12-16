@@ -32,6 +32,7 @@ mod history_request_tests;
 mod history_retention_tests;
 mod node_attachments_tests;
 mod node_convergence_tests;
+mod node_deleted_text_tests;
 mod node_field_types_tests;
 mod node_org_header_tests;
 mod node_tests;

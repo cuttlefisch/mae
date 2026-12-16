@@ -83,8 +83,24 @@ async fn directory_role(
     issuer: &str,
     subject: &str,
 ) -> Option<SyncRole> {
-    let grants = doc_store.directory_grants()?;
-    if !grants.reads(kb_id, issuer, subject, crate::directory::unix_now()) {
+    let reads = match doc_store.directory_claims() {
+        Some(kbs) => crate::directory::claims::reads(kbs, kb_id, issuer, subject),
+        None => {
+            let grants = doc_store.directory_grants()?;
+            grants.reads(kb_id, issuer, subject, crate::directory::unix_now())
+        }
+    };
+    if !reads {
+        return None;
+    }
+    // ADR-117 Amendment 2: a directory reader reads only a KB this daemon
+    // owns. `[directory.kbs]` names an id, not an owner; an id someone else
+    // took with `kb/share` grants nothing, whatever the mapping says. No
+    // signer, no owner to compare: nothing.
+    let daemon_owns = doc_store
+        .signer()
+        .is_some_and(|s| coll.owner() == s.fingerprint());
+    if !daemon_owns {
         return None;
     }
     if super::kb_is_e2e(doc_store, kb_id, coll).await {
@@ -353,6 +369,18 @@ async fn role_decision(
     // onto the unsigned `member_roles` map would be the exact spoofing risk ADR-067
     // Phase A's signed-field design avoids).
     let (role, replication) = member_role(doc_store, kb_id, coll, principal).await;
+    // @ai-caution: [access-control] A non-member is refused as a non-member
+    // BEFORE the transport policy is read: a KB's transport policy is its
+    // members' business, and `transport_forbidden` would tell a stranger that
+    // the KB exists (`kb_query::dispatch` folds `kb_not_found` into this same
+    // answer). A join keeps its order: its join policy decides after the
+    // transport check, so no request is recorded over a transport the KB is
+    // not shared on.
+    if role.is_none() && op != KbOp::Join {
+        return Ok(AccessDecision::Deny(Refusal::not_member(format!(
+            "not a member of KB '{kb_id}'"
+        ))));
+    }
     // Per-KB transport policy (ADR-018/025): a KB is reachable over a transport
     // only if its policy exposes it there — EXCEPT the owner, who always reaches
     // their own KB (e.g. their local editor over the hub socket) and is the one who

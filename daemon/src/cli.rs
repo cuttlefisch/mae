@@ -202,9 +202,9 @@ impl Cli {
                 if !path.exists() {
                     return Err(format!("config file not found: {}", path.display()));
                 }
-                DaemonConfig::load_from(path)
+                DaemonConfig::load_from(path)?
             }
-            None => DaemonConfig::load(),
+            None => DaemonConfig::load()?,
         };
         if let Some(addr) = &self.bind {
             config.collab.bind = addr
