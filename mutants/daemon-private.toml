@@ -434,7 +434,7 @@ replace = '''        if true {'''
 id = "daemon-private/held-guard-not-called"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(each_writer_refuses_before_it_appends)"
+filter = "test(held_content_does_not_enter_a_private_note_through_its_writers_write) | test(each_writer_refuses_before_it_appends)"
 ref = "apply_locked refuses held content before it appends"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
@@ -495,3 +495,47 @@ ref = "withdraw answers for a request holding a private note as unknown"
 file = "daemon/src/review/methods.rs"
 find = '''    super::acts::members_of(store, kb_id, &request_id).await?;'''
 replace = '''    let _ = super::acts::members_of(store, kb_id, &request_id).await;'''
+
+[[mutant]]
+id = "daemon-private/sync-update-relays-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_collab_method_keeps_a_private_note_in)"
+ref = "the private-note sweep's relay check is live: the writer's sync/update to a private note reaches no other session"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/node-update-relays-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_collab_method_keeps_a_private_note_in)"
+ref = "the private-note sweep's relay check is live: the writer's kb/node_update to a private note reaches no other session"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+
+[[mutant]]
+id = "daemon-private/enrichment-sends-private"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_never_reaches_the_backend) | test(a_note_the_store_withholds_is_kept_back_before_it_is_projected)"
+ref = "the enrichment sweep sends no private note's content to the embedding backend"
+[[mutant.edit]]
+file = "daemon/src/enrichment.rs"
+find = '''    let (targets, held) = without_private(&store, shared, plan.targets).await;'''
+replace = '''    let (targets, held) = (plan.targets, 0usize);'''
+
+[[mutant]]
+id = "daemon-private/enrichment-ignores-store-verdict"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_note_the_store_withholds_is_kept_back_before_it_is_projected)"
+ref = "the enrichment sweep keeps back a note the store withholds before the projection shows it"
+[[mutant.edit]]
+file = "daemon/src/enrichment.rs"
+find = '''                if mae_daemon::private_view::is_withheld(k.doc_store, k.kb_id, &t.node_id)'''
+replace = '''                if false && mae_daemon::private_view::is_withheld(k.doc_store, k.kb_id, &t.node_id)'''

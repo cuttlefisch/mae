@@ -1403,3 +1403,103 @@ async fn the_incremental_judgement_always_equals_a_fresh_one() {
     }
     assert!(toggled > 5, "the run marks notes: the check is not vacuous");
 }
+
+/// One edit of `doc` by client `cid`, as an update on the stored state.
+async fn edit_as(
+    store: &Arc<DocStore>,
+    doc: &str,
+    cid: u64,
+    f: impl FnOnce(&mut KbNodeDoc) -> Vec<u8>,
+) -> Vec<u8> {
+    let state = store.encode_state(doc).await.unwrap();
+    let mut node = KbNodeDoc::from_bytes_with_client_id(&state, cid).unwrap();
+    f(&mut node)
+}
+
+/// A public note of `kb-p`, installed by `by`.
+async fn a_public_note(store: &Arc<DocStore>, by: crate::doc_editors::Attribution<'_>) -> String {
+    let doc = mae_sync::kb_node_doc_name("kb-p", "n:limit");
+    let node = KbNodeDoc::new_with_client_id("n:limit", "T", "line\n", &[], 0x11);
+    store
+        .share_doc(&doc, &node.encode_state(), by)
+        .await
+        .unwrap();
+    doc
+}
+
+fn is_private_note_refusal(
+    r: &Result<crate::doc_store::ApplyResult, crate::storage::StorageError>,
+) -> bool {
+    matches!(r, Err(crate::storage::StorageError::PrivateNote { .. }))
+}
+
+/// Stated limit: with no authentication (auth mode `none`), a session that
+/// marks a note private cannot write it again, nor can any other: an
+/// unauthenticated writer names no one, so nobody is its latest writer. Only
+/// the operator's own tools can then change it. Fails closed, by design.
+#[tokio::test]
+async fn with_no_authentication_a_private_note_is_locked_for_everyone() {
+    use crate::doc_editors::Attribution;
+    let store = test_doc_store();
+    let doc = a_public_note(&store, Attribution::Unauthenticated).await;
+    let mark = edit_as(&store, &doc, 0x21, |n| n.add_tag("private")).await;
+    let r = store
+        .apply_update(&doc, &mark, None, Attribution::Unauthenticated)
+        .await;
+    assert!(r.is_ok(), "marking is a write to a public note: {r:?}");
+    assert!(crate::private_view::stored_node_private(&store, &doc).await);
+
+    let again = edit_as(&store, &doc, 0x21, |n| n.set_body("more\n")).await;
+    let r = store
+        .apply_update(&doc, &again, None, Attribution::Unauthenticated)
+        .await;
+    assert!(
+        is_private_note_refusal(&r),
+        "the marking session too: {r:?}"
+    );
+    let unmark = edit_as(&store, &doc, 0x21, |n| n.set_tags(&[])).await;
+    let r = store
+        .apply_update(&doc, &unmark, None, Attribution::Unauthenticated)
+        .await;
+    assert!(is_private_note_refusal(&r), "and its unmarking: {r:?}");
+    assert!(
+        crate::private_view::stored_node_private(&store, &doc).await,
+        "still private"
+    );
+}
+
+/// Stated limit: a person's second device signs as its own key, so it is
+/// another writer: its write to a note the first device made private is
+/// refused like any member's. The way out, also pinned: the first device
+/// removes the mark, and then both write it.
+#[tokio::test]
+async fn a_second_device_is_refused_until_the_first_removes_the_mark() {
+    use crate::doc_editors::{Attribution, Writer};
+    let store = test_doc_store();
+    let (laptop, phone) = (fp("bob-laptop"), fp("bob-phone"));
+    let as_laptop = || Writer::signed(Attribution::Principal(&laptop), None);
+    let as_phone = || Writer::signed(Attribution::Principal(&phone), None);
+    let doc = a_public_note(&store, Attribution::Principal(&laptop)).await;
+    let mark = edit_as(&store, &doc, 0x31, |n| n.add_tag("private")).await;
+    assert!(store
+        .apply_update(&doc, &mark, None, as_laptop())
+        .await
+        .is_ok());
+
+    let from_phone = edit_as(&store, &doc, 0x32, |n| n.set_body("from the phone\n")).await;
+    let r = store
+        .apply_update(&doc, &from_phone, None, as_phone())
+        .await;
+    assert!(is_private_note_refusal(&r), "the second device: {r:?}");
+
+    let unmark = edit_as(&store, &doc, 0x31, |n| n.set_tags(&[])).await;
+    assert!(store
+        .apply_update(&doc, &unmark, None, as_laptop())
+        .await
+        .is_ok());
+    let from_phone = edit_as(&store, &doc, 0x32, |n| n.set_body("from the phone\n")).await;
+    let r = store
+        .apply_update(&doc, &from_phone, None, as_phone())
+        .await;
+    assert!(r.is_ok(), "public again, the phone writes: {r:?}");
+}

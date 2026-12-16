@@ -223,3 +223,50 @@ async fn a_private_notes_requests_code_and_revisions_are_absent() {
         "the neighbour's is still read"
     );
 }
+
+/// Stated limit: a review request holding a note that turns private after
+/// it was made answers "no such request" to everyone, its requester and its
+/// approvers included, so it cannot be withdrawn or acted on until the mark
+/// is removed; then it can.
+#[tokio::test]
+async fn a_request_whose_note_turns_private_is_unknown_until_the_mark_is_removed() {
+    use super::act_tests::{approver, as_};
+    let env = env().await;
+    policy(&env, json!({})).await;
+    retitle(&env, "n2", "Draft").await;
+    let r = request(&env, &env.editor, &["n2"]).await.unwrap();
+    let rq = r["request_id"].as_str().unwrap().to_string();
+    let withdraw = |rq: String| json!({"kb_id": KB, "request_id": rq, "reason": "r"});
+    let ask = |who: &'static str, p: Value| {
+        let env = &env;
+        async move {
+            let r = match who {
+                "approver" => as_(env, &approver(env), "kb/review.withdraw", p).await,
+                _ => call(env, &env.editor, "kb/review.withdraw", p).await,
+            };
+            match r {
+                Ok(v) => format!("OK {v}"),
+                Err(e) => format!("ERR {} {}", kind(&e), e.message),
+            }
+        }
+    };
+
+    make_private(&env, "n2").await;
+    for who in ["requester", "approver"] {
+        let private = ask(who, withdraw(rq.clone())).await;
+        let missing = ask(who, withdraw("rq-never".into())).await;
+        assert!(
+            private.starts_with("ERR unknown_request"),
+            "{who}: {private}"
+        );
+        assert_eq!(private, missing, "{who}: as a request that does not exist");
+    }
+
+    let editor = env.editor.clone();
+    edit_with(&env.store, KB, "n2", &editor, |d| d.set_tags(&[])).await;
+    let r = ask("requester", withdraw(rq)).await;
+    assert!(
+        r.starts_with("OK"),
+        "public again, its requester withdraws it: {r}"
+    );
+}

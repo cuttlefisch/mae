@@ -46,19 +46,28 @@ pub(crate) fn private_exit_of(name: &str) -> Option<crate::private_view::Exit> {
 /// `Method::parse`'s own arms, so a sweep over them needs no list of its own.
 #[cfg(test)]
 pub(crate) fn routed_method_names() -> Vec<String> {
+    // Every string literal in `Method::parse`, however its arms are written
+    // (`"a" | "b" =>`, wrapped over lines): each must parse to a method, so a
+    // literal that is not a method name fails here instead of being skipped.
     let src = include_str!("method_authz.rs");
     let start = src.find("fn parse(").expect("Method::parse");
     let end = start + src[start..].find("_ => return None").expect("its last arm");
-    let mut names = Vec::new();
-    for line in src[start..end].lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix('"') {
-            if let Some((name, arm)) = rest.split_once('"') {
-                if arm.trim_start().starts_with("=> Self::") {
-                    names.push(name.to_string());
-                }
-            }
-        }
+    let body: String = src[start..end]
+        .lines()
+        .map(|l| l.split("//").next().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let names: Vec<String> = body
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect();
+    for n in &names {
+        assert!(
+            method_authz::Method::parse(n).is_some(),
+            "{n}: a literal in Method::parse that is not routed"
+        );
     }
     names
 }

@@ -20,7 +20,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// The daemon's non-test sources, with their test modules cut off.
+/// The daemon's non-test sources, with their inline test modules cut off.
+/// Only an inline `mod tests {` is cut: a `mod tests;` declaration sits near
+/// the top of `main.rs` and several `mod.rs` files, and cutting there hid
+/// everything after it.
 fn sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap() {
@@ -43,7 +46,7 @@ fn sources() -> Vec<(String, String)> {
         .into_iter()
         .map(|p| {
             let text = std::fs::read_to_string(&p).unwrap();
-            let text = match text.find("#[cfg(test)]\nmod tests") {
+            let text = match text.find("#[cfg(test)]\nmod tests {") {
                 Some(i) => text[..i].to_string(),
                 None => text,
             };
@@ -146,10 +149,16 @@ fn each_writer_refuses_before_it_appends() {
         .find(|(f, _)| f == "doc_store.rs")
         .unwrap()
         .1;
+    // The writer's code, its comments taken out: a guard named in a comment
+    // is not a call.
     let body = |name: &str| {
         let start = text.find(&format!("async fn {name}(")).unwrap();
         let end = start + text[start..].find("\n    }\n").unwrap();
-        &text[start..end]
+        text[start..end]
+            .lines()
+            .map(|l| l.split("//").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     for (writer, guards) in [
         (
@@ -202,4 +211,78 @@ fn a_document_in_memory_changes_only_through_the_writers() {
             ("doc_store.rs", "apply_locked")
         ])
     );
+}
+
+/// Every place the daemon opens a connection out, with what it may carry.
+/// A new client, socket dial or HTTP call turns this red until it is
+/// classed here, and the one that carries node content is held to the
+/// private-note filter.
+#[test]
+fn every_outbound_sender_is_classed() {
+    let mut found = Vec::new();
+    for needle in [
+        "reqwest::",
+        "UnixStream::connect(",
+        "TcpStream::connect(",
+        "MAE_ALPN",
+        "Endpoint::",
+        "ureq::",
+        "hyper::client",
+    ] {
+        found.extend(sites(needle));
+    }
+    found.sort();
+    found.dedup();
+    let classed: &[(&str, &str, &str)] = &[
+        // Node content, to the configured embedding service: only what
+        // `without_private` keeps (checked below).
+        ("enrichment.rs", "embed", "content"),
+        ("enrichment.rs", "new", "content"),
+        // The IdP's signing keys, fetched: no KB content.
+        ("oauth.rs", "from", "keys"),
+        ("oauth.rs", "get", "keys"),
+        ("oauth.rs", "new", "keys"),
+        // The mesh: the same collab dispatcher and dialer gates as any peer.
+        ("dialer.rs", "", "mesh"),
+        ("dialer.rs", "connect_verify_anchor", "mesh"),
+        ("p2p.rs", "", "mesh"),
+        ("p2p.rs", "bind_endpoint", "mesh"),
+        // A probe or request to the daemon's own local sockets.
+        ("backup/install.rs", "run_install", "local"),
+        ("main.rs", "main", "local"),
+        ("operator_socket.rs", "bind", "local"),
+        ("operator_socket.rs", "request_waiting", "local"),
+        ("seed_apply_cli.rs", "open_exclusive", "local"),
+    ];
+    let mut want: Vec<(String, String)> = classed
+        .iter()
+        .map(|(f, n, _)| (f.to_string(), n.to_string()))
+        .collect();
+    want.sort();
+    assert_eq!(found, want, "a new outbound sender: class it here");
+
+    // The content sender sends only what the private filter keeps.
+    let text = &sources()
+        .into_iter()
+        .find(|(f, _)| f == "enrichment.rs")
+        .unwrap()
+        .1;
+    let sweep = &text[text.find("pub async fn run_enrichment_sweep(").unwrap()..];
+    let filter = sweep.find("without_private(").expect("the sweep filters");
+    let send = sweep.find("backend.embed(").expect("the sweep sends");
+    assert!(filter < send, "the filter runs before the send");
+    assert_eq!(text.matches("backend.embed(").count(), 1, "one send");
+
+    // No library brings its own client: mae-kb's HTTP feature stays off.
+    let manifest = include_str!("../Cargo.toml");
+    let kb_dep = manifest.lines().find(|l| l.starts_with("mae-kb ")).unwrap();
+    assert!(!kb_dep.contains("remote-hub"), "{kb_dep}");
+    for client in ["ureq", "isahc", "surf", "attohttpc", "curl", "lettre"] {
+        assert!(
+            !manifest
+                .lines()
+                .any(|l| l.starts_with(&format!("{client} "))),
+            "{client}: a new client library"
+        );
+    }
 }

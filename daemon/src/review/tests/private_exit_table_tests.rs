@@ -46,8 +46,8 @@ const MISSING: &str = "n-never";
 const ATTACKED_IN: &[(&str, &str, &str)] = &[
     (
         "kb/history.rollback",
-        "collab_handler_private_note_tests.rs",
-        "the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer",
+        "collab_handler_history_rollback_tests.rs",
+        "a_signed_restore_of_a_private_note_is_refused_and_writes_nothing",
     ),
     (
         "kb/query.floor_model",
@@ -56,12 +56,19 @@ const ATTACKED_IN: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Methods whose answer repeats the `node_id` it was sent, and nothing else
+/// of the note: that one field is the caller's input, not the note's.
+const ECHOES: &[&str] = &["kb/collection_node_add", "kb/collection_node_remove"];
+
 fn source(file: &str) -> &'static str {
     match file {
         "collab_handler_private_note_tests.rs" => {
             include_str!("../../collab_handler/tests/collab_handler_private_note_tests.rs")
         }
         "private_view_tests.rs" => include_str!("../../tests/private_view_tests.rs"),
+        "collab_handler_history_rollback_tests.rs" => {
+            include_str!("../../collab_handler/tests/collab_handler_history_rollback_tests.rs")
+        }
         _ => panic!("{file}: not a known test file"),
     }
 }
@@ -136,18 +143,35 @@ async fn estate(private: bool) -> Estate {
 /// Whether `v` carries the canary: in any string, or in the bytes any
 /// base64 string decodes to (an update or a state).
 fn carries(v: &Value) -> bool {
+    names(v, &[])
+}
+
+/// Whether `v` holds the canary, or a string equal to one of `ids` (the
+/// private note's id, document, code, request and revision): a method that
+/// answers about no note, or filters, must not name it.
+fn names(v: &Value, ids: &[String]) -> bool {
     use base64::Engine as _;
     match v {
         Value::String(s) => {
             s.contains(CANARY)
+                || ids.iter().any(|id| id == s)
                 || base64::engine::general_purpose::STANDARD
                     .decode(s)
                     .is_ok_and(|b| b.windows(CANARY.len()).any(|w| w == CANARY.as_bytes()))
         }
-        Value::Array(a) => a.iter().any(carries),
-        Value::Object(o) => o.values().any(carries),
+        Value::Array(a) => a.iter().any(|x| names(x, ids)),
+        Value::Object(o) => o.iter().any(|(k, x)| ids.contains(k) || names(x, ids)),
         _ => false,
     }
+}
+
+/// The strings that name the private note itself.
+fn private_ids(e: &Estate) -> Vec<String> {
+    let mut ids = vec![PRIVATE.to_string(), doc(PRIVATE), "PRO-2".to_string()];
+    if let Some((rq, rev)) = e.requests.get(PRIVATE) {
+        ids.extend([rq.clone(), rev.clone()]);
+    }
+    ids
 }
 
 /// A node's state as `who` would hold it after one edit of their own: built
@@ -163,8 +187,8 @@ async fn edited(env: &Env, node: &str, who: &str) -> (Vec<u8>, Vec<u8>) {
     (update, d.encode_state())
 }
 
-/// The parameters that make `method` reach `node`.
-async fn params(e: &Estate, method: &str, node: &str) -> Value {
+/// The parameters that make `method` reach `node`, an edit made as `who`.
+async fn params(e: &Estate, method: &str, node: &str, who: &str) -> Value {
     let env = &e.env;
     let (rq, rev) = e
         .requests
@@ -179,7 +203,7 @@ async fn params(e: &Estate, method: &str, node: &str) -> Value {
         "effective_at": "2026-12-16T00:00:00.000Z",
         "code": match node { OPEN => "PRO-1", PRIVATE => "PRO-2", _ => "PRO-9" },
     });
-    let (update, state) = edited(env, node, &env.owner).await;
+    let (update, state) = edited(env, node, who).await;
     let extra = match method {
         "sync/update" | "kb/node_update" => json!({"update": update_to_base64(&update)}),
         "sync/diff" => json!({"state_vector": update_to_base64(&[0])}),
@@ -221,20 +245,49 @@ async fn params(e: &Estate, method: &str, node: &str) -> Value {
 enum Who {
     Owner,
     Approver,
+    /// The private note's latest writer, whose own writes succeed: what it
+    /// writes must reach no other session.
+    Writer,
 }
 
 /// What `method` answers `who` for `node`, the node's id taken out, and
 /// whether anything it answered or relayed let `n2` out.
-async fn ask(e: &Estate, http: bool, who: Who, method: &str, node: &str) -> (Value, bool) {
+async fn ask(
+    e: &Estate,
+    http: bool,
+    who: Who,
+    method: &str,
+    node: &str,
+    ids: &[String],
+) -> (Value, bool) {
+    let (v, answered, relayed) = ask_split(e, http, who, method, node, ids).await;
+    (v, answered || relayed)
+}
+
+/// [`ask`], with what the answer let out apart from what was relayed to
+/// another session.
+async fn ask_split(
+    e: &Estate,
+    http: bool,
+    who: Who,
+    method: &str,
+    node: &str,
+    ids: &[String],
+) -> (Value, bool, bool) {
     let env = &e.env;
-    let p = params(e, method, node).await;
+    let principal = match who {
+        Who::Writer => env.editor.clone(),
+        _ => env.owner.clone(),
+    };
+    let p = params(e, method, node, &principal).await;
     let bc = test_broadcaster();
-    let mut sniff = bc.lock().unwrap().subscribe(4242, Vec::new());
+    // Every event type: a sniffer subscribed to none receives nothing.
+    let mut sniff = bc.lock().unwrap().subscribe(4242, vec!["*".to_string()]);
     let mut docs = HashSet::new();
     let answer = if http {
         let principal = match who {
-            Who::Owner => person(&env.owner),
             Who::Approver => super::act_tests::approver(env),
+            _ => person(&principal),
         };
         match crate::https_rpc::answer(method, &p, &env.store, &principal, limits()).await {
             Ok(v) => json!({"result": v}),
@@ -242,14 +295,22 @@ async fn ask(e: &Estate, http: bool, who: Who, method: &str, node: &str) -> (Val
         }
     } else {
         let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": p});
-        let r = dispatch_as(&env.store, &bc, None, Some(&env.owner), msg, &mut docs).await;
+        let r = dispatch_as(&env.store, &bc, None, Some(&principal), msg, &mut docs).await;
         serde_json::to_value(&r).unwrap()
     };
-    let mut out = carries(&answer) || docs.contains(&doc(PRIVATE));
+    // A method that echoes the id it was sent: the caller's own input.
+    let mut checked = answer.clone();
+    if ECHOES.contains(&method) {
+        if let Some(r) = checked["result"].as_object_mut() {
+            r.remove("node_id");
+        }
+    }
+    let answered = names(&checked, ids) || docs.contains(&doc(PRIVATE));
+    let mut relayed = false;
     while let Ok(ev) = sniff.try_recv() {
-        out |= carries(&serde_json::to_value(&ev).unwrap());
+        relayed |= names(&serde_json::to_value(&ev).unwrap(), &private_ids(e));
         if let EditorEvent::SyncUpdate { buffer_name, .. } = &ev {
-            out |= *buffer_name == doc(PRIVATE);
+            relayed |= *buffer_name == doc(PRIVATE);
         }
     }
     let mut text = answer.to_string().replace(&doc(node), "<doc>");
@@ -261,7 +322,7 @@ async fn ask(e: &Estate, http: bool, who: Who, method: &str, node: &str) -> (Val
         .replace("rev-never", "<rev>")
         .replace(&format!("'{node}'"), "'<id>'")
         .replace(&format!("\"{node}\""), "\"<id>\"");
-    (serde_json::from_str(&text).unwrap(), out)
+    (serde_json::from_str(&text).unwrap(), answered, relayed)
 }
 
 fn kind(v: &Value) -> &str {
@@ -276,8 +337,23 @@ fn is_error(v: &Value) -> bool {
 /// whether its parameters reached a note (the open-note control).
 async fn attack_as(http: bool, who: Who, method: &str, class: Exit) -> Result<bool, String> {
     let e = estate(true).await;
+    if let Who::Writer = who {
+        let (answer, _, relayed) = ask_split(&e, http, who, method, PRIVATE, &[]).await;
+        return match relayed {
+            true => Err(format!(
+                "{method} as its writer: relayed to another session: {answer}"
+            )),
+            false => Ok(false),
+        };
+    }
     let before = e.env.store.encode_state(&doc(PRIVATE)).await.unwrap();
-    let (private, out) = ask(&e, http, who, method, PRIVATE).await;
+    // A method that answers about no note, or filters, must not even name it;
+    // one that refuses may echo the id it was asked about.
+    let ids = match class {
+        Exit::NoNote | Exit::Filtered => private_ids(&e),
+        _ => Vec::new(),
+    };
+    let (private, out) = ask(&e, http, who, method, PRIVATE, &ids).await;
     let tag = format!("{method} as {who:?}");
     if out {
         return Err(format!("{tag}: the private note left: {private}"));
@@ -289,7 +365,9 @@ async fn attack_as(http: bool, who: Who, method: &str, class: Exit) -> Result<bo
         return Ok(true);
     }
     let fresh = |node: &'static str| async move {
-        ask(&estate(true).await, http, who, method, node).await.0
+        ask(&estate(true).await, http, who, method, node, &[])
+            .await
+            .0
     };
     match class {
         Exit::NoNote => Ok(true),
@@ -311,7 +389,7 @@ async fn attack_as(http: bool, who: Who, method: &str, class: Exit) -> Result<bo
         }
         Exit::RefusedWrite => Ok(!is_error(&fresh(OPEN).await)),
         Exit::WholeKb => {
-            let (open, _) = ask(&estate(false).await, http, who, method, PRIVATE).await;
+            let (open, _) = ask(&estate(false).await, http, who, method, PRIVATE, &[]).await;
             if kind(&private) != "collection_unavailable" {
                 Err(format!("{tag}: not refused for the KB: {private}"))
             } else if is_error(&open) {
@@ -329,7 +407,7 @@ async fn attack(http: bool, method: &str, class: Exit) -> Result<(), String> {
     let whos: &[Who] = if http {
         &[Who::Owner, Who::Approver]
     } else {
-        &[Who::Owner]
+        &[Who::Owner, Who::Writer]
     };
     let mut reached = false;
     for who in whos {
