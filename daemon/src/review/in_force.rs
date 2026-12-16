@@ -68,7 +68,12 @@ pub(super) async fn in_force(
         .map_err(storage_fault)?;
     let more = page.len() > limit;
     let labels = Labels::of(&g.coll);
-    let rows: Vec<Value> = page.iter().take(limit).map(|r| row(r, &labels)).collect();
+    let rows: Vec<Value> = page
+        .iter()
+        .take(limit)
+        .filter(|r| !g.hides(&r.rev.node_id))
+        .map(|r| row(r, &labels))
+        .collect();
     let next = more
         .then(|| page.get(limit - 1).map(|r| hex::encode(&r.rev.node_id)))
         .flatten();

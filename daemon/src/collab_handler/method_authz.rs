@@ -259,6 +259,86 @@ impl Method {
     }
 }
 
+impl Method {
+    /// @ai-caution: [security] Where this method could take a private note's
+    /// content out (`private_view::Exit`). Exhaustive, no `_` arm: a new
+    /// method does not build until it is classed, and
+    /// `review/tests/private_exit_table_tests.rs` attacks it from its class.
+    // Compiled in every build, though only the sweep calls it: the
+    // exhaustive match is what refuses a new, unclassed method.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn private_exit(self) -> crate::private_view::Exit {
+        use crate::private_view::Exit::*;
+        match self {
+            // Reads one note: a private one answers as one the KB does not list.
+            Self::KbNodeFetch
+            | Self::KbHistoryList
+            | Self::KbHistoryGet
+            | Self::KbHistoryDiff
+            | Self::KbQueryGet
+            | Self::KbQueryResolve => Refused,
+            // Writes one note: refused for a private one, as out of scope.
+            Self::SyncUpdate
+            | Self::SyncAwareness
+            | Self::KbNodeUpdate
+            | Self::KbHistoryCheckpoint
+            | Self::KbHistoryRollback => RefusedWrite,
+            // The whole KB's replica: refused while it holds a private note.
+            Self::KbJoin => WholeKb,
+            // Many notes, or the collection that lists them.
+            Self::KbShare
+            | Self::KbHistoryVerify
+            | Self::KbCollectionOp
+            | Self::KbQueryList
+            | Self::KbQuerySearch
+            | Self::KbQueryGraph
+            | Self::KbQueryFloorModel
+            | Self::KbBinList
+            | Self::KbBinPurges => Filtered,
+            // A document that is not a KB's (`DocScope::NonKbDocOnly`,
+            // `Enumerates`; the raw `sync/*` reads refuse every KB document,
+            // `deny_kb_doc_read`), or no note at all.
+            Self::SyncStateVector
+            | Self::SyncFullState
+            | Self::SyncDiff
+            | Self::SyncResync
+            | Self::SyncShare
+            | Self::DocsList
+            | Self::DocsContent
+            | Self::DocsStats
+            | Self::DocsMetadata
+            | Self::DocsSaveIntent
+            | Self::DocsSaveCommitted
+            | Self::DocsDelete
+            | Self::DebugStats
+            | Self::KbRegister
+            | Self::KbList
+            | Self::KbUnregister
+            | Self::KbClaimLease
+            // The collection's listing: its relay is withheld while the KB
+            // holds a private note, and it carries no note's content.
+            | Self::KbCollectionNodeAdd
+            | Self::KbCollectionNodeRemove
+            | Self::KbFetchArtifact
+            | Self::KbAddMember
+            | Self::KbRemoveMember
+            | Self::KbSetPolicy
+            | Self::KbBlockPrincipal
+            | Self::KbUnblockPrincipal
+            | Self::KbBlocklist
+            | Self::KbSetGovernance
+            | Self::KbRename
+            | Self::KbRevoke
+            | Self::KbListPending
+            | Self::KbApproveMember
+            | Self::KbLeave
+            | Self::KbQueryCapabilities
+            | Self::KbQueryMyWrappedKey
+            | Self::KbQuerySelfToken => NoNote,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DocScope {
     /// The handler resolves a `kb_id` and calls `kb_access` itself. Nothing to
@@ -445,10 +525,12 @@ pub(super) fn authorize_named_doc(
 /// changes here is that discovering a name no longer grants the content:
 /// [`authorize_named_doc`] requires the session to have joined the document.
 pub(super) fn is_enumerable(doc_name: &str) -> bool {
-    !matches!(
-        mae_sync::DocAddress::parse(doc_name),
-        Some(mae_sync::DocAddress::KbNode { .. } | mae_sync::DocAddress::KbCollection { .. })
-    )
+    // A KB-prefixed name that does not parse is still a KB name: fail closed.
+    !malformed_kb_name(doc_name)
+        && !matches!(
+            mae_sync::DocAddress::parse(doc_name),
+            Some(mae_sync::DocAddress::KbNode { .. } | mae_sync::DocAddress::KbCollection { .. })
+        )
 }
 
 #[cfg(test)]

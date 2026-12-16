@@ -93,9 +93,9 @@ pub async fn search(
     bounds: Bounds,
     principal: Option<&str>,
 ) -> Result<Option<Value>, McpError> {
-    if published_gate(store, kb_id, principal).await?.is_none() {
+    let Some(g) = published_gate(store, kb_id, principal).await? else {
         return Ok(None);
-    }
+    };
     let query = Query::parse(query);
     let empty = query.terms.is_empty();
     let mut scan = Scan {
@@ -122,6 +122,8 @@ pub async fn search(
     let truncated = !empty && scan.scanned < total;
     // Ranked on the index, holding revision records only; the page asked for
     // is read again from its frozen sources and rendered for its excerpts.
+    // A private note is no hit (`Gated::hides`).
+    scan.cands.retain(|c| !g.hides(&c.item.node_id));
     let ranked = mae_kb::text_search::page(scan.cands, bounds.offset, bounds.limit);
     let results = rendered(store, kb_id, ranked.items, scan.query).await?;
     Ok(Some(json!({

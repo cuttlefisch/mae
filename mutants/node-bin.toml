@@ -104,11 +104,11 @@ replace = '''(deleted_at = ?2 AND node_id <= ?3)'''
 id = "node-bin/bin-methods-unclassed"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(every_route_and_method_yields_exactly_one_classified_event)"
-ref = "ADR-120 P1a: a method without a class fails completeness"
+filter = "test(the_method_lists_are_the_dispatchers_own_arms)"
+ref = "ADR-120 P1a: a method list the listener does not know fails completeness"
 [[mutant.edit]]
-file = "daemon/src/oauth_activity.rs"
-find = '''        || mae_daemon::node_bin_reads::METHODS.contains(&method)
+file = "daemon/src/private_view.rs"
+find = '''    crate::node_bin_reads::METHODS,
 '''
 replace = '''
 '''

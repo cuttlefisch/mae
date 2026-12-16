@@ -438,13 +438,14 @@ replace = '''        opts.mode(0o644);'''
 id = "daemon-activity-p1a/review-methods-unclassed"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(every_route_and_method_yields_exactly_one_classified_event)"
+filter = "test(the_method_lists_are_the_dispatchers_own_arms)"
 ref = "ADR-120 P1a: a method without a class fails completeness"
 [[mutant.edit]]
-file = "daemon/src/oauth_activity.rs"
-find = '''        || mae_daemon::review::METHODS.contains(&method)
-        || mae_daemon::node_bin_reads'''
-replace = '''        || mae_daemon::node_bin_reads'''
+file = "daemon/src/private_view.rs"
+find = '''    crate::review::METHODS,
+'''
+replace = '''
+'''
 
 [[mutant]]
 id = "daemon-activity-p1a/status-exit-code-always-zero"

@@ -112,6 +112,13 @@ async fn checkpoint(
         KbOp::Edit,
     )
     .await?;
+    // A version of a private note is cut by its latest writer only
+    // (`private_view`); anyone else is answered as for a node out of scope.
+    let as_who = crate::doc_editors::Attribution::Principal(auth_principal.unwrap_or(""));
+    let writer = crate::doc_editors::Writer::signed(as_who, None);
+    if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {
+        return Err(super::node_scope_denial(&kb_id, &node_id).into());
+    }
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
@@ -186,8 +193,16 @@ pub(super) async fn dispatch(
     }
 }
 
+/// The history reads [`https_read`] serves on the HTTPS listener.
+pub const HTTPS_READS: &[&str] = &[
+    "kb/history.list",
+    "kb/history.get",
+    "kb/history.diff",
+    "kb/history.verify",
+];
+
 /// The history READS on the HTTPS listener (ADR-116 D7, beside
-/// `kb/review.*`): `list`, `get`, `diff` and `verify`, for the bearer
+/// `kb/review.*`): [`HTTPS_READS`], for the bearer
 /// principal, gated as on `/ws` (`Read`, at the hub). `None` for any other
 /// method, so the caller falls through: the writes (`checkpoint`, and
 /// `rollback`, which carries a member-signed request) stay on the session.
@@ -267,10 +282,15 @@ async fn load(
     kb_id: &str,
     node_id: &str,
 ) -> Result<Vec<HistoryEntry>, McpError> {
-    doc_store
+    let h = doc_store
         .history_list(kb_id, node_id)
         .await
-        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))
+        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))?;
+    // A private note's history answers as a node's that never had one.
+    if crate::private_view::history_withheld(doc_store, kb_id, node_id, &h).await {
+        return Ok(Vec::new());
+    }
+    Ok(h)
 }
 
 fn version_at<'a>(
@@ -321,10 +341,16 @@ async fn list(
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (limit, before) = page_params(params)?;
     gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
-    let mut page = doc_store
-        .history_page(&kb_id, &node_id, before, limit + 1)
-        .await
-        .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))?;
+    let mut page = if load(doc_store, &kb_id, &node_id).await?.is_empty() {
+        Vec::new()
+    } else {
+        doc_store
+            .history_page(&kb_id, &node_id, before, limit + 1)
+            .await
+            .map_err(|e| {
+                McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}"))
+            })?
+    };
     let more = page.len() > limit as usize;
     page.truncate(limit as usize);
     let next = page.last().filter(|_| more).map(|l| l.entry.seq);
@@ -455,11 +481,23 @@ async fn verify(
         let r = crate::history_verify::verify_kb(doc_store, &kb_id, None)
             .await
             .map_err(unreadable)?;
-        let failures: Vec<serde_json::Value> = r
-            .failures
-            .iter()
-            .map(|(n, e)| serde_json::json!({ "node_id": n, "seq": e.seq, "broken": e.broken.as_str() }))
-            .collect();
+        // A private note's broken chain is not named; the counts still
+        // include it (the design doc's list of what remains).
+        // Each failing node is judged as its history reads are (listed and
+        // private now, or private in a version, a deleted note included), and
+        // `load` already fails closed on a history it cannot read.
+        let mut failures: Vec<serde_json::Value> = Vec::new();
+        for (n, e) in &r.failures {
+            if load(doc_store, &kb_id, n)
+                .await
+                .map_or(true, |h| h.is_empty())
+            {
+                continue;
+            }
+            failures.push(
+                serde_json::json!({ "node_id": n, "seq": e.seq, "broken": e.broken.as_str() }),
+            );
+        }
         return Ok(serde_json::json!({
             "kb_id": kb_id, "ok": r.ok(), "nodes": r.nodes, "versions": r.versions,
             "failures": failures, "head": hex::encode(r.head),
@@ -512,18 +550,25 @@ async fn rollback(
             e @ (StorageError::InBin { .. } | StorageError::Purged { .. }) => {
                 super::storage_error(e)
             }
+            // Made private since its target was judged: as an absent node.
+            e @ StorageError::PrivateNote { .. } => super::storage_error(e),
             e => McpError::internal_fault(format!("rollback: {e}")),
         })?;
 
-    broadcaster
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .broadcast(&EditorEvent::SyncUpdate {
-            buffer_name: mae_sync::kb_node_doc_name(&kb_id, &node_id),
-            update_base64: update_to_base64(&update),
-            wal_seq,
-            content_header: None,
-        });
+    // A private note's history reads as empty, so `restore_target` refuses
+    // it before the write; this covers a note made private since.
+    let node_doc = mae_sync::kb_node_doc_name(&kb_id, &node_id);
+    if !crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {
+        broadcaster
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .broadcast(&EditorEvent::SyncUpdate {
+                buffer_name: node_doc,
+                update_base64: update_to_base64(&update),
+                wal_seq,
+                content_header: None,
+            });
+    }
     // Broadcast first: the restore is committed whatever the read back says.
     let Some(listed) = listed else {
         return Err(McpError::internal_fault(

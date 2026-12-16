@@ -1,0 +1,541 @@
+# P3: the daemon withholds a private note from every reader it serves
+# (daemon/src/private_view.rs). Tests: daemon bin private_view_tests and lib
+# collab_handler_private_note_tests. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-private/read-gate-keeps-private-nodes"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_answers_every_query_as_a_missing_one)"
+ref = "the read gate drops withheld nodes from its manifest"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    if encryption == Encryption::None {
+        crate::private_view::hide_withheld'''
+replace = '''    if false {
+        crate::private_view::hide_withheld'''
+
+[[mutant]]
+id = "daemon-private/withheld-set-never-refreshed"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_answers_every_query_as_a_missing_one)"
+ref = "a write to the KB moves the generation the withheld set is cached at"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''.filter(|(g, _)| *g == generation)'''
+replace = '''.filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/node-fetch-serves-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(node_fetch_answers_for_a_private_note_as_for_an_unlisted_one)"
+ref = "kb/node_fetch answers for a private note as for an unlisted one"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''            .contains(node_id)
+    {'''
+replace = '''            .contains("")
+    {'''
+
+[[mutant]]
+id = "daemon-private/join-replicates-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_holding_a_private_note_is_not_replicated_by_join)"
+ref = "kb/join is refused for a KB holding a private note"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    if crate::private_view::replica_refused(doc_store, &kb_id).await {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "daemon-private/history-serves-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_history_answers_as_a_missing_nodes)"
+ref = "a private note's history answers as a missing node's"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if crate::private_view::history_withheld(doc_store, kb_id, node_id, &h).await {'''
+replace = '''    if false {'''
+
+[[mutant]]
+id = "daemon-private/history-forgets-private-versions"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_history_answers_as_a_missing_nodes)"
+ref = "a version recorded while private keeps the history withheld"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        Some(Ok(n)) => mae_kb::privacy::fields_private(&n.properties, &n.tags),'''
+replace = '''        Some(Ok(_)) => false,'''
+
+[[mutant]]
+id = "daemon-private/node-update-feeds-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(node_update_to_a_private_note_is_refused_and_subscribes_nothing)"
+ref = "a write to a private note is refused and subscribes nothing"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''        if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+replace = '''        if false && crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+
+[[mutant]]
+id = "daemon-private/review-hides-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_is_absent_from_every_review_read)"
+ref = "every review read leaves out a row about a withheld note"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        self.withheld.contains(node_id)'''
+replace = '''        false && self.withheld.contains(node_id)'''
+
+[[mutant]]
+id = "daemon-private/review-request-accepts-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_cannot_be_put_to_review)"
+ref = "the review gate's collection holds no private note, so a request for one is refused"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''    crate::private_view::hide_withheld(store, kb_id, &mut coll).await;
+    Ok(Gated {'''
+replace = '''    Ok(Gated {'''
+
+[[mutant]]
+id = "daemon-private/published-list-keeps-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_note_is_absent_from_every_review_read)"
+ref = "the published list leaves out a withheld note"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''        .filter(|(r, _)| !g.hides(&r.node_id))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/turning-private-is-broadcast"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_update_that_makes_a_note_private_reaches_no_earlier_subscriber)"
+ref = "the update that makes a note private is sent to no session, and every subscription to it is dropped"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+
+[[mutant]]
+id = "daemon-private/private-blob-served"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_blob_only_a_private_note_references_is_not_served)"
+ref = "a blob only private notes reference answers as an absent one"
+[[mutant.edit]]
+file = "daemon/src/oauth_blobs.rs"
+find = '''            if mae_daemon::private_view::blob_withheld(store, &kb, &coll, &sha).await {'''
+replace = '''            if false && mae_daemon::private_view::blob_withheld(store, &kb, &coll, &sha).await {'''
+
+[[mutant]]
+id = "daemon-private/shared-blob-withheld"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_blob_only_a_private_note_references_is_not_served)"
+ref = "a blob a public note also references is served"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        blobs: Arc::new(private_refs.difference(&public_refs).cloned().collect()),'''
+replace = '''        blobs: Arc::new(private_refs.iter().cloned().collect()),'''
+
+[[mutant]]
+id = "daemon-private/sync-update-writes-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(sync_update_is_held_to_the_private_note_rule)"
+ref = "sync/update refuses a write to a private note by anyone but its latest writer"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''            if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+replace = '''            if false && crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+
+[[mutant]]
+id = "daemon-private/sync-update-turning-private-broadcast"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(sync_update_is_held_to_the_private_note_rule)"
+ref = "a sync/update that leaves a note private is sent to no one"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/any-writer-is-last"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "only the writer of the latest update counts as its writer"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''                    EditorKind::Principal => is_writer(r),'''
+replace = '''                    EditorKind::Principal => true,'''
+
+[[mutant]]
+id = "daemon-private/no-writer-is-last"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_editors_held_updates_land_after_its_note_is_listed_again)"
+ref = "the latest writer may still write its private note (design C1 release)"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        Ok(crate::doc_editors::EditorsSince::Known(rows)) => {'''
+replace = '''        Ok(crate::doc_editors::EditorsSince::Known(rows)) if false => {'''
+
+[[mutant]]
+id = "daemon-private/unlisted-private-written"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unlisted_private_note_is_written_by_its_latest_writer_only)"
+ref = "a private note no manifest lists is held to the rule"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''            Ok(d) => mae_kb::privacy::fields_private(&d.properties(), &d.tags()),'''
+replace = '''            Ok(_) => false,'''
+
+[[mutant]]
+id = "daemon-private/raw-collection-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_reader_cannot_take_the_collection_raw_while_the_kb_holds_a_private_note)"
+ref = "a KB holding a private note gives no raw collection read"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''                    if crate::private_view::replica_refused(doc_store, &kb_id).await =>'''
+replace = '''                    if false && crate::private_view::replica_refused(doc_store, &kb_id).await =>'''
+
+[[mutant]]
+id = "daemon-private/manifest-feed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_manifest_change_reaches_no_follower_while_the_kb_holds_a_private_note)"
+ref = "a manifest change on a KB holding a private note is sent to no one"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &collection_doc).await {'''
+replace = '''    if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &collection_doc).await {'''
+
+[[mutant]]
+id = "daemon-private/dialer-relays-private"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_peers_update_that_makes_a_note_private_reaches_no_local_session)"
+ref = "a peer update that leaves a note private reaches no local session"
+[[mutant.edit]]
+file = "daemon/src/dialer.rs"
+find = '''                if mae_daemon::private_view::withdraw_if_withheld(doc_store, bc, doc_name).await {'''
+replace = '''                if false && mae_daemon::private_view::withdraw_if_withheld(doc_store, bc, doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/unwalkable-blob-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_unwalkable_attachments_withhold_every_unshown_blob)"
+ref = "an unwalkable private attachment map withholds every blob no public note shows"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''    j.blobs.contains(sha) || (j.refs_unknown && !j.public_refs.contains(sha))'''
+replace = '''    j.blobs.contains(sha)'''
+
+[[mutant]]
+id = "daemon-private/bin-lists-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_bin_lists_no_deleted_private_note)"
+ref = "the bin lists no deleted private note"
+[[mutant.edit]]
+file = "daemon/src/node_bin_reads.rs"
+find = '''        if !crate::private_view::binned_withheld(store, kb_id, &r.node_id).await {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "daemon-private/verify-names-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_history_answers_as_a_missing_nodes)"
+ref = "verify names no broken chain of a node whose history is withheld"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''                .map_or(true, |h| h.is_empty())'''
+replace = '''                .map_or(false, |_| false)'''
+
+[[mutant]]
+id = "daemon-private/pending-lists-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_requests_code_and_revisions_are_absent)"
+ref = "the pending list drops a request naming a private note"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        .filter(|(_, members)| !members.iter().any(|r| g.hides(&r.node_id)))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/my-pending-lists-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_requests_code_and_revisions_are_absent)"
+ref = "the caller's queue drops a request naming a private note"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''    open.retain(|o| !o.members.iter().any(|m| g.hides(&m.rev.node_id)));'''
+replace = '''    open.retain(|_| true);'''
+
+[[mutant]]
+id = "daemon-private/code-opens-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_requests_code_and_revisions_are_absent)"
+ref = "a private note's code names nothing"
+[[mutant.edit]]
+file = "daemon/src/review/by_code.rs"
+find = '''        .filter(|f| !g.hides(&f.node_id))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-private/revision-reads-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_private_notes_requests_code_and_revisions_are_absent)"
+ref = "a private note's revision id names nothing"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    if named_node.is_some_and(|n| n != r.node_id.as_str()) || g.hides(&r.node_id) {'''
+replace = '''    if named_node.is_some_and(|n| n != r.node_id.as_str()) {'''
+
+[[mutant]]
+id = "daemon-private/store-refuses-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "the store refuses a private note write by anyone but its latest writer, on any path"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''        if !private {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "daemon-private/reshare-unmarks"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_owners_reshare_cannot_unmark_a_members_private_note)"
+ref = "an owner's re-share cannot unmark a member's private note"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''        if !private {'''
+replace = '''        if !private || true {'''
+
+[[mutant]]
+id = "daemon-private/relay-counts-as-writer"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_held_relay_integrated_by_the_marking_write_locks_the_note)"
+ref = "an unsigned relay recorded beside the writer lets nobody write"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''                    EditorKind::SignedRelay => true,
+                    _ => false,'''
+replace = '''                    EditorKind::SignedRelay => true,
+                    _ => true,'''
+
+[[mutant]]
+id = "daemon-private/presence-on-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(presence_on_a_private_note_is_refused)"
+ref = "presence on a private note is refused"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''        if crate::private_view::stored_node_private(doc_store, &doc_name).await {'''
+replace = '''        if false && crate::private_view::stored_node_private(doc_store, &doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/missing-doc-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(presence_on_a_private_note_is_refused)"
+ref = "a note with no document is not private"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''        Err(StorageError::DurableDocMissing(_)) => false,'''
+replace = '''        Err(StorageError::DurableDocMissing(_)) => true,'''
+
+[[mutant]]
+id = "daemon-private/node-writes-not-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_incremental_judgement_always_equals_a_fresh_one)"
+ref = "a node write moves its count, so its verdict is read again"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''                *w.entry(doc_name.to_string()).or_insert(0) += 1;'''
+replace = '''                let _ = w.entry(doc_name.to_string()).or_insert(0);'''
+
+[[mutant]]
+id = "daemon-private/replace-unguarded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a wholesale replace of a private note is held to the rule"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        // Nor a private note by anyone but its latest writer.
+        self.refuse_private_edit(doc_name, private, &by).await?;'''
+replace = '''        // Nor a private note by anyone but its latest writer.'''
+
+[[mutant]]
+id = "daemon-private/rollback-exempt"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a rollback a member asks for is held to the rule"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''if w != InternalWriter::HistoryRollback)'''
+replace = '''if true)'''
+
+[[mutant]]
+id = "daemon-private/signed-relay-is-a-writer"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_store_refuses_a_private_notes_write_by_anyone_but_its_latest_writer)"
+ref = "a relay of the author's signed op leaves the author able to write"
+[[mutant.edit]]
+file = "daemon/src/private_view.rs"
+find = '''                    EditorKind::SignedRelay => true,
+                    _ => false,'''
+replace = '''                    EditorKind::SignedRelay => false,
+                    _ => false,'''
+
+[[mutant]]
+id = "daemon-private/held-into-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(held_content_does_not_enter_a_private_note_through_its_writers_write)"
+ref = "held-back content does not enter a private note"
+[[mutant.edit]]
+file = "daemon/src/doc_store_private.rs"
+find = '''        if !(private && integrated) {'''
+replace = '''        if true {'''
+
+[[mutant]]
+id = "daemon-private/held-guard-not-called"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(held_content_does_not_enter_a_private_note_through_its_writers_write) | test(each_writer_refuses_before_it_appends)"
+ref = "apply_locked refuses held content before it appends"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if let Err(e) = self.refuse_held_into_private(doc_name, private, integrated, &by) {'''
+replace = '''        if let Err(e) = Ok::<(), StorageError>(()) {'''
+
+[[mutant]]
+id = "daemon-private/checkpoint-of-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_collab_method_keeps_a_private_note_in)"
+ref = "a checkpoint of a private note is cut by its writer only"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+replace = '''    if false && crate::private_view::write_refused(doc_store, &kb_id, &node_id, &writer).await {'''
+
+[[mutant]]
+id = "daemon-private/revision-of-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_https_method_keeps_a_private_note_in)"
+ref = "a revision of a private note answers as unknown"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if crate::private_view::is_withheld(store, kb_id, &rev.node_id).await {'''
+replace = '''    if false && crate::private_view::is_withheld(store, kb_id, &rev.node_id).await {'''
+
+[[mutant]]
+id = "daemon-private/request-of-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_https_method_keeps_a_private_note_in)"
+ref = "a request holding a private note answers as unknown"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if req.is_none() || hidden {'''
+replace = '''    if req.is_none() {'''
+
+[[mutant]]
+id = "daemon-private/derogate-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_https_method_keeps_a_private_note_in)"
+ref = "derogate answers for a private note as for one with no revisions"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if g.hides(&node_id) {'''
+replace = '''    if false && g.hides(&node_id) {'''
+
+[[mutant]]
+id = "daemon-private/withdraw-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_https_method_keeps_a_private_note_in)"
+ref = "withdraw answers for a request holding a private note as unknown"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    super::acts::members_of(store, kb_id, &request_id).await?;'''
+replace = '''    let _ = super::acts::members_of(store, kb_id, &request_id).await;'''
+
+[[mutant]]
+id = "daemon-private/sync-update-relays-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_collab_method_keeps_a_private_note_in)"
+ref = "the private-note sweep's relay check is live: the writer's sync/update to a private note reaches no other session"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/sync_methods.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &doc_name).await {'''
+
+[[mutant]]
+id = "daemon-private/node-update-relays-private"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(every_collab_method_keeps_a_private_note_in)"
+ref = "the private-note sweep's relay check is live: the writer's kb/node_update to a private note reaches no other session"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+replace = '''            if false && crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &node_doc).await {'''
+
+[[mutant]]
+id = "daemon-private/enrichment-sends-private"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_private_note_never_reaches_the_backend) | test(a_note_the_store_withholds_is_kept_back_before_it_is_projected)"
+ref = "the enrichment sweep sends no private note's content to the embedding backend"
+[[mutant.edit]]
+file = "daemon/src/enrichment.rs"
+find = '''    let (targets, held) = without_private(&store, shared, plan.targets).await;'''
+replace = '''    let (targets, held) = (plan.targets, 0usize);'''
+
+[[mutant]]
+id = "daemon-private/enrichment-ignores-store-verdict"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_note_the_store_withholds_is_kept_back_before_it_is_projected)"
+ref = "the enrichment sweep keeps back a note the store withholds before the projection shows it"
+[[mutant.edit]]
+file = "daemon/src/enrichment.rs"
+find = '''                if mae_daemon::private_view::is_withheld(k.doc_store, k.kb_id, &t.node_id)'''
+replace = '''                if false && mae_daemon::private_view::is_withheld(k.doc_store, k.kb_id, &t.node_id)'''

@@ -69,11 +69,18 @@ pub(super) async fn revision_of(
     id: &str,
 ) -> Result<Revision, McpError> {
     let (kb, id) = (kb_id.to_string(), id.to_string());
-    store
+    let unknown = || McpError::unknown_revision("no such revision in this KB".into());
+    let rev = store
         .review_read(move |c| store::revision(c, &kb, &id))
         .await
         .map_err(storage_fault)?
-        .ok_or_else(|| McpError::unknown_revision("no such revision in this KB".into()))
+        .ok_or_else(unknown)?;
+    // A private note's revision answers as one that does not exist, before
+    // any check of the caller's role (`crate::private_view`).
+    if crate::private_view::is_withheld(store, kb_id, &rev.node_id).await {
+        return Err(unknown());
+    }
+    Ok(rev)
 }
 
 /// Where `who` stands against a revision's authors (D3, A1, A3).
@@ -626,7 +633,9 @@ async fn completing_set(
 }
 
 /// A request's members, read outside the write (for the author checks).
-async fn members_of(
+/// `unknown_request` for a request that does not exist or holds a private
+/// note, before any check of the caller.
+pub(super) async fn members_of(
     store: &DocStore,
     kb_id: &str,
     request_id: &str,
@@ -641,7 +650,12 @@ async fn members_of(
         })
         .await
         .map_err(storage_fault)?;
-    if req.is_none() {
+    // A request holding a private note answers as one that does not exist.
+    let mut hidden = false;
+    for m in &members {
+        hidden |= crate::private_view::is_withheld(store, kb_id, &m.node_id).await;
+    }
+    if req.is_none() || hidden {
         return Err(McpError::unknown_request(
             "no such request in this KB".into(),
         ));
@@ -811,10 +825,14 @@ pub(super) async fn derogate(
     // O24: ending a document's force is a controlled act too.
     let satisfied = super::strength::required(store, &g.policy, who)?;
     let (kb, node) = (kb_id.to_string(), node_id.clone());
-    let all = store
+    let mut all = store
         .review_read(move |c| store::node_revisions(c, &kb, &node))
         .await
         .map_err(storage_fault)?;
+    // A private note's revisions answer as a node that has none.
+    if g.hides(&node_id) {
+        all.clear();
+    }
     let Some(current) = all.iter().find(|r| r.state == "in_force").cloned() else {
         let last = all.last().map_or("none", |r| r.state.as_str()).to_string();
         return Err(wrong_state(&last, "derogate"));

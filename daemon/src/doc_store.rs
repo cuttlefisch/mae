@@ -163,6 +163,10 @@ pub struct DocStore {
     /// took it BEFORE reading content can tell whether what it read is still
     /// current. The live site's derivation cache keys on it (`site_cache`).
     kb_generations: std::sync::Mutex<HashMap<String, u64>>,
+    /// Each KB node document's committed writes since start, moved where its
+    /// KB's generation moves: what lets the private view re-read only the
+    /// nodes written since its last judgement (`crate::private_view`).
+    node_writes: std::sync::Mutex<HashMap<String, u64>>,
     /// Per KB, moved by every change to what decides who may read it: its
     /// collection document, its anchor, its blocklist
     /// ([`Self::kb_access_generation`]).
@@ -180,6 +184,8 @@ pub struct DocStore {
     pub(crate) published_anchor_builds: Mutex<()>,
     /// The live site's derived KBs (ADR-119 D6, first step).
     site_cache: crate::site_cache::SiteCache,
+    /// Each KB's private nodes, withheld from every reader (`private_view`).
+    private_view: crate::private_view::PrivateView,
     /// Per-KB LOCAL self-protection blocklist (ADR-039 A2, #162): principals this
     /// daemon refuses to trust, enforced at EVERY membership-derivation site via
     /// [`DocStore::membership_view_for`]. Purely local — NEVER propagated to peers and
@@ -468,11 +474,13 @@ impl DocStore {
             change_tx: std::sync::OnceLock::new(),
             anchors_clean: std::sync::Mutex::new(HashMap::new()),
             kb_generations: std::sync::Mutex::new(HashMap::new()),
+            node_writes: std::sync::Mutex::new(HashMap::new()),
             kb_access_generations: std::sync::Mutex::new(HashMap::new()),
             published_blobs: std::sync::Mutex::new(HashMap::new()),
             published_anchors: std::sync::Mutex::new(HashMap::new()),
             published_anchor_builds: Mutex::new(()),
             site_cache: crate::site_cache::SiteCache::default(),
+            private_view: Default::default(),
             kb_blocklists: RwLock::new(HashMap::new()),
             derive_cache: RwLock::new(HashMap::new()),
             authorized_keys_path: std::sync::OnceLock::new(),
@@ -1207,7 +1215,11 @@ impl DocStore {
                 self.note_access_change(&kb_id);
                 kb_id
             }
-            Some(mae_sync::DocAddress::KbNode { kb_id, .. }) => kb_id,
+            Some(mae_sync::DocAddress::KbNode { kb_id, .. }) => {
+                let mut w = self.node_writes.lock().unwrap_or_else(|e| e.into_inner());
+                *w.entry(doc_name.to_string()).or_insert(0) += 1;
+                kb_id
+            }
             _ => return,
         };
         let mut g = self
@@ -1261,6 +1273,14 @@ impl DocStore {
             .map_or(u64::MAX, |e| e.valid_until)
     }
 
+    /// How many committed writes KB node document `doc` has had since start
+    /// (0 if none). Moved after the write is visible, so a reader that reads
+    /// it before reading the document sees at least that many writes.
+    pub fn node_writes(&self, doc: &str) -> u64 {
+        let w = self.node_writes.lock().unwrap_or_else(|e| e.into_inner());
+        w.get(doc).copied().unwrap_or(0)
+    }
+
     /// KB `kb_id`'s content generation ([`Self::note_kb_write`]). Take it
     /// BEFORE reading the content it vouches for.
     pub fn kb_generation(&self, kb_id: &str) -> u64 {
@@ -1280,6 +1300,11 @@ impl DocStore {
     /// The operator's second-factor rule; the fail-closed default when unset.
     pub fn step_up_rule(&self) -> crate::sign_in::StepUpRule {
         self.step_up.get().cloned().unwrap_or_default()
+    }
+
+    /// Each KB's withheld private nodes (`crate::private_view`).
+    pub fn private_view(&self) -> &crate::private_view::PrivateView {
+        &self.private_view
     }
 
     /// The live site's derivation cache.
@@ -2070,6 +2095,8 @@ impl DocStore {
         // handoff cuts is the node as the previous session left it.
         // ADR-125 D3: a node in the bin is not edited, on any path.
         self.refuse_binned_edit(doc_name, &by).await?;
+        let private = crate::private_view::doc_private(doc.sync.doc());
+        self.refuse_private_edit(doc_name, private, &by).await?;
         let mut stamp = self.stamp(by);
         stamp.checkpoint = self.handoff(doc_name, &doc.sync, &stamp.editors).await?;
         let (update, after) = patch.resolve(doc_name, &doc.sync)?;
@@ -2078,6 +2105,14 @@ impl DocStore {
         let list = self.list_baseline(kb, &by, &doc.sync);
         let binned = self.bin_baseline(kb, &doc.sync);
         let touched = apply_in_memory(doc, &update, kb.is_some())?;
+        // Content held back from earlier submitters (`PendingChange`) is not
+        // the writer's: it does not enter a private note, whoever's write
+        // would integrate it.
+        let integrated = pending_before.is_some() && pending_before != doc.sync.pending_digest();
+        if let Err(e) = self.refuse_held_into_private(doc_name, private, integrated, &by) {
+            self.restore_from_storage(doc_name, doc).await?;
+            return Err(e);
+        }
         let coll_touched = kb.filter(|_| touched);
         self.refuse_applied(doc_name, doc, (before, coll_touched, removal), list)
             .await?;
@@ -2595,13 +2630,14 @@ impl DocStore {
         // Against the document it replaces: a reseal or rebirth (E2E key rotation)
         // of a node already past the limit re-shares it at the same size, and
         // must not be refused for it.
-        let (before, state_before) = match self.get_or_create(doc_name).await {
+        let (before, state_before, private) = match self.get_or_create(doc_name).await {
             Ok(entry) => {
                 let doc = entry.lock().await;
                 let state = kb.map(|_| doc.sync.encode_state());
-                (doc.sync.payload_bytes(), state)
+                let private = crate::private_view::doc_private(doc.sync.doc());
+                (doc.sync.payload_bytes(), state, private)
             }
-            Err(StorageError::DurableDocMissing(_)) => (0, None),
+            Err(StorageError::DurableDocMissing(_)) => (0, None, false),
             Err(e) => return Err(e),
         };
         let mut probe = TextSync::empty_relay();
@@ -2619,6 +2655,8 @@ impl DocStore {
         // ADR-125: a share replaces a binned node no more than an edit does,
         // and a replaced collection bins and restores as an update would.
         self.refuse_binned_edit(doc_name, &by).await?;
+        // Nor a private note by anyone but its latest writer.
+        self.refuse_private_edit(doc_name, private, &by).await?;
         let mut stamp = self.stamp(by);
         let at = stamp.at_ms / 1000;
         let bin = self
@@ -2774,6 +2812,10 @@ mod node_list_guard;
 // ADR-125: the node bin's rows and restore rule, on every collection write.
 #[path = "doc_store_bin.rs"]
 mod bin;
+
+// A private note is written only by the writer of its latest update.
+#[path = "doc_store_private.rs"]
+mod private_edit;
 
 // ADR-113 D1/D2: the review tables, and the freeze of a node for a request.
 #[path = "doc_store_review.rs"]

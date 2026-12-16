@@ -831,6 +831,11 @@ async fn apply_doc_as(
     match applied {
         Ok(result) => {
             if let Some(bc) = broadcaster {
+                // A KB document the peer's update left withheld (a note made
+                // private, or a KB holding one) is sent to no local session.
+                if mae_daemon::private_view::withdraw_if_withheld(doc_store, bc, doc_name).await {
+                    return Ok(());
+                }
                 // `broadcast_except(exclude_sid)` so the dialer's own local
                 // subscription (= the outbound-forward path) does NOT receive what we
                 // just applied from the owner — that would echo it straight back.
@@ -903,6 +908,57 @@ mod tests {
 
     fn bc() -> SharedBroadcaster {
         Arc::new(std::sync::Mutex::new(EventBroadcaster::new()))
+    }
+
+    /// A peer's update that makes a local note private is sent to no local
+    /// session, and the note's followers are dropped; a public note's update
+    /// is relayed as before (the control).
+    #[tokio::test]
+    async fn a_peers_update_that_makes_a_note_private_reaches_no_local_session() {
+        let store = mem_store();
+        let mut coll = KbCollectionDoc::new_owned("kbp", "owner-fp", "A");
+        coll.add_node("concept:open", "Open");
+        coll.add_node("concept:shut", "Shut");
+        store
+            .share_doc("kbc:kbp", &coll.encode_state(), TEST_BY)
+            .await
+            .unwrap();
+        let b = bc();
+        let mut rx = {
+            let mut g = b.lock().unwrap();
+            let rx = g.subscribe_doc_scoped(7, vec!["sync_update".to_string()]);
+            for n in ["concept:open", "concept:shut"] {
+                g.subscribe_doc(7, &mae_sync::kb_node_doc_name("kbp", n));
+            }
+            rx
+        };
+        for (node, private) in [("concept:open", false), ("concept:shut", true)] {
+            let doc = mae_sync::kb_node_doc_name("kbp", node);
+            let mut n = KbNodeDoc::new(node, node, "body\n", &[]);
+            store
+                .share_doc(&doc, &n.encode_state(), TEST_BY)
+                .await
+                .unwrap();
+            let upd = if private {
+                n.add_tag("private")
+            } else {
+                n.set_body("more\n")
+            };
+            let applied = apply_doc(&store, Some(&b), 0, &doc, &upd, None, PEER).await;
+            assert!(applied.is_ok(), "{node} applies");
+            assert_eq!(rx.try_recv().is_ok(), !private, "{node}");
+        }
+        let shut = mae_sync::kb_node_doc_name("kbp", "concept:shut");
+        b.lock().unwrap().broadcast(&EditorEvent::SyncUpdate {
+            buffer_name: shut,
+            update_base64: String::new(),
+            wal_seq: 0,
+            content_header: None,
+        });
+        assert!(
+            rx.try_recv().is_err(),
+            "nobody follows the private note after"
+        );
     }
 
     /// Spin up owner A serving `kb_id` over the mesh with one node; returns A's

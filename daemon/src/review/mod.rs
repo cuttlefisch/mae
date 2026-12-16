@@ -223,9 +223,20 @@ pub async fn query_get_revision(
 
 /// What the gate established about the caller and the KB.
 pub(crate) struct Gated {
+    /// The collection as a reader may see it: without its private notes.
     pub coll: KbCollectionDoc,
     pub role: SyncRole,
     pub policy: store::Policy,
+    /// The private notes (`crate::private_view`): no review read names one,
+    /// and none may be put to review.
+    pub withheld: std::sync::Arc<std::collections::BTreeSet<String>>,
+}
+
+impl Gated {
+    /// Whether a row about `node_id` must be left out of an answer.
+    pub(crate) fn hides(&self, node_id: &str) -> bool {
+        self.withheld.contains(node_id)
+    }
 }
 
 /// The states of a revision that was once in force: what a reader may see
@@ -365,7 +376,15 @@ pub(crate) async fn gate(
             "publication review is not enabled for this KB".into(),
         ));
     }
-    Ok(Gated { coll, role, policy })
+    let withheld = crate::private_view::withheld(store, kb_id, &coll).await;
+    let mut coll = coll;
+    crate::private_view::hide_withheld(store, kb_id, &mut coll).await;
+    Ok(Gated {
+        coll,
+        role,
+        policy,
+        withheld,
+    })
 }
 
 /// Refuse anyone below `required` (`role_forbidden`).

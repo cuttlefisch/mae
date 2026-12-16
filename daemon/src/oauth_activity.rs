@@ -300,12 +300,11 @@ fn returned_node_ids(result: &Value) -> Vec<String> {
 
 /// Every JSON-RPC method the listener dispatches, classed (D1). `None` for a
 /// method no dispatcher serves. The completeness test walks the dispatchers'
-/// own lists (`kb_query::METHODS`, `review::METHODS`) through this.
+/// own lists (`private_view::HTTP_METHOD_LISTS`) through this.
 pub(crate) fn classify_method(method: &str) -> Option<EventKind> {
-    let known = mae_daemon::kb_query::METHODS.contains(&method)
-        || mae_daemon::review::METHODS.contains(&method)
-        || mae_daemon::node_bin_reads::METHODS.contains(&method)
-        || mae_daemon::node_bin_purge::METHODS.contains(&method);
+    let known = mae_daemon::private_view::HTTP_METHOD_LISTS
+        .iter()
+        .any(|list| list.contains(&method));
     if !known {
         return None;
     }

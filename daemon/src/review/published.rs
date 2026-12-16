@@ -64,6 +64,12 @@ pub async fn get(
     let Some(g) = published_gate(store, kb_id, principal).await? else {
         return Ok(None);
     };
+    // A private note answers as a node with no published revision.
+    if g.hides(node_id) {
+        return Err(McpError::node_not_in_kb(format!(
+            "node '{node_id}' has no published revision in KB '{kb_id}'"
+        )));
+    }
     let (kb, node) = (kb_id.to_string(), node_id.to_string());
     let in_force = store
         .review_read(move |c| store::node_revisions_in(c, &kb, &node, &["in_force"]))
@@ -120,6 +126,7 @@ pub async fn list(
     let nodes: Vec<Value> = page
         .into_iter()
         .take(limit)
+        .filter(|(r, _)| !g.hides(&r.node_id))
         .map(|(r, src)| entry(&r, src.as_deref(), format.as_deref()))
         .collect();
     let next_after = more

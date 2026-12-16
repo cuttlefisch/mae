@@ -405,9 +405,9 @@ integrators building non-MAE clients:
 | `sync/state_vector` | Retrieve the server's state vector for a document |
 | `sync/full_state` | Fetch the full CRDT document bytes |
 | `sync/diff` | Get the diff between client and server state vectors |
-| `docs/list` | List all documents held by the server |
+| `docs/list` | List the server's documents outside any KB (KB documents are reached through `kb/*`) |
 | `docs/content` | Fetch materialized text content of a document |
-| `$/debug` | Dump internal server state (diagnostics only) |
+| `$/debug` | Dump internal server state (diagnostics only; no KB document is named) |
 
 ---
 

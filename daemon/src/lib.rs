@@ -15,6 +15,7 @@ pub mod directory;
 pub mod doc_editors;
 pub mod doc_store;
 pub mod history_verify;
+pub mod https_rpc;
 pub mod identity_binding;
 pub mod kb_doc_migration;
 pub mod kb_floor_model;
@@ -29,6 +30,7 @@ pub mod node_bin_reads;
 pub mod oauth_self_issue;
 pub mod operator_socket;
 pub mod operator_user;
+pub mod private_view;
 pub mod projector;
 pub mod quota;
 pub mod review;
@@ -52,3 +54,6 @@ pub const BUILD_SHA: &str = match option_env!("MAE_BUILD_SHA") {
     Some(s) => s,
     None => "unknown",
 };
+
+#[cfg(test)]
+mod private_writers_tests;

@@ -1053,6 +1053,12 @@ async fn establish_p2p_share(
             .apply_update(collection_doc, update, None, CONTROL_SOCKET)
             .await
             .map_err(|e| DaemonError::Internal(format!("persist collection: {e}")))?;
+        // A KB holding a private note sends its manifest to no one.
+        if mae_daemon::private_view::withdraw_if_withheld(doc_store, broadcaster, collection_doc)
+            .await
+        {
+            return Ok(());
+        }
         broadcaster
             .lock()
             .unwrap_or_else(|e| e.into_inner())

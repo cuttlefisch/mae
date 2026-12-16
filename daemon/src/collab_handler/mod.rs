@@ -33,6 +33,44 @@ mod kb_rename;
 mod kb_withdraw;
 mod kb_writers;
 pub use kb_history::https_read as history_https_read;
+pub use kb_history::HTTPS_READS as HISTORY_HTTPS_READS;
+
+/// The private-note class of the collab method `name`; `None` for a name the
+/// dispatcher does not route. For the sweep that attacks every method.
+#[cfg(test)]
+pub(crate) fn private_exit_of(name: &str) -> Option<crate::private_view::Exit> {
+    method_authz::Method::parse(name).map(method_authz::Method::private_exit)
+}
+
+/// Every method name the collab dispatcher routes, read from
+/// `Method::parse`'s own arms, so a sweep over them needs no list of its own.
+#[cfg(test)]
+pub(crate) fn routed_method_names() -> Vec<String> {
+    // Every string literal in `Method::parse`, however its arms are written
+    // (`"a" | "b" =>`, wrapped over lines): each must parse to a method, so a
+    // literal that is not a method name fails here instead of being skipped.
+    let src = include_str!("method_authz.rs");
+    let start = src.find("fn parse(").expect("Method::parse");
+    let end = start + src[start..].find("_ => return None").expect("its last arm");
+    let body: String = src[start..end]
+        .lines()
+        .map(|l| l.split("//").next().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let names: Vec<String> = body
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect();
+    for n in &names {
+        assert!(
+            method_authz::Method::parse(n).is_some(),
+            "{n}: a literal in Method::parse that is not routed"
+        );
+    }
+    names
+}
 pub use published_view::Caller;
 mod kb_id_guard;
 pub mod kb_lease;
@@ -797,6 +835,10 @@ pub(crate) fn register_session(
 /// client can tell "this edit is too large" from a daemon fault (ADR-109 D6);
 /// see [`storage_error`] for the rest of the mapping.
 fn write_failure(context: &str, e: crate::storage::StorageError) -> McpError {
+    // A private note's refusal reads exactly as the handler's own check's.
+    if matches!(e, crate::storage::StorageError::PrivateNote { .. }) {
+        return storage_error(e);
+    }
     let message = format!("{context}: {e}");
     McpError {
         message,
@@ -1413,6 +1455,10 @@ async fn persist_and_broadcast_collection_with(
     let result = doc_store
         .apply_update(&collection_doc, update, None, by)
         .await?;
+    // A KB holding a private note sends its manifest to no one.
+    if crate::private_view::withdraw_if_withheld(doc_store, broadcaster, &collection_doc).await {
+        return Ok(result.wal_seq);
+    }
     broadcaster
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1807,7 +1853,7 @@ fn denied_kind(decision: AccessDecision) -> RefusalKind {
 /// The single denial for a node-scope refusal. One function so every call site
 /// is byte-identical — message AND kind — see [`require_node_in_kb`] for why
 /// that matters.
-fn node_scope_denial(kb_id: &str, node_id: &str) -> Refusal {
+pub(super) fn node_scope_denial(kb_id: &str, node_id: &str) -> Refusal {
     Refusal::new(
         RefusalKind::NodeNotInKb,
         format!("node '{node_id}' is not in KB '{kb_id}'"),
@@ -1863,7 +1909,14 @@ pub async fn require_node_in_kb(
             }
         },
     };
-    if coll.has_node(node_id) {
+    // A private note answers as one the manifest does not list (the
+    // `private_view` module); when the read gate's own copy was passed, it
+    // has dropped them already.
+    if coll.has_node(node_id)
+        && !crate::private_view::withheld(doc_store, kb_id, coll)
+            .await
+            .contains(node_id)
+    {
         Ok(())
     } else {
         warn!(
@@ -1926,6 +1979,21 @@ async fn deny_kb_doc_read(
     match mae_sync::DocAddress::parse(doc_name) {
         Some(mae_sync::DocAddress::KbCollection { kb_id }) => {
             match kb_access(doc_store, &kb_id, principal, KbOp::Read, transport).await? {
+                // The raw collection is a replica's manifest: every listed
+                // note's id and title. A KB holding a private note is
+                // replicated to no one, raw reads included, the same refusal
+                // `kb/join` gives (`crate::private_view::replica_refused`).
+                AccessDecision::Allow
+                    if crate::private_view::replica_refused(doc_store, &kb_id).await =>
+                {
+                    Err(Refusal::new(
+                        RefusalKind::CollectionUnavailable,
+                        format!(
+                            "KB '{kb_id}' holds a private note, so it is not replicated: \
+                             read it through kb/query"
+                        ),
+                    ))
+                }
                 AccessDecision::Allow => Ok(()),
                 other => Err(Refusal::new(
                     denied_kind(other),

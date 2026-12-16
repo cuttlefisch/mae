@@ -311,3 +311,59 @@ async fn a_pruned_or_tampered_target_is_refused() {
     assert_eq!(versions(&h).await, 3);
     assert_eq!(title(&h).await, "C");
 }
+
+/// The rollback method, attacked with a member-signed restore of a private
+/// note (the private-note sweep names this test for it). A rollback is a
+/// write, so its answer is the write class's: out of scope
+/// (`node_not_in_kb`), for a member who is not its latest writer and for its
+/// latest writer too, since the daemon applies the restore. That a member can
+/// tell this from a node that does not exist is the stated limit for writes.
+/// Nothing is written and nothing is relayed. The same request on the page
+/// while open applies (the test above).
+#[tokio::test]
+async fn a_signed_restore_of_a_private_note_is_refused_and_writes_nothing() {
+    let (mut h, k, be, ce) = page().await;
+    // Bob, its latest writer, marks it private.
+    let cid = mae_sync::kb::derive_kb_client_id(&k.bob.fp, be);
+    let (state, _) = h.store.encode_state_and_sv(&node_doc()).await.unwrap();
+    let mark = KbNodeDoc::from_bytes_with_client_id(&state, cid)
+        .unwrap()
+        .add_tag("private");
+    let r = h
+        .call(k.bob.bearer(), node_update(&k.bob, PAGE, be, &mark))
+        .await;
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(
+        crate::private_view::stored_node_private(&h.store, &node_doc()).await,
+        "premise: the page is private"
+    );
+    let before = (
+        h.store.encode_state(&node_doc()).await.unwrap(),
+        versions(&h).await,
+    );
+    let mut rx = register_session(&h.bc, 902);
+    h.bc.lock().unwrap().add_event_sub(902, "*");
+
+    for (who, epoch) in [(&k.carol, ce), (&k.bob, be)] {
+        let r = h.call(who.bearer(), request(who, epoch, 1, 3, now())).await;
+        assert_eq!(
+            error_kind(&r),
+            "node_not_in_kb",
+            "{}: {:?}",
+            who.fp,
+            r.error
+        );
+    }
+    assert_eq!(
+        (
+            h.store.encode_state(&node_doc()).await.unwrap(),
+            versions(&h).await
+        ),
+        before,
+        "nothing written"
+    );
+    while let Ok(ev) = rx.try_recv() {
+        let ev = serde_json::to_string(&ev).unwrap();
+        assert!(!ev.contains(PAGE), "nothing relayed about it: {ev}");
+    }
+}

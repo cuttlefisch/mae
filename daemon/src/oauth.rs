@@ -1254,10 +1254,7 @@ pub(crate) async fn route_authenticated_request(
     }
 }
 
-/// One authenticated method's answer, by family: `kb/review.*` (ADR-113 E9,
-/// for any bearer principal the KB admits; the module applies its own
-/// gate), the history reads (ADR-116 D7, gated as on `/ws`), else
-/// `kb/query.*`.
+/// One authenticated method's answer ([`mae_daemon::https_rpc::answer`]).
 async fn answer_rpc(
     method: &str,
     params: &serde_json::Value,
@@ -1265,24 +1262,7 @@ async fn answer_rpc(
     principal: &ValidatedPrincipal,
     limits: mae_daemon::kb_query::KbQueryLimits,
 ) -> Result<serde_json::Value, mae_mcp::protocol::McpError> {
-    if mae_daemon::review::is_review_method(method) {
-        return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
-    }
-    let caller = mae_daemon::collab_handler::Caller::signed_in(principal);
-    // ADR-125 D5: purge here only, where the sign-in's claims were verified
-    if mae_daemon::node_bin_purge::METHODS.contains(&method) {
-        return mae_daemon::node_bin_purge::dispatch(method, params, store, principal).await;
-    }
-    if mae_daemon::node_bin_reads::METHODS.contains(&method) {
-        let hub = mae_sync::kb::Transport::Hub;
-        return mae_daemon::node_bin_reads::dispatch(method, params, store, caller, hub).await;
-    }
-    if let Some(read) =
-        mae_daemon::collab_handler::history_https_read(method, params, store, caller).await
-    {
-        return read;
-    }
-    mae_daemon::kb_query::dispatch(method, params, store, caller, limits).await
+    mae_daemon::https_rpc::answer(method, params, store, principal, limits).await
 }
 
 /// `kb/query.capabilities` with `home_node`: the node the operator declared

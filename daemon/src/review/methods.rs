@@ -304,6 +304,8 @@ pub(super) async fn withdraw(
     let request_id = required_str(params, "request_id")?.to_string();
     let reason = required_text(params, "reason")?.to_string();
     within_bytes("reason", &reason, MAX_REASON_BYTES)?;
+    // A request holding a private note answers as one that does not exist.
+    super::acts::members_of(store, kb_id, &request_id).await?;
     // E2: a listed approver who is a person and an author of no member may
     // withdraw too; anyone else gets the requester's refusal.
     let approver =

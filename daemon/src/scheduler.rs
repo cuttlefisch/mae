@@ -483,6 +483,13 @@ impl DaemonScheduler {
                     &backend,
                     &self.config.enrichment,
                     fence.as_ref(),
+                    collab_id
+                        .as_deref()
+                        .zip(doc_store.as_deref())
+                        .map(|(kb_id, ds)| crate::enrichment::SharedAs {
+                            doc_store: ds,
+                            kb_id,
+                        }),
                 )
                 .await;
                 if result.residency_blocked {

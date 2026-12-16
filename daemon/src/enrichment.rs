@@ -101,7 +101,55 @@ pub struct SweepResult {
     pub cache_hits: usize,
     pub newly_embedded: usize,
     pub residency_blocked: bool,
+    /// Nodes kept back because they are private (or could not be read to
+    /// tell): their content never reached the backend.
+    pub private_kept_back: usize,
     pub errors: Vec<String>,
+}
+
+/// The KB as the daemon's collab store knows it, for a KB shared through it:
+/// the store's own verdict on a private note, which the projection can trail.
+#[derive(Clone, Copy)]
+pub struct SharedAs<'a> {
+    pub doc_store: &'a mae_daemon::doc_store::DocStore,
+    pub kb_id: &'a str,
+}
+
+/// The targets that may leave for the embedding backend. A node is kept
+/// back if its projected fields mark it private, if it cannot be read to
+/// tell, or if the daemon's store withholds it (a write that just marked it
+/// private may not be projected yet). This is the one point where a node's
+/// content is chosen to leave the daemon.
+async fn without_private(
+    store: &Arc<CozoKbStore>,
+    shared: Option<SharedAs<'_>>,
+    targets: Vec<EnrichmentTarget>,
+) -> (Vec<EnrichmentTarget>, usize) {
+    let total = targets.len();
+    let s = Arc::clone(store);
+    let open = tokio::task::spawn_blocking(move || {
+        use mae_kb::store::KbStore;
+        targets
+            .into_iter()
+            .filter(|t| {
+                matches!(s.get_node(&t.node_id),
+                    Ok(Some(node)) if !mae_kb::privacy::is_private(&node))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    let mut kept = Vec::with_capacity(open.len());
+    for t in open {
+        match shared {
+            Some(k)
+                if mae_daemon::private_view::is_withheld(k.doc_store, k.kb_id, &t.node_id)
+                    .await => {}
+            _ => kept.push(t),
+        }
+    }
+    let held = total - kept.len();
+    (kept, held)
 }
 
 /// Run one full enrichment sweep of `store`: plan (blocking) → embed in
@@ -117,6 +165,7 @@ pub async fn run_enrichment_sweep(
     backend: &dyn EmbedBackend,
     cfg: &EnrichmentConfig,
     fence: &dyn LeaseFence,
+    shared: Option<SharedAs<'_>>,
 ) -> SweepResult {
     let mut result = SweepResult::default();
 
@@ -143,12 +192,14 @@ pub async fn run_enrichment_sweep(
     result.residency_blocked = plan.residency_blocked;
     result.errors.extend(plan.errors);
 
-    if plan.targets.is_empty() {
+    let (targets, held) = without_private(&store, shared, plan.targets).await;
+    result.private_kept_back = held;
+    if targets.is_empty() {
         return result;
     }
 
-    let mut embedded: Vec<(String, String, Vec<f32>)> = Vec::with_capacity(plan.targets.len());
-    for batch in plan.targets.chunks(cfg.batch_size.max(1)) {
+    let mut embedded: Vec<(String, String, Vec<f32>)> = Vec::with_capacity(targets.len());
+    for batch in targets.chunks(cfg.batch_size.max(1)) {
         let inputs: Vec<String> = batch.iter().map(|t| t.body.clone()).collect();
         match backend.embed(&cfg.model, &inputs).await {
             Ok(vecs) => {
@@ -292,6 +343,7 @@ mod tests {
             &backend,
             &test_cfg(),
             &NoFence,
+            None,
         )
         .await;
 
@@ -313,6 +365,7 @@ mod tests {
             &backend2,
             &test_cfg(),
             &NoFence,
+            None,
         )
         .await;
         assert_eq!(result2.cache_hits, 2);
@@ -345,6 +398,7 @@ mod tests {
             &backend,
             &cfg,
             &NoFence,
+            None,
         )
         .await;
 
@@ -368,6 +422,7 @@ mod tests {
             &backend2,
             &cfg,
             &NoFence,
+            None,
         )
         .await;
         assert_eq!(result2.cache_hits, 2, "n:1 and n:3 must not be re-embedded");
@@ -375,6 +430,117 @@ mod tests {
             result2.newly_embedded, 1,
             "only n:2 (previously failed) is embedded on resume"
         );
+    }
+
+    const CANARY: &str = "zq7enrichcanary private body";
+
+    fn insert_tagged(store: &CozoKbStore, id: &str, body: &str, tags: &[&str]) {
+        use mae_kb::store::KbStore;
+        use mae_kb::{Node, NodeKind};
+        let mut node = Node::new(id, id, NodeKind::Note, body);
+        node.tags = tags.iter().map(|t| t.to_string()).collect();
+        store.insert_node(&node).unwrap();
+    }
+
+    fn sent(backend: &CountingBackend) -> Vec<String> {
+        backend.embedded_inputs.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_private_note_never_reaches_the_backend() {
+        let store = make_store();
+        insert_tagged(&store, "n:private", CANARY, &["private"]);
+        insert(&store, "n:open", "open body");
+
+        let backend = CountingBackend::new();
+        let result = run_enrichment_sweep(
+            Arc::clone(&store),
+            AiResidency::Open,
+            &backend,
+            &test_cfg(),
+            &NoFence,
+            None,
+        )
+        .await;
+
+        let sent = sent(&backend);
+        assert!(
+            sent.iter().any(|b| b == "open body"),
+            "the open note is sent: {sent:?}"
+        );
+        assert!(
+            !sent.iter().any(|b| b.contains("zq7enrichcanary")),
+            "{sent:?}"
+        );
+        assert_eq!(result.private_kept_back, 1);
+    }
+
+    /// One sweep of a projection holding `n:lag` (the canary, projected
+    /// public) and `n:open`: what reached the backend, and how many were kept
+    /// back.
+    async fn sweep(shared: Option<SharedAs<'_>>) -> (Vec<String>, usize) {
+        let store = make_store();
+        insert(&store, "n:lag", CANARY);
+        insert(&store, "n:open", "open body");
+        let backend = CountingBackend::new();
+        let r = run_enrichment_sweep(
+            store,
+            AiResidency::Open,
+            &backend,
+            &test_cfg(),
+            &NoFence,
+            shared,
+        )
+        .await;
+        (sent(&backend), r.private_kept_back)
+    }
+
+    /// The projection can trail the store: a note a write has just made
+    /// private, projected as public still, is kept back on the store's word.
+    #[tokio::test]
+    async fn a_note_the_store_withholds_is_kept_back_before_it_is_projected() {
+        use mae_daemon::doc_editors::Attribution;
+        use mae_daemon::doc_store::DocStore;
+        use mae_daemon::storage::SqliteBackend;
+        use mae_sync::kb::{KbCollectionDoc, KbNodeDoc};
+
+        let docs = DocStore::new(Arc::new(SqliteBackend::open_memory().unwrap()), 500);
+        let mut coll = KbCollectionDoc::new("kb", "owner");
+        coll.add_node("n:lag", "T");
+        coll.add_node("n:open", "T");
+        let by = Attribution::Principal("owner");
+        docs.apply_update("kbc:kb", &coll.encode_state(), None, by)
+            .await
+            .unwrap();
+        for (id, tags) in [("n:lag", vec!["private".to_string()]), ("n:open", vec![])] {
+            let node = KbNodeDoc::new(id, id, "body\n", &tags);
+            let name = mae_sync::kb_node_doc_name("kb", id);
+            docs.apply_update(&name, &node.encode_state(), None, by)
+                .await
+                .unwrap();
+        }
+        let shared = SharedAs {
+            doc_store: &docs,
+            kb_id: "kb",
+        };
+
+        // Premise: the projection alone would send it.
+        let (alone, _) = sweep(None).await;
+        assert!(
+            alone.iter().any(|b| b.contains("zq7enrichcanary")),
+            "{alone:?}"
+        );
+
+        let (sent, held) = sweep(Some(shared)).await;
+        assert!(
+            !sent.iter().any(|b| b.contains("zq7enrichcanary")),
+            "{sent:?}"
+        );
+        assert!(
+            sent.iter().any(|b| b == "open body"),
+            "the open note is sent: {sent:?}"
+        );
+        assert_eq!(held, 1);
     }
 
     #[tokio::test]
@@ -392,6 +558,7 @@ mod tests {
                 ..test_cfg()
             },
             &NoFence,
+            None,
         )
         .await;
 
@@ -414,6 +581,7 @@ mod tests {
             &backend,
             &test_cfg(),
             &NoFence,
+            None,
         )
         .await;
         assert_eq!(result.nodes_scanned, 0);
@@ -452,6 +620,7 @@ mod tests {
             &backend,
             &test_cfg(),
             &RejectingFence,
+            None,
         )
         .await;
 

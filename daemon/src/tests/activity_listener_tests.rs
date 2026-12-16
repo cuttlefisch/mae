@@ -456,11 +456,10 @@ async fn every_route_and_method_yields_exactly_one_classified_event() {
             check(&mut seen, format!("{m} {path}"), recorded, h.bodies());
         }
     }
-    let methods = mae_daemon::kb_query::METHODS
+    let methods = mae_daemon::private_view::HTTP_METHOD_LISTS
         .iter()
-        .chain(mae_daemon::review::METHODS)
-        .chain(mae_daemon::node_bin_reads::METHODS)
-        .chain(mae_daemon::node_bin_purge::METHODS);
+        .copied()
+        .flatten();
     for method in methods {
         let kind = classify_method(method).unwrap_or_else(|| panic!("{method} is not classed"));
         let params = json!({"kb_id": "kb-a", "node_id": "n1", "query": "Title"});
@@ -479,9 +478,16 @@ async fn every_route_and_method_yields_exactly_one_classified_event() {
 
 /// The dispatchers' own match arms and their `METHODS` lists agree, both
 /// ways: a method added to a dispatcher without its list (and so without a
-/// class) fails here.
+/// class) fails here. The lists checked are the listener's own
+/// (`private_view::HTTP_METHOD_LISTS`): a list added there without its
+/// dispatcher here fails too.
 #[test]
 fn the_method_lists_are_the_dispatchers_own_arms() {
+    assert_eq!(
+        mae_daemon::private_view::HTTP_METHOD_LISTS.len(),
+        5,
+        "a list added: check its arms below"
+    );
     for (src, list, prefix) in [
         (
             include_str!("../kb_query.rs"),
@@ -502,6 +508,11 @@ fn the_method_lists_are_the_dispatchers_own_arms() {
             include_str!("../node_bin_purge.rs"),
             mae_daemon::node_bin_purge::METHODS,
             "kb/bin.",
+        ),
+        (
+            include_str!("../collab_handler/kb_history.rs"),
+            mae_daemon::collab_handler::HISTORY_HTTPS_READS,
+            "kb/history.",
         ),
     ] {
         let mut arms: Vec<String> = Vec::new();
