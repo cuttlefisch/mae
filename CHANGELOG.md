@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.322] - 2026-12-16
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.321 ([9d9c478](https://github.com/cuttlefisch/mae/commit/9d9c478ce75182f0bccd59a9d85411473ba09916))
+
+### Sync
+
+- Pin that deleted text is not in a node's served state ([465ac4d](https://github.com/cuttlefisch/mae/commit/465ac4d89b9908d8aa84a14aa24ad49aa25683f9))
+
 ## [0.14.320] - 2026-12-16
 
 
