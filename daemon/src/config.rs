@@ -994,6 +994,21 @@ mod tests {
         assert!(DaemonConfig::load_from(dir.path()).is_err(), "unreadable");
     }
 
+    /// Every daemon configuration the repository ships loads: a config that
+    /// does not parse now refuses to run, so a shipped example that had been
+    /// silently defaulting would now stop the daemon it configures.
+    #[test]
+    fn every_shipped_daemon_config_loads() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
+        for name in ["daemon-config.toml", "daemon-instance-config.toml"] {
+            let path = assets.join(name);
+            assert!(path.exists(), "{name}: the control, the file is there");
+            if let Err(e) = DaemonConfig::load_from(&path) {
+                panic!("{name}: {e}");
+            }
+        }
+    }
+
     #[test]
     fn default_config_has_reasonable_values() {
         let config = DaemonConfig::default();
