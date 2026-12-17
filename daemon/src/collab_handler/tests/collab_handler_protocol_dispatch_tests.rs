@@ -431,3 +431,69 @@ async fn notification_for_unknown_method_is_silently_dropped() {
     // Should not panic or error — just log and return.
     handle_doc_notification(msg, &store, &bc, 1, &mut session_docs).await;
 }
+
+/// A `kb/share` re-share MERGES each node onto the daemon's copy (ADR-020
+/// B-12), so an owner re-sending a stale replica keeps an edit another writer
+/// made since. The wholesale replace (`share_doc`) is only for a node's first
+/// share, a rebirth or a reseal: see `doc_store_d2_writers_tests`.
+#[tokio::test]
+async fn a_reshare_of_a_stale_replica_keeps_another_writers_edit() {
+    let store = test_doc_store();
+    let bc = test_broadcaster();
+    let node_doc = mae_sync::kb_node_doc_name("testkb", "n1");
+    let mut alice = mae_sync::kb::KbNodeDoc::new_with_client_id("n1", "T", "alice's text", &[], 1);
+    let mut coll = KbCollectionDoc::new("testkb", "alice");
+    coll.add_node("n1", "T");
+    let share = |id: u64, node: &[u8]| {
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "kb/share",
+            "params": {
+                "kb_id": "testkb", "name": "testkb",
+                "collection_state": update_to_base64(&coll.encode_state()),
+                "nodes": [{"id": "n1", "state": update_to_base64(node)}]
+            }
+        })
+        .to_string()
+    };
+    let now = std::time::Instant::now();
+    handle_doc_request(
+        &share(1, &alice.encode_state()),
+        &store,
+        &bc,
+        now,
+        0,
+        &mut HashSet::new(),
+    )
+    .await;
+
+    let (state, _) = store.state_with_high_water(&node_doc).await.unwrap();
+    let mut bob = mae_sync::kb::KbNodeDoc::from_bytes_with_client_id(&state, 2).unwrap();
+    let edit = bob.set_body("bob's edit");
+    store
+        .apply_update(
+            &node_doc,
+            &edit,
+            None,
+            crate::doc_editors::Attribution::Principal("SHA256:bob"),
+        )
+        .await
+        .unwrap();
+
+    // Alice's replica never saw Bob's edit; she changes her title on it, so
+    // the re-share is shown to land (merged) rather than be refused.
+    let _ = alice.set_title("alice's new title");
+    handle_doc_request(
+        &share(2, &alice.encode_state()),
+        &store,
+        &bc,
+        now,
+        0,
+        &mut HashSet::new(),
+    )
+    .await;
+
+    let (state, _) = store.state_with_high_water(&node_doc).await.unwrap();
+    let node = mae_sync::kb::KbNodeDoc::from_bytes(&state).unwrap();
+    assert_eq!(node.body(), "bob's edit");
+    assert_eq!(node.title(), "alice's new title");
+}

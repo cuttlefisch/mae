@@ -388,3 +388,42 @@ async fn append_op(
     )
     .await;
 }
+
+/// `kb/node_update` with `reseal` keeps no version of the readable node it
+/// purges (#171, ADR-116 A5), also before this daemon reads the KB as E2E.
+/// The control: a signed rebirth over the same node keeps one.
+#[tokio::test]
+async fn a_reseal_over_the_wire_keeps_no_version_and_a_rebirth_keeps_one() {
+    for (reseal, kept) in [(true, 0), (false, 1)] {
+        let store = test_doc_store();
+        let bc = test_broadcaster();
+        let mut docs = HashSet::new();
+        let (owner, owner_fp) = anchored_kb_with_node(&store, &bc, &mut docs).await;
+        let node = grown_node();
+        let name = mae_sync::kb_node_doc_name("kb1", "concept:n");
+        let by = crate::doc_editors::Attribution::Principal(&owner_fp);
+        store
+            .apply_update(&name, &node.encode_state(), None, by)
+            .await
+            .unwrap();
+        let msg = if reseal {
+            let key = mae_sync::content_crypto::ContentKey::generate();
+            let sealed = mae_sync::op_set::seal_op(&[], &key, &node.encode_state(), 7);
+            let mut msg = rebirth_msg(&sealed.unwrap().1);
+            let params = msg["params"].as_object_mut().unwrap();
+            params.remove("rebirth");
+            params.insert("reseal".into(), true.into());
+            msg
+        } else {
+            // The owner's own client at this epoch: the fence refuses any other.
+            let client = mae_sync::kb::derive_kb_client_id(&owner_fp, 0);
+            let reborn = node.reborn(client).unwrap();
+            append_rebirth_op(&store, &bc, &owner, &owner_fp, &reborn, &mut docs).await;
+            rebirth_msg(&reborn.encode_state())
+        };
+        let resp = dispatch_as(&store, &bc, Some("owner"), Some(&owner_fp), msg, &mut docs).await;
+        assert!(format!("{resp:?}").contains("applied"), "{resp:?}");
+        let h = store.history_list("kb1", "concept:n").await.unwrap();
+        assert_eq!(h.len(), kept, "reseal={reseal}");
+    }
+}
