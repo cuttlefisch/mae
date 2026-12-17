@@ -318,6 +318,7 @@ fn build_kb_section(editor: &Editor) -> serde_json::Value {
             "suppressed_timebox": ws.suppressed_timebox,
             "events_suppressed": ws.events_suppressed,
             "events_unreadable": ws.events_unreadable,
+            "rescans_needed": ws.rescans_needed,
             "reimports_total": ws.reimports_total,
             "errors": ws.errors,
             "last_drain_us": ws.last_drain_us,
