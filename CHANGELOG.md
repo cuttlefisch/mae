@@ -2,10 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.332] - 2026-12-21
+
+
+
+
+### Kb
+
+- A node version keeps the node's properties ([21b778c](https://github.com/cuttlefisch/mae/commit/21b778c9ce4896c7c532ee7fa981a4dddea1525b))
+- Pin the edges of restoring a version's properties ([54866d6](https://github.com/cuttlefisch/mae/commit/54866d67eb944f711f60380270c4af7e07943280))
+- Restore reads and checks a version in its own function ([90bd918](https://github.com/cuttlefisch/mae/commit/90bd918fb49620d6468838cd9abf1ce30e73e139))
+
 ## [0.14.331] - 2026-12-21
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.331 ([85665d6](https://github.com/cuttlefisch/mae/commit/85665d6f9d200b8376798125ecd8f7e2868b24a3))
 
 ### Daemon
 
