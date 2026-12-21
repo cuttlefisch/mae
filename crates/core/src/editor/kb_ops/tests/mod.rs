@@ -89,3 +89,10 @@ pub(crate) fn with_production_kb_layout(editor: &mut Editor) {
     let data = editor.mae_data_dir().expect("with_test_dirs first");
     editor.kb.data_dir = Some(mae_kb::data_dir::KbDataDir::new(&data).expect("kb data dir"));
 }
+
+/// How long a test waits for a file-watcher event before calling it lost. A
+/// wait returns as soon as its event lands, so this bound costs a passing run
+/// nothing: it decides only how long a failing one takes, and it must tell a
+/// late event from a lost one. 3 and 5 s failed on a loaded Windows runner
+/// (22/12: the same job ran another test for 379 s) with the event only late.
+pub(super) const WATCHER_EVENT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);

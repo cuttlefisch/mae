@@ -280,7 +280,7 @@ fn external_registry_change_adopts_new_instance() {
     .unwrap();
 
     // Poll: the external change must get adopted (notify is async).
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     let mut adopted = false;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_registry_watch();

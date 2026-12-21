@@ -629,7 +629,7 @@ fn registered_with_live_watcher(editor: &mut Editor, dir: &std::path::Path) -> S
 /// Drain until `done` or a wall-clock deadline — never a fixed sleep, whose
 /// duration depends on machine load (#769).
 fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_watchers();
         if done(editor) {
