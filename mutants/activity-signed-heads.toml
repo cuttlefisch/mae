@@ -104,3 +104,77 @@ file = "daemon/src/activity/store.rs"
 find = '''        st.bind((3, &signed.sig[..]))?;
         st.next()?;'''
 replace = '''        st.bind((3, &signed.sig[..]))?;'''
+
+[[mutant]]
+id = "activity-signed-heads/head-failure-fails-the-batch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_that_cannot_be_stored_never_fails_the_events)"
+ref = "a head that cannot be stored is undone alone; the events commit without it"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''            self.conn.execute("RELEASE head")?;
+        }
+        Ok(signed)'''
+replace = '''            self.conn.execute("RELEASE head")?;
+        }
+        signed.map(Ok)'''
+
+[[mutant]]
+id = "activity-signed-heads/failed-head-not-due-again"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_that_cannot_be_stored_never_fails_the_events)"
+ref = "after a failed head, the next batch tries again, whatever the interval"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''                            h.last_check_us = None;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/heads-delete-guard-loosened"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_heads_are_append_only)"
+ref = "a head may be deleted only once both chains' anchors have passed it"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''WHEN (SELECT count(*) FROM anchors) < 2
+  OR OLD.gseq'''
+replace = '''WHEN OLD.gseq'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-unbounded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unsigned_tail_past_twice_the_interval_is_not_verified)"
+ref = "a stored tail past twice the head interval is not verified"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''    (gap_us > limit_us).then(|| VerifyError::UnsignedTail {'''
+replace = '''    (false && gap_us > limit_us).then(|| VerifyError::UnsignedTail {'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-exits-as-a-failure"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(verify_exit_codes_tell_a_failure_from_no_verdict) | test(an_unsigned_tail_past_twice_the_interval_is_not_verified)"
+ref = "verify exits 3, not verified, for an unsigned tail; 1 is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''        Err(VerifyError::UnsignedTail { .. }) => NOT_VERIFIED,
+'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/status-omits-head-lines-lost"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_status_reports_what_the_copies_failed_to_write)"
+ref = "activity status reads the head lines lost"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''            "head_lines_lost": self.head_lines_lost,
+'''
+replace = ''''''

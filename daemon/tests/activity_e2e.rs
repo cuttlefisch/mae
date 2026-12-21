@@ -154,6 +154,10 @@ async fn assert_unhealthy(d: &Daemon) {
         "queue_depth",
         "last_commit_age_ms",
         "last_head_age_s",
+        "heads_failed",
+        "head_lines_lost",
+        "json_lines_failed",
+        "json_lines_dropped",
     ] {
         assert!(s.get(k).is_some(), "status lacks {k}: {s}");
     }

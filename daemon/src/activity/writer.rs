@@ -76,6 +76,41 @@ pub struct Status {
     /// and always without a key (D13's `last_head_age_s`).
     pub last_head_age_s: Option<u64>,
     pub tips: Option<(Tip, Tip)>,
+    /// Batches whose head could not be signed or stored: each committed its
+    /// events without one, and the next batch tried again.
+    pub heads_failed: u64,
+    /// Head lines lost to a failing or stalled stdout (D13).
+    pub head_lines_lost: u64,
+    /// Committed events the JSON-lines sink failed to write.
+    pub json_lines_failed: u64,
+    /// Committed events dropped from the JSON-lines stream, its queue full.
+    pub json_lines_dropped: u64,
+}
+
+impl Status {
+    /// `activity status --json`'s object (D13's fields and the counters
+    /// beside them), less `enabled`, which the caller knows.
+    pub fn to_value(&self) -> serde_json::Value {
+        let tip = |t: Option<&Tip>| match t {
+            Some(t) => serde_json::json!({"seq": t.seq, "entry_hash": t.entry_hash}),
+            None => serde_json::json!({"seq": null, "entry_hash": null}),
+        };
+        serde_json::json!({
+            "healthy": self.healthy,
+            "unavailable_total": self.unavailable_total,
+            "queue_depth": self.queue_depth,
+            "last_commit_age_ms": self.last_commit_age_ms,
+            "last_head_age_s": self.last_head_age_s,
+            "heads_failed": self.heads_failed,
+            "head_lines_lost": self.head_lines_lost,
+            "json_lines_failed": self.json_lines_failed,
+            "json_lines_dropped": self.json_lines_dropped,
+            "chains": {
+                "long": tip(self.tips.as_ref().map(|t| &t.0)),
+                "short": tip(self.tips.as_ref().map(|t| &t.1)),
+            },
+        })
+    }
 }
 
 /// What the writer signs heads with (D7) and where their lines go (D13).
@@ -99,6 +134,9 @@ pub fn head_due(
 
 /// D13's log message when the record runs with no key to sign its heads.
 pub const LOG_UNSIGNED: &str = "activity_record_unsigned";
+/// The log message when a due head could not be signed or stored: the
+/// events committed without it, and `heads_failed` counts each batch.
+pub const LOG_HEAD_FAILED: &str = "activity_record_head_failed";
 
 /// The writer's signing state: what it signs with, where the lines go, and
 /// what it last signed and printed.
@@ -106,7 +144,8 @@ struct HeadState {
     identity: Arc<mae_mcp::identity::Identity>,
     lines: LineTx,
     interval_secs: u64,
-    /// When a head was last due and checked; `None` before the first batch.
+    /// When a head was last due and checked; `None` before the first batch,
+    /// and after a head that failed, so the next batch is due.
     last_check_us: Option<i64>,
     /// The tips the last printed lines named; `None` before the first head.
     printed: Option<(Tip, Tip)>,
@@ -147,6 +186,10 @@ struct Shared {
     /// Head lines that could not be written or were dropped (D13). Each head
     /// is still in the record and its export.
     head_lines_lost: AtomicU64,
+    /// Batches committed without the head that was due ([`Status::heads_failed`]).
+    heads_failed: AtomicU64,
+    /// Set while heads fail, so the failure is logged once per streak.
+    head_failing: AtomicBool,
     /// Committed events the JSON-lines sink could not write.
     json_lines_failed: AtomicU64,
     /// Committed events not handed to the JSON-lines sink because its queue
@@ -464,6 +507,10 @@ impl ActivityRecord {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
+            heads_failed: self.shared.heads_failed.load(Ordering::SeqCst),
+            head_lines_lost: self.head_lines_lost(),
+            json_lines_failed: self.json_lines_failed(),
+            json_lines_dropped: self.json_lines_dropped(),
         }
     }
 
@@ -744,8 +791,10 @@ fn run_writer(
 /// Commit `batch`, retrying until it commits, with a growing pause. At stop,
 /// a batch that still fails after a few tries is given up and its waiters
 /// are told so. When a head is due (D7), it is signed in the same
-/// transaction; a tick with nothing to commit and no head due touches
-/// nothing, and a tick that fails is not retried (the next one tries again).
+/// transaction, and a head that fails never fails the batch: the events
+/// commit without it and the next batch tries again. A tick with nothing to
+/// commit and no head due touches nothing, and a tick that fails is not
+/// retried (the next one tries again).
 fn commit_batch(
     db: &mut Option<ActivityDb>,
     path: &Path,
@@ -799,9 +848,19 @@ fn commit_batch(
                 }
                 answer(shared, batch, true);
                 if let Some(h) = heads.as_mut().filter(|_| signer.is_some()) {
-                    h.last_check_us = Some(now);
-                    if let Some(signed) = head {
-                        printed_head(h, &signed, stopping, shared);
+                    match head {
+                        Ok(head) => {
+                            h.last_check_us = Some(now);
+                            head_signed(shared);
+                            if let Some(signed) = head {
+                                printed_head(h, &signed, stopping, shared);
+                            }
+                        }
+                        // Due again at once: the next batch or tick tries.
+                        Err(e) => {
+                            h.last_check_us = None;
+                            head_failed(shared, &e.to_string());
+                        }
                     }
                 }
                 return;
@@ -820,6 +879,26 @@ fn commit_batch(
                 pause = (pause * 2).min(Duration::from_secs(1));
             }
         }
+    }
+}
+
+/// A head that was due could not be signed or stored; its batch committed
+/// without it. Counted, and logged once per streak of failures.
+fn head_failed(shared: &Shared, why: &str) {
+    shared.heads_failed.fetch_add(1, Ordering::SeqCst);
+    if !shared.head_failing.swap(true, Ordering::SeqCst) {
+        tracing::error!(
+            reason = %why,
+            "{LOG_HEAD_FAILED}: events are committed without a head until one can be signed"
+        );
+    }
+}
+
+/// A due head was checked and stored (or nothing needed one): a failing
+/// streak ends, logged once.
+fn head_signed(shared: &Shared) {
+    if shared.head_failing.swap(false, Ordering::SeqCst) {
+        tracing::info!("activity record: heads are signed again");
     }
 }
 

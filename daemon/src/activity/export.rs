@@ -220,9 +220,22 @@ fn anchor_line(a: &Anchor) -> Value {
 /// `gseq`; a missing range is reported as a range).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyError {
-    At { gseq: u64, why: String },
-    Missing { from: u64, to: u64 },
+    At {
+        gseq: u64,
+        why: String,
+    },
+    Missing {
+        from: u64,
+        to: u64,
+    },
     File(String),
+    /// Events no signed head covers, past what D7 accepts: not shown to be
+    /// tampered with, and not verified either ([`NOT_VERIFIED`]).
+    UnsignedTail {
+        after_gseq: u64,
+        to_gseq: u64,
+        why: String,
+    },
 }
 
 impl std::fmt::Display for VerifyError {
@@ -231,6 +244,15 @@ impl std::fmt::Display for VerifyError {
             VerifyError::At { gseq, why } => write!(f, "gseq {gseq}: {why}"),
             VerifyError::Missing { from, to } => write!(f, "gseq {from}..={to} are missing"),
             VerifyError::File(why) => f.write_str(why),
+            VerifyError::UnsignedTail {
+                after_gseq,
+                to_gseq,
+                why,
+            } => write!(
+                f,
+                "gseq {}..={to_gseq} are covered by no signed head: {why}",
+                after_gseq + 1
+            ),
         }
     }
 }
@@ -246,6 +268,74 @@ pub struct Verified {
     /// Signed heads checked under the given key.
     pub heads: u64,
     pub last_head_gseq: Option<u64>,
+    /// The latest head's `signed_at`, unix milliseconds.
+    pub last_head_at_ms: Option<i64>,
+    /// The newest `at` among the events after the latest head, unix
+    /// microseconds: `None` when every event is covered, or none has a body.
+    pub tail_at_us: Option<i64>,
+}
+
+/// `activity verify`'s exit codes, part of the operator contract.
+pub const VERIFIED: i32 = 0;
+/// A chain is broken, a row or a head fails, or a kept head disagrees.
+pub const VERIFY_FAILED: i32 = 1;
+/// The command was not understood.
+pub const VERIFY_USAGE: i32 = 2;
+/// Nothing failed, and the record is not verified either: no key was given,
+/// or events lie past what a signed head covers ([`unsigned_tail`]).
+pub const NOT_VERIFIED: i32 = 3;
+
+/// The exit code for a verification's result, `keyed` when its heads were
+/// checked under a key.
+pub fn exit_code(r: &Result<Verified, VerifyError>, keyed: bool) -> i32 {
+    match r {
+        Err(VerifyError::UnsignedTail { .. }) => NOT_VERIFIED,
+        Err(_) => VERIFY_FAILED,
+        Ok(_) if !keyed => NOT_VERIFIED,
+        Ok(_) => VERIFIED,
+    }
+}
+
+/// What the stored record's unsigned tail is measured against: the head
+/// interval it was written under, and the verifier's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub interval_secs: u64,
+    pub now_us: i64,
+}
+
+/// The events after the latest head, when they lie past what D7 accepts.
+///
+/// D7 accepts one interval and a batch of events on the chain's word alone:
+/// the running writer signs a head within that, and at a clean stop. So a
+/// tail is refused once the latest head is more than twice the interval
+/// older than the newest of the tail's own `at` and the verifier's clock.
+/// The head's time is signed; an `at` is not, and the clock is the
+/// verifier's, so a tail rewritten with young times still ages. A daemon
+/// that stopped without its shutdown head leaves such a tail too: not
+/// verified, which is what it is. An old head with nothing after it is an
+/// idle record, and passes.
+pub fn unsigned_tail(v: &Verified, w: Window) -> Option<VerifyError> {
+    let after = v.last_head_gseq?;
+    if after >= v.last_gseq {
+        return None;
+    }
+    let limit_us = i64::try_from(w.interval_secs.saturating_mul(2_000_000)).unwrap_or(i64::MAX);
+    let head_us = v
+        .last_head_at_ms
+        .map_or(i64::MIN, |ms| ms.saturating_mul(1000));
+    let newest = v.tail_at_us.map_or(w.now_us, |at| at.max(w.now_us));
+    let gap_us = newest.saturating_sub(head_us);
+    (gap_us > limit_us).then(|| VerifyError::UnsignedTail {
+        after_gseq: after,
+        to_gseq: v.last_gseq,
+        why: format!(
+            "the latest head is {}s older than the newest of their times and now, past twice \
+             head_interval_secs ({}s)",
+            gap_us / 1_000_000,
+            limit_us / 1_000_000
+        ),
+    })
 }
 
 /// What heads are checked against (D8): `key` and `kept` come from outside
@@ -354,7 +444,8 @@ impl Verifier {
             return Err(at("prev_hash is not the previous entry_hash".into()));
         }
         if let Some(body) = item.body {
-            check_body(&link, body).map_err(at)?;
+            let event_at = check_body(&link, body).map_err(at)?;
+            self.done.tail_at_us = self.done.tail_at_us.max(event_at);
             self.done.events += 1;
         } else {
             self.done.omitted += 1;
@@ -410,6 +501,8 @@ impl Verifier {
         }
         self.done.heads += 1;
         self.done.last_head_gseq = Some(h.gseq);
+        self.done.last_head_at_ms = super::head::parse_signed_at(&h.signed_at);
+        self.done.tail_at_us = None;
         Ok(())
     }
 
@@ -431,15 +524,23 @@ impl Verifier {
         }
         if self.key.is_some() {
             match self.done.last_head_gseq {
+                None if self.last_gseq > self.floor => {
+                    return Err(VerifyError::UnsignedTail {
+                        after_gseq: self.floor,
+                        to_gseq: self.last_gseq,
+                        why: "the record holds no signed head to check under the key".into(),
+                    })
+                }
                 None => {
                     return Err(VerifyError::File(
                         "no signed head: the record cannot be checked under the key".into(),
                     ))
                 }
                 Some(g) if final_head && g != self.last_gseq => {
-                    return Err(VerifyError::At {
-                        gseq: g + 1,
-                        why: format!("the events after gseq {g} are covered by no signed head"),
+                    return Err(VerifyError::UnsignedTail {
+                        after_gseq: g,
+                        to_gseq: self.last_gseq,
+                        why: "an export ends at a fresh head, and this one does not".into(),
                     })
                 }
                 Some(_) => {}
@@ -477,8 +578,9 @@ impl Verifier {
 }
 
 /// The body's hash is the link's, and its kind and outcome class it into the
-/// chain the link names.
-fn check_body(link: &Link, body: &[u8]) -> Result<(), String> {
+/// chain the link names. Returns the body's `at`, unix microseconds, when it
+/// reads as one.
+fn check_body(link: &Link, body: &[u8]) -> Result<Option<i64>, String> {
     if chain::body_hash(body) != link.body_hash {
         return Err("body_hash does not match the body".into());
     }
@@ -496,13 +598,13 @@ fn check_body(link: &Link, body: &[u8]) -> Result<(), String> {
     if chain_of(kind, result) != link.chain {
         return Err("the event is not in the chain its kind and outcome class it into".into());
     }
-    Ok(())
+    Ok(v["at"].as_str().and_then(super::parse_at))
 }
 
 /// Verify the stored record itself: every row's chain position, its body,
 /// and its indexed columns against its body (D3); with `keys`, every stored
-/// head where it falls and a kept head. Events after the latest head are the
-/// accepted window (D7), not a failure.
+/// head where it falls and a kept head. Events after the latest head are not
+/// judged here: [`verify_db_within`] holds them to D7's window.
 pub fn verify_db(db: &ActivityDb, keys: Option<Keys<'_>>) -> Result<Verified, VerifyError> {
     let io = |e: super::store::StoreError| VerifyError::File(e.to_string());
     let anchors = db.anchors().map_err(io)?;
@@ -549,6 +651,22 @@ pub fn verify_db(db: &ActivityDb, keys: Option<Keys<'_>>) -> Result<Verified, Ve
         v.push_head(&h.canonical, &h.sig)?;
     }
     v.finish(Some(to), false)
+}
+
+/// [`verify_db`], and with `keys`, the stored record's unsigned tail held to
+/// `window` ([`unsigned_tail`]): what `activity verify` runs.
+pub fn verify_db_within(
+    db: &ActivityDb,
+    keys: Option<Keys<'_>>,
+    window: Window,
+) -> Result<Verified, VerifyError> {
+    let v = verify_db(db, keys)?;
+    if keys.is_some() {
+        if let Some(tail) = unsigned_tail(&v, window) {
+            return Err(tail);
+        }
+    }
+    Ok(v)
 }
 
 /// Verify an export read from `input`, with no daemon configuration or

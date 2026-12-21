@@ -50,6 +50,8 @@ fn append(db: &ActivityDb, from: usize, to: usize, signer: Option<&Identity>) {
             || vec![Entry::of(event(i))],
             sign.map(|s| (s, T0 + i as i64)),
         )
+        .unwrap()
+        .1
         .unwrap();
     }
 }
@@ -247,6 +249,8 @@ fn a_rewritten_and_re_signed_record_passes_key_and_fails_against_a_kept_head() {
     }
     forged_db
         .append_signed(Vec::new, Some((&id, T0 + 99)))
+        .unwrap()
+        .1
         .unwrap();
     let k = key(&id);
     let kept = head::read_kept(&kept_text, &k).unwrap();
@@ -665,4 +669,236 @@ async fn a_daemon_with_no_key_records_and_signs_no_head() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("no signed head"), "{err}");
+    let refused = Err(err);
+    assert_eq!(export::exit_code(&refused, true), export::NOT_VERIFIED);
+}
+
+// --- what a head's failure or absence does ---------------------------------------
+
+/// A head is derived from the events, so a head that cannot be stored (here
+/// SQLite refusing every insert into `heads`, as a full disk or a damaged
+/// table would) never fails or delays them: each batch commits its events and
+/// its request is answered, the record stays healthy, and the failure is
+/// counted. A failed head leaves one due, so the next batch, unforced, tries
+/// again and, the fault cleared, signs over everything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_head_that_cannot_be_stored_never_fails_the_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(super::DB_FILE);
+    let id = Arc::new(Identity::generate("daemon"));
+    let lines = Captured::default();
+    // A batch that waited on its head would be refused at this timeout.
+    let settings = ActivitySettings {
+        commit_timeout_ms: 5_000,
+        ..settings(3600)
+    };
+    let rec = ActivityRecord::start_with(
+        &path,
+        settings,
+        SessionKey::generate(),
+        None,
+        SINK_QUEUE_BATCHES,
+        Some(Signing {
+            identity: Arc::clone(&id),
+            lines: Box::new(lines.clone()) as Sink,
+        }),
+    );
+    rec.commit(read_entry()).await.unwrap();
+    let saboteur = ActivityDb::open(&path).unwrap();
+    saboteur
+        .connection()
+        .execute(
+            "CREATE TRIGGER fail BEFORE INSERT ON heads \
+             BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;",
+        )
+        .unwrap();
+    for _ in 0..3 {
+        rec.set_head_due_for_test();
+        rec.commit(read_entry())
+            .await
+            .expect("the events commit without their head");
+    }
+    let s = rec.status();
+    assert!(s.healthy);
+    assert_eq!((s.heads_failed, s.unavailable_total), (3, 0));
+    let db = ActivityDb::open_read_only(&path).unwrap();
+    assert_eq!(db.last_gseq().unwrap(), 4, "every event is in the record");
+    assert_eq!(db.latest_head().unwrap().unwrap().gseq, 1);
+    saboteur.connection().execute("DROP TRIGGER fail").unwrap();
+    rec.commit(read_entry()).await.unwrap();
+    assert_eq!(db.latest_head().unwrap().unwrap().gseq, 5, "signed again");
+    assert_eq!(rec.status().heads_failed, 3);
+    let k = key(&id);
+    let v = export::verify_db(
+        &db,
+        Some(Keys {
+            key: &k,
+            kept: None,
+        }),
+    )
+    .unwrap();
+    assert_eq!(v.last_head_gseq, Some(v.last_gseq));
+}
+
+/// The heads are append-only, as the events are (D3): an `UPDATE` or a
+/// `DELETE` of a head is refused, so no stray path removes the heads after a
+/// point and leaves the events past it to the chain's word alone. A head may
+/// go only where D9 lets events go: once both chains' anchors have passed it.
+#[test]
+fn the_heads_are_append_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let id = Identity::generate("daemon");
+    append(&db, 0, 3, Some(&id));
+    append(&db, 3, 6, Some(&id));
+    let c = db.connection();
+    let gseqs = |db: &ActivityDb| -> Vec<u64> {
+        db.heads_between(1, 100)
+            .unwrap()
+            .iter()
+            .map(|h| h.gseq)
+            .collect()
+    };
+    assert!(c.execute("DELETE FROM heads WHERE gseq = 6").is_err());
+    assert!(c.execute("DELETE FROM heads").is_err());
+    assert!(c
+        .execute("UPDATE heads SET sig = X'00' WHERE gseq = 3")
+        .is_err());
+    assert!(c
+        .execute("UPDATE heads SET gseq = 7 WHERE gseq = 6")
+        .is_err());
+    assert_eq!(gseqs(&db), [3, 6]);
+    let anchor = |chain: &str, gseq: u64| {
+        c.execute(format!(
+            "INSERT OR REPLACE INTO anchors VALUES ('{chain}', 1, {gseq}, '{}', {gseq})",
+            "0".repeat(64)
+        ))
+        .unwrap()
+    };
+    // One chain's anchor past it is not enough: the head names both.
+    anchor("long", 4);
+    assert!(c.execute("DELETE FROM heads WHERE gseq = 3").is_err());
+    anchor("short", 3);
+    c.execute("DELETE FROM heads WHERE gseq = 3").unwrap();
+    assert!(c.execute("DELETE FROM heads WHERE gseq = 6").is_err());
+    assert_eq!(gseqs(&db), [6]);
+}
+
+/// `event(i)` at `at_us`.
+fn event_at(i: usize, at_us: i64) -> Event {
+    let mut ev = event(i);
+    ev.at_us = at_us;
+    ev
+}
+
+/// D7 accepts the events after the latest head, on the chain's word alone,
+/// for one interval and a batch. Past twice the interval, by the events' own
+/// times or by the verifier's clock, the stored record is not verified: that
+/// tail is what deleting the heads after a point and rewriting the events
+/// past it would leave, with no key. A tail within it passes, and so does an
+/// old head with nothing after it (an idle daemon).
+#[test]
+fn an_unsigned_tail_past_twice_the_interval_is_not_verified() {
+    const S: i64 = 1_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let id = Identity::generate("daemon");
+    let k = key(&id);
+    let keys = Some(Keys {
+        key: &k,
+        kept: None,
+    });
+    let within = |now_us: i64| {
+        let w = export::Window {
+            interval_secs: 10,
+            now_us,
+        };
+        export::verify_db_within(&db, keys, w)
+    };
+    append(&db, 0, 4, Some(&id));
+    for (i, at) in [(4, T0 + 5 * S), (5, T0 + 15 * S)] {
+        db.append(&[Entry::of(event_at(i, at))]).unwrap();
+    }
+    let v = within(T0 + 19 * S).expect("a tail within twice the interval");
+    assert_eq!((v.last_head_gseq, v.last_gseq), (Some(4), 6));
+    assert_eq!(export::exit_code(&Ok(v), true), export::VERIFIED);
+    let late = within(T0 + 21 * S);
+    assert!(
+        matches!(
+            late,
+            Err(export::VerifyError::UnsignedTail {
+                after_gseq: 4,
+                to_gseq: 6,
+                ..
+            })
+        ),
+        "the verifier's clock: {late:?}"
+    );
+    assert_eq!(export::exit_code(&late, true), export::NOT_VERIFIED);
+    // The events' own times, with a clock that has not got there.
+    db.append(&[Entry::of(event_at(6, T0 + 30 * S))]).unwrap();
+    let spread = within(T0 + 19 * S);
+    assert!(
+        matches!(spread, Err(export::VerifyError::UnsignedTail { .. })),
+        "{spread:?}"
+    );
+    // Chain only, without a key: not a failure, and not verified.
+    let w = export::Window {
+        interval_secs: 10,
+        now_us: T0 + 99 * S,
+    };
+    let chain_only = export::verify_db_within(&db, None, w);
+    assert!(chain_only.is_ok());
+    assert_eq!(export::exit_code(&chain_only, false), export::NOT_VERIFIED);
+    // A head over the tail, then a year of nothing: an idle record passes.
+    db.append_signed(Vec::new, Some((&id, T0 + 31 * S)))
+        .unwrap()
+        .1
+        .unwrap();
+    assert!(within(T0 + 365 * 86_400 * S).is_ok());
+    // A head deleted past the guard (the trigger dropped, as only someone
+    // writing the file can) leaves the tail after the one before it.
+    let c = db.connection();
+    c.execute("DROP TRIGGER heads_no_delete").unwrap();
+    c.execute("DELETE FROM heads WHERE gseq = 7").unwrap();
+    assert!(matches!(
+        within(T0 + 32 * S),
+        Err(export::VerifyError::UnsignedTail { after_gseq: 4, .. })
+    ));
+}
+
+/// The verdict's exit codes: 0 verified, 1 a failure, 3 not verified (no
+/// key, or an unsigned tail); 2 is the command's usage error.
+#[test]
+fn verify_exit_codes_tell_a_failure_from_no_verdict() {
+    use export::{exit_code, VerifyError as E};
+    let ok = Ok(export::Verified::default());
+    assert_eq!(
+        (
+            export::VERIFIED,
+            export::VERIFY_FAILED,
+            export::VERIFY_USAGE
+        ),
+        (0, 1, 2)
+    );
+    assert_eq!(export::NOT_VERIFIED, 3);
+    assert_eq!(exit_code(&ok, true), 0);
+    assert_eq!(exit_code(&ok, false), 3);
+    let tail = E::UnsignedTail {
+        after_gseq: 1,
+        to_gseq: 2,
+        why: String::new(),
+    };
+    assert_eq!(exit_code(&Err(tail), true), 3);
+    for e in [
+        E::At {
+            gseq: 1,
+            why: String::new(),
+        },
+        E::Missing { from: 1, to: 2 },
+        E::File(String::new()),
+    ] {
+        assert_eq!(exit_code(&Err(e.clone()), true), 1, "{e}");
+        assert_eq!(exit_code(&Err(e), false), 1);
+    }
 }

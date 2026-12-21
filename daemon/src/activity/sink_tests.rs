@@ -12,7 +12,7 @@ use super::event::*;
 use super::export::{self, Filter};
 use super::session::SessionKey;
 use super::store::{ActivityDb, Entry};
-use super::writer::{ActivityRecord, Sink, SINK_QUEUE_BATCHES};
+use super::writer::{ActivityRecord, Signing, Sink, SINK_QUEUE_BATCHES};
 use super::{ActivitySettings, JsonLines};
 
 /// A sink a test can read back.
@@ -236,4 +236,34 @@ fn json_lines_setting_parses_and_keeps_the_digest_while_off() {
         ..ActivitySettings::default()
     };
     assert_ne!(on.digest(), ActivitySettings::default().digest());
+}
+
+/// What the record's copies failed to write is read where its counters are
+/// (D13): `activity status` carries the head lines lost and the JSON lines
+/// failed and dropped, each as counted, beside the heads that failed.
+#[tokio::test]
+async fn the_status_reports_what_the_copies_failed_to_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(super::DB_FILE);
+    let rec = ActivityRecord::start_with(
+        &path,
+        settings(),
+        SessionKey::generate(),
+        Some(Box::new(Broken) as Sink),
+        SINK_QUEUE_BATCHES,
+        Some(Signing {
+            identity: Arc::new(mae_mcp::identity::Identity::generate("daemon")),
+            lines: Box::new(Broken) as Sink,
+        }),
+    );
+    rec.commit(read_of("kb-alpha")).await.unwrap();
+    rec.commit(read_of("kb-beta")).await.unwrap();
+    // The first batch's head prints a line for each chain, both lost.
+    eventually(|| rec.json_lines_failed() == 2 && rec.head_lines_lost() >= 2).await;
+    let v = rec.status().to_value();
+    assert_eq!(v["json_lines_failed"], 2, "{v}");
+    assert_eq!(v["head_lines_lost"], rec.head_lines_lost(), "{v}");
+    assert_eq!(v["json_lines_dropped"], 0, "{v}");
+    assert_eq!(v["heads_failed"], 0, "{v}");
+    assert_eq!(v["healthy"], true, "{v}");
 }

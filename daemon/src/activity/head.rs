@@ -284,7 +284,7 @@ pub fn signed_at(us: i64) -> String {
 }
 
 /// [`signed_at`] read back, as unix milliseconds.
-fn parse_signed_at(s: &str) -> Option<i64> {
+pub fn parse_signed_at(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 24 || b[19] != b'.' || b[23] != b'Z' {
         return None;

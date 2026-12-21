@@ -99,6 +99,25 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
 WHEN OLD.seq > COALESCE((SELECT through_seq FROM anchors WHERE chain = OLD.chain), 0)
 BEGIN SELECT RAISE(ABORT, 'the activity record deletes only an anchored prefix'); END;";
 
+/// What signing a head in an append came to: the head appended, `None` when
+/// no event is newer than the latest head, or why none could be signed.
+pub type HeadOutcome = Result<Option<SignedHead>, StoreError>;
+
+/// The heads are append-only as the events are: a trigger refuses every
+/// `UPDATE`, and another a `DELETE` of any head that both chains' anchors have
+/// not passed, the only head D9's disposal could take (a head names both
+/// chains' tips, so it goes only once both are disposed of). Without them, a
+/// stray path could remove the heads after a point and leave every event
+/// past it on the chain's word alone; `verify` refuses that tail as unsigned
+/// (`export::unsigned_tail`) for whoever bypasses the triggers on purpose.
+pub const HEADS_APPEND_ONLY_TRIGGERS: &str = "
+CREATE TRIGGER IF NOT EXISTS heads_no_update BEFORE UPDATE ON heads
+BEGIN SELECT RAISE(ABORT, 'the activity record''s heads are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS heads_no_delete BEFORE DELETE ON heads
+WHEN (SELECT count(*) FROM anchors) < 2
+  OR OLD.gseq > (SELECT min(through_gseq) FROM anchors)
+BEGIN SELECT RAISE(ABORT, 'the activity record deletes only a head both anchors passed'); END;";
+
 /// A request's events as one unit of the append: the sign-in and session
 /// start it may open (each written only when new, inside the transaction),
 /// then its own events.
@@ -157,7 +176,9 @@ impl ActivityDb {
              PRAGMA journal_mode=WAL;
              PRAGMA synchronous=FULL;"
         ))?;
-        conn.execute(format!("{SCHEMA}{NO_UPDATE_TRIGGER}{NO_DELETE_TRIGGER}"))?;
+        conn.execute(format!(
+            "{SCHEMA}{NO_UPDATE_TRIGGER}{NO_DELETE_TRIGGER}{HEADS_APPEND_ONLY_TRIGGERS}"
+        ))?;
         Ok(ActivityDb { conn })
     }
 
@@ -312,17 +333,22 @@ impl ActivityDb {
     /// signed by `sign`'s identity at its time. A head is appended only when
     /// an event is newer than the latest head; the head appended, if any, is
     /// returned.
+    ///
+    /// A head is derived from the events, so it never fails them: one that
+    /// cannot be signed or stored is undone alone, inside its own savepoint,
+    /// the events commit without it, and its error is the [`HeadOutcome`].
+    /// The outer `Err` is the events' own failure.
     pub fn append_signed(
         &self,
         build: impl FnOnce() -> Vec<Entry>,
         sign: Option<(&Identity, i64)>,
-    ) -> Result<(Appended, Option<SignedHead>), StoreError> {
+    ) -> Result<(Appended, HeadOutcome), StoreError> {
         self.conn.execute("BEGIN IMMEDIATE")?;
         let entries = build();
         let done = self.append_in_tx(&entries).and_then(|done| {
             let head = match sign {
-                Some((signer, at_us)) => self.sign_in_tx(signer, at_us)?,
-                None => None,
+                Some((signer, at_us)) => self.sign_apart(signer, at_us)?,
+                None => Ok(None),
             };
             Ok((done, head))
         });
@@ -339,6 +365,24 @@ impl ActivityDb {
                 Err(e)
             }
         }
+    }
+
+    /// [`sign_in_tx`](Self::sign_in_tx) inside a savepoint: a head that fails
+    /// is rolled back to it, leaving the transaction's events as they were.
+    /// `Err` only when the savepoint itself cannot be kept, which leaves the
+    /// transaction in a state the events cannot be committed from.
+    fn sign_apart(&self, signer: &Identity, at_us: i64) -> Result<HeadOutcome, StoreError> {
+        self.conn.execute("SAVEPOINT head")?;
+        let signed = self.sign_in_tx(signer, at_us).and_then(|head| {
+            self.conn.execute("RELEASE head")?;
+            Ok(head)
+        });
+        if signed.is_err() {
+            // `ROLLBACK TO` keeps the savepoint open; `RELEASE` ends it.
+            self.conn.execute("ROLLBACK TO head")?;
+            self.conn.execute("RELEASE head")?;
+        }
+        Ok(signed)
     }
 
     /// Sign and store a head over the position read inside this transaction,

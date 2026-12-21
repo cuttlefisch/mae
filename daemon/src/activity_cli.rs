@@ -17,6 +17,12 @@
 //! lines kept off the host (D13). `head` signs a head if any event is newer
 //! than the latest, and prints the latest head's line for each chain.
 //!
+//! `verify` exits 0 verified; 1 when a chain, a row or a head fails, or a kept
+//! head disagrees; 2 on a usage error; 3 when nothing failed and the record is
+//! still not verified: no key, or events past the latest head by more than
+//! twice `head_interval_secs` (D7's accepted window is one interval and a
+//! batch), which a rewrite after deleting the heads would also look like.
+//!
 //! @ai-caution: [security] Principle #16: these are the only readers, and
 //! they run on the host as the operator. No editor tool, Scheme primitive,
 //! command or MCP method reaches them, and `daemon/activity_status` on the KB
@@ -215,10 +221,14 @@ fn append_once(path: &std::path::Path, ev: Event, signer: Option<&mae_mcp::ident
     let sign = signer.map(|s| (s, act::now_us()));
     match ActivityDb::open(path).and_then(|db| db.append_signed(|| vec![Entry::of(ev)], sign)) {
         Ok((_, head)) => {
-            if let (Some(head), Some(s)) = (head, signer) {
-                for l in head.lines(&Chain::ALL, s) {
-                    println!("{l}");
+            match (head, signer) {
+                (Ok(Some(head)), Some(s)) => {
+                    for l in head.lines(&Chain::ALL, s) {
+                        println!("{l}");
+                    }
                 }
+                (Err(e), _) => tracing::error!(error = %e, "record_disabled has no head"),
+                _ => {}
             }
             tracing::warn!("[activity] enabled is false: recorded record_disabled");
         }
@@ -242,9 +252,9 @@ pub(crate) fn sign_before_backup(config: &DaemonConfig) {
     };
     let signed = ActivityDb::open(&path)
         .and_then(|db| db.append_signed(Vec::new, Some((&identity, act::now_us()))));
-    match signed {
-        Ok((_, Some(h))) => eprintln!("activity head: signed at gseq {}", h.head.gseq),
-        Ok((_, None)) => eprintln!("activity head: no event since the latest head"),
+    match signed.and_then(|(_, head)| head) {
+        Ok(Some(h)) => eprintln!("activity head: signed at gseq {}", h.head.gseq),
+        Ok(None) => eprintln!("activity head: no event since the latest head"),
         Err(e) => eprintln!("activity head: not signed ({e})"),
     }
 }
@@ -254,7 +264,9 @@ const USAGE: &str = "usage: mae-daemon activity status [--json]
                                   [--session ID] [--since T] [--until T] [--no-proof] --out FILE
        mae-daemon activity verify [--in FILE] [--key KEY] [--against FILE]
        mae-daemon activity head
---in needs --key: the daemon's public key (its id_ed25519.pub, or base64), from outside the file.";
+--in needs --key: the daemon's public key (its id_ed25519.pub, or base64), from outside the file.
+verify exits 0 verified; 1 a chain, a row or a head fails, or a kept head disagrees; 2 usage;
+3 not verified: no key, or events no signed head covers beyond twice head_interval_secs.";
 
 /// Whether this is `activity verify --in FILE`, which needs no configuration.
 pub(crate) fn is_offline_verify(sub: Option<&str>, rest: &[String]) -> bool {
@@ -309,6 +321,9 @@ fn status(config: &DaemonConfig, as_json: bool) -> i32 {
         println!("  queue_depth: {}", s["queue_depth"]);
         println!("  last_commit_age_ms: {}", s["last_commit_age_ms"]);
         println!("  last_head_age_s: {}", s["last_head_age_s"]);
+        for k in STATUS_COUNTERS {
+            println!("  {k}: {}", s[k]);
+        }
         for c in ["long", "short"] {
             println!(
                 "  {c}: seq {} {}",
@@ -319,6 +334,15 @@ fn status(config: &DaemonConfig, as_json: bool) -> i32 {
     i32::from(!healthy)
 }
 
+/// The counters beside D13's fields: what the record's copies (heads, head
+/// lines, the JSON-lines stream) failed to write. Each is still in the record.
+const STATUS_COUNTERS: [&str; 4] = [
+    "heads_failed",
+    "head_lines_lost",
+    "json_lines_failed",
+    "json_lines_dropped",
+];
+
 /// The `daemon/activity_status` answer (D13's fields). `last_head_age_s` is
 /// null before the first head, and always when the record has no key.
 pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
@@ -326,27 +350,15 @@ pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
         return json!({
             "enabled": false, "healthy": true, "unavailable_total": 0, "queue_depth": 0,
             "last_commit_age_ms": null, "last_head_age_s": null,
+            "heads_failed": 0, "head_lines_lost": 0,
+            "json_lines_failed": 0, "json_lines_dropped": 0,
             "chains": {"long": {"seq": null, "entry_hash": null},
                        "short": {"seq": null, "entry_hash": null}},
         });
     };
-    let s = record.status();
-    let tip = |t: Option<&mae_daemon::activity::store::Tip>| match t {
-        Some(t) => json!({"seq": t.seq, "entry_hash": t.entry_hash}),
-        None => json!({"seq": null, "entry_hash": null}),
-    };
-    json!({
-        "enabled": true,
-        "healthy": s.healthy,
-        "unavailable_total": s.unavailable_total,
-        "queue_depth": s.queue_depth,
-        "last_commit_age_ms": s.last_commit_age_ms,
-        "last_head_age_s": s.last_head_age_s,
-        "chains": {
-            "long": tip(s.tips.as_ref().map(|t| &t.0)),
-            "short": tip(s.tips.as_ref().map(|t| &t.1)),
-        },
-    })
+    let mut v = record.status().to_value();
+    v["enabled"] = json!(true);
+    v
 }
 
 /// D8: the export records its own run first, as a `read` by the operator,
@@ -376,7 +388,13 @@ fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
     let head = match ActivityDb::open(&path)
         .and_then(|db| db.append_signed(|| vec![Entry::of(ev)], sign))
     {
-        Ok((_, head)) => head,
+        // A head is derived from the events: one that cannot be signed leaves
+        // this file's tail unsigned, which `verify --key` refuses as such.
+        Ok((_, Ok(head))) => head,
+        Ok((_, Err(e))) => {
+            eprintln!("activity export: no fresh head ({e}): `verify --key` will refuse this file's unsigned tail");
+            None
+        }
         Err(e) => {
             eprintln!("activity export: could not record this export, so it does not run: {e}");
             return 1;
@@ -476,13 +494,14 @@ fn parse_verify(args: &[String]) -> Result<VerifyArgs, String> {
 }
 
 /// `verify`: an export (`--in`, offline) or the stored record. Exit 0 only
-/// when the heads were checked under a key and everything held.
+/// when the heads were checked under a key and everything held; the codes are
+/// `export::exit_code`'s, listed in [`USAGE`].
 fn verify_cmd(config: Option<&DaemonConfig>, args: &[String]) -> i32 {
     match verify_inner(config, args) {
         Ok(code) => code,
         Err((code, e)) => {
             eprintln!("activity verify: {e}");
-            if code == 2 {
+            if code == export::VERIFY_USAGE {
                 eprintln!("{USAGE}");
             }
             code
@@ -491,20 +510,25 @@ fn verify_cmd(config: Option<&DaemonConfig>, args: &[String]) -> i32 {
 }
 
 fn verify_inner(config: Option<&DaemonConfig>, args: &[String]) -> Result<i32, (i32, String)> {
-    let a = parse_verify(args).map_err(|e| (2, e))?;
+    let a = parse_verify(args).map_err(|e| (export::VERIFY_USAGE, e))?;
     let key = match (&a.key, config) {
-        (Some(k), _) => Some(head::parse_key(k).map_err(|e| (2, e))?),
+        (Some(k), _) => Some(head::parse_key(k).map_err(|e| (export::VERIFY_USAGE, e))?),
         // The stored record, checked under the daemon's own key.
         (None, Some(c)) => crate::token_cli::load_identity(c).ok().map(|i| i.public()),
         (None, None) => None,
     };
     let kept = match (&a.against, &key) {
         (None, _) => None,
-        (Some(_), None) => return Err((2, "--against needs a key (--key)".into())),
+        (Some(_), None) => {
+            return Err((export::VERIFY_USAGE, "--against needs a key (--key)".into()))
+        }
         (Some(p), Some(k)) => {
-            let text =
-                std::fs::read_to_string(p).map_err(|e| (1, format!("{}: {e}", p.display())))?;
-            Some(head::read_kept(&text, k).map_err(|e| (1, format!("{}: {e}", p.display())))?)
+            let text = std::fs::read_to_string(p)
+                .map_err(|e| (export::VERIFY_FAILED, format!("{}: {e}", p.display())))?;
+            Some(
+                head::read_kept(&text, k)
+                    .map_err(|e| (export::VERIFY_FAILED, format!("{}: {e}", p.display())))?,
+            )
         }
     };
     let keys = key.as_ref().map(|k| Keys {
@@ -513,15 +537,21 @@ fn verify_inner(config: Option<&DaemonConfig>, args: &[String]) -> Result<i32, (
     });
     let result = match (&a.input, config) {
         (Some(path), _) => {
-            let f =
-                std::fs::File::open(path).map_err(|e| (1, format!("{}: {e}", path.display())))?;
+            let f = std::fs::File::open(path)
+                .map_err(|e| (export::VERIFY_FAILED, format!("{}: {e}", path.display())))?;
             export::verify_export(&mut std::io::BufReader::new(f), keys)
         }
         (None, Some(c)) => match ActivityDb::open_read_only(&db_path(c)) {
-            Ok(db) => export::verify_db(&db, keys),
-            Err(e) => return Err((1, e.to_string())),
+            Ok(db) => {
+                let window = export::Window {
+                    interval_secs: c.activity.head_interval_secs,
+                    now_us: act::now_us(),
+                };
+                export::verify_db_within(&db, keys, window)
+            }
+            Err(e) => return Err((export::VERIFY_FAILED, e.to_string())),
         },
-        (None, None) => return Err((2, "nothing to verify".into())),
+        (None, None) => return Err((export::VERIFY_USAGE, "nothing to verify".into())),
     };
     Ok(report(result, key.as_ref(), kept.is_some()))
 }
@@ -531,11 +561,16 @@ fn report(
     key: Option<&mae_mcp::identity::PublicKey>,
     against: bool,
 ) -> i32 {
+    let code = export::exit_code(&r, key.is_some());
     let v = match r {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("FAILED: {e}");
-            return 1;
+            let verdict = match code {
+                export::NOT_VERIFIED => "NOT VERIFIED",
+                _ => "FAILED",
+            };
+            eprintln!("{verdict}: {e}");
+            return code;
         }
     };
     println!(
@@ -544,7 +579,7 @@ fn report(
     );
     let Some(key) = key else {
         println!("NOT VERIFIED: no key, so the heads were not checked (pass --key)");
-        return 1;
+        return code;
     };
     println!(
         "{} signed head(s) verify under key {}, the last at gseq {}",
@@ -565,7 +600,7 @@ fn report(
         println!("not checked against a kept head (--against): a re-signed rewrite would pass");
     }
     println!("OK");
-    0
+    code
 }
 
 /// `head`: sign a head if an event is newer than the latest, then print the
@@ -579,8 +614,9 @@ fn head_cmd(config: &DaemonConfig) -> i32 {
             return Err(format!("no record at {}", path.display()));
         }
         let db = ActivityDb::open(&path).map_err(|e| e.to_string())?;
-        let (_, signed) = db
+        let signed = db
             .append_signed(Vec::new, Some((&identity, act::now_us())))
+            .and_then(|(_, head)| head)
             .map_err(|e| e.to_string())?;
         let signed = match signed {
             Some(h) => h,
@@ -642,5 +678,16 @@ mod tests {
         assert_eq!(parse_verify(&[]).unwrap(), VerifyArgs::default());
         let code = verify_cmd(None, &v(&["--in", "f"]));
         assert_eq!(code, 2);
+    }
+
+    /// The counters beside D13's fields are in the answer whether or not the
+    /// record is on, so a collector reads one shape.
+    #[test]
+    fn the_status_answer_carries_the_copy_counters() {
+        let off = status_value(None);
+        for k in STATUS_COUNTERS {
+            assert_eq!(off[k], 0, "{k}: {off}");
+        }
+        assert!(USAGE.contains("3 not verified"), "{USAGE}");
     }
 }
