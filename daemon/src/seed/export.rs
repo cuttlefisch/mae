@@ -759,7 +759,6 @@ fn unrepresented_detail(fields: &[&str]) -> String {
     out
 }
 
-/// A repo path as a relative path of normal components only.
 /// `8-4-4-4-12` lowercase hex: the only ids that name their own file in the
 /// new-pages folder, so a file name is never case-folded, normalised or
 /// escaped into a different node's.
@@ -773,13 +772,25 @@ fn is_lowercase_uuid(id: &str) -> bool {
         })
 }
 
+/// A repo path as a relative path of normal components only, written in its
+/// one canonical form. `Path::components` drops an empty or a mid-path `.`
+/// component, so `a//b`, `a/./b` and `new/` would pass as normal; a path built
+/// from such a string then names the same file as its canonical spelling while
+/// the collision check, which compares strings, sees two. Refused.
 fn checked_relative(path: &str) -> Result<PathBuf, String> {
     let p = Path::new(path);
     let normal = !path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)));
-    if normal {
+    let canonical = p
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    if normal && canonical == path {
         Ok(p.to_path_buf())
     } else {
-        Err(format!("{path:?} is not a normal relative path"))
+        Err(format!(
+            "{path:?} is not a normal relative path in canonical form"
+        ))
     }
 }
 

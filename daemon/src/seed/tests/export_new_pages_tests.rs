@@ -185,14 +185,17 @@ async fn a_new_page_missing_its_id_is_refused() {
     assert!(!dir.path().join(format!("new/{NEW}.org")).exists());
 }
 
-/// A folder that is not a normal relative path is refused before anything is
-/// written.
+/// A folder that is not a normal relative path in canonical form is refused
+/// before anything is written: `new/`, `a//b` and `a/./b` would name the same
+/// files as `new` and `a/b` while the collision check saw different strings.
 #[tokio::test]
 async fn a_bad_folder_is_refused_before_anything_is_written() {
     let r = fixture_repo(&fixture_files());
     let (store, _, _) = seeded(&r).await;
     add_page(&store, NEW, &page(NEW, true)).await;
-    for folder in ["", "../out", "/abs", "a/../b", "./new"] {
+    for folder in [
+        "", "../out", "/abs", "a/../b", "./new", "new/", "a//b", "a/./b",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let err = export_with(&store, KB, dir.path(), opts(Some(folder)))
             .await

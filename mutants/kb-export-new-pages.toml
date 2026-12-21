@@ -41,3 +41,14 @@ replace = '''    let seeded: HashMap<String, String> = paths
         .map(|(id, p)| (id.clone(), p.clone()))
         .collect();
     let colliding = colliding_nodes(&ids, &seeded);'''
+
+[[mutant]]
+id = "kb-export-new-pages/non-canonical-path-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_bad_folder_is_refused_before_anything_is_written)"
+ref = "a path not written in its canonical form (new/, a//b, a/./b) is refused"
+[[mutant.edit]]
+file = "daemon/src/seed/export.rs"
+find = '''    if normal && canonical == path {'''
+replace = '''    if normal {'''
