@@ -763,14 +763,10 @@ pub(super) async fn reject(
             "not on this KB's reviewer or approver list".into(),
         ));
     }
-    let ovr = author_gate(
-        store,
-        std::slice::from_ref(named),
-        who,
-        g.policy.forbid_self_approval,
-        params,
-    )
-    .await?;
+    // A rejection stops a document: the safe direction. The KB's
+    // forbid_self_approval binds the acts that approve (ADR-124 D5), never
+    // this one, so a revision whose authors are unknown can always be refused.
+    let ovr = author_gate(store, std::slice::from_ref(named), who, false, params).await?;
     let signer = signer(store)?;
     let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     let at = store.now_ms() as i64;
@@ -847,14 +843,9 @@ pub(super) async fn derogate(
         let last = all.last().map_or("none", |r| r.state.as_str()).to_string();
         return Err(wrong_state(&last, "derogate"));
     };
-    let ovr = author_gate(
-        store,
-        std::slice::from_ref(&current),
-        who,
-        g.policy.forbid_self_approval,
-        params,
-    )
-    .await?;
+    // A derogation takes a document out of force: the safe direction, like a
+    // rejection, so the KB's forbid_self_approval does not bind it.
+    let ovr = author_gate(store, std::slice::from_ref(&current), who, false, params).await?;
     let signer = signer(store)?;
     let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     flatten(

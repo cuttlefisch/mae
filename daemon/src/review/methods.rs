@@ -733,8 +733,9 @@ pub(super) enum PolicyActor {
 /// gate runs as it and answers exactly as for the owner over the listener
 /// (access, role, the E2E refusal, the stored policy), and the parameters go
 /// through the same validation. A KB a person owns is refused: its owner sets
-/// its policy from their session. Requests already open keep the policy
-/// frozen into them, as with the listener's method.
+/// its policy from their session. Requests already open keep the settings
+/// frozen into them (the approval record), as with the listener's method;
+/// `forbid_self_approval` is read live at each act, so a change binds them.
 pub(super) async fn operator_set_policy(
     store: &DocStore,
     kb_id: &str,

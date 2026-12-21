@@ -45,3 +45,25 @@ ref = "the owner's set_policy stores the flag"
 file = "daemon/src/review/methods.rs"
 find = '''        ("forbid_self_approval", &mut p.forbid_self_approval),'''
 replace = '''        ("forbid_self_approval_ignored", &mut p.forbid_self_approval),'''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-binds-reject"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_authors)"
+ref = "the flag binds the acts that approve, never a rejection"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let ovr = author_gate(store, std::slice::from_ref(named), who, false, params).await?;'''
+replace = '''    let ovr = author_gate(store, std::slice::from_ref(named), who, g.policy.forbid_self_approval, params).await?;'''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-binds-derogate"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_authors)"
+ref = "the flag binds the acts that approve, never a derogation"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, false, params).await?;'''
+replace = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, g.policy.forbid_self_approval, params).await?;'''

@@ -173,13 +173,18 @@ async fn only_the_owner_sets_the_flag_never_an_agent() {
     let mut agent = person("agent:abcdef0123456789");
     agent.kind = PrincipalKind::Agent;
     let r = crate::review::dispatch("kb/review.set_policy", &p, &env.store, &agent, limits()).await;
-    assert!(r.is_err(), "an agent principal set the flag");
+    assert_eq!(
+        err_kind(r),
+        "agent_forbidden",
+        "an agent principal set the flag"
+    );
     let mut as_owner = person(&env.owner);
     as_owner.kind = PrincipalKind::Agent;
     let r =
         crate::review::dispatch("kb/review.set_policy", &p, &env.store, &as_owner, limits()).await;
-    assert!(
-        r.is_err(),
+    assert_eq!(
+        err_kind(r),
+        "agent_forbidden",
         "an agent with the owner's principal set the flag"
     );
     let read = call(&env, &env.owner, "kb/review.policy", json!({"kb_id": KB}))
@@ -214,6 +219,44 @@ async fn the_flag_is_read_live_not_frozen_into_the_request() {
     assert_eq!(err_kind(r), "author_cannot_approve");
     set_flag(&env, false).await;
     as_(&env, &author(&env), "kb/review.approve", acked(&revs[0]))
+        .await
+        .unwrap();
+}
+
+/// The flag binds the acts that approve, never the safe direction: under it,
+/// a revision whose authors are unknown can still be rejected and, once in
+/// force, derogated, by the same acknowledgement today's soft rule asks for.
+/// Kills a flag applied to reject or derogate.
+#[tokio::test]
+async fn with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_authors() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    seed_edit(&env, "n1", 791).await;
+    seed_edit(&env, "n2", 792).await;
+    // n2 is approved and put in force while the flag is off, in its own request.
+    let (rq2, revs2) = requested(&env, &["n2"]).await;
+    as_(&env, &approver(&env), "kb/review.approve", acked(&revs2[0]))
+        .await
+        .unwrap();
+    let mut force = acked(&revs2[0]);
+    force["request_id"] = json!(rq2);
+    force["effective_at"] = json!(NOW);
+    as_(&env, &approver(&env), "kb/review.enter_into_force", force)
+        .await
+        .unwrap();
+    let (rq1, revs1) = requested(&env, &["n1"]).await;
+    set_flag(&env, true).await;
+    let mut reject = acked(&revs1[0]);
+    reject["request_id"] = json!(rq1);
+    reject["reason"] = json!("Not ready.");
+    as_(&env, &approver(&env), "kb/review.reject", reject)
+        .await
+        .unwrap();
+    let mut derogate = acked(&revs2[0]);
+    derogate["node_id"] = json!("n2");
+    derogate["reason"] = json!("Superseded.");
+    derogate["effective_at"] = json!(NOW);
+    as_(&env, &approver(&env), "kb/review.derogate", derogate)
         .await
         .unwrap();
 }
