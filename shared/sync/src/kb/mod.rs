@@ -185,10 +185,20 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
         }
     }
 
-    // Defense in depth — the legacy signal. Catches ops from an independent lineage
-    // that do NOT integrate into the base (they remain pending, so apply-and-diff
-    // wouldn't advance the SV), preserving the pre-B-20 fencing for that case.
+    // Ops that do NOT integrate into the base: they depend on ops the base
+    // lacks and stay pending, so apply-and-diff does not advance the SV. Every
+    // op the update inserts past the base's clock for its client is still a
+    // new op by that client. `Update::state_vector()` alone (the legacy
+    // signal, kept in the union) counts a client only when its blocks start
+    // at clock 0, so it never saw an incremental update continuing a lineage
+    // whose earlier ops the base does not hold.
     let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
+    for (client, ranges) in upd.insertions(true).iter() {
+        let known = before.get(client);
+        if ranges.iter().any(|r| r.end > known) {
+            authors.insert(client.get());
+        }
+    }
     for (client, &clock) in upd.state_vector().iter() {
         if before.get(client) < clock {
             authors.insert(client.get());
@@ -196,6 +206,21 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
     }
 
     Ok(authors.into_iter().collect())
+}
+
+/// Every `(client id, clock)` an encoded (v1) update inserts, deleted and
+/// garbage-collected ones included: the identities of its operations. Two
+/// updates that share a pair but differ in content are what a client id
+/// derived with the KB's incarnation (see [`derive_kb_client_id_at`]) rules out.
+pub fn update_op_ids(update: &[u8]) -> Result<std::collections::BTreeSet<(u64, u32)>, SyncError> {
+    let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
+    let mut ids = std::collections::BTreeSet::new();
+    for (client, ranges) in upd.insertions(true).iter() {
+        for range in ranges.iter() {
+            ids.extend(range.clone().map(|clock| (client.get(), clock)));
+        }
+    }
+    Ok(ids)
 }
 
 // --- KbCollectionDoc: manifest of nodes in a shared KB ---

@@ -95,3 +95,43 @@ fn a_fresh_incarnation_is_never_zero_and_not_repeated() {
     assert!(!drawn.contains(&0), "0 means never restored");
     assert_eq!(drawn.len(), 64, "random, not a counter or a constant");
 }
+
+/// `update_op_ids` names exactly the ops an update carries: a second edit's
+/// ids continue the first's clocks under the same client, and a different
+/// client's edit shares none of them.
+#[test]
+fn update_op_ids_names_each_op_by_client_and_clock() {
+    let a = derive_kb_client_id_at("SHA256:a", 0, 0);
+    let b = derive_kb_client_id_at("SHA256:a", 0, fresh_incarnation());
+    let mut doc = KbNodeDoc::new_with_client_id("n", "", "", &[], a);
+    let first = update_op_ids(&doc.encode()).unwrap();
+    assert!(!first.is_empty() && first.iter().all(|(c, _)| *c == a));
+    let second = update_op_ids(&doc.set_title("two")).unwrap();
+    let max_first = first.iter().map(|(_, k)| *k).max().unwrap();
+    assert!(second.iter().all(|(c, k)| *c == a && *k > max_first));
+    let mut other = KbNodeDoc::from_bytes_with_client_id(&doc.encode_state(), b).unwrap();
+    let third = update_op_ids(&other.set_title("three")).unwrap();
+    assert!(third.iter().all(|(c, _)| *c == b), "{third:?}");
+    assert!(third.is_disjoint(&first) && third.is_disjoint(&second));
+}
+
+/// An update continuing a lineage whose earlier ops the base does not hold
+/// (they were removed by a restore, or never arrived) cannot integrate and
+/// stays pending, but its ops are still new and still its author's: the
+/// fence must see that author whatever clock the update starts at.
+#[test]
+fn the_author_of_ops_the_base_cannot_integrate_is_still_named() {
+    for inc in [0, fresh_incarnation()] {
+        let a = derive_kb_client_id_at("SHA256:a", 3, inc);
+        let b = derive_kb_client_id_at("SHA256:b", 0, inc);
+        let mut doc = KbNodeDoc::new_with_client_id("n", "T", "base", &[], a);
+        let base = doc.encode_state();
+        let _missing = doc.set_body("base\nmissing");
+        let cont = doc.set_body("base\nmissing\nnext");
+        assert_eq!(update_new_op_authors(&cont, &base).unwrap(), vec![a]);
+        // and an author it can integrate is named as before
+        let mut other = KbNodeDoc::from_bytes_with_client_id(&base, b).unwrap();
+        let ok = other.set_title("t2");
+        assert_eq!(update_new_op_authors(&ok, &base).unwrap(), vec![b]);
+    }
+}
