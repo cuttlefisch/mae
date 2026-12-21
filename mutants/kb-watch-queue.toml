@@ -1,0 +1,192 @@
+# The KB watcher keeps only events a handle uses, up to a bound, and says when
+# it lost some (shared/kb/src/watch.rs `Inbox`). Undrained, it used to keep
+# every file open in a watched tree for as long as the process ran.
+
+[[mutant]]
+id = "kb-watch-queue/opens-are-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_event_no_handle_uses_is_not_kept)"
+ref = "an access event never enters the queue"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        if !is_change(&ev.kind) {
+            return false;
+        }'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/other-files-are-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_event_no_handle_uses_is_not_kept)"
+ref = "a file no handle follows never enters the queue"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''            .any(|p| stores.keys().any(|stem| is_store_file(p, stem)))'''
+replace = '''            .any(|p| stores.is_empty() || stores.keys().any(|stem| is_store_file(p, stem)))'''
+
+[[mutant]]
+id = "kb-watch-queue/store-events-filtered-out"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(store_watcher_detects_external_modification)"
+ref = "a watched store's events pass the org filter"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        core.add_store(&stem);'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/loss-is-silent"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(events_past_the_bound_are_dropped_and_counted_as_lost)"
+ref = "an event past the bound marks a loss"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        if self.tx.try_send(res).is_err() {
+            self.lose();
+        }'''
+replace = '''        let _ = self.tx.try_send(res);'''
+
+[[mutant]]
+id = "kb-watch-queue/os-overflow-is-dropped"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_os_losing_events_counts_as_lost)"
+ref = "the OS's own overflow notice marks a loss"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''                self.lose();
+                return;'''
+replace = '''                return;'''
+
+[[mutant]]
+id = "kb-watch-queue/registration-queue-unbounded"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(an_undrained_registration_stays_bounded_and_asks_for_a_rescan)"
+ref = "a registration nobody drains stays bounded"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        if self.queue.len() >= MAX_PENDING_EVENTS {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-watch-queue/loss-reaches-no-handle"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_loss_reaches_every_handle_once)"
+ref = "a loss in the channel marks every registration"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''            for reg in routes.regs.values_mut() {
+                reg.on_loss(at);
+            }'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/daemon-ignores-a-loss"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(lost_events_reimport_the_directory_but_not_on_every_tick)"
+ref = "the daemon reads the directory again after a loss"
+[[mutant.edit]]
+file = "daemon/src/scheduler.rs"
+find = '''            if changes.is_empty() && !rescan {'''
+replace = '''            if changes.is_empty() {'''
+
+[[mutant]]
+id = "kb-watch-queue/daemon-rescans-every-tick"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(lost_events_reimport_the_directory_but_not_on_every_tick)"
+ref = "reimports for losses are at most one per interval"
+[[mutant.edit]]
+file = "daemon/src/scheduler.rs"
+find = '''            .is_none_or(|at| at.elapsed() >= mae_kb::watch::RESCAN_MIN_INTERVAL);'''
+replace = '''            .is_none_or(|_| true);'''
+
+[[mutant]]
+id = "kb-watch-queue/zero-interval-still-watches"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_zero_watcher_interval_watches_nothing_and_still_reads_the_registry)"
+ref = "an interval of 0 creates no watcher"
+[[mutant.edit]]
+file = "daemon/src/scheduler.rs"
+find = '''        if self.config.watcher_interval_ms == 0 {
+            return;
+        }'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/editor-repeats-the-notice"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(lost_watcher_events_are_told_once_until_the_next_import)"
+ref = "the editor tells of a loss once until the next import"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watchers.rs"
+find = '''        if !self.kb.missed_changes.insert(uuid.to_string()) {
+            return;
+        }'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/buffer-takes-store-events"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_event_buffer_keeps_org_events_only)"
+ref = "the removal-diagnosis buffer takes org events only (#1288); a store's sidecars still reach drain"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''            if ev.paths.iter().any(|p| is_org(p)) {
+                let mut recent'''
+replace = '''            if true {
+                let mut recent'''
+
+[[mutant]]
+id = "kb-watch-queue/registering-counts-as-a-loss"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_loss_from_registering_is_not_the_new_registrations)"
+ref = "the overflow a large tree's own registration causes is not a loss for it"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        if at.saturating_duration_since(self.registered) < SETTLE {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-watch-queue/loss-judged-at-the-pump"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_loss_from_registering_is_not_the_new_registrations)"
+ref = "a loss is judged by when it happened, not by when it is pumped"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        if at.saturating_duration_since(self.registered) < SETTLE {'''
+replace = '''        if self.registered.elapsed() < SETTLE {'''
+
+[[mutant]]
+id = "kb-watch-queue/store-reloads-on-every-loss"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(repeated_losses_do_not_reload_a_store_each_time)"
+ref = "a store reloads for losses at most once per interval"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        let due = reported.is_none_or(|at| at.elapsed() >= RESCAN_MIN_INTERVAL)'''
+replace = '''        let due = reported.is_none_or(|_| true)'''
+
+[[mutant]]
+id = "kb-watch-queue/earliest-loss-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(the_latest_loss_is_the_one_remembered)"
+ref = "the latest of several losses is the one judged"
+[[mutant.edit]]
+file = "shared/kb/src/watch.rs"
+find = '''        *self.lost.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());'''
+replace = '''        self.lost.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);'''

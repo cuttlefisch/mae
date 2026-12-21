@@ -286,6 +286,33 @@ impl Editor {
         detached
     }
 
+    /// A KB's watcher lost events: tell the user how to catch up, once until
+    /// the KB is next imported. Not done for them here: a reimport reads the
+    /// whole directory on the main loop, and a build inside it can lose events
+    /// again and again.
+    fn kb_note_missed_changes(&mut self, uuid: &str) {
+        self.kb.watcher_stats.rescans_needed += 1;
+        let Some(name) = self
+            .kb
+            .registry
+            .find_by_uuid(uuid)
+            .filter(|i| i.allows_ingest())
+            .map(|i| i.name.clone())
+        else {
+            return;
+        };
+        if !self.kb.missed_changes.insert(uuid.to_string()) {
+            return;
+        }
+        let msg = format!(
+            "KB '{name}': too many files changed at once to follow; \
+             run :kb-reimport {name} to pick up what was missed"
+        );
+        self.message_log
+            .push(crate::messages::MessageLevel::Warn, "kb-watch", &msg);
+        self.set_status(msg);
+    }
+
     pub fn drain_kb_watchers(&mut self) {
         // Early return if watchers disabled
         if !self.kb.watcher_enabled {
@@ -306,17 +333,20 @@ impl Editor {
                 continue;
             }
 
-            let changes = match self.kb.watchers.get(&uuid) {
+            let (changes, missed) = match self.kb.watchers.get(&uuid) {
                 Some(w) => {
                     // Track watcher errors
                     let errs = w.error_count();
                     if errs > self.kb.watcher_stats.errors {
                         self.kb.watcher_stats.errors = errs;
                     }
-                    w.drain()
+                    (w.drain(), w.take_rescan_needed())
                 }
                 None => continue,
             };
+            if missed {
+                self.kb_note_missed_changes(&uuid);
+            }
             if changes.is_empty() {
                 continue;
             }

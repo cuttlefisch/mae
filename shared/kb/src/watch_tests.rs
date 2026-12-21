@@ -11,6 +11,11 @@ mod tests {
 
     const SAMPLE: &str = ":PROPERTIES:\n:ID: abc-123\n:END:\n#+title: Test\nbody [[id:xyz]]\n";
 
+    /// A registration time past [`SETTLE`].
+    fn settled() -> Instant {
+        Instant::now().checked_sub(SETTLE * 2).unwrap()
+    }
+
     /// Build a routing table directly, without touching the OS — the routing
     /// decision is pure logic and deserves coverage that doesn't depend on
     /// scarce kernel resources (and that runs identically on macOS, where the
@@ -25,11 +30,293 @@ mod tests {
                     depth: root.components().count(),
                     root,
                     queue: VecDeque::new(),
+                    rescan: false,
+                    registered: settled(),
                     errors: 0,
                 },
             );
         }
         routes
+    }
+
+    fn inbox(bound: usize) -> (Inbox, mpsc::Receiver<notify::Result<Event>>) {
+        let (tx, rx) = mpsc::sync_channel(bound);
+        let inbox = Inbox {
+            tx,
+            lost: Arc::new(LossTime::default()),
+            stores: Arc::new(StoreNames::default()),
+        };
+        (inbox, rx)
+    }
+
+    fn event(kind: EventKind, path: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from(path))
+    }
+
+    fn lost(inbox: &Inbox) -> bool {
+        inbox.lost.lock().unwrap().is_some()
+    }
+
+    /// The leak: reading a watched tree made an event per open, kept until a
+    /// drain. An open is not kept, not even of an org file; nor is any event
+    /// of a file no handle follows. None of them counts as lost.
+    #[test]
+    fn an_event_no_handle_uses_is_not_kept() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
+        let (inbox, rx) = inbox(8);
+        let open = EventKind::Access(AccessKind::Open(AccessMode::Any));
+        let write = EventKind::Modify(ModifyKind::Any);
+        inbox.offer(Ok(event(open, "/kb/a.org")));
+        inbox.offer(Ok(event(open, "/kb/target/x.o")));
+        inbox.offer(Ok(event(write, "/kb/target/x.o")));
+        inbox.offer(Ok(event(
+            EventKind::Remove(RemoveKind::File),
+            "/kb/x.org.tmp",
+        )));
+        assert!(rx.try_recv().is_err(), "nothing above is usable");
+        assert!(!lost(&inbox));
+
+        // The controls: what the handles act on does get through, a file that
+        // is already gone included (none of these paths exists).
+        for kind in [
+            write,
+            EventKind::Create(CreateKind::File),
+            EventKind::Remove(RemoveKind::File),
+        ] {
+            inbox.offer(Ok(event(kind, "/kb/a.org")));
+            assert_eq!(rx.try_recv().unwrap().unwrap().kind, kind);
+        }
+        // A rename out of a non-org name names both paths.
+        let rename = event(write, "/kb/a.org.tmp").add_path("/kb/a.org".into());
+        inbox.offer(Ok(rename));
+        assert!(rx.try_recv().is_ok());
+    }
+
+    /// A store is not an org file, so the filter knows the watched ones by
+    /// name: the store and its sidecars pass while it is watched, only.
+    #[test]
+    fn a_watched_stores_events_are_kept_while_it_is_watched() {
+        use notify::event::ModifyKind;
+        let (inbox, rx) = inbox(8);
+        let write = |p: &str| inbox.offer(Ok(event(EventKind::Modify(ModifyKind::Any), p)));
+        write("/data/kb.sqlite-wal");
+        assert!(rx.try_recv().is_err(), "not watched yet");
+        inbox.stores.lock().unwrap().insert("kb.sqlite".into(), 1);
+        write("/data/kb.sqlite-wal");
+        write("/data/kb.sqlite");
+        write("/data/kb.sqlite.bak");
+        assert_eq!(rx.try_iter().count(), 2, "the store and its sidecar");
+    }
+
+    /// Past the bound an event is dropped and remembered as lost; the events
+    /// before it are still there. A lost event is never silent.
+    #[test]
+    fn events_past_the_bound_are_dropped_and_counted_as_lost() {
+        use notify::event::ModifyKind;
+        let (inbox, rx) = inbox(3);
+        for i in 0..3 {
+            let p = format!("/kb/{i}.org");
+            inbox.offer(Ok(event(EventKind::Modify(ModifyKind::Any), &p)));
+        }
+        assert!(!lost(&inbox), "exactly at the bound nothing is lost");
+        inbox.offer(Ok(event(EventKind::Modify(ModifyKind::Any), "/kb/3.org")));
+        assert!(lost(&inbox));
+        assert_eq!(rx.try_iter().count(), 3);
+    }
+
+    /// The OS overflowing its own queue says so in an event with no path. It
+    /// used to be routed to nobody.
+    #[test]
+    fn the_os_losing_events_counts_as_lost() {
+        let (inbox, rx) = inbox(8);
+        inbox.offer(Ok(
+            Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)
+        ));
+        assert!(lost(&inbox));
+        assert!(rx.try_recv().is_err());
+    }
+
+    /// One handle that is never drained while another is (every drain pumps
+    /// for all): its queue stays bounded, and a full one asks for a rescan.
+    #[test]
+    fn an_undrained_registration_stays_bounded_and_asks_for_a_rescan() {
+        use notify::event::ModifyKind;
+        let mut routes = routes_over(&[("/kb", 1)]);
+        let reg = routes.regs.get_mut(&1).unwrap();
+        let ev = event(EventKind::Modify(ModifyKind::Any), "/kb/a.org");
+        for _ in 0..MAX_PENDING_EVENTS {
+            reg.hold(ev.clone());
+        }
+        assert!(!reg.rescan, "exactly at the bound nothing is lost");
+        for _ in 0..(MAX_PENDING_EVENTS * 2) {
+            reg.hold(ev.clone());
+            assert!(reg.queue.len() <= MAX_PENDING_EVENTS);
+        }
+        assert!(reg.rescan);
+    }
+
+    /// Back-date the registrations of `ids`, so that a loss now is not put
+    /// down to them.
+    fn settle(core: &SharedDirWatcher, ids: &[RegId]) {
+        let mut routes = core.routes.lock().unwrap();
+        for id in ids {
+            routes.regs.get_mut(id).unwrap().registered = settled();
+        }
+    }
+
+    /// A handle hears of lost events once, and can put the mark back. A store
+    /// handle reads a loss as "changed": it may have been this store's.
+    #[test]
+    fn a_loss_reaches_every_handle_once() {
+        let tmp = TempDir::new().unwrap();
+        let org = OrgDirWatcher::new(tmp.path()).unwrap();
+        let store = StoreWatcher::new(tmp.path().join("kb.sqlite")).unwrap();
+        settle(&org.core, &[org.id, store.id]);
+        *org.core.lost.lock().unwrap() = Some(Instant::now());
+        assert!(org.take_rescan_needed());
+        assert!(store.drain_changed());
+        org.mark_rescan_needed();
+        assert!(org.take_rescan_needed());
+    }
+
+    /// A reload reads the whole store, so a run of losses causes one, not one
+    /// each. The loss that has to wait is kept until it is due.
+    #[test]
+    fn repeated_losses_do_not_reload_a_store_each_time() {
+        let tmp = TempDir::new().unwrap();
+        let store = StoreWatcher::new(tmp.path().join("kb.sqlite")).unwrap();
+        store.core.mark_rescan(store.id);
+        assert!(store.loss_due());
+        store.core.mark_rescan(store.id);
+        assert!(!store.loss_due(), "a second reload at once");
+        *store.loss_reported.lock().unwrap() =
+            Some(Instant::now().checked_sub(RESCAN_MIN_INTERVAL).unwrap());
+        assert!(store.loss_due(), "the waiting loss was forgotten");
+    }
+
+    /// Adding a large tree's watches overflows the OS's queue by itself. That
+    /// loss is not a change to the new registration, but it is one for the
+    /// registrations beside it, whose events shared the queue. What counts is
+    /// when it happened: both registrations are old by the time of the pump.
+    #[test]
+    fn a_loss_from_registering_is_not_the_new_registrations() {
+        let at = settled();
+        let mut routes = routes_over(&[("/old", 1), ("/new", 2)]);
+        routes.regs.get_mut(&1).unwrap().registered = at.checked_sub(SETTLE).unwrap();
+        routes.regs.get_mut(&2).unwrap().registered = at;
+        let mut lose = |at: Instant| {
+            for reg in routes.regs.values_mut() {
+                reg.on_loss(at);
+            }
+            (routes.regs[&1].rescan, routes.regs[&2].rescan)
+        };
+        assert_eq!(lose(at + SETTLE / 100), (true, false));
+        // The same registration, a loss once it has settled.
+        assert_eq!(lose(at + SETTLE), (true, true));
+    }
+
+    /// Several losses before one pump: the latest counts, so one caused by a
+    /// registration does not hide a real one after it.
+    #[test]
+    fn the_latest_loss_is_the_one_remembered() {
+        let (inbox, _rx) = inbox(1);
+        let early = settled();
+        *inbox.lost.lock().unwrap() = Some(early);
+        inbox.lose();
+        assert!(inbox.lost.lock().unwrap().unwrap() > early);
+    }
+
+    /// End to end on the real OS watcher: reading files under a watched
+    /// directory leaves nothing held. Writing one org file afterwards is the
+    /// control, and shows the reads' events had arrived by then.
+    #[test]
+    fn reading_a_watched_tree_holds_nothing() {
+        let tmp = TempDir::new().unwrap();
+        let (a, other) = (tmp.path().join("a.org"), tmp.path().join("b.org"));
+        std::fs::write(&a, SAMPLE).unwrap();
+        let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        for _ in 0..200 {
+            std::fs::read(&a).unwrap();
+        }
+        std::fs::write(&other, SAMPLE).unwrap();
+        let mut seen = Vec::new();
+        let arrived = wait_for(|| {
+            seen.extend(w.core.take_events(w.id));
+            seen.iter()
+                .any(|e| e.paths.iter().any(|p| p.ends_with("b.org")))
+        });
+        assert!(arrived, "the control write was never seen");
+        assert!(
+            seen.iter().all(|e| is_change(&e.kind)),
+            "an access event was held: {seen:?}"
+        );
+    }
+
+    /// Does reading a large watched tree (what a rescan does) overflow the
+    /// OS's queue, and so ask for another rescan? Prints; asserts nothing.
+    /// `cargo test -p mae-kb --release --lib walking_a_large -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measurement: watches 50,000 directories"]
+    fn walking_a_large_watched_tree() {
+        let tmp = TempDir::new().unwrap();
+        for i in 0..50_000 {
+            let d = tmp.path().join(format!("{}/{i}", i % 250));
+            std::fs::create_dir_all(&d).unwrap();
+            if i % 20 == 0 {
+                std::fs::write(d.join("a.org"), SAMPLE).unwrap();
+            }
+        }
+        let started = Instant::now();
+        let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        let took = started.elapsed();
+        std::thread::sleep(Duration::from_secs(2));
+        let registered = w.core.routes.lock().unwrap().regs[&w.id].registered;
+        let lost = *w.core.lost.lock().unwrap();
+        println!(
+            "walk none: registering took {took:?}; its loss came {:?} after it returned",
+            lost.map(|at| at.saturating_duration_since(registered))
+        );
+        println!("walk none: rescan asked {}", w.take_rescan_needed());
+        settle(&w.core, &[w.id]);
+        for round in 0..5 {
+            let started = std::time::Instant::now();
+            let mut read = 0usize;
+            for e in walkdir::WalkDir::new(tmp.path()).into_iter().flatten() {
+                if is_org(e.path()) {
+                    read += std::fs::read(e.path()).unwrap().len();
+                }
+            }
+            let walked = started.elapsed();
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            println!(
+                "walk {round}: {walked:?}, {read} bytes, changes {}, rescan asked {}",
+                w.drain().len(),
+                w.take_rescan_needed()
+            );
+        }
+    }
+
+    /// Deleting a directory reaches the KB through its files' own events: the
+    /// directory has no org extension and is not followed by name.
+    #[test]
+    fn deleting_a_directory_reports_its_files_ids() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join("sub");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("a.org");
+        std::fs::write(&file, SAMPLE).unwrap();
+        let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        w.seed([(file.clone(), vec!["abc-123".to_string()])]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut seen = Vec::new();
+        assert!(
+            wait_for(|| {
+                seen.extend(w.drain());
+                seen.contains(&OrgChange::Removed(vec!["abc-123".into()]))
+            }),
+            "{seen:?}; missed: {:?}",
+            w.missed_removals()
+        );
     }
 
     /// Longest-prefix routing, adversarially: a nested registration must WIN
@@ -156,6 +443,9 @@ mod tests {
     fn the_event_buffer_keeps_org_events_only() {
         let tmp = TempDir::new().unwrap();
         let w = OrgDirWatcher::new(tmp.path()).unwrap();
+        // Named like a watched store's sidecars, the only other files whose
+        // events are kept at all (`Inbox::usable`).
+        let _store = StoreWatcher::new(tmp.path().join("build")).unwrap();
         for i in 0..(RECENT_EVENTS_KEPT * 2) {
             std::fs::write(tmp.path().join(format!("build-{i}.txt")), "x").unwrap();
         }

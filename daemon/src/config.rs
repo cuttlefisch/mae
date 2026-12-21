@@ -44,7 +44,8 @@ fn xdg_data_base() -> PathBuf {
 pub struct DaemonConfig {
     /// Unix socket path for KB client connections.
     pub socket: PathBuf,
-    /// Watcher drain interval in milliseconds.
+    /// Watcher drain interval in milliseconds. 0: KB directories are not
+    /// watched at all, so a changed file reaches its KB by a reimport only.
     pub watcher_interval_ms: u64,
     /// DB maintenance interval in seconds.
     pub maintenance_interval_secs: u64,

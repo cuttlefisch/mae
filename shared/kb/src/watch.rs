@@ -50,9 +50,11 @@
 
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, VecDeque};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A coalesced change event relative to the KB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,12 +80,41 @@ struct Registration {
     /// routing, so a nested registration wins over its ancestor.
     depth: usize,
     /// Events routed here, awaiting this registration's handle draining them.
-    /// Unbounded, exactly like the per-watcher `mpsc` channel it replaces: a
-    /// handle that is never drained accumulates the same way it always did.
+    /// At most [`MAX_PENDING_EVENTS`]: past it they are dropped and `rescan`
+    /// is set, so a handle that is never drained cannot grow the process.
     queue: VecDeque<Event>,
+    /// Events for this registration may have been lost since its handle last
+    /// asked: what it watches must be read again to know its state.
+    rescan: bool,
+    /// When its root had been added to the OS watcher ([`SETTLE`]).
+    registered: Instant,
     /// Cumulative watcher errors attributed to this registration. Per
     /// registration (not global) so a fresh handle always starts at zero.
     errors: u64,
+}
+
+impl Registration {
+    /// The channel or the OS lost events `at` some time before this pump. Not
+    /// a reason to read everything again if this registration was that young
+    /// then: see [`SETTLE`]. Its age NOW says nothing: a pump can be late.
+    fn on_loss(&mut self, at: Instant) {
+        if at.saturating_duration_since(self.registered) < SETTLE {
+            tracing::info!(root = %self.root.display(), "events lost while the watch was being set up");
+        } else {
+            self.rescan = true;
+        }
+    }
+
+    /// Queue `ev`, or, when the queue is full, drop it and ask for a rescan.
+    /// The ones already held stay: a handle that only tells the user of the
+    /// loss (the editor) still applies them.
+    fn hold(&mut self, ev: Event) {
+        if self.queue.len() >= MAX_PENDING_EVENTS {
+            self.rescan = true;
+        } else {
+            self.queue.push_back(ev);
+        }
+    }
 }
 
 /// Routing table for the one shared watcher.
@@ -102,6 +133,101 @@ struct RootState {
     recursive: bool,
 }
 
+/// The most events held at once, in the channel from the OS watcher and in
+/// each registration's queue. Linux's own default for one inotify queue
+/// (`fs.inotify.max_queued_events`): a burst the kernel would hold is held
+/// here too, and a larger one was already lost there. A few MB at most.
+const MAX_PENDING_EVENTS: usize = 16_384;
+
+/// How long after a registration a loss is put down to the registration.
+///
+/// `notify` adds a tree's watches on the thread that reads its events, and
+/// opening each directory to add it makes an event: on a tree of more than
+/// about 10,000 directories that alone overflows the OS's queue, reported once
+/// as soon as the thread reads again. Counted as a loss, every start of a
+/// process watching such a tree would reimport it, and every KB beside it, for
+/// nothing. The notice comes within milliseconds; seconds leave room for a
+/// loaded machine. A real change lost in this window is missed, as it was
+/// before losses were tracked at all.
+const SETTLE: Duration = Duration::from_secs(5);
+
+/// The least time between two answers to lost events (a KB's rescan, a store's
+/// reload). A build inside a watched tree can overflow the OS's queue every
+/// second for minutes, and each answer reads everything: one a minute is
+/// enough to end up right once it stops. Until then the mark is kept.
+pub const RESCAN_MIN_INTERVAL: Duration = Duration::from_secs(60);
+
+/// What the OS watcher's callback does with an event: keep the ones some
+/// handle can use, up to a bound, and remember when one was lost.
+///
+/// @ai-caution: [resource-exhaustion] The bound and the filter belong HERE,
+/// before anything is stored. `notify` subscribes to file OPENS on Linux and
+/// cannot be told not to, so everything that reads a watched tree (a build, a
+/// `grep`, git) makes events no handle uses. Stored until a drain, they grew a
+/// daemon with a long drain interval without end.
+///
+/// Never take the `routes` lock here: `register` holds it while it waits for
+/// the thread this runs on.
+struct Inbox {
+    tx: mpsc::SyncSender<notify::Result<Event>>,
+    lost: Arc<LossTime>,
+    stores: Arc<StoreNames>,
+}
+
+/// When events were last lost, until a pump takes it. The LATEST loss: an
+/// earlier one a registration caused itself must not hide a later real one.
+type LossTime = Mutex<Option<Instant>>;
+
+/// File names of the stores the live [`StoreWatcher`]s watch, refcounted.
+type StoreNames = Mutex<HashMap<OsString, usize>>;
+
+impl Inbox {
+    fn offer(&self, res: notify::Result<Event>) {
+        if let Ok(ev) = &res {
+            // The OS's own queue overflowed. It names no path, so it could
+            // not be routed: it counts as lost for everyone.
+            if ev.need_rescan() {
+                self.lose();
+                return;
+            }
+            if !self.usable(ev) {
+                return;
+            }
+        }
+        if self.tx.try_send(res).is_err() {
+            self.lose();
+        }
+    }
+
+    fn lose(&self) {
+        *self.lost.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// Whether any handle acts on `ev`: a create, change or removal naming an
+    /// org file or a watched store. Decided by name only, so a file that is
+    /// already gone is judged like one that exists.
+    fn usable(&self, ev: &Event) -> bool {
+        if !is_change(&ev.kind) {
+            return false;
+        }
+        if ev.paths.iter().any(|p| is_org(p)) {
+            return true;
+        }
+        let stores = self.stores.lock().unwrap_or_else(|e| e.into_inner());
+        ev.paths
+            .iter()
+            .any(|p| stores.keys().any(|stem| is_store_file(p, stem)))
+    }
+}
+
+/// The event kinds the handles act on.
+fn is_change(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+    )
+}
+
 /// The process-wide watcher: ONE `notify` watcher (one `inotify_init` fd on
 /// Linux, one FSEvents stream on macOS) with one path per registration.
 ///
@@ -118,6 +244,10 @@ struct SharedDirWatcher {
     watcher: Mutex<RecommendedWatcher>,
     rx: Mutex<mpsc::Receiver<notify::Result<Event>>>,
     routes: Mutex<Routes>,
+    /// Set by the callback when an event was lost ([`Inbox`]). Taken alone.
+    lost: Arc<LossTime>,
+    /// Taken alone, by the callback and by [`StoreWatcher`]'s handles.
+    stores: Arc<StoreNames>,
 }
 
 /// The process-wide instance, created on first use.
@@ -140,14 +270,21 @@ impl SharedDirWatcher {
         if let Some(existing) = slot.upgrade() {
             return Ok(existing);
         }
-        let (tx, rx) = mpsc::channel();
-        let watcher = notify::recommended_watcher(move |res| {
-            let _ = tx.send(res);
-        })?;
+        let (tx, rx) = mpsc::sync_channel(MAX_PENDING_EVENTS);
+        let lost = Arc::new(LossTime::default());
+        let stores = Arc::new(StoreNames::default());
+        let inbox = Inbox {
+            tx,
+            lost: Arc::clone(&lost),
+            stores: Arc::clone(&stores),
+        };
+        let watcher = notify::recommended_watcher(move |res| inbox.offer(res))?;
         let shared = Arc::new(Self {
             watcher: Mutex::new(watcher),
             rx: Mutex::new(rx),
             routes: Mutex::new(Routes::default()),
+            lost,
+            stores,
         });
         *slot = Arc::downgrade(&shared);
         Ok(shared)
@@ -193,6 +330,8 @@ impl SharedDirWatcher {
                 root,
                 depth,
                 queue: VecDeque::new(),
+                rescan: false,
+                registered: Instant::now(),
                 errors: 0,
             },
         );
@@ -235,16 +374,22 @@ impl SharedDirWatcher {
                 incoming.push(res);
             }
         }
-        if incoming.is_empty() {
+        let lost = self.lost.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if incoming.is_empty() && lost.is_none() {
             return;
         }
         let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = lost {
+            for reg in routes.regs.values_mut() {
+                reg.on_loss(at);
+            }
+        }
         for res in incoming {
             match res {
                 Ok(ev) => {
                     for id in Self::targets(&routes, &ev.paths) {
                         if let Some(reg) = routes.regs.get_mut(&id) {
-                            reg.queue.push_back(ev.clone());
+                            reg.hold(ev.clone());
                         }
                     }
                 }
@@ -315,6 +460,40 @@ impl SharedDirWatcher {
         match routes.regs.get_mut(&id) {
             Some(reg) => reg.queue.drain(..).collect(),
             None => Vec::new(),
+        }
+    }
+
+    /// Pump, then whether this registration may have lost events since this
+    /// was last asked.
+    fn take_rescan(&self, id: RegId) -> bool {
+        self.pump();
+        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        routes
+            .regs
+            .get_mut(&id)
+            .is_some_and(|reg| std::mem::take(&mut reg.rescan))
+    }
+
+    fn mark_rescan(&self, id: RegId) {
+        let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(reg) = routes.regs.get_mut(&id) {
+            reg.rescan = true;
+        }
+    }
+
+    /// Let events for the store file named `stem`, and its sidecars, through.
+    fn add_store(&self, stem: &OsStr) {
+        let mut stores = self.stores.lock().unwrap_or_else(|e| e.into_inner());
+        *stores.entry(stem.to_os_string()).or_insert(0) += 1;
+    }
+
+    fn remove_store(&self, stem: &OsStr) {
+        let mut stores = self.stores.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(refs) = stores.get_mut(stem) {
+            *refs -= 1;
+            if *refs == 0 {
+                stores.remove(stem);
+            }
         }
     }
 
@@ -450,8 +629,24 @@ impl OrgDirWatcher {
         self.core.error_count(self.id)
     }
 
+    /// Whether changes may have been missed since this was last asked: more
+    /// events arrived between two drains than are kept, here or by the OS.
+    /// [`Self::drain`] cannot report them, so on `true` the caller must read
+    /// the directory again or tell the user to. Asking clears it.
+    #[must_use = "the missed changes are reported once"]
+    pub fn take_rescan_needed(&self) -> bool {
+        self.core.take_rescan(self.id)
+    }
+
+    /// Put the mark [`Self::take_rescan_needed`] took back: the directory
+    /// could not be read again after all.
+    pub fn mark_rescan_needed(&self) {
+        self.core.mark_rescan(self.id);
+    }
+
     /// Drain all pending events and return coalesced `OrgChange`s.
-    /// Non-blocking: returns an empty vec if nothing has happened.
+    /// Non-blocking: returns an empty vec if nothing has happened. Changes
+    /// past the bound are not here: see [`Self::take_rescan_needed`].
     pub fn drain(&self) -> Vec<OrgChange> {
         let mut changes: Vec<OrgChange> = Vec::new();
         let mut seen_upsert: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
@@ -526,10 +721,13 @@ pub struct StoreWatcher {
     /// this name and its sidecars — see [`StoreWatcher::new`] for why the
     /// registration is on the parent directory rather than the file.
     stem: std::ffi::OsString,
+    /// When a loss was last reported as a change ([`RESCAN_MIN_INTERVAL`]).
+    loss_reported: Mutex<Option<Instant>>,
 }
 
 impl Drop for StoreWatcher {
     fn drop(&mut self) {
+        self.core.remove_store(&self.stem);
         self.core.unregister(self.id);
     }
 }
@@ -556,8 +754,20 @@ impl StoreWatcher {
             .map(|n| n.to_os_string())
             .unwrap_or_default();
         let dir = file.parent().unwrap_or(file);
-        let id = core.register(dir, false)?;
-        Ok(Self { core, id, stem })
+        // Named before it is watched, so its first event is not filtered out.
+        core.add_store(&stem);
+        match core.register(dir, false) {
+            Ok(id) => Ok(Self {
+                core,
+                id,
+                stem,
+                loss_reported: Mutex::new(None),
+            }),
+            Err(e) => {
+                core.remove_store(&stem);
+                Err(e)
+            }
+        }
     }
 
     /// Cumulative watcher errors since creation.
@@ -569,26 +779,35 @@ impl StoreWatcher {
     /// remove). Non-blocking. Always consumes the queued events so a caller that
     /// chooses NOT to act (e.g. within its own-write cooldown) doesn't reprocess them.
     pub fn drain_changed(&self) -> bool {
-        let stem = self.stem.as_os_str();
-        self.core.take_events(self.id).into_iter().any(|ev| {
-            if !matches!(
-                ev.kind,
-                EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
-            ) {
-                return false;
-            }
-            // The store itself, or one of its WAL sidecars. Compared on the file
-            // NAME rather than the full path so this holds under macOS FSEvents'
-            // canonicalized paths too (see `normalize_path`).
-            ev.paths.iter().any(|p| {
-                p.file_name().is_some_and(|n| {
-                    n == stem
-                        || n.to_string_lossy()
-                            .starts_with(&format!("{}-", stem.to_string_lossy()))
-                })
-            })
-        })
+        let changed =
+            self.core.take_events(self.id).into_iter().any(|ev| {
+                is_change(&ev.kind) && ev.paths.iter().any(|p| is_store_file(p, &self.stem))
+            });
+        self.loss_due() || changed
     }
+
+    /// Lost events may have been this store's: a reload too many is safe, one
+    /// too few leaves the caller on old data. But not one per loss.
+    fn loss_due(&self) -> bool {
+        let mut reported = self.loss_reported.lock().unwrap_or_else(|e| e.into_inner());
+        let due = reported.is_none_or(|at| at.elapsed() >= RESCAN_MIN_INTERVAL)
+            && self.core.take_rescan(self.id);
+        if due {
+            *reported = Some(Instant::now());
+        }
+        due
+    }
+}
+
+/// Whether `p` is the store file named `stem` or one of its WAL sidecars.
+/// Compared on the file NAME rather than the full path so this holds under
+/// macOS FSEvents' canonicalized paths too (see `normalize_path`).
+fn is_store_file(p: &Path, stem: &OsStr) -> bool {
+    p.file_name().is_some_and(|n| {
+        n == stem
+            || n.to_string_lossy()
+                .starts_with(&format!("{}-", stem.to_string_lossy()))
+    })
 }
 
 fn is_org(p: &Path) -> bool {

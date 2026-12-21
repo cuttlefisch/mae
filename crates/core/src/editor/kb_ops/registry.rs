@@ -828,6 +828,7 @@ impl Editor {
     /// gate's function-length ceiling — the gate is per-function so the remedy
     /// is local (CLAUDE.md, 2026-08-25 amendment).
     pub(super) fn kb_stamp_last_import(&mut self, uuid: &str) {
+        self.kb.missed_changes.remove(uuid);
         let Some(data_dir) = self.mae_data_dir() else {
             return;
         };

@@ -27,6 +27,9 @@ pub struct DaemonScheduler {
     /// and rewritten). The first stays `Full` so a daemon running newer ingest
     /// logic re-derives what older logic stored (#323).
     fully_ingested: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// When each instance was last reimported because its watcher lost events
+    /// ([`mae_kb::watch::RESCAN_MIN_INTERVAL`]).
+    rescanned: Arc<Mutex<HashMap<String, std::time::Instant>>>,
     /// Last-seen mtime of `kb-registry.toml`, so the reload is one `stat` in
     /// the common case rather than a TOML parse every tick.
     registry_mtime: Arc<Mutex<Option<std::time::SystemTime>>>,
@@ -86,6 +89,7 @@ impl DaemonScheduler {
             daemon_state,
             watchers: Arc::new(Mutex::new(HashMap::new())),
             fully_ingested: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            rescanned: Arc::new(Mutex::new(HashMap::new())),
             registry_mtime: Arc::new(Mutex::new(None)),
         }
     }
@@ -98,7 +102,12 @@ impl DaemonScheduler {
             s.running = true;
         }
 
-        let watcher_interval = Duration::from_millis(self.config.watcher_interval_ms);
+        // 0 watches nothing, but the tick also re-reads the registry, which a
+        // detach must still reach: it keeps the default pace for that.
+        let watcher_interval = Duration::from_millis(match self.config.watcher_interval_ms {
+            0 => DaemonConfig::default().watcher_interval_ms,
+            ms => ms,
+        });
         let maintenance_interval = Duration::from_secs(self.config.maintenance_interval_secs);
         let health_interval = Duration::from_secs(self.config.health_interval_secs);
 
@@ -174,6 +183,31 @@ impl DaemonScheduler {
         s.running = false;
     }
 
+    /// Whether `uuid`'s watcher lost events and the directory is to be read
+    /// again now. Not more than once per `RESCAN_MIN_INTERVAL`: until then
+    /// the watcher keeps its mark. `reimporting`: a reimport runs this tick
+    /// anyway and reads the whole directory, so it answers the mark at once.
+    async fn rescan_due(
+        &self,
+        uuid: &str,
+        watcher: &mae_kb::watch::OrgDirWatcher,
+        reimporting: bool,
+    ) -> bool {
+        let mut rescanned = self.rescanned.lock().await;
+        let waited = rescanned
+            .get(uuid)
+            .is_none_or(|at| at.elapsed() >= mae_kb::watch::RESCAN_MIN_INTERVAL);
+        if !(waited || reimporting) || !watcher.take_rescan_needed() {
+            return false;
+        }
+        rescanned.insert(uuid.to_string(), std::time::Instant::now());
+        tracing::warn!(
+            uuid,
+            "watcher_tick: more file events than are kept; reading the whole directory"
+        );
+        true
+    }
+
     /// ADR-065 item 2: drain pending org-file-watcher events for every
     /// registered, org-directory-backed KB instance and trigger a reimport
     /// for any that changed. A no-op today for the daemon's own primary
@@ -200,6 +234,11 @@ impl DaemonScheduler {
         // mtime-guarded so the common case is one `stat`, not a TOML parse.
         self.reload_registry_if_changed().await;
 
+        // Off: no watcher is created, rather than one nothing would drain.
+        if self.config.watcher_interval_ms == 0 {
+            return;
+        }
+
         // Snapshot (uuid, org_dir, store) triples without holding the
         // daemon_state lock across the blocking reimport below.
         let targets: Vec<(String, PathBuf, Arc<CozoKbStore>)> = {
@@ -223,6 +262,10 @@ impl DaemonScheduler {
         watchers.retain(|uuid, _| live_uuids.contains(uuid.as_str()));
         let mut fully_ingested = self.fully_ingested.lock().await;
         fully_ingested.retain(|uuid| live_uuids.contains(uuid.as_str()));
+        self.rescanned
+            .lock()
+            .await
+            .retain(|uuid, _| live_uuids.contains(uuid.as_str()));
 
         for (uuid, org_dir, store) in &targets {
             if !watchers.contains_key(uuid) {
@@ -245,7 +288,8 @@ impl DaemonScheduler {
                 continue;
             };
             let changes = watcher.drain();
-            if changes.is_empty() {
+            let rescan = self.rescan_due(uuid, watcher, !changes.is_empty()).await;
+            if changes.is_empty() && !rescan {
                 continue;
             }
             tracing::debug!(
@@ -269,6 +313,13 @@ impl DaemonScheduler {
                 mae_kb::federation::import_org_dir_to_store(&org_dir, &store, &mode)
             })
             .await;
+            // Only a pass that did not happen. One that skipped an unreadable
+            // file is done: a file caught mid-write makes its own event when
+            // the write ends, and a file that stays broken would otherwise
+            // have the whole directory read again every minute.
+            if rescan && !matches!(result, Ok(Ok(_))) {
+                watcher.mark_rescan_needed();
+            }
             match result {
                 Ok(Ok((_kb, report))) => {
                     if was_full {
@@ -833,7 +884,7 @@ mod ingest_policy_tests {
     use super::is_watcher_ingest_target;
     use mae_kb::federation::{AiResidency, IngestPolicy, KbInstance, KbInstanceKind};
 
-    fn instance(policy: IngestPolicy, org_dir: &str, enabled: bool) -> KbInstance {
+    pub(super) fn instance(policy: IngestPolicy, org_dir: &str, enabled: bool) -> KbInstance {
         KbInstance {
             uuid: "u".into(),
             name: "kb".into(),
@@ -1015,5 +1066,98 @@ mod watcher_reimport_tests {
         })
         .await;
         assert!(body("n:a").is_some_and(|b| b.contains("v3")));
+    }
+
+    /// A scheduler over one attached KB at `org`, its registry saved under
+    /// `data`, with `interval_ms` as the watcher interval.
+    fn watching(
+        data: &std::path::Path,
+        org: &std::path::Path,
+        interval_ms: u64,
+    ) -> (DaemonScheduler, Arc<CozoKbStore>) {
+        let inst = super::ingest_policy_tests::instance(
+            IngestPolicy::FromOrgDir,
+            org.to_str().unwrap(),
+            true,
+        );
+        let store = Arc::new(CozoKbStore::open_mem().unwrap());
+        let mut ds = DaemonState::new();
+        ds.instance_stores
+            .insert(inst.uuid.clone(), Arc::clone(&store));
+        let registry = KbRegistry {
+            instances: vec![inst],
+            ..Default::default()
+        };
+        registry.save(data).unwrap();
+        let config = DaemonConfig {
+            data_dir: Some(data.to_path_buf()),
+            watcher_interval_ms: interval_ms,
+            ..DaemonConfig::default()
+        };
+        let s = DaemonScheduler::new(config, Arc::new(Mutex::new(ds)));
+        (s, store)
+    }
+
+    /// Lost events are made up for by reading the directory again, with no
+    /// file event to trigger it, and at most once per interval: a build in
+    /// the directory must not keep the daemon reimporting. A mark that has to
+    /// wait is kept, not dropped.
+    #[tokio::test]
+    async fn lost_events_reimport_the_directory_but_not_on_every_tick() {
+        let data = tempfile::tempdir().unwrap();
+        let org = tempfile::tempdir().unwrap();
+        std::fs::write(org.path().join("a.org"), note("n:a", "v1")).unwrap();
+        let (s, store) = watching(data.path(), org.path(), 500);
+        let state = Arc::clone(&s.state);
+        s.run_watcher_tick(&state).await;
+        assert!(
+            store.get_node("n:a").unwrap().is_none(),
+            "a file from before the watcher makes no event"
+        );
+
+        let mark = || async {
+            let w = s.watchers.lock().await;
+            w.values().for_each(|w| w.mark_rescan_needed());
+        };
+        mark().await;
+        s.run_watcher_tick(&state).await;
+        assert!(store.get_node("n:a").unwrap().is_some());
+
+        // Within the interval: no second reimport, which would take the mark.
+        mark().await;
+        s.run_watcher_tick(&state).await;
+        let w = s.watchers.lock().await;
+        assert!(w.values().all(|w| w.take_rescan_needed()), "mark kept");
+    }
+
+    /// `watcher_interval_ms = 0` is off: no watcher is created, since nothing
+    /// would drain it, and the scheduler still runs (a zero interval used to
+    /// panic it) and still sees the registry change.
+    #[tokio::test]
+    async fn a_zero_watcher_interval_watches_nothing_and_still_reads_the_registry() {
+        let data = tempfile::tempdir().unwrap();
+        let org = tempfile::tempdir().unwrap();
+        let (s, _store) = watching(data.path(), org.path(), 0);
+        let (watchers, ds) = (Arc::clone(&s.watchers), Arc::clone(&s.daemon_state));
+        let state = Arc::clone(&s.state);
+        let (tx, rx) = tokio::sync::broadcast::channel(1);
+        let run = tokio::spawn(async move { s.run(rx).await });
+        assert!(
+            mae_mcp::ready::wait_until(|| {
+                let st = Arc::clone(&state);
+                async move { st.lock().await.drain_cycles >= 2 }
+            })
+            .await,
+            "the scheduler is not ticking"
+        );
+        assert!(watchers.lock().await.is_empty());
+        assert_eq!(ds.lock().await.registry.instances.len(), 1);
+        tx.send(()).unwrap();
+        run.await.unwrap();
+
+        // The control: the same setup with an interval does watch.
+        let (s, _store) = watching(data.path(), org.path(), 500);
+        s.run_watcher_tick(&Arc::clone(&s.state)).await;
+        assert_eq!(s.watchers.lock().await.len(), 1);
     }
 }
