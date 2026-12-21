@@ -1,0 +1,65 @@
+# A node version keeps the node's properties (ADR-116: a version records the
+# whole node): a property-only change keeps one, a `v2:` hash covers the
+# properties, and a restore brings them back from such a version only.
+# shared/kb/src/store.rs (NodeVersion), shared/kb/src/cozo_store/versioning.rs.
+# Tests: shared/kb/src/cozo_store/tests/version_properties_tests.rs (--lib).
+
+[[mutant]]
+id = "kb-version-props/trigger-ignores-properties"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_property_only_change_keeps_the_old_properties_as_a_version) | test(a_reread_that_changes_only_properties_keeps_a_version)"
+ref = "a change to the properties alone keeps a version"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/versioning.rs"
+find = '''            && a.properties == b.properties
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-version-props/hash-ignores-properties"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(tampered_properties_fail_the_check_and_the_restore) | test(the_hash_does_not_depend_on_map_order)"
+ref = "the v2 hash covers the properties"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''            priority,
+            properties_json,
+        ))'''
+replace = '''            priority,
+            { let _ = properties_json; "" },
+        ))'''
+
+[[mutant]]
+id = "kb-version-props/check-ignores-v2"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(tampered_properties_fail_the_check_and_the_restore)"
+ref = "a v2 hash is checked as a v2 hash"
+[[mutant.edit]]
+file = "shared/kb/src/store.rs"
+find = '''        if self.content_hash.starts_with(Self::HASH_V2) {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "kb-version-props/restore-ignores-properties"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_restore_brings_the_properties_back)"
+ref = "a restore brings the properties back from a v2 version"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/versioning.rs"
+find = '''        if let Some(props) = restored_properties {'''
+replace = '''        if let Some(props) = restored_properties.filter(|_| false) {'''
+
+[[mutant]]
+id = "kb-version-props/restore-checks-v1-only"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_restore_brings_the_properties_back) | test(tampered_properties_fail_the_check_and_the_restore)"
+ref = "a restore checks a v2 version against the v2 hash"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/versioning.rs"
+find = '''        let covers_properties = stored_hash.starts_with(NodeVersion::HASH_V2);'''
+replace = '''        let covers_properties = { let _ = stored_hash; false };'''
