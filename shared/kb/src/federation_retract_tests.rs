@@ -220,3 +220,59 @@ fn taking_text_from_a_changed_file_leaves_its_record_for_the_next_pass() {
         "the next pass skipped it: {r:?}"
     );
 }
+
+/// A file gone from the directory takes its notes out of the store, never out
+/// of their history: the text the store held (here an edit that never reached
+/// the file) is a version after the pass, restorable. Before the fix the
+/// vanished-file removal deleted the node directly and kept nothing.
+#[test]
+fn a_vanished_files_notes_keep_their_text_as_a_version() {
+    use crate::store::KbStore as _;
+    for mode in [IngestMode::Full, IngestMode::Sync] {
+        let org = TempDir::new().unwrap();
+        let gone = org.path().join("gone.org");
+        std::fs::write(&gone, note("n:gone", "the file's text")).unwrap();
+        std::fs::write(org.path().join("stays.org"), note("n:stays", "kept")).unwrap();
+        let store = crate::CozoKbStore::open_mem().unwrap();
+        ingest(org.path(), &store, IngestMode::Full);
+
+        // Text only the store holds: what a reread or a removal could lose.
+        let mut n = store.get_node("n:gone").unwrap().expect("ingested");
+        let only_here = format!("only in the store, {mode:?}");
+        n.body = only_here.clone();
+        store.update_node(&n).unwrap();
+        let had = |s: &crate::CozoKbStore| {
+            s.node_history("n:gone", 1000)
+                .unwrap()
+                .iter()
+                .any(|v| v.body == only_here)
+        };
+        assert!(
+            !had(&store),
+            "{mode:?}: no version holds the edit before the pass"
+        );
+
+        std::fs::remove_file(&gone).unwrap();
+        let report = ingest(org.path(), &store, mode.clone());
+
+        assert_eq!(
+            body_of(&store, "n:gone"),
+            None,
+            "{mode:?}: the node is removed"
+        );
+        assert_eq!(report.nodes_removed, 1, "{mode:?}");
+        assert!(
+            had(&store),
+            "{mode:?}: the removed node's text is a version"
+        );
+        assert_eq!(
+            body_of(&store, "n:stays").as_deref().map(str::trim),
+            Some("kept"),
+            "{mode:?}"
+        );
+        assert!(
+            store.node_history("n:stays", 1000).unwrap().is_empty(),
+            "{mode:?}: a node the pass kept gains no version"
+        );
+    }
+}

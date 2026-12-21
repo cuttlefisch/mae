@@ -217,7 +217,8 @@ impl CozoKbStore {
     }
     /// Remove a source file record and the nodes it produced — except any in
     /// `still_produced`, which another file (or the same file under another path
-    /// spelling) produced in the current pass. Returns the ids actually deleted.
+    /// spelling) produced in the current pass. Returns the ids actually deleted,
+    /// each kept as a version first ([`Self::retract_ids`]).
     ///
     /// @ai-caution: [kb-truth] Never delete without the exception set. A renamed
     /// file, or a directory walked under a new spelling, re-imports the SAME ids
@@ -232,9 +233,11 @@ impl CozoKbStore {
             .into_iter()
             .filter(|id| !still_produced.contains(id))
             .collect();
-        for id in &node_ids {
-            self.delete_node(id)?;
-        }
+        // Through `retract_ids`, the one removal that keeps a version first
+        // (ADR-116): a file gone from the directory takes its notes out of the
+        // store, never out of their history. Deleting them here directly
+        // dropped any text only the store held, with nothing to restore.
+        self.retract_ids(&node_ids)?;
         self.run_mut_params(
             r#"?[file_path] <- [[$fp]]
             :rm source_files {file_path}"#,
