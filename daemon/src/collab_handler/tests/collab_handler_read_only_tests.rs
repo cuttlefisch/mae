@@ -413,7 +413,10 @@ async fn a_caller_refused_on_role_learns_nothing_of_the_setting() {
 
 /// A join that would write (a member added under a permissive policy, a
 /// request recorded under an invite one) is refused on a read-only KB, and
-/// nothing is written: its members change only through the operator.
+/// nothing is written: its members change only through the operator. The
+/// stranger is answered as a non-member, as for a KB that does not exist
+/// (`collab_handler_join_existence_tests`): `kb_read_only` would tell it the
+/// KB exists.
 #[tokio::test]
 async fn a_join_that_would_write_is_refused_and_writes_nothing() {
     for policy in ["permissive", "invite"] {
@@ -426,7 +429,7 @@ async fn a_join_that_would_write_is_refused_and_writes_nothing() {
         let before = f.store.state_vector(&coll).await.unwrap();
         let stranger = Identity::generate("stranger").fingerprint();
         let r = f.call_as(Some(&stranger), kb_join_msg(KB)).await;
-        expect_kind(&r, "kb_read_only", policy);
+        expect_kind(&r, "not_member", policy);
         assert_eq!(
             f.store.state_vector(&coll).await.unwrap(),
             before,
