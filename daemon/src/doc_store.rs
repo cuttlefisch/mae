@@ -147,6 +147,10 @@ pub struct DocStore {
     /// on first read like `read_only_kbs`. A failed load stays `None`, and
     /// the access check refuses on it.
     withdrawn_kbs: RwLock<Option<std::collections::HashSet<String>>>,
+    /// Each KB's incarnation, from the durable `kb_incarnation` table (a KB
+    /// not listed is at 0), loaded on first read like `withdrawn_kbs`. A
+    /// failed load stays `None`, and the write fence refuses on it.
+    kb_incarnations: RwLock<Option<HashMap<String, u64>>>,
     /// G1.1a: KBs a live seed update holds read-only (how many hold each),
     /// changed only under `read_only_kbs`'s write lock.
     read_only_pins: std::sync::Mutex<HashMap<String, usize>>,
@@ -470,6 +474,7 @@ impl DocStore {
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
             withdrawn_kbs: RwLock::new(None),
+            kb_incarnations: RwLock::new(None),
             read_only_pins: std::sync::Mutex::new(HashMap::new()),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
@@ -2911,6 +2916,10 @@ mod node_list_guard;
 // ADR-125: the node bin's rows and restore rule, on every collection write.
 #[path = "doc_store_bin.rs"]
 mod bin;
+
+// A KB's incarnation: replaced by every restore, folded into client ids.
+#[path = "doc_store_incarnation.rs"]
+mod incarnation;
 
 // ADR-113 D1/D2: the review tables, and the freeze of a node for a request.
 #[path = "doc_store_review.rs"]
