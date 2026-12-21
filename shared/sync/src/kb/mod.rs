@@ -166,6 +166,9 @@ pub fn sv_clients_disjoint(a_sv: &[u8], b_sv: &[u8]) -> Result<bool, SyncError> 
 /// `Update::state_vector()` signal so we never fence *fewer* ops than before
 /// (independent/divergent lineages whose ops can't integrate into the base stay
 /// caught).
+///
+/// Ops that stay pending, because they depend on ops the base does not hold,
+/// are attributed to their author like any other new op.
 pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64>, SyncError> {
     let mut authors = std::collections::BTreeSet::new();
 
@@ -185,13 +188,12 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
         }
     }
 
-    // Ops that do NOT integrate into the base: they depend on ops the base
-    // lacks and stay pending, so apply-and-diff does not advance the SV. Every
-    // op the update inserts past the base's clock for its client is still a
-    // new op by that client. `Update::state_vector()` alone (the legacy
-    // signal, kept in the union) counts a client only when its blocks start
-    // at clock 0, so it never saw an incremental update continuing a lineage
-    // whose earlier ops the base does not hold.
+    // Ops that do NOT integrate into the base (they depend on ops the base
+    // lacks and stay pending, so apply-and-diff does not advance the SV) are
+    // attributed to their author too: every op the update inserts past the
+    // base's clock for its client is a new op by that client, whatever clock
+    // the update starts at. The update's own state vector, also in the union,
+    // names the clients whose blocks start at clock 0.
     let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
     for (client, ranges) in upd.insertions(true).iter() {
         let known = before.get(client);
@@ -209,9 +211,11 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
 }
 
 /// Every `(client id, clock)` an encoded (v1) update inserts, deleted and
-/// garbage-collected ones included: the identities of its operations. Two
-/// updates that share a pair but differ in content are what a client id
-/// derived with the KB's incarnation (see [`derive_kb_client_id_at`]) rules out.
+/// garbage-collected ones included: the identities of its operations, so a
+/// caller can name the authors of an update with no base to diff against, and
+/// a test can check that no pair names two different operations (what a
+/// client id derived with the KB's incarnation, [`derive_kb_client_id_at`],
+/// guarantees).
 pub fn update_op_ids(update: &[u8]) -> Result<std::collections::BTreeSet<(u64, u32)>, SyncError> {
     let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
     let mut ids = std::collections::BTreeSet::new();

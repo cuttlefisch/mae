@@ -59,7 +59,23 @@ const USAGE: &str = "Usage:\n  \
     [--single-recipient] [--unencrypted] <out>\n  \
     mae-daemon backup restore [--identity <file>|-] <archive> <empty-dir>\n  \
     mae-daemon backup verify <restored-dir>\n  \
-    mae-daemon backup install <restored-dir> [--replace]";
+    mae-daemon backup install <restored-dir> [--replace] [--accept-mesh-split]";
+
+/// `install`'s flags, each at most once, in any order.
+fn parse_install(flags: &[&str]) -> Option<install::InstallOptions> {
+    let mut opts = install::InstallOptions::default();
+    for flag in flags {
+        let seen = match *flag {
+            "--replace" => std::mem::replace(&mut opts.replace, true),
+            "--accept-mesh-split" => std::mem::replace(&mut opts.accept_mesh_split, true),
+            _ => return None,
+        };
+        if seen {
+            return None;
+        }
+    }
+    Some(opts)
+}
 
 /// `[backup]` in `daemon.toml`: the recipients every backup is sealed to, in
 /// addition to any given on the command line. Public keys only.
@@ -194,8 +210,10 @@ pub(crate) fn run(config: &DaemonConfig, rest: &[String]) -> i32 {
         }
         ["restore", archive, dir] => run_restore(Path::new(archive), Path::new(dir)),
         ["verify", dir] => return run_verify(Path::new(dir)),
-        ["install", dir] => return install_cli(config, Path::new(dir), false),
-        ["install", dir, "--replace"] => return install_cli(config, Path::new(dir), true),
+        ["install", dir, flags @ ..] => match parse_install(flags) {
+            Some(opts) => return install_cli(config, Path::new(dir), opts),
+            None => return usage(),
+        },
         _ => return usage(),
     };
     match result {
@@ -557,8 +575,8 @@ pub(crate) fn run_verify(dir: &Path) -> i32 {
 /// `backup install`: prints the read-back `key=number` lines on stdout and
 /// every file `--replace` set aside on stderr. 0 installed and read back, 1
 /// refused, failed (undone) or read back wrong.
-pub(crate) fn install_cli(config: &DaemonConfig, dir: &Path, replace: bool) -> i32 {
-    match install::run_install(config, dir, replace) {
+pub(crate) fn install_cli(config: &DaemonConfig, dir: &Path, opts: install::InstallOptions) -> i32 {
+    match install::run_install_with(config, dir, opts) {
         Ok(done) => {
             for line in &done.lines {
                 println!("{line}");
@@ -575,8 +593,9 @@ pub(crate) fn install_cli(config: &DaemonConfig, dir: &Path, replace: bool) -> i
     }
 }
 
+pub(crate) use install::refuse_start_after_incomplete_install;
 #[cfg(test)]
-pub(crate) use install::run_install;
+pub(crate) use install::{run_install, run_install_with, InstallOptions, INSTALL_MARKER};
 
 /// A store's node count, for tests that check an installed store.
 #[cfg(test)]

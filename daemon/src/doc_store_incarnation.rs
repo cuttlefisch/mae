@@ -10,9 +10,9 @@
 //! before is ever given to a new operation.
 //!
 //! @ai-caution: [sync] A KB with no recorded incarnation is at 0, whose
-//! client ids equal those derived before incarnations existed. Never read a
-//! failed load as 0: the fence would then accept writes continuing a lineage
-//! the restore removed.
+//! client ids equal those derived before incarnations existed. A failed load
+//! is an error, never 0: the fence accepts only the current incarnation's
+//! client ids, so a value it cannot read refuses the write.
 
 use std::collections::HashMap;
 

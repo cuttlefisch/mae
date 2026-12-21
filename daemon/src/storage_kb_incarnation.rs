@@ -58,7 +58,7 @@ fn parse(kb_id: &str, text: &str) -> Result<u64, StorageError> {
 }
 
 /// Every KB with an incarnation set, and its value. An unreadable value is
-/// an error, never 0: 0 would accept the writes the value exists to refuse.
+/// an error, never 0, so the fence refuses rather than derive an id from it.
 pub(super) fn load(conn: &sqlite::Connection) -> Result<Vec<(String, u64)>, StorageError> {
     let mut stmt = conn.prepare("SELECT kb_id, incarnation FROM kb_incarnation")?;
     let mut out = Vec::new();

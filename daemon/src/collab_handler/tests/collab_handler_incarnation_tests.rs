@@ -334,8 +334,8 @@ async fn kb_join_reports_the_incarnation_as_a_decimal_string() {
 }
 
 /// An incarnation the store cannot read refuses every write the fence
-/// checks and every join, rather than reading as 0, which would accept the
-/// lineages a restore removed. Nothing is written.
+/// checks and every join, never reading as 0: the fence accepts only the
+/// client id it derives from the current incarnation. Nothing is written.
 #[tokio::test]
 async fn an_unreadable_incarnation_refuses_writes_and_joins() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -369,4 +369,94 @@ async fn an_unreadable_incarnation_refuses_writes_and_joins() {
     let r = as_(&mut env, "carol", kb_join_msg(KB)).await;
     let msg = &r.error.as_ref().expect("refused").message;
     assert!(msg.contains("incarnation"), "{msg}");
+}
+
+/// After a restore, the first write to a node the daemon holds no document
+/// for is accepted only when every op in it is the caller's current client
+/// id's. The checkpoint is restored into a store that never held the node
+/// (as a backup install's store may not): the member's copy from before,
+/// whole or incremental, is refused and creates nothing, and the same member,
+/// joined again, creates the node under its new id.
+#[tokio::test]
+async fn after_a_restore_a_first_write_to_a_node_without_a_document_needs_the_current_client_id() {
+    let mut env = kb_of_three().await;
+    let artifact = crate::checkpoint::export_kb(&env.store, KB).await.unwrap();
+    ok(&list(&mut env, "bob", "kb/collection_node_add", "late").await);
+    let (_, (epoch, inc)) = join(&mut env, "bob").await;
+    let old = derive_kb_client_id_at(&fp("bob"), epoch, inc);
+    let mut late = KbNodeDoc::new_with_client_id("late", "Late", "late body", &[], old);
+    ok(&node_update(&mut env, "bob", "late", &late.encode()).await);
+
+    env.store = test_doc_store();
+    crate::checkpoint::import_kb(&env.store, &artifact)
+        .await
+        .unwrap();
+    assert_ne!(env.store.kb_incarnation(KB).await.unwrap(), 0);
+    ok(&list(&mut env, "bob", "kb/collection_node_add", "late").await);
+    let doc = mae_sync::kb_node_doc_name(KB, "late");
+    assert!(!env.store.has_durable_doc(&doc).await, "precondition");
+    let whole = late.encode();
+    let incremental = late.set_body("late body, more");
+    for (what, update) in [("whole", whole), ("incremental", incremental)] {
+        let r = node_update(&mut env, "bob", "late", &update).await;
+        assert_eq!(error_kind(&r), "epoch_fenced", "{what}: {:?}", r.error);
+        let msg = &r.error.as_ref().unwrap().message;
+        assert!(msg.contains("restored"), "{what}: {msg}");
+        assert!(
+            !env.store.has_durable_doc(&doc).await,
+            "{what}: nothing created"
+        );
+    }
+
+    let (_, (epoch, inc)) = join(&mut env, "bob").await;
+    let now = derive_kb_client_id_at(&fp("bob"), epoch, inc);
+    assert_ne!(now, old);
+    let fresh = KbNodeDoc::new_with_client_id("late", "Late", "late again", &[], now);
+    ok(&node_update(&mut env, "bob", "late", &fresh.encode()).await);
+    let state = env.store.encode_state(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "late again");
+}
+
+/// A KB never restored keeps its first-write rule: the daemon holds no
+/// document for the node, so the write that creates it is accepted whatever
+/// client id authored it, a stale epoch's included.
+#[tokio::test]
+async fn a_kb_never_restored_accepts_a_first_write_to_a_node_without_a_document_as_before() {
+    let mut env = kb_of_three().await;
+    assert_eq!(env.store.kb_incarnation(KB).await.unwrap(), 0);
+    ok(&list(&mut env, "bob", "kb/collection_node_add", "fresh").await);
+    let (_, (epoch, _)) = join(&mut env, "bob").await;
+    let other = derive_kb_client_id(&fp("bob"), epoch.wrapping_add(7));
+    let node = KbNodeDoc::new_with_client_id("fresh", "Fresh", "first", &[], other);
+    ok(&node_update(&mut env, "bob", "fresh", &node.encode()).await);
+    let state = env
+        .store
+        .encode_state(&mae_sync::kb_node_doc_name(KB, "fresh"))
+        .await
+        .unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "first");
+}
+
+/// A member's own updates out of order on a restored KB: the second, which
+/// depends on the first, reaches the daemon first and cannot integrate yet.
+/// Every op in both is the member's current client id's, so the fence
+/// accepts each, and once both are in the daemon holds exactly the member's
+/// state.
+#[tokio::test]
+async fn a_members_own_updates_out_of_order_pass_the_fence_on_a_restored_kb() {
+    let mut env = kb_of_three().await;
+    let artifact = crate::checkpoint::export_kb(&env.store, KB).await.unwrap();
+    crate::checkpoint::import_kb(&env.store, &artifact)
+        .await
+        .unwrap();
+    assert_ne!(env.store.kb_incarnation(KB).await.unwrap(), 0);
+    let mut bob = Member::joined(&mut env, "bob").await;
+    let first = bob.append("bob one");
+    let second = bob.append("bob two");
+    ok(&node_update(&mut env, "bob", NODE, &second).await);
+    ok(&node_update(&mut env, "bob", NODE, &first).await);
+    let daemon = daemon_node(&env).await;
+    assert!(daemon.body().contains("bob one") && daemon.body().contains("bob two"));
+    assert_eq!(daemon.body(), bob.doc.body());
+    assert_eq!(daemon.state_vector(), bob.doc.state_vector());
 }

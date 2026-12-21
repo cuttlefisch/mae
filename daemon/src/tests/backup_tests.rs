@@ -1091,3 +1091,136 @@ fn an_install_gives_every_kb_in_the_collab_store_a_new_incarnation() {
         assert_ne!(store.kb_incarnation("kb-y").await.unwrap(), before_y);
     });
 }
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// Share each KB in `config`'s collab store, over its transport policy.
+fn share_in_collab(config: &DaemonConfig, kbs: &[(&str, mae_sync::kb::TransportPolicy)]) {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let db = config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        for (kb, policy) in kbs {
+            let mut coll = mae_sync::kb::KbCollectionDoc::new(kb, "owner");
+            coll.set_transport_policy(*policy);
+            let by = mae_daemon::doc_editors::Attribution::Principal("t");
+            store
+                .share_doc(&format!("kbc:{kb}"), &coll.encode_state(), by)
+                .await
+                .unwrap();
+        }
+    });
+}
+
+fn incarnation(config: &DaemonConfig, kb: &str) -> u64 {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let db = config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        store.kb_incarnation(kb).await.unwrap()
+    })
+}
+
+/// A backup holding a KB that its transport policy exposes over the P2P
+/// mesh installs only with `--accept-mesh-split`: without it the refusal
+/// names that KB (and not the hub-only one) and the flag, and nothing is
+/// written. With it the install completes and every KB, that one included,
+/// has a new incarnation.
+#[test]
+fn a_backup_holding_a_mesh_shared_kb_installs_only_with_accept_mesh_split() {
+    use mae_sync::kb::TransportPolicy;
+    for policy in [TransportPolicy::P2p, TransportPolicy::Both] {
+        let f = fixture();
+        share_in_collab(
+            &f.config,
+            &[("kb-hub", TransportPolicy::Hub), ("kb-mesh", policy)],
+        );
+        let archive = f.root.join("mesh.tar");
+        backup::run_create(&f.config, &archive).unwrap();
+        let restored = f.root.join("mesh-restored");
+        backup::run_restore(&archive, &restored).unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = isolated(tmp.path());
+
+        let e = backup::run_install(&target, &restored, false).unwrap_err();
+        assert!(
+            e.contains("kb-mesh") && e.contains("--accept-mesh-split"),
+            "{e}"
+        );
+        assert!(!e.contains("kb-hub"), "{e}");
+        assert_eq!(
+            written(&target),
+            Vec::<String>::new(),
+            "{}",
+            policy.as_str()
+        );
+
+        let opts = backup::InstallOptions {
+            accept_mesh_split: true,
+            ..Default::default()
+        };
+        backup::run_install_with(&target, &restored, opts).unwrap();
+        for kb in ["kb-hub", "kb-mesh"] {
+            assert_ne!(incarnation(&target, kb), 0, "{kb}");
+        }
+    }
+}
+
+/// An install keeps its marker beside `state.db` until every KB has its new
+/// incarnation. Stopped after the files are installed (as a crash would),
+/// the marker stays and the daemon refuses to start, saying to run the
+/// install again; run again, the install completes, removes the marker, and
+/// the daemon may start.
+#[test]
+fn an_install_stopped_after_the_files_leaves_its_marker_and_the_daemon_refuses_to_start() {
+    let i = install_fixture();
+    let marker = i.target.collab_data_dir().join(backup::INSTALL_MARKER);
+    let opts = backup::InstallOptions {
+        stop_after_files: true,
+        ..Default::default()
+    };
+    let e = backup::run_install_with(&i.target, &i.restored, opts).unwrap_err();
+    assert!(marker.is_file(), "the marker stays: {e}");
+    let refused = backup::refuse_start_after_incomplete_install(&i.target).unwrap_err();
+    assert!(
+        refused.contains("backup install") && refused.contains("--replace"),
+        "{refused}"
+    );
+
+    backup::run_install(&i.target, &i.restored, true).unwrap();
+    assert!(!marker.exists(), "a completed install removes it");
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+}
+
+/// A completed install leaves no marker, and the daemon may start on it.
+#[test]
+fn a_completed_install_leaves_no_marker() {
+    let i = install_fixture();
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+    backup::run_install(&i.target, &i.restored, false).unwrap();
+    let marker = i.target.collab_data_dir().join(backup::INSTALL_MARKER);
+    assert!(!marker.exists());
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+}
+
+/// A marker in the collab directory refuses startup, whatever it holds, and
+/// the refusal names it.
+#[test]
+fn a_marker_in_the_collab_directory_refuses_startup() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = isolated(tmp.path());
+    let collab = config.collab_data_dir();
+    std::fs::create_dir_all(&collab).unwrap();
+    backup::refuse_start_after_incomplete_install(&config).unwrap();
+    let marker = collab.join(backup::INSTALL_MARKER);
+    std::fs::write(&marker, b"").unwrap();
+    let e = backup::refuse_start_after_incomplete_install(&config).unwrap_err();
+    assert!(e.contains(&marker.display().to_string()), "{e}");
+}

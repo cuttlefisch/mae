@@ -226,6 +226,14 @@ async fn main() {
 
     tracing::info!(version = VERSION, build = BUILD_SHA, "mae-daemon starting");
 
+    // Before any store is opened: a `backup install` that did not finish has
+    // not yet given every KB its new incarnation, and is run again instead.
+    if let Err(e) = backup::refuse_start_after_incomplete_install(&config) {
+        tracing::error!(error = %e, "an unfinished backup install; exiting");
+        eprintln!("mae-daemon: {e}");
+        std::process::exit(EXIT_INSTALL_INCOMPLETE);
+    }
+
     // Initialize KB store with SQLite backend
     let data_dir = config.effective_data_dir();
     if let Err(e) = std::fs::create_dir_all(&data_dir) {
@@ -1003,6 +1011,11 @@ async fn spawn_p2p_mesh(
 struct StoreLocked(String);
 
 const EXIT_STORE_LOCKED: i32 = 75;
+
+/// A `backup install` did not finish (its marker is in the collab directory):
+/// `EX_DATAERR` (65), since the store on disk is not to be served until the
+/// install is run again. A supervisor's restart keeps exiting with it.
+const EXIT_INSTALL_INCOMPLETE: i32 = 65;
 
 fn exit_store_locked(locked: &StoreLocked) -> ! {
     error!(error = %locked.0, "collab store is locked by another process; exiting");

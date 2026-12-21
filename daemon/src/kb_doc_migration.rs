@@ -184,6 +184,9 @@ async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) ->
             return false;
         }
     };
+    // The incarnation stays: the document's whole state moves under its new
+    // name, every member op in it included, into a name with no document, so
+    // nothing any author wrote is lost and no author's clock goes back.
     if let Err(e) = doc_store.restore_doc(scoped_name, &state, MIGRATION).await {
         warn!(from = %legacy_name, to = %scoped_name, error = %e,
               "ADR-105 migration: write failed; the legacy document is left in place");

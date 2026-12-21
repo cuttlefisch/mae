@@ -640,6 +640,9 @@ async fn write_node(
     let (wal, version) = match read_node(store, t.kb_id, &p.file.id).await? {
         None => {
             count.created += 1;
+            // Only where no document exists, with content the daemon built
+            // from the seed: no member-authored history is replaced, so the
+            // KB keeps its incarnation.
             let r = store.restore_doc(&name, &target.encode(), BY).await;
             let wal = r.map_err(storage)?.wal_seq;
             super::attest::log_write(store, t, rev, &p.file.id, wal).await?;

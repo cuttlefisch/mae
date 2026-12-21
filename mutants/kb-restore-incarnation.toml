@@ -2,7 +2,7 @@
 # (`checkpoint::import_kb`, `backup install`), folded into every member's
 # client id (`derive_kb_client_id_at`), compared by the write fence, and
 # reported by `kb/join`. Tests: mae-sync kb::tests::client_id_incarnation_tests,
-# daemon collab_handler_restore_incarnation_tests and
+# daemon collab_handler_incarnation_tests and
 # doc_store::incarnation::tests (lib), tests::backup_tests (bin).
 # Format: tools/mutate/README.md.
 
@@ -104,7 +104,7 @@ id = "kb-restore-incarnation/pending-ops-unattributed-daemon"
 runner = "daemon"
 targets = ["--lib"]
 filter = "test(a_restore_fences_every_earlier_lineage_and_members_that_join_again_converge)"
-ref = "a write continuing a removed lineage is refused though it cannot integrate"
+ref = "after a restore only the current client id's ops are accepted, pending ones included"
 [[mutant.edit]]
 file = "shared/sync/src/kb/mod.rs"
 find = '''        if ranges.iter().any(|r| r.end > known) {'''
@@ -163,3 +163,73 @@ ref = "backup install gives every KB a new incarnation"
 file = "daemon/src/backup/install.rs"
 find = '''    new_incarnations(&paths.collab_data_dir.join("state.db"))?;'''
 replace = '''    let _ = new_incarnations;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-restores-a-mesh-kb"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_exposed_over_the_mesh_is_not_restored_and_nothing_changes)"
+ref = "a checkpoint import refuses a KB exposed over the P2P mesh and changes nothing"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    refuse_mesh_exposed(doc_store, &cp).await?;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-ignores-mesh"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_holding_a_mesh_shared_kb_installs_only_with_accept_mesh_split)"
+ref = "backup install refuses a mesh-shared KB without --accept-mesh-split"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    refuse_mesh_split(dir, &m, opts.accept_mesh_split)?;'''
+replace = '''    let _ = refuse_mesh_split;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-accepts-any-first-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(after_a_restore_a_first_write_to_a_node_without_a_document_needs_the_current_client_id)"
+ref = "after a restore a first write to a node without a document needs the current client id"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 => {'''
+replace = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 || true => {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-checks-first-writes-never-restored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_never_restored_accepts_a_first_write_to_a_node_without_a_document_as_before)"
+ref = "a KB never restored keeps its first-write rule"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 => {'''
+replace = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 && false => {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-writes-no-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_stopped_after_the_files_leaves_its_marker_and_the_daemon_refuses_to_start)"
+ref = "an install keeps its marker until every KB has a new incarnation"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    write_marker(&marker, dir)?;'''
+replace = '''    let _ = write_marker;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/start-ignores-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_marker_in_the_collab_directory_refuses_startup)"
+ref = "the daemon refuses to start while an install's marker is there"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    match marker.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),'''
+replace = '''    match marker.symlink_metadata() {
+        _ if true => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),'''

@@ -72,8 +72,8 @@ use mae_mcp::{McpToolRequest, McpToolResult};
 use mae_sync::content_ops::SignedContentOp;
 use mae_sync::encoding::{base64_to_update, update_to_base64};
 use mae_sync::kb::{
-    derive_kb_client_id_at, update_new_op_authors, JoinPolicy, KbCollectionDoc, Role as SyncRole,
-    Transport,
+    derive_kb_client_id_at, update_new_op_authors, update_op_ids, JoinPolicy, KbCollectionDoc,
+    Role as SyncRole, Transport,
 };
 use mae_sync::membership::{
     fingerprint_of, is_recovery_rebind, recovery_registry, Governance, MembershipAction,
@@ -1721,36 +1721,48 @@ pub async fn enforce_epoch_fence_with_coll(
     };
     let epoch_now = kb_member_epoch(doc_store, kb_id, coll, principal).await;
     // The KB's incarnation is part of the id: after a restore every member
-    // authors under a new one, so a lineage from before it is fenced here
-    // like a stale epoch's. A failed read refuses (fail closed): read as 0,
-    // it would accept exactly the writes the incarnation exists to refuse.
+    // authors under a new one, and only that one passes here, as only the
+    // current epoch's does. A failed read refuses (fail closed): the fence
+    // accepts nothing it cannot derive the current id for.
     let incarnation = doc_store.kb_incarnation(kb_id).await.map_err(|e| {
         Refusal::internal(format!("incarnation lookup failed for KB '{kb_id}': {e}"))
     })?;
     let c_now = derive_kb_client_id_at(principal, epoch_now, incarnation);
     // Full authoritative state (not just the SV) so the fence detects a contiguous-clock
     // continuation of an already-canonical client (B-20) that the update's own SV hides.
-    // ADR-105: a node with NO document yet has no prior ops, so nothing can be a
-    // stale-epoch continuation — this is the first update bringing it into existence
-    // (join and mesh relay both deliver content that way). Returning early rather
-    // than substituting an empty base: `update_new_op_authors` decodes its base as
-    // an ENCODED yrs state, so `Vec::new()` fails with "unexpected end of buffer"
-    // and turns every first write into a decode error.
-    let base_state = match doc_store.encode_state_and_sv(node_doc).await {
-        Ok((state, _sv)) => state,
-        Err(crate::storage::StorageError::DurableDocMissing(_)) => return Ok(()),
+    // ADR-105: a node with NO document yet has no prior ops, so on a KB never
+    // restored (incarnation 0) nothing can be a stale-epoch continuation: this
+    // is the first update bringing it into existence (join and mesh relay both
+    // deliver content that way), accepted as it always was. On a restored KB
+    // every op in that first update must be the caller's current id's, like
+    // any other new op: the update's own insertions name their authors.
+    // (`update_new_op_authors` decodes its base as an ENCODED yrs state, so an
+    // empty `Vec` is no substitute for the missing document.)
+    let decode = |e: mae_sync::SyncError| {
+        Refusal::new(
+            RefusalKind::InvalidParams { param: "update" },
+            format!("could not decode update: {e}"),
+        )
+    };
+    let authors: Vec<u64> = match doc_store.encode_state_and_sv(node_doc).await {
+        Ok((base_state, _sv)) => {
+            update_new_op_authors(update_bytes, &base_state).map_err(decode)?
+        }
+        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 => {
+            return Ok(())
+        }
+        Err(crate::storage::StorageError::DurableDocMissing(_)) => {
+            let ids = update_op_ids(update_bytes).map_err(decode)?;
+            let clients: std::collections::BTreeSet<u64> =
+                ids.into_iter().map(|(c, _)| c).collect();
+            clients.into_iter().collect()
+        }
         Err(e) => {
             return Err(Refusal::internal(format!(
                 "node state lookup failed for '{node_id}': {e}"
             )))
         }
     };
-    let authors = update_new_op_authors(update_bytes, &base_state).map_err(|e| {
-        Refusal::new(
-            RefusalKind::InvalidParams { param: "update" },
-            format!("could not decode update: {e}"),
-        )
-    })?;
     if let Some(stale) = authors.iter().find(|a| **a != c_now) {
         let message = if from_before_a_restore(doc_store, kb_id, principal, epoch_now, *stale).await
         {
