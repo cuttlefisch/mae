@@ -85,7 +85,10 @@ pub use attach::{
     file_path as attachment_file_path, links as attachment_links, AttachmentLimits, AttachmentLink,
     BlobReader, GitBlobs, PlannedAttachment,
 };
-pub use export::{export, render, ExportRefusal, ExportRefusalKind, ExportReport, Rendered};
+pub use export::{
+    export, export_with, render, ExportOptions, ExportRefusal, ExportRefusalKind, ExportReport,
+    Rendered,
+};
 pub use git::{GitRepo, TreeEntry};
 pub use glob::{Glob, GlobError};
 pub use history::{History, HISTORY_PREFIX_BYTES};
