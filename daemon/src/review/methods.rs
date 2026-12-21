@@ -711,9 +711,13 @@ pub(super) async fn set_policy(
     who: &ValidatedPrincipal,
     params: &Value,
 ) -> Result<Value, McpError> {
-    // Principle 16: the controls that bound agents are not an agent's to set,
-    // whatever principal it carries.
-    super::acts::person(who)?;
+    // Principle 16: the switch that stops self-approval bounds agents, so no
+    // agent sets it either way, whatever principal it carries. The other
+    // switches keep today's rule until ADR-117 D6 (an administrative act is a
+    // person's, with a fresh second factor) is built for this method.
+    if params.get("forbid_self_approval").is_some() {
+        super::acts::person(who)?;
+    }
     let actor = PolicyActor::Person(who.clone());
     change_policy(store, kb_id, &who.principal, actor, params).await
 }

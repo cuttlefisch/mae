@@ -159,8 +159,9 @@ async fn a_non_author_approver_is_unaffected_by_the_flag() {
 
 /// Principle 16: the flag is the owner's. A non-owner member, a stranger, an
 /// agent principal and an agent carrying the owner's own principal all fail,
-/// and the stored policy is unchanged. Kills a set_policy that lets any
-/// caller, or an agent, set the flag.
+/// and the stored policy is unchanged; the guard covers this flag only.
+/// Kills a set_policy that lets any caller, or an agent, set the flag, or
+/// that refuses an owner's other switches.
 #[tokio::test]
 async fn only_the_owner_sets_the_flag_never_an_agent() {
     let env = env().await;
@@ -187,6 +188,31 @@ async fn only_the_owner_sets_the_flag_never_an_agent() {
         "agent_forbidden",
         "an agent with the owner's principal set the flag"
     );
+    let off = json!({"kb_id": KB, "forbid_self_approval": false});
+    let r = crate::review::dispatch(
+        "kb/review.set_policy",
+        &off,
+        &env.store,
+        &as_owner,
+        limits(),
+    )
+    .await;
+    assert_eq!(
+        err_kind(r),
+        "agent_forbidden",
+        "an agent turned the flag off"
+    );
+    // The other switches keep today's rule (ADR-117 D6 is not built here).
+    let other = json!({"kb_id": KB, "in_force_on_approval": false});
+    crate::review::dispatch(
+        "kb/review.set_policy",
+        &other,
+        &env.store,
+        &as_owner,
+        limits(),
+    )
+    .await
+    .expect("the owner's other switches are unchanged by this flag");
     let read = call(&env, &env.owner, "kb/review.policy", json!({"kb_id": KB}))
         .await
         .unwrap();

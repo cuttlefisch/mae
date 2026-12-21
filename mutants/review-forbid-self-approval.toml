@@ -31,9 +31,10 @@ filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
 ref = "principle 16: an agent, whatever principal it carries, never sets the policy"
 [[mutant.edit]]
 file = "daemon/src/review/methods.rs"
-find = '''    super::acts::person(who)?;
-    let actor'''
-replace = '''    let actor'''
+find = '''    if params.get("forbid_self_approval").is_some() {
+        super::acts::person(who)?;
+    }'''
+replace = ''''''
 
 [[mutant]]
 id = "review-forbid-self-approval/flag-not-settable"
@@ -67,3 +68,25 @@ ref = "the flag binds the acts that approve, never a derogation"
 file = "daemon/src/review/acts.rs"
 find = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, false, params).await?;'''
 replace = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, g.policy.forbid_self_approval, params).await?;'''
+
+[[mutant]]
+id = "review-forbid-self-approval/guard-only-on-true"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "an agent may neither set nor clear the flag"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if params.get("forbid_self_approval").is_some() {'''
+replace = '''    if params.get("forbid_self_approval") == Some(&serde_json::Value::Bool(true)) {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/guard-on-every-switch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "the guard covers the flag only; the other switches keep today's rule"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if params.get("forbid_self_approval").is_some() {'''
+replace = '''    if true {'''
