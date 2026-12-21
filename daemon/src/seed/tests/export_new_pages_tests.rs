@@ -117,15 +117,10 @@ async fn a_new_page_exports_to_the_folder_and_seeds_back_to_itself() {
         (&want.title, &want.body, &want.tags, &want.properties)
     );
 
-    // The seed never wrote the page, so the update counts it as an edit made
-    // outside the seed: refused until the operator has read the dry run and
-    // gives its token, as for any such edit. Then the page's path is recorded.
-    let err = update_to(&store, &owner, &r, &tag, false)
-        .await
-        .unwrap_err();
-    assert_eq!(err.kind, ApplyRefusalKind::EditedOutsideSeed, "{err}");
-    assert!(err.detail.contains(NEW), "{err}");
-    update_to(&store, &owner, &r, &tag, true).await.unwrap();
+    // The seed never wrote the page, but the new revision holds it exactly
+    // (the seed-set fields aside), so the update discards nothing of it and
+    // takes it without the discard token. Then the page's path is recorded.
+    update_to(&store, &owner, &r, &tag, false).await.unwrap();
     let recorded = rows(&store).await;
     assert_eq!(
         recorded.get(NEW).map(|row| row.0.as_str()),

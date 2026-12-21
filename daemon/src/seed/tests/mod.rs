@@ -23,6 +23,7 @@ mod resolve_tests;
 mod revision_guard_tests;
 mod search_tests;
 mod split_tests;
+mod update_adopt_tests;
 mod update_edit_tests;
 mod update_prop_tests;
 mod update_tests;
