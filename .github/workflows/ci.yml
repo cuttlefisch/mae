@@ -1021,6 +1021,15 @@ jobs:
       - name: shellcheck (fails at warning+)
         run: ./scripts/lint-shell.sh
 
+      # A check that cannot fail passes whatever it checks: `! cmd` and a
+      # failure before the last `&&` do not stop set -e (2026-12: 28 install
+      # checks passed planted failures). The self-test plants both shapes first,
+      # so a check that cannot fail cannot pass either.
+      - name: every check can fail
+        run: |
+          ./scripts/check-checks-can-fail.sh --self-test
+          ./scripts/check-checks-can-fail.sh
+
       # The AVX-512 backend check's verdicts, including the case no stable
       # build can produce: curve25519-dalek 4.x built on nightly.
       - name: check-dalek-backend refuses AVX-512 builds
@@ -1476,21 +1485,21 @@ jobs:
         run: |
           set -e
           echo "=== Checking binaries ==="
-          test -x "$HOME/.local/bin/mae"              && echo "OK: mae"
-          test -x "$HOME/.local/bin/mae-mcp-shim"     && echo "OK: mae-mcp-shim"
-          test -x "$HOME/.local/bin/mae-daemon"        && echo "OK: mae-daemon"
+          test -x "$HOME/.local/bin/mae"; echo "OK: mae"
+          test -x "$HOME/.local/bin/mae-mcp-shim"; echo "OK: mae-mcp-shim"
+          test -x "$HOME/.local/bin/mae-daemon"; echo "OK: mae-daemon"
 
           echo "=== Checking data ==="
-          test -d "$HOME/.local/share/mae/modules"          && echo "OK: modules"
+          test -d "$HOME/.local/share/mae/modules"; echo "OK: modules"
           MODULE_COUNT=$(find "$HOME/.local/share/mae/modules" -name "module.toml" | wc -l)
-          test "$MODULE_COUNT" -ge 10 && echo "OK: $MODULE_COUNT modules found"
+          test "$MODULE_COUNT" -ge 10; echo "OK: $MODULE_COUNT modules found"
 
           echo "=== Checking config ==="
-          test -f "$HOME/.config/mae/config.toml"   && echo "OK: config.toml"
-          test -f "$HOME/.config/mae/daemon.toml"    && echo "OK: daemon.toml"
+          test -f "$HOME/.config/mae/config.toml"; echo "OK: config.toml"
+          test -f "$HOME/.config/mae/daemon.toml"; echo "OK: daemon.toml"
 
           echo "=== Checking systemd units ==="
-          test -f "$HOME/.config/systemd/user/mae-daemon.service"  && echo "OK: mae-daemon.service"
+          test -f "$HOME/.config/systemd/user/mae-daemon.service"; echo "OK: mae-daemon.service"
 
           echo "=== Checking binary runs ==="
           "$HOME/.local/bin/mae" --version
@@ -1518,11 +1527,11 @@ jobs:
 
           # Config must NOT have been overwritten
           AFTER=$(wc -l < "$HOME/.config/mae/config.toml")
-          test "$BEFORE" -eq "$AFTER" && echo "OK: config preserved on upgrade"
-          grep -q "user customization" "$HOME/.config/mae/config.toml" && echo "OK: sentinel line preserved"
+          test "$BEFORE" -eq "$AFTER"; echo "OK: config preserved on upgrade"
+          grep -q "user customization" "$HOME/.config/mae/config.toml"; echo "OK: sentinel line preserved"
 
           # Binaries must still work
-          "$HOME/.local/bin/mae" --version && echo "OK: mae works after upgrade"
+          "$HOME/.local/bin/mae" --version; echo "OK: mae works after upgrade"
 
       - name: Verify uninstall via install.sh
         run: |
@@ -1530,33 +1539,33 @@ jobs:
           cd /tmp/mae-pkg && ./install.sh --uninstall "$HOME/.local"
 
           echo "=== Checking binaries removed ==="
-          ! test -f "$HOME/.local/bin/mae"              && echo "OK: mae removed"
-          ! test -f "$HOME/.local/bin/mae-mcp-shim"     && echo "OK: mae-mcp-shim removed"
-          ! test -f "$HOME/.local/bin/mae-daemon"        && echo "OK: mae-daemon removed"
+          test ! -f "$HOME/.local/bin/mae"; echo "OK: mae removed"
+          test ! -f "$HOME/.local/bin/mae-mcp-shim"; echo "OK: mae-mcp-shim removed"
+          test ! -f "$HOME/.local/bin/mae-daemon"; echo "OK: mae-daemon removed"
 
           echo "=== Checking data removed ==="
-          ! test -d "$HOME/.local/share/mae/modules"          && echo "OK: modules removed"
+          test ! -d "$HOME/.local/share/mae/modules"; echo "OK: modules removed"
 
           echo "=== Checking systemd units removed ==="
-          ! test -f "$HOME/.config/systemd/user/mae-daemon.service"  && echo "OK: daemon unit removed"
+          test ! -f "$HOME/.config/systemd/user/mae-daemon.service"; echo "OK: daemon unit removed"
 
           echo "=== Checking config preserved ==="
-          test -f "$HOME/.config/mae/config.toml"  && echo "OK: config.toml preserved"
-          test -f "$HOME/.config/mae/daemon.toml"   && echo "OK: daemon.toml preserved"
+          test -f "$HOME/.config/mae/config.toml"; echo "OK: config.toml preserved"
+          test -f "$HOME/.config/mae/daemon.toml"; echo "OK: daemon.toml preserved"
 
       - name: Verify reinstall after uninstall
         run: |
           set -e
           cd /tmp/mae-pkg && ./install.sh "$HOME/.local"
-          "$HOME/.local/bin/mae" --version && echo "OK: clean reinstall works"
+          "$HOME/.local/bin/mae" --version; echo "OK: clean reinstall works"
           # Config should still have the sentinel from the upgrade test
-          grep -q "user customization" "$HOME/.config/mae/config.toml" && echo "OK: user config survived uninstall+reinstall"
+          grep -q "user customization" "$HOME/.config/mae/config.toml"; echo "OK: user config survived uninstall+reinstall"
 
       - name: Verify Makefile uninstall
         run: |
           make uninstall
-          ! test -f "$HOME/.local/bin/mae"         && echo "OK: mae removed"
-          ! test -f "$HOME/.local/bin/mae-daemon"  && echo "OK: mae-daemon removed"
+          test ! -f "$HOME/.local/bin/mae"; echo "OK: mae removed"
+          test ! -f "$HOME/.local/bin/mae-daemon"; echo "OK: mae-daemon removed"
           echo "OK: Makefile uninstall clean"
 
   macos:
@@ -1640,9 +1649,9 @@ jobs:
           set -e
           cd /tmp/mae-pkg
           ./install.sh "$HOME/.local"
-          test -x "$HOME/.local/bin/mae" && echo "OK: mae"
-          test -x "$HOME/.local/bin/mae-daemon" && echo "OK: mae-daemon"
-          test -f "$HOME/Library/LaunchAgents/com.cuttlefisch.mae-daemon.plist" && echo "OK: launchd plist installed"
+          test -x "$HOME/.local/bin/mae"; echo "OK: mae"
+          test -x "$HOME/.local/bin/mae-daemon"; echo "OK: mae-daemon"
+          test -f "$HOME/Library/LaunchAgents/com.cuttlefisch.mae-daemon.plist"; echo "OK: launchd plist installed"
           "$HOME/.local/bin/mae" --version
           "$HOME/.local/bin/mae" --check-config
 
@@ -1651,15 +1660,15 @@ jobs:
           set -e
           cd /tmp/mae-pkg
           ./install.sh --uninstall "$HOME/.local"
-          ! test -f "$HOME/.local/bin/mae" && echo "OK: mae removed"
-          ! test -f "$HOME/Library/LaunchAgents/com.cuttlefisch.mae-daemon.plist" && echo "OK: launchd plist removed"
+          test ! -f "$HOME/.local/bin/mae"; echo "OK: mae removed"
+          test ! -f "$HOME/Library/LaunchAgents/com.cuttlefisch.mae-daemon.plist"; echo "OK: launchd plist removed"
 
       - name: Reinstall (round-trip complete)
         run: |
           set -e
           cd /tmp/mae-pkg
           ./install.sh "$HOME/.local"
-          "$HOME/.local/bin/mae" --version && echo "OK: clean reinstall works"
+          "$HOME/.local/bin/mae" --version; echo "OK: clean reinstall works"
 
       # Issue #345's explicit minimum ask. The script already carries its
       # own portable fallback chains (ss->lsof->netstat, timeout->gtimeout)
