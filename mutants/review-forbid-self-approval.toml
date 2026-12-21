@@ -44,4 +44,4 @@ ref = "the owner's set_policy stores the flag"
 [[mutant.edit]]
 file = "daemon/src/review/methods.rs"
 find = '''        ("forbid_self_approval", &mut p.forbid_self_approval),'''
-replace = '''        ("forbid_self_approval", &mut p.in_force_on_approval),'''
+replace = '''        ("forbid_self_approval_ignored", &mut p.forbid_self_approval),'''
