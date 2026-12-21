@@ -72,7 +72,7 @@ fn stored_body(editor: &Editor, uuid: &str, id: &str) -> Option<String> {
 }
 
 fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_watchers();
         if done(editor) {

@@ -40,7 +40,7 @@ fn watcher_drains_new_file() {
     .unwrap();
 
     // Poll until watcher picks it up (filesystem events are async)
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_watchers();
         if editor.kb.instances[&uuid].get("watch-test-new").is_some() {
@@ -124,7 +124,7 @@ fn drain_debounce_skips_recent() {
     )
     .unwrap();
     // Drain until first file is picked up (establishes timestamp)
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_watchers();
         if editor.kb.last_drain.contains_key(&uuid) {
@@ -261,7 +261,7 @@ fn kb_watcher_stats_update_on_drain() {
     )
     .unwrap();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
     while std::time::Instant::now() < deadline {
         editor.drain_kb_watchers();
         if editor.kb.instances[&uuid].get("stats-test").is_some() {
