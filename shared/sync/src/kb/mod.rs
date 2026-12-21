@@ -45,17 +45,47 @@ pub use node::{
 /// release), never `0`/`1`. A role change bumps the epoch → a *different,
 /// unrelated* client_id, so the daemon can fence a member's pre-grant (stale-epoch)
 /// ops. Lives here (mae-sync) so both the editor and the daemon derive identically.
+///
+/// The client id of a KB at incarnation 0 (never restored): see
+/// [`derive_kb_client_id_at`].
 pub fn derive_kb_client_id(fingerprint: &str, epoch: u64) -> u64 {
+    derive_kb_client_id_at(fingerprint, epoch, 0)
+}
+
+/// [`derive_kb_client_id`] with the KB's `incarnation` in it: a per-KB value
+/// the daemon replaces whenever the KB's stored history goes back to an
+/// earlier state (a checkpoint restore, a backup install). After that, every
+/// author writes under a client id it has never used, so no `(client id,
+/// clock)` pair is ever given to two different operations.
+///
+/// Incarnation 0 means "never restored" and folds in nothing: the result is
+/// exactly [`derive_kb_client_id`]'s for every input, so a KB that was never
+/// restored keeps every existing lineage. Any other value continues the same
+/// FNV-1a over its little-endian bytes before the fold.
+///
+/// @ai-caution: [sync] The editor and the daemon must derive the same id, so
+/// this formula is part of the wire contract: changing it, even for
+/// incarnation 0, fences every member's next write.
+pub fn derive_kb_client_id_at(fingerprint: &str, epoch: u64, incarnation: u64) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in fingerprint.as_bytes() {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    for b in epoch.to_le_bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    let mut mix = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    mix(fingerprint.as_bytes());
+    mix(&epoch.to_le_bytes());
+    if incarnation != 0 {
+        mix(&incarnation.to_le_bytes());
     }
     crate::text::fold_hash_to_yrs_client_id(h)
+}
+
+/// A fresh KB incarnation: random and non-zero, as [`fresh_epoch_token`] is,
+/// since 0 is the "never restored" value.
+pub fn fresh_incarnation() -> u64 {
+    fresh_epoch_token()
 }
 
 /// A fresh, **unpredictable** authorization-epoch token (#72). Issued by the
