@@ -40,6 +40,7 @@ mod split_type_notes_tests;
 mod typed_edges_tests;
 mod typed_repair_tests;
 mod vector_tests;
+mod version_properties_tests;
 mod versioning_tests;
 #[cfg(feature = "storage-sqlite")]
 mod wal_tests;
