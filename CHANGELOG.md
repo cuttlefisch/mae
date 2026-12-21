@@ -2,10 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.333] - 2026-12-21
+
+
+
+
+### Seed
+
+- `kb export --new-pages <folder>` writes pages created after the seed ([a87f04b](https://github.com/cuttlefisch/mae/commit/a87f04bcec0358fa6c2ef489a0c18e16ec3f0514))
+- An export path must be written in its canonical form ([3e9fe16](https://github.com/cuttlefisch/mae/commit/3e9fe1613c7fdd6b23d2b040817aa09662e883f4))
+
 ## [0.14.332] - 2026-12-21
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.332 ([979cdee](https://github.com/cuttlefisch/mae/commit/979cdee9e4722904ca307d322d042a62e60c929a))
 
 ### Kb
 

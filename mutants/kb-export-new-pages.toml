@@ -1,0 +1,54 @@
+# `kb export --new-pages <folder>`: a page created after the seed is written as
+# `<folder>/<id>.org` when its id is a lowercase UUID (daemon/src/seed/export.rs).
+# Tests: daemon/src/seed/tests/export_new_pages_tests.rs (--lib).
+
+[[mutant]]
+id = "kb-export-new-pages/any-id-names-a-file"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_lowercase_uuid_names_its_file)"
+ref = "only a lowercase UUID id names its own file in the folder"
+[[mutant.edit]]
+file = "daemon/src/seed/export.rs"
+find = '''    groups.len() == 5
+        && groups.iter()'''
+replace = '''    !groups.is_empty()
+        || groups.iter()'''
+
+[[mutant]]
+id = "kb-export-new-pages/folder-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_bad_folder_is_refused_before_anything_is_written)"
+ref = "a folder that is not a normal relative path is refused before anything is written"
+[[mutant.edit]]
+file = "daemon/src/seed/export.rs"
+find = '''        checked_relative(folder).map_err(|d| SeedError(format!("--new-pages: {d}")))?;'''
+replace = '''        let _ = folder;'''
+
+[[mutant]]
+id = "kb-export-new-pages/new-files-skip-the-collision-check"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_new_pages_file_that_is_a_seeded_path_is_refused_with_it)"
+ref = "a new page's file collides like any other path"
+[[mutant.edit]]
+file = "daemon/src/seed/export.rs"
+find = '''    let colliding = colliding_nodes(&ids, &paths);'''
+replace = '''    let seeded: HashMap<String, String> = paths
+        .iter()
+        .filter(|(id, _)| rows.contains_key(*id))
+        .map(|(id, p)| (id.clone(), p.clone()))
+        .collect();
+    let colliding = colliding_nodes(&ids, &seeded);'''
+
+[[mutant]]
+id = "kb-export-new-pages/non-canonical-path-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_bad_folder_is_refused_before_anything_is_written)"
+ref = "a path not written in its canonical form (new/, a//b, a/./b) is refused"
+[[mutant.edit]]
+file = "daemon/src/seed/export.rs"
+find = '''    if normal && canonical == path {'''
+replace = '''    if normal {'''

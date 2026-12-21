@@ -63,8 +63,12 @@ use crate::storage::SeedNodeRow;
 /// Why a node was not exported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportRefusalKind {
-    /// The node has no source path in the seed record (not made by the seed).
+    /// The node has no source path in the seed record (not made by the seed),
+    /// and no new-pages folder was named.
     NoSourcePath,
+    /// A new-pages folder was named, but the node's id is not a lowercase
+    /// UUID, so it cannot name its own file there.
+    IdNotUuid,
     /// The path is not a normal relative path.
     BadPath,
     /// The written text would not split back to the node's fields and body.
@@ -93,6 +97,7 @@ impl ExportRefusalKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NoSourcePath => "no_source_path",
+            Self::IdNotUuid => "id_not_uuid",
             Self::BadPath => "bad_path",
             Self::NotReproducible => "not_reproducible",
             Self::Unrepresentable => "unrepresentable",
@@ -143,12 +148,49 @@ pub struct RenderedAttachment {
 }
 
 /// Export KB `kb_id` into `dir`. Refuses a non-empty `dir` unless `force`.
+/// A node the seed did not make is refused (`no_source_path`).
 pub async fn export(
     store: &DocStore,
     kb_id: &str,
     dir: &Path,
     force: bool,
 ) -> Result<ExportReport, SeedError> {
+    export_with(
+        store,
+        kb_id,
+        dir,
+        ExportOptions {
+            force,
+            new_pages: None,
+        },
+    )
+    .await
+}
+
+/// How an export treats its target and the pages created after the seed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ExportOptions<'a> {
+    /// Write into a non-empty target.
+    pub force: bool,
+    /// A folder inside the target for nodes the seed record has no path for:
+    /// each is written as `<folder>/<id>.org`, when its id is a lowercase UUID
+    /// (`id_not_uuid` otherwise). The page must already be complete (its `ID`
+    /// property, its header shape): the export fills nothing in, and a page
+    /// that would not seed back to itself is refused naming what differs.
+    pub new_pages: Option<&'a str>,
+}
+
+/// [`export`] with options.
+pub async fn export_with(
+    store: &DocStore,
+    kb_id: &str,
+    dir: &Path,
+    opts: ExportOptions<'_>,
+) -> Result<ExportReport, SeedError> {
+    if let Some(folder) = opts.new_pages {
+        checked_relative(folder).map_err(|d| SeedError(format!("--new-pages: {d}")))?;
+    }
+    let force = opts.force;
     let coll = literal_collection(store, kb_id).await?;
     match store.seed_update(kb_id).await {
         Ok(None) => {}
@@ -172,7 +214,18 @@ pub async fn export(
     let mut ids: Vec<String> = coll.list_nodes().into_iter().map(|(id, _)| id).collect();
     ids.sort();
     let mut report = ExportReport::default();
-    let colliding = colliding_nodes(&ids, &rows);
+    // Every node's file: its seed path, or its place in the new-pages folder.
+    let mut paths: HashMap<String, String> = HashMap::new();
+    for id in &ids {
+        if let Some(row) = rows.get(id) {
+            paths.insert(id.clone(), row.path.clone());
+        } else if let Some(folder) = opts.new_pages {
+            if is_lowercase_uuid(id) {
+                paths.insert(id.clone(), format!("{folder}/{id}.org"));
+            }
+        }
+    }
+    let colliding = colliding_nodes(&ids, &paths);
     let mut prepared = Vec::new();
     for id in ids {
         if let Some(detail) = colliding.get(&id) {
@@ -183,7 +236,17 @@ pub async fn export(
             });
             continue;
         }
-        match prepare_node(store, kb_id, &id, rows.get(&id)).await {
+        if !paths.contains_key(&id) && opts.new_pages.is_some() {
+            report.refused.push(ExportRefusal {
+                node_id: id.clone(),
+                kind: ExportRefusalKind::IdNotUuid,
+                detail: "a page created after the seed is written as <id>.org, and only a \
+                         lowercase UUID id can name its file"
+                    .into(),
+            });
+            continue;
+        }
+        match prepare_node(store, kb_id, &id, paths.get(&id).map(String::as_str)).await {
             Ok(p) => prepared.push(p),
             Err(r) => report.refused.push(r),
         }
@@ -266,14 +329,14 @@ async fn literal_collection(store: &DocStore, kb_id: &str) -> Result<KbCollectio
 
 /// Nodes whose source path folds ([`super::path_fold_key`]) to the same key as
 /// another node's: every one of them is refused, never first-wins.
-fn colliding_nodes(ids: &[String], rows: &HashMap<String, SeedNodeRow>) -> HashMap<String, String> {
+fn colliding_nodes(ids: &[String], paths: &HashMap<String, String>) -> HashMap<String, String> {
     let mut by_key: HashMap<String, Vec<(&str, &str)>> = HashMap::new();
     for id in ids {
-        if let Some(row) = rows.get(id) {
+        if let Some(path) = paths.get(id) {
             by_key
-                .entry(super::path_fold_key(&row.path))
+                .entry(super::path_fold_key(path))
                 .or_default()
-                .push((id, &row.path));
+                .push((id, path));
         }
     }
     let mut out = HashMap::new();
@@ -297,7 +360,11 @@ pub(crate) fn colliding_nodes_for_test(
     ids: &[String],
     rows: &HashMap<String, SeedNodeRow>,
 ) -> HashMap<String, String> {
-    colliding_nodes(ids, rows)
+    let paths = rows
+        .iter()
+        .map(|(id, r)| (id.clone(), r.path.clone()))
+        .collect();
+    colliding_nodes(ids, &paths)
 }
 
 /// The target must be a real directory (created if missing) and empty, unless
@@ -327,20 +394,22 @@ async fn prepare_node(
     store: &DocStore,
     kb_id: &str,
     id: &str,
-    row: Option<&SeedNodeRow>,
+    path: Option<&str>,
 ) -> Result<Prepared, ExportRefusal> {
     let refuse = |kind, detail: String| ExportRefusal {
         node_id: id.to_string(),
         kind,
         detail,
     };
-    let row = row.ok_or_else(|| {
+    let path = path.ok_or_else(|| {
         refuse(
             ExportRefusalKind::NoSourcePath,
-            "the seed record has no source path for this node".into(),
+            "the seed record has no source path for this node (a page created after the \
+             seed: name a folder for it with --new-pages)"
+                .into(),
         )
     })?;
-    let rel = checked_relative(&row.path).map_err(|d| refuse(ExportRefusalKind::BadPath, d))?;
+    let rel = checked_relative(path).map_err(|d| refuse(ExportRefusalKind::BadPath, d))?;
     let name = mae_sync::kb_node_doc_name(kb_id, id);
     let doc = match store
         .encode_state(&name)
@@ -354,9 +423,9 @@ async fn prepare_node(
     let r = render(id, &doc).map_err(|(kind, d)| refuse(kind, d))?;
     let mut files = Vec::with_capacity(r.attachments.len());
     for a in r.attachments {
-        let path = attach::file_path(&row.path, &a.dir, &a.name)
+        let file = attach::file_path(path, &a.dir, &a.name)
             .map_err(|d| refuse(ExportRefusalKind::BadPath, d))?;
-        checked_relative(&path).map_err(|d| refuse(ExportRefusalKind::BadPath, d))?;
+        checked_relative(&file).map_err(|d| refuse(ExportRefusalKind::BadPath, d))?;
         let held = store
             .blob_store()
             .map(|b| b.get(kb_id, &a.entry.sha256))
@@ -373,11 +442,11 @@ async fn prepare_node(
                 ),
             ));
         }
-        files.push((path, a.entry));
+        files.push((file, a.entry));
     }
     Ok(Prepared {
         id: id.to_string(),
-        path: row.path.clone(),
+        path: path.to_string(),
         rel,
         text: r.text,
         notes: r.notes,
@@ -690,14 +759,38 @@ fn unrepresented_detail(fields: &[&str]) -> String {
     out
 }
 
-/// A repo path as a relative path of normal components only.
+/// `8-4-4-4-12` lowercase hex: the only ids that name their own file in the
+/// new-pages folder, so a file name is never case-folded, normalised or
+/// escaped into a different node's.
+fn is_lowercase_uuid(id: &str) -> bool {
+    let groups: Vec<&str> = id.split('-').collect();
+    groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(g, n)| {
+            g.len() == n
+                && g.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+}
+
+/// A repo path as a relative path of normal components only, written in its
+/// one canonical form. `Path::components` drops an empty or a mid-path `.`
+/// component, so `a//b`, `a/./b` and `new/` would pass as normal; a path built
+/// from such a string then names the same file as its canonical spelling while
+/// the collision check, which compares strings, sees two. Refused.
 fn checked_relative(path: &str) -> Result<PathBuf, String> {
     let p = Path::new(path);
     let normal = !path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)));
-    if normal {
+    let canonical = p
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    if normal && canonical == path {
         Ok(p.to_path_buf())
     } else {
-        Err(format!("{path:?} is not a normal relative path"))
+        Err(format!(
+            "{path:?} is not a normal relative path in canonical form"
+        ))
     }
 }
 
