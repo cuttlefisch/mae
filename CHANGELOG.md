@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.331] - 2026-12-21
+
+
+
+
+### Daemon
+
+- State what a writer's content survives when another overwrites it ([c172436](https://github.com/cuttlefisch/mae/commit/c172436ba5cc7286915cf1a72405173ae52269ab))
+- A kb/share re-share merges, and keeps another writer's edit ([3f6549c](https://github.com/cuttlefisch/mae/commit/3f6549ca6d95cdb58950b6be1e4f67ba65fba81e))
+- Keep a KB node as a version before it is replaced wholesale ([d680e18](https://github.com/cuttlefisch/mae/commit/d680e18bba8a2b7690f9f474a37a4306339abbc8))
+- A reseal of an E2E node keeps no version ([b02156b](https://github.com/cuttlefisch/mae/commit/b02156b4e14ae69144bd43fc2b8b0bc4b829612b))
+- A switch to E2E keeps no readable version of a node ([1dc9f34](https://github.com/cuttlefisch/mae/commit/1dc9f3412e8bc50208644b9f9cc0d3b419bee07d))
+- Pin the handoff cut between an E2E switch and the reseal ([53901a9](https://github.com/cuttlefisch/mae/commit/53901a9566e6bed11c5190fc3ac75d70f67af081))
+- A reseal is judged by its update, and the E2E answer is remembered ([f9e8ce7](https://github.com/cuttlefisch/mae/commit/f9e8ce7ccbb836c63286509aa787e1ef3e5ccc68))
+
+## [0.14.330] - 2026-12-21
+
+
+
+
+### Miscellaneous
+
+- Bump version to 0.14.330 ([df18248](https://github.com/cuttlefisch/mae/commit/df18248692eb64a64745c0ef923860bcc33ab732))
+
+### Kb
+
+- A vanished file's notes keep their text as a version ([cf4b72f](https://github.com/cuttlefisch/mae/commit/cf4b72f7f1e8ee9eceb7bae9f15ad46360eb8350))
+
 ## [0.14.329] - 2026-12-17
 
 
@@ -10,6 +38,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.328 ([15543d2](https://github.com/cuttlefisch/mae/commit/15543d2b80707107142da7237fa2d06b3422685e))
+- Bump version to 0.14.329 ([ce89a69](https://github.com/cuttlefisch/mae/commit/ce89a69c6bc75968abc53745bd9287aaada5e96c))
 
 ### Daemon
 

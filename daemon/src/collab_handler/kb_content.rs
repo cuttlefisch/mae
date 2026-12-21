@@ -559,7 +559,7 @@ pub(super) async fn handle_kb_node_update(
     }
     let signer = crate::doc_editors::verified_signer(content_header.as_ref());
     let by = Writer::signed(Attribution::session(auth_principal, transport), signer);
-    let applied = write_node(doc_store, &node_doc, &update_bytes, reseal || rebirth, by).await;
+    let applied = write_node(doc_store, &node_doc, &update_bytes, (reseal, rebirth), by).await;
     match applied {
         Ok(result) => {
             // Broadcast to other subscribers of the collection.
@@ -593,11 +593,13 @@ async fn write_node(
     doc_store: &DocStore,
     node_doc: &str,
     update: &[u8],
-    replace: bool,
+    (reseal, rebirth): (bool, bool),
     by: Writer<'_>,
 ) -> Result<crate::doc_store::ApplyResult, crate::storage::StorageError> {
-    if replace {
-        doc_store.share_doc(node_doc, update, by).await
+    if reseal {
+        doc_store.reseal_doc(node_doc, update, by).await
+    } else if rebirth {
+        doc_store.rebirth_doc(node_doc, update, by).await
     } else {
         doc_store.apply_update(node_doc, update, None, by).await
     }
