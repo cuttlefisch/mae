@@ -64,10 +64,16 @@ fn version_checksum_integrity() {
         !v.content_hash.is_empty(),
         "content_hash should be populated"
     );
+    // A new version's hash covers the properties too: `v2:` + SHA-256 hex.
+    assert!(
+        v.content_hash.starts_with(NodeVersion::HASH_V2),
+        "{}",
+        v.content_hash
+    );
     assert_eq!(
         v.content_hash.len(),
-        64,
-        "hash should be SHA-256 hex (64 chars)"
+        NodeVersion::HASH_V2.len() + 64,
+        "hash should be v2: + SHA-256 hex (64 chars)"
     );
 
     // Verify integrity check passes
@@ -77,14 +83,15 @@ fn version_checksum_integrity() {
     );
 
     // Compute expected hash independently
-    let expected_hash = NodeVersion::compute_hash("Checksummed", "Body content", "[]", "", "");
+    let expected_hash =
+        NodeVersion::compute_hash_v2("Checksummed", "Body content", "[]", "", "", "{}");
     assert_eq!(
         v.content_hash, expected_hash,
         "stored hash should match computed hash"
     );
 
     // Determinism: same content always produces same hash
-    let hash2 = NodeVersion::compute_hash("Checksummed", "Body content", "[]", "", "");
+    let hash2 = NodeVersion::compute_hash_v2("Checksummed", "Body content", "[]", "", "", "{}");
     assert_eq!(expected_hash, hash2, "hash function must be deterministic");
 }
 

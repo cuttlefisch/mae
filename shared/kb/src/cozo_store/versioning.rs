@@ -51,15 +51,19 @@ impl CozoKbStore {
 
     /// Whether two nodes agree on every field a version snapshot records.
     ///
-    /// Compares exactly what [`NodeVersion::compute_hash`] covers, so a change
-    /// this reports is a change the snapshot would actually capture — anything
-    /// broader would append versions that restore to an identical state.
+    /// Compares exactly what [`NodeVersion::compute_hash_v2`] covers, so a
+    /// change this reports is a change the snapshot would actually capture, and
+    /// a restore bring back — anything broader would append versions that
+    /// restore to an identical state. The properties are part of it (ADR-116:
+    /// a version records the whole node); until they were, a change to them
+    /// alone, by an edit or a reread, kept no version.
     fn same_versioned_content(a: &Node, b: &Node) -> bool {
         a.title == b.title
             && a.body == b.body
             && a.tags == b.tags
             && a.todo_state == b.todo_state
             && a.priority == b.priority
+            && a.properties == b.properties
     }
 
     /// Snapshot the current state of a node into node_versions.
@@ -86,16 +90,16 @@ impl CozoKbStore {
             .ok_or_else(|| KbStoreError::NotFound(id.to_string()))?;
 
         let tags_json = serde_json::to_string(&node.tags).unwrap_or_else(|_| "[]".to_string());
-        let properties_json =
-            serde_json::to_string(&node.properties).unwrap_or_else(|_| "{}".to_string());
+        let properties_json = NodeVersion::canonical_properties(&node.properties);
         let todo_state_str = node.todo_state.as_deref().unwrap_or("");
         let priority_str = node.priority.map(|c| c.to_string()).unwrap_or_default();
-        let content_hash = NodeVersion::compute_hash(
+        let content_hash = NodeVersion::compute_hash_v2(
             &node.title,
             &node.body,
             &tags_json,
             todo_state_str,
             &priority_str,
+            &properties_json,
         );
         let now = self.now_epoch();
 
@@ -141,6 +145,7 @@ impl CozoKbStore {
                     tags_json: row.get(3)?.get_str()?.to_string(),
                     todo_state: row.get(4)?.get_str()?.to_string(),
                     priority: row.get(5)?.get_str()?.to_string(),
+                    properties_json: row.get(6)?.get_str()?.to_string(),
                     change_summary: row.get(7)?.get_str()?.to_string(),
                     author: row.get(8)?.get_str()?.to_string(),
                     content_hash: row.get(9)?.get_str()?.to_string(),
@@ -155,7 +160,7 @@ impl CozoKbStore {
     /// Returns `KbStoreError::Storage` if integrity check fails.
     pub fn restore_version(&self, id: &str, version: i64) -> Result<(), KbStoreError> {
         let result = self.run_immut_params(
-            "?[title, body, tags_json, todo_state, priority, content_hash] := id = $id, version = $version, *node_versions{id, version, title, body, tags_json, todo_state, priority, content_hash}",
+            "?[title, body, tags_json, todo_state, priority, content_hash, properties_json] := id = $id, version = $version, *node_versions{id, version, title, body, tags_json, todo_state, priority, content_hash, properties_json}",
             btree_params([
                 ("id", dv_str(id)),
                 ("version", DataValue::from(version)),
@@ -181,16 +186,40 @@ impl CozoKbStore {
         let todo_state_str = row.get(3).and_then(|v| v.get_str()).unwrap_or("");
         let priority_str = row.get(4).and_then(|v| v.get_str()).unwrap_or("");
         let stored_hash = row.get(5).and_then(|v| v.get_str()).unwrap_or("");
+        let properties_json = row.get(6).and_then(|v| v.get_str()).unwrap_or("{}");
 
-        // Integrity check: verify content hash before restoring
-        let computed_hash =
-            NodeVersion::compute_hash(&title, &body, tags_json, todo_state_str, priority_str);
+        // Integrity check: verify content hash before restoring. A `v2:` hash
+        // covers the properties, so only then are they restored; an older
+        // version's properties are stored but unverified, and stay as they are.
+        let covers_properties = stored_hash.starts_with(NodeVersion::HASH_V2);
+        let computed_hash = if covers_properties {
+            NodeVersion::compute_hash_v2(
+                &title,
+                &body,
+                tags_json,
+                todo_state_str,
+                priority_str,
+                properties_json,
+            )
+        } else {
+            NodeVersion::compute_hash(&title, &body, tags_json, todo_state_str, priority_str)
+        };
         if !stored_hash.is_empty() && stored_hash != computed_hash {
             return Err(KbStoreError::Storage(format!(
                 "integrity check failed for {id}@v{version}: stored hash {stored_hash} != computed {computed_hash}"
             )));
         }
 
+        // Read before anything is written: a version whose properties do not
+        // parse is refused whole, with no pre-restore version kept.
+        let restored_properties: Option<std::collections::HashMap<String, String>> =
+            if covers_properties {
+                Some(serde_json::from_str(properties_json).map_err(|e| {
+                    KbStoreError::Storage(format!("{id}@v{version}: properties: {e}"))
+                })?)
+            } else {
+                None
+            };
         let tags: Vec<String> = serde_json::from_str(tags_json).unwrap_or_default();
         let todo_state = if todo_state_str.is_empty() {
             None
@@ -211,6 +240,9 @@ impl CozoKbStore {
         node.tags = tags;
         node.todo_state = todo_state;
         node.priority = priority;
+        if let Some(props) = restored_properties {
+            node.properties = props;
+        }
 
         self.update_node(&node)?;
 

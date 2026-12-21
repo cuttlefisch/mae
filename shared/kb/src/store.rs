@@ -226,13 +226,58 @@ pub struct NodeVersion {
     pub change_summary: String,
     pub author: String,
     pub created_at: i64,
-    /// SHA-256 hex digest of `title|body|tags_json|todo_state|priority`.
-    /// Used for tamper detection on restore.
+    /// The node's properties when the version was kept, as a JSON object with
+    /// its keys sorted ([`NodeVersion::canonical_properties`]).
+    pub properties_json: String,
+    /// Tamper evidence, checked on restore. A `v2:` hash
+    /// ([`NodeVersion::compute_hash_v2`]) covers the properties as well; an
+    /// unprefixed one, from before properties were versioned, covers only
+    /// `title|body|tags_json|todo_state|priority`, so its properties are never
+    /// restored.
     pub content_hash: String,
 }
 
 impl NodeVersion {
-    /// Compute a SHA-256 content hash for this version's fields.
+    /// The prefix of a hash that covers the properties.
+    pub const HASH_V2: &'static str = "v2:";
+
+    /// A node's properties as a JSON object with sorted keys: the form a
+    /// version stores and a `v2:` hash covers, whatever the map's order.
+    pub fn canonical_properties(props: &std::collections::HashMap<String, String>) -> String {
+        let sorted: std::collections::BTreeMap<&String, &String> = props.iter().collect();
+        serde_json::to_string(&sorted).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// The `v2:` content hash: SHA-256 over the JSON array of every versioned
+    /// field, properties included (canonical, sorted keys). A JSON array
+    /// separates the fields unambiguously, which a `|` join does not.
+    pub fn compute_hash_v2(
+        title: &str,
+        body: &str,
+        tags_json: &str,
+        todo_state: &str,
+        priority: &str,
+        properties_json: &str,
+    ) -> String {
+        use sha2::{Digest, Sha256};
+        let canonical = serde_json::to_string(&(
+            title,
+            body,
+            tags_json,
+            todo_state,
+            priority,
+            properties_json,
+        ))
+        .unwrap_or_default();
+        format!(
+            "{}{}",
+            Self::HASH_V2,
+            hex::encode(Sha256::digest(canonical.as_bytes()))
+        )
+    }
+
+    /// Compute a SHA-256 content hash for this version's fields (the hash of a
+    /// version kept before properties were versioned; see [`Self::compute_hash_v2`]).
     ///
     /// The canonical form is `title|body|tags_json|todo_state|priority`
     /// hashed with SHA-256 and returned as a 64-char hex digest.
@@ -252,6 +297,17 @@ impl NodeVersion {
 
     /// Verify this version's content_hash matches its fields.
     pub fn verify_integrity(&self) -> bool {
+        if self.content_hash.starts_with(Self::HASH_V2) {
+            return self.content_hash
+                == Self::compute_hash_v2(
+                    &self.title,
+                    &self.body,
+                    &self.tags_json,
+                    &self.todo_state,
+                    &self.priority,
+                    &self.properties_json,
+                );
+        }
         let expected = Self::compute_hash(
             &self.title,
             &self.body,
@@ -793,6 +849,7 @@ mod tests {
             change_summary: "initial".to_string(),
             author: "local".to_string(),
             created_at: 0,
+            properties_json: "{}".to_string(),
             content_hash,
         };
         assert!(version.verify_integrity());
@@ -815,6 +872,7 @@ mod tests {
             change_summary: "initial".to_string(),
             author: "local".to_string(),
             created_at: 0,
+            properties_json: "{}".to_string(),
             content_hash,
         };
         assert!(version.verify_integrity());
