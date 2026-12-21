@@ -4,6 +4,7 @@ mod anchor_tests;
 mod apply_tests;
 mod attach_tests;
 mod attest_tests;
+mod export_new_pages_tests;
 mod export_tests;
 mod floor_inventory_tests;
 mod git_tests;

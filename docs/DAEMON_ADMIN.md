@@ -2123,7 +2123,28 @@ again. Three fields are exempt because the seed sets them itself rather than rea
 file: the provenance (always `user_org`), the creation time (from git history, kept in the seed
 record), and the header shape (the property order and whether the title and filetags lines exist,
 which the export writes from the node and reports in its notes). Symlinks in the target are
-never followed. Nodes created after the seed have no source path and are refused. Two source paths
+never followed.
+
+Nodes created after the seed have no source path, and without `--new-pages` they are refused
+(`no_source_path`). `--new-pages <folder>` names a folder inside the target for them: each is written
+as `<folder>/<id>.org`. Only a lowercase UUID id names its file there; any other is refused
+(`id_not_uuid`), so no file name is ever case-folded or escaped into another node's. The page must
+already be complete as an org-literal-v1 page, with its `ID` property and its header shape, which a
+client that creates pages sets when it creates one. The export fills nothing in: a page that would
+not seed back to itself is refused naming what differs, as above. A new page's file is checked for
+collisions with every other path like any other.
+
+Committing the exported tree and running `kb seed --update` on the same KB then records the page's
+path. Because the seed never wrote the page, the update counts it as an edit made outside the seed
+and refuses (`edited_outside_seed`) until you have read the dry run, which lists the page, and give
+its `edits_hash` to `--discard-edits`. The page's own text is what the file holds, so nothing
+changes in it, and its earlier versions stay in its history.
+
+```bash
+mae-daemon kb export --kb-id notes --out /srv/export --new-pages new
+```
+
+Two source paths
 that are one file on a case- or normalization-insensitive filesystem (`A.org` and `a.org`, or NFC
 and NFD spellings) are both refused (`path_collision`), so neither overwrites the other on APFS,
 NTFS or a folding mount; the seed planner refuses such paths too. An existing file is replaced

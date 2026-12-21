@@ -23,7 +23,8 @@ use mae_daemon::store_lock::StoreLock;
 use crate::config::DaemonConfig;
 use crate::seed_cli::{plan_options, SeedArgs};
 
-const EXPORT_USAGE: &str = "usage: mae-daemon kb export --kb-id <id> --out <dir> [--force]";
+const EXPORT_USAGE: &str =
+    "usage: mae-daemon kb export --kb-id <id> --out <dir> [--force] [--new-pages <folder>]";
 
 /// The collab store, opened offline and held exclusively until dropped.
 pub(crate) struct OfflineStore {
@@ -326,6 +327,8 @@ struct ExportArgs {
     kb_id: String,
     out: PathBuf,
     force: bool,
+    /// A folder inside `out` for pages created after the seed.
+    new_pages: Option<String>,
 }
 
 fn parse_export_args(args: &[String]) -> Result<ExportArgs, String> {
@@ -354,6 +357,7 @@ fn parse_export_args(args: &[String]) -> Result<ExportArgs, String> {
         match flag {
             "--kb-id" => a.kb_id = value,
             "--out" => a.out = PathBuf::from(value),
+            "--new-pages" => a.new_pages = Some(value),
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
@@ -400,7 +404,11 @@ pub(crate) async fn run_export(config: &DaemonConfig, rest: &[String]) -> i32 {
             return 1;
         }
     }
-    match seed::export(&store.doc_store, &args.kb_id, &args.out, args.force).await {
+    let opts = seed::ExportOptions {
+        force: args.force,
+        new_pages: args.new_pages.as_deref(),
+    };
+    match seed::export_with(&store.doc_store, &args.kb_id, &args.out, opts).await {
         Ok(report) => print_export(&report),
         Err(e) => {
             eprintln!("error: {e}");
@@ -436,6 +444,9 @@ mod tests {
     #[test]
     fn export_args_need_kb_and_out_and_refuse_unknowns() {
         let a = parse_export_args(&args(&["--kb-id", "k", "--out=d", "--force"])).unwrap();
+        assert_eq!(a.new_pages, None);
+        let b = parse_export_args(&args(&["--kb-id", "k", "--out", "d", "--new-pages", "new"]));
+        assert_eq!(b.unwrap().new_pages.as_deref(), Some("new"));
         assert_eq!((a.kb_id.as_str(), a.force), ("k", true));
         for bad in [
             &["--kb-id", "k"][..],
