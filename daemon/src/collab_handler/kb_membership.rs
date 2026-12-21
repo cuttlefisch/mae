@@ -273,6 +273,11 @@ pub(super) async fn handle_kb_join(
         return JsonRpcResponse::success(id, answer);
     }
 
+    // Before anything is subscribed: a join that cannot report it is refused.
+    let incarnation = match join_incarnation(doc_store, &kb_id).await {
+        Ok(v) => v,
+        Err(r) => return JsonRpcResponse::error(id, r.into()),
+    };
     // Read the collection doc.
     let collection_doc = format!("kbc:{kb_id}");
     let (collection_state, _sv) = match doc_store.encode_state_and_sv(&collection_doc).await {
@@ -339,6 +344,7 @@ pub(super) async fn handle_kb_join(
         "nodes": joined.nodes,
         "principal": auth_principal,
         "epoch": epoch,
+        "incarnation": incarnation,
     });
     add_view_flags(doc_store, &kb_id, &mut result).await;
     if let Some(next) = joined.next_after {
@@ -395,9 +401,11 @@ async fn reader_join(
         Ok(coll) => join_epoch(doc_store, kb_id, &coll, principal).await,
         Err(_) => None,
     };
+    // A reader writes nothing; the value is reported for the same derivation.
+    let incarnation = join_incarnation(doc_store, kb_id).await.ok();
     info!(kb_id = %kb_id, "kb/join: a reader, published view only");
     Some(serde_json::json!({
-        "kb_id": kb_id, "principal": principal, "epoch": epoch,
+        "kb_id": kb_id, "principal": principal, "epoch": epoch, "incarnation": incarnation,
         "nodes": [], "review_enabled": true, "published_view_only": true,
     }))
 }
@@ -466,8 +474,9 @@ impl JoinPage {
 /// The caller's ADR-023 authorization epoch in this KB, as `kb/join` reports
 /// it: the SAME value the write fence (`enforce_epoch_fence`) compares
 /// against, from the same function, so a client that authors under
-/// `derive_kb_client_id(principal, epoch)` is never fenced for a stale
-/// epoch it was just handed. Epochs are per member, not per KB.
+/// `derive_kb_client_id_at(principal, epoch, incarnation)`, with the
+/// incarnation the same reply carries, is never fenced for a stale epoch it
+/// was just handed. Epochs are per member, not per KB.
 ///
 /// `None` for an unauthenticated (`auth.mode = none`) session: there is no
 /// principal to derive an epoch for, and the fence does not run for one.
@@ -481,6 +490,19 @@ async fn join_epoch(
         Some(p) => Some(kb_member_epoch(doc_store, kb_id, coll, p).await),
         None => None,
     }
+}
+
+/// The KB's incarnation as `kb/join` reports it: decimal text, since a u64
+/// does not fit a JSON number safely. A member derives its client id with it
+/// (`derive_kb_client_id_at(principal, epoch, incarnation)`), the id the
+/// write fence expects. An unreadable value fails the join rather than
+/// reporting one the fence would not accept.
+async fn join_incarnation(doc_store: &DocStore, kb_id: &str) -> Result<String, Refusal> {
+    doc_store
+        .kb_incarnation(kb_id)
+        .await
+        .map(|v| v.to_string())
+        .map_err(|e| Refusal::internal(format!("incarnation lookup failed for KB '{kb_id}': {e}")))
 }
 
 /// The per-node payload of a `kb/join` reply.

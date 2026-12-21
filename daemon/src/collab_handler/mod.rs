@@ -72,7 +72,7 @@ use mae_mcp::{McpToolRequest, McpToolResult};
 use mae_sync::content_ops::SignedContentOp;
 use mae_sync::encoding::{base64_to_update, update_to_base64};
 use mae_sync::kb::{
-    derive_kb_client_id, update_new_op_authors, JoinPolicy, KbCollectionDoc, Role as SyncRole,
+    derive_kb_client_id_at, update_new_op_authors, JoinPolicy, KbCollectionDoc, Role as SyncRole,
     Transport,
 };
 use mae_sync::membership::{
@@ -1720,7 +1720,14 @@ pub async fn enforce_epoch_fence_with_coll(
         }
     };
     let epoch_now = kb_member_epoch(doc_store, kb_id, coll, principal).await;
-    let c_now = derive_kb_client_id(principal, epoch_now);
+    // The KB's incarnation is part of the id: after a restore every member
+    // authors under a new one, so a lineage from before it is fenced here
+    // like a stale epoch's. A failed read refuses (fail closed): read as 0,
+    // it would accept exactly the writes the incarnation exists to refuse.
+    let incarnation = doc_store.kb_incarnation(kb_id).await.map_err(|e| {
+        Refusal::internal(format!("incarnation lookup failed for KB '{kb_id}': {e}"))
+    })?;
+    let c_now = derive_kb_client_id_at(principal, epoch_now, incarnation);
     // Full authoritative state (not just the SV) so the fence detects a contiguous-clock
     // continuation of an already-canonical client (B-20) that the update's own SV hides.
     // ADR-105: a node with NO document yet has no prior ops, so nothing can be a
@@ -1745,19 +1752,50 @@ pub async fn enforce_epoch_fence_with_coll(
         )
     })?;
     if let Some(stale) = authors.iter().find(|a| **a != c_now) {
+        let message = if from_before_a_restore(doc_store, kb_id, principal, epoch_now, *stale).await
+        {
+            format!(
+                "KB '{kb_id}' was restored to an earlier state: node '{node_id}' carries an op \
+                 from client {stale}, which authored before the restore (the KB's client ids \
+                 now derive from incarnation {incarnation}); drop this KB's local state, join it \
+                 again, and author under the client id derived with the incarnation kb/join \
+                 returns"
+            )
+        } else {
+            format!(
+                "rebase required: node '{node_id}' carries an op from stale-epoch client {stale} \
+                 (current-epoch author is {c_now}, epoch {epoch_now}); adopt authoritative state \
+                 and re-author the edit"
+            )
+        };
         return Err(Refusal::new(
             RefusalKind::EpochFenced {
                 current_epoch: epoch_now,
                 caller_epoch: None,
             },
-            format!(
-                "rebase required: node '{node_id}' carries an op from stale-epoch client {stale} \
-                 (current-epoch author is {c_now}, epoch {epoch_now}); adopt authoritative state \
-                 and re-author the edit"
-            ),
+            message,
         ));
     }
     Ok(())
+}
+
+/// Whether `client` is `principal`'s client id at `epoch` under one of the
+/// KB's earlier incarnations: a lineage from before a restore, which only a
+/// new join recovers from, and which the refusal says. Only the message
+/// depends on it; a failed read gives the stale-epoch one.
+async fn from_before_a_restore(
+    doc_store: &DocStore,
+    kb_id: &str,
+    principal: &str,
+    epoch: u64,
+    client: u64,
+) -> bool {
+    match doc_store.earlier_kb_incarnations(kb_id).await {
+        Ok(earlier) => earlier
+            .into_iter()
+            .any(|inc| derive_kb_client_id_at(principal, epoch, inc) == client),
+        Err(_) => false,
+    }
 }
 
 /// Membership-smuggling defense (ADR-018): a raw `sync/update` to a collection

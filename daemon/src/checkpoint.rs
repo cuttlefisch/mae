@@ -97,8 +97,27 @@ pub async fn export_kb(doc_store: &DocStore, kb_id: &str) -> Result<Vec<u8>, Str
 /// ADR-113 D3: the artifact carries content, not who wrote it, so every doc is
 /// written with `restore_doc`, which RESETS its record origin to the restore:
 /// a cutoff before the restore reads as incomplete, never as "the restorer".
+///
+/// The KB's incarnation is replaced first, before any document is written, so
+/// every member authors under a client id it has never used once the KB's
+/// history has gone back (`doc_store_incarnation.rs`). A restore that fails
+/// part way has still replaced it, which only makes members join again; the
+/// opposite order could leave restored documents under the old one.
+///
+/// ADR-125: the collection is replaced like any other collection write, so a
+/// node listed now and absent from the artefact is unlisted into the bin, its
+/// document kept and restorable; a binned node the artefact lists is listed
+/// again.
 pub async fn import_kb(doc_store: &DocStore, artifact: &[u8]) -> Result<KbCheckpoint, String> {
     let cp = KbCheckpoint::from_bytes(artifact)?;
+    doc_store
+        .rotate_kb_incarnation(
+            &cp.kb_id,
+            crate::doc_editors::InternalWriter::CheckpointRestore.as_str(),
+            &format!("checkpoint restore {}", cp.content_hash),
+        )
+        .await
+        .map_err(|e| format!("replace the incarnation of '{}': {e}", cp.kb_id))?;
     doc_store
         .restore_doc(
             &format!("kbc:{}", cp.kb_id),
