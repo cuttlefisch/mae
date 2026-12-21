@@ -12,6 +12,8 @@ use std::path::Path;
 
 use super::chain::{self, seal, Link, Sealed, ZERO_HASH};
 use super::event::{Chain, Columns, Event, EventKind};
+use super::head::{self, Head, SignedHead};
+use mae_mcp::identity::Identity;
 
 /// How long a writer waits for another process's write lock before its
 /// batch fails and is retried: longer than an operator command holds it.
@@ -184,21 +186,7 @@ impl ActivityDb {
     /// the write lock is held: what the writer appends is decided after any
     /// wait for the lock, not before it.
     pub fn append_with(&self, build: impl FnOnce() -> Vec<Entry>) -> Result<Appended, StoreError> {
-        self.conn.execute("BEGIN IMMEDIATE")?;
-        let entries = build();
-        match self.append_in_tx(&entries) {
-            Ok(done) => match self.conn.execute("COMMIT") {
-                Ok(()) => Ok(done),
-                Err(e) => {
-                    let _ = self.conn.execute("ROLLBACK");
-                    Err(e.into())
-                }
-            },
-            Err(e) => {
-                let _ = self.conn.execute("ROLLBACK");
-                Err(e)
-            }
-        }
+        self.append_signed(build, None).map(|(done, _)| done)
     }
 
     fn append_in_tx(&self, entries: &[Entry]) -> Result<Appended, StoreError> {
@@ -319,6 +307,92 @@ impl ActivityDb {
         Ok(())
     }
 
+    /// [`append_with`](Self::append_with), then, with `sign`, a head over
+    /// both chains as they stand at the end of the same transaction (D7),
+    /// signed by `sign`'s identity at its time. A head is appended only when
+    /// an event is newer than the latest head; the head appended, if any, is
+    /// returned.
+    pub fn append_signed(
+        &self,
+        build: impl FnOnce() -> Vec<Entry>,
+        sign: Option<(&Identity, i64)>,
+    ) -> Result<(Appended, Option<SignedHead>), StoreError> {
+        self.conn.execute("BEGIN IMMEDIATE")?;
+        let entries = build();
+        let done = self.append_in_tx(&entries).and_then(|done| {
+            let head = match sign {
+                Some((signer, at_us)) => self.sign_in_tx(signer, at_us)?,
+                None => None,
+            };
+            Ok((done, head))
+        });
+        match done {
+            Ok(done) => match self.conn.execute("COMMIT") {
+                Ok(()) => Ok(done),
+                Err(e) => {
+                    let _ = self.conn.execute("ROLLBACK");
+                    Err(e.into())
+                }
+            },
+            Err(e) => {
+                let _ = self.conn.execute("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    /// Sign and store a head over the position read inside this transaction,
+    /// unless no event is newer than the latest head.
+    fn sign_in_tx(&self, signer: &Identity, at_us: i64) -> Result<Option<SignedHead>, StoreError> {
+        let pos = Position::read(&self.conn)?;
+        let latest = self.latest_head()?.map_or(0, |h| h.gseq);
+        if pos.gseq <= latest {
+            return Ok(None);
+        }
+        let head = Head {
+            gseq: pos.gseq,
+            long: pos.long,
+            short: pos.short,
+            signed_at: head::signed_at(at_us),
+        };
+        let signed = head
+            .sign(signer)
+            .map_err(|e| StoreError::Corrupt(format!("a head does not encode: {e}")))?;
+        let mut st = self
+            .conn
+            .prepare("INSERT INTO heads (gseq, canonical, sig) VALUES (?1, ?2, ?3)")?;
+        st.bind((1, signed.head.gseq as i64))?;
+        st.bind((2, &signed.canonical[..]))?;
+        st.bind((3, &signed.sig[..]))?;
+        st.next()?;
+        Ok(Some(signed))
+    }
+
+    /// The stored heads with `gseq` in `from..=to`, in `gseq` order.
+    pub fn heads_between(&self, from: u64, to: u64) -> Result<Vec<StoredHead>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT gseq, canonical, sig FROM heads WHERE gseq BETWEEN ?1 AND ?2 ORDER BY gseq",
+        )?;
+        st.bind((1, from as i64))?;
+        st.bind((2, to.min(i64::MAX as u64) as i64))?;
+        let mut out = Vec::new();
+        while st.next()? == sqlite::State::Row {
+            out.push(StoredHead::read(&st)?);
+        }
+        Ok(out)
+    }
+
+    /// The latest stored head, if any.
+    pub fn latest_head(&self) -> Result<Option<StoredHead>, StoreError> {
+        let mut st = self
+            .conn
+            .prepare("SELECT gseq, canonical, sig FROM heads ORDER BY gseq DESC LIMIT 1")?;
+        if st.next()? != sqlite::State::Row {
+            return Ok(None);
+        }
+        Ok(Some(StoredHead::read(&st)?))
+    }
+
     /// Each chain's tip, read now.
     pub fn tips(&self) -> Result<(Tip, Tip), StoreError> {
         let pos = Position::read(&self.conn)?;
@@ -393,6 +467,24 @@ impl ActivityDb {
             });
         }
         Ok(out)
+    }
+}
+
+/// A head as stored in `heads`: its bytes, not yet checked under any key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredHead {
+    pub gseq: u64,
+    pub canonical: Vec<u8>,
+    pub sig: Vec<u8>,
+}
+
+impl StoredHead {
+    fn read(st: &sqlite::Statement<'_>) -> Result<StoredHead, sqlite::Error> {
+        Ok(StoredHead {
+            gseq: st.read::<i64, _>("gseq")? as u64,
+            canonical: st.read("canonical")?,
+            sig: st.read("sig")?,
+        })
     }
 }
 

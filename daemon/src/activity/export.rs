@@ -7,10 +7,11 @@
 //! out of the file. `--no-proof` leaves the stubs out: a smaller file for a
 //! person reviewing patterns, which `verify` refuses as unverifiable.
 //!
-//! Signed heads are P2: until then `verify` checks the chains only, and what
-//! it proves is limited accordingly — someone able to rewrite the file and
-//! recompute the hashes is not detected, nor is a truncated tip of a chain
-//! read straight from the database.
+//! Signed heads (P2) are written where they fall and a fresh one last. Given
+//! the daemon's key from outside the file, `verify` checks each and refuses a
+//! file whose tail no head covers; without a key it checks the chains only.
+//! Whoever holds the key can re-sign a rewritten record: only a head kept off
+//! the host (`Keys::kept`, `--against`) shows that (D7).
 
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -19,7 +20,9 @@ use serde_json::{json, Value};
 
 use super::chain::{self, Link, ZERO_HASH};
 use super::event::{chain_of, Chain, EventKind, OutcomeResult};
-use super::store::{ActivityDb, Anchor, StoredRow};
+use super::head::SignedHead;
+use super::store::{ActivityDb, Anchor, StoredHead, StoredRow, Tip};
+use mae_mcp::identity::PublicKey;
 
 pub const EXPORT_FORMAT: &str = "maeactivity-export/v1";
 
@@ -97,16 +100,30 @@ pub struct Written {
     pub to_gseq: u64,
 }
 
-/// Write the export of `db` under `filter` to `out`. Every row's indexed
-/// columns are checked against its body first (D3): a column edited to hide a
-/// row from a filter stops the export, naming the row.
-pub fn export(
+/// How an export is written (D8).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Leave out the stubs and the heads.
+    pub no_proof: bool,
+    /// The last `gseq` to export: the fresh head's, so the file ends at a
+    /// head. `None`: everything stored.
+    pub through: Option<u64>,
+    /// The header's `daemon_key`, a claim (E10).
+    pub daemon_key: Option<[u8; 32]>,
+}
+
+/// Write the export of `db` under `filter` and `opts` to `out`. Every row's
+/// indexed columns are checked against its body first (D3): a column edited
+/// to hide a row from a filter stops the export, naming the row. Each stored
+/// head is written right after the event at its `gseq` (D8).
+pub fn export_with(
     db: &ActivityDb,
     filter: &Filter,
-    no_proof: bool,
+    opts: &Options,
     out: &mut dyn Write,
 ) -> Result<Written, String> {
-    let to = db.last_gseq().map_err(|e| e.to_string())?;
+    let last = db.last_gseq().map_err(|e| e.to_string())?;
+    let to = opts.through.map_or(last, |t| t.min(last));
     let anchors = db.anchors().map_err(|e| e.to_string())?;
     let from = anchors.iter().map(|a| a.through_gseq).min().unwrap_or(0) + 1;
     let mut w = Written {
@@ -117,23 +134,27 @@ pub fn export(
     let line = |v: Value, out: &mut dyn Write| -> Result<(), String> {
         writeln!(out, "{v}").map_err(|e| e.to_string())
     };
+    let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
     line(
         json!({
             "type": "header", "format": EXPORT_FORMAT,
-            // The daemon's key arrives with signed heads (P2). It is a claim
-            // either way: `verify` takes the key from outside the file.
-            "daemon_key": null,
-            "filter": filter.to_value(), "no_proof": no_proof,
+            // A claim: `verify` takes the key from outside the file (E10).
+            "daemon_key": opts.daemon_key.map(|k| b64(&k)),
+            "filter": filter.to_value(), "no_proof": opts.no_proof,
             "from_gseq": from, "to_gseq": to,
         }),
         out,
     )?;
-    if !no_proof {
+    let heads = match opts.no_proof {
+        true => Vec::new(),
+        false => db.heads_between(from, to).map_err(|e| e.to_string())?,
+    };
+    let mut heads = heads.into_iter().peekable();
+    if !opts.no_proof {
         for a in &anchors {
             line(anchor_line(a), out)?;
         }
     }
-    let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
     db.for_each_row(from, to, |row: StoredRow| {
         let link = Link::parse(&row.link).map_err(|e| format!("gseq {}: {e}", row.gseq))?;
         row.check_index(&link)
@@ -141,15 +162,42 @@ pub fn export(
         let body: Value = serde_json::from_slice(&row.body).map_err(|e| e.to_string())?;
         if filter.matches(&body) {
             w.events += 1;
-            line(event_line(&row.link, &row.body), out)
-        } else if !no_proof {
+            line(event_line(&row.link, &row.body), out)?;
+        } else if !opts.no_proof {
             w.omitted += 1;
-            line(json!({"type": "omitted", "link": b64(&row.link)}), out)
-        } else {
-            Ok(())
+            line(json!({"type": "omitted", "link": b64(&row.link)}), out)?;
         }
+        // A head not at a row's gseq is still written, where it falls, for
+        // the verifier to refuse: never dropped here.
+        while let Some(h) = heads.next_if(|h| h.gseq <= row.gseq) {
+            line(head_line(&h), out)?;
+        }
+        Ok(())
     })?;
+    for h in heads {
+        line(head_line(&h), out)?;
+    }
     Ok(w)
+}
+
+/// A stored head as the export's `head` line (D8), copied as stored.
+fn head_line(h: &StoredHead) -> Value {
+    let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
+    json!({"type": "head", "canonical": b64(&h.canonical), "sig": b64(&h.sig)})
+}
+
+/// Write the export of `db` under `filter` to `out`, everything stored.
+pub fn export(
+    db: &ActivityDb,
+    filter: &Filter,
+    no_proof: bool,
+    out: &mut dyn Write,
+) -> Result<Written, String> {
+    let opts = Options {
+        no_proof,
+        ..Options::default()
+    };
+    export_with(db, filter, &opts, out)
 }
 
 /// An export's `event` line: the link and the body, each base64 of the exact
@@ -195,6 +243,17 @@ pub struct Verified {
     pub last_gseq: u64,
     pub long_seq: u64,
     pub short_seq: u64,
+    /// Signed heads checked under the given key.
+    pub heads: u64,
+    pub last_head_gseq: Option<u64>,
+}
+
+/// What heads are checked against (D8): `key` and `kept` come from outside
+/// the record, never from its header.
+#[derive(Clone, Copy)]
+pub struct Keys<'a> {
+    pub key: &'a PublicKey,
+    pub kept: Option<&'a super::head::Kept>,
 }
 
 /// One item to verify, in `gseq` order: a link, and the body when present.
@@ -204,11 +263,17 @@ pub struct Item<'a> {
 }
 
 /// The chain verifier both inputs share (a file's lines, a database's rows).
+/// Given a key, it also checks every head where it falls (D8 step 6) and,
+/// given a kept head, that the record still holds each tip it names.
 pub struct Verifier {
-    anchors: Vec<Anchor>,
     tips: [(u64, String); 2],
+    /// Each chain's starting point: its anchor, or seq 0 and the zero hash.
+    start: [(u64, String); 2],
     last_gseq: u64,
     floor: u64,
+    key: Option<PublicKey>,
+    kept: [Option<Tip>; 2],
+    kept_seen: [bool; 2],
     done: Verified,
 }
 
@@ -222,14 +287,28 @@ impl Verifier {
                     (a.through_seq, a.through_entry_hash.clone())
                 })
         };
-        let floor = anchors.iter().map(|a| a.through_gseq).max().unwrap_or(0);
+        let tips = [start(Chain::Long), start(Chain::Short)];
         Verifier {
-            tips: [start(Chain::Long), start(Chain::Short)],
+            start: tips.clone(),
+            tips,
             last_gseq: anchors.iter().map(|a| a.through_gseq).min().unwrap_or(0),
-            floor,
-            anchors,
+            floor: anchors.iter().map(|a| a.through_gseq).max().unwrap_or(0),
+            key: None,
+            kept: [None, None],
+            kept_seen: [false, false],
             done: Verified::default(),
         }
+    }
+
+    /// Check heads under `keys.key`, and the record against `keys.kept`.
+    pub fn with_keys(mut self, keys: Option<Keys<'_>>) -> Self {
+        if let Some(k) = keys {
+            self.key = Some(k.key.clone());
+            if let Some(kept) = k.kept {
+                self.kept = [kept.long.clone(), kept.short.clone()];
+            }
+        }
+        self
     }
 
     fn slot(c: Chain) -> usize {
@@ -261,7 +340,8 @@ impl Verifier {
                 to: link.gseq - 1,
             });
         }
-        let (seq, prev) = &mut self.tips[Self::slot(link.chain)];
+        let slot = Self::slot(link.chain);
+        let (seq, prev) = &mut self.tips[slot];
         if link.seq != *seq + 1 {
             return Err(at(format!(
                 "{} chain: seq {} follows {}",
@@ -281,12 +361,66 @@ impl Verifier {
         }
         *seq = link.seq;
         *prev = chain::entry_hash(item.link);
+        if let Some(k) = self.kept[slot].as_ref().filter(|k| k.seq == link.seq) {
+            if &k.entry_hash != prev {
+                return Err(at(format!(
+                    "the record differs from the kept head at {} seq {}: rewritten",
+                    link.chain.as_str(),
+                    k.seq
+                )));
+            }
+            self.kept_seen[slot] = true;
+        }
         self.last_gseq = link.gseq;
         Ok(link)
     }
 
+    /// Check a signed head where it falls: under the key, at the `gseq` just
+    /// checked, naming both chains' tips there. Without a key, the chain only:
+    /// the head is not read.
+    pub fn push_head(&mut self, canonical: &[u8], sig: &[u8]) -> Result<(), VerifyError> {
+        let Some(key) = &self.key else {
+            return Ok(());
+        };
+        let at = |gseq: u64, why: String| VerifyError::At { gseq, why };
+        let signed = SignedHead::open(canonical, sig, key).map_err(|w| at(self.last_gseq, w))?;
+        let h = &signed.head;
+        if h.gseq != self.last_gseq {
+            return Err(at(
+                h.gseq,
+                format!(
+                    "a signed head is not at its position (after gseq {})",
+                    self.last_gseq
+                ),
+            ));
+        }
+        for c in Chain::ALL {
+            let (seq, hash) = &self.tips[Self::slot(c)];
+            let t = h.tip(c);
+            if t.seq != *seq || &t.entry_hash != hash {
+                return Err(at(
+                    h.gseq,
+                    format!(
+                        "the signed head names {} seq {}, which the record does not hold there",
+                        c.as_str(),
+                        t.seq
+                    ),
+                ));
+            }
+        }
+        self.done.heads += 1;
+        self.done.last_head_gseq = Some(h.gseq);
+        Ok(())
+    }
+
     /// Finish, with the last `gseq` the input says it covers, if it says.
-    pub fn finish(mut self, to_gseq: Option<u64>) -> Result<Verified, VerifyError> {
+    /// With a key, at least one head must verify and, when `final_head`, the
+    /// last must cover the last `gseq` (an export ends at a fresh head, D8).
+    pub fn finish(
+        mut self,
+        to_gseq: Option<u64>,
+        final_head: bool,
+    ) -> Result<Verified, VerifyError> {
         if let Some(to) = to_gseq {
             if to > self.last_gseq {
                 return Err(VerifyError::Missing {
@@ -295,7 +429,46 @@ impl Verifier {
                 });
             }
         }
-        let _ = &self.anchors;
+        if self.key.is_some() {
+            match self.done.last_head_gseq {
+                None => {
+                    return Err(VerifyError::File(
+                        "no signed head: the record cannot be checked under the key".into(),
+                    ))
+                }
+                Some(g) if final_head && g != self.last_gseq => {
+                    return Err(VerifyError::At {
+                        gseq: g + 1,
+                        why: format!("the events after gseq {g} are covered by no signed head"),
+                    })
+                }
+                Some(_) => {}
+            }
+        }
+        for c in Chain::ALL {
+            let i = Self::slot(c);
+            let Some(k) = self.kept[i].as_ref().filter(|_| !self.kept_seen[i]) else {
+                continue;
+            };
+            let why = if k.seq > self.tips[i].0 {
+                format!(
+                    "the record ends before the kept head: {} seq {} is past the record's {} \
+                     (rolled back, or truncated)",
+                    c.as_str(),
+                    k.seq,
+                    self.tips[i].0
+                )
+            } else if (k.seq, &k.entry_hash) == (self.start[i].0, &self.start[i].1) {
+                continue;
+            } else {
+                format!(
+                    "the kept head's {} seq {} is not in the record as kept",
+                    c.as_str(),
+                    k.seq
+                )
+            };
+            return Err(VerifyError::File(why));
+        }
         self.done.last_gseq = self.last_gseq;
         self.done.long_seq = self.tips[0].0;
         self.done.short_seq = self.tips[1].0;
@@ -327,26 +500,41 @@ fn check_body(link: &Link, body: &[u8]) -> Result<(), String> {
 }
 
 /// Verify the stored record itself: every row's chain position, its body,
-/// and its indexed columns against its body (D3).
-pub fn verify_db(db: &ActivityDb) -> Result<Verified, VerifyError> {
-    let anchors = db.anchors().map_err(|e| VerifyError::File(e.to_string()))?;
-    let to = db
-        .last_gseq()
-        .map_err(|e| VerifyError::File(e.to_string()))?;
+/// and its indexed columns against its body (D3); with `keys`, every stored
+/// head where it falls and a kept head. Events after the latest head are the
+/// accepted window (D7), not a failure.
+pub fn verify_db(db: &ActivityDb, keys: Option<Keys<'_>>) -> Result<Verified, VerifyError> {
+    let io = |e: super::store::StoreError| VerifyError::File(e.to_string());
+    let anchors = db.anchors().map_err(io)?;
     let from = anchors.iter().map(|a| a.through_gseq).min().unwrap_or(0) + 1;
-    let mut v = Verifier::new(anchors);
+    // The heads before the last gseq: every event a head covers was stored
+    // before it, so a writer appending meanwhile cannot put one past `to`.
+    let heads = match keys {
+        Some(_) => db.heads_between(from, u64::MAX >> 1).map_err(io)?,
+        None => Vec::new(),
+    };
+    let to = db.last_gseq().map_err(io)?;
+    let mut heads = heads.into_iter().peekable();
+    let mut v = Verifier::new(anchors).with_keys(keys);
     let mut failure = None;
     let walked = db.for_each_row(from, to, |row| {
         let pushed = v.push(Item {
             link: &row.link,
             body: Some(&row.body),
         });
-        let checked = pushed.and_then(|link| {
-            row.check_index(&link).map_err(|why| VerifyError::At {
-                gseq: row.gseq,
-                why,
+        let checked = pushed
+            .and_then(|link| {
+                row.check_index(&link).map_err(|why| VerifyError::At {
+                    gseq: row.gseq,
+                    why,
+                })
             })
-        });
+            .and_then(|()| {
+                while let Some(h) = heads.next_if(|h| h.gseq <= row.gseq) {
+                    v.push_head(&h.canonical, &h.sig)?;
+                }
+                Ok(())
+            });
         checked.map_err(|e| {
             failure = Some(e);
             String::new()
@@ -356,12 +544,22 @@ pub fn verify_db(db: &ActivityDb) -> Result<Verified, VerifyError> {
         return Err(e);
     }
     walked.map_err(VerifyError::File)?;
-    v.finish(Some(to))
+    // A head past every row names events the record does not hold.
+    for h in heads {
+        v.push_head(&h.canonical, &h.sig)?;
+    }
+    v.finish(Some(to), false)
 }
 
 /// Verify an export read from `input`, with no daemon configuration or
-/// database (D8). A `--no-proof` export is refused as unverifiable.
-pub fn verify_export(input: &mut dyn BufRead) -> Result<Verified, VerifyError> {
+/// database (D8). A `--no-proof` export is refused as unverifiable. With
+/// `keys`, every head is checked under the key given, the file must end at a
+/// head, and a header claiming another key is refused; the header's key is
+/// never what verifies.
+pub fn verify_export(
+    input: &mut dyn BufRead,
+    keys: Option<Keys<'_>>,
+) -> Result<Verified, VerifyError> {
     let file = |why: String| VerifyError::File(why);
     let mut lines = input.lines();
     let header: Value = match lines.next() {
@@ -376,11 +574,18 @@ pub fn verify_export(input: &mut dyn BufRead) -> Result<Verified, VerifyError> {
             "a --no-proof export carries no stubs and cannot be verified".into(),
         ));
     }
+    if let (Some(k), Some(claimed)) = (keys, header["daemon_key"].as_str()) {
+        if claimed != k.key.encoded() {
+            return Err(file(
+                "the export claims a different daemon key than the one given".into(),
+            ));
+        }
+    }
     let to = header["to_gseq"].as_u64();
     let b64 = |v: &Value| -> Result<Vec<u8>, VerifyError> {
         let s = v
             .as_str()
-            .ok_or_else(|| file("a link or body is not a string".into()))?;
+            .ok_or_else(|| file("a link, body or head is not a string".into()))?;
         data_encoding::BASE64
             .decode(s.as_bytes())
             .map_err(|e| file(format!("bad base64: {e}")))
@@ -393,7 +598,8 @@ pub fn verify_export(input: &mut dyn BufRead) -> Result<Verified, VerifyError> {
         match v["type"].as_str() {
             Some("anchor") if verifier.is_none() => anchors.push(parse_anchor(&v)?),
             Some("event") | Some("omitted") => {
-                let verifier = verifier.get_or_insert_with(|| Verifier::new(anchors.clone()));
+                let verifier =
+                    verifier.get_or_insert_with(|| Verifier::new(anchors.clone()).with_keys(keys));
                 let link = b64(&v["link"])?;
                 let body = match v["type"] == "event" {
                     true => Some(b64(&v["body"])?),
@@ -404,14 +610,17 @@ pub fn verify_export(input: &mut dyn BufRead) -> Result<Verified, VerifyError> {
                     body: body.as_deref(),
                 })?;
             }
-            // Signed heads arrive with P2; a file that holds one is newer.
-            Some("head") => return Err(file("this export holds signed heads (P2)".into())),
+            Some("head") => {
+                let verifier =
+                    verifier.get_or_insert_with(|| Verifier::new(anchors.clone()).with_keys(keys));
+                verifier.push_head(&b64(&v["canonical"])?, &b64(&v["sig"])?)?;
+            }
             _ => return Err(file(format!("an unknown line: {l}"))),
         }
     }
     verifier
-        .unwrap_or_else(|| Verifier::new(anchors))
-        .finish(to)
+        .unwrap_or_else(|| Verifier::new(anchors).with_keys(keys))
+        .finish(to, true)
 }
 
 fn parse_anchor(v: &Value) -> Result<Anchor, VerifyError> {
@@ -432,21 +641,21 @@ fn parse_anchor(v: &Value) -> Result<Anchor, VerifyError> {
 pub fn export_to_file(
     db: &ActivityDb,
     filter: &Filter,
-    no_proof: bool,
+    opts: &Options,
     path: &Path,
 ) -> Result<Written, String> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        open.mode(0o600);
     }
-    let f = opts
+    let f = open
         .open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = std::io::BufWriter::new(f);
-    let written = export(db, filter, no_proof, &mut out)?;
+    let written = export_with(db, filter, opts, &mut out)?;
     out.flush().map_err(|e| e.to_string())?;
     out.get_ref().sync_all().map_err(|e| e.to_string())?;
     Ok(written)

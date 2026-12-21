@@ -1,0 +1,106 @@
+# ADR-120 P2: the activity record's signed heads (D7) and their log lines (D13).
+# A head commits to the global position and both chains' tips, under the
+# daemon's key and D7's domain; a verifier checks it under a key from outside
+# the file, and a kept head shows a re-signed rewrite.
+# Tests: daemon/src/activity/head_tests.rs (--lib).
+
+[[mutant]]
+id = "activity-signed-heads/verify-ignores-the-signature"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_forged_head_fails) | test(a_head_signed_by_another_key_is_refused)"
+ref = "a head opens only under the key the verifier brings"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''        if !key.verify(&message(canonical), sig) {'''
+replace = '''        if false && !key.verify(&message(canonical), sig) {'''
+
+[[mutant]]
+id = "activity-signed-heads/head-omits-its-gseq"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the head names its position in the record"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''            "gseq": self.gseq,'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/head-omits-short"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the head names both chains"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''            "short": tip(&self.short),'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/domain-prefix-dropped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the signed message is D7's domain then the JCS bytes"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''    [HEAD_SIG_DOMAIN, canonical].concat()'''
+replace = '''    canonical.to_vec()'''
+
+[[mutant]]
+id = "activity-signed-heads/interval-default-changed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_head_interval_is_a_setting_with_a_pinned_default)"
+ref = "D11's head_interval_secs default is 10"
+[[mutant.edit]]
+file = "daemon/src/activity/mod.rs"
+find = '''            head_interval_secs: 10,'''
+replace = '''            head_interval_secs: 11,'''
+
+[[mutant]]
+id = "activity-signed-heads/interval-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_writer_signs_at_start_and_at_shutdown_and_not_within_the_interval)"
+ref = "within the interval a batch is not signed"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''    stopping || last_head_us.is_none_or(|last| now_us.saturating_sub(last) >= interval_us)'''
+replace = '''    let _ = (now_us, last_head_us, interval_us, stopping);
+    true'''
+
+[[mutant]]
+id = "activity-signed-heads/kept-head-not-compared"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rewritten_and_re_signed_record_passes_key_and_fails_against_a_kept_head)"
+ref = "a re-signed rewrite fails against a head kept off the host"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''            if &k.entry_hash != prev {'''
+replace = '''            if false && &k.entry_hash != prev {'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_export_carries_the_heads_and_a_filtered_export_still_verifies)"
+ref = "an export ends at a head; a tail no head covers is refused"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                Some(g) if final_head && g != self.last_gseq => {'''
+replace = '''                Some(g) if false && final_head && g != self.last_gseq => {'''
+
+[[mutant]]
+id = "activity-signed-heads/head-not-stored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "a signed head is stored in heads, in its transaction"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''        st.bind((3, &signed.sig[..]))?;
+        st.next()?;'''
+replace = '''        st.bind((3, &signed.sig[..]))?;'''

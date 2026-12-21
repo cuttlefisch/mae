@@ -6,12 +6,16 @@
 //! mae-daemon activity export [--principal ID] [--kb ID] [--kind K]
 //!                            [--outcome ok|refused|error|KIND] [--session ID]
 //!                            [--since T] [--until T] [--no-proof] --out FILE
-//! mae-daemon activity verify [--in FILE]
+//! mae-daemon activity verify [--in FILE --key KEY] [--key KEY] [--against FILE]
+//! mae-daemon activity head
 //! ```
 //!
 //! `verify` without `--in` checks the stored record itself, indexed columns
-//! included; with it, an export, with no daemon configuration or database.
-//! Signed heads, `--key` and `--against` are P2.
+//! included, and its heads under `--key` or else the daemon's own key; with
+//! `--in`, an export, with no daemon configuration or database, under the
+//! `--key` it must be given (D8). `--against` checks the record against head
+//! lines kept off the host (D13). `head` signs a head if any event is newer
+//! than the latest, and prints the latest head's line for each chain.
 //!
 //! @ai-caution: [security] Principle #16: these are the only readers, and
 //! they run on the host as the operator. No editor tool, Scheme primitive,
@@ -22,8 +26,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mae_daemon::activity as act;
+use mae_daemon::activity::event::Chain;
 use mae_daemon::activity::event::{Event, EventKind, Principal, Transport};
-use mae_daemon::activity::export::{self, Filter};
+use mae_daemon::activity::export::{self, Filter, Keys};
+use mae_daemon::activity::head::{self, SignedHead};
 use mae_daemon::activity::session::{self, SessionKey};
 use mae_daemon::activity::store::{ActivityDb, Entry};
 use mae_daemon::activity::writer::{self, ActivityRecord};
@@ -46,6 +52,19 @@ pub(crate) fn check(config: &DaemonConfig) -> (Vec<String>, Vec<String>) {
                 .to_string(),
         );
     }
+    let key = config
+        .collab
+        .auth
+        .identity_dir()
+        .map(|d| d.join("id_ed25519"));
+    if a.enabled && !key.as_ref().is_some_and(|k| k.is_file()) {
+        warnings.push(format!(
+            "[activity] is on and there is no daemon identity key{}: its heads will not be \
+             signed (ADR-120 D7); create one with `mae-daemon identity`",
+            key.map(|k| format!(" at {}", k.display()))
+                .unwrap_or_default()
+        ));
+    }
     (a.problems(), warnings)
 }
 
@@ -55,11 +74,13 @@ pub(crate) fn check(config: &DaemonConfig) -> (Vec<String>, Vec<String>) {
 pub(crate) async fn start(config: &DaemonConfig) -> Option<Arc<ActivityRecord>> {
     let settings = config.activity.clone();
     let path = db_path(config);
+    let identity = signing_identity(config);
     if !settings.enabled {
         if path.is_file() {
             append_once(
                 &path,
                 Event::daemon(EventKind::RecordDisabled, act::now_us()),
+                identity.as_deref(),
             );
         }
         return None;
@@ -82,7 +103,19 @@ pub(crate) async fn start(config: &DaemonConfig) -> Option<Arc<ActivityRecord>> 
         }
     };
     let previous = read_previous(&path);
-    let record = ActivityRecord::start(&path, settings.clone(), key);
+    let signing = identity.map(|identity| writer::Signing {
+        identity,
+        // D13: outside the log formatter, so a collector reads it as is.
+        lines: Box::new(std::io::stdout()),
+    });
+    let record = ActivityRecord::start_with(
+        &path,
+        settings.clone(),
+        key,
+        writer::json_sink(&settings),
+        writer::SINK_QUEUE_BATCHES,
+        signing,
+    );
     let mut opening = vec![Entry::of(writer::daemon_start_event(
         &settings,
         crate::VERSION,
@@ -113,6 +146,21 @@ pub(crate) async fn start(config: &DaemonConfig) -> Option<Arc<ActivityRecord>> 
     Some(record)
 }
 
+/// The daemon's identity key, which signs the record's heads (D7): the one at
+/// `collab.auth.identity_dir`, never generated here. Without it the record
+/// still records and chains every event, and says once that it is unsigned.
+fn signing_identity(config: &DaemonConfig) -> Option<Arc<mae_mcp::identity::Identity>> {
+    match crate::token_cli::load_identity(config) {
+        Ok(id) => Some(Arc::new(id)),
+        Err(e) => {
+            if config.activity.enabled {
+                tracing::error!(reason = %e, "{}", writer::LOG_UNSIGNED);
+            }
+            None
+        }
+    }
+}
+
 /// Clean shutdown (D10): flush the coalesced windows, then `daemon_stop`.
 pub(crate) async fn stop(record: &ActivityRecord) {
     record
@@ -128,6 +176,8 @@ fn spawn_coalesce_flush(record: Arc<ActivityRecord>) {
         loop {
             tick.tick().await;
             record.flush_coalesced(act::now_us()).await;
+            // D7: an idle record still signs its last events.
+            record.tick();
         }
     });
 }
@@ -159,17 +209,52 @@ fn read_previous(path: &std::path::Path) -> Previous {
     }
 }
 
-fn append_once(path: &std::path::Path, ev: Event) {
-    match ActivityDb::open(path).and_then(|db| db.append(&[Entry::of(ev)])) {
-        Ok(_) => tracing::warn!("[activity] enabled is false: recorded record_disabled"),
+/// D11: `record_disabled`, then a head over it, and nothing more. The head's
+/// lines go to stdout, as every head the daemon signs (D13).
+fn append_once(path: &std::path::Path, ev: Event, signer: Option<&mae_mcp::identity::Identity>) {
+    let sign = signer.map(|s| (s, act::now_us()));
+    match ActivityDb::open(path).and_then(|db| db.append_signed(|| vec![Entry::of(ev)], sign)) {
+        Ok((_, head)) => {
+            if let (Some(head), Some(s)) = (head, signer) {
+                for l in head.lines(&Chain::ALL, s) {
+                    println!("{l}");
+                }
+            }
+            tracing::warn!("[activity] enabled is false: recorded record_disabled");
+        }
         Err(e) => tracing::error!(error = %e, "could not record record_disabled"),
+    }
+}
+
+/// Before a backup (D7: every backup includes a head): sign a head over the
+/// record if any event is newer than the latest. Reports, never fails it.
+pub(crate) fn sign_before_backup(config: &DaemonConfig) {
+    let path = db_path(config);
+    if !path.is_file() {
+        return;
+    }
+    let identity = match crate::token_cli::load_identity(config) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("activity head: not signed (no daemon identity: {e})");
+            return;
+        }
+    };
+    let signed = ActivityDb::open(&path)
+        .and_then(|db| db.append_signed(Vec::new, Some((&identity, act::now_us()))));
+    match signed {
+        Ok((_, Some(h))) => eprintln!("activity head: signed at gseq {}", h.head.gseq),
+        Ok((_, None)) => eprintln!("activity head: no event since the latest head"),
+        Err(e) => eprintln!("activity head: not signed ({e})"),
     }
 }
 
 const USAGE: &str = "usage: mae-daemon activity status [--json]
        mae-daemon activity export [--principal ID] [--kb ID] [--kind K] [--outcome ok|refused|error|KIND]
                                   [--session ID] [--since T] [--until T] [--no-proof] --out FILE
-       mae-daemon activity verify [--in FILE]";
+       mae-daemon activity verify [--in FILE] [--key KEY] [--against FILE]
+       mae-daemon activity head
+--in needs --key: the daemon's public key (its id_ed25519.pub, or base64), from outside the file.";
 
 /// Whether this is `activity verify --in FILE`, which needs no configuration.
 pub(crate) fn is_offline_verify(sub: Option<&str>, rest: &[String]) -> bool {
@@ -182,8 +267,9 @@ pub(crate) fn is_offline_verify(sub: Option<&str>, rest: &[String]) -> bool {
 pub(crate) fn run(config: Option<&DaemonConfig>, rest: &[String]) -> i32 {
     let args = &rest[1.min(rest.len())..];
     match (rest.first().map(String::as_str), config) {
-        (Some("verify"), _) if args.iter().any(|a| a == "--in") => verify_file(args),
-        (Some("verify"), Some(c)) => verify_stored(c),
+        (Some("verify"), _) if args.iter().any(|a| a == "--in") => verify_cmd(None, args),
+        (Some("verify"), Some(c)) => verify_cmd(Some(c), args),
+        (Some("head"), Some(c)) => head_cmd(c),
         (Some("status"), Some(c)) => status(c, args.iter().any(|a| a == "--json")),
         (Some("export"), Some(c)) => export_cmd(c, args),
         _ => {
@@ -222,6 +308,7 @@ fn status(config: &DaemonConfig, as_json: bool) -> i32 {
         println!("  unavailable_total: {}", s["unavailable_total"]);
         println!("  queue_depth: {}", s["queue_depth"]);
         println!("  last_commit_age_ms: {}", s["last_commit_age_ms"]);
+        println!("  last_head_age_s: {}", s["last_head_age_s"]);
         for c in ["long", "short"] {
             println!(
                 "  {c}: seq {} {}",
@@ -232,8 +319,8 @@ fn status(config: &DaemonConfig, as_json: bool) -> i32 {
     i32::from(!healthy)
 }
 
-/// The `daemon/activity_status` answer (D13's fields). Head fields are null
-/// until signed heads exist (P2).
+/// The `daemon/activity_status` answer (D13's fields). `last_head_age_s` is
+/// null before the first head, and always when the record has no key.
 pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
     let Some(record) = record else {
         return json!({
@@ -254,7 +341,7 @@ pub(crate) fn status_value(record: Option<&ActivityRecord>) -> Value {
         "unavailable_total": s.unavailable_total,
         "queue_depth": s.queue_depth,
         "last_commit_age_ms": s.last_commit_age_ms,
-        "last_head_age_s": null,
+        "last_head_age_s": s.last_head_age_s,
         "chains": {
             "long": tip(s.tips.as_ref().map(|t| &t.0)),
             "short": tip(s.tips.as_ref().map(|t| &t.1)),
@@ -282,13 +369,33 @@ fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
     ev.session = Some(session::random_id());
     ev.route = Some("activity export".into());
     ev.detail = json!({"filter": filter.to_value(), "no_proof": no_proof});
-    if let Err(e) = ActivityDb::open(&path).and_then(|db| db.append(&[Entry::of(ev)])) {
-        eprintln!("activity export: could not record this export, so it does not run: {e}");
-        return 1;
+    // D7: a fresh head, in the transaction that records this run, so the
+    // file ends at a head even while the daemon keeps appending.
+    let identity = crate::token_cli::load_identity(config).ok();
+    let sign = identity.as_ref().map(|i| (i, act::now_us()));
+    let head = match ActivityDb::open(&path)
+        .and_then(|db| db.append_signed(|| vec![Entry::of(ev)], sign))
+    {
+        Ok((_, head)) => head,
+        Err(e) => {
+            eprintln!("activity export: could not record this export, so it does not run: {e}");
+            return 1;
+        }
+    };
+    if identity.is_none() {
+        eprintln!(
+            "activity export: no daemon identity key, so no fresh head: `verify --key` will \
+             refuse this file's unsigned tail"
+        );
     }
+    let opts = export::Options {
+        no_proof,
+        through: head.map(|h| h.head.gseq),
+        daemon_key: identity.as_ref().map(|i| i.public().to_bytes()),
+    };
     let written = ActivityDb::open_read_only(&path)
         .map_err(|e| e.to_string())
-        .and_then(|db| export::export_to_file(&db, &filter, no_proof, &out));
+        .and_then(|db| export::export_to_file(&db, &filter, &opts, &out));
     match written {
         Ok(w) => {
             println!(
@@ -341,48 +448,199 @@ fn parse_export(args: &[String]) -> Result<(Filter, bool, PathBuf), String> {
     Ok((f, no_proof, out.ok_or("--out FILE is required")?))
 }
 
-fn verify_file(args: &[String]) -> i32 {
-    let Some(path) = args
-        .iter()
-        .position(|a| a == "--in")
-        .and_then(|i| args.get(i + 1))
-    else {
-        eprintln!("{USAGE}");
-        return 2;
+#[derive(Debug, Default, PartialEq, Eq)]
+struct VerifyArgs {
+    input: Option<PathBuf>,
+    key: Option<String>,
+    against: Option<PathBuf>,
+}
+
+/// `verify`'s arguments. `--in` needs `--key`: an export is checked only
+/// under a key from outside it (D8).
+fn parse_verify(args: &[String]) -> Result<VerifyArgs, String> {
+    let mut a = VerifyArgs::default();
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().cloned().ok_or(format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--in" => a.input = Some(value()?.into()),
+            "--key" => a.key = Some(value()?),
+            "--against" => a.against = Some(value()?.into()),
+            other => return Err(format!("unknown argument {other:?}")),
+        }
+    }
+    if a.input.is_some() && a.key.is_none() {
+        return Err("--in needs --key".into());
+    }
+    Ok(a)
+}
+
+/// `verify`: an export (`--in`, offline) or the stored record. Exit 0 only
+/// when the heads were checked under a key and everything held.
+fn verify_cmd(config: Option<&DaemonConfig>, args: &[String]) -> i32 {
+    match verify_inner(config, args) {
+        Ok(code) => code,
+        Err((code, e)) => {
+            eprintln!("activity verify: {e}");
+            if code == 2 {
+                eprintln!("{USAGE}");
+            }
+            code
+        }
+    }
+}
+
+fn verify_inner(config: Option<&DaemonConfig>, args: &[String]) -> Result<i32, (i32, String)> {
+    let a = parse_verify(args).map_err(|e| (2, e))?;
+    let key = match (&a.key, config) {
+        (Some(k), _) => Some(head::parse_key(k).map_err(|e| (2, e))?),
+        // The stored record, checked under the daemon's own key.
+        (None, Some(c)) => crate::token_cli::load_identity(c).ok().map(|i| i.public()),
+        (None, None) => None,
     };
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
+    let kept = match (&a.against, &key) {
+        (None, _) => None,
+        (Some(_), None) => return Err((2, "--against needs a key (--key)".into())),
+        (Some(p), Some(k)) => {
+            let text =
+                std::fs::read_to_string(p).map_err(|e| (1, format!("{}: {e}", p.display())))?;
+            Some(head::read_kept(&text, k).map_err(|e| (1, format!("{}: {e}", p.display())))?)
+        }
+    };
+    let keys = key.as_ref().map(|k| Keys {
+        key: k,
+        kept: kept.as_ref(),
+    });
+    let result = match (&a.input, config) {
+        (Some(path), _) => {
+            let f =
+                std::fs::File::open(path).map_err(|e| (1, format!("{}: {e}", path.display())))?;
+            export::verify_export(&mut std::io::BufReader::new(f), keys)
+        }
+        (None, Some(c)) => match ActivityDb::open_read_only(&db_path(c)) {
+            Ok(db) => export::verify_db(&db, keys),
+            Err(e) => return Err((1, e.to_string())),
+        },
+        (None, None) => return Err((2, "nothing to verify".into())),
+    };
+    Ok(report(result, key.as_ref(), kept.is_some()))
+}
+
+fn report(
+    r: Result<export::Verified, export::VerifyError>,
+    key: Option<&mae_mcp::identity::PublicKey>,
+    against: bool,
+) -> i32 {
+    let v = match r {
+        Ok(v) => v,
         Err(e) => {
-            eprintln!("activity verify: {path}: {e}");
+            eprintln!("FAILED: {e}");
             return 1;
         }
     };
-    report(export::verify_export(&mut std::io::BufReader::new(file)))
+    println!(
+        "chains linear through gseq {} (long seq {}, short seq {}); {} event(s), {} stub(s)",
+        v.last_gseq, v.long_seq, v.short_seq, v.events, v.omitted
+    );
+    let Some(key) = key else {
+        println!("NOT VERIFIED: no key, so the heads were not checked (pass --key)");
+        return 1;
+    };
+    println!(
+        "{} signed head(s) verify under key {}, the last at gseq {}",
+        v.heads,
+        head::key_id(&key.to_bytes()),
+        v.last_head_gseq.map_or("-".into(), |g| g.to_string())
+    );
+    if let Some(g) = v.last_head_gseq.filter(|g| *g < v.last_gseq) {
+        println!(
+            "  gseq {}..={} are after the latest head: the chain alone covers them until the next",
+            g + 1,
+            v.last_gseq
+        );
+    }
+    if against {
+        println!("the record holds every tip the kept head lines name");
+    } else {
+        println!("not checked against a kept head (--against): a re-signed rewrite would pass");
+    }
+    println!("OK");
+    0
 }
 
-fn verify_stored(config: &DaemonConfig) -> i32 {
-    match ActivityDb::open_read_only(&db_path(config)) {
-        Ok(db) => report(export::verify_db(&db)),
+/// `head`: sign a head if an event is newer than the latest, then print the
+/// latest head's line for each chain (D7, D13), for the operator to keep off
+/// the host. A stored head is printed only once it verifies under the key.
+fn head_cmd(config: &DaemonConfig) -> i32 {
+    let run = || -> Result<Vec<String>, String> {
+        let identity = crate::token_cli::load_identity(config)?;
+        let path = db_path(config);
+        if !path.is_file() {
+            return Err(format!("no record at {}", path.display()));
+        }
+        let db = ActivityDb::open(&path).map_err(|e| e.to_string())?;
+        let (_, signed) = db
+            .append_signed(Vec::new, Some((&identity, act::now_us())))
+            .map_err(|e| e.to_string())?;
+        let signed = match signed {
+            Some(h) => h,
+            None => {
+                let s = db
+                    .latest_head()
+                    .map_err(|e| e.to_string())?
+                    .ok_or("the record holds no event to sign")?;
+                SignedHead::open(&s.canonical, &s.sig, &identity.public())
+                    .map_err(|e| format!("the latest stored head: {e}"))?
+            }
+        };
+        Ok(signed.lines(&Chain::ALL, &identity))
+    };
+    match run() {
+        Ok(lines) => {
+            for l in lines {
+                println!("{l}");
+            }
+            0
+        }
         Err(e) => {
-            eprintln!("activity verify: {e}");
+            eprintln!("activity head: {e}");
             1
         }
     }
 }
 
-fn report(r: Result<export::Verified, export::VerifyError>) -> i32 {
-    match r {
-        Ok(v) => {
-            println!(
-                "OK: chains linear through gseq {} (long seq {}, short seq {}); {} event(s), {} \
-                 stub(s). Chain only: signed heads are not built yet (ADR-120 P2).",
-                v.last_gseq, v.long_seq, v.short_seq, v.events, v.omitted
-            );
-            0
-        }
-        Err(e) => {
-            eprintln!("FAILED: {e}");
-            1
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// D8: an export is verified only under a key from outside it, so `--in`
+    /// without `--key` is a usage error, never a chain-only pass.
+    #[test]
+    fn verify_arguments_are_parsed_strictly() {
+        let a = parse_verify(&v(&["--in", "f", "--key", "k", "--against", "h"])).unwrap();
+        assert_eq!(
+            a,
+            VerifyArgs {
+                input: Some("f".into()),
+                key: Some("k".into()),
+                against: Some("h".into()),
+            }
+        );
+        assert!(
+            parse_verify(&v(&["--in", "f"])).is_err(),
+            "--in needs --key"
+        );
+        assert!(
+            parse_verify(&v(&["--key"])).is_err(),
+            "a flag needs its value"
+        );
+        assert!(parse_verify(&v(&["--out", "x"])).is_err(), "unknown flags");
+        assert_eq!(parse_verify(&[]).unwrap(), VerifyArgs::default());
+        let code = verify_cmd(None, &v(&["--in", "f"]));
+        assert_eq!(code, 2);
     }
 }

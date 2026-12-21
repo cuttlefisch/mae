@@ -26,7 +26,8 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 use super::coalesce::Coalescer;
-use super::event::{Event, EventKind, OutcomeResult};
+use super::event::{Chain, Event, EventKind, OutcomeResult};
+use super::head::SignedHead;
 use super::session::SessionKey;
 use super::store::{ActivityDb, Entry, Tip};
 use super::ActivitySettings;
@@ -60,6 +61,8 @@ enum Msg {
         ack: Option<oneshot::Sender<bool>>,
     },
     Stop(oneshot::Sender<()>),
+    /// Wakes the writer to sign a head if one is due (D7's tick).
+    Tick,
 }
 
 /// What `activity status` reports (D13).
@@ -69,7 +72,44 @@ pub struct Status {
     pub unavailable_total: u64,
     pub queue_depth: usize,
     pub last_commit_age_ms: Option<u64>,
+    /// Seconds since this writer last signed a head; `None` before the first,
+    /// and always without a key (D13's `last_head_age_s`).
+    pub last_head_age_s: Option<u64>,
     pub tips: Option<(Tip, Tip)>,
+}
+
+/// What the writer signs heads with (D7) and where their lines go (D13).
+pub struct Signing {
+    pub identity: Arc<mae_mcp::identity::Identity>,
+    /// stdout in the daemon, outside the log formatter.
+    pub lines: Sink,
+}
+
+/// Whether a head is due at `now_us`: on the first batch, at shutdown, and
+/// once `interval_secs` have passed since the last head (D7).
+pub fn head_due(
+    now_us: i64,
+    last_head_us: Option<i64>,
+    interval_secs: u64,
+    stopping: bool,
+) -> bool {
+    let interval_us = i64::try_from(interval_secs.saturating_mul(1_000_000)).unwrap_or(i64::MAX);
+    stopping || last_head_us.is_none_or(|last| now_us.saturating_sub(last) >= interval_us)
+}
+
+/// D13's log message when the record runs with no key to sign its heads.
+pub const LOG_UNSIGNED: &str = "activity_record_unsigned";
+
+/// The writer's signing state: what it signs with, where the lines go, and
+/// what it last signed and printed.
+struct HeadState {
+    identity: Arc<mae_mcp::identity::Identity>,
+    lines: LineTx,
+    interval_secs: u64,
+    /// When a head was last due and checked; `None` before the first batch.
+    last_check_us: Option<i64>,
+    /// The tips the last printed lines named; `None` before the first head.
+    printed: Option<(Tip, Tip)>,
 }
 
 /// Throughput figures for the benchmark.
@@ -100,6 +140,13 @@ struct Shared {
     bytes: AtomicU64,
     max_batch: AtomicU64,
     tips: Mutex<Option<(Tip, Tip)>>,
+    /// When this writer last signed a head, unix microseconds; 0 before.
+    last_head_us: AtomicI64,
+    /// A test's request that the next batch or tick find a head due.
+    force_head: AtomicBool,
+    /// Head lines that could not be written or were dropped (D13). Each head
+    /// is still in the record and its export.
+    head_lines_lost: AtomicU64,
     /// Committed events the JSON-lines sink could not write.
     json_lines_failed: AtomicU64,
     /// Committed events not handed to the JSON-lines sink because its queue
@@ -145,11 +192,7 @@ impl ActivityRecord {
     /// does not stop the daemon: the record starts unhealthy, every recorded
     /// request is refused, and the writer keeps trying to open it (D13).
     pub fn start(path: &Path, settings: ActivitySettings, session_key: SessionKey) -> Arc<Self> {
-        let sink: Option<Sink> = match settings.json_lines {
-            super::JsonLines::Off => None,
-            super::JsonLines::Stdout => Some(Box::new(std::io::stdout())),
-            super::JsonLines::Stderr => Some(Box::new(std::io::stderr())),
-        };
+        let sink = json_sink(&settings);
         Self::start_with_sink(path, settings, session_key, sink, SINK_QUEUE_BATCHES)
     }
 
@@ -163,8 +206,29 @@ impl ActivityRecord {
         sink: Option<Sink>,
         sink_queue: usize,
     ) -> Arc<Self> {
+        Self::start_with(path, settings, session_key, sink, sink_queue, None)
+    }
+
+    /// [`start_with_sink`](Self::start_with_sink), signing heads with
+    /// `signing` when given. Without it the record runs unsigned: every event
+    /// is still recorded and chained, and no head is written.
+    pub fn start_with(
+        path: &Path,
+        settings: ActivitySettings,
+        session_key: SessionKey,
+        sink: Option<Sink>,
+        sink_queue: usize,
+        signing: Option<Signing>,
+    ) -> Arc<Self> {
         let shared = Arc::new(Shared::default());
-        let sink = sink.map(|s| spawn_sink(s, sink_queue, Arc::clone(&shared)));
+        let sink = sink.map(|s| spawn_sink(s, sink_queue, Arc::clone(&shared), write_lines));
+        let heads = signing.map(|s| HeadState {
+            identity: s.identity,
+            lines: spawn_sink(s.lines, sink_queue, Arc::clone(&shared), write_head_lines),
+            interval_secs: settings.head_interval_secs,
+            last_check_us: None,
+            printed: None,
+        });
         let db = match ActivityDb::open(path) {
             Ok(db) => {
                 shared.healthy.store(true, Ordering::SeqCst);
@@ -182,7 +246,7 @@ impl ActivityRecord {
             let path = path.to_path_buf();
             std::thread::Builder::new()
                 .name("activity-writer".into())
-                .spawn(move || run_writer(rx, db, path, shared, sink))
+                .spawn(move || run_writer(rx, db, path, shared, (sink, heads)))
                 .expect("spawning the activity writer thread")
         };
         Arc::new(ActivityRecord {
@@ -390,6 +454,10 @@ impl ActivityRecord {
             unavailable_total: self.shared.unavailable_total.load(Ordering::SeqCst),
             queue_depth: self.shared.queue_depth.load(Ordering::SeqCst),
             last_commit_age_ms: (last > 0).then(|| ((super::now_us() - last).max(0) / 1000) as u64),
+            last_head_age_s: {
+                let at = self.shared.last_head_us.load(Ordering::SeqCst);
+                (at > 0).then(|| ((super::now_us() - at).max(0) / 1_000_000) as u64)
+            },
             tips: self
                 .shared
                 .tips
@@ -397,6 +465,30 @@ impl ActivityRecord {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
         }
+    }
+
+    /// Wake the writer to sign a head if one is due (D7's maintenance tick).
+    /// Never waits: a full queue means batches are flowing, and each is
+    /// checked for a due head anyway.
+    pub fn tick(&self) {
+        let _ = self.tx.try_send(Msg::Tick);
+    }
+
+    /// Make the next batch or tick find a head due, whatever the interval.
+    #[cfg(test)]
+    pub fn set_head_due_for_test(&self) {
+        self.shared.force_head.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`Self::set_head_due_for_test`]'s flag is still untaken.
+    #[cfg(test)]
+    pub fn head_due_pending(&self) -> bool {
+        self.shared.force_head.load(Ordering::SeqCst)
+    }
+
+    /// Head lines lost to a failing or stalled stdout (D13).
+    pub fn head_lines_lost(&self) -> u64 {
+        self.shared.head_lines_lost.load(Ordering::SeqCst)
     }
 
     /// Committed events the JSON-lines sink failed to write. Each is still
@@ -525,22 +617,58 @@ pub const SINK_QUEUE_BATCHES: usize = 1024;
 
 /// The writer's end of the sink's queue.
 type SinkTx = std::sync::mpsc::SyncSender<Vec<(Vec<u8>, Vec<u8>)>>;
+/// The writer's end of the head lines' queue (D13).
+type LineTx = std::sync::mpsc::SyncSender<Vec<String>>;
+
+/// The JSON-lines sink `settings` name, if any.
+pub fn json_sink(settings: &ActivitySettings) -> Option<Sink> {
+    match settings.json_lines {
+        super::JsonLines::Off => None,
+        super::JsonLines::Stdout => Some(Box::new(std::io::stdout())),
+        super::JsonLines::Stderr => Some(Box::new(std::io::stderr())),
+    }
+}
 
 /// The sink runs on its own thread, behind a bounded queue: a reader that
 /// stops reading (a full pipe) blocks that thread, never the writer, so it
 /// cannot delay a commit or an answer. The record is the authority; the
 /// stream is a copy, and what it misses is counted and still in the export.
-fn spawn_sink(mut sink: Sink, queue: usize, shared: Arc<Shared>) -> SinkTx {
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<(Vec<u8>, Vec<u8>)>>(queue);
+fn spawn_sink<T: Send + 'static>(
+    mut sink: Sink,
+    queue: usize,
+    shared: Arc<Shared>,
+    write: fn(&mut Sink, &[T], &Shared),
+) -> std::sync::mpsc::SyncSender<Vec<T>> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<T>>(queue);
     std::thread::Builder::new()
         .name("activity-sink".into())
         .spawn(move || {
             while let Ok(batch) = rx.recv() {
-                write_lines(&mut sink, &batch, &shared);
+                write(&mut sink, &batch, &shared);
             }
         })
         .expect("spawning the activity sink thread");
     tx
+}
+
+/// Write head lines, each one line, in one write. A failure is counted and
+/// logged once; the heads are in the record either way.
+fn write_head_lines(sink: &mut Sink, lines: &[String], shared: &Shared) {
+    let mut buf = String::new();
+    for l in lines {
+        buf.push_str(l);
+        buf.push('\n');
+    }
+    if let Err(e) = sink.write_all(buf.as_bytes()).and_then(|()| sink.flush()) {
+        lost_head_lines(shared, lines.len(), &e.to_string());
+    }
+}
+
+fn lost_head_lines(shared: &Shared, n: usize, why: &str) {
+    if shared.head_lines_lost.fetch_add(n as u64, Ordering::SeqCst) == 0 {
+        tracing::error!(reason = %why, "activity record: a head line was not written; \
+             the head stays in the record and its export");
+    }
 }
 
 /// Hand a committed batch to the sink without waiting: a full queue drops
@@ -568,7 +696,7 @@ fn run_writer(
     mut db: Option<ActivityDb>,
     path: PathBuf,
     shared: Arc<Shared>,
-    sink: Option<SinkTx>,
+    (sink, mut heads): (Option<SinkTx>, Option<HeadState>),
 ) {
     let mut stop: Option<oneshot::Sender<()>> = None;
     while stop.is_none() {
@@ -593,6 +721,7 @@ fn run_writer(
                     });
                 }
                 Msg::Stop(s) => stop = Some(s),
+                Msg::Tick => {}
             }
             if stop.is_none() && events < MAX_BATCH_EVENTS {
                 next = rx.try_recv().ok();
@@ -604,7 +733,7 @@ fn run_writer(
             &shared,
             batch,
             stop.is_some(),
-            sink.as_ref(),
+            (sink.as_ref(), &mut heads),
         );
     }
     if let Some(s) = stop {
@@ -614,27 +743,43 @@ fn run_writer(
 
 /// Commit `batch`, retrying until it commits, with a growing pause. At stop,
 /// a batch that still fails after a few tries is given up and its waiters
-/// are told so.
+/// are told so. When a head is due (D7), it is signed in the same
+/// transaction; a tick with nothing to commit and no head due touches
+/// nothing, and a tick that fails is not retried (the next one tries again).
 fn commit_batch(
     db: &mut Option<ActivityDb>,
     path: &Path,
     shared: &Shared,
     mut batch: Vec<Pending>,
     stopping: bool,
-    sink: Option<&SinkTx>,
+    (sink, heads): (Option<&SinkTx>, &mut Option<HeadState>),
 ) {
+    let now = super::now_us();
+    let forced = shared.force_head.swap(false, Ordering::SeqCst);
+    let signer = heads
+        .as_ref()
+        .filter(|h| forced || head_due(now, h.last_check_us, h.interval_secs, stopping))
+        .map(|h| Arc::clone(&h.identity));
+    let tick_only = batch.is_empty() && !stopping;
+    if batch.is_empty() && signer.is_none() {
+        return;
+    }
     let mut pause = Duration::from_millis(50);
     let mut tries = 0;
     loop {
         tries += 1;
+        let sign = signer.as_deref().map(|s| (s, super::now_us()));
         let result = match db {
             // Abandonment is checked once the lock is held: a waiter that gave
             // up while the writer waited for it is stored as refused.
             Some(db) => db
-                .append_with(|| {
-                    mark_abandoned(&mut batch);
-                    batch.iter().map(|p| p.entry.clone()).collect()
-                })
+                .append_signed(
+                    || {
+                        mark_abandoned(&mut batch);
+                        batch.iter().map(|p| p.entry.clone()).collect()
+                    },
+                    sign,
+                )
                 .map_err(|e| e.to_string()),
             None => match ActivityDb::open(path) {
                 Ok(opened) => {
@@ -645,22 +790,24 @@ fn commit_batch(
             },
         };
         match result {
-            Ok(done) => {
-                shared
-                    .last_commit_us
-                    .store(super::now_us(), Ordering::SeqCst);
-                shared.batches.fetch_add(1, Ordering::SeqCst);
-                shared.events.fetch_add(done.events, Ordering::SeqCst);
-                shared.bytes.fetch_add(done.bytes, Ordering::SeqCst);
-                shared.max_batch.fetch_max(done.events, Ordering::SeqCst);
-                if let Some(db) = db.as_ref() {
-                    *shared.tips.lock().unwrap_or_else(|e| e.into_inner()) = db.tips().ok();
+            Ok((done, head)) => {
+                if !tick_only {
+                    committed(db.as_ref(), shared, &done);
                 }
-                shared.recover();
                 if let Some(tx) = sink {
                     hand_to_sink(tx, done.sealed, shared);
                 }
                 answer(shared, batch, true);
+                if let Some(h) = heads.as_mut().filter(|_| signer.is_some()) {
+                    h.last_check_us = Some(now);
+                    if let Some(signed) = head {
+                        printed_head(h, &signed, stopping, shared);
+                    }
+                }
+                return;
+            }
+            Err(e) if tick_only => {
+                tracing::warn!(error = %e, "activity record: a head was not signed on this tick");
                 return;
             }
             Err(e) => {
@@ -673,6 +820,50 @@ fn commit_batch(
                 pause = (pause * 2).min(Duration::from_secs(1));
             }
         }
+    }
+}
+
+/// A batch committed: its counters, the tips, and health (D13).
+fn committed(db: Option<&ActivityDb>, shared: &Shared, done: &super::store::Appended) {
+    shared
+        .last_commit_us
+        .store(super::now_us(), Ordering::SeqCst);
+    shared.batches.fetch_add(1, Ordering::SeqCst);
+    shared.events.fetch_add(done.events, Ordering::SeqCst);
+    shared.bytes.fetch_add(done.bytes, Ordering::SeqCst);
+    shared.max_batch.fetch_max(done.events, Ordering::SeqCst);
+    if let Some(db) = db {
+        *shared.tips.lock().unwrap_or_else(|e| e.into_inner()) = db.tips().ok();
+    }
+    shared.recover();
+}
+
+/// D13: a signed head's lines, for both chains on the first head and at
+/// shutdown, otherwise only for a chain that advanced since the last line.
+fn printed_head(h: &mut HeadState, signed: &SignedHead, stopping: bool, shared: &Shared) {
+    shared.last_head_us.store(super::now_us(), Ordering::SeqCst);
+    let all = stopping || h.printed.is_none();
+    let chains: Vec<Chain> = Chain::ALL
+        .into_iter()
+        .filter(|c| {
+            all || h.printed.as_ref().is_some_and(|(long, short)| {
+                let was = match c {
+                    Chain::Long => long,
+                    Chain::Short => short,
+                };
+                was != signed.head.tip(*c)
+            })
+        })
+        .collect();
+    h.printed = Some((signed.head.long.clone(), signed.head.short.clone()));
+    let lines = signed.lines(&chains, &h.identity);
+    if lines.is_empty() {
+        return;
+    }
+    let n = lines.len();
+    match h.lines.try_send(lines) {
+        Ok(()) => {}
+        Err(_) => lost_head_lines(shared, n, "the head lines' queue is full or closed"),
     }
 }
 
