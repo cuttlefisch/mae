@@ -147,6 +147,13 @@ async fn main() {
         return;
     }
 
+    // A `backup install` that did not finish has not yet given every KB its
+    // new incarnation: a subcommand that writes the collab store is refused
+    // on it exactly as serving is (below).
+    if writes_the_collab_store(cli.subcommand.as_deref(), &cli.rest) {
+        exit_if_install_incomplete(&config);
+    }
+
     if let Some(code) = cli
         .subcommand
         .as_deref()
@@ -228,11 +235,7 @@ async fn main() {
 
     // Before any store is opened: a `backup install` that did not finish has
     // not yet given every KB its new incarnation, and is run again instead.
-    if let Err(e) = backup::refuse_start_after_incomplete_install(&config) {
-        tracing::error!(error = %e, "an unfinished backup install; exiting");
-        eprintln!("mae-daemon: {e}");
-        std::process::exit(EXIT_INSTALL_INCOMPLETE);
-    }
+    exit_if_install_incomplete(&config);
 
     // Initialize KB store with SQLite backend
     let data_dir = config.effective_data_dir();
@@ -1016,6 +1019,36 @@ const EXIT_STORE_LOCKED: i32 = 75;
 /// `EX_DATAERR` (65), since the store on disk is not to be served until the
 /// install is run again. A supervisor's restart keeps exiting with it.
 const EXIT_INSTALL_INCOMPLETE: i32 = 65;
+
+/// Exit [`EXIT_INSTALL_INCOMPLETE`] while a `backup install`'s marker is in
+/// the collab directory: the one refusal for serving and for every
+/// subcommand [`writes_the_collab_store`] names.
+fn exit_if_install_incomplete(config: &DaemonConfig) {
+    if let Err(e) = backup::refuse_start_after_incomplete_install(config) {
+        tracing::error!(error = %e, "an unfinished backup install; exiting");
+        eprintln!("mae-daemon: {e}");
+        std::process::exit(EXIT_INSTALL_INCOMPLETE);
+    }
+}
+
+/// The subcommands that open the collab store (`state.db`) to write it,
+/// refused like serving while a `backup install` is unfinished: `checkpoint`
+/// and `restore` (`checkpoint_cli`), every `kb …` command (`seed_cli::run_kb`,
+/// whose store commands open it through `seed_apply_cli::open_exclusive`),
+/// and `backup create` (which signs history heads in it first). Not refused:
+/// `backup install`, which completes the install; `backup restore` and
+/// `verify`, which read a restored directory; `doctor`, which inspects the
+/// store read-only (`storage::inspect_store`); `activity`, its own database;
+/// and the key, token, binding and directory commands, which do not open
+/// `state.db`. The two store openers refuse too, for a subcommand added
+/// later and missing here.
+fn writes_the_collab_store(sub: Option<&str>, rest: &[String]) -> bool {
+    match sub {
+        Some("checkpoint" | "restore" | "kb") => true,
+        Some("backup") => rest.first().map(String::as_str) == Some("create"),
+        _ => false,
+    }
+}
 
 fn exit_store_locked(locked: &StoreLocked) -> ! {
     error!(error = %locked.0, "collab store is locked by another process; exiting");

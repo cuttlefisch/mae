@@ -460,3 +460,39 @@ async fn a_members_own_updates_out_of_order_pass_the_fence_on_a_restored_kb() {
     assert_eq!(daemon.body(), bob.doc.body());
     assert_eq!(daemon.state_vector(), bob.doc.state_vector());
 }
+
+/// On a restored KB, content by more than one author reaches a node without
+/// a document only after the document exists. Alice, joined again, creates
+/// a new node under her current id; Bob, joined again, takes her state as
+/// the broadcast delivers it and edits it. His edit is accepted, and so is
+/// his whole state sent again, Alice's ops included: once the daemon holds
+/// the document, the fence looks only at ops it does not have yet.
+#[tokio::test]
+async fn on_a_restored_kb_a_new_node_takes_a_second_authors_edits_once_it_exists() {
+    let mut env = kb_of_three().await;
+    let artifact = crate::checkpoint::export_kb(&env.store, KB).await.unwrap();
+    crate::checkpoint::import_kb(&env.store, &artifact)
+        .await
+        .unwrap();
+    assert_ne!(env.store.kb_incarnation(KB).await.unwrap(), 0);
+    ok(&list(&mut env, "alice", "kb/collection_node_add", "new").await);
+    let doc = mae_sync::kb_node_doc_name(KB, "new");
+    assert!(!env.store.has_durable_doc(&doc).await, "precondition");
+
+    let (_, (epoch, inc)) = join(&mut env, "alice").await;
+    let alice = derive_kb_client_id_at(&fp("alice"), epoch, inc);
+    let created = KbNodeDoc::new_with_client_id("new", "New", "by alice", &[], alice);
+    ok(&node_update(&mut env, "alice", "new", &created.encode()).await);
+
+    let (_, (epoch, inc)) = join(&mut env, "bob").await;
+    let bob_id = derive_kb_client_id_at(&fp("bob"), epoch, inc);
+    let mut bob = KbNodeDoc::from_bytes_with_client_id(&created.encode(), bob_id).unwrap();
+    let edit = bob.set_body("by alice\nand bob");
+    ok(&node_update(&mut env, "bob", "new", &edit).await);
+    ok(&node_update(&mut env, "bob", "new", &bob.encode()).await);
+
+    let state = env.store.encode_state(&doc).await.unwrap();
+    let daemon = KbNodeDoc::from_bytes(&state).unwrap();
+    assert_eq!(daemon.body(), "by alice\nand bob");
+    assert_eq!(daemon.state_vector(), bob.state_vector());
+}

@@ -1521,13 +1521,18 @@ layout. It refuses, and writes nothing, when:
 - a target, or a `-wal`/`-shm`/`-journal` beside one, already exists and `--replace` was not given;
 - the archive holds a shape `create` never writes (a file named like a sidecar or a temporary, two
   files for one target, two stores for one KB);
-- the archived `collab/state.db` holds a KB whose transport policy exposes it over the P2P mesh
-  (`p2p` or `both`) and `--accept-mesh-split` was not given. The error names those KBs. A KB's
+- the archived `collab/state.db` holds a KB that is, or may be, exposed over the P2P mesh and
+  `--accept-mesh-split` was not given: its transport policy is `p2p` or `both`, or a value this
+  daemon does not know, or its collection cannot be read or verified (a snapshot that does not match
+  its recorded hash counts). A KB whose collection states no policy is exposed over the hub only, the
+  default. The error names those KBs, each with its reason. A KB's
   incarnation (below) is this daemon's own, and its mesh peers fence relayed ops with the one they
   hold, so after the install the peers refuse these KBs' members' ops and this daemon refuses
   theirs. Telling the peers the new incarnation is the next phase of this work; until it ships,
   `--accept-mesh-split` installs anyway and accepts that split, said on stderr. The collection is
-  read through a read-only connection, so the restored directory is not changed.
+  read through a read-only connection, so `state.db` is not changed (SQLite may create `-wal`/`-shm`
+  beside it, as `verify` may; they are never installed, and an install run again verifies the
+  directory unchanged).
 
 Every registry row ends up pointing into this instance's `data_dir`: a row left at the backed-up
 host's path would have this daemon open that host's store. Only "no socket" or "connection
@@ -1554,18 +1559,24 @@ authors under, and the daemon refuses a write under the id of an earlier incarna
 the same for that KB, and also moves every node the KB lists that the checkpoint does not into the
 bin (ADR-125), restorable from there. A store copied into place by hand keeps its incarnations; use
 `install`. Each change is logged in the store (`kb_incarnation_log`: value, by, reason, time).
-`restore` refuses a KB whose transport policy, in the checkpoint or in the store now, exposes it over
-the P2P mesh, and changes nothing, for the reason given above; it has no flag to override it.
+`restore` refuses a KB whose transport policy, in the checkpoint or in the store now, is `p2p`,
+`both` or a value this daemon does not know, and a KB whose collection in the store cannot be read,
+and changes nothing, for the reason given above; it has no flag to override it.
 
 Before it installs anything, `install` writes a marker, `backup-install-incomplete`, in the collab
 directory beside `state.db`, and removes it only once every KB has its new incarnation. While the
-marker is there the daemon **refuses to start**: it exits with status 65 (`EX_DATAERR`) and says to
-run the install again. An install that stops part way (a crash, a kill, a failed read-back or a
-failed incarnation change) leaves the marker; run the same `install` again with `--replace` (and
-`--accept-mesh-split` if it was given), which sets aside what the earlier run installed and
-completes. A failure that `install` fully undoes removes the marker, since the store is then the one
-it replaced. To go back to the files set aside instead, stop, move them back, and delete the marker
-yourself.
+marker is there the daemon **refuses to start**, and so does every subcommand that opens the collab
+store to write it (`restore`, `checkpoint`, every `kb …` command, `backup create`): each exits with
+status 65 (`EX_DATAERR`) and says to complete an install. `backup install`, `backup restore` and
+`verify`, `doctor` (read-only), `activity` and `--check-config` still run. An install that stops part
+way (a crash, a kill, a failed read-back or a failed incarnation change) leaves the marker; run the
+same `install` again with `--replace` (and `--accept-mesh-split` if it was given), which sets aside
+what the earlier run installed and completes. A failure that `install` fully undoes removes the
+marker only if that run wrote it: when the marker was already there, what it set aside and put back
+is the earlier install's unfinished store, so the marker stays (its lines name every unfinished
+install) until an install completes. To go back to the files set aside instead, stop, move them back,
+and delete the marker yourself, but only if they are a store this daemon served before: a set-aside
+copy of an unfinished install's files lacks its new incarnations.
 
 | In the archive | `install` puts it at |
 |---|---|
@@ -2246,7 +2257,7 @@ model marks one (ADR-113 relies on a marking ADR-098 has not designed), so no fi
 | Symptom | Check |
 |---------|-------|
 | Daemon exits with status 75, "the collab store is in use by another process" | an operator `kb seed`, `kb export` or `restore` is running; let it finish, then start the daemon |
-| Daemon exits with status 65, "a `mae-daemon backup install` did not finish" | run that `backup install` again with `--replace`; it removes `backup-install-incomplete` from the collab directory when it completes (§7) |
+| Daemon, or `restore`/`checkpoint`/`kb …`/`backup create`, exits with status 65, "a `mae-daemon backup install` did not finish" | complete a `backup install` with `--replace`, from a restored directory the marker names; only a completed install removes `backup-install-incomplete` from the collab directory (§7) |
 | Daemon won't start / "another daemon is listening" | a stale socket or a running instance — `ss -tln`, remove a stale `socket` path |
 | Client can't connect (`key` mode) | the client's key is `authorize`d (`mae-daemon authorized`); host-key TOFU pinned on the client (`known_hosts`); ports/firewall (§5) |
 | Client rejected after rotating its key | `authorize` its **new** public key (ADR-040, §3) |

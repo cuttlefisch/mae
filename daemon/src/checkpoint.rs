@@ -16,6 +16,7 @@
 use sha2::{Digest, Sha256};
 
 use crate::doc_store::DocStore;
+use mae_sync::kb::KbCollectionDoc;
 
 /// A captured, content-hashed snapshot of a KB's full CRDT state.
 #[derive(Debug, Clone)]
@@ -149,45 +150,76 @@ pub async fn import_kb(doc_store: &DocStore, artifact: &[u8]) -> Result<KbCheckp
 }
 
 /// Refuse to restore a KB whose transport policy, in the artefact or in the
-/// store now, exposes it over the P2P mesh. A restore gives the KB a new
-/// incarnation on this daemon only, and a mesh peer fences relayed ops with
-/// the incarnation it holds, so the two would refuse each other's members.
-/// Telling the peers the new incarnation is phase 2 of the incarnation work;
-/// until it is built such a KB is not restored. A collection that does not
-/// decode refuses too.
+/// store now, exposes it over the P2P mesh or cannot be shown not to. A
+/// restore gives the KB a new incarnation on this daemon only, and a mesh peer
+/// fences relayed ops with the incarnation it holds, so the two would refuse
+/// each other's members. Telling the peers the new incarnation is phase 2 of
+/// the incarnation work; until it is built such a KB is not restored.
+///
+/// Fails closed: a collection that does not decode, a store that cannot say
+/// whether it holds the collection or cannot load it, and a policy value this
+/// daemon does not know ([`mesh_exposure`]) each refuse.
 async fn refuse_mesh_exposed(doc_store: &DocStore, cp: &KbCheckpoint) -> Result<(), String> {
-    use mae_sync::kb::{KbCollectionDoc, Transport};
     let kb = &cp.kb_id;
-    let in_artefact = KbCollectionDoc::from_bytes(&cp.collection_state)
-        .map_err(|e| format!("parse the collection of '{kb}' in the checkpoint: {e}"))?
-        .transport_policy();
+    let refused = |e: String| format!("{e}; nothing was restored");
+    let in_artefact = KbCollectionDoc::from_bytes(&cp.collection_state).map_err(|e| {
+        refused(format!(
+            "parse the collection of '{kb}' in the checkpoint: {e}"
+        ))
+    })?;
     let name = format!("kbc:{kb}");
-    let in_store = if doc_store.has_durable_doc(&name).await {
+    let held = doc_store.try_has_durable_doc(&name).await.map_err(|e| {
+        refused(format!(
+            "cannot tell whether the store holds the collection of '{kb}': {e}"
+        ))
+    })?;
+    let in_store = if held {
         let (state, _sv) = doc_store
             .encode_state_and_sv(&name)
             .await
-            .map_err(|e| format!("load the collection of '{kb}': {e}"))?;
+            .map_err(|e| refused(format!("load the collection of '{kb}': {e}")))?;
         let coll = KbCollectionDoc::from_bytes(&state)
-            .map_err(|e| format!("parse the collection of '{kb}': {e}"))?;
-        Some(coll.transport_policy())
+            .map_err(|e| refused(format!("parse the collection of '{kb}': {e}")))?;
+        Some(coll)
     } else {
         None
     };
-    let exposed = [("checkpoint", Some(in_artefact)), ("store", in_store)]
-        .into_iter()
-        .filter_map(|(at, p)| p.filter(|p| p.allows(Transport::P2p)).map(|p| (at, p)))
-        .map(|(at, p)| format!("transport policy {} in the {at}", p.as_str()))
-        .collect::<Vec<_>>();
+    let exposed = [
+        ("checkpoint", Some(&in_artefact)),
+        ("store", in_store.as_ref()),
+    ]
+    .into_iter()
+    .filter_map(|(at, coll)| Some((at, mesh_exposure(coll?)?)))
+    .map(|(at, why)| format!("{why} in the {at}"))
+    .collect::<Vec<_>>();
     if exposed.is_empty() {
         return Ok(());
     }
     Err(format!(
-        "KB '{kb}' is shared over the P2P mesh ({}); nothing was restored. A restore gives the \
-         KB a new incarnation on this daemon only, and its mesh peers would then refuse its \
-         members' ops, and this daemon theirs. Restoring a mesh-shared KB waits for peers to \
-         learn a restored KB's incarnation (phase 2 of the incarnation work)",
+        "KB '{kb}' is, or may be, shared over the P2P mesh ({}); nothing was restored. A \
+         restore gives the KB a new incarnation on this daemon only, and its mesh peers would \
+         then refuse its members' ops, and this daemon theirs. Restoring a mesh-shared KB waits \
+         for peers to learn a restored KB's incarnation (phase 2 of the incarnation work)",
         exposed.join(", ")
     ))
+}
+
+/// Why `coll`'s transport policy exposes its KB over the P2P mesh, or may:
+/// `p2p` or `both`, or a value this daemon does not know (a later version
+/// may write one that does). `None` for `hub`, and for a collection that
+/// states no policy, which is exposed over the hub only: that is
+/// `TransportPolicy`'s documented default ("absent ⇒ Hub",
+/// `mae_sync::kb::TransportPolicy`, ADR-018/025), the one every transport
+/// gate reads (`KbCollectionDoc::transport_policy`).
+pub fn mesh_exposure(coll: &KbCollectionDoc) -> Option<String> {
+    use mae_sync::kb::Transport;
+    match coll.transport_policy_stored()? {
+        Ok(p) if p.allows(Transport::P2p) => Some(format!("transport policy {}", p.as_str())),
+        Ok(_) => None,
+        Err(v) => Some(format!(
+            "transport policy '{v}', a value this daemon does not know"
+        )),
+    }
 }
 
 fn write_bytes(out: &mut Vec<u8>, b: &[u8]) {
@@ -659,5 +691,64 @@ mod rollback_tests {
             vec![("n1".to_string(), "original".to_string())],
             "a refused restore must leave existing content untouched"
         );
+    }
+
+    /// Store a transport policy no version of this daemon writes.
+    async fn set_unknown_policy(doc_store: &DocStore, kb_id: &str) {
+        use mae_sync::yrs::{Map, ReadTxn, Transact};
+        let name = format!("kbc:{kb_id}");
+        let state = doc_store.encode_state(&name).await.unwrap();
+        let coll = mae_sync::kb::KbCollectionDoc::from_bytes(&state).unwrap();
+        let sv = coll.doc().transact().state_vector();
+        let map = coll.doc().get_or_insert_map("collection");
+        map.insert(
+            &mut coll.doc().transact_mut(),
+            "transport_policy",
+            "mesh-v2",
+        );
+        let update = coll.doc().transact().encode_diff_v1(&sv);
+        doc_store
+            .apply_update(&name, &update, None, TEST_BY)
+            .await
+            .unwrap();
+    }
+
+    /// A transport policy no version of this daemon wrote, in the artefact or
+    /// in the store now, may expose the KB over the mesh, so the KB is not
+    /// restored and nothing changes. A KB that states no policy is hub-only
+    /// (`TransportPolicy`'s documented default) and is restored.
+    #[tokio::test]
+    async fn a_kb_whose_transport_policy_is_unknown_is_not_restored() {
+        let kb = "kb-odd";
+        for in_artefact in [true, false] {
+            let at = if in_artefact { "checkpoint" } else { "store" };
+            let doc_store = store().await;
+            seed(&doc_store, kb, &[("n1", "first")]).await;
+            if in_artefact {
+                set_unknown_policy(&doc_store, kb).await;
+            }
+            let artifact = export_kb(&doc_store, kb).await.unwrap();
+            if !in_artefact {
+                set_unknown_policy(&doc_store, kb).await;
+            }
+            set_body(&doc_store, kb, "n1", "after the checkpoint").await;
+            let before = census(&doc_store, kb, &["n1"]).await;
+            let e = import_kb(&doc_store, &artifact).await.unwrap_err();
+            let named = format!(
+                "transport policy 'mesh-v2', a value this daemon does not know in the {at}"
+            );
+            assert!(e.contains(&named), "{at}: {e}");
+            assert_eq!(doc_store.kb_incarnation(kb).await.unwrap(), 0, "{at}");
+            assert_eq!(census(&doc_store, kb, &["n1"]).await, before, "{at}");
+        }
+
+        let doc_store = store().await;
+        seed(&doc_store, "kb-plain", &[("n1", "first")]).await;
+        let state = doc_store.encode_state("kbc:kb-plain").await.unwrap();
+        let coll = mae_sync::kb::KbCollectionDoc::from_bytes(&state).unwrap();
+        assert_eq!(coll.transport_policy_raw(), None, "precondition");
+        let artifact = export_kb(&doc_store, "kb-plain").await.unwrap();
+        import_kb(&doc_store, &artifact).await.unwrap();
+        assert_ne!(doc_store.kb_incarnation("kb-plain").await.unwrap(), 0);
     }
 }

@@ -33,9 +33,10 @@ pub(crate) struct OfflineStore {
 }
 
 /// Open the collab store for an operator command that must not share it with
-/// a running daemon. Refuses (naming why) if the lock is held or a daemon
-/// answers on the control socket.
+/// a running daemon. Refuses (naming why) if the lock is held, a daemon
+/// answers on the control socket, or a `backup install` is unfinished.
 pub(crate) fn open_exclusive(config: &DaemonConfig) -> Result<OfflineStore, String> {
+    crate::backup::refuse_start_after_incomplete_install(config)?;
     let dir = config.resolve_collab_data_dir();
     let lock = StoreLock::acquire(&dir)?;
     if std::os::unix::net::UnixStream::connect(&config.socket).is_ok() {

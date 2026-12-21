@@ -36,9 +36,12 @@
 //!   learn a restored KB's incarnation (phase 2 of the incarnation work).
 //! - A marker, [`INSTALL_MARKER`] beside `state.db`, is written before step 5
 //!   installs anything and removed only once step 7 has committed. The daemon
-//!   refuses to start while it is there
+//!   neither serves nor opens the store to write it while it is there
 //!   ([`refuse_start_after_incomplete_install`]), so an install that stops
-//!   part way, however it stops, is never served: it is run again.
+//!   part way, however it stops, is never served: it is run again. A failure
+//!   this run undoes completely removes the marker only if this run wrote it:
+//!   when an earlier install's marker was already there, the undo puts back
+//!   that install's unfinished files, and its marker stays with them.
 //!
 //! @ai-caution: [secrets] The identity key is written owner-only (0600), as
 //! every installed file is.
@@ -82,6 +85,10 @@ pub(crate) struct InstallOptions {
     /// back and before the incarnations are replaced.
     #[cfg(test)]
     pub stop_after_files: bool,
+    /// Tests: fail as a copy would, once every file is in place, so the undo
+    /// puts back everything this run set aside.
+    #[cfg(test)]
+    pub fail_in_apply: bool,
 }
 
 /// The marker `install` keeps in the collab directory, beside `state.db`,
@@ -165,6 +172,9 @@ pub(crate) fn run_install_with(
     }
     refuse_mesh_split(dir, &m, opts.accept_mesh_split)?;
     let marker = paths.collab_data_dir.join(INSTALL_MARKER);
+    // An earlier install that did not finish: what this run sets aside is
+    // that install's files, and an undo puts them back.
+    let unfinished_before = marker_present(&marker)?;
     write_marker(&marker, dir)?;
     let mut done = Done::default();
     let targets: Vec<&Path> = steps
@@ -172,22 +182,36 @@ pub(crate) fn run_install_with(
         .map(|s| s.target.as_path())
         .chain(clear.iter().map(PathBuf::as_path))
         .collect();
-    if let Err(e) = apply(
+    let applied = apply(
         dir,
         &steps,
         &targets,
         registry.as_ref(),
         &paths.data_dir,
         &mut done,
-    ) {
+    );
+    #[cfg(test)]
+    let applied = applied.and_then(|()| match opts.fail_in_apply {
+        true => Err("a copy failed (test)".to_string()),
+        false => Ok(()),
+    });
+    if let Err(e) = applied {
         let undo = done.undo();
-        // Everything is as it was: the store keeps its own incarnations. An
-        // undo that did not finish leaves the marker, and the daemon stopped.
-        if undo.is_empty() {
+        // Everything is as it was before this run. That is a store with its
+        // own incarnations only if no earlier install was unfinished: an
+        // earlier one's files are back, without their new incarnations, and
+        // so is its marker. An undo that did not finish leaves the marker too.
+        if undo.is_empty() && !unfinished_before {
             let _ = std::fs::remove_file(&marker);
             sync_dir(&paths.collab_data_dir);
         }
-        return Err(format!("{e}; every change was undone{undo}"));
+        let still = if unfinished_before {
+            "; an earlier install had not finished either, so its files are back and the \
+             marker stays: the daemon refuses this store until an install completes"
+        } else {
+            ""
+        };
+        return Err(format!("{e}; every change was undone{undo}{still}"));
     }
     let lines = read_back(config, &m)?;
     #[cfg(test)]
@@ -624,24 +648,42 @@ fn read_back(config: &DaemonConfig, m: &Manifest) -> Result<Vec<String>, String>
     }
 }
 
+/// Whether the marker is there; a presence that cannot be read refuses the
+/// install, as it refuses the daemon's start.
+fn marker_present(marker: &Path) -> Result<bool, String> {
+    match marker.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!(
+            "cannot tell whether an earlier backup install is unfinished ({}: {e}); nothing \
+             installed",
+            marker.display()
+        )),
+    }
+}
+
 /// Write the marker, synced, before anything is installed: what it says is
-/// for the operator; that it exists is what the daemon checks.
+/// for the operator; that it exists is what the daemon checks. An earlier
+/// unfinished install's lines are kept, and this one's added after them.
 fn write_marker(marker: &Path, dir: &Path) -> Result<(), String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default();
-    let text = format!(
+    let mut text = std::fs::read_to_string(marker).unwrap_or_default();
+    text.push_str(&format!(
         "mae-daemon backup install of {} started at {stamp} (unix time) and has not finished.\n\
-         Run it again: mae-daemon backup install {} --replace\n",
+         Complete an install before this store is used: mae-daemon backup install {} --replace \
+         (with --accept-mesh-split if it was given)\n",
         dir.display(),
         dir.display()
-    );
+    ));
     install_file(marker, text.as_bytes()).map_err(|e| format!("{e}; nothing installed"))
 }
 
-/// Whether the daemon may serve: refused while an install's marker is in the
-/// collab directory, since the install removes it only once every KB in the
+/// Whether the daemon may serve, or a subcommand open the collab store to
+/// write it: refused while an install's marker is in the collab directory,
+/// since only an install that completes removes it, once every KB in the
 /// store has its new incarnation. A marker whose presence cannot be read
 /// refuses too.
 pub(crate) fn refuse_start_after_incomplete_install(config: &DaemonConfig) -> Result<(), String> {
@@ -656,9 +698,10 @@ pub(crate) fn refuse_start_after_incomplete_install(config: &DaemonConfig) -> Re
             let said = std::fs::read_to_string(&marker).unwrap_or_default();
             Err(format!(
                 "{} exists: a `mae-daemon backup install` did not finish, so the KBs in this \
-                 store may not have their new incarnation yet; refusing to start. Run the \
-                 install again with --replace (and --accept-mesh-split if it was given), from \
-                 the same restored directory; it removes the marker when it completes. {}",
+                 store may not have their new incarnation yet; refusing to serve or to open the \
+                 store to write it. Complete an install with --replace (and \
+                 --accept-mesh-split if it was given), from a restored directory the marker \
+                 names; only an install that completes removes the marker. {}",
                 marker.display(),
                 said.trim()
             ))
@@ -667,8 +710,10 @@ pub(crate) fn refuse_start_after_incomplete_install(config: &DaemonConfig) -> Re
 }
 
 /// Refuse, before anything is installed, a backup whose collab store holds a
-/// KB its transport policy exposes over the P2P mesh, unless the operator
-/// accepted the split (`--accept-mesh-split`), which is then said on stderr.
+/// KB that is, or may be, exposed over the P2P mesh ([`mesh_exposed_kbs`]),
+/// unless the operator accepted the split (`--accept-mesh-split`), which is
+/// then said on stderr. A collab store that cannot be read at all refuses
+/// whatever the flag.
 fn refuse_mesh_split(dir: &Path, m: &Manifest, accept: bool) -> Result<(), String> {
     const STATE_DB: &str = "collab/state.db";
     if m.file(STATE_DB).is_none() {
@@ -682,25 +727,35 @@ fn refuse_mesh_split(dir: &Path, m: &Manifest, accept: bool) -> Result<(), Strin
     let list = mesh.join(", ");
     if accept {
         eprintln!(
-            "--accept-mesh-split: installing KBs shared over the P2P mesh ({list}); their \
-             mesh peers refuse their members' ops until peers learn the new incarnation"
+            "--accept-mesh-split: installing KBs that are, or may be, shared over the P2P mesh \
+             ({list}); their mesh peers refuse their members' ops until peers learn the new \
+             incarnation"
         );
         return Ok(());
     }
     Err(format!(
-        "the backup holds KBs shared over the P2P mesh: {list}; nothing installed. An install \
-         gives every KB a new incarnation on this daemon only, and the mesh peers would then \
-         refuse these KBs' members' ops, and this daemon theirs, until peers learn a restored \
-         KB's incarnation (phase 2 of the incarnation work). To install and accept that split, \
-         give --accept-mesh-split"
+        "the backup holds KBs that are, or may be, shared over the P2P mesh: {list}; nothing \
+         installed. An install gives every KB a new incarnation on this daemon only, and the \
+         mesh peers would then refuse these KBs' members' ops, and this daemon theirs, until \
+         peers learn a restored KB's incarnation (phase 2 of the incarnation work). To install \
+         and accept that split, give --accept-mesh-split"
     ))
 }
 
-/// The KBs in the collab store at `state_db` whose transport policy exposes
-/// them over the P2P mesh, read through a read-only connection, so the file
-/// is not changed. Each collection is loaded as the daemon loads a document:
-/// its snapshot (dropped when its hash disagrees, as the daemon drops it)
-/// with the WAL after it replayed.
+/// The KBs in the collab store at `state_db` that are, or may be, exposed
+/// over the P2P mesh, each with the reason: a policy of `p2p` or `both`, a
+/// policy value this daemon does not know, or a collection that cannot be
+/// read or verified (`mae_daemon::checkpoint::mesh_exposure`). A collection
+/// that states no policy is hub only, the documented default. `Err` when the
+/// store itself cannot be read.
+///
+/// Read through a read-only connection, so `state.db` is not changed. On a
+/// WAL-mode file SQLite may still create `-wal`/`-shm` beside it in the
+/// restored directory, as `verify`'s integrity check (step 1) already may.
+/// Neither is ever installed: every file is copied by its manifest path
+/// (`apply`), `refuse_shapes` refuses a manifest entry named like a sidecar,
+/// and `verify` hashes only the manifest's files, so an install run again
+/// from the same directory verifies it unchanged.
 pub(crate) fn mesh_exposed_kbs(state_db: &Path) -> Result<Vec<String>, String> {
     let sql = |e: sqlite::Error| e.to_string();
     let flags = sqlite::OpenFlags::new().with_read_only();
@@ -723,21 +778,25 @@ pub(crate) fn mesh_exposed_kbs(state_db: &Path) -> Result<Vec<String>, String> {
     }
     let mut out = Vec::new();
     for (name, kb) in collections {
-        let coll = stored_collection(&conn, &name).map_err(|e| format!("KB '{kb}': {e}"))?;
-        let policy = coll.map(|c| c.transport_policy()).unwrap_or_default();
-        if policy.allows(mae_sync::kb::Transport::P2p) {
-            out.push(kb);
+        let why = match stored_collection(&conn, &name) {
+            Ok(coll) => mae_daemon::checkpoint::mesh_exposure(&coll),
+            Err(e) => Some(format!("its collection cannot be read or verified: {e}")),
+        };
+        if let Some(why) = why {
+            out.push(format!("{kb} ({why})"));
         }
     }
     Ok(out)
 }
 
-/// The collection document `name` as the store holds it; `None` when nothing
-/// usable is stored for it.
+/// The collection document `name` as the store holds it: its snapshot with
+/// the WAL after it replayed. A snapshot whose hash disagrees is an error,
+/// not dropped: the WAL it covered is gone, so what is left could lack the
+/// policy entirely and read as hub only.
 fn stored_collection(
     conn: &sqlite::Connection,
     name: &str,
-) -> Result<Option<mae_sync::kb::KbCollectionDoc>, String> {
+) -> Result<mae_sync::kb::KbCollectionDoc, String> {
     use sha2::{Digest, Sha256};
     let sql = |e: sqlite::Error| e.to_string();
     let mut updates = Vec::new();
@@ -750,10 +809,11 @@ fn stored_collection(
         let state = snap.read::<Vec<u8>, _>("state").map_err(sql)?;
         let wal_id = snap.read::<i64, _>("wal_id").map_err(sql)?;
         let hash = snap.read::<String, _>("hash").map_err(sql)?;
-        if hash.is_empty() || hex::encode(Sha256::digest(&state)) == hash {
-            updates.push(state);
-            cutoff = wal_id;
+        if !hash.is_empty() && hex::encode(Sha256::digest(&state)) != hash {
+            return Err("its snapshot does not match its recorded hash".into());
         }
+        updates.push(state);
+        cutoff = wal_id;
     }
     let mut wal = conn
         .prepare("SELECT update_bytes FROM wal WHERE doc_name = ?1 AND id > ?2 ORDER BY id")
@@ -765,11 +825,11 @@ fn stored_collection(
     }
     let mut updates = updates.into_iter();
     let Some(first) = updates.next() else {
-        return Ok(None);
+        return Err("nothing is stored for it".into());
     };
     let mut coll = mae_sync::kb::KbCollectionDoc::from_bytes(&first).map_err(|e| e.to_string())?;
     for u in updates {
         coll.apply_update(&u).map_err(|e| e.to_string())?;
     }
-    Ok(Some(coll))
+    Ok(coll)
 }

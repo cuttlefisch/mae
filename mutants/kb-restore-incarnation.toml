@@ -2,8 +2,10 @@
 # (`checkpoint::import_kb`, `backup install`), folded into every member's
 # client id (`derive_kb_client_id_at`), compared by the write fence, and
 # reported by `kb/join`. Tests: mae-sync kb::tests::client_id_incarnation_tests,
-# daemon collab_handler_incarnation_tests and
-# doc_store::incarnation::tests (lib), tests::backup_tests (bin).
+# daemon collab_handler_incarnation_tests, collab_handler_error_kind_fault_tests,
+# checkpoint::rollback_tests and
+# doc_store::incarnation::tests (lib), tests::backup_tests (bin) and the
+# backup_cli_e2e integration test.
 # Format: tools/mutate/README.md.
 
 [[mutant]]
@@ -233,3 +235,102 @@ find = '''    match marker.symlink_metadata() {
 replace = '''    match marker.symlink_metadata() {
         _ if true => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),'''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-undo-drops-an-earlier-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_failed_install_over_an_unfinished_one_keeps_the_marker)"
+ref = "an undone install keeps the marker an earlier unfinished install left"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if undo.is_empty() && !unfinished_before {'''
+replace = '''        if undo.is_empty() {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/subcommands-skip-the-marker"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(an_unfinished_install_refuses_every_subcommand_that_writes_the_store)"
+ref = "a subcommand that writes the collab store exits 65 while an install is unfinished"
+[[mutant.edit]]
+file = "daemon/src/main.rs"
+find = '''    if writes_the_collab_store(cli.subcommand.as_deref(), &cli.rest) {
+        exit_if_install_incomplete(&config);
+    }'''
+replace = '''    let _ = writes_the_collab_store;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/store-opener-skips-the-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(restore_refuses_while_an_install_is_unfinished_and_changes_nothing)"
+ref = "the offline store opener refuses while an install is unfinished"
+[[mutant.edit]]
+file = "daemon/src/seed_apply_cli.rs"
+find = '''    crate::backup::refuse_start_after_incomplete_install(config)?;
+    let dir = config.resolve_collab_data_dir();'''
+replace = '''    let dir = config.resolve_collab_data_dir();'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-reads-a-storage-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_checkpoint_import_that_cannot_read_the_stored_collection_refuses)"
+ref = "a restore that cannot tell whether the store holds the collection refuses"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    let held = doc_store.try_has_durable_doc(&name).await.map_err(|e| {
+        refused(format!(
+            "cannot tell whether the store holds the collection of '{kb}': {e}"
+        ))
+    })?;'''
+replace = '''    let held = doc_store.has_durable_doc(&name).await;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unknown-policy-reads-as-hub-install"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_with_an_unknown_transport_policy_installs_only_with_accept_mesh_split)"
+ref = "an install refuses a transport policy this daemon does not know"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''        Err(v) => Some(format!(
+            "transport policy '{v}', a value this daemon does not know"
+        )),'''
+replace = '''        Err(_) => None,'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unknown-policy-reads-as-hub-restore"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_whose_transport_policy_is_unknown_is_not_restored)"
+ref = "a restore refuses a transport policy this daemon does not know"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''        Err(v) => Some(format!(
+            "transport policy '{v}', a value this daemon does not know"
+        )),'''
+replace = '''        Err(_) => None,'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unverifiable-collection-reads-as-hub"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_with_an_unverifiable_collection_installs_only_with_accept_mesh_split)"
+ref = "an install refuses a collection whose snapshot does not match its hash"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if !hash.is_empty() && hex::encode(Sha256::digest(&state)) != hash {
+            return Err("its snapshot does not match its recorded hash".into());
+        }
+        updates.push(state);
+        cutoff = wal_id;'''
+replace = '''        if hash.is_empty() || hex::encode(Sha256::digest(&state)) == hash {
+            updates.push(state);
+            cutoff = wal_id;
+        }'''
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        return Err("nothing is stored for it".into());'''
+replace = '''        return Ok(mae_sync::kb::KbCollectionDoc::new("", ""));'''
