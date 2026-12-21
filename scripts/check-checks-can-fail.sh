@@ -17,11 +17,17 @@ scan() {
   found=0
   hits=$(mktemp)
   for f in "$@"; do
-    # A negated command at the start of a line.
-    if grep -nE '^[[:space:]]*![[:space:]]' "$f" >"$hits" 2>/dev/null; then
-      sed "s|^|$f:|; s|\$|   <- set -e ignores a command negated with !; use test ! … or if …; then exit 1; fi|" "$hits"
-      found=1
-    fi
+    # A negated command starting a line, unless the line continues a list or
+    # an `if`/`while` condition from the line above (`if ! a ||` / `! b; then`).
+    if awk -v f="$f" '
+      /^[[:space:]]*#/ { next }
+      /^[[:space:]]*![[:space:]]/ && last !~ /(\|\||&&|\|)[[:space:]]*$/ {
+        print f ":" NR ": " $0 "   <- set -e ignores a command negated with !; use test ! … or if …; then exit 1; fi"
+        bad = 1
+      }
+      { last = $0 }
+      END { exit bad ? 1 : 0 }
+    ' "$f" >"$hits"; then :; else cat "$hits"; found=1; fi
     # `check && echo OK` with no `||` on the line, or on the next (a `\` line).
     if awk -v f="$f" '
       /^[[:space:]]*#/ { next }
@@ -45,14 +51,15 @@ self_test() {
   printf '%s\n' 'test -f "$F" \' '  && echo "PASS: present"' 'echo next' >"$d/and-echo-continued.sh"
   printf '%s\n' 'test ! -f "$F"; echo "OK: removed"' 'if ! grep -q x "$F"; then exit 1; fi' \
     'grep -q x "$F" && echo "PASS: x" || { echo FAIL; fail=1; }' \
-    'grep -q x "$F" \' '  && echo "PASS: x" \' '  || { echo FAIL; fail=1; }' >"$d/good.sh"
+    'grep -q x "$F" \' '  && echo "PASS: x" \' '  || { echo FAIL; fail=1; }' \
+    'if ! grep -q x "$F" ||' '   ! grep -q y "$F"; then exit 1; fi' >"$d/good.sh"
   for bad in negated and-echo and-echo-continued; do
     if scan "$d/$bad.sh" >/dev/null; then
       echo "self-test: the check passed a planted '$bad'"; exit 1
     fi
   done
   if ! scan "$d/good.sh"; then echo "self-test: the check refused checks that can fail"; exit 1; fi
-  echo "self-test: refuses all 3 planted shapes, passes the 4 sound ones"
+  echo "self-test: refuses all 3 planted shapes, passes the 5 sound ones"
 }
 
 if [ "${1:-}" = --self-test ]; then
