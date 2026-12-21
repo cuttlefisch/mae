@@ -159,74 +159,9 @@ impl CozoKbStore {
     /// Verifies the content hash before applying to detect tampered versions.
     /// Returns `KbStoreError::Storage` if integrity check fails.
     pub fn restore_version(&self, id: &str, version: i64) -> Result<(), KbStoreError> {
-        let result = self.run_immut_params(
-            "?[title, body, tags_json, todo_state, priority, content_hash, properties_json] := id = $id, version = $version, *node_versions{id, version, title, body, tags_json, todo_state, priority, content_hash, properties_json}",
-            btree_params([
-                ("id", dv_str(id)),
-                ("version", DataValue::from(version)),
-            ]),
-        ).map_err(cozo_err)?;
-
-        let row = result
-            .rows
-            .first()
-            .ok_or_else(|| KbStoreError::NotFound(format!("{id}@v{version}")))?;
-
-        let title = row
-            .first()
-            .and_then(|v| v.get_str())
-            .unwrap_or("")
-            .to_string();
-        let body = row
-            .get(1)
-            .and_then(|v| v.get_str())
-            .unwrap_or("")
-            .to_string();
-        let tags_json = row.get(2).and_then(|v| v.get_str()).unwrap_or("[]");
-        let todo_state_str = row.get(3).and_then(|v| v.get_str()).unwrap_or("");
-        let priority_str = row.get(4).and_then(|v| v.get_str()).unwrap_or("");
-        let stored_hash = row.get(5).and_then(|v| v.get_str()).unwrap_or("");
-        let properties_json = row.get(6).and_then(|v| v.get_str()).unwrap_or("{}");
-
-        // Integrity check: verify content hash before restoring. A `v2:` hash
-        // covers the properties, so only then are they restored; an older
-        // version's properties are stored but unverified, and stay as they are.
-        let covers_properties = stored_hash.starts_with(NodeVersion::HASH_V2);
-        let computed_hash = if covers_properties {
-            NodeVersion::compute_hash_v2(
-                &title,
-                &body,
-                tags_json,
-                todo_state_str,
-                priority_str,
-                properties_json,
-            )
-        } else {
-            NodeVersion::compute_hash(&title, &body, tags_json, todo_state_str, priority_str)
-        };
-        if !stored_hash.is_empty() && stored_hash != computed_hash {
-            return Err(KbStoreError::Storage(format!(
-                "integrity check failed for {id}@v{version}: stored hash {stored_hash} != computed {computed_hash}"
-            )));
-        }
-
-        // Read before anything is written: a version whose properties do not
-        // parse is refused whole, with no pre-restore version kept.
-        let restored_properties: Option<std::collections::HashMap<String, String>> =
-            if covers_properties {
-                Some(serde_json::from_str(properties_json).map_err(|e| {
-                    KbStoreError::Storage(format!("{id}@v{version}: properties: {e}"))
-                })?)
-            } else {
-                None
-            };
-        let tags: Vec<String> = serde_json::from_str(tags_json).unwrap_or_default();
-        let todo_state = if todo_state_str.is_empty() {
-            None
-        } else {
-            Some(todo_state_str.to_string())
-        };
-        let priority = priority_str.chars().next();
+        // Read and checked before anything is written.
+        let kept = self.verified_version(id, version)?;
+        let restored_properties = kept.properties;
 
         // Snapshot current state before restore
         self.snapshot_version(id, &format!("pre-restore to v{version}"))?;
@@ -235,11 +170,11 @@ impl CozoKbStore {
         let mut node = self
             .get_node(id)?
             .ok_or_else(|| KbStoreError::NotFound(id.to_string()))?;
-        node.title = title;
-        node.body = body;
-        node.tags = tags;
-        node.todo_state = todo_state;
-        node.priority = priority;
+        node.title = kept.title;
+        node.body = kept.body;
+        node.tags = kept.tags;
+        node.todo_state = kept.todo_state;
+        node.priority = kept.priority;
         if let Some(props) = restored_properties {
             node.properties = props;
         }
@@ -251,4 +186,80 @@ impl CozoKbStore {
 
         Ok(())
     }
+
+    /// Version `version` of node `id`, its hash checked and its fields parsed,
+    /// or why it must not be restored. Writes nothing.
+    fn verified_version(&self, id: &str, version: i64) -> Result<KeptVersion, KbStoreError> {
+        let result = self.run_immut_params(
+            "?[title, body, tags_json, todo_state, priority, content_hash, properties_json] := id = $id, version = $version, *node_versions{id, version, title, body, tags_json, todo_state, priority, content_hash, properties_json}",
+            btree_params([
+                ("id", dv_str(id)),
+                ("version", DataValue::from(version)),
+            ]),
+        ).map_err(cozo_err)?;
+        let row = result
+            .rows
+            .first()
+            .ok_or_else(|| KbStoreError::NotFound(format!("{id}@v{version}")))?;
+        let field = |i: usize, default: &'static str| {
+            row.get(i)
+                .and_then(|v| v.get_str())
+                .unwrap_or(default)
+                .to_string()
+        };
+        let (title, body, tags_json) = (field(0, ""), field(1, ""), field(2, "[]"));
+        let (todo_state_str, priority_str) = (field(3, ""), field(4, ""));
+        let (stored_hash, properties_json) = (field(5, ""), field(6, "{}"));
+        let stored_hash = stored_hash.as_str();
+
+        // Integrity check: verify content hash before restoring. A `v2:` hash
+        // covers the properties, so only then are they restored; an older
+        // version's properties are stored but unverified, and stay as they are.
+        let covers_properties = stored_hash.starts_with(NodeVersion::HASH_V2);
+        let computed_hash = if covers_properties {
+            NodeVersion::compute_hash_v2(
+                &title,
+                &body,
+                &tags_json,
+                &todo_state_str,
+                &priority_str,
+                &properties_json,
+            )
+        } else {
+            NodeVersion::compute_hash(&title, &body, &tags_json, &todo_state_str, &priority_str)
+        };
+        if !stored_hash.is_empty() && stored_hash != computed_hash {
+            return Err(KbStoreError::Storage(format!(
+                "integrity check failed for {id}@v{version}: stored hash {stored_hash} != computed {computed_hash}"
+            )));
+        }
+        // A version whose properties do not parse is refused whole.
+        let properties =
+            if covers_properties {
+                Some(serde_json::from_str(&properties_json).map_err(|e| {
+                    KbStoreError::Storage(format!("{id}@v{version}: properties: {e}"))
+                })?)
+            } else {
+                None
+            };
+        Ok(KeptVersion {
+            title,
+            body,
+            tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+            todo_state: (!todo_state_str.is_empty()).then_some(todo_state_str),
+            priority: priority_str.chars().next(),
+            properties,
+        })
+    }
+}
+
+/// A version ready to restore: its fields, and its properties when its hash
+/// covers them (`None` for a version kept before properties were versioned).
+struct KeptVersion {
+    title: String,
+    body: String,
+    tags: Vec<String>,
+    todo_state: Option<String>,
+    priority: Option<char>,
+    properties: Option<std::collections::HashMap<String, String>>,
 }
