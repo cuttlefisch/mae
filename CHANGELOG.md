@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.330] - 2026-12-21
+
+
+
+
+### Kb
+
+- A vanished file's notes keep their text as a version ([cf4b72f](https://github.com/cuttlefisch/mae/commit/cf4b72f7f1e8ee9eceb7bae9f15ad46360eb8350))
+
 ## [0.14.329] - 2026-12-17
 
 
@@ -10,6 +19,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.328 ([15543d2](https://github.com/cuttlefisch/mae/commit/15543d2b80707107142da7237fa2d06b3422685e))
+- Bump version to 0.14.329 ([ce89a69](https://github.com/cuttlefisch/mae/commit/ce89a69c6bc75968abc53745bd9287aaada5e96c))
 
 ### Daemon
 

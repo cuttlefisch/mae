@@ -115,3 +115,16 @@ file = "crates/core/src/editor/kb_ops/registry.rs"
 find = '''            .map(|s| s.source_file_records());'''
 replace = '''            .map(|s| s.source_file_records())
             .filter(|_| false);'''
+
+[[mutant]]
+id = "kb-retract/vanished-file-keeps-no-version"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(a_vanished_files_notes_keep_their_text_as_a_version)"
+ref = "a file gone from the directory takes its notes out of the store, never out of their history"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/source_files.rs"
+find = '''        self.retract_ids(&node_ids)?;'''
+replace = '''        for id in &node_ids {
+            self.delete_node(id)?;
+        }'''
