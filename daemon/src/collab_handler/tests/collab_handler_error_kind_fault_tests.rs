@@ -13,6 +13,8 @@ struct ArmedBackend {
     inner: SqliteBackend,
     fail_reads: AtomicBool,
     fail_writes: AtomicBool,
+    /// Fail every history cut (the D2 fix's version before a replace).
+    fail_cuts: AtomicBool,
 }
 
 fn armed(flag: &AtomicBool) -> Result<(), StorageError> {
@@ -56,6 +58,7 @@ impl StorageBackend for ArmedBackend {
         cp: crate::storage::Checkpoint,
         now: i64,
     ) -> Result<Option<mae_sync::kb::history::HistoryEntry>, StorageError> {
+        armed(&self.fail_cuts)?;
         self.inner.history_cut(cp, now).await
     }
     async fn history_list(
@@ -141,6 +144,7 @@ fn armed_backend() -> Arc<ArmedBackend> {
         inner: SqliteBackend::open_memory().unwrap(),
         fail_reads: AtomicBool::new(false),
         fail_writes: AtomicBool::new(false),
+        fail_cuts: AtomicBool::new(false),
     })
 }
 
@@ -371,4 +375,75 @@ async fn an_unsigned_content_op_on_the_mesh_is_signature_required() {
     )
     .await;
     expect_kind(&resp, "signature_required", "unsigned op over P2P");
+}
+
+/// The D2 fix (ADR-116 D2.2): when the version kept before a wholesale replace
+/// cannot be cut, the replace is refused and the node is left as it was, its
+/// content still live. The control: with cuts working, the same replace lands.
+#[tokio::test]
+async fn a_replace_whose_version_cannot_be_cut_is_refused_and_changes_nothing() {
+    use mae_sync::kb::KbNodeDoc;
+    let backend = armed_backend();
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let doc = mae_sync::kb_node_doc_name("kb-d2", "n1");
+    let by = crate::doc_editors::Attribution::Principal("SHA256:alice");
+    let node = KbNodeDoc::new_with_client_id("n1", "T", "kept text", &[], 1);
+    store
+        .apply_update(&doc, &node.encode_state(), None, by)
+        .await
+        .unwrap();
+    let other = KbNodeDoc::new_with_client_id("n1", "T", "replacement", &[], 2);
+
+    backend.fail_cuts.store(true, Ordering::SeqCst);
+    let refused = store.share_doc(&doc, &other.encode_state(), by).await;
+    assert!(matches!(refused, Err(StorageError::Io(_))), "{refused:?}");
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "kept text");
+
+    backend.fail_cuts.store(false, Ordering::SeqCst);
+    store
+        .share_doc(&doc, &other.encode_state(), by)
+        .await
+        .unwrap();
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "replacement");
+}
+
+/// When the KB's collection cannot be read, whether the KB is E2E is unknown:
+/// the replace is refused rather than keeping (or not keeping) a version on a
+/// guess, and the node is left as it was. The control: with reads working the
+/// same replace lands.
+#[tokio::test]
+async fn a_replace_over_an_unreadable_collection_is_refused_and_changes_nothing() {
+    use mae_sync::kb::{KbCollectionDoc, KbNodeDoc};
+    let backend = armed_backend();
+    let doc = mae_sync::kb_node_doc_name("kb-d2", "n1");
+    let by = crate::doc_editors::Attribution::Principal("SHA256:alice");
+    let coll = KbCollectionDoc::new_owned("kb-d2", "SHA256:alice", "alice");
+    DocStore::new(backend.clone(), 500)
+        .share_doc("kbc:kb-d2", &coll.encode_state(), by)
+        .await
+        .unwrap();
+    // A second store: the collection is on disk only, the node in memory.
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let node = KbNodeDoc::new_with_client_id("n1", "T", "kept text", &[], 1);
+    store
+        .apply_update(&doc, &node.encode_state(), None, by)
+        .await
+        .unwrap();
+    let other = KbNodeDoc::new_with_client_id("n1", "T", "replacement", &[], 2);
+
+    backend.fail_reads.store(true, Ordering::SeqCst);
+    let refused = store.share_doc(&doc, &other.encode_state(), by).await;
+    assert!(matches!(refused, Err(StorageError::Io(_))), "{refused:?}");
+    backend.fail_reads.store(false, Ordering::SeqCst);
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "kept text");
+
+    store
+        .share_doc(&doc, &other.encode_state(), by)
+        .await
+        .unwrap();
+    let (state, _) = store.state_with_high_water(&doc).await.unwrap();
+    assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "replacement");
 }
