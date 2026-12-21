@@ -177,3 +177,94 @@ fn a_reread_that_changes_only_properties_keeps_a_version() {
     let kept: HashMap<String, String> = serde_json::from_str(&history[0].properties_json).unwrap();
     assert!(kept.values().any(|v| v == "draft"), "{kept:?}");
 }
+
+/// Put a version row directly, as storage tampering or an older writer would.
+fn put_version(store: &CozoKbStore, id: &str, version: i64, props: &str, hash: &str) {
+    let props = props.replace('\'', "\\'");
+    store
+        .run_mut(&format!(
+            r#"?[id, version, title, body, tags_json, todo_state, priority, properties_json, assignee, change_summary, author, content_hash, created_at] <- [[
+                "{id}", {version}, "Same title", "Same body", "[]", "", "", '{props}', "", "put", "local", "{hash}", 0
+            ]]
+            :put node_versions {{id, version => title, body, tags_json, todo_state, priority, properties_json, assignee, change_summary, author, content_hash, created_at}}"#
+        ))
+        .unwrap();
+}
+
+/// A downgrade (a `v2:` row's hash rewritten to the older form over the text
+/// fields, its properties edited) restores nothing of the edited properties:
+/// an older hash never covers them, so the node keeps its own. Known limit:
+/// such a row still passes `verify_integrity`, since an older row looks the
+/// same; it cannot change a node's properties.
+#[test]
+fn a_downgraded_version_cannot_restore_edited_properties() {
+    let store = CozoKbStore::open_mem().unwrap();
+    store
+        .insert_node(&with_props("p:6", &[("status", "real")]))
+        .unwrap();
+    let old = NodeVersion::compute_hash("Same title", "Same body", "[]", "", "");
+    put_version(&store, "p:6", 1, r#"{"status":"forged"}"#, &old);
+    store.restore_version("p:6", 1).unwrap();
+    let now = store.get_node("p:6").unwrap().unwrap();
+    assert_eq!(
+        now.properties.get("status").map(String::as_str),
+        Some("real")
+    );
+}
+
+/// Properties that pass the hash but do not parse as a string map refuse the
+/// restore before anything is written: no pre-restore version, node as it was.
+#[test]
+fn unparsable_properties_refuse_the_restore_before_any_write() {
+    let store = CozoKbStore::open_mem().unwrap();
+    store
+        .insert_node(&with_props("p:7", &[("status", "real")]))
+        .unwrap();
+    let bad = r#"{"status":7}"#;
+    let hash = NodeVersion::compute_hash_v2("Same title", "Same body", "[]", "", "", bad);
+    put_version(&store, "p:7", 1, bad, &hash);
+    let err = store.restore_version("p:7", 1).unwrap_err();
+    assert!(err.to_string().contains("properties"), "{err}");
+    assert_eq!(
+        store.node_history("p:7", 10).unwrap().len(),
+        1,
+        "no pre-restore version"
+    );
+    let now = store.get_node("p:7").unwrap().unwrap();
+    assert_eq!(
+        now.properties.get("status").map(String::as_str),
+        Some("real")
+    );
+}
+
+/// A `v2:` version with no properties restores none: the restore takes the
+/// whole map, so the node's later keys go (kept by the pre-restore version),
+/// and the two versions the restore writes come in that order.
+#[test]
+fn restoring_a_version_without_properties_clears_them_and_keeps_the_order() {
+    let store = CozoKbStore::open_mem().unwrap();
+    store.insert_node(&with_props("p:8", &[])).unwrap();
+    store
+        .insert_node_with_history(&with_props("p:8", &[("added", "later")]), "edit")
+        .unwrap();
+    let v = store.node_history("p:8", 10).unwrap()[0].version;
+    store.restore_version("p:8", v).unwrap();
+    assert!(store
+        .get_node("p:8")
+        .unwrap()
+        .unwrap()
+        .properties
+        .is_empty());
+    let h = store.node_history("p:8", 10).unwrap();
+    let summaries: Vec<&str> = h.iter().map(|v| v.change_summary.as_str()).collect();
+    assert_eq!(
+        summaries,
+        [
+            format!("restored to v{v}").as_str(),
+            format!("pre-restore to v{v}").as_str(),
+            "edit"
+        ]
+    );
+    let pre: HashMap<String, String> = serde_json::from_str(&h[1].properties_json).unwrap();
+    assert_eq!(pre.get("added").map(String::as_str), Some("later"));
+}
