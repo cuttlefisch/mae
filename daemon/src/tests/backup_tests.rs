@@ -1036,3 +1036,58 @@ fn a_set_aside_name_is_never_one_that_exists() {
     assert!(third != first && third != second, "{third:?}");
     assert!(third.symlink_metadata().is_err(), "a free name");
 }
+
+/// `backup install` gives every KB in the installed collab store a new
+/// incarnation: one that had none gets a non-zero one, one that had one gets
+/// a different one, each logged as the install's, read back through the
+/// store as a daemon starting on it would.
+#[test]
+fn an_install_gives_every_kb_in_the_collab_store_a_new_incarnation() {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    use std::sync::Arc;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let open = |db: &Path| DocStore::new(Arc::new(SqliteBackend::open(db).unwrap()), 500);
+    let f = fixture();
+    let kbs = ["kb-x", "kb-y", "kb-z"];
+    let before_y = rt.block_on(async {
+        let store = open(&f.config.collab_data_dir().join("state.db"));
+        for kb in kbs {
+            let coll = mae_sync::kb::KbCollectionDoc::new(kb, "owner");
+            let by = mae_daemon::doc_editors::Attribution::Principal("t");
+            store
+                .share_doc(&format!("kbc:{kb}"), &coll.encode_state(), by)
+                .await
+                .unwrap();
+        }
+        store
+            .rotate_kb_incarnation("kb-y", "t", "earlier")
+            .await
+            .unwrap()
+    });
+    let archive = f.root.join("inc.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let restored = f.root.join("inc-restored");
+    backup::run_restore(&archive, &restored).unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let target = isolated(tmp.path());
+    backup::run_install(&target, &restored, false).unwrap();
+
+    rt.block_on(async {
+        let store = open(&target.collab_data_dir().join("state.db"));
+        for kb in kbs {
+            let now = store.kb_incarnation(kb).await.unwrap();
+            assert_ne!(now, 0, "{kb}");
+            let log = store.kb_incarnation_log(kb).await.unwrap();
+            let last = log.last().unwrap();
+            assert_eq!(
+                (last.incarnation, last.reason.as_str()),
+                (now, "backup install")
+            );
+        }
+        assert_ne!(store.kb_incarnation("kb-y").await.unwrap(), before_y);
+    });
+}

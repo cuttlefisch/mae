@@ -1538,6 +1538,15 @@ the private key from the identity directory. It prints the same `key=number` lin
 exits 1 if any disagrees with the manifest. The set-aside files stay until you delete them; to roll
 back, stop the daemon and move them back.
 
+After the read-back, `install` gives every KB in the installed `state.db` a new **incarnation**
+(stderr: `new incarnation: N KBs`). A KB's incarnation is part of the client id every member
+authors under, and the daemon refuses a write under the id of an earlier incarnation
+(`epoch_fenced`, with a message saying the KB was restored): a member joins the KB again, and
+`kb/join` returns the incarnation to derive the new id with. A `restore` of one KB's checkpoint does
+the same for that KB, and also moves every node the KB lists that the checkpoint does not into the
+bin (ADR-125), restorable from there. A store copied into place by hand keeps its incarnations; use
+`install`. Each change is logged in the store (`kb_incarnation_log`: value, by, reason, time).
+
 | In the archive | `install` puts it at |
 |---|---|
 | `stores/daemon-kb.cozo` | `<data_dir>/daemon-kb.cozo` |

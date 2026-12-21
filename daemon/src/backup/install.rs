@@ -20,6 +20,12 @@
 //! 6. The installed files are read back from their targets: every store's nodes
 //!    and every database's rows must equal the manifest's, and the private key
 //!    must load from the identity directory.
+//! 7. Every KB in the installed collab store is given a new incarnation
+//!    (`doc_store_incarnation.rs`), so its members author under client ids
+//!    they have never used once its history has gone back to the backup's.
+//!    This needs the store opened, so it runs on the installed `state.db`,
+//!    still under the store lock, after the read-back (which compares row
+//!    counts with the manifest, and these rows are new).
 //!
 //! @ai-caution: [secrets] The identity key is written owner-only (0600), as
 //! every installed file is.
@@ -126,6 +132,7 @@ pub(crate) fn run_install(
         return Err(format!("{e}; every change was undone{undo}"));
     }
     let lines = read_back(config, &m)?;
+    new_incarnations(&paths.collab_data_dir.join("state.db"))?;
     Ok(Installed {
         lines,
         set_aside: done.set_aside.into_iter().map(|(_, aside)| aside).collect(),
@@ -439,6 +446,31 @@ fn sync_dir(dir: &Path) {
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }
+}
+
+/// Step 7: every KB in the installed collab store gets a new incarnation, all
+/// in one transaction. A store the backup did not hold has no KB to change.
+/// A failure leaves the files installed and says not to serve them: started
+/// as they are, the daemon would take writes under the client ids of a
+/// history the install replaced.
+fn new_incarnations(state_db: &Path) -> Result<(), String> {
+    if !state_db.is_file() {
+        return Ok(());
+    }
+    let failed = |e: String| {
+        format!(
+            "installed and read back, but the KB incarnations were not replaced ({e}); do not \
+             start the daemon on {}: run the install again with --replace",
+            state_db.display()
+        )
+    };
+    let store = mae_daemon::storage::SqliteBackend::open_with_pool_size(state_db, 1)
+        .map_err(|e| failed(e.to_string()))?;
+    let rotated = store
+        .rotate_every_kb_incarnation("backup-install", "backup install")
+        .map_err(|e| failed(e.to_string()))?;
+    eprintln!("new incarnation: {} KBs", rotated.len());
+    Ok(())
 }
 
 /// Count what is now at the targets, through this config, against the
