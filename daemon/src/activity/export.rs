@@ -257,6 +257,17 @@ impl std::fmt::Display for VerifyError {
     }
 }
 
+/// Where the input is expected to end (D8): a stored record ends wherever it
+/// does (D7's window judges its tail); an export made with a key ends at a
+/// fresh head, so one that does not has been cut; an export made without one
+/// claims nothing, and its unsigned tail is not verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Stored,
+    KeyedExport,
+    UnkeyedExport,
+}
+
 /// What a successful verification covered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Verified {
@@ -507,13 +518,12 @@ impl Verifier {
     }
 
     /// Finish, with the last `gseq` the input says it covers, if it says.
-    /// With a key, at least one head must verify and, when `final_head`, the
-    /// last must cover the last `gseq` (an export ends at a fresh head, D8).
-    pub fn finish(
-        mut self,
-        to_gseq: Option<u64>,
-        final_head: bool,
-    ) -> Result<Verified, VerifyError> {
+    /// With a key, at least one head must verify and, for a keyed
+    /// export ([`End`]), the last must cover the last `gseq`: an export made with
+    /// a key ends at a fresh head (D8), so one that does not has been cut, a
+    /// failure and not "not verified". A failure always wins over an unsigned
+    /// tail.
+    pub fn finish(mut self, to_gseq: Option<u64>, end: End) -> Result<Verified, VerifyError> {
         if let Some(to) = to_gseq {
             if to > self.last_gseq {
                 return Err(VerifyError::Missing {
@@ -522,10 +532,21 @@ impl Verifier {
                 });
             }
         }
+        // Not verified (3) only when nothing failed: a failure found below
+        // wins over an unsigned tail, so the tail is held until the kept
+        // heads have been checked.
+        let mut unsigned_tail = None;
         if self.key.is_some() {
+            let cut = |why: &str| VerifyError::File(why.to_string());
             match self.done.last_head_gseq {
+                None if self.last_gseq > self.floor && end == End::KeyedExport => {
+                    return Err(cut(
+                        "the export was cut after its last signed head: it carries events and no \
+                         head, and a keyed export ends at a fresh head",
+                    ))
+                }
                 None if self.last_gseq > self.floor => {
-                    return Err(VerifyError::UnsignedTail {
+                    unsigned_tail = Some(VerifyError::UnsignedTail {
                         after_gseq: self.floor,
                         to_gseq: self.last_gseq,
                         why: "the record holds no signed head to check under the key".into(),
@@ -536,11 +557,17 @@ impl Verifier {
                         "no signed head: the record cannot be checked under the key".into(),
                     ))
                 }
-                Some(g) if final_head && g != self.last_gseq => {
-                    return Err(VerifyError::UnsignedTail {
+                Some(g) if end == End::KeyedExport && g != self.last_gseq => {
+                    return Err(cut(
+                        "the export was cut after its last signed head: a keyed export ends at \
+                         a fresh head, and this one does not",
+                    ))
+                }
+                Some(g) if end == End::UnkeyedExport && g != self.last_gseq => {
+                    unsigned_tail = Some(VerifyError::UnsignedTail {
                         after_gseq: g,
                         to_gseq: self.last_gseq,
-                        why: "an export ends at a fresh head, and this one does not".into(),
+                        why: "an export made without a key claims no head at its end".into(),
                     })
                 }
                 Some(_) => {}
@@ -569,6 +596,9 @@ impl Verifier {
                 )
             };
             return Err(VerifyError::File(why));
+        }
+        if let Some(e) = unsigned_tail {
+            return Err(e);
         }
         self.done.last_gseq = self.last_gseq;
         self.done.long_seq = self.tips[0].0;
@@ -650,7 +680,7 @@ pub fn verify_db(db: &ActivityDb, keys: Option<Keys<'_>>) -> Result<Verified, Ve
     for h in heads {
         v.push_head(&h.canonical, &h.sig)?;
     }
-    v.finish(Some(to), false)
+    v.finish(Some(to), End::Stored)
 }
 
 /// [`verify_db`], and with `keys`, the stored record's unsigned tail held to
@@ -700,6 +730,12 @@ pub fn verify_export(
         }
     }
     let to = header["to_gseq"].as_u64();
+    // The header is unsigned: stripping its `daemon_key` turns this failure
+    // into "not verified" (3), never into a pass.
+    let end = match header["daemon_key"].is_string() {
+        true => End::KeyedExport,
+        false => End::UnkeyedExport,
+    };
     let b64 = |v: &Value| -> Result<Vec<u8>, VerifyError> {
         let s = v
             .as_str()
@@ -738,7 +774,7 @@ pub fn verify_export(
     }
     verifier
         .unwrap_or_else(|| Verifier::new(anchors).with_keys(keys))
-        .finish(to, true)
+        .finish(to, end)
 }
 
 fn parse_anchor(v: &Value) -> Result<Anchor, VerifyError> {

@@ -616,7 +616,12 @@ fails verification; it is never skipped silently.
 
 **Verify's exit codes.** 0 verified under a key; 1 a chain, a row or a head fails, or a kept head
 disagrees; 2 a usage error; 3 nothing failed and the record is still not verified: no key was given,
-or events lie past every signed head beyond D7's window.
+or events lie past every signed head beyond D7's window. A failure always wins over not verified: a
+record that ends before a kept head fails (1) even when it also has an unsigned tail. An export made
+with a key ends at a fresh head (D8), so a keyed export cut after its last head, or with no head at
+all, fails (1); `activity export` therefore refuses to write a keyed export whose fresh head cannot
+be signed. An export made without a key, verified with `--key`, stays not verified (3). The header
+is unsigned, so stripping its `daemon_key` turns a 1 into a 3, never into a pass.
 
 ## Consequences
 

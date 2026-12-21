@@ -902,3 +902,100 @@ fn verify_exit_codes_tell_a_failure_from_no_verdict() {
         assert_eq!(exit_code(&Err(e), false), 1);
     }
 }
+
+/// A failure always wins over "not verified": a stored record with an
+/// unsigned tail (no head at all) that also ends before a kept head is
+/// rolled back or truncated, exit 1, never 3.
+#[test]
+fn a_kept_head_past_the_record_fails_even_with_an_unsigned_tail() {
+    let id = Identity::generate("daemon");
+    let k = key(&id);
+    let dir = tempfile::tempdir().unwrap();
+    let long = open(&dir);
+    append(&long, 0, 9, Some(&id));
+    let kept = head::read_kept(&kept_lines(&long, &id), &k).unwrap();
+    let short_dir = tempfile::tempdir().unwrap();
+    let short = open(&short_dir);
+    append(&short, 0, 4, None);
+    let keys = |kept| Some(Keys { key: &k, kept });
+    // Without the kept head the tail alone is not verified.
+    let alone = export::verify_db(&short, keys(None));
+    assert!(matches!(
+        alone,
+        Err(export::VerifyError::UnsignedTail { .. })
+    ));
+    assert_eq!(export::exit_code(&alone, true), export::NOT_VERIFIED);
+    let r = export::verify_db(&short, keys(Some(&kept)));
+    assert!(matches!(r, Err(export::VerifyError::File(_))), "{r:?}");
+    assert_eq!(export::exit_code(&r, true), export::VERIFY_FAILED);
+}
+
+/// A keyed export ends at a fresh head (D8). Two heads, then the file cut:
+/// the last head and the last event gone leaves a tail with no head after it.
+fn cut_export(text: &str, drop_from: impl Fn(usize, &[Value]) -> bool) -> String {
+    let lines = lines_of(text);
+    let mut kept: Vec<Value> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !drop_from(*i, &lines))
+        .map(|(_, l)| l.clone())
+        .collect();
+    // Even the header's `to_gseq` rewritten to the new end: only the heads
+    // can show the cut.
+    let last = kept
+        .iter()
+        .filter(|l| l["type"] == "event" || l["type"] == "omitted")
+        .count() as u64;
+    kept[0]["to_gseq"] = Value::from(last);
+    kept.iter()
+        .map(|l| serde_json::to_string(l).unwrap() + "\n")
+        .collect()
+}
+
+#[test]
+fn a_keyed_export_cut_after_its_last_head_fails() {
+    let id = Identity::generate("daemon");
+    let k = key(&id);
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    append(&db, 0, 4, Some(&id));
+    append(&db, 4, 8, Some(&id));
+    let text = export_text(&db, &Filter::default(), Some(k.to_bytes()));
+    assert!(verify_text(&text, &k).is_ok());
+    let n = lines_of(&text).len();
+    // The last head line and the last event line removed: events after the
+    // previous head, with no head over them.
+    let cut = cut_export(&text, |i, _| i + 1 == n || i + 2 == n);
+    let r = verify_text(&cut, &k);
+    assert!(matches!(r, Err(export::VerifyError::File(_))), "{r:?}");
+    assert_eq!(export::exit_code(&r, true), export::VERIFY_FAILED);
+    // Every head line removed.
+    let bare = cut_export(&text, |i, l| l[i]["type"] == "head");
+    let r = verify_text(&bare, &k);
+    assert!(matches!(r, Err(export::VerifyError::File(_))), "{r:?}");
+    assert_eq!(export::exit_code(&r, true), export::VERIFY_FAILED);
+}
+
+/// An export written without a key carries no claim to end at a head: cut,
+/// and verified with --key, it is not verified (3), not a failure.
+#[test]
+fn an_unkeyed_export_cut_after_its_last_head_is_not_verified() {
+    let id = Identity::generate("daemon");
+    let k = key(&id);
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    append(&db, 0, 4, Some(&id));
+    append(&db, 4, 8, Some(&id));
+    let text = export_text(&db, &Filter::default(), None);
+    let n = lines_of(&text).len();
+    let cut = cut_export(&text, |i, _| i + 1 == n || i + 2 == n);
+    let r = verify_text(&cut, &k);
+    assert!(
+        matches!(r, Err(export::VerifyError::UnsignedTail { .. })),
+        "{r:?}"
+    );
+    assert_eq!(export::exit_code(&r, true), export::NOT_VERIFIED);
+    let bare = cut_export(&text, |i, l| l[i]["type"] == "head");
+    let r = verify_text(&bare, &k);
+    assert_eq!(export::exit_code(&r, true), export::NOT_VERIFIED, "{r:?}");
+}

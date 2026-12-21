@@ -388,9 +388,15 @@ fn export_cmd(config: &DaemonConfig, args: &[String]) -> i32 {
     let head = match ActivityDb::open(&path)
         .and_then(|db| db.append_signed(|| vec![Entry::of(ev)], sign))
     {
-        // A head is derived from the events: one that cannot be signed leaves
-        // this file's tail unsigned, which `verify --key` refuses as such.
         Ok((_, Ok(head))) => head,
+        // With a key the file is a keyed export, and verify holds it to end
+        // at a fresh head (a cut one fails): so none is written without it.
+        Ok((_, Err(e))) if identity.is_some() => {
+            eprintln!("activity export: could not sign its fresh head, so it does not run: {e}");
+            return 1;
+        }
+        // No identity: an unkeyed export, whose unsigned tail `verify --key`
+        // refuses as not verified.
         Ok((_, Err(e))) => {
             eprintln!("activity export: no fresh head ({e}): `verify --key` will refuse this file's unsigned tail");
             None
@@ -689,5 +695,43 @@ mod tests {
             assert_eq!(off[k], 0, "{k}: {off}");
         }
         assert!(USAGE.contains("3 not verified"), "{USAGE}");
+    }
+
+    /// A keyed export ends at a fresh head, and verify counts a keyed export
+    /// without one as cut (a failure). So with a daemon identity loaded, an
+    /// export whose fresh head cannot be stored does not run and writes no
+    /// file; with no identity it is an unkeyed export, as before.
+    #[test]
+    fn an_export_whose_fresh_head_cannot_be_stored_does_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = DaemonConfig::default();
+        config.collab.storage.data_dir = Some(dir.path().join("collab"));
+        config.collab.auth.identity_dir = Some(dir.path().join("id").display().to_string());
+        std::fs::create_dir_all(dir.path().join("collab")).unwrap();
+        std::fs::create_dir_all(dir.path().join("id")).unwrap();
+        let db = ActivityDb::open(&db_path(&config)).unwrap();
+        db.append(&[Entry::of(Event::new(
+            EventKind::Read,
+            act::now_us(),
+            Transport::Cli,
+        ))])
+        .unwrap();
+        db.connection()
+            .execute(
+                "CREATE TRIGGER fail BEFORE INSERT ON heads \
+                 BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;",
+            )
+            .unwrap();
+        let out = dir.path().join("keyed.jsonl");
+        let args = v(&["--out", out.to_str().unwrap()]);
+        // No identity yet: an unkeyed export, written.
+        assert_eq!(export_cmd(&config, &args), 0);
+        assert!(out.exists());
+        std::fs::remove_file(&out).unwrap();
+        mae_mcp::identity::Identity::generate("daemon")
+            .save(&dir.path().join("id"))
+            .unwrap();
+        assert_eq!(export_cmd(&config, &args), 1);
+        assert!(!out.exists(), "no file without its fresh head");
     }
 }

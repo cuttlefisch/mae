@@ -90,8 +90,8 @@ filter = "test(an_export_carries_the_heads_and_a_filtered_export_still_verifies)
 ref = "an export ends at a head; a tail no head covers is refused"
 [[mutant.edit]]
 file = "daemon/src/activity/export.rs"
-find = '''                Some(g) if final_head && g != self.last_gseq => {'''
-replace = '''                Some(g) if false && final_head && g != self.last_gseq => {'''
+find = '''                Some(g) if end == End::KeyedExport && g != self.last_gseq => {'''
+replace = '''                Some(g) if false && end == End::KeyedExport && g != self.last_gseq => {'''
 
 [[mutant]]
 id = "activity-signed-heads/head-not-stored"
@@ -178,3 +178,65 @@ file = "daemon/src/activity/writer.rs"
 find = '''            "head_lines_lost": self.head_lines_lost,
 '''
 replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-wins-over-a-kept-head"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kept_head_past_the_record_fails_even_with_an_unsigned_tail)"
+ref = "a failure always wins over not verified: the kept heads are checked before the unsigned tail is returned"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''        for c in Chain::ALL {
+            let i = Self::slot(c);
+            let Some(k) = self.kept[i]'''
+replace = '''        if let Some(e) = unsigned_tail.take() {
+            return Err(e);
+        }
+        for c in Chain::ALL {
+            let i = Self::slot(c);
+            let Some(k) = self.kept[i]'''
+
+[[mutant]]
+id = "activity-signed-heads/keyed-export-need-not-end-at-a-head"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_keyed_export_cut_after_its_last_head_fails)"
+ref = "a keyed export cut after its last head is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                Some(g) if end == End::KeyedExport && g != self.last_gseq => {'''
+replace = '''                Some(g) if false && end == End::KeyedExport && g != self.last_gseq => {'''
+
+[[mutant]]
+id = "activity-signed-heads/keyed-export-with-no-head-is-not-verified"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_keyed_export_cut_after_its_last_head_fails)"
+ref = "a keyed export with every head removed is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                None if self.last_gseq > self.floor && end == End::KeyedExport => {'''
+replace = '''                None if self.last_gseq > self.floor && end == End::KeyedExport && false => {'''
+
+[[mutant]]
+id = "activity-signed-heads/every-export-is-keyed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unkeyed_export_cut_after_its_last_head_is_not_verified)"
+ref = "an export without a key in its header stays not verified, not a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''    let end = match header["daemon_key"].is_string() {'''
+replace = '''    let end = match true {'''
+
+[[mutant]]
+id = "activity-signed-heads/export-runs-without-its-fresh-head"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_export_whose_fresh_head_cannot_be_stored_does_not_run)"
+ref = "a keyed export is never written without its fresh head"
+[[mutant.edit]]
+file = "daemon/src/activity_cli.rs"
+find = '''        Ok((_, Err(e))) if identity.is_some() => {'''
+replace = '''        Ok((_, Err(e))) if false && identity.is_some() => {'''
