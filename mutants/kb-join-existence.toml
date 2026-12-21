@@ -1,0 +1,69 @@
+# `kb/join` tells a signed-in stranger nothing about whether a KB exists: a
+# missing KB and one not shared over the stranger's transport answer the same
+# `not_member` a restrictive KB does (daemon/src/collab_handler/kb_membership.rs
+# `stranger_view`, collab_handler/access.rs). Tests:
+# daemon/src/collab_handler/tests/collab_handler_join_existence_tests.rs (--lib).
+
+[[mutant]]
+id = "kb-join-existence/missing-kb-says-not-found"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_missing_kb_answers_a_stranger_as_a_restrictive_one_does)"
+ref = "a missing KB answers a signed-in stranger as a restrictive one does"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    if principal.is_some() && matches!(refusal.kind, RefusalKind::KbNotFound) {'''
+replace = '''    if false && principal.is_some() && matches!(refusal.kind, RefusalKind::KbNotFound) {'''
+
+[[mutant]]
+id = "kb-join-existence/stranger-learns-the-transport"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_not_shared_over_the_strangers_transport_answers_not_member_and_records_nothing)"
+ref = "a non-member joiner over a transport the KB is not shared on is answered as a non-member"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        if role.is_none() {
+            return Ok(AccessDecision::Deny(Refusal::not_member(format!(
+                "not a member of KB '{kb_id}'"
+            ))));
+        }
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-join-existence/withdrawn-or-read-only-tells-a-stranger"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_withdrawn_or_read_only_kb_answers_a_stranger_as_a_missing_one)"
+ref = "a withdrawn or read-only KB answers a stranger's join as a missing KB does"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''    let stranger_joining = matches!(
+        decision,
+        AccessDecision::Pending | AccessDecision::AllowAutoJoin
+    );'''
+replace = '''    let stranger_joining = false;'''
+
+[[mutant]]
+id = "kb-join-existence/anyone-forwards-requests"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_a_member_relaying_over_the_mesh_records_forwarded_requests)"
+ref = "a forwarded join request is recorded only from a member relaying over the mesh"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    let mut relays = over_mesh && matches!(decision, Ok(AccessDecision::Allow));'''
+replace = '''    let mut relays = true;'''
+
+[[mutant]]
+id = "kb-join-existence/auto-joined-relay-forwards-nothing"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_relay_auto_joining_over_the_mesh_records_its_forwarded_requests)"
+ref = "a relay that auto-joins over the mesh records its forwarded requests on the same call"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''            relays = over_mesh;
+'''
+replace = ''''''

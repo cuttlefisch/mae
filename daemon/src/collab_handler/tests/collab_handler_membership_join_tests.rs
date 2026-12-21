@@ -398,7 +398,27 @@ async fn a_forwarded_request_never_stores_a_key_as_its_label() {
         {"fp": fp("eve"), "label": fp("someone-else"), "wrap_pubkey": wrap},
         {"fp": fp("fay"), "label": "Fay", "wrap_pubkey": wrap},
     ]);
-    dispatch_as(&store, &bc, Some("alice"), Some(&alice), msg, &mut docs).await;
+    // A forwarded request is recorded only from a member relaying over the
+    // mesh (collab_handler_join_existence_tests).
+    handle_doc_request_inner(
+        &msg.to_string(),
+        &store,
+        &crate::quota::NoQuota,
+        &bc,
+        std::time::Instant::now(),
+        0,
+        Some("alice"),
+        Some(&alice),
+        &[],
+        None,
+        &mut docs,
+        Transport::P2p,
+        store.message_bound(),
+        &crate::artifact_store::NoArtifactStore,
+        crate::kb_query::KbQueryLimits::default(),
+        None,
+    )
+    .await;
     let coll = load_coll(&store, "kbl-fwd").await;
     let pending: std::collections::HashMap<_, _> = coll
         .pending()
