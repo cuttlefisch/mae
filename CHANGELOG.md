@@ -2,10 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.334] - 2026-12-21
+
+
+
+
+### Kb/join
+
+- One answer for a caller who may not join; relayed requests after the access check ([bf88b7b](https://github.com/cuttlefisch/mae/commit/bf88b7b745888a513d369fae1cf5b17eb2434cbe))
+
 ## [0.14.333] - 2026-12-21
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.333 ([ed42e1b](https://github.com/cuttlefisch/mae/commit/ed42e1b8a690ffefeece4586fdb48969a46e81bf))
 
 ### Seed
 

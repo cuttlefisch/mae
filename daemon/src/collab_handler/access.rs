@@ -278,6 +278,21 @@ pub(crate) async fn kb_access_with_coll(
     coll: Option<&KbCollectionDoc>,
 ) -> Result<AccessDecision, Refusal> {
     let decision = role_decision(doc_store, kb_id, principal, op, transport, coll).await?;
+    // A joiner the role check let through without being a member (an invite
+    // or permissive KB's stranger) is answered as a non-member by the gates
+    // below, never `kb_withdrawn` or `kb_read_only`: those kinds exist only for
+    // a KB that exists, so they would tell a stranger what a missing KB does not.
+    let stranger_joining = matches!(
+        decision,
+        AccessDecision::Pending | AccessDecision::AllowAutoJoin
+    );
+    let as_stranger = |refusal: Refusal| {
+        if stranger_joining {
+            Refusal::not_member(format!("not a member of KB '{kb_id}'"))
+        } else {
+            refusal
+        }
+    };
     // G3.3: a withdrawn KB answers nobody the role check let through, the
     // unauthenticated local caller and the owner included, for any operation
     // on any transport. Decided after the role check, so a caller it refuses
@@ -293,10 +308,10 @@ pub(crate) async fn kb_access_with_coll(
         match doc_store.kb_withdrawn(kb_id).await {
             Ok(false) => {}
             Ok(true) => {
-                return Ok(AccessDecision::Deny(Refusal::new(
+                return Ok(AccessDecision::Deny(as_stranger(Refusal::new(
                     RefusalKind::KbWithdrawn,
                     format!("KB '{kb_id}' has been withdrawn from this server by its operator"),
-                )))
+                ))))
             }
             Err(e) => {
                 return Err(Refusal::internal(format!(
@@ -323,13 +338,13 @@ pub(crate) async fn kb_access_with_coll(
     }
     match doc_store.kb_read_only(kb_id).await {
         Ok(false) => Ok(decision),
-        Ok(true) => Ok(AccessDecision::Deny(Refusal::new(
+        Ok(true) => Ok(AccessDecision::Deny(as_stranger(Refusal::new(
             RefusalKind::KbReadOnly,
             format!(
                 "KB '{kb_id}' is read-only: its content changes only through its seed, \
                  its members only through the operator"
             ),
-        ))),
+        )))),
         Err(e) => Err(Refusal::internal(format!(
             "whether KB '{kb_id}' is read-only could not be read: {e}"
         ))),
@@ -386,6 +401,15 @@ async fn role_decision(
     // their own KB (e.g. their local editor over the hub socket) and is the one who
     // manages exposure. Non-owner members + would-be joiners are transport-gated.
     if role != Some(SyncRole::Owner) && !coll.transport_policy().allows(transport) {
+        // A non-member here is a joiner (the check above refused every other
+        // op). It is answered as a non-member, never `transport_forbidden`,
+        // which would tell a stranger the KB exists; and still before its join
+        // policy, so no request is recorded over this transport.
+        if role.is_none() {
+            return Ok(AccessDecision::Deny(Refusal::not_member(format!(
+                "not a member of KB '{kb_id}'"
+            ))));
+        }
         let t = match transport {
             Transport::Hub => "the hub",
             Transport::P2p => "the P2P mesh",
