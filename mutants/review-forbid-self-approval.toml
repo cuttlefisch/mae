@@ -1,0 +1,47 @@
+# ADR-124 D5 / ADR-113: the per-KB `forbid_self_approval` policy. One mutant
+# per guard, each named for the test that must catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_an_author_is_refused_even_acknowledged)"
+ref = "an author is refused under the flag even with the acknowledgement"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+replace = '''    if false && forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/unknown-authors-acknowledged-still-honoured"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_unknown_authors_are_refused_even_acknowledged)"
+ref = "unknown authors are refused under the flag, acknowledged or not"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+replace = '''    if forbid_self_approval && !authored.is_empty() {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/set-by-agent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "principle 16: an agent, whatever principal it carries, never sets the policy"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    super::acts::person(who)?;
+    let actor'''
+replace = '''    let actor'''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-not-settable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_entry_into_force_by_an_author_is_refused)"
+ref = "the owner's set_policy stores the flag"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''        ("forbid_self_approval", &mut p.forbid_self_approval),'''
+replace = '''        ("forbid_self_approval", &mut p.in_force_on_approval),'''

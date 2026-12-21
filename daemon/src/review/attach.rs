@@ -349,7 +349,9 @@ pub(super) async fn attach_signed_pdf(
     // two signed PDFs at once, the second sees the first's and completes it.
     let (meta, guard) = pdf_blob(store, kb_id, sha).await?;
     let completes = match completing_members(store, kb_id, &rev).await? {
-        Some(members) => Some(author_gate(store, &members, who, params).await?),
+        Some(members) => {
+            Some(author_gate(store, &members, who, g.policy.forbid_self_approval, params).await?)
+        }
         None => None,
     };
     let input = AttachInput {

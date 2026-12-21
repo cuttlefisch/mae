@@ -52,6 +52,7 @@
               }
             ],
             "approval_requires_mfa": true,
+            "forbid_self_approval": false,
             "approval_requires_rendered_pdf": false,
             "approval_record": "act",
             "reauth_max_age_secs": 300,
@@ -117,6 +118,7 @@
               }
             ],
             "approval_requires_mfa": true,
+            "forbid_self_approval": false,
             "approval_requires_rendered_pdf": false,
             "approval_record": "act",
             "reauth_max_age_secs": 300,
