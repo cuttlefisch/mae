@@ -286,3 +286,37 @@ async fn with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_autho
         .await
         .unwrap();
 }
+
+/// A store an earlier release left has no `forbid_self_approval` column:
+/// upgrading it adds the column with the switch off, and the KB's other
+/// settings read back unchanged. Kills a migration that defaults it on, and
+/// a policy writer that does not store it.
+#[test]
+fn a_store_from_an_earlier_release_upgrades_with_the_switch_off() {
+    use crate::review::store;
+    let c = sqlite::Connection::open(":memory:").unwrap();
+    store::ensure_schema(&c).unwrap();
+    let mut p = store::Policy {
+        review_enabled: true,
+        forbid_self_approval: true,
+        ..store::Policy::default()
+    };
+    store::put_policy(&c, "kb-old", &p).unwrap();
+    assert!(
+        store::policy(&c, "kb-old").unwrap().forbid_self_approval,
+        "the writer stores the switch"
+    );
+    // As an earlier release left it: the table without the column.
+    c.execute("ALTER TABLE kb_review_policy DROP COLUMN forbid_self_approval")
+        .unwrap();
+    store::ensure_schema(&c).unwrap();
+    let got = store::policy(&c, "kb-old").unwrap();
+    assert!(
+        !got.forbid_self_approval,
+        "an upgraded KB starts with the switch off"
+    );
+    assert!(got.review_enabled, "the KB's other settings are kept");
+    p.forbid_self_approval = false;
+    store::put_policy(&c, "kb-old", &p).unwrap();
+    assert!(!store::policy(&c, "kb-old").unwrap().forbid_self_approval);
+}
