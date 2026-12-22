@@ -370,6 +370,36 @@
         }
       },
       "$comment": "`reason` holds 2,049 bytes of UTF-8. Caps, in bytes: reason 2048 (every review method), set_name 200; set_policy's code_prefixes at most 32 entries."
+    },
+    {
+      "case": "no classification value where the KB requires one (Amendment 7)",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "kb/review.request",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "nodes": [
+            {
+              "node_id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91",
+              "version": "9a1f0c3e5b7d2e4f6a8c0b1d3e5f7a9c"
+            }
+          ],
+          "reason": "x"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "error": {
+          "code": -32603,
+          "message": "this KB requires a value of classification on every revision",
+          "data": {
+            "kind": "classification_missing",
+            "node_id": "1d0c4a2e-6b7f-4e18-9a3c-2f5d6e7a8b91"
+          }
+        }
+      }
     }
   ]
 }

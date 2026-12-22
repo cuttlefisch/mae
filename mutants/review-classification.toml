@@ -1,0 +1,131 @@
+# ADR-113 Amendment 7: the classification value (daemon/src/review/classification.rs
+# and its call sites). One mutant per guard, each named for the test that must
+# catch it, in daemon/src/review/tests/classification_tests.rs. Format:
+# tools/mutate/README.md.
+
+[[mutant]]
+id = "review-classification/request-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_undeclared_value_is_refused_at_request_and_again_at_approve)"
+ref = "K2: request checks the value, before the freeze and again under the writer"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    classified_before_freezing(store, kb_id, &g.policy, &nodes).await?;'''
+replace = '''    let _ = &nodes;'''
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''            Ok(m) => markings.push(m),
+            Err(e) => return Ok(Err(e)),'''
+replace = '''            Ok(m) => markings.push(m),
+            Err(_) => markings.push(None),'''
+
+[[mutant]]
+id = "review-classification/request-precheck-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_undeclared_value_is_refused_at_request_and_again_at_approve)"
+ref = "K2: a refused request leaves no freeze version, which no retention prunes"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    classified_before_freezing(store, kb_id, &g.policy, &nodes).await?;'''
+replace = '''    let _ = &nodes;'''
+
+[[mutant]]
+id = "review-classification/approve-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_undeclared_value_is_refused_at_request_and_again_at_approve)"
+ref = "K2: approve checks the frozen value against the list approved now"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let judged = match super::classification::judge(c, &r)? {
+        Ok(j) => j,
+        Err(e) => return Ok(Err(e)),
+    };'''
+replace = '''    let judged = match super::classification::judge(c, &r)? {
+        Ok(j) => j,
+        Err(_) => super::classification::Judged {
+            marking: None,
+            extra_acts: Vec::new(),
+        },
+    };'''
+
+[[mutant]]
+id = "review-classification/required-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_undeclared_value_is_refused_at_request_and_again_at_approve)"
+ref = "K2: classification_required refuses a missing value"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        [] if p.classification_required => Err(McpError::classification_missing('''
+replace = '''        [] if false => Err(McpError::classification_missing('''
+
+[[mutant]]
+id = "review-classification/unapproved-list-counts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_drafted_list_grants_nothing_until_its_revision_is_approved)"
+ref = "K3, C11: only an approved vocabulary revision declares the list"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''const APPROVED: &[&str] = &["approved", "in_force"];'''
+replace = '''const APPROVED: &[&str] = &["approved", "in_force", "in_review"];'''
+
+[[mutant]]
+id = "review-classification/agent-sets-classification"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_as_a_person_sets_the_classification_fields)"
+ref = "K5, principle #16: an agent never sets the classification fields"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    classification_by_person(&actor, params)?;'''
+replace = '''    let _ = classification_by_person;'''
+
+[[mutant]]
+id = "review-classification/lowering-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(lowering_a_value_is_judged_under_the_stricter_policy)"
+ref = "K4: a lowering needs classification_lowering_acts on top of required_acts"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    for a in judged.extra_acts {'''
+replace = '''    for a in Vec::<String>::new() {'''
+
+[[mutant]]
+id = "review-classification/marking-not-reported"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_frozen_value_survives_edits_and_a_restore_returns_it)"
+ref = "K4, C10: in_force reports the value recorded at approval"
+[[mutant.edit]]
+file = "daemon/src/review/in_force.rs"
+find = '''        "marking": r.marking,'''
+replace = '''        "marking": Value::Null,'''
+
+[[mutant]]
+id = "review-classification/membership-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(no_revision_enters_force_with_a_value_outside_its_approved_list)"
+ref = "K2: a value passes only when the approved list holds it"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        [v] if list.is_some_and(|l| l.contains(v)) => Ok(Some(v.clone())),'''
+replace = '''        [v] if list.is_some() => Ok(Some(v.clone())),'''
+
+[[mutant]]
+id = "review-classification/migration-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_earlier_store_upgrades_with_classification_off)"
+ref = "an earlier release's store gains the columns, classification off"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''            conn.execute(format!(
+                "ALTER TABLE kb_review_policy ADD COLUMN {column} {ddl}"
+            ))?;'''
+replace = '''            let _ = (column, ddl);'''

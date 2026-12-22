@@ -27,6 +27,7 @@ mod attach;
 pub(crate) mod attach_store;
 mod by_code;
 pub mod chain;
+mod classification;
 pub mod import;
 mod import_check;
 mod in_force;

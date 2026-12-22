@@ -142,6 +142,7 @@ pub(super) async fn request(
     {
         return Err(already_open(&n, &s));
     }
+    classified_before_freezing(store, kb_id, &g.policy, &nodes).await?;
     // Held to the commit, so a switch to E2E serializes with this request
     // (`doc_store_e2e_switch`): under it, the KB must still be plaintext.
     let _switch = store.e2e_switch_gate(kb_id).await;
@@ -181,6 +182,40 @@ pub(super) async fn request(
     flatten(out)
 }
 
+/// Amendment 7, K2, before anything is frozen: each node's working copy, when
+/// it still stands at the version named (else the freeze answers
+/// `stale_version`), against the approved list. So a refused request leaves
+/// no frozen version in history; `record_request` judges the frozen content
+/// again, under the writer, against the list as it is then.
+async fn classified_before_freezing(
+    store: &DocStore,
+    kb_id: &str,
+    p: &Policy,
+    nodes: &[(String, String)],
+) -> Result<(), McpError> {
+    if p.classification_key.is_none() {
+        return Ok(());
+    }
+    let (kb, pc) = (kb_id.to_string(), p.clone());
+    let list = store
+        .review_read(move |c| super::classification::approved_list(c, &kb, &pc))
+        .await
+        .map_err(storage_fault)?;
+    for (node_id, version) in nodes {
+        let name = mae_sync::kb_node_doc_name(kb_id, node_id);
+        let Ok(state) = store.encode_state(&name).await else {
+            continue;
+        };
+        let Ok(doc) = mae_sync::kb::KbNodeDoc::from_bytes(&state) else {
+            continue;
+        };
+        if doc.version() == *version {
+            super::classification::verdict(p, list.as_deref(), node_id, &doc.properties())?;
+        }
+    }
+    Ok(())
+}
+
 /// Refuse `e2e_unsupported` when `kb_id` has become E2E since the gate read
 /// it. Called under the KB's switch gate.
 async fn still_plaintext(store: &DocStore, kb_id: &str) -> Result<(), McpError> {
@@ -213,8 +248,23 @@ fn record_request(
     if let Some((n, s)) = first_open(c, &req.kb_id, &ids)? {
         return Ok(Err(already_open(&n, &s)));
     }
+    let policy = store::policy(c, &req.kb_id)?;
+    // Amendment 7, K2: the frozen content, against the list approved now.
+    let list = super::classification::approved_list(c, &req.kb_id, &policy)?;
+    let mut markings = Vec::with_capacity(frozen.len());
+    for f in &frozen {
+        match super::classification::verdict(
+            &policy,
+            list.as_deref(),
+            &f.node.id,
+            &f.node.properties,
+        ) {
+            Ok(m) => markings.push(m),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
     store::insert_request(c, &req)?;
-    let approval_record = store::policy(c, &req.kb_id)?.approval_record; // E3: when requested
+    let approval_record = policy.approval_record; // E3: when requested
     let mut answer = Vec::with_capacity(frozen.len());
     let mut logged = Vec::with_capacity(frozen.len());
     for (i, f) in frozen.into_iter().enumerate() {
@@ -248,6 +298,7 @@ fn record_request(
         };
         store::put_source(c, &req.kb_id, &f.source_sha256, &f.content)?;
         store::insert_revision(c, &rev)?;
+        store::set_marking(c, &rev.revision_id, markings[i].as_deref())?;
         answer.push(json!({
             "revision_id": rev.revision_id,
             "node_id": node_id,
@@ -585,6 +636,92 @@ fn set_switches(p: &mut Policy, params: &Value, op_max: u64) -> Result<(), McpEr
     Ok(())
 }
 
+/// Amendment 7's policy fields. Only the owner sets them, and only as a
+/// person: an agent never chooses what bounds a document's classification
+/// (K5, principle #16).
+pub(super) const CLASSIFICATION_FIELDS: &[&str] = &[
+    "classification_key",
+    "classification_required",
+    "classification_lowering_acts",
+    "vocabulary_node",
+];
+
+/// Longest classification key, in bytes (K1).
+const MAX_CLASSIFICATION_KEY_BYTES: usize = 64;
+
+/// A property name for K1: a letter, then letters, digits, `_` or `-`, at
+/// most [`MAX_CLASSIFICATION_KEY_BYTES`]. Stored in lower case, as ingest
+/// stores property names.
+fn classification_key(params: &Value) -> Result<Option<Option<String>>, McpError> {
+    let Some(v) = params.get("classification_key") else {
+        return Ok(None);
+    };
+    if v.is_null() {
+        return Ok(Some(None));
+    }
+    let ok = v.as_str().filter(|k| {
+        k.len() <= MAX_CLASSIFICATION_KEY_BYTES
+            && k.starts_with(|c: char| c.is_ascii_alphabetic())
+            && k.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    });
+    match ok {
+        Some(k) => Ok(Some(Some(k.to_ascii_lowercase()))),
+        None => Err(McpError::invalid_params(
+            "classification_key",
+            "classification_key must be a property name (a letter, then letters, digits, _ or -, \
+             at most 64), or null to turn classification off"
+                .into(),
+        )),
+    }
+}
+
+/// K4's `classification_lowering_acts`: distinct acts other than `approved`,
+/// which every revision needs anyway.
+fn lowering_acts(params: &Value) -> Result<Option<Vec<String>>, McpError> {
+    let Some(acts) = string_list(params, "classification_lowering_acts")? else {
+        return Ok(None);
+    };
+    let set: BTreeSet<&str> = acts.iter().map(String::as_str).collect();
+    if set.len() != acts.len() || set.iter().any(|a| *a == "approved" || !ACTS.contains(a)) {
+        return Err(McpError::invalid_params(
+            "classification_lowering_acts",
+            "classification_lowering_acts names acts other than \"approved\" (today \"reviewed\"), \
+             each once"
+                .into(),
+        ));
+    }
+    Ok(Some(acts))
+}
+
+/// Amendment 7's fields, as `params` sets them.
+fn set_classification(p: &mut Policy, params: &Value) -> Result<(), McpError> {
+    if let Some(k) = classification_key(params)? {
+        p.classification_key = k;
+    }
+    if let Some(b) = optional_bool(params, "classification_required")? {
+        p.classification_required = b;
+    }
+    if let Some(acts) = lowering_acts(params)? {
+        p.classification_lowering_acts = acts;
+    }
+    match params.get("vocabulary_node") {
+        None => {}
+        Some(Value::Null) => p.vocabulary_node = None,
+        Some(Value::String(n)) if !n.trim().is_empty() => {
+            within_bytes("vocabulary_node", n, MAX_PERFORMER_BYTES)?;
+            p.vocabulary_node = Some(n.clone());
+        }
+        Some(_) => {
+            return Err(McpError::invalid_params(
+                "vocabulary_node",
+                "vocabulary_node must be a node id of this KB, or null".into(),
+            ))
+        }
+    }
+    Ok(())
+}
+
 /// The policy as `params` would leave it, and the reason, if one is needed.
 /// `op_max` is the operator's window, the longest a KB may set (E8).
 fn proposed_policy(
@@ -600,6 +737,7 @@ fn proposed_policy(
     }
     let mut p = current.clone();
     set_switches(&mut p, params, op_max)?;
+    set_classification(&mut p, params)?;
     if let Some(acts) = string_list(params, "required_acts")? {
         let set: BTreeSet<&str> = acts.iter().map(String::as_str).collect();
         if set.len() != acts.len()
@@ -685,6 +823,10 @@ fn policy_json(p: &Policy) -> Value {
         "reauth_max_age_secs": p.reauth_max_age_secs,
         "attachment_retention_days": null,
         "code_prefixes": p.code_prefixes,
+        "classification_key": p.classification_key,
+        "classification_required": p.classification_required,
+        "classification_lowering_acts": p.classification_lowering_acts,
+        "vocabulary_node": p.vocabulary_node,
     })
 }
 
@@ -711,6 +853,25 @@ pub(super) async fn set_policy(
 ) -> Result<Value, McpError> {
     let actor = PolicyActor::Person(who.clone());
     change_policy(store, kb_id, &who.principal, actor, params).await
+}
+
+/// K5: a principal that is not a person never sets the classification
+/// fields, whatever its role; the owner's own agent included.
+fn classification_by_person(actor: &PolicyActor, params: &Value) -> Result<(), McpError> {
+    let PolicyActor::Person(who) = actor else {
+        return Ok(());
+    };
+    match CLASSIFICATION_FIELDS
+        .iter()
+        .find(|f| params.get(**f).is_some())
+    {
+        Some(f) if who.kind != crate::oauth_self_issue::PrincipalKind::Person => {
+            Err(McpError::agent_forbidden(format!(
+                "{f} is set by the KB owner as a person; an agent never sets it"
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Who changes a review policy.
@@ -772,10 +933,23 @@ async fn change_policy(
             None,
         ));
     }
+    classification_by_person(&actor, params)?;
     // Validated against the gate's read, and again against the row under the
     // writer, so a concurrent change is never silently overwritten.
     let op = store.step_up_rule();
     let (proposed, _) = proposed_policy(&g.policy, params, op.max_age_secs)?;
+    if let Some(n) = proposed
+        .vocabulary_node
+        .as_deref()
+        .filter(|n| Some(*n) != g.policy.vocabulary_node.as_deref())
+    {
+        if !g.coll.has_node(n) {
+            return Err(McpError::invalid_params(
+                "vocabulary_node",
+                "vocabulary_node must be a node of this KB".into(),
+            ));
+        }
+    }
     let org = g.coll.owner() == signer(store)?.fingerprint();
     if org {
         groups_only(&proposed)?;

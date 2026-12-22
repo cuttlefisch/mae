@@ -702,6 +702,10 @@ pub(super) async fn policy(
         "reauth_max_age_secs": p.reauth_max_age_secs,
         "attachment_retention_days": null,
         "code_prefixes": p.code_prefixes,
+        "classification_key": p.classification_key,
+        "classification_required": p.classification_required,
+        "classification_lowering_acts": p.classification_lowering_acts,
+        "vocabulary_node": p.vocabulary_node,
     });
     if owner {
         policy["group_labels"] = json!(p.group_labels);
