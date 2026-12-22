@@ -2,10 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.338] - 2026-12-22
+
+
+
+
+### Project
+
+- SPC p p offers a project another window recorded ([69aeb6f](https://github.com/cuttlefisch/mae/commit/69aeb6f8cfac999ac3574d1baea26852d2229b9e))
+
 ## [0.14.337] - 2026-12-22
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.337 ([1bc937a](https://github.com/cuttlefisch/mae/commit/1bc937a8009bad45b299d44e047ba98af81a00c0))
 
 ### Review
 
