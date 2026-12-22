@@ -217,6 +217,42 @@ fn project_switch_palette_populates() {
     assert_eq!(palette.entries.len(), 2);
 }
 
+/// SPC p p offers a project another window recorded after this one
+/// started: the list on disk is shared by every window. Projects used here
+/// keep their places ahead of it. Kills a palette that reads only the list
+/// this window loaded at startup.
+#[test]
+fn project_switch_offers_a_project_another_window_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let mut here = Editor::new();
+    here.data_dir_override = Some(data.clone());
+    here.recent_projects
+        .push(std::path::PathBuf::from("/proj/used-here"));
+    // Another window records a project the way every window does: a locked
+    // reload-fresh update of the shared file.
+    let (_, (), saved) = crate::project::ProjectList::update(&data, |pl| {
+        pl.touch(
+            std::path::PathBuf::from("/proj/other-window"),
+            "other-window".into(),
+        );
+    });
+    saved.unwrap();
+    here.dispatch_builtin("project-switch");
+    let names: Vec<&str> = here
+        .command_palette
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(names, ["/proj/used-here", "/proj/other-window"]);
+    // Opening it again adds nothing twice.
+    here.dispatch_builtin("project-switch");
+    assert_eq!(here.command_palette.as_ref().unwrap().entries.len(), 2);
+}
+
 #[test]
 fn switch_buffer_recomputes_search_matches() {
     let mut editor = Editor::new();
