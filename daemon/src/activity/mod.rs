@@ -12,9 +12,10 @@
 //! - [`session`]: the daemon's session ids (D4).
 //! - [`coalesce`]: refusals coalesced per window, never dropped (D6).
 //! - [`export`]: the operator's export and the offline verifier (D8).
+//! - [`head`]: the signed heads and their log lines (D7, D13; P2).
 //!
-//! P1a of the build sequence: the HTTPS listener only. Collab sessions, the
-//! KB socket and reconciliation are P1b; signed heads are P2; disposal is P3.
+//! Built: P1a (the HTTPS listener) and P2 (signed heads). Collab sessions,
+//! the KB socket and reconciliation are P1b; disposal is P3.
 //!
 //! @ai-caution: [security] Principle #16: no agent reads or configures this
 //! record. Nothing here is reachable from an editor tool, a Scheme primitive,
@@ -24,6 +25,7 @@ pub mod chain;
 pub mod coalesce;
 pub mod event;
 pub mod export;
+pub mod head;
 pub mod session;
 pub mod store;
 pub mod writer;
@@ -124,6 +126,8 @@ impl ActivitySettings {
             ("refusal_window_secs", self.refusal_window_secs),
             // A session's write spans are closed on a tick of this period.
             ("span_close_secs", self.span_close_secs),
+            // Heads are signed on a tick of this period (D7).
+            ("head_interval_secs", self.head_interval_secs),
         ] {
             if v == 0 {
                 out.push(format!("activity.{name} must be at least 1"));
@@ -211,3 +215,6 @@ mod bench_tests;
 
 #[cfg(test)]
 mod sink_tests;
+
+#[cfg(test)]
+mod head_tests;

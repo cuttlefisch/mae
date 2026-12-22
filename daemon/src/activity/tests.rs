@@ -274,7 +274,7 @@ fn flip_fixture() -> (tempfile::TempDir, std::path::PathBuf, FlipRows) {
     let path = dir.path().join(super::DB_FILE);
     let db = ActivityDb::open(&path).unwrap();
     fill(&db, 0x5eed_0002, 3);
-    export::verify_db(&db).unwrap();
+    export::verify_db(&db, None).unwrap();
     let mut rows = Vec::new();
     db.for_each_row(1, 3, |r| {
         rows.push((r.gseq, r.link, r.body));
@@ -311,7 +311,7 @@ fn assert_flip_fails_verify(
     drop(c);
     let db = ActivityDb::open_read_only(&copy).unwrap();
     assert!(
-        export::verify_db(&db).is_err(),
+        export::verify_db(&db, None).is_err(),
         "byte {i} of {col} at gseq {gseq} flipped and verify passed"
     );
     drop(db);
@@ -332,7 +332,7 @@ fn removing_swapping_or_reordering_rows_fails_verify() {
             .unwrap();
         c.execute(sql).unwrap();
         drop(c);
-        let r = export::verify_db(&ActivityDb::open_read_only(&copy).unwrap());
+        let r = export::verify_db(&ActivityDb::open_read_only(&copy).unwrap(), None);
         assert!(r.is_err(), "{name} passed verify");
     };
     // Not a chain's last row: until P2's heads, a removed tip is not seen.
@@ -374,7 +374,7 @@ fn editing_an_indexed_column_fails_verify_and_export() {
             .unwrap();
         drop(c);
         let db = ActivityDb::open_read_only(&copy).unwrap();
-        match export::verify_db(&db) {
+        match export::verify_db(&db, None) {
             Err(VerifyError::At { gseq: 3, .. }) => {}
             other => panic!("{col}: {other:?}"),
         }
@@ -396,7 +396,7 @@ fn the_triggers_refuse_update_and_unanchored_delete() {
         .is_err());
     assert!(c.execute("DELETE FROM events WHERE gseq = 1").is_err());
     assert_eq!(bodies(&db).len(), 3);
-    export::verify_db(&db).unwrap();
+    export::verify_db(&db, None).unwrap();
 }
 
 /// An operator command appending from another connection while the daemon's
@@ -422,7 +422,7 @@ fn concurrent_appenders_leave_both_chains_linear() {
             n += batch.len() as u64;
             who.append(&batch).unwrap();
         }
-        let v = export::verify_db(&daemon).unwrap();
+        let v = export::verify_db(&daemon, None).unwrap();
         assert_eq!(v.last_gseq, n);
         assert_eq!(v.long_seq + v.short_seq, n);
     }
@@ -525,7 +525,7 @@ fn a_backward_clock_step_is_recorded() {
     assert_eq!(kinds, ["read", "read", "clock_step", "read"]);
     assert_eq!(b[2]["detail"]["latest_at"], super::at_string(T0));
     assert_eq!(b[2]["detail"]["at"], super::at_string(T0 - 5_000_000));
-    assert_eq!(export::verify_db(&db).unwrap().last_gseq, 4);
+    assert_eq!(export::verify_db(&db, None).unwrap().last_gseq, 4);
 }
 
 // --- export -----------------------------------------------------------------
@@ -560,7 +560,7 @@ fn a_filtered_export_verifies_and_holds_only_what_matched() {
         ),
     ] {
         let bytes = export_bytes(&db, &filter, false);
-        let v = export::verify_export(&mut &bytes[..]).unwrap();
+        let v = export::verify_export(&mut &bytes[..], None).unwrap();
         assert_eq!(v.events + v.omitted, 60);
         assert_eq!(v.events > 0, expect_some);
         for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
@@ -671,21 +671,21 @@ fn an_altered_stub_a_missing_line_or_no_proof_fails_verify() {
     let altered = altered.to_string();
     changed[stub] = &altered;
     let joined = changed.join("\n");
-    assert!(export::verify_export(&mut joined.as_bytes()).is_err());
+    assert!(export::verify_export(&mut joined.as_bytes(), None).is_err());
     let mut dropped = lines.clone();
     dropped.remove(stub);
-    assert!(export::verify_export(&mut dropped.join("\n").as_bytes()).is_err());
+    assert!(export::verify_export(&mut dropped.join("\n").as_bytes(), None).is_err());
     let truncated = lines[..lines.len() - 1].join("\n");
     assert!(matches!(
-        export::verify_export(&mut truncated.as_bytes()),
+        export::verify_export(&mut truncated.as_bytes(), None),
         Err(VerifyError::Missing { .. })
     ));
     let no_proof = export_bytes(&db, &filter, true);
     assert!(matches!(
-        export::verify_export(&mut &no_proof[..]),
+        export::verify_export(&mut &no_proof[..], None),
         Err(VerifyError::File(_))
     ));
-    assert!(export::verify_export(&mut text.as_bytes()).is_ok());
+    assert!(export::verify_export(&mut text.as_bytes(), None).is_ok());
 }
 
 // --- coalescing ---------------------------------------------------------------

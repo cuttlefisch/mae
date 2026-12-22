@@ -77,7 +77,8 @@ subcommands:
   backup create <out.tar> | restore <archive.tar> <empty-dir> | verify <restored-dir>
          | install <restored-dir> [--replace] [--accept-mesh-split]
   kb seed|export|member|rename|set-writers|withdraw|restore|anchor|history|review ...
-  activity status [--json] | export [FILTERS] --out <file> | verify [--in <file>]
+  activity status [--json] | export [FILTERS] --out <file> | head
+           | verify [--in <file>] [--key <key>] [--against <head-lines>]
 ";
 
 impl Cli {

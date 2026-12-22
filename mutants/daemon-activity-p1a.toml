@@ -234,8 +234,9 @@ filter = "test(a_writer_failure_fails_health_and_recovers_by_itself)"
 ref = "ADR-120 D13: recovers by itself"
 [[mutant.edit]]
 file = "daemon/src/activity/writer.rs"
-find = '''                shared.recover();'''
-replace = ''''''
+find = '''    shared.recover();
+}'''
+replace = '''}'''
 
 [[mutant]]
 id = "daemon-activity-p1a/abandoned-event-stored-as-ok"

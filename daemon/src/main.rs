@@ -199,6 +199,8 @@ async fn main() {
         Some("backup") => {
             if cli.rest.first().map(String::as_str) == Some("create") {
                 history_cli::sign_before_backup(&config).await;
+                // ADR-120 D7: every backup includes an activity head.
+                activity_cli::sign_before_backup(&config);
             }
             std::process::exit(backup::run(&config, &cli.rest))
         }
