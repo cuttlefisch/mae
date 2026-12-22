@@ -496,3 +496,30 @@ async fn on_a_restored_kb_a_new_node_takes_a_second_authors_edits_once_it_exists
     assert_eq!(daemon.body(), "by alice\nand bob");
     assert_eq!(daemon.state_vector(), bob.state_vector());
 }
+
+/// After a restore, a member whose whole-state update carries another
+/// member's op from before the restore, and none of its own, is told the KB
+/// was restored, naming that op's author.
+#[tokio::test]
+async fn after_a_restore_another_members_earlier_op_is_reported_as_a_restore() {
+    let mut env = kb_of_three().await;
+    let artifact = crate::checkpoint::export_kb(&env.store, KB).await.unwrap();
+    let mut carol = Member::joined(&mut env, "carol").await;
+    let mut bob = Member::joined(&mut env, "bob").await;
+    let update = carol.append("carol");
+    ok(&node_update(&mut env, "carol", NODE, &update).await);
+    bob.doc.apply_update(&update).unwrap();
+
+    crate::checkpoint::import_kb(&env.store, &artifact)
+        .await
+        .unwrap();
+    let body = daemon_node(&env).await.body();
+
+    let r = node_update(&mut env, "bob", NODE, &bob.doc.encode()).await;
+    assert_eq!(error_kind(&r), "epoch_fenced");
+    let msg = &r.error.as_ref().unwrap().message;
+    assert!(msg.contains("restored") && msg.contains("join"), "{msg}");
+    let author = format!("from client {},", carol.doc.client_id());
+    assert!(msg.contains(&author), "{msg}");
+    assert_eq!(daemon_node(&env).await.body(), body, "unchanged");
+}

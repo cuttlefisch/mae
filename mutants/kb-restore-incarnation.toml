@@ -334,3 +334,14 @@ replace = '''        if hash.is_empty() || hex::encode(Sha256::digest(&state)) =
 file = "daemon/src/backup/install.rs"
 find = '''        return Err("nothing is stored for it".into());'''
 replace = '''        return Ok(mae_sync::kb::KbCollectionDoc::new("", ""));'''
+
+[[mutant]]
+id = "kb-restore-incarnation/restore-message-checks-only-the-caller"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(after_a_restore_another_members_earlier_op_is_reported_as_a_restore)"
+ref = "any member's op from before a restore is reported as a restore"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    for member in &members {'''
+replace = '''    for member in [principal] {'''

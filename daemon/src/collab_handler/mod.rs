@@ -1764,11 +1764,13 @@ pub async fn enforce_epoch_fence_with_coll(
         }
     };
     if let Some(stale) = authors.iter().find(|a| **a != c_now) {
-        let message = if from_before_a_restore(doc_store, kb_id, principal, epoch_now, *stale).await
+        let others: Vec<u64> = authors.iter().copied().filter(|a| *a != c_now).collect();
+        let message = if let Some(earlier) =
+            from_before_a_restore(doc_store, kb_id, coll, principal, &others).await
         {
             format!(
                 "KB '{kb_id}' was restored to an earlier state: node '{node_id}' carries an op \
-                 from client {stale}, which authored before the restore (the KB's client ids \
+                 from client {earlier}, which authored before the restore (the KB's client ids \
                  now derive from incarnation {incarnation}); drop this KB's local state, join it \
                  again, and author under the client id derived with the incarnation kb/join \
                  returns"
@@ -1791,23 +1793,47 @@ pub async fn enforce_epoch_fence_with_coll(
     Ok(())
 }
 
-/// Whether `client` is `principal`'s client id at `epoch` under one of the
-/// KB's earlier incarnations: a lineage from before a restore, which only a
-/// new join recovers from, and which the refusal says. Only the message
-/// depends on it; a failed read gives the stale-epoch one.
+/// The first of `clients` that is the client id of the caller or of any member,
+/// each at its current epoch, under one of the KB's earlier incarnations: a
+/// lineage from before a restore, which only a new join recovers from, and
+/// which the refusal says. Only the message depends on it; a failed read of
+/// the incarnations gives the stale-epoch one.
 async fn from_before_a_restore(
     doc_store: &DocStore,
     kb_id: &str,
+    coll: &KbCollectionDoc,
     principal: &str,
-    epoch: u64,
-    client: u64,
-) -> bool {
-    match doc_store.earlier_kb_incarnations(kb_id).await {
-        Ok(earlier) => earlier
-            .into_iter()
-            .any(|inc| derive_kb_client_id_at(principal, epoch, inc) == client),
-        Err(_) => false,
+    clients: &[u64],
+) -> Option<u64> {
+    let earlier = doc_store.earlier_kb_incarnations(kb_id).await.ok()?;
+    if earlier.is_empty() {
+        return None;
     }
+    // Members as `kb_member_epoch` reads them: the signed op-log for an
+    // anchored KB, the collection's member list otherwise.
+    let mut members: std::collections::BTreeSet<String> = coll
+        .member_roles()
+        .into_iter()
+        .map(|m| m.fingerprint)
+        .collect();
+    if let Some(anchor) = signed_membership_anchor(doc_store, kb_id, coll).await {
+        let derived = doc_store
+            .derived_membership(kb_id, coll, &anchor, now_unix())
+            .await;
+        members.extend(derived.members.keys().cloned());
+    }
+    members.insert(coll.owner());
+    members.insert(principal.to_string());
+    let mut ids = std::collections::HashSet::new();
+    for member in &members {
+        let epoch = kb_member_epoch(doc_store, kb_id, coll, member).await;
+        ids.extend(
+            earlier
+                .iter()
+                .map(|inc| derive_kb_client_id_at(member, epoch, *inc)),
+        );
+    }
+    clients.iter().copied().find(|c| ids.contains(c))
 }
 
 /// Membership-smuggling defense (ADR-018): a raw `sync/update` to a collection
