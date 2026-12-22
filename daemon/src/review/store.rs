@@ -162,6 +162,13 @@ pub(crate) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
              INTEGER NOT NULL DEFAULT 0",
         )?;
     }
+    // ADR-124 D5: off, on a KB an earlier release left.
+    if !has_column(conn, "kb_review_policy", "forbid_self_approval")? {
+        conn.execute(
+            "ALTER TABLE kb_review_policy ADD COLUMN forbid_self_approval \
+             INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
     if !has_column(conn, "kb_review_policy", "reauth_max_age_secs")? {
         conn.execute("ALTER TABLE kb_review_policy ADD COLUMN reauth_max_age_secs INTEGER")?;
     }
@@ -304,6 +311,10 @@ pub struct Policy {
     /// B7, C4, E8 (PR-8): every controlled and administrative act needs a
     /// recent second factor.
     pub approval_requires_mfa: bool,
+    /// ADR-124 D5: a hard rule over the soft block. An author, or a revision
+    /// whose authors are unknown, is refused `author_cannot_approve` whatever
+    /// the call acknowledges. Read live at the act, like the other switches.
+    pub forbid_self_approval: bool,
     /// E8: this KB's window, seconds; `None` is the operator's. Never longer
     /// than the operator's, never under 60.
     pub reauth_max_age_secs: Option<u64>,
@@ -350,6 +361,7 @@ impl Default for Policy {
             group_labels: std::collections::BTreeMap::new(),
             approval_requires_rendered_pdf: false,
             approval_requires_mfa: false,
+            forbid_self_approval: false,
             reauth_max_age_secs: None,
             classification_key: None,
             classification_required: false,
@@ -364,8 +376,8 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
         "SELECT review_enabled, in_force_on_approval, required_acts, approval_record,
                 code_prefixes, reviewers, approvers, draft_readers,
                 approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs,
-                group_labels, classification_key, classification_required,
-                classification_lowering_acts, vocabulary_node
+                group_labels, forbid_self_approval, classification_key,
+                classification_required, classification_lowering_acts, vocabulary_node
          FROM kb_review_policy WHERE kb_id = ?1",
     )?;
     stmt.bind((1, kb_id))?;
@@ -391,6 +403,7 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
             .map_err(|_| bad("group_labels"))?,
         approval_requires_rendered_pdf: stmt.read::<i64, _>("approval_requires_rendered_pdf")? != 0,
         approval_requires_mfa: stmt.read::<i64, _>("approval_requires_mfa")? != 0,
+        forbid_self_approval: stmt.read::<i64, _>("forbid_self_approval")? != 0,
         reauth_max_age_secs: stmt
             .read::<Option<i64>, _>("reauth_max_age_secs")?
             .map(|w| u64::try_from(w).map_err(|_| bad("reauth_max_age_secs")))
@@ -411,9 +424,11 @@ pub(crate) fn put_policy(
         "INSERT OR REPLACE INTO kb_review_policy
          (kb_id, review_enabled, in_force_on_approval, required_acts, approval_record, code_prefixes,
           reviewers, approvers, approval_requires_rendered_pdf, approval_requires_mfa,
-          reauth_max_age_secs, draft_readers, group_labels, classification_key,
-          classification_required, classification_lowering_acts, vocabulary_node)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+          reauth_max_age_secs, draft_readers, group_labels, forbid_self_approval,
+          classification_key, classification_required, classification_lowering_acts,
+          vocabulary_node)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18)",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, i64::from(p.review_enabled)))?;
@@ -446,15 +461,16 @@ pub(crate) fn put_policy(
             .expect("strings")
             .as_str(),
     ))?;
-    stmt.bind((14, opt_text(p.classification_key.as_deref())))?;
-    stmt.bind((15, i64::from(p.classification_required)))?;
+    stmt.bind((14, i64::from(p.forbid_self_approval)))?;
+    stmt.bind((15, opt_text(p.classification_key.as_deref())))?;
+    stmt.bind((16, i64::from(p.classification_required)))?;
     stmt.bind((
-        16,
+        17,
         serde_json::to_string(&p.classification_lowering_acts)
             .expect("strings")
             .as_str(),
     ))?;
-    stmt.bind((17, opt_text(p.vocabulary_node.as_deref())))?;
+    stmt.bind((18, opt_text(p.vocabulary_node.as_deref())))?;
     stmt.next()?;
     Ok(())
 }

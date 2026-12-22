@@ -697,6 +697,7 @@ pub(super) async fn policy(
         "approvers": list(&p.approvers),
         "draft_readers": list(&p.draft_readers),
         "approval_requires_mfa": p.approval_requires_mfa,
+        "forbid_self_approval": p.forbid_self_approval,
         "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
         "approval_record": p.approval_record,
         "reauth_max_age_secs": p.reauth_max_age_secs,

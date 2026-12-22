@@ -455,5 +455,5 @@ filter = "test(an_author_approver_puts_a_set_in_force_only_acknowledged)"
 ref = "D3 at entry into force: an author does not put their own set in force unacknowledged"
 [[mutant.edit]]
 file = "daemon/src/review/acts.rs"
-find = '''    let ovr = author_gate(store, &members, who, params).await?;'''
+find = '''    let ovr = author_gate(store, &members, who, g.policy.forbid_self_approval, params).await?;'''
 replace = '''    let ovr = serde_json::Value::Null;'''

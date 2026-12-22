@@ -220,6 +220,9 @@ fn acknowledged(params: &Value, name: &str) -> bool {
 /// record the override: what was acknowledged, for which revisions, and why.
 /// Returns that record, or `null` when nothing needed acknowledging.
 ///
+/// With the KB's `forbid_self_approval` (ADR-124 D5) the soft block is hard:
+/// no acknowledgement applies.
+///
 /// @ai-caution: [security] The soft block keeps "approver is not the author"
 /// as a recorded exception, never a silent one: every override must reach the
 /// signed event chain. Agents and the performer lists stay hard.
@@ -227,6 +230,7 @@ pub(super) async fn author_gate(
     store: &DocStore,
     revs: &[Revision],
     who: &ValidatedPrincipal,
+    forbid_self_approval: bool,
     params: &Value,
 ) -> Result<Value, McpError> {
     let (mut authored, mut unknown) = (Vec::new(), Vec::new());
@@ -236,6 +240,16 @@ pub(super) async fn author_gate(
             Verdict::Unknown => unknown.push(r.revision_id.clone()),
             Verdict::Clear => {}
         }
+    }
+    // ADR-124 D5: under the policy no acknowledgement applies, to an author
+    // or to authors that cannot be established (one may be the approver).
+    if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {
+        return Err(McpError::author_cannot_approve(
+            "this KB's review policy forbids self-approval: an author, or a revision whose \
+             authors cannot be established, cannot be approved by this caller, and no \
+             acknowledgement applies"
+                .into(),
+        ));
     }
     if !authored.is_empty() && !acknowledged(params, "acknowledge_self_approval") {
         return Err(McpError::author_cannot_approve(
@@ -319,7 +333,14 @@ pub(super) async fn act(
             "not on this KB's reviewer list".into(),
         ));
     }
-    let ovr = author_gate(store, std::slice::from_ref(&rev), who, params).await?;
+    let ovr = author_gate(
+        store,
+        std::slice::from_ref(&rev),
+        who,
+        g.policy.forbid_self_approval,
+        params,
+    )
+    .await?;
     let comment = super::optional_str(params, "comment")?.map(str::to_string);
     if let Some(c) = &comment {
         within_bytes("comment", c, MAX_REASON_BYTES)?;
@@ -602,7 +623,7 @@ pub(super) async fn approve(
     let set = completing_set(store, kb_id, &rev).await?;
     let gated_set = set.is_some();
     let checked = set.unwrap_or_else(|| vec![rev.clone()]);
-    let ovr = author_gate(store, &checked, who, params).await?;
+    let ovr = author_gate(store, &checked, who, g.policy.forbid_self_approval, params).await?;
     let signer = signer(store)?;
     let rendered = super::optional_str(params, "rendered_pdf_sha256")?.map(str::to_string);
     let input = ApproveInput {
@@ -695,7 +716,7 @@ pub(super) async fn enter_into_force(
     let satisfied = super::strength::required(store, &g.policy, who)?;
     let now = store.now_ms() as i64;
     let since = effective_at(params, now)?;
-    let ovr = author_gate(store, &members, who, params).await?;
+    let ovr = author_gate(store, &members, who, g.policy.forbid_self_approval, params).await?;
     let signer = signer(store)?;
     let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     flatten(
@@ -767,7 +788,10 @@ pub(super) async fn reject(
             "not on this KB's reviewer or approver list".into(),
         ));
     }
-    let ovr = author_gate(store, std::slice::from_ref(named), who, params).await?;
+    // A rejection stops a document: the safe direction. The KB's
+    // forbid_self_approval binds the acts that approve (ADR-124 D5), never
+    // this one, so a revision whose authors are unknown can always be refused.
+    let ovr = author_gate(store, std::slice::from_ref(named), who, false, params).await?;
     let signer = signer(store)?;
     let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     let at = store.now_ms() as i64;
@@ -844,7 +868,9 @@ pub(super) async fn derogate(
         let last = all.last().map_or("none", |r| r.state.as_str()).to_string();
         return Err(wrong_state(&last, "derogate"));
     };
-    let ovr = author_gate(store, std::slice::from_ref(&current), who, params).await?;
+    // A derogation takes a document out of force: the safe direction, like a
+    // rejection, so the KB's forbid_self_approval does not bind it.
+    let ovr = author_gate(store, std::slice::from_ref(&current), who, false, params).await?;
     let signer = signer(store)?;
     let (kb, actor) = (kb_id.to_string(), super::strength::actor(who, &satisfied));
     flatten(

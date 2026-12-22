@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.337] - 2026-12-22
+
+
+
+
+### Review
+
+- The self-approval flag binds the acts that approve, not reject or derogate ([1a02e01](https://github.com/cuttlefisch/mae/commit/1a02e018afa91e40c73fc0cc79f93866f045410e))
+- Only the self-approval switch needs a person in set_policy ([d9f4b4e](https://github.com/cuttlefisch/mae/commit/d9f4b4eba82584f809d06147f709df4ac72b16a8))
+- Pin the upgrade of a store without the self-approval column ([323a2db](https://github.com/cuttlefisch/mae/commit/323a2db0d6b5672df088bfcacb59b6831926dac9))
+
 ## [0.14.336] - 2026-12-22
 
 
@@ -18,13 +29,17 @@ All notable changes to this project will be documented in this file.
 
 ### Testing
 
-- *(mutants)* Follow the recovery mutant into committed() ([d6a0db1](https://github.com/cuttlefisch/mae/commit/d6a0db16d1b843824a3feba0e60f05bbecd88c47))
 - A watcher wait tells a late event from a lost one ([d3e5ddf](https://github.com/cuttlefisch/mae/commit/d3e5ddf79facfab80384b8dd403568ecf9f173ee))
+- *(mutants)* Follow the recovery mutant into committed() ([d6a0db1](https://github.com/cuttlefisch/mae/commit/d6a0db16d1b843824a3feba0e60f05bbecd88c47))
 
 ### CI
 
 - Every install check can fail ([d6f6d40](https://github.com/cuttlefisch/mae/commit/d6f6d40dac466bcc9fdbae86a590280e8b2dbd6e))
 - A negated command continuing a condition is sound ([2061b28](https://github.com/cuttlefisch/mae/commit/2061b289d362115bca0ce4bebd1924d0d825c5ec))
+
+### Miscellaneous
+
+- Bump version to 0.14.336 ([f22c377](https://github.com/cuttlefisch/mae/commit/f22c3778583c19c4463299b1ae947e9878015679))
 
 ### Activity
 

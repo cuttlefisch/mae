@@ -24,6 +24,7 @@ mod classification_tests;
 mod cross_kb_target_tests;
 mod draft_reader_tests;
 mod fixture_shape_tests;
+mod forbid_self_approval_tests;
 mod freeze_race_tests;
 mod gate_tests;
 mod import_tests;
