@@ -740,6 +740,50 @@ async fn a_head_that_cannot_be_stored_never_fails_the_events() {
     assert_eq!(v.last_head_gseq, Some(v.last_gseq));
 }
 
+/// What the status says of a batch is settled before its request is
+/// answered: a caller that reads the status once its commit returns sees that
+/// batch's head, signed or failed. The writer pauses after each answer here,
+/// so anything left until after it is what the caller misses. Kills a writer
+/// that answers first and counts afterwards (CI saw 2 failed heads of 3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_status_counts_a_batchs_head_before_its_request_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(super::DB_FILE);
+    let id = Arc::new(Identity::generate("daemon"));
+    let rec = ActivityRecord::start_with(
+        &path,
+        settings(3600),
+        SessionKey::generate(),
+        None,
+        SINK_QUEUE_BATCHES,
+        Some(Signing {
+            identity: Arc::clone(&id),
+            lines: Box::new(Captured::default()) as Sink,
+        }),
+    );
+    rec.commit(read_entry()).await.unwrap();
+    let signed_at = rec.status().last_head_age_s;
+    assert!(signed_at.is_some(), "the first batch signs a head");
+    rec.pause_after_answer_for_test(300);
+    let saboteur = ActivityDb::open(&path).unwrap();
+    saboteur
+        .connection()
+        .execute(
+            "CREATE TRIGGER fail BEFORE INSERT ON heads \
+             BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;",
+        )
+        .unwrap();
+    for n in 1..=3 {
+        rec.set_head_due_for_test();
+        rec.commit(read_entry()).await.unwrap();
+        assert_eq!(
+            rec.status().heads_failed,
+            n,
+            "the head of batch {n} is counted when it is answered"
+        );
+    }
+}
+
 /// The heads are append-only, as the events are (D3): an `UPDATE` or a
 /// `DELETE` of a head is refused, so no stray path removes the heads after a
 /// point and leaves the events past it to the chain's word alone. A head may

@@ -183,6 +183,10 @@ struct Shared {
     last_head_us: AtomicI64,
     /// A test's request that the next batch or tick find a head due.
     force_head: AtomicBool,
+    /// A test's pause after a batch is answered, milliseconds: whatever the
+    /// writer still does then is what a caller can read before it happens.
+    #[cfg(test)]
+    pause_after_answer_ms: AtomicU64,
     /// Head lines that could not be written or were dropped (D13). Each head
     /// is still in the record and its export.
     head_lines_lost: AtomicU64,
@@ -527,6 +531,14 @@ impl ActivityRecord {
         self.shared.force_head.store(true, Ordering::SeqCst);
     }
 
+    /// Pause the writer this long after each batch is answered.
+    #[cfg(test)]
+    pub fn pause_after_answer_for_test(&self, ms: u64) {
+        self.shared
+            .pause_after_answer_ms
+            .store(ms, Ordering::SeqCst);
+    }
+
     /// Whether [`Self::set_head_due_for_test`]'s flag is still untaken.
     #[cfg(test)]
     pub fn head_due_pending(&self) -> bool {
@@ -846,7 +858,10 @@ fn commit_batch(
                 if let Some(tx) = sink {
                     hand_to_sink(tx, done.sealed, shared);
                 }
-                answer(shared, batch, true);
+                // The head's outcome is settled before the request is
+                // answered, so a caller that reads the status once its commit
+                // returns sees this batch's head, signed or failed. Handing a
+                // head line to its sink never blocks (a bounded `try_send`).
                 if let Some(h) = heads.as_mut().filter(|_| signer.is_some()) {
                     match head {
                         Ok(head) => {
@@ -863,6 +878,9 @@ fn commit_batch(
                         }
                     }
                 }
+                answer(shared, batch, true);
+                #[cfg(test)]
+                pause_after_answer(shared);
                 return;
             }
             Err(e) if tick_only => {
@@ -879,6 +897,14 @@ fn commit_batch(
                 pause = (pause * 2).min(Duration::from_secs(1));
             }
         }
+    }
+}
+
+#[cfg(test)]
+fn pause_after_answer(shared: &Shared) {
+    let ms = shared.pause_after_answer_ms.load(Ordering::SeqCst);
+    if ms > 0 {
+        std::thread::sleep(Duration::from_millis(ms));
     }
 }
 

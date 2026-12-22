@@ -240,3 +240,17 @@ ref = "a keyed export is never written without its fresh head"
 file = "daemon/src/activity_cli.rs"
 find = '''        Ok((_, Err(e))) if identity.is_some() => {'''
 replace = '''        Ok((_, Err(e))) if false && identity.is_some() => {'''
+
+[[mutant]]
+id = "activity-signed-heads/answer-before-the-head-is-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_status_counts_a_batchs_head_before_its_request_is_answered)"
+ref = "a batch's head is settled in the status before its request is answered"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''                // The head's outcome is settled before the request is'''
+replace = '''                answer(shared, std::mem::take(&mut batch), true);
+                #[cfg(test)]
+                pause_after_answer(shared);
+                // The head's outcome is settled before the request is'''
