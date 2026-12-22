@@ -555,34 +555,37 @@ async fn no_revision_enters_force_with_a_value_outside_its_approved_list() {
                     if a.is_ok() {
                         in_force.insert(page, (rev, list.clone()));
                     } else {
-                        let rq = r["request_id"].as_str().unwrap();
-                        as_(
-                            &env,
-                            &signed_in(&editor, &[], PrincipalKind::Person),
-                            "kb/review.withdraw",
-                            json!({"kb_id": KB, "request_id": rq, "reason": "refused"}),
-                        )
-                        .await
-                        .unwrap();
+                        let w = json!({"kb_id": KB, "request_id": r["request_id"], "reason": "x"});
+                        call(&env, &editor, "kb/review.withdraw", w).await.unwrap();
                     }
                 }
             }
         }
-        for (page, (rev, approved_with)) in &in_force {
-            let shown = marking(&env, page).await;
-            let id = rev.clone();
-            let recorded = env
-                .store
-                .review_read(move |c| crate::review::store::marking(c, &id))
-                .await
-                .unwrap();
-            assert_eq!(shown, json!(recorded), "seed {seed} {page}");
-            if let Some(m) = recorded {
-                assert!(
-                    approved_with.contains(&m.as_str()),
-                    "seed {seed} {page}: {m} not in {approved_with:?}"
-                );
-            }
+        each_in_force_within_its_list(&env, seed, &in_force).await;
+    }
+}
+
+/// K6.7's end state: each page's value in force is the one recorded at its
+/// approval, and in the list approved with it.
+async fn each_in_force_within_its_list(
+    env: &Env,
+    seed: u64,
+    in_force: &HashMap<&str, (String, Vec<&str>)>,
+) {
+    for (page, (rev, approved_with)) in in_force {
+        let shown = marking(env, page).await;
+        let id = rev.clone();
+        let recorded = env
+            .store
+            .review_read(move |c| crate::review::store::marking(c, &id))
+            .await
+            .unwrap();
+        assert_eq!(shown, json!(recorded), "seed {seed} {page}");
+        if let Some(m) = recorded {
+            assert!(
+                approved_with.contains(&m.as_str()),
+                "seed {seed} {page}: {m} not in {approved_with:?}"
+            );
         }
     }
 }

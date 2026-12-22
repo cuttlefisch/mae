@@ -233,6 +233,26 @@ async fn still_plaintext(store: &DocStore, kb_id: &str) -> Result<(), McpError> 
     Ok(())
 }
 
+/// Amendment 7, K2, under the writer: each frozen node's value against the
+/// list approved now, in order, or the first refusal.
+fn frozen_markings(
+    c: &sqlite::Connection,
+    kb_id: &str,
+    frozen: &[Frozen],
+) -> TxnResult<Vec<Option<String>>> {
+    let policy = store::policy(c, kb_id)?;
+    let list = super::classification::approved_list(c, kb_id, &policy)?;
+    let mut markings = Vec::with_capacity(frozen.len());
+    for f in frozen {
+        let props = &f.node.properties;
+        match super::classification::verdict(&policy, list.as_deref(), &f.node.id, props) {
+            Ok(m) => markings.push(m),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+    Ok(Ok(markings))
+}
+
 /// The request's rows and its `request` event, in the caller's transaction.
 /// Re-checks that no node is already open: two requests racing past the
 /// first check are decided here, under the writer, and the loser writes
@@ -248,23 +268,12 @@ fn record_request(
     if let Some((n, s)) = first_open(c, &req.kb_id, &ids)? {
         return Ok(Err(already_open(&n, &s)));
     }
-    let policy = store::policy(c, &req.kb_id)?;
-    // Amendment 7, K2: the frozen content, against the list approved now.
-    let list = super::classification::approved_list(c, &req.kb_id, &policy)?;
-    let mut markings = Vec::with_capacity(frozen.len());
-    for f in &frozen {
-        match super::classification::verdict(
-            &policy,
-            list.as_deref(),
-            &f.node.id,
-            &f.node.properties,
-        ) {
-            Ok(m) => markings.push(m),
-            Err(e) => return Ok(Err(e)),
-        }
-    }
+    let markings = match frozen_markings(c, &req.kb_id, &frozen)? {
+        Ok(m) => m,
+        Err(e) => return Ok(Err(e)),
+    };
     store::insert_request(c, &req)?;
-    let approval_record = policy.approval_record; // E3: when requested
+    let approval_record = store::policy(c, &req.kb_id)?.approval_record; // E3: when requested
     let mut answer = Vec::with_capacity(frozen.len());
     let mut logged = Vec::with_capacity(frozen.len());
     for (i, f) in frozen.into_iter().enumerate() {
