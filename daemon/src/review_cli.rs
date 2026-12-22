@@ -30,7 +30,7 @@ const USAGE: &str = "usage: mae-daemon kb review export --kb-id <id> --out <file
      \x20      mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]\n\
      \x20      mae-daemon kb review set-policy --kb-id <id> (--json <object> | --file <path>)\n\
      set-policy: the object kb/review.set_policy takes (review_enabled, in_force_on_approval,\n\
-     reviewers, approvers, draft_readers, group_labels, …), for a KB this daemon owns; running or\n\
+     reviewers, approvers, draft_readers, group_labels, forbid_self_approval, …), for a KB this daemon owns; running or\n\
      stopped daemon.\n\
      export needs the daemon stopped; verify needs neither the daemon nor its configuration.\n\
      A head file is one exported `head` line, kept where the daemon's key and database do not reach.";

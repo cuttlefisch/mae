@@ -1,0 +1,116 @@
+# ADR-124 D5 / ADR-113: the per-KB `forbid_self_approval` policy. One mutant
+# per guard, each named for the test that must catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_an_author_is_refused_even_acknowledged)"
+ref = "an author is refused under the flag even with the acknowledgement"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+replace = '''    if false && forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/unknown-authors-acknowledged-still-honoured"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_unknown_authors_are_refused_even_acknowledged)"
+ref = "unknown authors are refused under the flag, acknowledged or not"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {'''
+replace = '''    if forbid_self_approval && !authored.is_empty() {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/set-by-agent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "principle 16: an agent, whatever principal it carries, never sets the policy"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if params.get("forbid_self_approval").is_some() {
+        super::acts::person(who)?;
+    }'''
+replace = ''''''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-not-settable"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_entry_into_force_by_an_author_is_refused)"
+ref = "the owner's set_policy stores the flag"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''        ("forbid_self_approval", &mut p.forbid_self_approval),'''
+replace = '''        ("forbid_self_approval_ignored", &mut p.forbid_self_approval),'''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-binds-reject"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_authors)"
+ref = "the flag binds the acts that approve, never a rejection"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let ovr = author_gate(store, std::slice::from_ref(named), who, false, params).await?;'''
+replace = '''    let ovr = author_gate(store, std::slice::from_ref(named), who, g.policy.forbid_self_approval, params).await?;'''
+
+[[mutant]]
+id = "review-forbid-self-approval/flag-binds-derogate"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_the_flag_on_reject_and_derogate_still_go_through_for_unknown_authors)"
+ref = "the flag binds the acts that approve, never a derogation"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, false, params).await?;'''
+replace = '''    let ovr = author_gate(store, std::slice::from_ref(&current), who, g.policy.forbid_self_approval, params).await?;'''
+
+[[mutant]]
+id = "review-forbid-self-approval/guard-only-on-true"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "an agent may neither set nor clear the flag"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if params.get("forbid_self_approval").is_some() {'''
+replace = '''    if params.get("forbid_self_approval") == Some(&serde_json::Value::Bool(true)) {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/guard-on-every-switch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_sets_the_flag_never_an_agent)"
+ref = "the guard covers the flag only; the other switches keep today's rule"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if params.get("forbid_self_approval").is_some() {'''
+replace = '''    if true {'''
+
+[[mutant]]
+id = "review-forbid-self-approval/upgrade-defaults-on"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_store_from_an_earlier_release_upgrades_with_the_switch_off)"
+ref = "a KB an earlier release left starts with the switch off"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''            "ALTER TABLE kb_review_policy ADD COLUMN forbid_self_approval \
+             INTEGER NOT NULL DEFAULT 0",'''
+replace = '''            "ALTER TABLE kb_review_policy ADD COLUMN forbid_self_approval \
+             INTEGER NOT NULL DEFAULT 1",'''
+
+[[mutant]]
+id = "review-forbid-self-approval/switch-not-stored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_store_from_an_earlier_release_upgrades_with_the_switch_off)"
+ref = "the policy writer stores the switch"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''    stmt.bind((14, i64::from(p.forbid_self_approval)))?;'''
+replace = '''    stmt.bind((14, 0_i64))?;'''
