@@ -194,24 +194,31 @@ pub(super) async fn handle_kb_join(
         .and_then(|h| hex::decode(h).ok())
         .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
 
+    // ADR-018 access gate (complete mediation): member → join; non-member
+    // resolved by the KB's join policy (restrictive/invite/permissive).
+    let decision = kb_access(doc_store, &kb_id, auth_principal, KbOp::Join, transport).await;
     // #255: a mesh relay (an authorized peer) may FORWARD its local editor members' pending
     // join requests here, each with the wrap pubkey that member published to it — so the
     // owner can wrap the E2E content key to them on approval (the member can't reach the
-    // owner directly over the mesh). A pending is a self-service request the owner still
-    // explicitly approves, so recording a forwarded one is not privileged. Idempotent: skip
-    // anyone already a member or already pending WITH a wrap key (don't re-broadcast on the
-    // dialer's retry loop).
-    record_forwarded_pending(doc_store, broadcaster, who, &kb_id, params).await;
-
-    // ADR-018 access gate (complete mediation): member → join; non-member
-    // resolved by the KB's join policy (restrictive/invite/permissive).
-    match kb_access(doc_store, &kb_id, auth_principal, KbOp::Join, transport).await {
+    // owner directly over the mesh). Idempotent: skip anyone already a member or already
+    // pending WITH a wrap key (don't re-broadcast on the dialer's retry loop).
+    //
+    // @ai-caution: [access-control] Only from a MEMBER relaying over the MESH, after the
+    // gate: a forwarded request names someone else and carries the wrap key an approval
+    // wraps the content key to, so only a trusted relay may record one.
+    // A relay that joins a permissive KB by this very call is a member once its
+    // auto-join is recorded, and the dialer sends its forwarded requests once per
+    // connection: they are recorded then too, not left for the next reconnect.
+    let over_mesh = matches!(transport, Transport::P2p);
+    let mut relays = over_mesh && matches!(decision, Ok(AccessDecision::Allow));
+    match decision {
         Ok(AccessDecision::Allow) => {}
         Ok(AccessDecision::AllowAutoJoin) => {
             let joiner = (auth_principal, auth_label);
             if let Err(e) = auto_join(doc_store, broadcaster, who, &kb_id, joiner).await {
                 return JsonRpcResponse::error(id, e);
             }
+            relays = over_mesh;
         }
         Ok(AccessDecision::Pending) => {
             if let (Some(principal), Ok(mut coll)) =
@@ -253,8 +260,12 @@ pub(super) async fn handle_kb_join(
         }
         Ok(AccessDecision::Deny(msg)) | Err(msg) => {
             warn!(session = session_id, kb_id = %kb_id, reason = %msg, "kb/join denied");
-            return JsonRpcResponse::error(id, msg.into());
+            return JsonRpcResponse::error(id, stranger_view(msg, auth_principal, &kb_id).into());
         }
+    }
+
+    if relays {
+        record_forwarded_pending(doc_store, broadcaster, who, &kb_id, params).await;
     }
 
     if let Some(answer) = reader_join(
@@ -288,7 +299,8 @@ pub(super) async fn handle_kb_join(
                 _ => RefusalKind::CollectionUnavailable,
             };
             let message = format!("kb not found or failed to read collection: {e}");
-            return JsonRpcResponse::error(id, Refusal::new(kind, message).into());
+            let refusal = stranger_view(Refusal::new(kind, message), auth_principal, &kb_id);
+            return JsonRpcResponse::error(id, refusal.into());
         }
     };
     session_docs.insert(collection_doc.clone());
@@ -1120,4 +1132,17 @@ pub(super) async fn handle_kb_leave(
 
     info!(session = session_id, kb_id = %kb_id, removed_count, "kb/leave: complete");
     JsonRpcResponse::success(id, serde_json::json!({ "kb_id": kb_id, "left": true }))
+}
+
+/// What a join refusal tells a signed-in caller: `kb_not_found` becomes the
+/// same `not_member` a restrictive KB answers (kind, code, message and data),
+/// so a stranger cannot tell a missing KB from one it may not join (#1291 did
+/// the same for `kb/query`). A caller with no identity (the operator) keeps
+/// `kb_not_found`.
+fn stranger_view(refusal: Refusal, principal: Option<&str>, kb_id: &str) -> Refusal {
+    if principal.is_some() && matches!(refusal.kind, RefusalKind::KbNotFound) {
+        Refusal::not_member(format!("not a member of KB '{kb_id}'"))
+    } else {
+        refusal
+    }
 }

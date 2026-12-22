@@ -2175,10 +2175,12 @@ not seed back to itself is refused naming what differs, as above. A new page's f
 collisions with every other path like any other.
 
 Committing the exported tree and running `kb seed --update` on the same KB then records the page's
-path. Because the seed never wrote the page, the update counts it as an edit made outside the seed
-and refuses (`edited_outside_seed`) until you have read the dry run, which lists the page, and give
-its `edits_hash` to `--discard-edits`. The page's own text is what the file holds, so nothing
-changes in it, and its earlier versions stay in its history.
+path, with no `--discard-edits` token: the new revision holds the page exactly, so the update
+discards nothing of it. The same holds for a seeded page edited elsewhere and exported: when the
+committed file holds the edit, the update takes it as it is. An edit the new revision does not hold
+(other text, a property the file lacks) is still refused (`edited_outside_seed`) until you have read
+the dry run and give its `edits_hash`. Only the fields the seed sets by definition are compared
+loosely: the provenance, the creation time and the header shape.
 
 ```bash
 mae-daemon kb export --kb-id notes --out /srv/export --new-pages new

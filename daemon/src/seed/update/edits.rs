@@ -7,6 +7,11 @@
 //! - a node an earlier update removed that this plan brings back: the version
 //!   its document had when it was removed (`kb_seed_removed`). A document the
 //!   seed never wrote is an edit when it is not the plan's content;
+//! - in every case, a node whose document the plan's node would replace
+//!   losing nothing (`plan_already_holds`) is no edit: the text it holds is in
+//!   the new revision already (a page made or edited elsewhere, exported and
+//!   committed), so the update discards nothing of it, and asking for the
+//!   token there would teach an operator to pass it unread;
 //! - while an update is in progress: its own row, the version the node had
 //!   when the update began, or for a node already done, the version the
 //!   update left it at.
@@ -30,7 +35,7 @@ use sha2::{Digest, Sha256};
 use super::super::apply::{
     build_node, refuse, row_from_plan, storage, ApplyError, ApplyRefusalKind,
 };
-use super::super::{node_from_file, split, GitRepo, SeedPlan};
+use super::super::{node_from_file, split, GitRepo, PlannedNode, SeedPlan};
 use super::{read_node, same_content, OutsideEdit};
 use crate::doc_editors::{EditorKind, EditorsSince, InternalWriter};
 use crate::doc_store::DocStore;
@@ -46,7 +51,22 @@ pub(super) async fn fresh(
 ) -> Result<Vec<OutsideEdit>, ApplyError> {
     let mut out = recorded(store, kb_id, &plan.source.repo, rows).await?;
     out.extend(returning(store, kb_id, plan, rows).await?);
-    Ok(out)
+    // What the new revision already holds is not discarded: not an edit.
+    let planned: HashMap<&str, &PlannedNode> =
+        plan.nodes.iter().map(|n| (n.file.id.as_str(), n)).collect();
+    let mut kept = Vec::with_capacity(out.len());
+    for e in out {
+        let held = match planned.get(e.node_id.as_str()) {
+            Some(n) => read_node(store, kb_id, &e.node_id)
+                .await?
+                .is_some_and(|doc| plan_already_holds(&doc, n)),
+            None => false,
+        };
+        if !held {
+            kept.push(e);
+        }
+    }
+    Ok(kept)
 }
 
 /// The edits an update in progress meets. A node not yet done must still be
@@ -361,4 +381,15 @@ fn rebuild(r: &SeedNodeRow, format: &str, bytes: &[u8]) -> Result<KbNodeDoc, Str
     let text = std::str::from_utf8(bytes).map_err(|_| "the blob is not UTF-8".to_string())?;
     let file = split(text).map_err(|_| "the blob no longer splits".to_string())?;
     Ok(node_from_file(&file, r.created_at))
+}
+
+/// Whether writing the plan's node over `doc` loses nothing: every field equal
+/// but the three the seed sets by definition (`source`, `created_at` and
+/// `org_header`), exactly as the export's own check exempts them
+/// (`seed::export`'s `unrepresented`).
+fn plan_already_holds(doc: &KbNodeDoc, n: &PlannedNode) -> bool {
+    let target = build_node(n, &row_from_plan(n));
+    field_diff(&doc.materialize(), &target.materialize())
+        .iter()
+        .all(|c| matches!(c.field, "source" | "created_at" | "org_header"))
 }
