@@ -565,7 +565,7 @@ fn reauth_window(params: &Value, op_max: u64) -> Result<Option<Option<u64>>, Mcp
 
 /// The policy's on/off switches and E8's window, as `params` sets them.
 fn set_switches(p: &mut Policy, params: &Value, op_max: u64) -> Result<(), McpError> {
-    let switches: [(&str, &mut bool); 4] = [
+    let switches: [(&str, &mut bool); 5] = [
         ("review_enabled", &mut p.review_enabled),
         (
             "approval_requires_rendered_pdf",
@@ -573,6 +573,7 @@ fn set_switches(p: &mut Policy, params: &Value, op_max: u64) -> Result<(), McpEr
         ),
         ("approval_requires_mfa", &mut p.approval_requires_mfa),
         ("in_force_on_approval", &mut p.in_force_on_approval),
+        ("forbid_self_approval", &mut p.forbid_self_approval),
     ];
     for (name, field) in switches {
         if let Some(b) = optional_bool(params, name)? {
@@ -680,6 +681,7 @@ fn policy_json(p: &Policy) -> Value {
         "draft_readers": p.draft_readers.iter().map(Performer::to_json).collect::<Vec<_>>(),
         "group_labels": p.group_labels,
         "approval_requires_mfa": p.approval_requires_mfa,
+        "forbid_self_approval": p.forbid_self_approval,
         "approval_requires_rendered_pdf": p.approval_requires_rendered_pdf,
         "approval_record": p.approval_record,
         "reauth_max_age_secs": p.reauth_max_age_secs,
@@ -709,6 +711,13 @@ pub(super) async fn set_policy(
     who: &ValidatedPrincipal,
     params: &Value,
 ) -> Result<Value, McpError> {
+    // Principle 16: the switch that stops self-approval bounds agents, so no
+    // agent sets it either way, whatever principal it carries. The other
+    // switches keep today's rule until ADR-117 D6 (an administrative act is a
+    // person's, with a fresh second factor) is built for this method.
+    if params.get("forbid_self_approval").is_some() {
+        super::acts::person(who)?;
+    }
     let actor = PolicyActor::Person(who.clone());
     change_policy(store, kb_id, &who.principal, actor, params).await
 }
@@ -728,8 +737,9 @@ pub(super) enum PolicyActor {
 /// gate runs as it and answers exactly as for the owner over the listener
 /// (access, role, the E2E refusal, the stored policy), and the parameters go
 /// through the same validation. A KB a person owns is refused: its owner sets
-/// its policy from their session. Requests already open keep the policy
-/// frozen into them, as with the listener's method.
+/// its policy from their session. Requests already open keep the settings
+/// frozen into them (the approval record), as with the listener's method;
+/// `forbid_self_approval` is read live at each act, so a change binds them.
 pub(super) async fn operator_set_policy(
     store: &DocStore,
     kb_id: &str,

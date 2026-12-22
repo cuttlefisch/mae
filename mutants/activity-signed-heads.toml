@@ -1,0 +1,256 @@
+# ADR-120 P2: the activity record's signed heads (D7) and their log lines (D13).
+# A head commits to the global position and both chains' tips, under the
+# daemon's key and D7's domain; a verifier checks it under a key from outside
+# the file, and a kept head shows a re-signed rewrite.
+# Tests: daemon/src/activity/head_tests.rs (--lib).
+
+[[mutant]]
+id = "activity-signed-heads/verify-ignores-the-signature"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_forged_head_fails) | test(a_head_signed_by_another_key_is_refused)"
+ref = "a head opens only under the key the verifier brings"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''        if !key.verify(&message(canonical), sig) {'''
+replace = '''        if false && !key.verify(&message(canonical), sig) {'''
+
+[[mutant]]
+id = "activity-signed-heads/head-omits-its-gseq"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the head names its position in the record"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''            "gseq": self.gseq,'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/head-omits-short"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the head names both chains"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''            "short": tip(&self.short),'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/domain-prefix-dropped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "the signed message is D7's domain then the JCS bytes"
+[[mutant.edit]]
+file = "daemon/src/activity/head.rs"
+find = '''    [HEAD_SIG_DOMAIN, canonical].concat()'''
+replace = '''    canonical.to_vec()'''
+
+[[mutant]]
+id = "activity-signed-heads/interval-default-changed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_head_interval_is_a_setting_with_a_pinned_default)"
+ref = "D11's head_interval_secs default is 10"
+[[mutant.edit]]
+file = "daemon/src/activity/mod.rs"
+find = '''            head_interval_secs: 10,'''
+replace = '''            head_interval_secs: 11,'''
+
+[[mutant]]
+id = "activity-signed-heads/interval-ignored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_writer_signs_at_start_and_at_shutdown_and_not_within_the_interval)"
+ref = "within the interval a batch is not signed"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''    stopping || last_head_us.is_none_or(|last| now_us.saturating_sub(last) >= interval_us)'''
+replace = '''    let _ = (now_us, last_head_us, interval_us, stopping);
+    true'''
+
+[[mutant]]
+id = "activity-signed-heads/kept-head-not-compared"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rewritten_and_re_signed_record_passes_key_and_fails_against_a_kept_head)"
+ref = "a re-signed rewrite fails against a head kept off the host"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''            if &k.entry_hash != prev {'''
+replace = '''            if false && &k.entry_hash != prev {'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_export_carries_the_heads_and_a_filtered_export_still_verifies)"
+ref = "an export ends at a head; a tail no head covers is refused"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                Some(g) if end == End::KeyedExport && g != self.last_gseq => {'''
+replace = '''                Some(g) if false && end == End::KeyedExport && g != self.last_gseq => {'''
+
+[[mutant]]
+id = "activity-signed-heads/head-not-stored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_is_signed_and_verifies)"
+ref = "a signed head is stored in heads, in its transaction"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''        st.bind((3, &signed.sig[..]))?;
+        st.next()?;'''
+replace = '''        st.bind((3, &signed.sig[..]))?;'''
+
+[[mutant]]
+id = "activity-signed-heads/head-failure-fails-the-batch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_that_cannot_be_stored_never_fails_the_events)"
+ref = "a head that cannot be stored is undone alone; the events commit without it"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''            self.conn.execute("RELEASE head")?;
+        }
+        Ok(signed)'''
+replace = '''            self.conn.execute("RELEASE head")?;
+        }
+        signed.map(Ok)'''
+
+[[mutant]]
+id = "activity-signed-heads/failed-head-not-due-again"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_head_that_cannot_be_stored_never_fails_the_events)"
+ref = "after a failed head, the next batch tries again, whatever the interval"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''                            h.last_check_us = None;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/heads-delete-guard-loosened"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_heads_are_append_only)"
+ref = "a head may be deleted only once both chains' anchors have passed it"
+[[mutant.edit]]
+file = "daemon/src/activity/store.rs"
+find = '''WHEN (SELECT count(*) FROM anchors) < 2
+  OR OLD.gseq'''
+replace = '''WHEN OLD.gseq'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-unbounded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unsigned_tail_past_twice_the_interval_is_not_verified)"
+ref = "a stored tail past twice the head interval is not verified"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''    (gap_us > limit_us).then(|| VerifyError::UnsignedTail {'''
+replace = '''    (false && gap_us > limit_us).then(|| VerifyError::UnsignedTail {'''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-exits-as-a-failure"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(verify_exit_codes_tell_a_failure_from_no_verdict) | test(an_unsigned_tail_past_twice_the_interval_is_not_verified)"
+ref = "verify exits 3, not verified, for an unsigned tail; 1 is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''        Err(VerifyError::UnsignedTail { .. }) => NOT_VERIFIED,
+'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/status-omits-head-lines-lost"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_status_reports_what_the_copies_failed_to_write)"
+ref = "activity status reads the head lines lost"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''            "head_lines_lost": self.head_lines_lost,
+'''
+replace = ''''''
+
+[[mutant]]
+id = "activity-signed-heads/unsigned-tail-wins-over-a-kept-head"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kept_head_past_the_record_fails_even_with_an_unsigned_tail)"
+ref = "a failure always wins over not verified: the kept heads are checked before the unsigned tail is returned"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''        for c in Chain::ALL {
+            let i = Self::slot(c);
+            let Some(k) = self.kept[i]'''
+replace = '''        if let Some(e) = unsigned_tail.take() {
+            return Err(e);
+        }
+        for c in Chain::ALL {
+            let i = Self::slot(c);
+            let Some(k) = self.kept[i]'''
+
+[[mutant]]
+id = "activity-signed-heads/keyed-export-need-not-end-at-a-head"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_keyed_export_cut_after_its_last_head_fails)"
+ref = "a keyed export cut after its last head is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                Some(g) if end == End::KeyedExport && g != self.last_gseq => {'''
+replace = '''                Some(g) if false && end == End::KeyedExport && g != self.last_gseq => {'''
+
+[[mutant]]
+id = "activity-signed-heads/keyed-export-with-no-head-is-not-verified"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_keyed_export_cut_after_its_last_head_fails)"
+ref = "a keyed export with every head removed is a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''                None if self.last_gseq > self.floor && end == End::KeyedExport => {'''
+replace = '''                None if self.last_gseq > self.floor && end == End::KeyedExport && false => {'''
+
+[[mutant]]
+id = "activity-signed-heads/every-export-is-keyed"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unkeyed_export_cut_after_its_last_head_is_not_verified)"
+ref = "an export without a key in its header stays not verified, not a failure"
+[[mutant.edit]]
+file = "daemon/src/activity/export.rs"
+find = '''    let end = match header["daemon_key"].is_string() {'''
+replace = '''    let end = match true {'''
+
+[[mutant]]
+id = "activity-signed-heads/export-runs-without-its-fresh-head"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_export_whose_fresh_head_cannot_be_stored_does_not_run)"
+ref = "a keyed export is never written without its fresh head"
+[[mutant.edit]]
+file = "daemon/src/activity_cli.rs"
+find = '''        Ok((_, Err(e))) if identity.is_some() => {'''
+replace = '''        Ok((_, Err(e))) if false && identity.is_some() => {'''
+
+[[mutant]]
+id = "activity-signed-heads/answer-before-the-head-is-counted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_status_counts_a_batchs_head_before_its_request_is_answered)"
+ref = "a batch's head is settled in the status before its request is answered"
+[[mutant.edit]]
+file = "daemon/src/activity/writer.rs"
+find = '''                // The head's outcome is settled before the request is'''
+replace = '''                answer(shared, std::mem::take(&mut batch), true);
+                #[cfg(test)]
+                pause_after_answer(shared);
+                // The head's outcome is settled before the request is'''

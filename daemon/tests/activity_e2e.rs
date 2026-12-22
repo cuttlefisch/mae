@@ -14,6 +14,7 @@ use serde_json::Value;
 
 struct Daemon {
     proc: daemon_harness::Process,
+    root: PathBuf,
     config: PathBuf,
     log: PathBuf,
     collab_dir: PathBuf,
@@ -27,6 +28,11 @@ async fn spawn_with_blocked_record() -> Daemon {
     let root = tmp.path().to_path_buf();
     let collab_dir = root.join("collab");
     std::fs::create_dir_all(collab_dir.join("activity.db")).unwrap();
+    // The key that signs the record's heads (ADR-120 D7), in this test's own
+    // directory: never the contributor's.
+    mae_mcp::identity::Identity::generate("daemon")
+        .save(&root.join("identity"))
+        .unwrap();
     let cert = root.join("oauth.crt");
     let key = root.join("oauth.key");
     let cert_der = daemon_harness::write_self_signed_cert(&cert, &key);
@@ -41,6 +47,9 @@ data_dir = "{root}"
 
 [collab]
 enabled = false
+
+[collab.auth]
+identity_dir = "{root}/identity"
 
 [oauth]
 enabled = true
@@ -84,6 +93,7 @@ commit_timeout_ms = 500
     .await;
     Daemon {
         proc,
+        root,
         config,
         log,
         collab_dir,
@@ -144,6 +154,10 @@ async fn assert_unhealthy(d: &Daemon) {
         "queue_depth",
         "last_commit_age_ms",
         "last_head_age_s",
+        "heads_failed",
+        "head_lines_lost",
+        "json_lines_failed",
+        "json_lines_dropped",
     ] {
         assert!(s.get(k).is_some(), "status lacks {k}: {s}");
     }
@@ -196,14 +210,44 @@ fn assert_export_verifies(d: &Daemon) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let verify = cli(
-        None,
-        &["activity", "verify", "--in", out_file.to_str().unwrap()],
-    );
+    let key = d.root.join("identity/id_ed25519.pub");
+    let key = key.to_str().unwrap();
+    let file = out_file.to_str().unwrap();
+    let verify = cli(None, &["activity", "verify", "--in", file, "--key", key]);
     assert!(
         verify.status.success(),
         "{}",
         String::from_utf8_lossy(&verify.stderr)
+    );
+    // ADR-120 P2: without the key from outside the file, no verdict.
+    let keyless = cli(None, &["activity", "verify", "--in", file]);
+    assert_eq!(keyless.status.code(), Some(2));
+    // The daemon's head lines on stdout (D13), as a collector keeps them,
+    // check the record in place.
+    // The sink writes after the commit is answered: wait for it, bounded.
+    let printed = |log: &str| {
+        log.lines()
+            .any(|l| l.starts_with("{\"mae_activity_head\":1,"))
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !printed(&std::fs::read_to_string(&d.log).unwrap()) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let kept = d.root.join("kept-heads.log");
+    std::fs::copy(&d.log, &kept).unwrap();
+    assert!(
+        printed(&std::fs::read_to_string(&kept).unwrap()),
+        "the daemon printed its head lines"
+    );
+    let against = cli(
+        Some(&d.config),
+        &["activity", "verify", "--against", kept.to_str().unwrap()],
+    );
+    assert!(
+        against.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&against.stdout),
+        String::from_utf8_lossy(&against.stderr)
     );
     let text = std::fs::read_to_string(&out_file).unwrap();
     assert!(
@@ -230,7 +274,17 @@ fn assert_export_verifies(d: &Daemon) {
         ],
     );
     assert!(out.status.success());
-    let verify = cli(None, &["activity", "verify", "--in", np.to_str().unwrap()]);
+    let verify = cli(
+        None,
+        &[
+            "activity",
+            "verify",
+            "--in",
+            np.to_str().unwrap(),
+            "--key",
+            key,
+        ],
+    );
     assert_eq!(verify.status.code(), Some(1));
 }
 

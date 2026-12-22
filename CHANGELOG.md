@@ -2,10 +2,57 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.337] - 2026-12-22
+
+
+
+
+### Review
+
+- The self-approval flag binds the acts that approve, not reject or derogate ([1a02e01](https://github.com/cuttlefisch/mae/commit/1a02e018afa91e40c73fc0cc79f93866f045410e))
+- Only the self-approval switch needs a person in set_policy ([d9f4b4e](https://github.com/cuttlefisch/mae/commit/d9f4b4eba82584f809d06147f709df4ac72b16a8))
+- Pin the upgrade of a store without the self-approval column ([323a2db](https://github.com/cuttlefisch/mae/commit/323a2db0d6b5672df088bfcacb59b6831926dac9))
+
+## [0.14.336] - 2026-12-22
+
+
+
+
+### Features
+
+- *(daemon)* ADR-120 P2, signed heads for the activity record ([19e584d](https://github.com/cuttlefisch/mae/commit/19e584d042a6756a2e66f483b2f80e0276d25600))
+
+### Bug Fixes
+
+- *(daemon)* A head never fails its events; heads append-only; unsigned tail not verified ([428f3d4](https://github.com/cuttlefisch/mae/commit/428f3d42c0bd82d9b4b2b9b8b8c00b716a9b1e43))
+- *(daemon)* A failure wins over not verified; a cut keyed export fails ([baf939d](https://github.com/cuttlefisch/mae/commit/baf939d7fc11d3d0f2963377bac5e25dbc2732a7))
+
+### Testing
+
+- A watcher wait tells a late event from a lost one ([d3e5ddf](https://github.com/cuttlefisch/mae/commit/d3e5ddf79facfab80384b8dd403568ecf9f173ee))
+- *(mutants)* Follow the recovery mutant into committed() ([d6a0db1](https://github.com/cuttlefisch/mae/commit/d6a0db16d1b843824a3feba0e60f05bbecd88c47))
+
+### CI
+
+- Every install check can fail ([d6f6d40](https://github.com/cuttlefisch/mae/commit/d6f6d40dac466bcc9fdbae86a590280e8b2dbd6e))
+- A negated command continuing a condition is sound ([2061b28](https://github.com/cuttlefisch/mae/commit/2061b289d362115bca0ce4bebd1924d0d825c5ec))
+
+### Miscellaneous
+
+- Bump version to 0.14.336 ([f22c377](https://github.com/cuttlefisch/mae/commit/f22c3778583c19c4463299b1ae947e9878015679))
+
+### Activity
+
+- A batch's head is counted before its request is answered ([4c4b217](https://github.com/cuttlefisch/mae/commit/4c4b21783e0b3139b855c699f1a16344cda7cfa9))
+
 ## [0.14.335] - 2026-12-21
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.335 ([fa8db4a](https://github.com/cuttlefisch/mae/commit/fa8db4a68edf0ce3c0abfa7179002ee60e64eee2))
 
 ### Seed
 
