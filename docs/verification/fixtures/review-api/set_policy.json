@@ -38,6 +38,7 @@
             "quality-reviewers": "Quality reviewers"
           },
           "approval_requires_mfa": true,
+          "forbid_self_approval": false,
           "approval_requires_rendered_pdf": false,
           "approval_record": "signed_pdf",
           "reauth_max_age_secs": 300,
@@ -77,6 +78,7 @@
               "quality-reviewers": "Quality reviewers"
             },
             "approval_requires_mfa": true,
+            "forbid_self_approval": false,
             "approval_requires_rendered_pdf": false,
             "approval_record": "signed_pdf",
             "reauth_max_age_secs": 300,
