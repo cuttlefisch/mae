@@ -168,8 +168,9 @@ The file is mode `0600`, owned by the daemon's user.
 
 **Append-only in the database itself.** A trigger refuses every `UPDATE`. A second trigger refuses a
 `DELETE` of any row whose `seq` is past its chain's current anchor, and D9 moves the anchor only in
-the transaction that disposes. Triggers do not stop the operator, who can edit the file; the chain
-makes that visible (D7). They stop a stray code path.
+the transaction that disposes. The `heads` table (D7) has the same two: no `UPDATE`, and a `DELETE`
+only of a head both chains' anchors have passed. Triggers do not stop the operator, who can edit the
+file; the chain makes that visible (D7). They stop a stray code path.
 
 `activity.db` joins the `mae-daemon backup` set as an SQLite source (`VACUUM INTO`).
 
@@ -407,7 +408,14 @@ clean shutdown, and before every export.
   per event cannot.
 - *Precedent:* CloudTrail signs a digest once an hour.
 - *The accepted window:* events younger than the last head are protected by the chain only, for up to
-  one interval plus one batch.
+  one interval plus one batch. `verify --key` on the stored record refuses a longer tail as not
+  verified: once the latest head is more than twice the interval older than the newest of the tail's
+  `at` and the verifier's clock. That tail is what deleting the heads after a point and rewriting the
+  events past it would leave, by someone with the file and no key.
+- *A head never fails its events:* it is derived from them, so a head that cannot be signed or stored
+  is undone alone inside the batch's transaction, the events commit without it, the failure is
+  counted (`heads_failed`) and logged once as `activity_record_head_failed`, and the next batch tries
+  again.
 
 **The honest limit (ADR-116 D4, CT).** Someone with the daemon's key and its files can rewrite the
 record and sign it again. That shows only against a head kept off the host. So:
@@ -572,7 +580,9 @@ status only, as ADR-111 P1 defines it:
 **Status, with the counters.** `mae-daemon activity status [--json]` on the host. Exit 0 healthy, 1
 unhealthy, 2 when it cannot reach the running daemon. `--json` prints one object:
 `{"healthy", "unavailable_total", "queue_depth", "last_commit_age_ms", "last_head_age_s",
-"chains": {"long": {"seq", "entry_hash"}, "short": {"seq", "entry_hash"}}}`. mae-daemon has no
+"heads_failed", "head_lines_lost", "json_lines_failed", "json_lines_dropped",
+"chains": {"long": {"seq", "entry_hash"}, "short": {"seq", "entry_hash"}}}`, the four counters
+counting what a copy of the record (a head, a head line, the JSON-lines stream) failed to write. mae-daemon has no
 metrics endpoint; this command is where the counters are read.
 
 **Log lines.** Through the daemon's ordinary log (stdout): one `ERROR` line with the stable message
@@ -603,6 +613,15 @@ itself.
 against the latest head of each chain that verifies under `--key`. The log host's copy is therefore
 simply the collected lines, one file or a concatenation, in any order. A head with a bad signature
 fails verification; it is never skipped silently.
+
+**Verify's exit codes.** 0 verified under a key; 1 a chain, a row or a head fails, or a kept head
+disagrees; 2 a usage error; 3 nothing failed and the record is still not verified: no key was given,
+or events lie past every signed head beyond D7's window. A failure always wins over not verified: a
+record that ends before a kept head fails (1) even when it also has an unsigned tail. An export made
+with a key ends at a fresh head (D8), so a keyed export cut after its last head, or with no head at
+all, fails (1); `activity export` therefore refuses to write a keyed export whose fresh head cannot
+be signed. An export made without a key, verified with `--key`, stays not verified (3). The header
+is unsigned, so stripping its `daemon_key` turns a 1 into a 3, never into a pass.
 
 ## Consequences
 
