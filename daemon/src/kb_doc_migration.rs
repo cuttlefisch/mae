@@ -1,13 +1,12 @@
 //! ADR-105 Stage 4: migrate legacy `kb:{node_id}` node documents to the scoped
 //! `kbn:{kb_id}:{node_id}` address.
 //!
-//! **This is a data-safety migration, not tidiness.** Stage 2 moved node docs to a
-//! per-KB address, and `is_durable_doc` classifies documents by parsing that
-//! address. A legacy `kb:` name does not parse, so it is classified EPHEMERAL —
-//! and ephemeral docs are evict-and-DELETE, not evict-and-keep (ADR-032 A2). An
-//! existing store carried through the upgrade therefore loses every un-migrated
-//! node the moment the working set fills and the LRU picks one. Running this
-//! before the daemon serves is what stops that.
+//! Stage 2 moved node docs to a per-KB address, and everything that keys on a
+//! node's KB (access, the projector) reads that address. A legacy `kb:`
+//! name is no current address (`is_durable_doc` says no), so its content is
+//! reachable only once it is moved. Idle eviction keeps a legacy document on
+//! disk (`is_legacy_node_doc`), so a node this migration leaves (a failed
+//! lookup, read or write) keeps its only copy and a later run moves it.
 //!
 //! Ownership comes from the `kbc:{kb_id}` manifests, because the legacy name does
 //! not record which KB the node belongs to — that missing scope is the whole
@@ -74,10 +73,10 @@ pub async fn migrate_legacy_node_docs(
     // A legacy node doc is one that begins `kb:` and does NOT parse as a current
     // address. Parsing rather than prefix-matching is deliberate: `kbc:` and
     // `kbn:` also begin with "kb", and `DocAddress` is the one place that knows
-    // the taxonomy (ADR-105 D1).
+    // the taxonomy (ADR-105 D1). The same predicate keeps it through eviction.
     let legacy: Vec<&String> = all
         .iter()
-        .filter(|n| n.starts_with("kb:") && mae_sync::DocAddress::parse(n).is_none())
+        .filter(|n| crate::doc_store::is_legacy_node_doc(n))
         .collect();
     if legacy.is_empty() {
         // Debug, not info: this is the outcome on every start after the first and
@@ -169,8 +168,8 @@ pub async fn migrate_legacy_node_docs(
 async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) -> bool {
     // Never over a node that already exists: its content is the KB's own,
     // while a legacy document's may have come from any client that once
-    // wrote that name. Both are left; the legacy one is evicted, and so
-    // deleted, when idle. This also leaves the duplicate a crash between
+    // wrote that name. Both are left, and stay on disk. This also leaves
+    // the duplicate a crash between
     // the copy and the delete below would make: the copy is the KB's.
     // A failed lookup stops this move too: the node may exist.
     match doc_store.try_has_durable_doc(scoped_name).await {
@@ -214,8 +213,7 @@ async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) ->
 /// than in `main` because the decision IS part of the migration's contract: an
 /// ambiguous node is #718 itself — two tenants' content in one document, with
 /// nothing in the data saying whose — and serving a store in that state is worse
-/// than not serving, because every un-migrated node is one eviction away from
-/// deletion.
+/// than not serving.
 pub async fn run_or_refuse(backend: &dyn StorageBackend, doc_store: &DocStore) -> bool {
     match migrate_legacy_node_docs(backend, doc_store).await {
         Ok(Migration::NothingToDo) => true,
@@ -243,11 +241,9 @@ pub async fn run_or_refuse(backend: &dyn StorageBackend, doc_store: &DocStore) -
 
 /// Bring the doc store up from storage, in the one order that is safe.
 ///
-/// Migration FIRST, then recovery. A legacy `kb:` name does not parse as a current
-/// address, so `is_durable_doc` classifies it ephemeral — and ephemeral documents
-/// are evict-and-DELETE (ADR-032 A2). Warming the store before migrating would put
-/// every un-migrated node one LRU eviction away from being destroyed, during
-/// startup, before anything has served a request.
+/// Migration FIRST, then recovery, so recovery warms each moved node at its KB's
+/// address. A node the migration leaves is recovered under its legacy name, and
+/// idle eviction keeps it on disk for the next run (`is_legacy_node_doc`).
 ///
 /// Returns `false` when the store cannot be migrated safely, in which case the
 /// daemon must not start: an ambiguous node is #718 itself — two tenants' content
@@ -317,19 +313,18 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// The migration's reason for existing, stated as the failure it prevents:
-    /// a legacy name does not parse, so `is_durable_doc` calls it EPHEMERAL, and
-    /// ephemeral docs are evict-and-DELETE rather than evict-and-keep. An
-    /// un-migrated store loses those nodes the first time the LRU picks one.
+    /// A legacy node document is no current address (`is_durable_doc` says no),
+    /// yet idle eviction keeps it on disk: it may be a node's only copy.
     #[tokio::test]
-    async fn a_legacy_node_doc_is_deleted_by_idle_eviction_which_is_why_this_exists() {
+    async fn a_legacy_node_doc_is_kept_on_disk_by_idle_eviction() {
         let (_b, ds) = store();
         seed_legacy_node(&ds, "concept:architecture", "IRREPLACEABLE").await;
         ds.track_client_disconnect("kb:concept:architecture")
             .await
             .unwrap();
+        assert!(!crate::doc_store::is_durable_doc("kb:concept:architecture"));
         ds.evict_idle(0).await;
-        // Gone from disk, not merely from memory.
+        assert!(!ds.has_doc("kb:concept:architecture").await, "not evicted");
         assert_eq!(
             body_of(
                 &ds.encode_state_and_sv_authorized("kb:concept:architecture")
@@ -337,9 +332,8 @@ mod tests {
                     .unwrap()
                     .0
             ),
-            "",
-            "a legacy node doc survived eviction — if this ever passes, re-check \
-             `is_durable_doc`, because the migration's urgency rests on it"
+            "IRREPLACEABLE",
+            "idle eviction deleted a legacy node document from storage"
         );
     }
 
@@ -369,7 +363,7 @@ mod tests {
         );
         assert!(
             !ds.has_durable_doc("kb:concept:architecture").await,
-            "the legacy document was left behind, so the next eviction still deletes it"
+            "the legacy document was left behind after its move"
         );
 
         // ADR-113 D3: the copy carries content, not its authors, so it resets

@@ -1,7 +1,9 @@
 //! The control-socket mesh share treats a collection or node stored on disk as
 //! existing, whether or not it is in memory, and refuses when the lookup fails.
 //! A failed lookup writes nothing, a retry after a failed node write ends with
-//! every node stored, and two concurrent first shares leave one owner.
+//! every node stored, and two concurrent first shares leave one owner. A
+//! listed node that is not stored is merged into, never replaced, so a write
+//! that lands first survives.
 
 use super::*;
 use mae_daemon::doc_editors::{EditStamp, EditorKind, EditorsSince};
@@ -229,13 +231,120 @@ async fn concurrent_first_mesh_shares_leave_one_owner() {
     assert_eq!(collection(&store).await.owner(), first.fingerprint());
 }
 
+/// The re-share of a KB this daemon owns whose listed node is not stored
+/// (its first share's node write failed), on `backend`.
+async fn owned_kb_missing_its_node(backend: &Arc<FaultBackend>, owner: &Identity) {
+    let store = Arc::new(DocStore::new(backend.clone(), 0));
+    backend.fail_node_writes.store(true, Ordering::SeqCst);
+    assert!(share(&store, owner).await.is_err(), "the node write failed");
+    backend.fail_node_writes.store(false, Ordering::SeqCst);
+    let doc = mae_sync::kb_node_doc_name(KB, NODE);
+    assert!(
+        !backend.inner.doc_exists(&doc).await.unwrap(),
+        "precondition: {doc} stored"
+    );
+}
+
+fn body_of(state: &[u8]) -> String {
+    KbNodeDoc::from_bytes(state).unwrap().body()
+}
+
+/// A write to the node that lands between the re-share's lookup of the node
+/// and its store of it survives the re-share, and the node is stored.
+#[tokio::test]
+async fn a_write_landing_during_a_mesh_reshare_survives_it() {
+    let backend = FaultBackend::new();
+    let owner = Identity::generate("daemon");
+    owned_kb_missing_its_node(&backend, &owner).await;
+    let store = Arc::new(DocStore::new(backend.clone(), 0));
+    let (looked_up, write_done) = (
+        Arc::new(tokio::sync::Barrier::new(2)),
+        Arc::new(tokio::sync::Barrier::new(2)),
+    );
+    *backend.node_rendezvous.lock().unwrap() = Some((looked_up.clone(), write_done.clone()));
+    let doc = mae_sync::kb_node_doc_name(KB, NODE);
+    let write = KbNodeDoc::new(NODE, "N", "MEMBER-WRITE", &[]).encode_state();
+    let member = async {
+        let wait = std::time::Duration::from_secs(10);
+        let reached = tokio::time::timeout(wait, looked_up.wait()).await;
+        assert!(reached.is_ok(), "the re-share never looked up the node");
+        let applied = store.apply_update(&doc, &write, None, CONTROL_SOCKET).await;
+        write_done.wait().await;
+        applied
+    };
+    let (reshared, applied) = tokio::join!(share(&store, &owner), member);
+    applied.expect("the member's write");
+    reshared.expect("the re-share");
+    assert!(
+        backend.node_rendezvous.lock().unwrap().is_none(),
+        "precondition: the write did not land between lookup and store"
+    );
+
+    // Two independent lineages of one node: which body shows is the CRDT's
+    // choice. What must hold is that the stored document carries every
+    // operation of the member's write, and of the re-share's state.
+    let cold = Arc::new(DocStore::new(backend.clone(), 0));
+    let stored = cold.encode_state(&doc).await.unwrap();
+    let have = KbNodeDoc::from_bytes(&stored).unwrap().state_vector();
+    let want = KbNodeDoc::from_bytes(&write).unwrap().state_vector();
+    let clocks = mae_sync::compare_state_vectors(&have, &want)
+        .unwrap()
+        .clocks;
+    let missing = |s: &mae_sync::ClockStatus| {
+        matches!(
+            s,
+            mae_sync::ClockStatus::Behind(_) | mae_sync::ClockStatus::RemoteOnly
+        )
+    };
+    assert!(
+        !clocks.iter().any(|(_, s)| missing(s)),
+        "the write was lost: {clocks:?}"
+    );
+    assert!(
+        clocks
+            .iter()
+            .any(|(_, s)| *s == mae_sync::ClockStatus::LocalOnly),
+        "the re-share's state was not stored: {clocks:?}"
+    );
+}
+
+/// A listed node that a member's fetch has brought into memory, empty, but
+/// that is not stored, is stored by the re-share with its content.
+#[tokio::test]
+async fn a_mesh_reshare_stores_a_node_fetched_but_never_stored() {
+    let backend = FaultBackend::new();
+    let owner = Identity::generate("daemon");
+    owned_kb_missing_its_node(&backend, &owner).await;
+    let store = Arc::new(DocStore::new(backend.clone(), 0));
+    let doc = mae_sync::kb_node_doc_name(KB, NODE);
+    // What `kb/node_fetch` does for a listed node.
+    store.encode_state_and_sv_authorized(&doc).await.unwrap();
+    store.track_client_connect(&doc).await.unwrap();
+    assert!(store.has_doc(&doc).await, "precondition: not in memory");
+
+    share(&store, &owner).await.unwrap();
+
+    assert!(
+        backend.inner.doc_exists(&doc).await.unwrap(),
+        "{doc} still not stored"
+    );
+    let cold = Arc::new(DocStore::new(backend.clone(), 0));
+    assert_eq!(body_of(&cold.encode_state(&doc).await.unwrap()), "ORIGINAL");
+}
+
+/// The two meeting points of a node lookup: after it has its answer, and
+/// after the write the test makes there.
+type NodeRendezvous = (Arc<tokio::sync::Barrier>, Arc<tokio::sync::Barrier>);
+
 /// A real SQLite store whose node lookups or node writes can be made to fail,
-/// and whose collection lookups can be made to meet after reading.
+/// whose collection lookups can be made to meet after reading, and whose
+/// next node lookup can be held, once, while a write lands.
 struct FaultBackend {
     inner: SqliteBackend,
     fail_node_lookups: AtomicBool,
     fail_node_writes: AtomicBool,
     rendezvous: std::sync::Mutex<Option<Arc<tokio::sync::Barrier>>>,
+    node_rendezvous: std::sync::Mutex<Option<NodeRendezvous>>,
 }
 
 impl FaultBackend {
@@ -245,6 +354,7 @@ impl FaultBackend {
             fail_node_lookups: AtomicBool::new(false),
             fail_node_writes: AtomicBool::new(false),
             rendezvous: std::sync::Mutex::new(None),
+            node_rendezvous: std::sync::Mutex::new(None),
         })
     }
 }
@@ -277,6 +387,15 @@ impl StorageBackend for FaultBackend {
             // either writes. Bounded: a caller held back elsewhere never arrives.
             let wait = std::time::Duration::from_millis(300);
             let _ = tokio::time::timeout(wait, b.wait()).await;
+        }
+        let held = doc
+            .starts_with("kbn:")
+            .then(|| self.node_rendezvous.lock().unwrap().take());
+        if let Some((looked_up, write_done)) = held.flatten() {
+            // Bounded: a test whose write never comes fails, never hangs.
+            let wait = std::time::Duration::from_secs(10);
+            let _ = tokio::time::timeout(wait, looked_up.wait()).await;
+            let _ = tokio::time::timeout(wait, write_done.wait()).await;
         }
         answer
     }

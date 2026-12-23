@@ -456,6 +456,15 @@ pub(crate) fn is_durable_doc(name: &str) -> bool {
     }
 }
 
+/// Whether `name` is a pre-ADR-105 node document (`kb:<node_id>`), which the
+/// startup migration (`kb_doc_migration`) moves to its KB's address. It is no
+/// current address, so [`is_durable_doc`] says no; it is still a KB node's
+/// content, so idle eviction keeps it on disk, like a durable document, and a
+/// node the migration could not move is moved by a later run.
+pub(crate) fn is_legacy_node_doc(name: &str) -> bool {
+    name.starts_with("kb:") && mae_sync::DocAddress::parse(name).is_none()
+}
+
 impl DocStore {
     /// How the backing store's WAL stands (`daemon/status`): its size, and any
     /// ADR-037 scrub still owed. `None` for a backend with no WAL.
@@ -2347,6 +2356,14 @@ impl DocStore {
         Ok(self.has_doc(name).await || self.storage.doc_exists(name).await?)
     }
 
+    /// Whether storage holds `name` (a snapshot or WAL rows). A document in
+    /// memory that was never written, such as the empty one a member's fetch
+    /// of a listed node brings into memory, is not stored. A failed lookup is
+    /// an error, not an absent document.
+    pub async fn try_is_stored(&self, name: &str) -> Result<bool, StorageError> {
+        self.storage.doc_exists(name).await
+    }
+
     /// Find a document by suffix matching. Returns the full doc name if exactly
     /// one document ends with `/<suffix>` or `:<suffix>`. Returns None if zero
     /// or multiple matches (ambiguous).
@@ -2496,7 +2513,8 @@ impl DocStore {
             drop(doc);
             docs.remove(name);
         }
-        if is_durable_doc(name) {
+        // A legacy node document is kept too: it may be a node's only copy.
+        if is_durable_doc(name) || is_legacy_node_doc(name) {
             debug!(doc = %name, "evict_idle: durable KB doc memory-evicted, retained on disk");
         } else {
             match self.storage.delete_document(name).await {

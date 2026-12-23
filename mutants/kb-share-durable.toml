@@ -71,7 +71,7 @@ ref = "mesh share: a node stored on disk is merged"
 [[mutant.edit]]
 file = "daemon/src/handler.rs"
 find = '''        let stored = doc_store
-            .try_has_durable_doc(&node_doc)
+            .try_is_stored(&node_doc)
             .await'''
 replace = '''        let stored = Ok::<bool, String>(doc_store.has_doc(&node_doc).await)'''
 
@@ -97,7 +97,7 @@ ref = "mesh share: a failed lookup refuses and writes nothing"
 [[mutant.edit]]
 file = "daemon/src/handler.rs"
 find = '''        let stored = doc_store
-            .try_has_durable_doc(&node_doc)
+            .try_is_stored(&node_doc)
             .await'''
 replace = '''        let stored = Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await)'''
 
@@ -195,3 +195,45 @@ find = '''                          "compact_doc: existence lookup failed; compa
                     return Ok(());'''
 replace = '''                          "compact_doc: existence lookup failed; compaction skipped");
                     return Err(e);'''
+
+# A legacy `kb:` node document is kept on disk by idle eviction; a re-share
+# merges a missing node rather than replacing it, deciding "missing" from
+# storage. Tests: src/collab_handler/tests/collab_handler_legacy_node_eviction_tests.rs
+# (--lib) and src/handler_p2p_share_durable_tests.rs (--bin).
+
+[[mutant]]
+id = "kb-share-durable/eviction-deletes-legacy-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_legacy_node_left_by_a_failed)"
+ref = "eviction: a legacy node document stays on disk"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        if is_durable_doc(name) || is_legacy_node_doc(name) {'''
+replace = '''        if is_durable_doc(name) {'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-missing-node-replaced"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_write_landing_during_a_mesh_reshare_survives_it)"
+ref = "mesh re-share: a missing node is merged, never replaced"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''            .apply_update(&node_doc, state, None, CONTROL_SOCKET)
+            .await
+            .map_err(|e| DaemonError::Internal(format!("store node '{node_id}': {e}")))?;'''
+replace = '''            .share_doc(&node_doc, state, CONTROL_SOCKET)
+            .await
+            .map_err(|e| DaemonError::Internal(format!("store node '{node_id}': {e}")))?;'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-node-stored-counts-memory"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_reshare_stores_a_node_fetched_but_never_stored)"
+ref = "mesh re-share: a node in memory but never written is not stored"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''            .try_is_stored(&node_doc)'''
+replace = '''            .try_has_durable_doc(&node_doc)'''

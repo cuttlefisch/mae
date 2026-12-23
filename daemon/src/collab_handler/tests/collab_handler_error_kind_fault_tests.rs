@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) struct ArmedBackend {
     pub(super) inner: SqliteBackend,
     fail_reads: AtomicBool,
-    fail_writes: AtomicBool,
+    pub(super) fail_writes: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
     fail_cuts: AtomicBool,
     /// Fail the existence lookup of collection documents, and of node documents.

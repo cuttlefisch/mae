@@ -1078,13 +1078,15 @@ async fn establish_p2p_share(
         Some((coll, nodes)) => (Some(coll), nodes),
         None => (None, Vec::new()),
     };
-    // Every node is looked up before anything is written, so a failed lookup
-    // writes nothing. A node stored on disk is merged, like one in memory.
+    // Every node is looked up in storage before anything is written, so a
+    // failed lookup writes nothing. A node stored on disk is merged, whether or
+    // not it is in memory; one in memory that was never written (a member's
+    // fetch of a listed node brings it in empty) is not stored.
     let mut node_stored = Vec::with_capacity(node_states.len());
     for (node_id, _) in &node_states {
         let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
         let stored = doc_store
-            .try_has_durable_doc(&node_doc)
+            .try_is_stored(&node_doc)
             .await
             .map_err(|e| DaemonError::Internal(format!("look up node doc: {e}")))?;
         node_stored.push(stored);
@@ -1180,6 +1182,10 @@ async fn establish_p2p_share(
 /// whose document is not stored (`stored`, looked up beforehand). A share that
 /// a failed node write cut short left those out, so a retry ends with every
 /// node. A stored node is never touched (B-12).
+///
+/// Merged into the node document, never replacing it: a write that created
+/// the document after the lookup is kept, and a retry merges the same state
+/// again.
 async fn store_missing_nodes(
     doc_store: &mae_daemon::doc_store::DocStore,
     kb_id: &str,
@@ -1195,9 +1201,9 @@ async fn store_missing_nodes(
         }
         let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
         doc_store
-            .share_doc(&node_doc, state, CONTROL_SOCKET)
+            .apply_update(&node_doc, state, None, CONTROL_SOCKET)
             .await
-            .map_err(|e| DaemonError::Internal(format!("seed node '{node_id}': {e}")))?;
+            .map_err(|e| DaemonError::Internal(format!("store node '{node_id}': {e}")))?;
     }
     Ok(())
 }
