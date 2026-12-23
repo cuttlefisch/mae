@@ -394,13 +394,15 @@ pub(super) async fn act(
 
 /// The acts a lowering adds to `rev` (Amendment 7, K4), judged as `approve`
 /// will judge it; none when its value is refused, which `approve` reports.
-async fn lowering_acts_of(store: &DocStore, rev: &Revision) -> Result<Vec<String>, McpError> {
+pub(super) async fn lowering_acts_of(
+    store: &DocStore,
+    rev: &Revision,
+) -> Result<Vec<String>, McpError> {
     let r = rev.clone();
-    let judged = store
-        .review_read(move |c| super::classification::judge(c, &r))
+    store
+        .review_read(move |c| super::classification::lowering_acts(c, &r))
         .await
-        .map_err(storage_fault)?;
-    Ok(judged.map(|j| j.extra_acts).unwrap_or_default())
+        .map_err(storage_fault)
 }
 
 /// The members of a request still waiting for something, as ids.
@@ -476,6 +478,9 @@ struct ApproveInput {
     /// one.
     rendered: Option<String>,
     requires_rendered: bool,
+    /// The approver is the KB's owner, who alone approves the vocabulary
+    /// node (Amendment 7, K5).
+    owner: bool,
 }
 
 /// The required acts other than `approved` that `acts` lacks, in order, each
@@ -502,6 +507,13 @@ fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<(Revision, 
     if r.state != "in_review" {
         return Ok(Err(wrong_state(&r.state, "approve")));
     }
+    // K5: the list bounds every value, so only the owner approves it.
+    if !i.owner && super::classification::is_vocabulary(&store::policy(c, &i.kb)?, &r.node_id) {
+        return Ok(Err(McpError::role_forbidden(
+            "the vocabulary node's revision is approved by the KB's owner (Amendment 7, K5)".into(),
+            Some("owner"),
+        )));
+    }
     let judged = match super::classification::judge(c, &r)? {
         Ok(j) => j,
         Err(e) => return Ok(Err(e)),
@@ -525,6 +537,32 @@ fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<(Revision, 
     )))
 }
 
+/// Amendment 7, K2 at entry into force: when this approval completes a set
+/// that enters into force with it, every other member's value is checked
+/// again against the list approved now, before anything is written. A value
+/// removed from the list since its approval cannot enter force.
+fn completing_refusal(
+    c: &sqlite::Connection,
+    i: &ApproveInput,
+    r: &Revision,
+) -> Result<Option<McpError>, crate::storage::StorageError> {
+    let on = store::request(c, &i.kb, &r.request_id)?.is_some_and(|q| q.in_force_on_approval);
+    let others: Vec<Revision> = store::request_revisions(c, &r.request_id)?
+        .into_iter()
+        .filter(|m| m.revision_id != i.id)
+        .collect();
+    let completes = on
+        && i.gated_set
+        && r.approval_record != "signed_pdf"
+        && others
+            .iter()
+            .all(|m| m.state == "approved" && m.approval_record != "signed_pdf");
+    if !completes {
+        return Ok(None);
+    }
+    super::classification::entry_refusal(c, &others)
+}
+
 /// `approve`'s write: the revision approved with its number, its act and
 /// event; and, when it completes a set that enters into force on approval
 /// with the act as its record, the whole set in force in the same
@@ -539,6 +577,9 @@ fn record_approval(
         Ok(r) => r,
         Err(e) => return Ok(Err(e)),
     };
+    if let Some(e) = completing_refusal(c, &i, &r)? {
+        return Ok(Err(e));
+    }
     let rendered = match super::attach::approval_binds(c, &i.id, &i.rendered, i.requires_rendered)?
     {
         Ok(b) => b,
@@ -636,6 +677,7 @@ pub(super) async fn approve(
         principal: who.principal.clone(),
         actor: super::strength::actor(who, &satisfied),
         required: g.policy.required_acts.clone(),
+        owner: g.role == mae_sync::kb::Role::Owner,
     };
     let at = store.now_ms() as i64;
     flatten(
@@ -742,6 +784,9 @@ pub(super) async fn enter_into_force(
                         "every member needs its signed PDF before entry into force".into(),
                         no_pdf,
                     )));
+                }
+                if let Some(e) = super::classification::entry_refusal(c, &members)? {
+                    return Ok(Err(e));
                 }
                 let seq = enter_into_force_now(
                     c,

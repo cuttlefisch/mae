@@ -198,6 +198,11 @@ fn record_attach(
             &cur.sha256,
         )));
     }
+    if i.completes.is_some() {
+        if let Some(e) = signed_entry_refusal(c, &i.kb, &r)? {
+            return Ok(Err(e));
+        }
+    }
     let principal = i.who.principal.clone();
     let nonempty = |s: &str| (!s.is_empty()).then(|| s.to_string());
     let payload = json!({ "revision_id": r.revision_id, "kind": i.kind,
@@ -254,6 +259,32 @@ fn state_refusal(r: &Revision, kind: &str) -> Option<McpError> {
         _ => !RENDERED_REFUSED.contains(&r.state.as_str()),
     };
     (!ok).then(|| wrong_state(&r.state, &format!("attach_{kind}")))
+}
+
+/// Amendment 7, K2 at entry into force: when this signed PDF completes its
+/// set, each member's value is checked again against the list approved now,
+/// before anything is written.
+fn signed_entry_refusal(
+    c: &sqlite::Connection,
+    kb: &str,
+    r: &Revision,
+) -> Result<Option<McpError>, StorageError> {
+    let Some(req) = store::request(c, kb, &r.request_id)? else {
+        return Ok(None);
+    };
+    let members = store::request_revisions(c, &r.request_id)?;
+    let others: Vec<Revision> = members
+        .iter()
+        .filter(|m| m.revision_id != r.revision_id)
+        .cloned()
+        .collect();
+    let completes = req.in_force_on_approval
+        && members.iter().all(|m| m.state == "approved")
+        && without_signed_pdf(c, &others)?.is_empty();
+    if !completes {
+        return Ok(None);
+    }
+    super::classification::entry_refusal(c, &members)
 }
 
 /// E3, O19: under `signed_pdf` and `in_force_on_approval`, a set whose every

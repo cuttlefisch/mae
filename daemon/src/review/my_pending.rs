@@ -54,6 +54,8 @@ struct Member {
     rendered: bool,
     /// The frozen source's title; `None` when the source does not verify.
     title: Option<String>,
+    /// The acts a lowering of its value adds (Amendment 7, K4), in review.
+    lowering: Vec<String>,
 }
 
 struct Open {
@@ -244,7 +246,13 @@ fn read_open(c: &sqlite::Connection, kb: &str) -> Result<Vec<Open>, StorageError
                 src.as_deref(),
             )
             .map(|n| n.title);
+            let lowering = if rev.state == "in_review" {
+                super::classification::lowering_acts(c, &rev)?
+            } else {
+                Vec::new()
+            };
             members.push(Member {
+                lowering,
                 acts: store::timed_acts(c, &rev.revision_id)?,
                 signed: super::attach_store::current(c, &rev.revision_id, "signed_pdf")?.is_some(),
                 rendered: super::attach_store::current(c, &rev.revision_id, "rendered_pdf")?
@@ -426,11 +434,13 @@ fn verdict_over<'r>(kb: &Kb<'_>, revs: impl IntoIterator<Item = &'r Revision>) -
     out
 }
 
-/// The required acts other than `approved`, in the policy's order.
-fn before_approval<'k>(kb: &'k Kb<'_>) -> Vec<&'k String> {
-    kb.g.policy
-        .required_acts
+/// The required acts other than `approved`, in the policy's order, then
+/// those a lowering of `m`'s value adds (Amendment 7, K4).
+fn before_approval<'k>(kb: &'k Kb<'_>, m: &'k Member) -> Vec<&'k String> {
+    let required = &kb.g.policy.required_acts;
+    required
         .iter()
+        .chain(m.lowering.iter().filter(|a| !required.contains(a)))
         .filter(|a| *a != "approved")
         .collect()
 }
@@ -447,7 +457,7 @@ fn review_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
     let Some(because) = because(kb, &kb.g.policy.reviewers) else {
         return;
     };
-    let outstanding = before_approval(kb)
+    let outstanding = before_approval(kb, m)
         .into_iter()
         .any(|a| !m.acts.iter().any(|(k, _, _)| k == a));
     if !outstanding {
@@ -488,8 +498,13 @@ fn approve_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
     let Some(because) = because(kb, &kb.g.policy.approvers) else {
         return;
     };
+    // K5: the vocabulary node's revision is the owner's to approve.
+    let vocabulary = super::classification::is_vocabulary(&kb.g.policy, &m.rev.node_id);
+    if vocabulary && kb.g.role != mae_sync::kb::Role::Owner {
+        return;
+    }
     let me = &kb.who.principal;
-    let before = before_approval(kb);
+    let before = before_approval(kb, m);
     // As `approve` counts them: each by someone other than the approver.
     let awaiting = before
         .iter()
@@ -620,7 +635,7 @@ fn outstanding(kb: &Kb<'_>, o: &Open, m: &Member) -> Vec<Value> {
         return vec![due(kb, "publish", &p.approvers, last.filter(|_| ready))];
     }
     let done = |a: &String| m.acts.iter().any(|(k, _, _)| k == a);
-    let before = before_approval(kb);
+    let before = before_approval(kb, m);
     let mut out: Vec<Value> = before
         .iter()
         .filter(|a| !done(a))

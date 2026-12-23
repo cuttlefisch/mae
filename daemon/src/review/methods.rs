@@ -1007,6 +1007,10 @@ pub(super) fn write_policy(
             return Ok(Err(e));
         }
     }
+    // Amendment 7: required with no approved list would refuse every node.
+    if let Err(e) = super::classification::required_needs_list(c, kb, &current, &next)? {
+        return Ok(Err(e));
+    }
     // E8 on the owner's administration, judged on the stored row: switching
     // the requirement off needs it, and so does switching it on (the owner
     // shows they can meet it before it binds them).

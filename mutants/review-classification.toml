@@ -129,3 +129,243 @@ find = '''            conn.execute(format!(
                 "ALTER TABLE kb_review_policy ADD COLUMN {column} {ddl}"
             ))?;'''
 replace = '''            let _ = (column, ddl);'''
+
+# The review findings on the first build (each in
+# daemon/src/review/tests/classification_gap_tests.rs).
+
+[[mutant]]
+id = "review-classification/null-marking-not-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_predecessor_with_no_recorded_value_is_judged_from_its_frozen_source)"
+ref = "K4: a predecessor with no recorded value is read from its frozen source"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''    if let Some(m) = store::marking(c, &prev.revision_id)? {
+        return Ok(Prior::Held(Some(m)));
+    }'''
+replace = '''    if let Some(m) = store::marking(c, &prev.revision_id)? {
+        return Ok(Prior::Held(Some(m)));
+    }
+    if prev.kb_id == rev.kb_id {
+        return Ok(Prior::Held(None));
+    }'''
+
+[[mutant]]
+id = "review-classification/unknown-prior-not-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_predecessor_with_no_recorded_value_is_judged_from_its_frozen_source)"
+ref = "K4: a predecessor whose value cannot be told is judged a lowering"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        Prior::Unknown => true,'''
+replace = '''        Prior::Unknown => false,'''
+
+[[mutant]]
+id = "review-classification/prior-in-force-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_lowering_after_a_derogation_still_needs_the_stricter_policy)"
+ref = "K4: the old value is the one most recently in force, derogated included"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        .find(|r| r.revision_id != rev.revision_id && r.in_force_since.is_some())'''
+replace = '''        .find(|r| r.revision_id != rev.revision_id && r.state == "in_force")'''
+
+[[mutant]]
+id = "review-classification/status-hides-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_lowering_shows_its_extra_act_in_every_queue)"
+ref = "K4: status shows a lowering's extra act"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        Some(r) => super::acts::lowering_acts_of(store, r).await?,'''
+replace = '''        Some(_) => Vec::new(),'''
+
+[[mutant]]
+id = "review-classification/pending-hides-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_lowering_shows_its_extra_act_in_every_queue)"
+ref = "K4: pending shows a lowering's extra act"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''                        super::classification::lowering_acts(c, m)?'''
+replace = '''                        Vec::new()'''
+
+[[mutant]]
+id = "review-classification/my-pending-hides-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_lowering_shows_its_extra_act_in_every_queue)"
+ref = "K4: my_pending offers a lowering's extra act to its reviewers"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''                super::classification::lowering_acts(c, &rev)?'''
+replace = '''                Vec::new()'''
+
+[[mutant]]
+id = "review-classification/entry-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_value_removed_from_the_list_cannot_enter_force)"
+ref = "K2: enter_into_force checks each member's value against the list approved now"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''                if let Some(e) = super::classification::entry_refusal(c, &members)? {
+                    return Ok(Err(e));
+                }
+                let seq = enter_into_force_now('''
+replace = '''                let seq = enter_into_force_now('''
+
+[[mutant]]
+id = "review-classification/signed-entry-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_value_removed_from_the_list_cannot_enter_force)"
+ref = "K2: the signed PDF that completes a set checks each member's value"
+[[mutant.edit]]
+file = "daemon/src/review/attach.rs"
+find = '''        if let Some(e) = signed_entry_refusal(c, &i.kb, &r)? {'''
+replace = '''        if let Some(e) = signed_entry_refusal(c, &i.kb, &r)?.filter(|_| false) {'''
+
+[[mutant]]
+id = "review-classification/set-entry-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_value_removed_from_the_list_cannot_enter_force)"
+ref = "K2: the approval that completes a set checks every other member's value"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if let Some(e) = completing_refusal(c, &i, &r)? {'''
+replace = '''    if let Some(e) = completing_refusal(c, &i, &r)?.filter(|_| false) {'''
+
+[[mutant]]
+id = "review-classification/vocabulary-node-checked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_vocabulary_node_is_exempt_and_required_needs_a_list)"
+ref = "K2: the vocabulary node holds the list and is not checked against it"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''    if is_vocabulary(p, node_id) {'''
+replace = '''    if false && is_vocabulary(p, node_id) {'''
+
+[[mutant]]
+id = "review-classification/required-without-list"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_vocabulary_node_is_exempt_and_required_needs_a_list)"
+ref = "K2: classification_required needs an approved list"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''required_needs_list(c, kb, &current, &next)?'''
+replace = '''required_needs_list(c, kb, &current, &current)?'''
+
+[[mutant]]
+id = "review-classification/doubled-key-deduplicated"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_key_written_twice_is_refused_even_with_one_value)"
+ref = "K1: a key written twice is refused, even with one value"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''    found
+        .into_iter()
+        .map(|(_, v)| v.trim().to_string())
+        .collect()'''
+replace = '''    let mut out: Vec<String> = Vec::new();
+    for (_, v) in found {
+        let v = v.trim().to_string();
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out'''
+
+[[mutant]]
+id = "review-classification/doubled-list-first-taken"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_key_written_twice_is_refused_even_with_one_value)"
+ref = "K1: the vocabulary node's list written twice is refused"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''            many @ [_, _, ..] => Err(violation(&field, &many.join(" | "))),'''
+replace = '''            [_, _, ..] => Ok(None),'''
+
+[[mutant]]
+id = "review-classification/vocabulary-any-approver"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_approves_the_vocabulary_node)"
+ref = "K5: only the KB owner approves the vocabulary node"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''    if !i.owner && super::classification::is_vocabulary('''
+replace = '''    if false && !i.owner && super::classification::is_vocabulary('''
+
+[[mutant]]
+id = "review-classification/my-pending-offers-vocabulary"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(only_the_owner_approves_the_vocabulary_node)"
+ref = "K5: my_pending offers the vocabulary node's approval to the owner only"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''    if vocabulary && kb.g.role != mae_sync::kb::Role::Owner {'''
+replace = '''    if false && vocabulary && kb.g.role != mae_sync::kb::Role::Owner {'''
+
+[[mutant]]
+id = "review-classification/request-writer-recheck-skipped"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_list_replaced_during_the_freeze_is_the_one_request_applies)"
+ref = "K2: request checks the frozen value again under the writer"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''            Ok(m) => markings.push(m),
+            Err(e) => return Ok(Err(e)),'''
+replace = '''            Ok(m) => markings.push(m),
+            Err(_) => markings.push(None),'''
+
+[[mutant]]
+id = "review-classification/agent-may-clear-classification"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_agent_cannot_clear_a_classification_field)"
+ref = "K5, principle #16: an agent naming a field is refused whatever its value"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''        .find(|f| params.get(**f).is_some())'''
+replace = '''        .find(|f| params.get(**f).is_some_and(|v| !v.is_null() && *v != json!(false) && *v != json!([])))'''
+
+[[mutant]]
+id = "review-classification/removal-not-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(dropping_the_value_or_leaving_an_unlisted_one_is_a_lowering)"
+ref = "K4: dropping the value is a lowering"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        (Some(was), Some(now)) => now < was,
+        _ => true,'''
+replace = '''        (Some(was), Some(now)) => now < was,
+        (Some(_), None) if new.is_none() => false,
+        _ => true,'''
+
+[[mutant]]
+id = "review-classification/off-list-prior-not-lowering"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(dropping_the_value_or_leaving_an_unlisted_one_is_a_lowering)"
+ref = "K4: a change from a value the list no longer holds is a lowering"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''        (Some(was), Some(now)) => now < was,
+        _ => true,'''
+replace = '''        (Some(was), Some(now)) => now < was,
+        (None, Some(_)) => false,
+        _ => true,'''

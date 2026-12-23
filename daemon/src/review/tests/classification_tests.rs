@@ -13,12 +13,12 @@ use super::*;
 use crate::oauth_self_issue::PrincipalKind;
 
 /// The vocabulary node (C11): a node of the KB like any other.
-const VOCAB: &str = "n3";
-const KEY: &str = "classification";
+pub(super) const VOCAB: &str = "n3";
+pub(super) const KEY: &str = "classification";
 
 /// Review on with group lists, every approval putting its set in force, and
 /// classification on under `KEY`, its list in `VOCAB`; `extra` on top.
-async fn classified(env: &Env, extra: Value) {
+pub(super) async fn classified(env: &Env, extra: Value) {
     let mut p = json!({"in_force_on_approval": true, "classification_key": KEY,
         "vocabulary_node": VOCAB});
     p.as_object_mut()
@@ -28,7 +28,7 @@ async fn classified(env: &Env, extra: Value) {
 }
 
 /// The node's properties with `key` set to `value`, or removed for `None`.
-fn with_prop(doc: &mut KbNodeDoc, key: &str, value: Option<&str>) -> Vec<u8> {
+pub(super) fn with_prop(doc: &mut KbNodeDoc, key: &str, value: Option<&str>) -> Vec<u8> {
     let mut props: HashMap<String, String> = doc.properties();
     match value {
         Some(v) => props.insert(key.to_string(), v.to_string()),
@@ -38,7 +38,7 @@ fn with_prop(doc: &mut KbNodeDoc, key: &str, value: Option<&str>) -> Vec<u8> {
 }
 
 /// `who` writes `key` on `node` as a CRDT update (a peer's write).
-async fn write(env: &Env, node: &str, who: &str, key: &str, value: Option<&str>) {
+pub(super) async fn write(env: &Env, node: &str, who: &str, key: &str, value: Option<&str>) {
     let (k, v) = (key.to_string(), value.map(str::to_string));
     edit_with(&env.store, KB, node, who, move |d| {
         with_prop(d, &k, v.as_deref())
@@ -47,18 +47,18 @@ async fn write(env: &Env, node: &str, who: &str, key: &str, value: Option<&str>)
 }
 
 /// Request `node` at its current version as the editor.
-async fn submit(env: &Env, node: &str) -> Result<Value, McpError> {
+pub(super) async fn submit(env: &Env, node: &str) -> Result<Value, McpError> {
     request(env, &env.editor, &[node]).await
 }
 
-fn revision_id(r: &Value) -> String {
+pub(super) fn revision_id(r: &Value) -> String {
     r["revisions"][0]["revision_id"]
         .as_str()
         .unwrap()
         .to_string()
 }
 
-async fn approve(env: &Env, revision: &str) -> Result<Value, McpError> {
+pub(super) async fn approve(env: &Env, revision: &str) -> Result<Value, McpError> {
     as_(
         env,
         &approver(env),
@@ -68,16 +68,38 @@ async fn approve(env: &Env, revision: &str) -> Result<Value, McpError> {
     .await
 }
 
-/// Request and approve `node`, which then enters into force.
-async fn publish(env: &Env, node: &str) -> String {
+/// The KB's owner as a person on the approver list: who approves the
+/// vocabulary node (K5).
+pub(super) fn owner_approver(env: &Env) -> ValidatedPrincipal {
+    signed_in(&env.owner, &["approvers"], PrincipalKind::Person)
+}
+
+/// `revision` approved by `who`.
+pub(super) async fn approve_as(
+    env: &Env,
+    who: &ValidatedPrincipal,
+    revision: &str,
+) -> Result<Value, McpError> {
+    let p = json!({"kb_id": KB, "revision_id": revision});
+    as_(env, who, "kb/review.approve", p).await
+}
+
+/// Request and approve `node`, which then enters into force; the vocabulary
+/// node by its owner (K5), any other by a listed approver.
+pub(super) async fn publish(env: &Env, node: &str) -> String {
     let id = revision_id(&submit(env, node).await.unwrap());
-    let a = approve(env, &id).await.unwrap();
+    let a = if node == VOCAB {
+        approve_as(env, &owner_approver(env), &id).await
+    } else {
+        approve(env, &id).await
+    }
+    .unwrap();
     assert_eq!(a["revision_state"], "in_force", "{a}");
     id
 }
 
 /// Draft `list` in the vocabulary node and approve it.
-async fn approve_list(env: &Env, list: &str) {
+pub(super) async fn approve_list(env: &Env, list: &str) {
     write(
         env,
         VOCAB,
@@ -90,7 +112,7 @@ async fn approve_list(env: &Env, list: &str) {
 }
 
 /// `kb/review.in_force`'s `marking` for `node`.
-async fn marking(env: &Env, node: &str) -> Value {
+pub(super) async fn marking(env: &Env, node: &str) -> Value {
     let r = call(env, &env.viewer, "kb/review.in_force", json!({"kb_id": KB}))
         .await
         .unwrap();
@@ -107,7 +129,7 @@ async fn history_len(env: &Env, node: &str) -> usize {
     env.store.history_list(KB, node).await.unwrap().len()
 }
 
-fn refusal(r: Result<Value, McpError>) -> Value {
+pub(super) fn refusal(r: Result<Value, McpError>) -> Value {
     match r {
         Ok(v) => panic!("expected a refusal, got {v}"),
         Err(e) => e.data.as_deref().cloned().unwrap(),
@@ -189,7 +211,7 @@ async fn a_drafted_list_grants_nothing_until_its_revision_is_approved() {
     let all = format!("{KEY}_all");
     for (who, client, list) in [
         (env.editor.clone(), 801, "public internal secret"),
-        (env.owner.clone(), 802, "public internal confidential"),
+        (fp("second-editor"), 802, "public internal confidential"),
     ] {
         let mut d = KbNodeDoc::from_bytes_with_client_id(&base, client).unwrap();
         let u = with_prop(&mut d, &all, Some(list));
@@ -222,7 +244,9 @@ async fn a_drafted_list_grants_nothing_until_its_revision_is_approved() {
             "{v}"
         );
     }
-    approve(&env, &vocab_rev).await.unwrap();
+    approve_as(&env, &owner_approver(&env), &vocab_rev)
+        .await
+        .unwrap();
     let merged = KbNodeDoc::from_bytes(&env.store.encode_state(&name).await.unwrap())
         .unwrap()
         .properties()[&all]
@@ -309,6 +333,12 @@ async fn only_the_owner_as_a_person_sets_the_classification_fields() {
             .unwrap()
             .extend(f.as_object().unwrap().clone());
     }
+    // Required with no approved list would refuse every node: refused.
+    assert_eq!(
+        err_kind(call(&env, &env.owner, "kb/review.set_policy", all.clone()).await),
+        "invalid_params"
+    );
+    all["classification_required"] = json!(false);
     let set = call(&env, &env.owner, "kb/review.set_policy", all)
         .await
         .unwrap();
@@ -323,7 +353,7 @@ async fn only_the_owner_as_a_person_sets_the_classification_fields() {
         ),
         (
             &json!("marking"),
-            &json!(true),
+            &json!(false),
             &json!(["reviewed"]),
             &json!(VOCAB)
         ),
