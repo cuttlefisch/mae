@@ -2,10 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.339] - 2026-12-23
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* Report a restore for any member's op from before it ([e1d9cc9](https://github.com/cuttlefisch/mae/commit/e1d9cc90ff426a8b59e27df2d565ef613e41ed1f))
+
+### Daemon
+
+- Store a per-KB incarnation ([1831b6f](https://github.com/cuttlefisch/mae/commit/1831b6f48baf2e7c57d0cadf87cc54f1ba513388))
+- A checkpoint import gives the KB a new incarnation, the fence derives with it ([7d10721](https://github.com/cuttlefisch/mae/commit/7d107219065c2bf7840c51323d86392c1198a4f6))
+- Backup install gives every KB a new incarnation ([47a9f41](https://github.com/cuttlefisch/mae/commit/47a9f41a59e696700ac2e75f0e70ce9bf14c0108))
+- Restores keep a mesh whole, first writes and installs under the incarnation ([946724b](https://github.com/cuttlefisch/mae/commit/946724b872bffc671bc78a3637a03388d77035f3))
+- An unfinished install keeps its marker, restores fail closed ([8a465e1](https://github.com/cuttlefisch/mae/commit/8a465e1537e7c55a81ab1e9a60188f8b95dde782))
+
+### Mae-sync
+
+- Derive the KB client id with the KB's incarnation ([4dcd89d](https://github.com/cuttlefisch/mae/commit/4dcd89d8a534e727ba357f165da6cf1d70586766))
+- Name the author of every op an update inserts past the base ([932472a](https://github.com/cuttlefisch/mae/commit/932472a4aefb1f4792696c99ad80273bc87a21bd))
+
 ## [0.14.338] - 2026-12-22
 
 
 
+
+### Miscellaneous
+
+- Bump version to 0.14.338 ([c51d53c](https://github.com/cuttlefisch/mae/commit/c51d53c94c89b1a1ec0047499fe9482d56e5f0ba))
 
 ### Project
 
