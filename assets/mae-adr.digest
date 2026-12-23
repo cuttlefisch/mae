@@ -110,7 +110,7 @@ c5c3ef5d387b9b10a89ef3b30a1b57ed03a67c630e45e236c9e5025101d085e4  concept:adr-10
 7542d4d885b1331a2fcd740cbe8e485157e6509c5f0f1de4bb34a771b09dbb7e  concept:adr-110-the-kb-cutover-the-store-is-truth-and-a-kb-has-three-states
 4f1c0d393ac2da51fa5db8375daa0fa68e5ab7c777ea03e90104d268b0d22025  concept:adr-111-remote-clients-reach-the-daemon-over-https-and-prove-identity-at-the-application-layer
 fc5a7e147295e99ab88604d3a2759f3dd1009e8c3a06bb66caffc8722b6efab5  concept:adr-112-one-org-parser-produces-a-lossless-document-tree-every-consumer-derives-from-it
-ba437de9b0a213bfc3f999f2969560897ec99050769b454c821cec3883afcc0f  concept:adr-113-publication-review-readers-see-approved-revisions-writers-keep-a-live-draft
+8b438f0025cc4588c75638eb346c74492f51d7b955eb7e830ebe6e8a8b2f9ef6  concept:adr-113-publication-review-readers-see-approved-revisions-writers-keep-a-live-draft
 2be33b9963c4ee9165193940f0b9e7c55065f21efb8aa9219e5ca3c4b5942409  concept:adr-114-node-kinds-are-an-open-declared-multilingual-vocabulary
 52f41534e0aca6477b586d9e4d448da3fa1f22afa7655bc8e1ccaf410237697b  concept:adr-115-a-kb-s-attachments-live-in-a-per-kb-content-addressed-store-never-in-node-text
 3ede9a16bbe893c341df47f632e83d51a7c6072b1f32384f75464f7fc2480a5a  concept:adr-116-node-version-history-is-complete-attributed-tamper-evident-retained-by-policy-and-rolled-back-through-the-write-path

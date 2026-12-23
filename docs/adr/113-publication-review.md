@@ -1542,8 +1542,9 @@ Each node carries at most one classification value: the node property the KB nam
 `classification_key` (matched without regard to ASCII case, as Org reads property names). The
 permitted values are a per-KB **ordered** list, from least to most restricted, for example
 `public internal restricted`. The order is declared, so a consumer can say "at or below
-`internal`". A node holding the key twice (two spellings of its case) is refused as an undeclared
-value.
+`internal`". A node holding the key twice (two spellings of its case) is refused
+`vocabulary_violation`, even when both spellings hold the same value. A value matches a listed one
+exactly, case-sensitively, after trimming surrounding whitespace: `Internal` is not `internal`.
 
 ### K2. Validation
 
@@ -1559,8 +1560,24 @@ request leaves no frozen version behind (a freeze version no retention prunes, A
 checks the frozen content again in the request's own transaction, so a list approved or replaced in
 between is the one applied; only that race leaves its freeze versions, as plain history, as a
 request that loses a race to another request does. `approve` checks the
-frozen content against the list approved at the moment of approval. With `classification_key`
-unset, classification is off: nothing is checked and `marking` is `null`.
+frozen content against the list approved at the moment of approval.
+
+**Entry into force checks it again.** `enter_into_force`, the signed PDF that completes a set (O19)
+and the approval that completes a set entering into force on approval each check every member's
+frozen value against the list approved at that moment, before anything is written. A value removed
+from the list after its approval cannot enter force: it is refused `vocabulary_violation` (or
+`classification_missing`, with `classification_required` turned on since), and the request is
+withdrawn and its node requested again.
+
+**The vocabulary node is not checked against its own list:** it holds the list, and checking it
+would deadlock a KB whose list is not yet approved. It records no value. K1 still applies to it:
+a vocabulary node holding `<KEY>_ALL` twice is refused `vocabulary_violation` with `field`
+`<key>_all`, and such a revision's list counts for nothing. `set_policy` refuses turning
+`classification_required` on, or keeping it on while the key or `vocabulary_node` changes, while
+the vocabulary node has no approved list: `invalid_params` naming `classification_required`.
+
+With `classification_key` unset, classification is off: nothing is checked and `marking` is
+`null`.
 
 ### K3. Where it lives
 
@@ -1584,21 +1601,30 @@ would make an export or a restore from history lose it.
 - A revision records the value when review is requested, and again at approval, beside the record
   of approval (as E3 stamps `approval_record`). `kb/review.in_force` reports that recorded value as
   `marking`; a later change to the working copy, the key or the list does not rewrite it.
-- **Lowering** the value (a revision whose value sits lower in the approved list than the value of
-  the node's revision in force, or that drops the value, or whose predecessor's value is no longer
-  in the list) is judged against the stricter policy, as C1 judges a changed type: the revision
-  needs every act in `required_acts` and every act in `classification_lowering_acts`. That list is
-  empty by default, so a mislabelled page stays correctable by the ordinary acts; an owner who wants
-  a lowering reviewed sets it. Raising the value needs nothing extra. Only `reviewed` can be named
-  today, since `approved` is always required.
+- **Lowering** the value (a revision whose value sits lower in the approved list than the old value,
+  or that drops the value, or whose old value is no longer in the list) is judged against the
+  stricter policy, as C1 judges a changed type: the revision needs every act in `required_acts` and
+  every act in `classification_lowering_acts`. That list is empty by default, so a mislabelled page
+  stays correctable by the ordinary acts; an owner who wants a lowering reviewed sets it. Raising the
+  value needs nothing extra. Only `reviewed` can be named today, since `approved` is always required.
+  `kb/review.status`, `kb/review.pending` and `kb/review.my_pending` show those acts as waited for.
+- **The old value** is that of the node's revision most recently in force: in force now, or since
+  superseded or derogated, so a derogation followed by a lower value is still a lowering. It is the
+  value recorded for that revision; when none was recorded (it was approved with classification off,
+  or imported), it is the value that revision's frozen source holds under the current key; when that
+  cannot be told (the source does not verify, or holds the key twice), the change counts as a
+  lowering. A node never in force has no old value, so its first revision lowers nothing.
 
 ### K5. Who sets the list and the policy
 
 - **The list** changes only through an approved revision of the vocabulary node (C11). Page
   editors and agents may draft a change in its working copy; it takes effect only when its revision
-  is approved. Per-type policies (C1, PR-9) are not built, so until they are the vocabulary node is
-  approved under the KB-wide policy (C1's rule for a type with no entry): by the KB's listed
-  approvers, under D3's rules. C11's owner-approved vocabulary type arrives with PR-9.
+  is approved. Per-type policies (C1, PR-9) are not built, so until they are the vocabulary node's
+  revision is approved by **the KB's owner only**, as a person on the approver list, under D3's other
+  rules; any other approver is refused `role_forbidden`, and `kb/review.my_pending` offers it to the
+  owner only. On a KB the daemon owns no person is the owner, so its list cannot be approved over the
+  listener until PR-9 says who approves a vocabulary there. C11's owner-approved vocabulary type
+  arrives with PR-9.
 - **The policy fields** are set through `kb/review.set_policy`, by the owner only, under E8's
   second factor where the KB requires one, never by an agent: a call naming any of them from a
   principal that is not a person is refused `agent_forbidden`, the owner's own agent included
@@ -1644,6 +1670,16 @@ Each is shown to fail with its check disabled (a declared mutant, `mutants/revie
    byte with the value in it.
 7. Property test: random sequences of value changes, list changes and approvals never leave a
    revision in force holding a value outside the list approved at its approval.
+8. The old value: a predecessor approved with classification off is read from its frozen source,
+   and one whose value cannot be told counts as a lowering; a derogation followed by a lower value
+   is a lowering; so are dropping the value and leaving a value the list no longer holds.
+9. A lowering's extra act shows in `status`, `pending` and `my_pending`.
+10. A value removed from the list after approval cannot enter force, by any of the three paths.
+11. The vocabulary node is exempt, and `classification_required` is refused before a list is
+    approved; a key, or the vocabulary node's list, written twice is refused.
+12. Only the owner approves the vocabulary node; an agent naming any classification field is
+    refused whatever the value (`null`, `false`, `[]`); a list replaced while a request is being
+    frozen is the one the request applies.
 
 A store from an earlier release opens with the new columns at their defaults: classification off.
 
