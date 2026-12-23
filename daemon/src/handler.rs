@@ -1065,7 +1065,12 @@ async fn establish_p2p_share(
         Ok(())
     }
 
-    if doc_store.has_doc(&collection_doc).await {
+    // A KB stored on disk exists, whether or not it is in memory.
+    let exists = doc_store
+        .try_has_durable_doc(&collection_doc)
+        .await
+        .map_err(|e| DaemonError::Internal(format!("look up collection doc: {e}")))?;
+    if exists {
         // Existing collection (B-12: never clobber daemon-side membership or nodes)
         // — widen transport to include the mesh + optionally adjust the join policy.
         let (state_bytes, _sv) = doc_store
@@ -1136,7 +1141,12 @@ async fn establish_p2p_share(
         // manifest. Same naming + encoding as the TCP `kb/share` path.
         for (node_id, state) in &node_states {
             let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
-            let res = if doc_store.has_doc(&node_doc).await {
+            // A node stored on disk is merged, like one in memory.
+            let exists = doc_store
+                .try_has_durable_doc(&node_doc)
+                .await
+                .map_err(|e| DaemonError::Internal(format!("look up node doc: {e}")))?;
+            let res = if exists {
                 doc_store
                     .apply_update(&node_doc, state, None, CONTROL_SOCKET)
                     .await
@@ -1262,6 +1272,10 @@ async fn daemon_status(state: &Arc<Mutex<DaemonState>>) -> Result<Value, DaemonE
         "storage": storage,
     }))
 }
+
+#[cfg(test)]
+#[path = "handler_p2p_share_durable_tests.rs"]
+mod p2p_share_durable_tests;
 
 #[cfg(test)]
 mod tests {

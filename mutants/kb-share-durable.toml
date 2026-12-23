@@ -45,3 +45,69 @@ ref = "kb/share: a failed lookup refuses"
 file = "daemon/src/collab_handler/kb_content.rs"
 find = '''            let exists = match doc_store.try_has_durable_doc(&node_doc).await {'''
 replace = '''            let exists = match Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await) {'''
+
+# The control-socket mesh share. Tests: src/handler_p2p_share_durable_tests.rs
+# (--bin).
+
+[[mutant]]
+id = "kb-share-durable/mesh-collection-memory-only"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_reshare_of_an_evicted_collection_keeps_its_membership)"
+ref = "mesh share: a collection stored on disk exists"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''    let exists = doc_store
+        .try_has_durable_doc(&collection_doc)
+        .await'''
+replace = '''    let exists = Ok::<bool, String>(doc_store.has_doc(&collection_doc).await)'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-node-memory-only"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_share_merges_an_evicted_node)"
+ref = "mesh share: a node stored on disk is merged"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''            let exists = doc_store
+                .try_has_durable_doc(&node_doc)
+                .await'''
+replace = '''            let exists = Ok::<bool, String>(doc_store.has_doc(&node_doc).await)'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-collection-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_share_refuses_when_the_collection_lookup_fails)"
+ref = "mesh share: a failed lookup refuses"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''    let exists = doc_store
+        .try_has_durable_doc(&collection_doc)
+        .await'''
+replace = '''    let exists = Ok::<bool, String>(doc_store.has_durable_doc(&collection_doc).await)'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-node-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_share_refuses_when_a_node_lookup_fails)"
+ref = "mesh share: a failed lookup refuses"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''            let exists = doc_store
+                .try_has_durable_doc(&node_doc)
+                .await'''
+replace = '''            let exists = Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await)'''
+
+[[mutant]]
+id = "kb-share-durable/step-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(doc_exists_reports_a_failed_read)"
+ref = "a failed lookup is an error, not an absent document"
+[[mutant.edit]]
+file = "daemon/src/storage.rs"
+find = '''        Ok(matches!(stmt.next()?, sqlite::State::Row))'''
+replace = '''        Ok(matches!(stmt.next(), Ok(sqlite::State::Row)))'''
