@@ -114,3 +114,14 @@ ref = "the policy writer stores the switch"
 file = "daemon/src/review/store.rs"
 find = '''    stmt.bind((14, i64::from(p.forbid_self_approval)))?;'''
 replace = '''    stmt.bind((14, 0_i64))?;'''
+
+[[mutant]]
+id = "review-forbid-self-approval/list-offers-the-override"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(with_self_approval_forbidden_an_author_is_offered_no_acknowledgement)"
+ref = "with self-approval forbidden, the pending list offers no acknowledgement"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''                (!self.forbid).then_some("acknowledge_self_approval"),'''
+replace = '''                Some("acknowledge_self_approval"),'''
