@@ -1,0 +1,347 @@
+# A KB's incarnation: replaced by every restore of the KB's stored documents
+# (`checkpoint::import_kb`, `backup install`), folded into every member's
+# client id (`derive_kb_client_id_at`), compared by the write fence, and
+# reported by `kb/join`. Tests: mae-sync kb::tests::client_id_incarnation_tests,
+# daemon collab_handler_incarnation_tests, collab_handler_error_kind_fault_tests,
+# checkpoint::rollback_tests and
+# doc_store::incarnation::tests (lib), tests::backup_tests (bin) and the
+# backup_cli_e2e integration test.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-restore-incarnation/import-keeps-incarnation"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_fences_every_earlier_lineage_and_members_that_join_again_converge)"
+ref = "a checkpoint import gives the KB a new incarnation"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    doc_store
+        .rotate_kb_incarnation(
+            &cp.kb_id,
+            crate::doc_editors::InternalWriter::CheckpointRestore.as_str(),
+            &format!("checkpoint restore {}", cp.content_hash),
+        )
+        .await
+        .map_err(|e| format!("replace the incarnation of '{}': {e}", cp.kb_id))?;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-ignores-incarnation"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_fences_every_earlier_lineage_and_members_that_join_again_converge)"
+ref = "the fence expects the client id derived with the KB's incarnation"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    let c_now = derive_kb_client_id_at(principal, epoch_now, incarnation);'''
+replace = '''    let c_now = derive_kb_client_id_at(principal, epoch_now, 0);'''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-reads-a-failure-as-zero"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unreadable_incarnation_refuses_writes_and_joins)"
+ref = "an unreadable incarnation refuses the write"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    let incarnation = doc_store.kb_incarnation(kb_id).await.map_err(|e| {
+        Refusal::internal(format!("incarnation lookup failed for KB '{kb_id}': {e}"))
+    })?;'''
+replace = '''    let incarnation = doc_store.kb_incarnation(kb_id).await.unwrap_or(0);'''
+
+[[mutant]]
+id = "kb-restore-incarnation/derivation-ignores-incarnation"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(every_other_incarnation_gives_a_different_valid_client_id)"
+ref = "a non-zero incarnation gives a different client id"
+[[mutant.edit]]
+file = "shared/sync/src/kb/mod.rs"
+find = '''    if incarnation != 0 {
+        mix(&incarnation.to_le_bytes());
+    }'''
+replace = '''    let _ = incarnation;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/derivation-ignores-incarnation-daemon"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_fences_every_earlier_lineage_and_members_that_join_again_converge)"
+ref = "after a restore no (client id, clock) pair names two different ops"
+[[mutant.edit]]
+file = "shared/sync/src/kb/mod.rs"
+find = '''    if incarnation != 0 {
+        mix(&incarnation.to_le_bytes());
+    }'''
+replace = '''    let _ = incarnation;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/derivation-changes-at-zero"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(incarnation_zero_is_the_client_id_every_peer_derives_today)"
+ref = "incarnation 0 derives today's client id"
+[[mutant.edit]]
+file = "shared/sync/src/kb/mod.rs"
+find = '''    if incarnation != 0 {
+        mix(&incarnation.to_le_bytes());
+    }'''
+replace = '''    mix(&incarnation.to_le_bytes());'''
+
+[[mutant]]
+id = "kb-restore-incarnation/pending-ops-unattributed"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(the_author_of_ops_the_base_cannot_integrate_is_still_named)"
+ref = "an op that cannot integrate is still its author's"
+[[mutant.edit]]
+file = "shared/sync/src/kb/mod.rs"
+find = '''        if ranges.iter().any(|r| r.end > known) {'''
+replace = '''        if ranges.iter().any(|r| r.end > known) && false {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/pending-ops-unattributed-daemon"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_restore_fences_every_earlier_lineage_and_members_that_join_again_converge)"
+ref = "after a restore only the current client id's ops are accepted, pending ones included"
+[[mutant.edit]]
+file = "shared/sync/src/kb/mod.rs"
+find = '''        if ranges.iter().any(|r| r.end > known) {'''
+replace = '''        if ranges.iter().any(|r| r.end > known) && false {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-does-not-bin"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_added_after_the_checkpoint_goes_to_the_bin_on_import)"
+ref = "ADR-125: a node absent from the artefact is unlisted into the bin"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''        stamp.bin = bin;'''
+replace = '''        stamp.bin = Default::default();
+        let _ = bin;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-merges-the-collection"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_added_after_the_checkpoint_goes_to_the_bin_on_import)"
+ref = "the import replaces the collection, so absent nodes leave the list"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    doc_store
+        .restore_doc(
+            &format!("kbc:{}", cp.kb_id),
+            &cp.collection_state,'''
+replace = '''    doc_store
+        .apply_update(
+            &format!("kbc:{}", cp.kb_id),
+            &cp.collection_state,
+            None,'''
+
+[[mutant]]
+id = "kb-restore-incarnation/join-omits-incarnation"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(kb_join_reports_the_incarnation_as_a_decimal_string)"
+ref = "kb/join reports the incarnation"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''        "incarnation": incarnation,
+'''
+replace = '''        "incarnation_omitted": incarnation,
+'''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-keeps-incarnations"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_gives_every_kb_in_the_collab_store_a_new_incarnation)"
+ref = "backup install gives every KB a new incarnation"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    new_incarnations(&paths.collab_data_dir.join("state.db"))?;'''
+replace = '''    let _ = new_incarnations;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-restores-a-mesh-kb"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_exposed_over_the_mesh_is_not_restored_and_nothing_changes)"
+ref = "a checkpoint import refuses a KB exposed over the P2P mesh and changes nothing"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    refuse_mesh_exposed(doc_store, &cp).await?;
+'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-ignores-mesh"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_holding_a_mesh_shared_kb_installs_only_with_accept_mesh_split)"
+ref = "backup install refuses a mesh-shared KB without --accept-mesh-split"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    refuse_mesh_split(dir, &m, opts.accept_mesh_split)?;'''
+replace = '''    let _ = refuse_mesh_split;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-accepts-any-first-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(after_a_restore_a_first_write_to_a_node_without_a_document_needs_the_current_client_id)"
+ref = "after a restore a first write to a node without a document needs the current client id"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 => {'''
+replace = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 || true => {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/fence-checks-first-writes-never-restored"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_never_restored_accepts_a_first_write_to_a_node_without_a_document_as_before)"
+ref = "a KB never restored keeps its first-write rule"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 => {'''
+replace = '''        Err(crate::storage::StorageError::DurableDocMissing(_)) if incarnation == 0 && false => {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-writes-no-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_install_stopped_after_the_files_leaves_its_marker_and_the_daemon_refuses_to_start)"
+ref = "an install keeps its marker until every KB has a new incarnation"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    write_marker(&marker, dir)?;'''
+replace = '''    let _ = write_marker;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/start-ignores-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_marker_in_the_collab_directory_refuses_startup)"
+ref = "the daemon refuses to start while an install's marker is there"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''    match marker.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),'''
+replace = '''    match marker.symlink_metadata() {
+        _ if true => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),'''
+
+[[mutant]]
+id = "kb-restore-incarnation/install-undo-drops-an-earlier-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_failed_install_over_an_unfinished_one_keeps_the_marker)"
+ref = "an undone install keeps the marker an earlier unfinished install left"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if undo.is_empty() && !unfinished_before {'''
+replace = '''        if undo.is_empty() {'''
+
+[[mutant]]
+id = "kb-restore-incarnation/subcommands-skip-the-marker"
+runner = "daemon"
+targets = ["--test", "backup_cli_e2e"]
+filter = "test(an_unfinished_install_refuses_every_subcommand_that_writes_the_store)"
+ref = "a subcommand that writes the collab store exits 65 while an install is unfinished"
+[[mutant.edit]]
+file = "daemon/src/main.rs"
+find = '''    if writes_the_collab_store(cli.subcommand.as_deref(), &cli.rest) {
+        exit_if_install_incomplete(&config);
+    }'''
+replace = '''    let _ = writes_the_collab_store;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/store-opener-skips-the-marker"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(restore_refuses_while_an_install_is_unfinished_and_changes_nothing)"
+ref = "the offline store opener refuses while an install is unfinished"
+[[mutant.edit]]
+file = "daemon/src/seed_apply_cli.rs"
+find = '''    crate::backup::refuse_start_after_incomplete_install(config)?;
+    let dir = config.resolve_collab_data_dir();'''
+replace = '''    let dir = config.resolve_collab_data_dir();'''
+
+[[mutant]]
+id = "kb-restore-incarnation/import-reads-a-storage-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_checkpoint_import_that_cannot_read_the_stored_collection_refuses)"
+ref = "a restore that cannot tell whether the store holds the collection refuses"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''    let held = doc_store.try_has_durable_doc(&name).await.map_err(|e| {
+        refused(format!(
+            "cannot tell whether the store holds the collection of '{kb}': {e}"
+        ))
+    })?;'''
+replace = '''    let held = doc_store.has_durable_doc(&name).await;'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unknown-policy-reads-as-hub-install"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_with_an_unknown_transport_policy_installs_only_with_accept_mesh_split)"
+ref = "an install refuses a transport policy this daemon does not know"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''        Err(v) => Some(format!(
+            "transport policy '{v}', a value this daemon does not know"
+        )),'''
+replace = '''        Err(_) => None,'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unknown-policy-reads-as-hub-restore"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_kb_whose_transport_policy_is_unknown_is_not_restored)"
+ref = "a restore refuses a transport policy this daemon does not know"
+[[mutant.edit]]
+file = "daemon/src/checkpoint.rs"
+find = '''        Err(v) => Some(format!(
+            "transport policy '{v}', a value this daemon does not know"
+        )),'''
+replace = '''        Err(_) => None,'''
+
+[[mutant]]
+id = "kb-restore-incarnation/unverifiable-collection-reads-as-hub"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_backup_with_an_unverifiable_collection_installs_only_with_accept_mesh_split)"
+ref = "an install refuses a collection whose snapshot does not match its hash"
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        if !hash.is_empty() && hex::encode(Sha256::digest(&state)) != hash {
+            return Err("its snapshot does not match its recorded hash".into());
+        }
+        updates.push(state);
+        cutoff = wal_id;'''
+replace = '''        if hash.is_empty() || hex::encode(Sha256::digest(&state)) == hash {
+            updates.push(state);
+            cutoff = wal_id;
+        }'''
+[[mutant.edit]]
+file = "daemon/src/backup/install.rs"
+find = '''        return Err("nothing is stored for it".into());'''
+replace = '''        return Ok(mae_sync::kb::KbCollectionDoc::new("", ""));'''
+
+[[mutant]]
+id = "kb-restore-incarnation/restore-message-checks-only-the-caller"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(after_a_restore_another_members_earlier_op_is_reported_as_a_restore)"
+ref = "any member's op from before a restore is reported as a restore"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    for member in &members {'''
+replace = '''    for member in [principal] {'''

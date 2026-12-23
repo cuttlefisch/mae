@@ -328,3 +328,111 @@ fn installs_into_a_second_instance(dir: &Path) {
         "an install never overwrites without --replace"
     );
 }
+
+/// Every file under `dir`, relative, with its bytes, sorted.
+fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let bytes = std::fs::read(&p).unwrap();
+                out.push((p.strip_prefix(dir).unwrap().to_path_buf(), bytes));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// While a `backup install`'s marker is in the collab directory, every
+/// subcommand that opens the collab store to write it exits 65, as serving
+/// does, names the marker and changes nothing; `backup install` itself,
+/// `doctor` (read-only) and `--check-config` are not refused by it. With the
+/// marker gone, the same `restore` goes through.
+#[test]
+fn an_unfinished_install_refuses_every_subcommand_that_writes_the_store() {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path();
+    let cfg = config(dir);
+    let collab = dir.join("collab");
+    std::fs::create_dir_all(&collab).unwrap();
+    let artifact = dir.join("kb-e.ckpt");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let backend = SqliteBackend::open(&collab.join("state.db")).unwrap();
+        let store = DocStore::new(std::sync::Arc::new(backend), 500);
+        let coll = mae_sync::kb::KbCollectionDoc::new("kb-e", "owner");
+        let by = mae_daemon::doc_editors::Attribution::Principal("t");
+        store
+            .share_doc("kbc:kb-e", &coll.encode_state(), by)
+            .await
+            .unwrap();
+        let bytes = mae_daemon::checkpoint::export_kb(&store, "kb-e")
+            .await
+            .unwrap();
+        std::fs::write(&artifact, bytes).unwrap();
+    });
+    let marker = collab.join("backup-install-incomplete");
+    std::fs::write(&marker, b"an earlier install\n").unwrap();
+    let before = snapshot(&collab);
+    let keys = keys(dir);
+    let backup_out = dir.join("b.tar").display().to_string();
+    let art = artifact.display().to_string();
+    let ckpt = dir.join("out.ckpt").display().to_string();
+    let export = dir.join("export").display().to_string();
+    let refused: Vec<Vec<&str>> = vec![
+        vec!["restore", &art],
+        vec!["checkpoint", "kb-e", &ckpt],
+        vec!["kb", "export", "--kb-id", "kb-e", "--out", &export],
+        create_args(&keys, &backup_out),
+    ];
+    for args in &refused {
+        let out = daemon(dir, &cfg, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(65), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("backup-install-incomplete"),
+            "{args:?}: {stderr}"
+        );
+        assert_eq!(
+            snapshot(&collab),
+            before,
+            "{args:?} changed the collab directory"
+        );
+    }
+    for path in [&ckpt, &export, &backup_out] {
+        assert!(!Path::new(path).exists(), "{path} was written");
+    }
+    let nowhere = dir.join("nowhere").display().to_string();
+    let allowed: [&[&str]; 3] = [
+        &["backup", "install", &nowhere],
+        &["doctor"],
+        &["--check-config"],
+    ];
+    for args in allowed {
+        let out = daemon(dir, &cfg, args);
+        assert_ne!(
+            out.status.code(),
+            Some(65),
+            "{args:?} is not refused by the marker"
+        );
+    }
+
+    std::fs::remove_file(&marker).unwrap();
+    let out = daemon(dir, &cfg, &["restore", &art]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

@@ -412,6 +412,9 @@ async fn write_nodes(
             }
         } else {
             created += 1;
+            // Only where no document exists, with content the daemon built
+            // from the seed: no member-authored history is replaced, so the
+            // KB keeps its incarnation.
             let result = store.restore_doc(&name, &doc.encode(), BY).await;
             let wal = result.map_err(storage)?.wal_seq;
             super::attest::log_write(store, t, &plan.source.commit, &n.file.id, wal).await?;
