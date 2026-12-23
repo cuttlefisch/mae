@@ -2219,6 +2219,8 @@ model marks one (ADR-113 relies on a marking ADR-098 has not designed), so no fi
 | Symptom | Check |
 |---------|-------|
 | Daemon exits with status 75, "the collab store is in use by another process" | an operator `kb seed`, `kb export` or `restore` is running; let it finish, then start the daemon |
+| Daemon exits with status 65, "the startup migration could not move …" | the message names the document and the storage error; the document is kept in storage untouched. Fix the storage error (disk space, permissions, a damaged store: restore from backup, §7) and start the daemon again: the move is retried at every start |
+| Daemon exits with status 65, "… claimed by more than one KB" | nothing was changed; the message lists each node and the KBs that list it, and the daemon does not start until only one does |
 | Daemon won't start / "another daemon is listening" | a stale socket or a running instance — `ss -tln`, remove a stale `socket` path |
 | Client can't connect (`key` mode) | the client's key is `authorize`d (`mae-daemon authorized`); host-key TOFU pinned on the client (`known_hosts`); ports/firewall (§5) |
 | Client rejected after rotating its key | `authorize` its **new** public key (ADR-040, §3) |

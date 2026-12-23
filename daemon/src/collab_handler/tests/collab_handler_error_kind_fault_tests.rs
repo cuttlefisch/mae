@@ -13,6 +13,11 @@ pub(super) struct ArmedBackend {
     pub(super) inner: SqliteBackend,
     fail_reads: AtomicBool,
     pub(super) fail_writes: AtomicBool,
+    /// Fail every load of a legacy `kb:` document, and of a collection.
+    pub(super) fail_legacy_reads: AtomicBool,
+    pub(super) fail_kbc_reads: AtomicBool,
+    /// Fail every document listing.
+    pub(super) fail_lists: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
     fail_cuts: AtomicBool,
     /// Fail the existence lookup of collection documents, and of node documents.
@@ -131,6 +136,12 @@ impl StorageBackend for ArmedBackend {
     }
     async fn load_document(&self, doc: &str) -> Result<Option<DocumentState>, StorageError> {
         armed(&self.fail_reads)?;
+        if doc.starts_with("kb:") {
+            armed(&self.fail_legacy_reads)?;
+        }
+        if doc.starts_with("kbc:") {
+            armed(&self.fail_kbc_reads)?;
+        }
         self.inner.load_document(doc).await
     }
     async fn compact(&self, doc: &str, state: &[u8], upto: u64) -> Result<(), StorageError> {
@@ -138,6 +149,7 @@ impl StorageBackend for ArmedBackend {
         self.inner.compact(doc, state, upto).await
     }
     async fn list_documents(&self) -> Result<Vec<String>, StorageError> {
+        armed(&self.fail_lists)?;
         self.inner.list_documents().await
     }
     async fn doc_exists(&self, doc: &str) -> Result<bool, StorageError> {
@@ -197,6 +209,9 @@ pub(super) fn armed_backend() -> Arc<ArmedBackend> {
         inner: SqliteBackend::open_memory().unwrap(),
         fail_reads: AtomicBool::new(false),
         fail_writes: AtomicBool::new(false),
+        fail_legacy_reads: AtomicBool::new(false),
+        fail_kbc_reads: AtomicBool::new(false),
+        fail_lists: AtomicBool::new(false),
         fail_cuts: AtomicBool::new(false),
         fail_kbc_exists: AtomicBool::new(false),
         fail_kbn_exists: AtomicBool::new(false),

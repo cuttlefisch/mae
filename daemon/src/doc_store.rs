@@ -458,9 +458,7 @@ pub(crate) fn is_durable_doc(name: &str) -> bool {
 
 /// Whether `name` is a pre-ADR-105 node document (`kb:<node_id>`), which the
 /// startup migration (`kb_doc_migration`) moves to its KB's address. It is no
-/// current address, so [`is_durable_doc`] says no; it is still a KB node's
-/// content, so idle eviction keeps it on disk, like a durable document, and a
-/// node the migration could not move is moved by a later run.
+/// current address, so [`is_durable_doc`] says no.
 pub(crate) fn is_legacy_node_doc(name: &str) -> bool {
     name.starts_with("kb:") && mae_sync::DocAddress::parse(name).is_none()
 }
@@ -2513,8 +2511,7 @@ impl DocStore {
             drop(doc);
             docs.remove(name);
         }
-        // A legacy node document is kept too: it may be a node's only copy.
-        if is_durable_doc(name) || is_legacy_node_doc(name) {
+        if is_durable_doc(name) {
             debug!(doc = %name, "evict_idle: durable KB doc memory-evicted, retained on disk");
         } else {
             match self.storage.delete_document(name).await {

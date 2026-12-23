@@ -1183,9 +1183,9 @@ async fn establish_p2p_share(
 /// a failed node write cut short left those out, so a retry ends with every
 /// node. A stored node is never touched (B-12).
 ///
-/// Merged into the node document, never replacing it: a write that created
-/// the document after the lookup is kept, and a retry merges the same state
-/// again.
+/// Merged into the node document, not replaced: the operations of a write that
+/// created the document after the lookup are merged with this state, though one
+/// body may be picked per field. A retry merges the same state again.
 async fn store_missing_nodes(
     doc_store: &mae_daemon::doc_store::DocStore,
     kb_id: &str,
