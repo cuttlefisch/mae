@@ -297,28 +297,6 @@ find = '''            many @ [_, _, ..] => Err(violation(&field, &many.join(" | 
 replace = '''            [_, _, ..] => Ok(None),'''
 
 [[mutant]]
-id = "review-classification/vocabulary-any-approver"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(only_the_owner_approves_the_vocabulary_node)"
-ref = "K5: only the KB owner approves the vocabulary node"
-[[mutant.edit]]
-file = "daemon/src/review/acts.rs"
-find = '''    if !i.owner && super::classification::is_vocabulary('''
-replace = '''    if false && !i.owner && super::classification::is_vocabulary('''
-
-[[mutant]]
-id = "review-classification/my-pending-offers-vocabulary"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(only_the_owner_approves_the_vocabulary_node)"
-ref = "K5: my_pending offers the vocabulary node's approval to the owner only"
-[[mutant.edit]]
-file = "daemon/src/review/my_pending.rs"
-find = '''    if vocabulary && kb.g.role != mae_sync::kb::Role::Owner {'''
-replace = '''    if false && vocabulary && kb.g.role != mae_sync::kb::Role::Owner {'''
-
-[[mutant]]
 id = "review-classification/request-writer-recheck-skipped"
 runner = "daemon"
 targets = ["--lib"]

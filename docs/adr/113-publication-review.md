@@ -1619,12 +1619,11 @@ would make an export or a restore from history lose it.
 
 - **The list** changes only through an approved revision of the vocabulary node (C11). Page
   editors and agents may draft a change in its working copy; it takes effect only when its revision
-  is approved. Per-type policies (C1, PR-9) are not built, so until they are the vocabulary node's
-  revision is approved by **the KB's owner only**, as a person on the approver list, under D3's other
-  rules; any other approver is refused `role_forbidden`, and `kb/review.my_pending` offers it to the
-  owner only. On a KB the daemon owns no person is the owner, so its list cannot be approved over the
-  listener until PR-9 says who approves a vocabulary there. C11's owner-approved vocabulary type
-  arrives with PR-9.
+  is approved. It is approved by the KB's **vocabulary approver** (K5). Per-type policies (C1, PR-9)
+  are not built, so until they are that is the KB-wide approver list, under D3's rules: a listed
+  approver who is not an author of the revision, a person, never an agent. On a KB the daemon owns
+  (no person is its owner; ADR-117, Amendment 6 G2) the list therefore names groups only, as every
+  performer list there does. PR-9 gives the vocabulary node its own approvers.
 - **The policy fields** are set through `kb/review.set_policy`, by the owner only, under E8's
   second factor where the KB requires one, never by an agent: a call naming any of them from a
   principal that is not a person is refused `agent_forbidden`, the owner's own agent included
@@ -1677,7 +1676,8 @@ Each is shown to fail with its check disabled (a declared mutant, `mutants/revie
 10. A value removed from the list after approval cannot enter force, by any of the three paths.
 11. The vocabulary node is exempt, and `classification_required` is refused before a list is
     approved; a key, or the vocabulary node's list, written twice is refused.
-12. Only the owner approves the vocabulary node; an agent naming any classification field is
+12. A listed approver who is not the owner approves the vocabulary node, and an agent never does;
+    an agent naming any classification field is
     refused whatever the value (`null`, `false`, `[]`); a list replaced while a request is being
     frozen is the one the request applies.
 

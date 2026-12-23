@@ -478,9 +478,6 @@ struct ApproveInput {
     /// one.
     rendered: Option<String>,
     requires_rendered: bool,
-    /// The approver is the KB's owner, who alone approves the vocabulary
-    /// node (Amendment 7, K5).
-    owner: bool,
 }
 
 /// The required acts other than `approved` that `acts` lacks, in order, each
@@ -506,13 +503,6 @@ fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<(Revision, 
     };
     if r.state != "in_review" {
         return Ok(Err(wrong_state(&r.state, "approve")));
-    }
-    // K5: the list bounds every value, so only the owner approves it.
-    if !i.owner && super::classification::is_vocabulary(&store::policy(c, &i.kb)?, &r.node_id) {
-        return Ok(Err(McpError::role_forbidden(
-            "the vocabulary node's revision is approved by the KB's owner (Amendment 7, K5)".into(),
-            Some("owner"),
-        )));
     }
     let judged = match super::classification::judge(c, &r)? {
         Ok(j) => j,
@@ -677,7 +667,6 @@ pub(super) async fn approve(
         principal: who.principal.clone(),
         actor: super::strength::actor(who, &satisfied),
         required: g.policy.required_acts.clone(),
-        owner: g.role == mae_sync::kb::Role::Owner,
     };
     let at = store.now_ms() as i64;
     flatten(

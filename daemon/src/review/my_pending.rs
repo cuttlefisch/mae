@@ -498,11 +498,6 @@ fn approve_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
     let Some(because) = because(kb, &kb.g.policy.approvers) else {
         return;
     };
-    // K5: the vocabulary node's revision is the owner's to approve.
-    let vocabulary = super::classification::is_vocabulary(&kb.g.policy, &m.rev.node_id);
-    if vocabulary && kb.g.role != mae_sync::kb::Role::Owner {
-        return;
-    }
     let me = &kb.who.principal;
     let before = before_approval(kb, m);
     // As `approve` counts them: each by someone other than the approver.

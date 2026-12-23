@@ -341,12 +341,12 @@ async fn a_key_written_twice_is_refused_even_with_one_value() {
     );
 }
 
-/// Finding 7, K5: the vocabulary node's revision is approved by the KB's
-/// owner only, as a person on the approver list; another listed approver is
-/// refused, and is not offered it in `my_pending`. Kills
-/// `vocabulary-any-approver` and `my-pending-offers-vocabulary`.
+/// K5: the vocabulary node's revision is approved by the KB's vocabulary
+/// approver. Until per-type policies exist that is the KB-wide approver list,
+/// so a listed approver who is not the owner is offered it and approves it,
+/// as a KB the daemon owns (no person as owner) needs; an agent never does.
 #[tokio::test]
-async fn only_the_owner_approves_the_vocabulary_node() {
+async fn a_listed_approver_approves_the_vocabulary_node() {
     let env = super::env().await;
     let editor = env.editor.clone();
     classified(&env, json!({})).await;
@@ -359,15 +359,13 @@ async fn only_the_owner_approves_the_vocabulary_node() {
             .iter()
             .any(|e| e["revision_id"] == json!(id) && e["capacity"] == "approve")
     };
-    assert!(!offered(&mine(&env, &approver(&env), json!({})).await));
-    assert!(offered(&mine(&env, &owner_approver(&env), json!({})).await));
-    assert_eq!(err_kind(approve(&env, &id).await), "role_forbidden");
+    assert!(offered(&mine(&env, &approver(&env), json!({})).await));
     let owner_agent = signed_in(&env.owner, &["approvers"], PrincipalKind::Agent);
     assert_eq!(
         err_kind(approve_as(&env, &owner_agent, &id).await),
         "agent_forbidden"
     );
-    approve_as(&env, &owner_approver(&env), &id).await.unwrap();
+    approve(&env, &id).await.unwrap();
     write(&env, "n1", &editor, KEY, Some("public")).await;
     publish(&env, "n1").await;
     assert_eq!(marking(&env, "n1").await, json!("public"));
