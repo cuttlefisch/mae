@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.341] - 2026-12-23
+## [0.14.342] - 2026-12-23
 
 
 
@@ -24,6 +24,14 @@ All notable changes to this project will be documented in this file.
 
 - *(adr-113)* Amendment 7, the classification field ([281e066](https://github.com/cuttlefisch/mae/commit/281e0669b985bf77e83edd410c49195de88a5dac))
 - *(adr-113)* Amendment 7 after review: old value, entry into force, the vocabulary node ([acdc9bf](https://github.com/cuttlefisch/mae/commit/acdc9bf5e3f7e857cf45e8d3060cc1bb5507739b))
+
+### Miscellaneous
+
+- Bump version to 0.14.341 ([b1ba5f2](https://github.com/cuttlefisch/mae/commit/b1ba5f25df3fcded21b0e0e5c92812881b5cdb07))
+
+### Deps
+
+- Ammonia 4.2.7 (RUSTSEC-2026-0716) ([8e44287](https://github.com/cuttlefisch/mae/commit/8e44287b00042b6daffd090e038deffb8b6d9527))
 
 ### Review
 
