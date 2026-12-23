@@ -231,6 +231,8 @@ pub struct DocStore {
     /// every write to a `kbc:` document holds its KB's stripe, and so does a
     /// review request from its E2E re-check to its commit.
     e2e_switch_gates: Box<[Mutex<()>]>,
+    /// Striped per-KB gates for a first share (see [`Self::first_share_gate`]).
+    first_share_gates: Box<[Mutex<()>]>,
     /// Writes and anchors refused for switching a KB to E2E over plaintext.
     e2e_switches_refused: std::sync::atomic::AtomicU64,
     /// The per-KB rate limit on those refusals' warnings.
@@ -269,6 +271,17 @@ pub(crate) struct Pauses {
 
 /// Number of [`DocStore::replace_gates`] stripes.
 const REPLACE_GATE_STRIPES: usize = 64;
+
+/// Number of [`DocStore::first_share_gates`] stripes.
+const FIRST_SHARE_GATE_STRIPES: usize = 64;
+
+/// The stripe of `key` among `stripes` (FNV-1a), for the striped gates.
+fn stripe_of(key: &str, stripes: usize) -> usize {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+    });
+    hash as usize % stripes
+}
 
 /// A one-shot pause (see `DocStore::pauses`): the paused task signals
 /// `reached` and waits for `proceed`.
@@ -489,6 +502,9 @@ impl DocStore {
             e2e_switch_gates: (0..e2e_switch::SWITCH_GATE_STRIPES)
                 .map(|_| Mutex::new(()))
                 .collect(),
+            first_share_gates: (0..FIRST_SHARE_GATE_STRIPES)
+                .map(|_| Mutex::new(()))
+                .collect(),
             e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
             e2e_refusal_log: e2e_switch::RefusalLog::default(),
             e2e_known: e2e_switch::KnownE2e::default(),
@@ -524,10 +540,21 @@ impl DocStore {
 
     /// The gate for `doc_name` (see `replace_gates`).
     fn replace_gate(&self, doc_name: &str) -> &RwLock<()> {
-        let hash = doc_name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
-        });
-        &self.replace_gates[hash as usize % self.replace_gates.len()]
+        &self.replace_gates[stripe_of(doc_name, self.replace_gates.len())]
+    }
+
+    /// The first-share gate of `kb_id`. A share holds it from its check of
+    /// whether the KB exists to the write that creates the KB, so a second
+    /// share of the same KB sees it as existing and is checked as a re-share.
+    /// The hub's `kb/share` and the control socket's mesh share both take it.
+    ///
+    /// @ai-caution: [sync] Taken before any other lock of this store, only by
+    /// those two share paths, never twice in one task and never across
+    /// network I/O. Striped, so it stays bounded; two KBs on one stripe only
+    /// wait on each other's first share.
+    pub async fn first_share_gate(&self, kb_id: &str) -> tokio::sync::MutexGuard<'_, ()> {
+        let stripe = stripe_of(kb_id, self.first_share_gates.len());
+        self.first_share_gates[stripe].lock().await
     }
 
     /// Arm a one-shot pause at the seam `which` picks out of [`Pauses`].
@@ -2857,12 +2884,24 @@ impl DocStore {
         // of a node purged meanwhile. Storing it would create the document out
         // of a refusal (ADR-105's chokepoint), or bring a purged node back
         // (ADR-125 Amendment 2).
-        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {
-            debug!(
-                doc = doc_name,
-                "compact_doc: never written, nothing to store"
-            );
-            return Ok(());
+        if is_durable_doc(doc_name) {
+            match self.storage.doc_exists(doc_name).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    debug!(
+                        doc = doc_name,
+                        "compact_doc: never written, nothing to store"
+                    );
+                    return Ok(());
+                }
+                // Skipped, never an error: the write that asked for this
+                // compaction has committed, and its WAL rows stay the record.
+                Err(e) => {
+                    warn!(doc = doc_name, error = %e,
+                          "compact_doc: existence lookup failed; compaction skipped");
+                    return Ok(());
+                }
+            }
         }
         #[cfg(test)]
         Self::pause_at(&self.pauses.compact).await;

@@ -9,8 +9,8 @@ use crate::storage::{DocumentState, StorageBackend, StorageError};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A real in-memory backend whose reads and writes can each be made to fail.
-struct ArmedBackend {
-    inner: SqliteBackend,
+pub(super) struct ArmedBackend {
+    pub(super) inner: SqliteBackend,
     fail_reads: AtomicBool,
     fail_writes: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
@@ -18,6 +18,12 @@ struct ArmedBackend {
     /// Fail the existence lookup of collection documents, and of node documents.
     fail_kbc_exists: AtomicBool,
     fail_kbn_exists: AtomicBool,
+    /// How many of the next node-document existence lookups fail.
+    pub(super) kbn_exists_failures: std::sync::atomic::AtomicUsize,
+    /// When set, each collection existence lookup reads its answer, then waits
+    /// here (bounded) for a second one, so two concurrent shares both read
+    /// before either writes.
+    pub(super) kbc_rendezvous: std::sync::Mutex<Option<Arc<tokio::sync::Barrier>>>,
 }
 
 fn armed(flag: &AtomicBool) -> Result<(), StorageError> {
@@ -137,18 +143,56 @@ impl StorageBackend for ArmedBackend {
     async fn doc_exists(&self, doc: &str) -> Result<bool, StorageError> {
         if doc.starts_with("kbc:") {
             armed(&self.fail_kbc_exists)?;
+            let barrier = self.kbc_rendezvous.lock().unwrap().clone();
+            if let Some(b) = barrier {
+                let answer = self.inner.doc_exists(doc).await;
+                // Bounded: a caller held back elsewhere never arrives.
+                let wait = std::time::Duration::from_millis(300);
+                let _ = tokio::time::timeout(wait, b.wait()).await;
+                return answer;
+            }
         }
         if doc.starts_with("kbn:") {
             armed(&self.fail_kbn_exists)?;
+            let failures = &self.kbn_exists_failures;
+            let take = |n: usize| n.checked_sub(1);
+            if failures
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
+                .is_ok()
+            {
+                return Err(StorageError::Io("simulated lookup failure".to_string()));
+            }
         }
         self.inner.doc_exists(doc).await
+    }
+    async fn bin_rows(
+        &self,
+        kb: &str,
+        nodes: &[String],
+    ) -> Result<Vec<crate::node_bin::BinRow>, StorageError> {
+        self.inner.bin_rows(kb, nodes).await
+    }
+    async fn review_txn(
+        &self,
+        write: bool,
+        op: crate::storage::ReviewOp,
+    ) -> Result<crate::storage::ReviewOut, StorageError> {
+        self.inner.review_txn(write, op).await
+    }
+    async fn bin_purge(
+        &self,
+        row: &crate::node_bin::BinRow,
+        doc: &str,
+        record: &crate::node_bin::PurgeRecord,
+    ) -> Result<crate::node_bin::PurgeOutcome, StorageError> {
+        self.inner.bin_purge(row, doc, record).await
     }
     async fn delete_document(&self, doc: &str) -> Result<(), StorageError> {
         self.inner.delete_document(doc).await
     }
 }
 
-fn armed_backend() -> Arc<ArmedBackend> {
+pub(super) fn armed_backend() -> Arc<ArmedBackend> {
     Arc::new(ArmedBackend {
         inner: SqliteBackend::open_memory().unwrap(),
         fail_reads: AtomicBool::new(false),
@@ -156,6 +200,8 @@ fn armed_backend() -> Arc<ArmedBackend> {
         fail_cuts: AtomicBool::new(false),
         fail_kbc_exists: AtomicBool::new(false),
         fail_kbn_exists: AtomicBool::new(false),
+        kbn_exists_failures: std::sync::atomic::AtomicUsize::new(0),
+        kbc_rendezvous: std::sync::Mutex::new(None),
     })
 }
 

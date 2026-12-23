@@ -1065,11 +1065,30 @@ async fn establish_p2p_share(
         Ok(())
     }
 
+    // One first share of a KB at a time, with the hub's `kb/share`: a second
+    // share waits here, then sees the KB as existing. Held over local writes
+    // only; nothing below waits on the network.
+    let _first = doc_store.first_share_gate(kb_id).await;
     // A KB stored on disk exists, whether or not it is in memory.
     let exists = doc_store
         .try_has_durable_doc(&collection_doc)
         .await
         .map_err(|e| DaemonError::Internal(format!("look up collection doc: {e}")))?;
+    let (seeded, node_states) = match seed {
+        Some((coll, nodes)) => (Some(coll), nodes),
+        None => (None, Vec::new()),
+    };
+    // Every node is looked up before anything is written, so a failed lookup
+    // writes nothing. A node stored on disk is merged, like one in memory.
+    let mut node_stored = Vec::with_capacity(node_states.len());
+    for (node_id, _) in &node_states {
+        let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
+        let stored = doc_store
+            .try_has_durable_doc(&node_doc)
+            .await
+            .map_err(|e| DaemonError::Internal(format!("look up node doc: {e}")))?;
+        node_stored.push(stored);
+    }
     if exists {
         // Existing collection (B-12: never clobber daemon-side membership or nodes)
         // — widen transport to include the mesh + optionally adjust the join policy.
@@ -1091,17 +1110,16 @@ async fn establish_p2p_share(
                 persist(doc_store, broadcaster, &collection_doc, &update).await?;
             }
         }
+        if coll.owner() == owner_fp {
+            store_missing_nodes(doc_store, kb_id, &coll, &node_states, &node_stored).await?;
+        }
         Ok((false, coll.list_nodes().len()))
     } else {
         // Fresh collection owned by this daemon, exposed on the mesh. Start from the
         // store-seeded collection (with its node manifest already populated by
         // `to_collection`) when available, else an empty one.
-        let (mut coll, node_states) = seed.unwrap_or_else(|| {
-            (
-                mae_sync::kb::KbCollectionDoc::new(kb_id, &owner_fp),
-                Vec::new(),
-            )
-        });
+        let mut coll =
+            seeded.unwrap_or_else(|| mae_sync::kb::KbCollectionDoc::new(kb_id, &owner_fp));
         let label = mae_daemon::member_label::stored(Some(owner.label()), &[&owner_fp]);
         coll.set_owner(&owner_fp, label);
         coll.set_transport_policy(transport);
@@ -1139,14 +1157,9 @@ async fn establish_p2p_share(
             .map_err(|e| DaemonError::Internal(format!("share collection: {e}")))?;
         // Seed each node doc so a joining peer pulls real content, not just the
         // manifest. Same naming + encoding as the TCP `kb/share` path.
-        for (node_id, state) in &node_states {
+        for ((node_id, state), stored) in node_states.iter().zip(&node_stored) {
             let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
-            // A node stored on disk is merged, like one in memory.
-            let exists = doc_store
-                .try_has_durable_doc(&node_doc)
-                .await
-                .map_err(|e| DaemonError::Internal(format!("look up node doc: {e}")))?;
-            let res = if exists {
+            let res = if *stored {
                 doc_store
                     .apply_update(&node_doc, state, None, CONTROL_SOCKET)
                     .await
@@ -1161,6 +1174,32 @@ async fn establish_p2p_share(
         }
         Ok((true, node_states.len()))
     }
+}
+
+/// For a re-share of a collection this daemon owns: store each node it lists
+/// whose document is not stored (`stored`, looked up beforehand). A share that
+/// a failed node write cut short left those out, so a retry ends with every
+/// node. A stored node is never touched (B-12).
+async fn store_missing_nodes(
+    doc_store: &mae_daemon::doc_store::DocStore,
+    kb_id: &str,
+    coll: &mae_sync::kb::KbCollectionDoc,
+    node_states: &[(String, Vec<u8>)],
+    stored: &[bool],
+) -> Result<(), DaemonError> {
+    let listed: std::collections::HashSet<String> =
+        coll.list_nodes().into_iter().map(|(id, _)| id).collect();
+    for ((node_id, state), stored) in node_states.iter().zip(stored) {
+        if *stored || !listed.contains(node_id) {
+            continue;
+        }
+        let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
+        doc_store
+            .share_doc(&node_doc, state, CONTROL_SOCKET)
+            .await
+            .map_err(|e| DaemonError::Internal(format!("seed node '{node_id}': {e}")))?;
+    }
+    Ok(())
 }
 
 /// Daemon-specific errors.

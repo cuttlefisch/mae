@@ -70,10 +70,10 @@ filter = "test(a_mesh_share_merges_an_evicted_node)"
 ref = "mesh share: a node stored on disk is merged"
 [[mutant.edit]]
 file = "daemon/src/handler.rs"
-find = '''            let exists = doc_store
-                .try_has_durable_doc(&node_doc)
-                .await'''
-replace = '''            let exists = Ok::<bool, String>(doc_store.has_doc(&node_doc).await)'''
+find = '''        let stored = doc_store
+            .try_has_durable_doc(&node_doc)
+            .await'''
+replace = '''        let stored = Ok::<bool, String>(doc_store.has_doc(&node_doc).await)'''
 
 [[mutant]]
 id = "kb-share-durable/mesh-collection-lookup-error-as-absent"
@@ -92,14 +92,14 @@ replace = '''    let exists = Ok::<bool, String>(doc_store.has_durable_doc(&coll
 id = "kb-share-durable/mesh-node-lookup-error-as-absent"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
-filter = "test(a_mesh_share_refuses_when_a_node_lookup_fails)"
-ref = "mesh share: a failed lookup refuses"
+filter = "test(a_mesh_share_writes_nothing_when_a_node_lookup_fails)"
+ref = "mesh share: a failed lookup refuses and writes nothing"
 [[mutant.edit]]
 file = "daemon/src/handler.rs"
-find = '''            let exists = doc_store
-                .try_has_durable_doc(&node_doc)
-                .await'''
-replace = '''            let exists = Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await)'''
+find = '''        let stored = doc_store
+            .try_has_durable_doc(&node_doc)
+            .await'''
+replace = '''        let stored = Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await)'''
 
 [[mutant]]
 id = "kb-share-durable/step-error-as-absent"
@@ -111,3 +111,87 @@ ref = "a failed lookup is an error, not an absent document"
 file = "daemon/src/storage.rs"
 find = '''        Ok(matches!(stmt.next()?, sqlite::State::Row))'''
 replace = '''        Ok(matches!(stmt.next(), Ok(sqlite::State::Row)))'''
+
+# A retried mesh share stores every node; one first share per KB at a time;
+# a failed lookup refuses where its answer decides a write; a committed write
+# is never failed by its compaction. Tests: src/handler_p2p_share_durable_tests.rs
+# (--bin) and src/collab_handler/tests/collab_handler_lookup_fault_tests.rs (--lib).
+
+[[mutant]]
+id = "kb-share-durable/mesh-retry-skips-missing-nodes"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_mesh_share_retried_after_a_failed_node_write_stores_every_node)"
+ref = "mesh share: a retry ends with every node stored"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''        if coll.owner() == owner_fp {'''
+replace = '''        if coll.owner() == owner_fp && false {'''
+
+[[mutant]]
+id = "kb-share-durable/mesh-no-first-share-gate"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(concurrent_first_mesh_shares_leave_one_owner)"
+ref = "mesh share: one first share per KB at a time"
+[[mutant.edit]]
+file = "daemon/src/handler.rs"
+find = '''    let _first = doc_store.first_share_gate(kb_id).await;'''
+replace = '''    let _first = ();'''
+
+[[mutant]]
+id = "kb-share-durable/kb-share-no-first-share-gate"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(concurrent_first_kb_shares_leave_one_owner)"
+ref = "kb/share: one first share per KB at a time"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''        let _first = doc_store.first_share_gate(&kb_id).await;'''
+replace = '''        let _first = ();'''
+
+[[mutant]]
+id = "kb-share-durable/purge-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_purge_stops_when_its_node_lookup_fails)"
+ref = "purge: a failed lookup stops it"
+[[mutant.edit]]
+file = "daemon/src/doc_store_bin.rs"
+find = '''        let state = match self.try_has_durable_doc(&doc_name).await? {'''
+replace = '''        let state = match self.has_durable_doc(&doc_name).await {'''
+
+[[mutant]]
+id = "kb-share-durable/migration-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_migration_leaves_a_node_whose_lookup_failed)"
+ref = "migration: a failed lookup leaves the node"
+[[mutant.edit]]
+file = "daemon/src/kb_doc_migration.rs"
+find = '''    match doc_store.try_has_durable_doc(scoped_name).await {'''
+replace = '''    match Ok::<bool, String>(doc_store.has_durable_doc(scoped_name).await) {'''
+
+[[mutant]]
+id = "kb-share-durable/type-check-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_type_check_refuses_when_the_node_lookup_fails)"
+ref = "type check: a failed lookup refuses"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    let stored = match doc_store.try_has_durable_doc(node_doc).await {'''
+replace = '''    let stored = match Ok::<bool, String>(doc_store.has_durable_doc(node_doc).await) {'''
+
+[[mutant]]
+id = "kb-share-durable/compaction-lookup-error-fails-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_failed_lookup_in_compaction_does_not_fail_a_committed_write)"
+ref = "compaction: a failed lookup skips it, never fails the write"
+[[mutant.edit]]
+file = "daemon/src/doc_store.rs"
+find = '''                          "compact_doc: existence lookup failed; compaction skipped");
+                    return Ok(());'''
+replace = '''                          "compact_doc: existence lookup failed; compaction skipped");
+                    return Err(e);'''

@@ -98,27 +98,34 @@ pub(super) async fn handle_kb_share(
     // every trusted member. PRESERVE an existing collection; create it only
     // on the FIRST share. Membership changes flow through the dedicated
     // member/approve/policy methods, never through re-share.
-    // A KB stored on disk exists, whether or not it is in memory.
-    let exists = match doc_store.try_has_durable_doc(&collection_doc).await {
-        Ok(exists) => exists,
-        Err(e) => {
-            return JsonRpcResponse::error(
-                id,
-                McpError::internal_fault(format!("failed to look up collection doc: {e}")),
-            );
+    let exists = {
+        // One first share of a KB at a time: a second share waits here, then
+        // sees the KB as existing and is checked as a re-share below.
+        let _first = doc_store.first_share_gate(&kb_id).await;
+        // A KB stored on disk exists, whether or not it is in memory.
+        let exists = match doc_store.try_has_durable_doc(&collection_doc).await {
+            Ok(exists) => exists,
+            Err(e) => {
+                return JsonRpcResponse::error(
+                    id,
+                    McpError::internal_fault(format!("failed to look up collection doc: {e}")),
+                );
+            }
+        };
+        if !exists {
+            if let Err(e) = doc_store
+                .share_doc(&collection_doc, &collection_bytes, who.1)
+                .await
+            {
+                return JsonRpcResponse::error(
+                    id,
+                    McpError::internal_fault(format!("failed to share collection doc: {e}")),
+                );
+            }
         }
+        exists
     };
-    if !exists {
-        if let Err(e) = doc_store
-            .share_doc(&collection_doc, &collection_bytes, who.1)
-            .await
-        {
-            return JsonRpcResponse::error(
-                id,
-                McpError::internal_fault(format!("failed to share collection doc: {e}")),
-            );
-        }
-    } else {
+    if exists {
         // ADR-105 D5: the collection exists — but is it THIS caller's? (See
         // `kb_share_ownership` for why B-12's preserve-don't-clobber was not enough
         // on its own.)
