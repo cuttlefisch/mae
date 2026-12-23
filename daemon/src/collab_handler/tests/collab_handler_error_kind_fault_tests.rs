@@ -15,6 +15,9 @@ struct ArmedBackend {
     fail_writes: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
     fail_cuts: AtomicBool,
+    /// Fail the existence lookup of collection documents, and of node documents.
+    fail_kbc_exists: AtomicBool,
+    fail_kbn_exists: AtomicBool,
 }
 
 fn armed(flag: &AtomicBool) -> Result<(), StorageError> {
@@ -132,6 +135,12 @@ impl StorageBackend for ArmedBackend {
         self.inner.list_documents().await
     }
     async fn doc_exists(&self, doc: &str) -> Result<bool, StorageError> {
+        if doc.starts_with("kbc:") {
+            armed(&self.fail_kbc_exists)?;
+        }
+        if doc.starts_with("kbn:") {
+            armed(&self.fail_kbn_exists)?;
+        }
         self.inner.doc_exists(doc).await
     }
     async fn delete_document(&self, doc: &str) -> Result<(), StorageError> {
@@ -145,6 +154,8 @@ fn armed_backend() -> Arc<ArmedBackend> {
         fail_reads: AtomicBool::new(false),
         fail_writes: AtomicBool::new(false),
         fail_cuts: AtomicBool::new(false),
+        fail_kbc_exists: AtomicBool::new(false),
+        fail_kbn_exists: AtomicBool::new(false),
     })
 }
 
@@ -198,6 +209,55 @@ async fn an_unreadable_collection_is_collection_unavailable_not_kb_not_found() {
     );
     let resp = dispatch_as(&cold, &bc, Some("owner"), Some(&owner), missing, &mut docs).await;
     expect_kind(&resp, "kb_not_found", "no collection");
+}
+
+/// `kb/share` over a KB this store has not loaded, with one existence lookup
+/// failing: refused as the daemon's fault, the stored owner unchanged.
+async fn share_with_failing_lookup(flag: fn(&ArmedBackend) -> &AtomicBool) {
+    let backend = armed_backend();
+    let (bc, mut docs) = (test_broadcaster(), HashSet::new());
+    let warm = Arc::new(DocStore::new(backend.clone(), 500));
+    let node = make_test_node(NODE, "n", "stored", &[]);
+    let r = share_kb_with_one_node(&warm, &bc, &node, &mut docs).await;
+    assert!(r.error.is_none(), "share: {:?}", r.error);
+
+    let cold = Arc::new(DocStore::new(backend.clone(), 500));
+    flag(&backend).store(true, Ordering::SeqCst);
+    let resp = share_kb_with_one_node(&cold, &bc, &node, &mut docs).await;
+    expect_kind(&resp, "internal", "existence lookup fails");
+
+    flag(&backend).store(false, Ordering::SeqCst);
+    assert_eq!(load_coll(&cold, KB).await.owner(), fp("owner"));
+}
+
+async fn share_kb_with_one_node(
+    store: &Arc<DocStore>,
+    bc: &SharedBroadcaster,
+    node: &[u8],
+    docs: &mut HashSet<String>,
+) -> JsonRpcResponse {
+    let mut coll = mae_sync::kb::KbCollectionDoc::new_owned(KB, "owner", "owner");
+    coll.add_node(NODE, NODE);
+    let msg = rpc(
+        "kb/share",
+        serde_json::json!({
+            "kb_id": KB, "name": "owner", "creator": "owner",
+            "collection_state": update_to_base64(&coll.encode_state()),
+            "nodes": [{"id": NODE, "state": update_to_base64(node)}],
+        }),
+    );
+    let owner = fp("owner");
+    dispatch_as(store, bc, Some("owner"), Some(&owner), msg, docs).await
+}
+
+#[tokio::test]
+async fn kb_share_refuses_when_the_collection_lookup_fails() {
+    share_with_failing_lookup(|b| &b.fail_kbc_exists).await;
+}
+
+#[tokio::test]
+async fn kb_share_refuses_when_a_node_lookup_fails() {
+    share_with_failing_lookup(|b| &b.fail_kbn_exists).await;
 }
 
 /// A persistence failure is the daemon's fault, reported as `internal`.

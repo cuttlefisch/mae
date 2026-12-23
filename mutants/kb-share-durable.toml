@@ -1,0 +1,47 @@
+# kb/share treats a KB stored on disk as existing, whether or not it is in
+# memory, and refuses when the lookup fails. Tests: daemon
+# src/collab_handler/tests/ (--lib). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "kb-share-durable/collection-memory-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_owner_reshare_of_an_evicted_kb_keeps_the_daemon_membership)"
+ref = "kb/share: a collection stored on disk exists"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    let exists = match doc_store.try_has_durable_doc(&collection_doc).await {'''
+replace = '''    let exists = match Ok::<bool, String>(doc_store.has_doc(&collection_doc).await) {'''
+
+[[mutant]]
+id = "kb-share-durable/node-memory-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_owner_reshare_merges_an_evicted_node)"
+ref = "kb/share: a node stored on disk is merged"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            let exists = match doc_store.try_has_durable_doc(&node_doc).await {'''
+replace = '''            let exists = match Ok::<bool, String>(doc_store.has_doc(&node_doc).await) {'''
+
+[[mutant]]
+id = "kb-share-durable/collection-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(kb_share_refuses_when_the_collection_lookup_fails)"
+ref = "kb/share: a failed lookup refuses"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    let exists = match doc_store.try_has_durable_doc(&collection_doc).await {'''
+replace = '''    let exists = match Ok::<bool, String>(doc_store.has_durable_doc(&collection_doc).await) {'''
+
+[[mutant]]
+id = "kb-share-durable/node-lookup-error-as-absent"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(kb_share_refuses_when_a_node_lookup_fails)"
+ref = "kb/share: a failed lookup refuses"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''            let exists = match doc_store.try_has_durable_doc(&node_doc).await {'''
+replace = '''            let exists = match Ok::<bool, String>(doc_store.has_durable_doc(&node_doc).await) {'''

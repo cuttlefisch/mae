@@ -2311,10 +2311,13 @@ impl DocStore {
     /// only), this avoids a false negative; used to guard a read so we don't
     /// `get_or_create` (and thus materialize) an empty doc for a non-existent node.
     pub async fn has_durable_doc(&self, name: &str) -> bool {
-        if self.has_doc(name).await {
-            return true;
-        }
-        self.storage.doc_exists(name).await.unwrap_or(false)
+        self.try_has_durable_doc(name).await.unwrap_or(false)
+    }
+
+    /// [`Self::has_durable_doc`] for a caller that writes when the answer is
+    /// "no": a failed storage lookup is an error, not an absent document.
+    pub async fn try_has_durable_doc(&self, name: &str) -> Result<bool, StorageError> {
+        Ok(self.has_doc(name).await || self.storage.doc_exists(name).await?)
     }
 
     /// Find a document by suffix matching. Returns the full doc name if exactly

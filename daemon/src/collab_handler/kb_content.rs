@@ -98,7 +98,17 @@ pub(super) async fn handle_kb_share(
     // every trusted member. PRESERVE an existing collection; create it only
     // on the FIRST share. Membership changes flow through the dedicated
     // member/approve/policy methods, never through re-share.
-    if !doc_store.has_doc(&collection_doc).await {
+    // A KB stored on disk exists, whether or not it is in memory.
+    let exists = match doc_store.try_has_durable_doc(&collection_doc).await {
+        Ok(exists) => exists,
+        Err(e) => {
+            return JsonRpcResponse::error(
+                id,
+                McpError::internal_fault(format!("failed to look up collection doc: {e}")),
+            );
+        }
+    };
+    if !exists {
         if let Err(e) = doc_store
             .share_doc(&collection_doc, &collection_bytes, who.1)
             .await
@@ -169,7 +179,17 @@ pub(super) async fn handle_kb_share(
             // CRDT lineage or clobber peer edits the owner hasn't seen yet.
             // Post-B-16 the owner's lineage is stable + persisted, so this is
             // a clean idempotent merge. Create fresh only on the first share.
-            let node_res = if doc_store.has_doc(&node_doc).await {
+            // A node stored on disk is merged, like one in memory.
+            let exists = match doc_store.try_has_durable_doc(&node_doc).await {
+                Ok(exists) => exists,
+                Err(e) => {
+                    return JsonRpcResponse::error(
+                        id,
+                        McpError::internal_fault(format!("failed to look up node doc: {e}")),
+                    );
+                }
+            };
+            let node_res = if exists {
                 doc_store
                     .apply_update(&node_doc, &state_bytes, None, who.1)
                     .await
