@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.340] - 2026-12-23
+
+
+
+
+### Documentation
+
+- The self-approval refusal under forbid_self_approval ([e6e9df9](https://github.com/cuttlefisch/mae/commit/e6e9df98659f72f3dcf3bb5f1c6de126def5271c))
+
+### Review
+
+- With self-approval forbidden, the pending list offers no override ([7332737](https://github.com/cuttlefisch/mae/commit/7332737c6def6c456ba33461beabbf3ed275aa40))
+
 ## [0.14.339] - 2026-12-23
 
 
@@ -10,6 +23,10 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - *(daemon)* Report a restore for any member's op from before it ([e1d9cc9](https://github.com/cuttlefisch/mae/commit/e1d9cc90ff426a8b59e27df2d565ef613e41ed1f))
+
+### Miscellaneous
+
+- Bump version to 0.14.339 ([66fd6b7](https://github.com/cuttlefisch/mae/commit/66fd6b790887619d9a68539302def8d2c58a81e4))
 
 ### Daemon
 
