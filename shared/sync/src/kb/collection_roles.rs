@@ -153,11 +153,20 @@ impl KbCollectionDoc {
     /// explicit `Hub`). `kb/share` widens from this so a never-shared KB shared
     /// over p2p becomes P2p-only, while a hub share + a p2p re-share become Both.
     pub fn transport_policy_raw(&self) -> Option<TransportPolicy> {
+        self.transport_policy_stored().and_then(Result::ok)
+    }
+
+    /// The transport policy exactly as stored: `None` when never set,
+    /// `Some(Err(value))` when it holds a value no [`TransportPolicy`] parses
+    /// (one a later version may write). [`Self::transport_policy`] reads both
+    /// as `Hub`; a check that must not take an unknown value for "hub only"
+    /// reads this.
+    pub fn transport_policy_stored(&self) -> Option<Result<TransportPolicy, String>> {
         let root = self.doc.get_or_insert_map(COLLECTION_MAP);
         let txn = self.doc.transact();
         root.get(&txn, COLL_TRANSPORT_POLICY_KEY)
             .map(|v| v.to_string(&txn))
-            .and_then(|s| TransportPolicy::parse(&s))
+            .map(|s| TransportPolicy::parse(&s).ok_or(s))
     }
 
     /// ADR-037 content-encryption mode for this KB; absent ⇒ [`Encryption::None`]

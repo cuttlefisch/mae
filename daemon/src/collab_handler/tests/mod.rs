@@ -3,6 +3,7 @@
 pub(crate) use super::*;
 pub(crate) use crate::storage::SqliteBackend;
 pub(crate) use mae_mcp::broadcast::EventBroadcaster;
+pub(crate) use mae_sync::kb::derive_kb_client_id;
 pub(crate) use mae_sync::text::TextSync;
 
 /// Every test write is attributed; the editor-record tests use their own.
@@ -57,6 +58,7 @@ mod collab_handler_hub_verify_anchor_tests;
 mod collab_handler_hub_verify_genesis_tests;
 mod collab_handler_hub_verify_roster_tests;
 mod collab_handler_hub_verify_tests;
+mod collab_handler_incarnation_tests;
 mod collab_handler_join_existence_tests;
 mod collab_handler_kb_lifecycle_tests;
 mod collab_handler_kb_list_isolation_tests;

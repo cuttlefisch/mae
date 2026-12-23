@@ -15,6 +15,8 @@ struct ArmedBackend {
     fail_writes: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
     fail_cuts: AtomicBool,
+    /// Fail every existence check of a document.
+    fail_exists: AtomicBool,
 }
 
 fn armed(flag: &AtomicBool) -> Result<(), StorageError> {
@@ -132,7 +134,26 @@ impl StorageBackend for ArmedBackend {
         self.inner.list_documents().await
     }
     async fn doc_exists(&self, doc: &str) -> Result<bool, StorageError> {
+        armed(&self.fail_exists)?;
         self.inner.doc_exists(doc).await
+    }
+    async fn load_kb_incarnations(&self) -> Result<Vec<(String, u64)>, StorageError> {
+        self.inner.load_kb_incarnations().await
+    }
+    async fn set_kb_incarnation(
+        &self,
+        kb: &str,
+        value: u64,
+        by: &str,
+        reason: &str,
+    ) -> Result<(), StorageError> {
+        self.inner.set_kb_incarnation(kb, value, by, reason).await
+    }
+    async fn kb_incarnation_log(
+        &self,
+        kb: &str,
+    ) -> Result<Vec<crate::storage::IncarnationChange>, StorageError> {
+        self.inner.kb_incarnation_log(kb).await
     }
     async fn delete_document(&self, doc: &str) -> Result<(), StorageError> {
         self.inner.delete_document(doc).await
@@ -145,6 +166,7 @@ fn armed_backend() -> Arc<ArmedBackend> {
         fail_reads: AtomicBool::new(false),
         fail_writes: AtomicBool::new(false),
         fail_cuts: AtomicBool::new(false),
+        fail_exists: AtomicBool::new(false),
     })
 }
 
@@ -446,4 +468,41 @@ async fn a_replace_over_an_unreadable_collection_is_refused_and_changes_nothing(
         .unwrap();
     let (state, _) = store.state_with_high_water(&doc).await.unwrap();
     assert_eq!(KbNodeDoc::from_bytes(&state).unwrap().body(), "replacement");
+}
+
+/// A checkpoint import that cannot tell whether the store holds the KB's
+/// collection refuses, and changes nothing: the store's collection may be
+/// the one that exposes the KB over the P2P mesh, and a restore of such a KB
+/// is refused. Here it does: the artefact says hub, the store now says p2p.
+#[tokio::test]
+async fn a_checkpoint_import_that_cannot_read_the_stored_collection_refuses() {
+    let backend = armed_backend();
+    let (bc, mut docs) = (test_broadcaster(), HashSet::new());
+    let warm = Arc::new(DocStore::new(backend.clone(), 500));
+    share(&warm, &bc, &mut docs).await;
+    let artifact = crate::checkpoint::export_kb(&warm, KB).await.unwrap();
+    let name = format!("kbc:{KB}");
+    let state = warm.encode_state(&name).await.unwrap();
+    let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();
+    let update = coll.set_transport_policy(mae_sync::kb::TransportPolicy::P2p);
+    warm.apply_update(&name, &update, None, TEST_BY)
+        .await
+        .unwrap();
+    // A fresh store over the same backend holds nothing in memory, so it asks
+    // the backend whether the collection exists.
+    let cold = Arc::new(DocStore::new(backend.clone(), 500));
+    backend.fail_exists.store(true, Ordering::SeqCst);
+    let e = crate::checkpoint::import_kb(&cold, &artifact)
+        .await
+        .unwrap_err();
+    backend.fail_exists.store(false, Ordering::SeqCst);
+    assert!(e.contains("collection") && e.contains(KB), "{e}");
+    assert_eq!(cold.kb_incarnation(KB).await.unwrap(), 0);
+    assert!(cold.kb_incarnation_log(KB).await.unwrap().is_empty());
+    let after = KbCollectionDoc::from_bytes(&cold.encode_state(&name).await.unwrap()).unwrap();
+    assert_eq!(
+        after.transport_policy(),
+        mae_sync::kb::TransportPolicy::P2p,
+        "the stored collection is not replaced"
+    );
 }

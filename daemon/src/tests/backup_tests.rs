@@ -1036,3 +1036,411 @@ fn a_set_aside_name_is_never_one_that_exists() {
     assert!(third != first && third != second, "{third:?}");
     assert!(third.symlink_metadata().is_err(), "a free name");
 }
+
+/// `backup install` gives every KB in the installed collab store a new
+/// incarnation: one that had none gets a non-zero one, one that had one gets
+/// a different one, each logged as the install's, read back through the
+/// store as a daemon starting on it would.
+#[test]
+fn an_install_gives_every_kb_in_the_collab_store_a_new_incarnation() {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    use std::sync::Arc;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let open = |db: &Path| DocStore::new(Arc::new(SqliteBackend::open(db).unwrap()), 500);
+    let f = fixture();
+    let kbs = ["kb-x", "kb-y", "kb-z"];
+    let before_y = rt.block_on(async {
+        let store = open(&f.config.collab_data_dir().join("state.db"));
+        for kb in kbs {
+            let coll = mae_sync::kb::KbCollectionDoc::new(kb, "owner");
+            let by = mae_daemon::doc_editors::Attribution::Principal("t");
+            store
+                .share_doc(&format!("kbc:{kb}"), &coll.encode_state(), by)
+                .await
+                .unwrap();
+        }
+        store
+            .rotate_kb_incarnation("kb-y", "t", "earlier")
+            .await
+            .unwrap()
+    });
+    let archive = f.root.join("inc.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let restored = f.root.join("inc-restored");
+    backup::run_restore(&archive, &restored).unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let target = isolated(tmp.path());
+    backup::run_install(&target, &restored, false).unwrap();
+
+    rt.block_on(async {
+        let store = open(&target.collab_data_dir().join("state.db"));
+        for kb in kbs {
+            let now = store.kb_incarnation(kb).await.unwrap();
+            assert_ne!(now, 0, "{kb}");
+            let log = store.kb_incarnation_log(kb).await.unwrap();
+            let last = log.last().unwrap();
+            assert_eq!(
+                (last.incarnation, last.reason.as_str()),
+                (now, "backup install")
+            );
+        }
+        assert_ne!(store.kb_incarnation("kb-y").await.unwrap(), before_y);
+    });
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// Share each KB in `config`'s collab store, over its transport policy.
+fn share_in_collab(config: &DaemonConfig, kbs: &[(&str, mae_sync::kb::TransportPolicy)]) {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let db = config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        for (kb, policy) in kbs {
+            let mut coll = mae_sync::kb::KbCollectionDoc::new(kb, "owner");
+            coll.set_transport_policy(*policy);
+            let by = mae_daemon::doc_editors::Attribution::Principal("t");
+            store
+                .share_doc(&format!("kbc:{kb}"), &coll.encode_state(), by)
+                .await
+                .unwrap();
+        }
+    });
+}
+
+fn incarnation(config: &DaemonConfig, kb: &str) -> u64 {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let db = config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        store.kb_incarnation(kb).await.unwrap()
+    })
+}
+
+/// A backup holding a KB that its transport policy exposes over the P2P
+/// mesh installs only with `--accept-mesh-split`: without it the refusal
+/// names that KB (and not the hub-only one) and the flag, and nothing is
+/// written. With it the install completes and every KB, that one included,
+/// has a new incarnation.
+#[test]
+fn a_backup_holding_a_mesh_shared_kb_installs_only_with_accept_mesh_split() {
+    use mae_sync::kb::TransportPolicy;
+    for policy in [TransportPolicy::P2p, TransportPolicy::Both] {
+        let f = fixture();
+        share_in_collab(
+            &f.config,
+            &[("kb-hub", TransportPolicy::Hub), ("kb-mesh", policy)],
+        );
+        let archive = f.root.join("mesh.tar");
+        backup::run_create(&f.config, &archive).unwrap();
+        let restored = f.root.join("mesh-restored");
+        backup::run_restore(&archive, &restored).unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let target = isolated(tmp.path());
+
+        let e = backup::run_install(&target, &restored, false).unwrap_err();
+        assert!(
+            e.contains("kb-mesh") && e.contains("--accept-mesh-split"),
+            "{e}"
+        );
+        assert!(!e.contains("kb-hub"), "{e}");
+        assert_eq!(
+            written(&target),
+            Vec::<String>::new(),
+            "{}",
+            policy.as_str()
+        );
+
+        let opts = backup::InstallOptions {
+            accept_mesh_split: true,
+            ..Default::default()
+        };
+        backup::run_install_with(&target, &restored, opts).unwrap();
+        for kb in ["kb-hub", "kb-mesh"] {
+            assert_ne!(incarnation(&target, kb), 0, "{kb}");
+        }
+    }
+}
+
+/// An install keeps its marker beside `state.db` until every KB has its new
+/// incarnation. Stopped after the files are installed (as a crash would),
+/// the marker stays and the daemon refuses to start, saying to run the
+/// install again; run again, the install completes, removes the marker, and
+/// the daemon may start.
+#[test]
+fn an_install_stopped_after_the_files_leaves_its_marker_and_the_daemon_refuses_to_start() {
+    let i = install_fixture();
+    let marker = i.target.collab_data_dir().join(backup::INSTALL_MARKER);
+    let opts = backup::InstallOptions {
+        stop_after_files: true,
+        ..Default::default()
+    };
+    let e = backup::run_install_with(&i.target, &i.restored, opts).unwrap_err();
+    assert!(marker.is_file(), "the marker stays: {e}");
+    let refused = backup::refuse_start_after_incomplete_install(&i.target).unwrap_err();
+    assert!(
+        refused.contains("backup install") && refused.contains("--replace"),
+        "{refused}"
+    );
+
+    backup::run_install(&i.target, &i.restored, true).unwrap();
+    assert!(!marker.exists(), "a completed install removes it");
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+}
+
+/// A completed install leaves no marker, and the daemon may start on it.
+#[test]
+fn a_completed_install_leaves_no_marker() {
+    let i = install_fixture();
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+    backup::run_install(&i.target, &i.restored, false).unwrap();
+    let marker = i.target.collab_data_dir().join(backup::INSTALL_MARKER);
+    assert!(!marker.exists());
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+}
+
+/// A marker in the collab directory refuses startup, whatever it holds, and
+/// the refusal names it.
+#[test]
+fn a_marker_in_the_collab_directory_refuses_startup() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = isolated(tmp.path());
+    let collab = config.collab_data_dir();
+    std::fs::create_dir_all(&collab).unwrap();
+    backup::refuse_start_after_incomplete_install(&config).unwrap();
+    let marker = collab.join(backup::INSTALL_MARKER);
+    std::fs::write(&marker, b"").unwrap();
+    let e = backup::refuse_start_after_incomplete_install(&config).unwrap_err();
+    assert!(e.contains(&marker.display().to_string()), "{e}");
+}
+
+/// An install that finds the marker of an earlier one that did not finish
+/// keeps it unless it completes itself. The earlier install stopped after
+/// its files; a second, with `--replace`, fails during its copy and undoes
+/// everything, which puts the earlier one's files back. Those KBs still lack
+/// their new incarnation, so the marker stays and the daemon refuses to
+/// start. A third install that completes removes it.
+#[test]
+fn a_failed_install_over_an_unfinished_one_keeps_the_marker() {
+    let i = install_fixture();
+    let marker = i.target.collab_data_dir().join(backup::INSTALL_MARKER);
+    let stop = backup::InstallOptions {
+        stop_after_files: true,
+        ..Default::default()
+    };
+    backup::run_install_with(&i.target, &i.restored, stop).unwrap_err();
+    assert!(marker.is_file(), "precondition: the first install left it");
+
+    let fail = backup::InstallOptions {
+        replace: true,
+        fail_in_apply: true,
+        ..Default::default()
+    };
+    let e = backup::run_install_with(&i.target, &i.restored, fail).unwrap_err();
+    assert!(e.contains("every change was undone"), "{e}");
+    assert!(!e.contains("except"), "a complete undo: {e}");
+    assert!(marker.is_file(), "the earlier install's marker stays: {e}");
+    let refused = backup::refuse_start_after_incomplete_install(&i.target).unwrap_err();
+    assert!(refused.contains("--replace"), "{refused}");
+
+    backup::run_install(&i.target, &i.restored, true).unwrap();
+    assert!(!marker.exists(), "a completed install removes it");
+    backup::refuse_start_after_incomplete_install(&i.target).unwrap();
+}
+
+/// The checkpoint of `kb` in `config`'s collab store, written to a file.
+fn checkpoint_file(config: &DaemonConfig, kb: &str, out: &Path) {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let db = config.collab_data_dir().join("state.db");
+    let bytes = runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        mae_daemon::checkpoint::export_kb(&store, kb).await.unwrap()
+    });
+    std::fs::write(out, bytes).unwrap();
+}
+
+/// Every file under `dir` with its bytes.
+fn contents(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    tree(dir)
+        .into_iter()
+        .map(|p| {
+            let bytes = std::fs::read(dir.join(&p)).unwrap();
+            (p, bytes)
+        })
+        .collect()
+}
+
+/// While an install's marker is in the collab directory, `restore` (the
+/// function its dispatch calls) refuses before it opens the store, saying
+/// why, and changes nothing: no file in the collab directory, and not the
+/// KB's incarnation. Without the marker the same restore goes through.
+#[test]
+fn restore_refuses_while_an_install_is_unfinished_and_changes_nothing() {
+    use mae_sync::kb::TransportPolicy;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = isolated(tmp.path());
+    std::fs::create_dir_all(config.collab_data_dir()).unwrap();
+    share_in_collab(&config, &[("kb-r", TransportPolicy::Hub)]);
+    let artifact = tmp.path().join("kb-r.ckpt");
+    checkpoint_file(&config, "kb-r", &artifact);
+    let collab = config.collab_data_dir();
+    let marker = collab.join(backup::INSTALL_MARKER);
+    std::fs::write(&marker, b"an earlier install").unwrap();
+    let before = contents(&collab);
+
+    let args = [artifact.display().to_string()];
+    let code = runtime().block_on(crate::checkpoint_cli::run_restore(&config, &args));
+    assert_ne!(code, 0);
+    assert_eq!(contents(&collab), before, "nothing changed");
+    assert_eq!(incarnation(&config, "kb-r"), 0);
+
+    std::fs::remove_file(&marker).unwrap();
+    let code = runtime().block_on(crate::checkpoint_cli::run_restore(&config, &args));
+    assert_eq!(code, 0, "the same restore, with no marker");
+    assert_ne!(incarnation(&config, "kb-r"), 0);
+}
+
+/// Store `value` as `kb`'s transport policy, whatever it is, as a newer or
+/// damaged writer might have.
+fn set_raw_policy(config: &DaemonConfig, kb: &str, value: &str) {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    use mae_sync::yrs::{Map, ReadTxn, Transact};
+    let db = config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        let name = format!("kbc:{kb}");
+        let state = store.encode_state(&name).await.unwrap();
+        let coll = mae_sync::kb::KbCollectionDoc::from_bytes(&state).unwrap();
+        let sv = coll.doc().transact().state_vector();
+        let map = coll.doc().get_or_insert_map("collection");
+        map.insert(&mut coll.doc().transact_mut(), "transport_policy", value);
+        let update = coll.doc().transact().encode_diff_v1(&sv);
+        let by = mae_daemon::doc_editors::Attribution::Principal("t");
+        store.apply_update(&name, &update, None, by).await.unwrap();
+    });
+}
+
+/// Compact `kb`'s collection into a snapshot, which trims its WAL, then
+/// change the snapshot's recorded hash so it no longer matches its bytes.
+fn unverifiable_collection(config: &DaemonConfig, kb: &str) {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::{SqliteBackend, StorageBackend};
+    let db = config.collab_data_dir().join("state.db");
+    let name = format!("kbc:{kb}");
+    runtime().block_on(async {
+        let backend = std::sync::Arc::new(SqliteBackend::open(&db).unwrap());
+        let store = DocStore::new(backend.clone(), 500);
+        let state = store.encode_state(&name).await.unwrap();
+        let upto = backend.wal_high_water(&name).await.unwrap();
+        backend.compact(&name, &state, upto).await.unwrap();
+    });
+    let conn = sqlite::open(&db).unwrap();
+    let mut stmt = conn
+        .prepare("UPDATE snapshots SET hash = ?1 WHERE doc_name = ?2")
+        .unwrap();
+    stmt.bind((1, "00".repeat(32).as_str())).unwrap();
+    stmt.bind((2, name.as_str())).unwrap();
+    while stmt.next().unwrap() != sqlite::State::Done {}
+    let mut left = conn
+        .prepare("SELECT count(*) FROM wal WHERE doc_name = ?1")
+        .unwrap();
+    left.bind((1, name.as_str())).unwrap();
+    left.next().unwrap();
+    assert_eq!(
+        left.read::<i64, _>(0).unwrap(),
+        0,
+        "precondition: no WAL left"
+    );
+}
+
+/// Install a backup whose collab store holds `kb-hub` (hub only) and
+/// `kb-odd` (p2p, then `damage`d): refused, naming `kb-odd` and not
+/// `kb-hub`, with nothing written; with `--accept-mesh-split`, installed.
+fn refused_unless_split_accepted(damage: fn(&DaemonConfig, &str)) {
+    use mae_sync::kb::TransportPolicy;
+    let f = fixture();
+    share_in_collab(
+        &f.config,
+        &[
+            ("kb-hub", TransportPolicy::Hub),
+            ("kb-odd", TransportPolicy::P2p),
+        ],
+    );
+    damage(&f.config, "kb-odd");
+    let archive = f.root.join("odd.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let restored = f.root.join("odd-restored");
+    backup::run_restore(&archive, &restored).unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let target = isolated(tmp.path());
+
+    let e = backup::run_install(&target, &restored, false).unwrap_err();
+    assert!(
+        e.contains("kb-odd") && e.contains("--accept-mesh-split"),
+        "{e}"
+    );
+    assert!(!e.contains("kb-hub"), "{e}");
+    assert_eq!(written(&target), Vec::<String>::new());
+
+    let opts = backup::InstallOptions {
+        accept_mesh_split: true,
+        ..Default::default()
+    };
+    backup::run_install_with(&target, &restored, opts).unwrap();
+    assert_ne!(incarnation(&target, "kb-hub"), 0);
+}
+
+/// A transport policy no version of this daemon writes may expose the KB
+/// over the mesh: the install refuses it as it refuses a mesh-shared KB.
+#[test]
+fn a_backup_with_an_unknown_transport_policy_installs_only_with_accept_mesh_split() {
+    refused_unless_split_accepted(|c, kb| set_raw_policy(c, kb, "mesh-v2"));
+}
+
+/// A collection whose only snapshot does not match its recorded hash, with
+/// no WAL after it, cannot be shown off the mesh: refused the same way.
+#[test]
+fn a_backup_with_an_unverifiable_collection_installs_only_with_accept_mesh_split() {
+    refused_unless_split_accepted(unverifiable_collection);
+}
+
+/// A collection that never states a transport policy is exposed over the hub
+/// only (`TransportPolicy`'s documented default), so its backup installs.
+#[test]
+fn a_backup_whose_kb_states_no_policy_installs_as_hub_only() {
+    use mae_daemon::doc_store::DocStore;
+    use mae_daemon::storage::SqliteBackend;
+    let f = fixture();
+    let db = f.config.collab_data_dir().join("state.db");
+    runtime().block_on(async {
+        let store = DocStore::new(std::sync::Arc::new(SqliteBackend::open(&db).unwrap()), 500);
+        let coll = mae_sync::kb::KbCollectionDoc::new("kb-plain", "owner");
+        assert_eq!(coll.transport_policy_raw(), None, "precondition");
+        let by = mae_daemon::doc_editors::Attribution::Principal("t");
+        store
+            .share_doc("kbc:kb-plain", &coll.encode_state(), by)
+            .await
+            .unwrap();
+    });
+    let archive = f.root.join("plain.tar");
+    backup::run_create(&f.config, &archive).unwrap();
+    let restored = f.root.join("plain-restored");
+    backup::run_restore(&archive, &restored).unwrap();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let target = isolated(tmp.path());
+    backup::run_install(&target, &restored, false).unwrap();
+    assert_ne!(incarnation(&target, "kb-plain"), 0);
+}

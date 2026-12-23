@@ -45,17 +45,47 @@ pub use node::{
 /// release), never `0`/`1`. A role change bumps the epoch → a *different,
 /// unrelated* client_id, so the daemon can fence a member's pre-grant (stale-epoch)
 /// ops. Lives here (mae-sync) so both the editor and the daemon derive identically.
+///
+/// The client id of a KB at incarnation 0 (never restored): see
+/// [`derive_kb_client_id_at`].
 pub fn derive_kb_client_id(fingerprint: &str, epoch: u64) -> u64 {
+    derive_kb_client_id_at(fingerprint, epoch, 0)
+}
+
+/// [`derive_kb_client_id`] with the KB's `incarnation` in it: a per-KB value
+/// the daemon replaces whenever the KB's stored history goes back to an
+/// earlier state (a checkpoint restore, a backup install). After that, every
+/// author writes under a client id it has never used, so no `(client id,
+/// clock)` pair is ever given to two different operations.
+///
+/// Incarnation 0 means "never restored" and folds in nothing: the result is
+/// exactly [`derive_kb_client_id`]'s for every input, so a KB that was never
+/// restored keeps every existing lineage. Any other value continues the same
+/// FNV-1a over its little-endian bytes before the fold.
+///
+/// @ai-caution: [sync] The editor and the daemon must derive the same id, so
+/// this formula is part of the wire contract: changing it, even for
+/// incarnation 0, fences every member's next write.
+pub fn derive_kb_client_id_at(fingerprint: &str, epoch: u64, incarnation: u64) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in fingerprint.as_bytes() {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    for b in epoch.to_le_bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    let mut mix = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    mix(fingerprint.as_bytes());
+    mix(&epoch.to_le_bytes());
+    if incarnation != 0 {
+        mix(&incarnation.to_le_bytes());
     }
     crate::text::fold_hash_to_yrs_client_id(h)
+}
+
+/// A fresh KB incarnation: random and non-zero, as [`fresh_epoch_token`] is,
+/// since 0 is the "never restored" value.
+pub fn fresh_incarnation() -> u64 {
+    fresh_epoch_token()
 }
 
 /// A fresh, **unpredictable** authorization-epoch token (#72). Issued by the
@@ -136,6 +166,9 @@ pub fn sv_clients_disjoint(a_sv: &[u8], b_sv: &[u8]) -> Result<bool, SyncError> 
 /// `Update::state_vector()` signal so we never fence *fewer* ops than before
 /// (independent/divergent lineages whose ops can't integrate into the base stay
 /// caught).
+///
+/// Ops that stay pending, because they depend on ops the base does not hold,
+/// are attributed to their author like any other new op.
 pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64>, SyncError> {
     let mut authors = std::collections::BTreeSet::new();
 
@@ -155,10 +188,19 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
         }
     }
 
-    // Defense in depth — the legacy signal. Catches ops from an independent lineage
-    // that do NOT integrate into the base (they remain pending, so apply-and-diff
-    // wouldn't advance the SV), preserving the pre-B-20 fencing for that case.
+    // Ops that do NOT integrate into the base (they depend on ops the base
+    // lacks and stay pending, so apply-and-diff does not advance the SV) are
+    // attributed to their author too: every op the update inserts past the
+    // base's clock for its client is a new op by that client, whatever clock
+    // the update starts at. The update's own state vector, also in the union,
+    // names the clients whose blocks start at clock 0.
     let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
+    for (client, ranges) in upd.insertions(true).iter() {
+        let known = before.get(client);
+        if ranges.iter().any(|r| r.end > known) {
+            authors.insert(client.get());
+        }
+    }
     for (client, &clock) in upd.state_vector().iter() {
         if before.get(client) < clock {
             authors.insert(client.get());
@@ -166,6 +208,23 @@ pub fn update_new_op_authors(update: &[u8], base_state: &[u8]) -> Result<Vec<u64
     }
 
     Ok(authors.into_iter().collect())
+}
+
+/// Every `(client id, clock)` an encoded (v1) update inserts, deleted and
+/// garbage-collected ones included: the identities of its operations, so a
+/// caller can name the authors of an update with no base to diff against, and
+/// a test can check that no pair names two different operations (what a
+/// client id derived with the KB's incarnation, [`derive_kb_client_id_at`],
+/// guarantees).
+pub fn update_op_ids(update: &[u8]) -> Result<std::collections::BTreeSet<(u64, u32)>, SyncError> {
+    let upd = yrs::Update::decode_v1(update).map_err(|e| SyncError::Encoding(e.to_string()))?;
+    let mut ids = std::collections::BTreeSet::new();
+    for (client, ranges) in upd.insertions(true).iter() {
+        for range in ranges.iter() {
+            ids.extend(range.clone().map(|clock| (client.get(), clock)));
+        }
+    }
+    Ok(ids)
 }
 
 // --- KbCollectionDoc: manifest of nodes in a shared KB ---
