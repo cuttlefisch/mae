@@ -77,6 +77,14 @@ impl Editor {
     /// `project-switch` — palette with recently used project roots.
     /// Opens even when empty so the user can type a new project path.
     pub(crate) fn project_switch_palette(&mut self) {
+        // The project list on disk is shared by every window: one recorded by
+        // another window since this one started is offered too (it used to
+        // appear only once one of its files was opened here).
+        if let Some(dir) = self.mae_data_dir() {
+            for entry in crate::project::ProjectList::load(&dir).sorted() {
+                self.recent_projects.add_known(entry.root.clone());
+            }
+        }
         let roots: Vec<String> = self
             .recent_projects
             .list()
