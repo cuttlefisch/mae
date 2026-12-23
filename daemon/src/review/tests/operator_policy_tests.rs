@@ -378,3 +378,37 @@ async fn the_writer_judges_an_organisations_lists_on_the_row_it_holds() {
         }
     }
 }
+
+/// The self-approval switch (ADR-124 D5) on a KB the daemon owns: no person
+/// owns a seeded KB, so the operator is the one who turns it on, and off. The
+/// person-only check belongs to the listener's `kb/review.set_policy`; this
+/// path is the operator's own, recorded as the operator.
+#[tokio::test]
+async fn the_operator_turns_the_self_approval_switch_on_and_off_on_a_daemon_owned_kb() {
+    let env = env().await;
+    daemon_owned(&env).await;
+    let on = json!({"kb_id": OP_KB, "forbid_self_approval": true});
+    let out = operator_set_policy(&env.store, OP_KB, &on, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["forbid_self_approval"], json!(true));
+    let read = call(
+        &env,
+        &env.editor,
+        "kb/review.policy",
+        json!({"kb_id": OP_KB}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read["policy"]["forbid_self_approval"], json!(true));
+    let ev = policy_events(&env, OP_KB).await;
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0]["actor"]["kind"], json!("operator"));
+
+    let off = json!({"kb_id": OP_KB, "forbid_self_approval": false});
+    let out = operator_set_policy(&env.store, OP_KB, &off, "alice")
+        .await
+        .unwrap();
+    assert_eq!(out["policy"]["forbid_self_approval"], json!(false));
+    assert_eq!(policy_events(&env, OP_KB).await.len(), 2);
+}
