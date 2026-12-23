@@ -30,7 +30,11 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
      reviewers TEXT NOT NULL DEFAULT '[]',
      approvers TEXT NOT NULL DEFAULT '[]',
      draft_readers TEXT NOT NULL DEFAULT '[]',
-     group_labels TEXT NOT NULL DEFAULT '{}'
+     group_labels TEXT NOT NULL DEFAULT '{}',
+     classification_key TEXT,
+     classification_required INTEGER NOT NULL DEFAULT 0,
+     classification_lowering_acts TEXT NOT NULL DEFAULT '[]',
+     vocabulary_node TEXT
  );
  CREATE TABLE IF NOT EXISTS kb_review_requests (
      ord INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +73,8 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kb_review_policy (
      created_at INTEGER NOT NULL,
      approved_at INTEGER,
      in_force_since INTEGER,
-     ended_at INTEGER
+     ended_at INTEGER,
+     marking TEXT
  );
  CREATE INDEX IF NOT EXISTS idx_review_revisions_node ON kb_review_revisions(kb_id, node_id, ord);
  CREATE INDEX IF NOT EXISTS idx_review_revisions_request ON kb_review_revisions(request_id);
@@ -186,6 +191,23 @@ pub(crate) fn ensure_schema(conn: &sqlite::Connection) -> Result<(), sqlite::Err
             "ALTER TABLE kb_review_policy ADD COLUMN group_labels TEXT NOT NULL DEFAULT '{}'",
         )?;
     }
+    // Amendment 7: the classification settings, off, on a KB an earlier
+    // release left; and each revision's recorded value, none.
+    for (column, ddl) in [
+        ("classification_key", "TEXT"),
+        ("classification_required", "INTEGER NOT NULL DEFAULT 0"),
+        ("classification_lowering_acts", "TEXT NOT NULL DEFAULT '[]'"),
+        ("vocabulary_node", "TEXT"),
+    ] {
+        if !has_column(conn, "kb_review_policy", column)? {
+            conn.execute(format!(
+                "ALTER TABLE kb_review_policy ADD COLUMN {column} {ddl}"
+            ))?;
+        }
+    }
+    if !has_column(conn, "kb_review_revisions", "marking")? {
+        conn.execute("ALTER TABLE kb_review_revisions ADD COLUMN marking TEXT")?;
+    }
     // And a revision ended by a rejection records why, or which member's
     // rejection ended it (E2).
     for col in ["end_note", "ended_with"] {
@@ -296,6 +318,16 @@ pub struct Policy {
     /// E8: this KB's window, seconds; `None` is the operator's. Never longer
     /// than the operator's, never under 60.
     pub reauth_max_age_secs: Option<u64>,
+    /// Amendment 7, K1: the node property holding the classification value,
+    /// lower case. `None`: classification is off.
+    pub classification_key: Option<String>,
+    /// K2: a node with no value is refused `classification_missing`.
+    pub classification_required: bool,
+    /// K4: the acts a lowering adds to `required_acts`. Empty by default.
+    pub classification_lowering_acts: Vec<String>,
+    /// C11 and K3: the vocabulary node, whose approved revision declares the
+    /// permitted values (`<KEY>_ALL`). `None`: no list, so no value passes.
+    pub vocabulary_node: Option<String>,
 }
 
 impl Policy {
@@ -331,6 +363,10 @@ impl Default for Policy {
             approval_requires_mfa: false,
             forbid_self_approval: false,
             reauth_max_age_secs: None,
+            classification_key: None,
+            classification_required: false,
+            classification_lowering_acts: Vec::new(),
+            vocabulary_node: None,
         }
     }
 }
@@ -340,7 +376,8 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
         "SELECT review_enabled, in_force_on_approval, required_acts, approval_record,
                 code_prefixes, reviewers, approvers, draft_readers,
                 approval_requires_rendered_pdf, approval_requires_mfa, reauth_max_age_secs,
-                group_labels, forbid_self_approval
+                group_labels, forbid_self_approval, classification_key,
+                classification_required, classification_lowering_acts, vocabulary_node
          FROM kb_review_policy WHERE kb_id = ?1",
     )?;
     stmt.bind((1, kb_id))?;
@@ -371,6 +408,10 @@ pub(crate) fn policy(conn: &sqlite::Connection, kb_id: &str) -> Result<Policy, S
             .read::<Option<i64>, _>("reauth_max_age_secs")?
             .map(|w| u64::try_from(w).map_err(|_| bad("reauth_max_age_secs")))
             .transpose()?,
+        classification_key: stmt.read::<Option<String>, _>("classification_key")?,
+        classification_required: stmt.read::<i64, _>("classification_required")? != 0,
+        classification_lowering_acts: list("classification_lowering_acts")?,
+        vocabulary_node: stmt.read::<Option<String>, _>("vocabulary_node")?,
     })
 }
 
@@ -383,8 +424,11 @@ pub(crate) fn put_policy(
         "INSERT OR REPLACE INTO kb_review_policy
          (kb_id, review_enabled, in_force_on_approval, required_acts, approval_record, code_prefixes,
           reviewers, approvers, approval_requires_rendered_pdf, approval_requires_mfa,
-          reauth_max_age_secs, draft_readers, group_labels, forbid_self_approval)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+          reauth_max_age_secs, draft_readers, group_labels, forbid_self_approval,
+          classification_key, classification_required, classification_lowering_acts,
+          vocabulary_node)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18)",
     )?;
     stmt.bind((1, kb_id))?;
     stmt.bind((2, i64::from(p.review_enabled)))?;
@@ -418,6 +462,15 @@ pub(crate) fn put_policy(
             .as_str(),
     ))?;
     stmt.bind((14, i64::from(p.forbid_self_approval)))?;
+    stmt.bind((15, opt_text(p.classification_key.as_deref())))?;
+    stmt.bind((16, i64::from(p.classification_required)))?;
+    stmt.bind((
+        17,
+        serde_json::to_string(&p.classification_lowering_acts)
+            .expect("strings")
+            .as_str(),
+    ))?;
+    stmt.bind((18, opt_text(p.vocabulary_node.as_deref())))?;
     stmt.next()?;
     Ok(())
 }
@@ -1312,6 +1365,34 @@ pub(crate) fn approve_revision(
     st.bind((3, revision_id))?;
     st.next()?;
     Ok(())
+}
+
+/// Amendment 7, K4: record a revision's classification value, at the request
+/// and again at its approval. Never read from the live working copy.
+pub(crate) fn set_marking(
+    conn: &sqlite::Connection,
+    revision_id: &str,
+    marking: Option<&str>,
+) -> Result<(), StorageError> {
+    let mut st =
+        conn.prepare("UPDATE kb_review_revisions SET marking = ?1 WHERE revision_id = ?2")?;
+    st.bind((1, opt_text(marking)))?;
+    st.bind((2, revision_id))?;
+    st.next()?;
+    Ok(())
+}
+
+/// The classification value recorded for a revision (`set_marking`).
+pub(crate) fn marking(
+    conn: &sqlite::Connection,
+    revision_id: &str,
+) -> Result<Option<String>, StorageError> {
+    let mut st = conn.prepare("SELECT marking FROM kb_review_revisions WHERE revision_id = ?1")?;
+    st.bind((1, revision_id))?;
+    match st.next()? {
+        sqlite::State::Row => Ok(st.read::<Option<String>, _>(0)?),
+        sqlite::State::Done => Ok(None),
+    }
 }
 
 /// Put a revision in force from `since`.

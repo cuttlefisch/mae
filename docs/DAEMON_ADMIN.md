@@ -803,6 +803,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `agent_forbidden` | An agent never acts on a revision, acknowledged or not. | every `kb/review.*` act | — |
 | `performer_not_person` | A named member on a reviewer, approver or draft-reader list is not bound as a person. | `kb/review.set_policy` | `member` |
 | `group_performer_required` | A KB this daemon owns is an organisation's: its reviewer, approver and draft-reader lists name directory groups only, and a named member is refused (ADR-113 Amendment 6). | `kb/review.set_policy`, `mae-daemon kb review set-policy` | `list`, `member` |
+| `vocabulary_violation` | A revision's value is not in the KB's approved vocabulary, or no vocabulary is approved yet. Today the classification value only (ADR-113 Amendment 7); nothing was requested or approved. | `kb/review.request`, `kb/review.approve` | `node_id`, `field`, `value` |
+| `classification_missing` | A revision's node has no classification value and the KB's `classification_required` is on (ADR-113 Amendment 7). | `kb/review.request`, `kb/review.approve` | `node_id` |
 | `set_incomplete` | A set enters into force whole: some members are not approved yet. | `kb/review.enter_into_force` | `missing` |
 | `signed_pdf_required` | Under the `signed_pdf` approval record, entry into force waits for the signed PDF of each member. | `kb/review.enter_into_force` | `missing` |
 | `source_mismatch` | A rendered PDF declares a source that is not the revision's frozen source (`expected`). | `kb/review.attach_rendered_pdf` | `expected` |

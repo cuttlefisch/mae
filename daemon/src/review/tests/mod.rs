@@ -20,6 +20,8 @@ mod approver_upload_tests;
 mod attach_tests;
 mod by_code_tests;
 mod chain_store_tests;
+mod classification_gap_tests;
+mod classification_tests;
 mod cross_kb_target_tests;
 mod draft_reader_tests;
 mod fixture_shape_tests;

@@ -1,7 +1,7 @@
 {
   "$comment": "ADR-113 Amendment 4 fixture. JSON-RPC 2.0 POSTed to the daemon's OAuth listener with a bearer token, exactly as kb/query.* is. Clients branch on error.data.kind only; error.code is informative. Identifiers, hashes and times are examples; times are RFC 3339 UTC with milliseconds. Field names and kinds are normative.",
   "method": "kb/review.set_policy",
-  "description": "Owner only, a person with a fresh second factor (C4, ADR-117 D6). Every field optional; the answer is the whole policy after the change. Each change is an event. `approval_record` is \"act\" (the default, B7) or \"signed_pdf\" (Amendment 4, E3); a change to it requires `reason`, recorded in its event. `draft_readers` (Amendment 6) names who reads drafts below the editor role: a directory group (`{\"group\": id}`), checked against the caller's sign-in on each read, or a member bound as a person. On a KB this daemon owns, every list names groups only (`group_performer_required`, through the operator command). `group_labels` maps a group id to the name members who are not the owner see in its place (`kb/review.policy`); it replaces the whole map.",
+  "description": "Owner only, a person with a fresh second factor (C4, ADR-117 D6). Every field optional; the answer is the whole policy after the change. Each change is an event. `approval_record` is \"act\" (the default, B7) or \"signed_pdf\" (Amendment 4, E3); a change to it requires `reason`, recorded in its event. `draft_readers` (Amendment 6) names who reads drafts below the editor role: a directory group (`{\"group\": id}`), checked against the caller's sign-in on each read, or a member bound as a person. On a KB this daemon owns, every list names groups only (`group_performer_required`, through the operator command). `group_labels` maps a group id to the name members who are not the owner see in its place (`kb/review.policy`); it replaces the whole map. Amendment 7: `classification_key` (the property holding a node's classification value, or null for off), `classification_required`, `classification_lowering_acts` (acts a lowering adds) and `vocabulary_node` (C11's vocabulary node, whose approved revision declares the ordered list as `<KEY>_ALL`); a principal that is not a person naming any of them is refused `agent_forbidden`.",
   "transport": {
     "http": "POST /",
     "headers": {
@@ -87,7 +87,73 @@
               "PRO",
               "IT",
               "REG"
-            ]
+            ],
+            "classification_key": null,
+            "classification_required": false,
+            "classification_lowering_acts": [],
+            "vocabulary_node": null
+          }
+        }
+      }
+    },
+    {
+      "name": "turn classification on (Amendment 7)",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "method": "kb/review.set_policy",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "classification_key": "classification",
+          "classification_required": false,
+          "classification_lowering_acts": [
+            "reviewed"
+          ],
+          "vocabulary_node": "5e2a7c1d-8b3f-4d6a-9c0e-1f2a3b4c5d6e"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 63,
+        "result": {
+          "event_id": "ev-0000000003",
+          "policy": {
+            "review_enabled": true,
+            "in_force_on_approval": false,
+            "required_acts": [
+              "reviewed",
+              "approved"
+            ],
+            "reviewers": [
+              {
+                "group": "quality-reviewers"
+              }
+            ],
+            "approvers": [
+              {
+                "group": "quality-approvers"
+              }
+            ],
+            "draft_readers": [],
+            "group_labels": {
+              "quality-reviewers": "Quality reviewers"
+            },
+            "approval_requires_mfa": true,
+            "approval_requires_rendered_pdf": false,
+            "approval_record": "signed_pdf",
+            "reauth_max_age_secs": 300,
+            "attachment_retention_days": 3650,
+            "code_prefixes": [
+              "PRO",
+              "IT",
+              "REG"
+            ],
+            "classification_key": "classification",
+            "classification_required": false,
+            "classification_lowering_acts": [
+              "reviewed"
+            ],
+            "vocabulary_node": "5e2a7c1d-8b3f-4d6a-9c0e-1f2a3b4c5d6e"
           }
         }
       }
@@ -165,6 +231,29 @@
           "data": {
             "kind": "retention_below_floor",
             "floor_days": 3650
+          }
+        }
+      }
+    },
+    {
+      "case": "an agent sets a classification field, even the owner's own",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "method": "kb/review.set_policy",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "classification_key": "classification"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 64,
+        "error": {
+          "code": -32603,
+          "message": "classification_key is set by the KB owner as a person; an agent never sets it",
+          "data": {
+            "kind": "agent_forbidden"
           }
         }
       }

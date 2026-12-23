@@ -30,11 +30,17 @@ fn t(ms: Option<i64>) -> Value {
 }
 
 /// What a revision still waits for (D8): the capacities its KB's
-/// `required_acts` name that no one has performed yet (`done`), each with the
-/// list that may perform it. `performer` is the list's first entry (what a
-/// one-entry list, the common case, shows) and `performers` the whole list.
-fn waiting_for(p: &Policy, revision_id: Option<&str>, done: &[String]) -> Vec<Value> {
-    p.required_acts
+/// `required_acts` name, with a lowering's `extra` acts (Amendment 7, K4),
+/// that no one has performed yet (`done`), each with the list that may
+/// perform it. `performer` is the list's first entry (what a one-entry list,
+/// the common case, shows) and `performers` the whole list.
+fn waiting_for(
+    p: &Policy,
+    extra: &[String],
+    revision_id: Option<&str>,
+    done: &[String],
+) -> Vec<Value> {
+    super::classification::needed(&p.required_acts, extra)
         .iter()
         .filter(|a| !done.contains(a))
         .map(|a| {
@@ -234,12 +240,16 @@ pub(super) async fn status(
         .last()
         .is_none_or(|r| Some(&r.version) != working.as_ref());
     let latest_in = |state: &str| revs.iter().rev().find(|r| r.state == state);
+    let lowering = match latest_in("in_review") {
+        Some(r) => super::acts::lowering_acts_of(store, r).await?,
+        None => Vec::new(),
+    };
     let in_review = latest_in("in_review").map(|r| {
         json!({
             "request_id": r.request_id,
             "revision_id": r.revision_id,
             "set_name": request_of(&reqs, r).and_then(|q| q.set_name.clone()),
-            "waiting_for": waiting_for(&g.policy, None, done.get(&r.revision_id).map_or(&[], |v| v)),
+            "waiting_for": waiting_for(&g.policy, &lowering, None, done.get(&r.revision_id).map_or(&[], |v| v)),
         })
     });
     let approved = latest_in("approved").map(|r| {
@@ -337,7 +347,15 @@ pub(super) async fn pending(
             let mut out = Vec::with_capacity(reqs.len());
             for q in reqs {
                 let members = store::request_revisions(c, &q.request_id)?;
-                out.push((q, members));
+                let mut lowering = Vec::with_capacity(members.len());
+                for m in &members {
+                    lowering.push(if m.state == "in_review" {
+                        super::classification::lowering_acts(c, m)?
+                    } else {
+                        Vec::new()
+                    });
+                }
+                out.push((q, members, lowering));
             }
             Ok(Some(out))
         })
@@ -350,11 +368,12 @@ pub(super) async fn pending(
     let page = &page[..page.len().min(limit)];
     let requests: Vec<Value> = page
         .iter()
-        .map(|(q, members)| {
+        .map(|(q, members, lowering)| {
             let waiting: Vec<Value> = members
                 .iter()
-                .filter(|r| r.state == "in_review")
-                .flat_map(|r| waiting_for(&g.policy, Some(&r.revision_id), &[]))
+                .zip(lowering)
+                .filter(|(r, _)| r.state == "in_review")
+                .flat_map(|(r, extra)| waiting_for(&g.policy, extra, Some(&r.revision_id), &[]))
                 .collect();
             let state = if members.iter().all(|r| r.state == "approved") {
                 "approved"
@@ -380,7 +399,7 @@ pub(super) async fn pending(
         })
         .collect();
     let next = more
-        .then(|| page.last().map(|(q, _)| q.ord.to_string()))
+        .then(|| page.last().map(|(q, _, _)| q.ord.to_string()))
         .flatten();
     Ok(json!({ "kb_id": kb_id, "requests": requests, "next_cursor": next }))
 }
@@ -703,6 +722,10 @@ pub(super) async fn policy(
         "reauth_max_age_secs": p.reauth_max_age_secs,
         "attachment_retention_days": null,
         "code_prefixes": p.code_prefixes,
+        "classification_key": p.classification_key,
+        "classification_required": p.classification_required,
+        "classification_lowering_acts": p.classification_lowering_acts,
+        "vocabulary_node": p.vocabulary_node,
     });
     if owner {
         policy["group_labels"] = json!(p.group_labels);
