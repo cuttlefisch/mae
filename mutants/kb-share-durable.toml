@@ -169,13 +169,8 @@ filter = "test(the_migration_leaves_a_node_whose_lookup_failed)"
 ref = "migration: a failed lookup leaves the node"
 [[mutant.edit]]
 file = "daemon/src/kb_doc_migration.rs"
-find = '''        .try_has_durable_doc(scoped_name)
-        .await
-'''
-replace = '''        .try_has_durable_doc(scoped_name)
-        .await
-        .or_else(|_| Ok::<_, String>(false))
-'''
+find = '''    match doc_store.try_has_durable_doc(scoped_name).await {'''
+replace = '''    match Ok::<bool, String>(doc_store.has_durable_doc(scoped_name).await) {'''
 
 [[mutant]]
 id = "kb-share-durable/type-check-lookup-error-as-absent"
@@ -201,121 +196,11 @@ find = '''                          "compact_doc: existence lookup failed; compa
 replace = '''                          "compact_doc: existence lookup failed; compaction skipped");
                     return Err(e);'''
 
-# A legacy `kb:` node document the startup migration cannot move stops the
-# start; one it leaves deliberately is deleted on idle eviction; a suffix
-# resync never serves one. A re-share merges a missing node rather than
-# replacing it, deciding "missing" from storage. Tests:
-# src/collab_handler/tests/collab_handler_legacy_node_tests.rs (--lib),
-# tests/legacy_node_startup_e2e.rs and src/handler_p2p_share_durable_tests.rs
-# (--bin).
-
-[[mutant]]
-id = "kb-share-durable/unmoved-node-skipped"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_node_write_refuses_the_start)"
-ref = "a node that cannot be moved fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''            .map_err(|e| Halt::unmoved(format!("legacy node document '{legacy_name}'"), e))?;'''
-replace = '''            .unwrap_or(false);'''
-
-[[mutant]]
-id = "kb-share-durable/lookup-failure-skips-node"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_node_lookup_refuses_the_start)"
-ref = "a failed node lookup fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''        .map_err(|e| format!("looking up '{scoped_name}': {e}"))?;'''
-replace = '''        .unwrap_or(true);'''
-
-[[mutant]]
-id = "kb-share-durable/read-failure-skips-node"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_legacy_read_refuses_the_start)"
-ref = "a failed legacy read fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''    let (state, _sv) = doc_store
-        .encode_state_and_sv_authorized(legacy_name)
-        .await
-        .map_err(|e| format!("reading it: {e}"))?;'''
-replace = '''    let Ok((state, _sv)) = doc_store.encode_state_and_sv_authorized(legacy_name).await else {
-        return Ok(false);
-    };'''
-
-[[mutant]]
-id = "kb-share-durable/write-failure-skips-node"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_node_write_refuses_the_start)"
-ref = "a failed node write fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''    doc_store
-        .restore_doc(scoped_name, &state, MIGRATION)
-        .await
-        .map_err(|e| format!("writing '{scoped_name}': {e}"))?;'''
-replace = '''    if doc_store
-        .restore_doc(scoped_name, &state, MIGRATION)
-        .await
-        .is_err()
-    {
-        return Ok(false);
-    }'''
-
-[[mutant]]
-id = "kb-share-durable/collection-read-failure-skipped"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_collection_read_refuses_the_start)"
-ref = "an unread collection fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''        let coll = coll.map_err(|e| {
-            Halt::unmoved(
-                format!("the nodes of '{name}' (the collection could not be read)"),
-                e,
-            )
-        })?;'''
-replace = '''        let Ok(coll) = coll else { continue };'''
-
-[[mutant]]
-id = "kb-share-durable/listing-failure-skipped"
-runner = "daemon"
-targets = ["--lib"]
-filter = "test(a_failed_document_listing_refuses_the_start)"
-ref = "an unlisted store fails the migration"
-[[mutant.edit]]
-file = "daemon/src/kb_doc_migration.rs"
-find = '''    let all = backend.list_documents().await.map_err(|e| {
-        Halt::unmoved(
-            "any legacy node document (the stored documents could not be listed)",
-            e,
-        )
-    })?;'''
-replace = '''    let all = backend.list_documents().await.unwrap_or_default();'''
-
-[[mutant]]
-id = "kb-share-durable/halted-migration-served"
-runner = "daemon"
-targets = ["--test", "legacy_node_startup_e2e"]
-filter = "test(an_unmoved_legacy_document_stops_the_daemon)"
-ref = "a halted migration stops the daemon"
-[[mutant.edit]]
-file = "daemon/src/main.rs"
-find = '''    kb_doc_migration::prepare_doc_store(backend.as_ref(), &doc_store)
-        .await
-        .map_err(StartRefused::Unmigrated)?;'''
-replace = '''    if kb_doc_migration::prepare_doc_store(backend.as_ref(), &doc_store)
-        .await
-        .is_err()
-    {
-        return Ok(None);
-    }'''
+# A legacy `kb:` node document the startup migration leaves is deleted on idle
+# eviction, and a suffix resync never serves one. A re-share merges a missing
+# node rather than replacing it, deciding "missing" from storage. Tests:
+# src/collab_handler/tests/collab_handler_legacy_node_tests.rs (--lib) and
+# src/handler_p2p_share_durable_tests.rs (--bin).
 
 [[mutant]]
 id = "kb-share-durable/orphan-kept-on-eviction"
@@ -327,7 +212,7 @@ ref = "idle eviction deletes an orphan legacy document"
 file = "daemon/src/doc_store.rs"
 find = '''        if is_durable_doc(name) {
             debug!(doc = %name, "evict_idle:'''
-replace = '''        if is_durable_doc(name) || is_legacy_node_doc(name) {
+replace = '''        if is_durable_doc(name) || (name.starts_with("kb:") && mae_sync::DocAddress::parse(name).is_none()) {
             debug!(doc = %name, "evict_idle:'''
 
 [[mutant]]

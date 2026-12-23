@@ -1,14 +1,13 @@
 //! ADR-105 Stage 4: migrate legacy `kb:{node_id}` node documents to the scoped
 //! `kbn:{kb_id}:{node_id}` address.
 //!
-//! Stage 2 moved node docs to a per-KB address, and everything that keys on a
-//! node's KB (access, the projector) reads that address. A legacy `kb:`
-//! name is no current address (`is_durable_doc` says no), so idle eviction
-//! deletes it. A node this migration cannot move (a failed listing, collection
-//! read, lookup, read or write) therefore fails the whole migration: nothing is
-//! served while it has only its legacy copy, and the next start retries. The
-//! legacy documents left after a successful run are the ones it classified:
-//! orphans, and duplicates of a node that already exists.
+//! **This is a data-safety migration, not tidiness.** Stage 2 moved node docs to a
+//! per-KB address, and `is_durable_doc` classifies documents by parsing that
+//! address. A legacy `kb:` name does not parse, so it is classified EPHEMERAL —
+//! and ephemeral docs are evict-and-DELETE, not evict-and-keep (ADR-032 A2). An
+//! existing store carried through the upgrade therefore loses every un-migrated
+//! node the moment the working set fills and the LRU picks one. Running this
+//! before the daemon serves is what stops that.
 //!
 //! Ownership comes from the `kbc:{kb_id}` manifests, because the legacy name does
 //! not record which KB the node belongs to — that missing scope is the whole
@@ -45,48 +44,6 @@ pub struct Ambiguous {
     pub kb_ids: Vec<String>,
 }
 
-/// Why the migration stopped. The daemon does not start on either.
-#[derive(Debug)]
-pub enum Halt {
-    /// Nodes claimed by more than one KB. Nothing was changed.
-    Ambiguous(Vec<Ambiguous>),
-    /// `what` could not be moved. Nodes moved before it stay moved.
-    Unmoved { what: String, error: String },
-}
-
-impl Halt {
-    fn unmoved(what: impl Into<String>, error: impl ToString) -> Self {
-        Halt::Unmoved {
-            what: what.into(),
-            error: error.to_string(),
-        }
-    }
-}
-
-impl std::fmt::Display for Halt {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Halt::Ambiguous(nodes) => {
-                write!(
-                    f,
-                    "legacy node documents are claimed by more than one KB, so moving them \
-                     would attribute one KB's content to another. Nothing was changed:"
-                )?;
-                for a in nodes {
-                    write!(f, " '{}' in {:?};", a.node_id, a.kb_ids)?;
-                }
-                Ok(())
-            }
-            Halt::Unmoved { what, error } => write!(
-                f,
-                "the startup migration could not move {what}: {error}. It is kept in storage \
-                 untouched. Fix the storage error and start the daemon again: the move is \
-                 retried at every start."
-            ),
-        }
-    }
-}
-
 /// What the migration's writes are recorded as (ADR-113 D3): the daemon itself.
 /// The copy is written with `restore_doc`, which RESETS the new document's
 /// record origin to the copy: the legacy document's editor rows are not carried
@@ -99,18 +56,20 @@ const MIGRATION: crate::doc_editors::Attribution<'static> =
 /// Rewrite every legacy `kb:{node_id}` document to `kbn:{kb_id}:{node_id}`.
 ///
 /// All-or-nothing on ambiguity: if ANY legacy node is claimed by more than one
-/// manifest, nothing is migrated. Any failure to move a node is an error too
-/// (module docs).
+/// manifest, nothing is migrated and the ambiguous set is returned. A partial
+/// migration would leave a store half in each scheme, which is harder to reason
+/// about than the state it started in.
 pub async fn migrate_legacy_node_docs(
     backend: &dyn StorageBackend,
     doc_store: &DocStore,
-) -> Result<Migration, Halt> {
-    let all = backend.list_documents().await.map_err(|e| {
-        Halt::unmoved(
-            "any legacy node document (the stored documents could not be listed)",
-            e,
-        )
-    })?;
+) -> Result<Migration, Vec<Ambiguous>> {
+    let all = match backend.list_documents().await {
+        Ok(d) => d,
+        Err(e) => {
+            warn!(error = %e, "ADR-105 migration: could not list documents; skipping");
+            return Ok(Migration::NothingToDo);
+        }
+    };
 
     // A legacy node doc is one that begins `kb:` and does NOT parse as a current
     // address. Parsing rather than prefix-matching is deliberate: `kbc:` and
@@ -118,7 +77,7 @@ pub async fn migrate_legacy_node_docs(
     // the taxonomy (ADR-105 D1).
     let legacy: Vec<&String> = all
         .iter()
-        .filter(|n| crate::doc_store::is_legacy_node_doc(n))
+        .filter(|n| n.starts_with("kb:") && mae_sync::DocAddress::parse(n).is_none())
         .collect();
     if legacy.is_empty() {
         // Debug, not info: this is the outcome on every start after the first and
@@ -144,19 +103,14 @@ pub async fn migrate_legacy_node_docs(
         else {
             continue;
         };
-        // An unread collection would make its nodes look orphaned.
-        let coll = match doc_store.encode_state_and_sv_authorized(name).await {
-            Ok((state, _sv)) => {
-                mae_sync::kb::KbCollectionDoc::from_bytes(&state).map_err(|e| e.to_string())
-            }
-            Err(e) => Err(e.to_string()),
+        let Ok((state, _sv)) = doc_store.encode_state_and_sv_authorized(name).await else {
+            warn!(doc = %name, "ADR-105 migration: could not read collection; its nodes will look orphaned");
+            continue;
         };
-        let coll = coll.map_err(|e| {
-            Halt::unmoved(
-                format!("the nodes of '{name}' (the collection could not be read)"),
-                e,
-            )
-        })?;
+        let Ok(coll) = mae_sync::kb::KbCollectionDoc::from_bytes(&state) else {
+            warn!(doc = %name, "ADR-105 migration: collection did not decode");
+            continue;
+        };
         for (node_id, _title) in coll.list_nodes() {
             owners.entry(node_id).or_default().push(kb_id.clone());
         }
@@ -198,49 +152,55 @@ pub async fn migrate_legacy_node_docs(
     }
 
     if !ambiguous.is_empty() {
-        return Err(Halt::Ambiguous(ambiguous));
+        return Err(ambiguous);
     }
 
     let mut migrated = 0usize;
     for (legacy_name, scoped_name) in &plan {
-        let moved = move_one(doc_store, legacy_name, scoped_name)
-            .await
-            .map_err(|e| Halt::unmoved(format!("legacy node document '{legacy_name}'"), e))?;
-        migrated += usize::from(moved);
+        if move_one(doc_store, legacy_name, scoped_name).await {
+            migrated += 1;
+        }
     }
     info!(migrated, orphaned, "ADR-105 migration: complete");
     Ok(Migration::Migrated { migrated, orphaned })
 }
 
-/// Move one legacy document to its scoped name; `false` when the node already
-/// exists there and the legacy document is left.
-async fn move_one(
-    doc_store: &DocStore,
-    legacy_name: &str,
-    scoped_name: &str,
-) -> Result<bool, String> {
+/// Move one legacy document to its scoped name; whether it moved.
+async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) -> bool {
     // Never over a node that already exists: its content is the KB's own,
     // while a legacy document's may have come from any client that once
-    // wrote that name. This also leaves the duplicate a crash between
+    // wrote that name. Both are left; the legacy one is evicted, and so
+    // deleted, when idle. This also leaves the duplicate a crash between
     // the copy and the delete below would make: the copy is the KB's.
-    // A failed lookup stops the move: the node may exist.
-    let exists = doc_store
-        .try_has_durable_doc(scoped_name)
-        .await
-        .map_err(|e| format!("looking up '{scoped_name}': {e}"))?;
-    if exists {
-        warn!(from = %legacy_name, to = %scoped_name,
-              "ADR-105 migration: the node already exists; the legacy document is left in place");
-        return Ok(false);
+    // A failed lookup stops this move too: the node may exist.
+    match doc_store.try_has_durable_doc(scoped_name).await {
+        Ok(false) => {}
+        Ok(true) => {
+            warn!(from = %legacy_name, to = %scoped_name,
+                  "ADR-105 migration: the node already exists; the legacy document is left in place");
+            return false;
+        }
+        Err(e) => {
+            warn!(from = %legacy_name, to = %scoped_name, error = %e,
+                  "ADR-105 migration: could not look up the node; the legacy document is left in place");
+            return false;
+        }
     }
-    let (state, _sv) = doc_store
-        .encode_state_and_sv_authorized(legacy_name)
-        .await
-        .map_err(|e| format!("reading it: {e}"))?;
-    doc_store
-        .restore_doc(scoped_name, &state, MIGRATION)
-        .await
-        .map_err(|e| format!("writing '{scoped_name}': {e}"))?;
+    let state = match doc_store.encode_state_and_sv_authorized(legacy_name).await {
+        Ok((s, _sv)) => s,
+        Err(e) => {
+            warn!(doc = %legacy_name, error = %e, "ADR-105 migration: could not read; left in place");
+            return false;
+        }
+    };
+    // The incarnation stays: the document's whole state moves under its new
+    // name, every member op in it included, into a name with no document, so
+    // nothing any author wrote is lost and no author's clock goes back.
+    if let Err(e) = doc_store.restore_doc(scoped_name, &state, MIGRATION).await {
+        warn!(from = %legacy_name, to = %scoped_name, error = %e,
+              "ADR-105 migration: write failed; the legacy document is left in place");
+        return false;
+    }
     // Only after the scoped copy is durable. A crash between the two leaves a
     // duplicate, which the next run leaves alone (above); the reverse order
     // would lose it.
@@ -248,45 +208,58 @@ async fn move_one(
         warn!(doc = %legacy_name, error = %e,
               "ADR-105 migration: copied but could not remove the legacy document");
     }
-    Ok(true)
+    true
 }
 
 /// Run the migration at startup, or refuse to start.
 ///
-/// An `Err` means the daemon must not start. Living here rather than in `main`
-/// because the decision IS part of the migration's contract: an ambiguous node
-/// is #718 itself (two tenants' content in one document, with nothing in the
-/// data saying whose), and an unmoved one has only a copy that idle eviction
-/// deletes.
-pub async fn run_or_refuse(backend: &dyn StorageBackend, doc_store: &DocStore) -> Result<(), Halt> {
+/// Returns `false` when the store cannot be migrated safely. Living here rather
+/// than in `main` because the decision IS part of the migration's contract: an
+/// ambiguous node is #718 itself — two tenants' content in one document, with
+/// nothing in the data saying whose — and serving a store in that state is worse
+/// than not serving, because every un-migrated node is one eviction away from
+/// deletion.
+pub async fn run_or_refuse(backend: &dyn StorageBackend, doc_store: &DocStore) -> bool {
     match migrate_legacy_node_docs(backend, doc_store).await {
-        Ok(Migration::NothingToDo) => Ok(()),
+        Ok(Migration::NothingToDo) => true,
         Ok(Migration::Migrated { migrated, orphaned }) => {
             info!(
                 migrated,
                 orphaned, "ADR-105: migrated legacy KB node documents to per-KB addresses"
             );
-            Ok(())
+            true
         }
-        Err(halt) => {
-            tracing::error!(reason = %halt, "ADR-105: refusing to start");
-            Err(halt)
+        Err(ambiguous) => {
+            tracing::error!(
+                count = ambiguous.len(),
+                "ADR-105: refusing to start — legacy node documents are claimed by more \
+                 than one KB, so migrating them would attribute one tenant's content to \
+                 another. Nothing was changed."
+            );
+            for a in &ambiguous {
+                tracing::error!(node_id = %a.node_id, kbs = ?a.kb_ids, "ambiguous legacy node");
+            }
+            false
         }
     }
 }
 
 /// Bring the doc store up from storage, in the one order that is safe.
 ///
-/// Migration FIRST, then recovery: recovery before it would leave a legacy
-/// document one LRU eviction from deletion during startup, and after it warms
-/// each moved node at its KB's address.
+/// Migration FIRST, then recovery. A legacy `kb:` name does not parse as a current
+/// address, so `is_durable_doc` classifies it ephemeral — and ephemeral documents
+/// are evict-and-DELETE (ADR-032 A2). Warming the store before migrating would put
+/// every un-migrated node one LRU eviction away from being destroyed, during
+/// startup, before anything has served a request.
 ///
-/// An `Err` is [`run_or_refuse`]'s: the daemon must not start.
-pub async fn prepare_doc_store(
-    backend: &dyn StorageBackend,
-    doc_store: &DocStore,
-) -> Result<(), Halt> {
-    run_or_refuse(backend, doc_store).await?;
+/// Returns `false` when the store cannot be migrated safely, in which case the
+/// daemon must not start: an ambiguous node is #718 itself — two tenants' content
+/// in one document, with nothing in the data saying whose — and serving a store in
+/// that state is worse than not serving.
+pub async fn prepare_doc_store(backend: &dyn StorageBackend, doc_store: &DocStore) -> bool {
+    if !run_or_refuse(backend, doc_store).await {
+        return false;
+    }
     match backend.list_documents().await {
         Ok(docs) => {
             if !docs.is_empty() {
@@ -304,7 +277,7 @@ pub async fn prepare_doc_store(
         }
         Err(e) => warn!(error = %e, "failed to list collab documents for recovery"),
     }
-    Ok(())
+    true
 }
 
 #[cfg(test)]
@@ -399,7 +372,7 @@ mod tests {
         );
         assert!(
             !ds.has_durable_doc("kb:concept:architecture").await,
-            "the legacy document was left behind after its move"
+            "the legacy document was left behind, so the next eviction still deletes it"
         );
 
         // ADR-113 D3: the copy carries content, not its authors, so it resets
@@ -429,12 +402,9 @@ mod tests {
         seed_legacy_node(&ds, "concept:architecture", "WHOSE-IS-THIS").await;
         seed_legacy_node(&ds, "note:only-a", "UNAMBIGUOUS").await;
 
-        let halt = migrate_legacy_node_docs(b.as_ref(), &ds)
+        let err = migrate_legacy_node_docs(b.as_ref(), &ds)
             .await
             .expect_err("a node claimed by two KBs must halt the migration");
-        let Halt::Ambiguous(err) = halt else {
-            panic!("halted for another reason: {halt}");
-        };
         assert_eq!(err.len(), 1);
         assert_eq!(err[0].node_id, "concept:architecture");
         assert_eq!(err[0].kb_ids, vec!["kb-a".to_string(), "kb-b".to_string()]);

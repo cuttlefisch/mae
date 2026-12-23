@@ -27,6 +27,13 @@ mod history;
 #[path = "storage_kb_anchor.rs"]
 mod kb_anchor;
 pub use kb_anchor::AnchorSource;
+#[path = "storage_kb_incarnation.rs"]
+mod kb_incarnation;
+pub use kb_incarnation::IncarnationChange;
+/// A fresh non-zero incarnation other than `current`.
+pub fn fresh_incarnation_unlike(current: u64) -> u64 {
+    kb_incarnation::fresh_unlike(current)
+}
 #[path = "storage_kb_withdrawn.rs"]
 mod kb_withdrawn;
 #[path = "storage_kb_writers.rs"]
@@ -518,6 +525,36 @@ pub trait StorageBackend: Send + Sync {
         ))
     }
 
+    /// Every KB whose incarnation was ever set, with its value; a KB not
+    /// listed is at 0, "never restored". Default: none, for a backend without
+    /// the table (test doubles); every real store has it.
+    async fn load_kb_incarnations(&self) -> Result<Vec<(String, u64)>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    /// Set `kb_id`'s incarnation to `value` (never 0), logged with `set_by`
+    /// and `reason`. A backend without the table says so rather than
+    /// pretending it did.
+    async fn set_kb_incarnation(
+        &self,
+        _kb_id: &str,
+        _value: u64,
+        _set_by: &str,
+        _reason: &str,
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Sqlite(
+            "this storage backend does not persist KB incarnations".into(),
+        ))
+    }
+
+    /// Every change of `kb_id`'s incarnation, oldest first. Default: none.
+    async fn kb_incarnation_log(
+        &self,
+        _kb_id: &str,
+    ) -> Result<Vec<IncarnationChange>, StorageError> {
+        Ok(Vec::new())
+    }
+
     /// Every KB content anchor as `(kb_id, owner pubkey, source)` (ADR-036
     /// Amendment 1 F1/F2). Default: none (an in-memory-only backend has nothing).
     async fn load_kb_anchors(&self) -> Result<Vec<(String, [u8; 32], AnchorSource)>, StorageError> {
@@ -720,6 +757,7 @@ fn ensure_side_tables(conn: &sqlite::Connection) -> Result<(), StorageError> {
     kb_anchor::ensure_schema(conn)?;
     kb_writers::ensure_schema(conn)?;
     kb_withdrawn::ensure_schema(conn)?;
+    kb_incarnation::ensure_schema(conn)?;
     node_anchor::ensure_schema(conn)?;
     crate::review::store::ensure_schema(conn)?;
     Ok(())
@@ -1007,6 +1045,19 @@ impl SqliteBackend {
     pub fn open_memory() -> Result<Self, StorageError> {
         let pool = SqlitePool::open_memory(1)?;
         Ok(SqliteBackend { pool })
+    }
+
+    /// Give every KB this store holds a fresh incarnation, logged with
+    /// `set_by` and `reason`, all in one transaction; the KBs and their new
+    /// values. For an operator command that put the whole store back to an
+    /// earlier state (`backup install`), run on the store it installed with
+    /// no daemon serving it. A daemon reads the values when it starts.
+    pub fn rotate_every_kb_incarnation(
+        &self,
+        set_by: &str,
+        reason: &str,
+    ) -> Result<Vec<(String, u64)>, StorageError> {
+        kb_incarnation::rotate_all(&self.pool.lock_primary(), set_by, reason)
     }
 
     /// Query WAL entries with sequence ID > `since_seq` for a document.
@@ -1615,6 +1666,28 @@ impl StorageBackend for SqliteBackend {
     ) -> Result<bool, StorageError> {
         let conn = self.pool.write_primary().await;
         kb_withdrawn::set(&conn, kb_id, withdrawn, set_by, reason)
+    }
+
+    async fn load_kb_incarnations(&self) -> Result<Vec<(String, u64)>, StorageError> {
+        kb_incarnation::load(&self.pool.lock_primary())
+    }
+
+    async fn set_kb_incarnation(
+        &self,
+        kb_id: &str,
+        value: u64,
+        set_by: &str,
+        reason: &str,
+    ) -> Result<(), StorageError> {
+        let conn = self.pool.write_primary().await;
+        kb_incarnation::set(&conn, kb_id, value, set_by, reason)
+    }
+
+    async fn kb_incarnation_log(
+        &self,
+        kb_id: &str,
+    ) -> Result<Vec<IncarnationChange>, StorageError> {
+        kb_incarnation::log(&self.pool.lock_primary(), kb_id)
     }
 
     async fn put_kb_anchor(

@@ -147,6 +147,13 @@ async fn main() {
         return;
     }
 
+    // A `backup install` that did not finish has not yet given every KB its
+    // new incarnation: a subcommand that writes the collab store is refused
+    // on it exactly as serving is (below).
+    if writes_the_collab_store(cli.subcommand.as_deref(), &cli.rest) {
+        exit_if_install_incomplete(&config);
+    }
+
     if let Some(code) = cli
         .subcommand
         .as_deref()
@@ -227,6 +234,10 @@ async fn main() {
     }
 
     tracing::info!(version = VERSION, build = BUILD_SHA, "mae-daemon starting");
+
+    // Before any store is opened: a `backup install` that did not finish has
+    // not yet given every KB its new incarnation, and is run again instead.
+    exit_if_install_incomplete(&config);
 
     // Initialize KB store with SQLite backend
     let data_dir = config.effective_data_dir();
@@ -415,7 +426,7 @@ async fn main() {
             warn!("collab service disabled due to config errors");
         } else if let Some((doc_store, broadcaster, server_start_time)) = init_doc_store(&config)
             .await
-            .unwrap_or_else(|refused| exit_start_refused(&refused))
+            .unwrap_or_else(|locked| exit_store_locked(&locked))
         {
             doc_store_for_query = Some(Arc::clone(&doc_store));
             // @ai-caution: [daemon-state] These two go into `DaemonState` HERE,
@@ -995,44 +1006,60 @@ async fn spawn_p2p_mesh(
 /// logic. Returns `Ok(None)` on any construction failure (already logged) — same
 /// disable-collab-non-fatally behavior as before this split, just observable to the
 /// caller instead of an internal early `return`. A store another process holds is
-/// `Err(StartRefused)`, as is a legacy-node migration that halted; the caller
-/// turns either into an exit, never a silent degrade.
+/// `Err(StoreLocked)`, which the caller turns into an exit, never a silent degrade.
 /// The collab store is held by another process (an operator's `kb seed`,
 /// `kb export` or `restore`). Serving without it would leave this daemon up
 /// with collab AND the OAuth `kb/query` surface silently off, health checks
 /// passing; so it exits instead, with `EX_TEMPFAIL` (75): a supervisor's
 /// restart succeeds once the operator command finishes.
 #[derive(Debug)]
-enum StartRefused {
-    StoreLocked(String),
-    /// The legacy-node migration halted; `EX_DATAERR` (65).
-    Unmigrated(kb_doc_migration::Halt),
-}
+struct StoreLocked(String);
 
-impl std::fmt::Display for StartRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StartRefused::StoreLocked(e) => write!(
-                f,
-                "the collab store is in use by another process ({e}); refusing to start \
-                 without it. Finish or stop that command (kb seed, kb export, restore) and \
-                 start again."
-            ),
-            StartRefused::Unmigrated(halt) => write!(f, "refusing to start: {halt}"),
-        }
+const EXIT_STORE_LOCKED: i32 = 75;
+
+/// A `backup install` did not finish (its marker is in the collab directory):
+/// `EX_DATAERR` (65), since the store on disk is not to be served until the
+/// install is run again. A supervisor's restart keeps exiting with it.
+const EXIT_INSTALL_INCOMPLETE: i32 = 65;
+
+/// Exit [`EXIT_INSTALL_INCOMPLETE`] while a `backup install`'s marker is in
+/// the collab directory: the one refusal for serving and for every
+/// subcommand [`writes_the_collab_store`] names.
+fn exit_if_install_incomplete(config: &DaemonConfig) {
+    if let Err(e) = backup::refuse_start_after_incomplete_install(config) {
+        tracing::error!(error = %e, "an unfinished backup install; exiting");
+        eprintln!("mae-daemon: {e}");
+        std::process::exit(EXIT_INSTALL_INCOMPLETE);
     }
 }
 
-const EXIT_STORE_LOCKED: i32 = 75;
-const EXIT_UNMIGRATED: i32 = 65;
+/// The subcommands that open the collab store (`state.db`) to write it,
+/// refused like serving while a `backup install` is unfinished: `checkpoint`
+/// and `restore` (`checkpoint_cli`), every `kb …` command (`seed_cli::run_kb`,
+/// whose store commands open it through `seed_apply_cli::open_exclusive`),
+/// and `backup create` (which signs history heads in it first). Not refused:
+/// `backup install`, which completes the install; `backup restore` and
+/// `verify`, which read a restored directory; `doctor`, which inspects the
+/// store read-only (`storage::inspect_store`); `activity`, its own database;
+/// and the key, token, binding and directory commands, which do not open
+/// `state.db`. The two store openers refuse too, for a subcommand added
+/// later and missing here.
+fn writes_the_collab_store(sub: Option<&str>, rest: &[String]) -> bool {
+    match sub {
+        Some("checkpoint" | "restore" | "kb") => true,
+        Some("backup") => rest.first().map(String::as_str) == Some("create"),
+        _ => false,
+    }
+}
 
-fn exit_start_refused(refused: &StartRefused) -> ! {
-    error!(reason = %refused, "exiting");
-    eprintln!("mae-daemon: {refused}");
-    std::process::exit(match refused {
-        StartRefused::StoreLocked(_) => EXIT_STORE_LOCKED,
-        StartRefused::Unmigrated(_) => EXIT_UNMIGRATED,
-    })
+fn exit_store_locked(locked: &StoreLocked) -> ! {
+    error!(error = %locked.0, "collab store is locked by another process; exiting");
+    eprintln!(
+        "mae-daemon: the collab store is in use by another process ({}); refusing to start \
+         without it. Finish or stop that command (kb seed, kb export, restore) and start again.",
+        locked.0
+    );
+    std::process::exit(EXIT_STORE_LOCKED)
 }
 
 /// The collab store lock this daemon holds (see `init_doc_store`).
@@ -1066,7 +1093,7 @@ async fn init_doc_store(
         SharedBroadcaster,
         std::time::Instant,
     )>,
-    StartRefused,
+    StoreLocked,
 > {
     let collab = &config.collab;
     let collab_data_dir = config.resolve_collab_data_dir();
@@ -1076,7 +1103,7 @@ async fn init_doc_store(
         Ok(lock) => {
             let _ = STORE_LOCK.set(lock);
         }
-        Err(e) => return Err(StartRefused::StoreLocked(e)),
+        Err(e) => return Err(StoreLocked(e)),
     }
     let db_path = collab_data_dir.join("state.db");
     let backend =
@@ -1108,9 +1135,9 @@ async fn init_doc_store(
     // Prepare the doc store from storage before anything serves: migrate legacy
     // addresses, then warm every document. Both live in `kb_doc_migration`, which
     // explains why the ORDER matters and why an un-migratable store must not start.
-    kb_doc_migration::prepare_doc_store(backend.as_ref(), &doc_store)
-        .await
-        .map_err(StartRefused::Unmigrated)?;
+    if !kb_doc_migration::prepare_doc_store(backend.as_ref(), &doc_store).await {
+        return Ok(None);
+    }
 
     Ok(Some((doc_store, broadcaster, server_start_time)))
 }

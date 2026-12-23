@@ -339,6 +339,35 @@ async fn an_author_is_blocked_with_its_acknowledgement() {
     assert_eq!(agrees(build, |_, p| p.editor.clone()).await, 1);
 }
 
+/// With the KB forbidding self-approval (ADR-124 D5) the author's entry gives
+/// the same reason and offers no acknowledgement, since none would pass, and
+/// the act it names is still refused. Kills a list that offers the override
+/// whatever the policy says.
+#[tokio::test]
+async fn with_self_approval_forbidden_an_author_is_offered_no_acknowledgement() {
+    async fn build() -> (Env, People) {
+        let env = env().await;
+        let p = people(&env).await;
+        let named = json!({"required_acts": ["approved"],
+            "approvers": [{"group": GRP_APP}, {"member": env.editor}]});
+        two_step(&env, named).await;
+        let on = json!({"kb_id": KB, "forbid_self_approval": true});
+        call(&env, &env.owner, "kb/review.set_policy", on)
+            .await
+            .unwrap();
+        requested(&env, &["n1"]).await;
+        (env, p)
+    }
+    let (env, p) = build().await;
+    let ed = mine(&env, &p.editor, json!({})).await;
+    assert_eq!(
+        summary(&ed, "blocked"),
+        vec![s("n1", "approve", "author_of_revision")]
+    );
+    assert_eq!(ed["blocked"][0]["acknowledge"], Value::Null, "{ed}");
+    assert_eq!(agrees(build, |_, p| p.editor.clone()).await, 1);
+}
+
 /// C3 in `approve`: two reviewers review, and one of them may not then
 /// approve, whatever the other did. Kills the check added to
 /// `record_approval` (before it, `awaiting` saw the other's review and let

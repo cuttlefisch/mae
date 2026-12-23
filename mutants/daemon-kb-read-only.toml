@@ -169,13 +169,8 @@ filter = "test(a_legacy_document_never_replaces_an_existing_node)"
 ref = "the address migration never replaces a node that exists"
 [[mutant.edit]]
 file = "daemon/src/kb_doc_migration.rs"
-find = '''        .try_has_durable_doc(scoped_name)
-        .await
-'''
-replace = '''        .try_has_durable_doc(scoped_name)
-        .await
-        .map(|_| false)
-'''
+find = '''    match doc_store.try_has_durable_doc(scoped_name).await {'''
+replace = '''    match doc_store.try_has_durable_doc(scoped_name).await.map(|_| false) {'''
 
 [[mutant]]
 id = "daemon-kb-read-only/awareness-name-served"

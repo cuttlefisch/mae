@@ -291,6 +291,9 @@ struct Bars {
     already: bool,
     /// The author check over the set the act checks; `None`: not checked.
     author: Option<Verdict>,
+    /// The KB forbids self-approval (ADR-124 D5): no acknowledgement passes
+    /// the author check, so the entry offers none.
+    forbid: bool,
     /// The required acts still to come first.
     awaiting: Vec<String>,
     /// The second-factor rule refuses this token now.
@@ -309,9 +312,15 @@ impl Bars {
         } else if self.already {
             ("already_acted", None)
         } else if self.author == Some(Verdict::Author) {
-            ("author_of_revision", Some("acknowledge_self_approval"))
+            (
+                "author_of_revision",
+                (!self.forbid).then_some("acknowledge_self_approval"),
+            )
         } else if self.author == Some(Verdict::Unknown) {
-            ("authors_unknown", Some("acknowledge_unknown_authors"))
+            (
+                "authors_unknown",
+                (!self.forbid).then_some("acknowledge_unknown_authors"),
+            )
         } else if !self.awaiting.is_empty() {
             ("awaiting_prior_act", None)
         } else if self.stale {
@@ -454,6 +463,7 @@ fn review_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
         return;
     }
     let bars = Bars {
+        forbid: kb.g.policy.forbid_self_approval,
         already: acted(m, &kb.who.principal),
         author: Some(verdict_over(kb, [&m.rev])),
         ..Bars::default()
@@ -508,6 +518,7 @@ fn approve_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
         .map(|(_, _, at)| *at)
         .max();
     let bars = Bars {
+        forbid: kb.g.policy.forbid_self_approval,
         already: acted(m, me),
         author: Some(author),
         awaiting,
@@ -545,6 +556,7 @@ fn attach_entry(kb: &Kb<'_>, o: &Open, m: &Member, w: &mut Work) {
                 || x.signed
         });
     let bars = Bars {
+        forbid: kb.g.policy.forbid_self_approval,
         author: completes.then(|| verdict_over(kb, o.members.iter().map(|x| &x.rev))),
         stale: kb.stale,
         ..Bars::default()
@@ -570,6 +582,7 @@ fn publish_entry(kb: &Kb<'_>, o: &Open, w: &mut Work) {
         return;
     };
     let bars = Bars {
+        forbid: kb.g.policy.forbid_self_approval,
         author: Some(verdict_over(kb, o.members.iter().map(|m| &m.rev))),
         stale: kb.stale,
         no_pdf: o

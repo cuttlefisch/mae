@@ -169,6 +169,16 @@ impl RecentProjects {
         }
     }
 
+    /// Add a root at the least recent end, if it is absent and there is room:
+    /// a project another window recorded joins the list without taking the
+    /// place of one used here.
+    pub fn add_known(&mut self, root: PathBuf) {
+        if is_temp_dir(&root) || self.roots.contains(&root) || self.roots.len() >= self.cap {
+            return;
+        }
+        self.roots.push_back(root);
+    }
+
     /// Remove a project root from the list.
     pub fn remove(&mut self, root: &Path) {
         self.roots.retain(|r| r != root);

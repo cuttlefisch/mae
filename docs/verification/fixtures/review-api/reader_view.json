@@ -6,6 +6,7 @@
         "result": {
           "fields": [
             "epoch",
+            "incarnation",
             "kb_id",
             "nodes",
             "principal",
