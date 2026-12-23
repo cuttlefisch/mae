@@ -24,7 +24,10 @@ use crate::config::DaemonConfig;
 /// @ai-caution: [daemon-state] SQLite is single-writer. Run these subcommands
 /// with the daemon STOPPED — `restore` in particular replaces documents, and a
 /// running daemon holds its own view of them in memory.
+///
+/// Refused while a `backup install` is unfinished, as serving is.
 async fn open_doc_store_offline(config: &DaemonConfig) -> Result<Arc<doc_store::DocStore>, String> {
+    crate::backup::refuse_start_after_incomplete_install(config)?;
     let db_path = config.resolve_collab_data_dir().join("state.db");
     let backend =
         storage::SqliteBackend::open_with_pool_size(&db_path, config.collab.storage.shard_count)

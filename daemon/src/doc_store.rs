@@ -147,6 +147,10 @@ pub struct DocStore {
     /// on first read like `read_only_kbs`. A failed load stays `None`, and
     /// the access check refuses on it.
     withdrawn_kbs: RwLock<Option<std::collections::HashSet<String>>>,
+    /// Each KB's incarnation, from the durable `kb_incarnation` table (a KB
+    /// not listed is at 0), loaded on first read like `withdrawn_kbs`. A
+    /// failed load stays `None`, and the write fence refuses on it.
+    kb_incarnations: RwLock<Option<HashMap<String, u64>>>,
     /// G1.1a: KBs a live seed update holds read-only (how many hold each),
     /// changed only under `read_only_kbs`'s write lock.
     read_only_pins: std::sync::Mutex<HashMap<String, usize>>,
@@ -470,6 +474,7 @@ impl DocStore {
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
             withdrawn_kbs: RwLock::new(None),
+            kb_incarnations: RwLock::new(None),
             read_only_pins: std::sync::Mutex::new(HashMap::new()),
             content_ops: crate::content_op_policy::ContentOpPolicy::default(),
             change_tx: std::sync::OnceLock::new(),
@@ -2310,11 +2315,19 @@ impl DocStore {
     /// be idle-evicted from memory but still on disk). Unlike `has_doc` (memory
     /// only), this avoids a false negative; used to guard a read so we don't
     /// `get_or_create` (and thus materialize) an empty doc for a non-existent node.
+    /// A storage error reads as "absent": a check that must fail closed reads
+    /// [`Self::try_has_durable_doc`] instead.
     pub async fn has_durable_doc(&self, name: &str) -> bool {
+        self.try_has_durable_doc(name).await.unwrap_or(false)
+    }
+
+    /// [`Self::has_durable_doc`], with a storage error returned rather than
+    /// read as "absent".
+    pub async fn try_has_durable_doc(&self, name: &str) -> Result<bool, StorageError> {
         if self.has_doc(name).await {
-            return true;
+            return Ok(true);
         }
-        self.storage.doc_exists(name).await.unwrap_or(false)
+        self.storage.doc_exists(name).await
     }
 
     /// Find a document by suffix matching. Returns the full doc name if exactly
@@ -2911,6 +2924,10 @@ mod node_list_guard;
 // ADR-125: the node bin's rows and restore rule, on every collection write.
 #[path = "doc_store_bin.rs"]
 mod bin;
+
+// A KB's incarnation: replaced by every restore, folded into client ids.
+#[path = "doc_store_incarnation.rs"]
+mod incarnation;
 
 // ADR-113 D1/D2: the review tables, and the freeze of a node for a request.
 #[path = "doc_store_review.rs"]
