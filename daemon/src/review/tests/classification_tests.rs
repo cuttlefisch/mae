@@ -125,7 +125,7 @@ pub(super) async fn marking(env: &Env, node: &str) -> Value {
 }
 
 /// The versions the node's history holds.
-async fn history_len(env: &Env, node: &str) -> usize {
+pub(super) async fn history_len(env: &Env, node: &str) -> usize {
     env.store.history_list(KB, node).await.unwrap().len()
 }
 

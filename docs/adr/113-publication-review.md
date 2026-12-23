@@ -1562,12 +1562,19 @@ between is the one applied; only that race leaves its freeze versions, as plain 
 request that loses a race to another request does. `approve` checks the
 frozen content against the list approved at the moment of approval.
 
+The vocabulary node is requested on its own: a set holding it and any other node is refused
+`invalid_params` naming `nodes`, before anything is frozen, so no page is judged against the list
+its own set replaces.
+
 **Entry into force checks it again.** `enter_into_force`, the signed PDF that completes a set (O19)
 and the approval that completes a set entering into force on approval each check every member's
 frozen value against the list approved at that moment, before anything is written. A value removed
 from the list after its approval cannot enter force: it is refused `vocabulary_violation` (or
 `classification_missing`, with `classification_required` turned on since), and the request is
-withdrawn and its node requested again.
+withdrawn and its node requested again. So is a revision that has become a lowering since its
+approval (the list reordered, lowering acts newly set) and lacks an act in
+`classification_lowering_acts`: it is refused `invalid_transition` as `approve` refuses a missing
+act, since an approved revision takes no further act.
 
 **The vocabulary node is not checked against its own list:** it holds the list, and checking it
 would deadlock a KB whose list is not yet approved. It records no value. K1 still applies to it:
@@ -1608,6 +1615,9 @@ would make an export or a restore from history lose it.
   stays correctable by the ordinary acts; an owner who wants a lowering reviewed sets it. Raising the
   value needs nothing extra. Only `reviewed` can be named today, since `approved` is always required.
   `kb/review.status`, `kb/review.pending` and `kb/review.my_pending` show those acts as waited for.
+- `set_policy` refuses changing `vocabulary_node` or `classification_key` while any revision is in
+  review, or approved and not yet in force (`invalid_params` naming the field), so re-pointing them
+  never exempts a pending node from the list.
 - **The old value** is that of the node's revision most recently in force: in force now, or since
   superseded or derogated, so a derogation followed by a lower value is still a lowering. It is the
   value recorded for that revision; when none was recorded (it was approved with classification off,

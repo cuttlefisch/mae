@@ -347,3 +347,60 @@ find = '''        (Some(was), Some(now)) => now < was,
 replace = '''        (Some(was), Some(now)) => now < was,
         (None, Some(_)) => false,
         _ => true,'''
+
+[[mutant]]
+id = "review-classification/vocabulary-node-in-a-set"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_vocabulary_node_is_requested_on_its_own)"
+ref = "K2: a set holding the vocabulary node is refused before anything is frozen"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    super::classification::vocabulary_alone(&g.policy, &ids)?;'''
+replace = '''    let _ = &ids;'''
+
+[[mutant]]
+id = "review-classification/vocabulary-set-writer-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_made_the_vocabulary_node_during_the_freeze_refuses_its_set)"
+ref = "K2: the vocabulary node re-pointed during the freeze is judged under the writer"
+[[mutant.edit]]
+file = "daemon/src/review/methods.rs"
+find = '''    if let Err(e) = super::classification::vocabulary_alone(&policy, &ids) {'''
+replace = '''    if let Err(e) = super::classification::vocabulary_alone(&policy, &ids[..0]) {'''
+
+[[mutant]]
+id = "review-classification/vocabulary-repointed-while-open"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_key_and_vocabulary_node_stay_while_a_request_is_open)"
+ref = "K4: set_policy moves neither the vocabulary node nor the key while a request is open"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''    if store::open_requests(c, kb_id, 0, 1)?.is_empty() {'''
+replace = '''    if store::open_requests(c, kb_id, 0, 0)?.is_empty() {'''
+
+[[mutant]]
+id = "review-classification/entry-ignores-lowering-acts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_revision_that_became_a_lowering_needs_its_act_to_enter_force)"
+ref = "K4: entry into force refuses a lowering whose extra acts are not done"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''            .find(|a| !done.iter().any(|(kind, _)| kind == *a))'''
+replace = '''            .find(|a| done.is_empty() && !done.iter().any(|(kind, _)| kind == *a))'''
+
+[[mutant]]
+id = "review-classification/entry-checks-first-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_value_removed_from_the_list_cannot_enter_force)"
+ref = "K2: every member's value is checked at entry into force, not only the first"
+[[mutant.edit]]
+file = "daemon/src/review/classification.rs"
+find = '''    for m in members {
+        let judged = match judge(c, m)? {'''
+replace = '''    for m in members.iter().take(1) {
+        let judged = match judge(c, m)? {'''

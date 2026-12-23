@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use super::act_tests::{approver, as_, policy, signed_in, NOW};
 use super::attach_tests::{pdf, put, with_blobs};
 use super::classification_tests::{
-    approve, approve_as, approve_list, classified, marking, owner_approver, publish, refusal,
-    revision_id, submit, write, KEY, VOCAB,
+    approve, approve_as, approve_list, classified, history_len, marking, owner_approver, publish,
+    refusal, revision_id, submit, write, KEY, VOCAB,
 };
 use super::my_pending_tests::mine;
 use super::*;
@@ -191,27 +191,44 @@ async fn approve_list_only(env: &Env, list: &str) {
     approve_as(env, &owner_approver(env), &id).await.unwrap();
 }
 
+/// A request's revision ids, in the order its nodes were named.
+fn member_ids(r: &Value) -> Vec<String> {
+    r["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["revision_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
 /// Finding 4: a value approved and then dropped from the list cannot enter
 /// force, by `enter_into_force`, by the signed PDF that completes a set, or
 /// by the approval that completes one. Kills `entry-unchecked`,
 /// `signed-entry-unchecked` and `set-entry-unchecked`.
 #[tokio::test]
 async fn a_value_removed_from_the_list_cannot_enter_force() {
-    // By the act.
+    // By the act: a set of two, only the second member's value dropped.
     let env = super::env().await;
     let editor = env.editor.clone();
     classified(&env, json!({})).await;
     approve_list(&env, "public internal").await;
     policy(&env, json!({"in_force_on_approval": false})).await;
-    write(&env, "n1", &editor, KEY, Some("internal")).await;
-    let r = submit(&env, "n1").await.unwrap();
-    approve(&env, &revision_id(&r)).await.unwrap();
+    write(&env, "n1", &editor, KEY, Some("public")).await;
+    write(&env, "n2", &editor, KEY, Some("internal")).await;
+    let r = request(&env, &editor, &["n1", "n2"]).await.unwrap();
+    for id in member_ids(&r) {
+        approve(&env, &id).await.unwrap();
+    }
     approve_list_only(&env, "public restricted").await;
     let f = json!({"kb_id": KB, "request_id": r["request_id"], "effective_at": NOW});
     let d = refusal(as_(&env, &approver(&env), "kb/review.enter_into_force", f).await);
     assert_eq!(
-        (d["kind"].as_str(), d["value"].as_str()),
-        (Some("vocabulary_violation"), Some("internal")),
+        (
+            d["kind"].as_str(),
+            d["node_id"].as_str(),
+            d["value"].as_str()
+        ),
+        (Some("vocabulary_violation"), Some("n2"), Some("internal")),
         "{d}"
     );
     assert_eq!(marking(&env, "n1").await, Value::Null, "nothing in force");
@@ -245,12 +262,7 @@ async fn a_value_removed_from_the_list_cannot_enter_force() {
     write(&env, "n1", &editor, KEY, Some("internal")).await;
     write(&env, "n2", &editor, KEY, Some("public")).await;
     let r = request(&env, &editor, &["n1", "n2"]).await.unwrap();
-    let ids: Vec<String> = r["revisions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x["revision_id"].as_str().unwrap().to_string())
-        .collect();
+    let ids = member_ids(&r);
     approve(&env, &ids[0]).await.unwrap();
     approve_list(&env, "public restricted").await;
     let d = refusal(approve(&env, &ids[1]).await);
@@ -471,4 +483,208 @@ async fn dropping_the_value_or_leaving_an_unlisted_one_is_a_lowering() {
     write(&env, "n2", &editor, KEY, Some("internal")).await;
     let (waits, _) = waits_for_review(&env, "n2").await;
     assert!(waits, "from restricted, no longer listed");
+}
+
+/// The open requests `kb/review.pending` lists.
+async fn open_count(env: &Env) -> usize {
+    let p = call(env, &env.owner, "kb/review.pending", json!({"kb_id": KB}))
+        .await
+        .unwrap();
+    p["requests"].as_array().unwrap().len()
+}
+
+/// K2: the vocabulary node is requested on its own, so no page in its set is
+/// judged against the list its revision replaces. Refused before anything is
+/// frozen. Kills `vocabulary-node-in-a-set`.
+#[tokio::test]
+async fn the_vocabulary_node_is_requested_on_its_own() {
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    classified(&env, json!({})).await;
+    approve_list(&env, "public internal").await;
+    write(&env, "n1", &editor, KEY, Some("internal")).await;
+    write(&env, VOCAB, &editor, &format!("{KEY}_all"), Some("public")).await;
+    let before = (
+        history_len(&env, VOCAB).await,
+        history_len(&env, "n1").await,
+    );
+    for set in [[VOCAB, "n1"], ["n1", VOCAB]] {
+        let d = refusal(request(&env, &editor, &set).await);
+        assert_eq!(
+            (d["kind"].as_str(), d["param"].as_str()),
+            (Some("invalid_params"), Some("nodes")),
+            "{set:?}: {d}"
+        );
+    }
+    let after = (
+        history_len(&env, VOCAB).await,
+        history_len(&env, "n1").await,
+    );
+    assert_eq!(after, before, "nothing frozen");
+    assert_eq!(open_count(&env).await, 0);
+    request(&env, &editor, &[VOCAB]).await.unwrap();
+}
+
+/// K2: the vocabulary node re-pointed at a member while the set is being
+/// frozen: the check under the writer refuses. Kills
+/// `vocabulary-set-writer-unchecked`.
+#[tokio::test]
+async fn a_node_made_the_vocabulary_node_during_the_freeze_refuses_its_set() {
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    classified(&env, json!({})).await;
+    let nodes = json!([
+        {"node_id": "n1", "version": version(&env, "n1").await},
+        {"node_id": "n2", "version": version(&env, "n2").await},
+    ]);
+    let pause = env.store.pause_next(|p| &p.freeze);
+    let store = Arc::clone(&env.store);
+    let who = editor.clone();
+    let asked = tokio::spawn(async move {
+        let p = json!({"kb_id": KB, "nodes": nodes, "reason": "r"});
+        call_on(&store, &who, "kb/review.request", p).await
+    });
+    pause.reached.notified().await;
+    policy(&env, json!({"vocabulary_node": "n2"})).await;
+    pause.proceed.notify_one();
+    let d = refusal(asked.await.unwrap());
+    assert_eq!(
+        (d["kind"].as_str(), d["param"].as_str()),
+        (Some("invalid_params"), Some("nodes")),
+        "{d}"
+    );
+    assert_eq!(open_count(&env).await, 0);
+}
+
+/// K2: while a revision is in review, or approved and not yet in force,
+/// neither `vocabulary_node` nor `classification_key` moves, so no pending
+/// node is exempted or judged under another key. Kills
+/// `vocabulary-repointed-while-open`.
+#[tokio::test]
+async fn the_key_and_vocabulary_node_stay_while_a_request_is_open() {
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    classified(&env, json!({})).await;
+    approve_list(&env, "public internal").await;
+    policy(&env, json!({"in_force_on_approval": false})).await;
+    write(&env, "n1", &editor, KEY, Some("internal")).await;
+    let r = submit(&env, "n1").await.unwrap();
+    let changes = [
+        ("vocabulary_node", json!("n1")),
+        ("vocabulary_node", Value::Null),
+        ("classification_key", json!("marking")),
+        ("classification_key", Value::Null),
+    ];
+    for state in ["in_review", "approved"] {
+        for (field, value) in &changes {
+            let p = json!({"kb_id": KB, *field: value});
+            let d = refusal(call(&env, &env.owner, "kb/review.set_policy", p).await);
+            assert_eq!(
+                (d["kind"].as_str(), d["param"].as_str()),
+                (Some("invalid_params"), Some(*field)),
+                "{state} {field}={value}: {d}"
+            );
+        }
+        // Their present values, and every other field, are still accepted.
+        policy(
+            &env,
+            json!({"vocabulary_node": VOCAB, "classification_key": KEY,
+                "classification_lowering_acts": []}),
+        )
+        .await;
+        if state == "in_review" {
+            approve(&env, &revision_id(&r)).await.unwrap();
+        }
+    }
+    let f = json!({"kb_id": KB, "request_id": r["request_id"], "effective_at": NOW});
+    as_(&env, &approver(&env), "kb/review.enter_into_force", f)
+        .await
+        .unwrap();
+    for (field, value) in changes {
+        policy(&env, json!({ field: value })).await;
+    }
+}
+
+/// The refusal entry into force gives a lowering whose extra act is missing.
+fn awaits_review(d: &Value) {
+    assert_eq!(d["kind"], "invalid_transition", "{d}");
+    assert_eq!(d["from"], "approved", "{d}");
+}
+
+/// K4 at entry into force: a revision that became a lowering after its
+/// approval (the list reordered, or lowering acts newly set) does not enter
+/// force without the act, by any of the three paths; requested again, it
+/// takes the act and enters. Kills `entry-ignores-lowering-acts`.
+#[tokio::test]
+async fn a_revision_that_became_a_lowering_needs_its_act_to_enter_force() {
+    // By the act: the list reordered after approval.
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    classified(&env, json!({"classification_lowering_acts": ["reviewed"]})).await;
+    approve_list(&env, "public internal restricted").await;
+    write(&env, "n1", &editor, KEY, Some("internal")).await;
+    publish(&env, "n1").await;
+    policy(&env, json!({"in_force_on_approval": false})).await;
+    write(&env, "n1", &editor, KEY, Some("restricted")).await;
+    let r = submit(&env, "n1").await.unwrap();
+    approve(&env, &revision_id(&r)).await.unwrap();
+    approve_list_only(&env, "public restricted internal").await;
+    let f = json!({"kb_id": KB, "request_id": r["request_id"], "effective_at": NOW});
+    let e = as_(&env, &approver(&env), "kb/review.enter_into_force", f).await;
+    let message = e.as_ref().unwrap_err().message.clone();
+    awaits_review(&refusal(e));
+    assert!(
+        message.contains("waiting for its reviewed act"),
+        "{message}"
+    );
+    assert_eq!(marking(&env, "n1").await, json!("internal"));
+    let w = json!({"kb_id": KB, "request_id": r["request_id"], "reason": "Now a lowering."});
+    call(&env, &editor, "kb/review.withdraw", w).await.unwrap();
+    let again = submit(&env, "n1").await.unwrap();
+    review(&env, &revision_id(&again)).await;
+    approve(&env, &revision_id(&again)).await.unwrap();
+    let f = json!({"kb_id": KB, "request_id": again["request_id"], "effective_at": NOW});
+    as_(&env, &approver(&env), "kb/review.enter_into_force", f)
+        .await
+        .unwrap();
+    assert_eq!(marking(&env, "n1").await, json!("restricted"));
+
+    // By the approval that completes a set: lowering acts newly set.
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    classified(&env, json!({})).await;
+    approve_list(&env, "public internal").await;
+    write(&env, "n1", &editor, KEY, Some("internal")).await;
+    publish(&env, "n1").await;
+    write(&env, "n1", &editor, KEY, Some("public")).await;
+    write(&env, "n2", &editor, KEY, Some("public")).await;
+    let ids = member_ids(&request(&env, &editor, &["n1", "n2"]).await.unwrap());
+    approve(&env, &ids[0]).await.unwrap();
+    policy(&env, json!({"classification_lowering_acts": ["reviewed"]})).await;
+    awaits_review(&refusal(approve(&env, &ids[1]).await));
+    assert_eq!(marking(&env, "n1").await, json!("internal"));
+
+    // By the signed PDF.
+    let env = super::env().await;
+    let editor = env.editor.clone();
+    let _dir = with_blobs(&env);
+    classified(&env, json!({})).await;
+    approve_list(&env, "public internal").await;
+    write(&env, "n1", &editor, KEY, Some("internal")).await;
+    publish(&env, "n1").await;
+    policy(
+        &env,
+        json!({"approval_record": "signed_pdf", "reason": "The signed original."}),
+    )
+    .await;
+    write(&env, "n1", &editor, KEY, Some("public")).await;
+    let id = revision_id(&submit(&env, "n1").await.unwrap());
+    approve(&env, &id).await.unwrap();
+    policy(&env, json!({"classification_lowering_acts": ["reviewed"]})).await;
+    let blob = put(&env, &pdf("signed")).await;
+    let p = json!({"kb_id": KB, "revision_id": id, "blob_sha256": blob});
+    awaits_review(&refusal(
+        as_(&env, &approver(&env), "kb/review.attach_signed_pdf", p).await,
+    ));
+    assert_eq!(marking(&env, "n1").await, json!("internal"));
 }

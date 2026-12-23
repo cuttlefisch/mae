@@ -134,6 +134,7 @@ pub(super) async fn request(
         return Err(node_not_in_kb());
     }
     let ids: Vec<String> = nodes.iter().map(|(n, _)| n.clone()).collect();
+    super::classification::vocabulary_alone(&g.policy, &ids)?;
     let (kb, check) = (kb_id.to_string(), ids.clone());
     if let Some((n, s)) = store
         .review_read(move |c| first_open(c, &kb, &check))
@@ -267,6 +268,10 @@ fn record_request(
 ) -> TxnResult<Value> {
     if let Some((n, s)) = first_open(c, &req.kb_id, &ids)? {
         return Ok(Err(already_open(&n, &s)));
+    }
+    let policy = store::policy(c, &req.kb_id)?;
+    if let Err(e) = super::classification::vocabulary_alone(&policy, &ids) {
+        return Ok(Err(e));
     }
     let markings = match frozen_markings(c, &req.kb_id, &frozen)? {
         Ok(m) => m,
@@ -1006,6 +1011,10 @@ pub(super) fn write_policy(
         if let Err(e) = groups_only(&next) {
             return Ok(Err(e));
         }
+    }
+    // Amendment 7: the vocabulary node and key stay while a request is open.
+    if let Err(e) = super::classification::pinned_while_open(c, kb, &current, &next)? {
+        return Ok(Err(e));
     }
     // Amendment 7: required with no approved list would refuse every node.
     if let Err(e) = super::classification::required_needs_list(c, kb, &current, &next)? {

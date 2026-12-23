@@ -10,6 +10,9 @@
 //!   Its working copy counts for nothing, so a list drafted there grants
 //!   nothing until approved. The vocabulary node itself holds the list and is
 //!   not checked against it.
+//!   The vocabulary node is requested on its own, so no page in its set is
+//!   judged against the list its revision replaces, and the policy's key and
+//!   vocabulary node stay while a request is open.
 //! - K4: a lowering is judged under the stricter policy: it needs the
 //!   policy's `classification_lowering_acts` on top of `required_acts`.
 //!
@@ -47,6 +50,46 @@ fn values_of(props: &HashMap<String, String>, key: &str) -> Vec<String> {
 /// list and so is not checked against it.
 pub(super) fn is_vocabulary(p: &Policy, node_id: &str) -> bool {
     p.vocabulary_node.as_deref() == Some(node_id)
+}
+
+/// K2: the vocabulary node is requested on its own. In a set, a page approved
+/// first would be judged against the list the set itself replaces.
+pub(super) fn vocabulary_alone(p: &Policy, nodes: &[String]) -> Result<(), McpError> {
+    if nodes.len() > 1 && nodes.iter().any(|n| is_vocabulary(p, n)) {
+        return Err(McpError::invalid_params(
+            "nodes",
+            "the vocabulary node is requested on its own".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// `set_policy` under the writer: `vocabulary_node` and `classification_key`
+/// stay while a request is open (a revision in review, or approved and not
+/// yet in force), so a pending node is never exempted or judged under another
+/// key.
+pub(super) fn pinned_while_open(
+    c: &sqlite::Connection,
+    kb_id: &str,
+    current: &Policy,
+    next: &Policy,
+) -> Result<Result<(), McpError>, StorageError> {
+    let field = if current.vocabulary_node != next.vocabulary_node {
+        "vocabulary_node"
+    } else if current.classification_key != next.classification_key {
+        "classification_key"
+    } else {
+        return Ok(Ok(()));
+    };
+    if store::open_requests(c, kb_id, 0, 1)?.is_empty() {
+        return Ok(Ok(()));
+    }
+    Ok(Err(McpError::invalid_params(
+        field,
+        format!(
+            "{field} cannot change while a revision is in review or approved and not yet in force"
+        ),
+    )))
 }
 
 /// `rev`'s frozen source as a node, `None` when it does not verify.
@@ -266,16 +309,32 @@ pub(super) fn needed(required: &[String], extra: &[String]) -> Vec<String> {
     out
 }
 
-/// K2 at entry into force: each of `members`' frozen values against the
-/// list approved now. A value removed from the list since its approval
-/// cannot enter force; the first refusal.
+/// K2 and K4 at entry into force: each of `members`, judged as the list and
+/// policy are now. A value removed from the list since its approval cannot
+/// enter force, nor a revision that has become a lowering without the acts a
+/// lowering needs; the first refusal. An approved revision takes no further
+/// act, so either way its request is withdrawn and made again.
 pub(super) fn entry_refusal(
     c: &sqlite::Connection,
     members: &[Revision],
 ) -> Result<Option<McpError>, StorageError> {
     for m in members {
-        if let Err(e) = judge(c, m)? {
-            return Ok(Some(e));
+        let judged = match judge(c, m)? {
+            Ok(j) => j,
+            Err(e) => return Ok(Some(e)),
+        };
+        let done = store::acts_of(c, &m.revision_id)?;
+        if let Some(missing) = judged
+            .extra_acts
+            .iter()
+            .find(|a| !done.iter().any(|(kind, _)| kind == *a))
+        {
+            return Ok(Some(McpError::invalid_transition(
+                format!("this revision is waiting for its {missing} act first"),
+                &m.state,
+                "enter_into_force",
+                None,
+            )));
         }
     }
     Ok(None)
