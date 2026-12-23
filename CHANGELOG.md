@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.341] - 2026-12-23
+
+
+
+
+### Features
+
+- *(daemon)* Publication review checks each node's classification value ([d73335b](https://github.com/cuttlefisch/mae/commit/d73335baaf954f11ae93310cb23f152872c6a381))
+
+### Bug Fixes
+
+- *(review)* Classification review findings: old value, queues, entry into force, the vocabulary node ([ac0615f](https://github.com/cuttlefisch/mae/commit/ac0615f080e64db0585fc4c2961659d7ddafbe30))
+- *(review)* Classification: vocabulary node alone, pinned while open, lowering at entry ([1fe5bb4](https://github.com/cuttlefisch/mae/commit/1fe5bb4d2f3497943fc4441c79d264dfa9e283e5))
+
+### Refactor
+
+- *(review)* Classification check in its own helper at request ([3e32695](https://github.com/cuttlefisch/mae/commit/3e32695e73548d3c080cee5294ada6ada2cab20a))
+
+### Documentation
+
+- *(adr-113)* Amendment 7, the classification field ([281e066](https://github.com/cuttlefisch/mae/commit/281e0669b985bf77e83edd410c49195de88a5dac))
+- *(adr-113)* Amendment 7 after review: old value, entry into force, the vocabulary node ([acdc9bf](https://github.com/cuttlefisch/mae/commit/acdc9bf5e3f7e857cf45e8d3060cc1bb5507739b))
+
+### Review
+
+- The vocabulary node is approved by the KB's approvers, as K5 says ([86b5a41](https://github.com/cuttlefisch/mae/commit/86b5a4152b3461774cb62ccb2b4fdb3ae2365c1c))
+
 ## [0.14.340] - 2026-12-23
 
 
@@ -10,6 +37,10 @@ All notable changes to this project will be documented in this file.
 ### Documentation
 
 - The self-approval refusal under forbid_self_approval ([e6e9df9](https://github.com/cuttlefisch/mae/commit/e6e9df98659f72f3dcf3bb5f1c6de126def5271c))
+
+### Miscellaneous
+
+- Bump version to 0.14.340 ([16a8922](https://github.com/cuttlefisch/mae/commit/16a8922f8e71424a7230e1d1e8f4f14a09a27224))
 
 ### Review
 
@@ -85,8 +116,8 @@ All notable changes to this project will be documented in this file.
 
 ### Testing
 
-- A watcher wait tells a late event from a lost one ([d3e5ddf](https://github.com/cuttlefisch/mae/commit/d3e5ddf79facfab80384b8dd403568ecf9f173ee))
 - *(mutants)* Follow the recovery mutant into committed() ([d6a0db1](https://github.com/cuttlefisch/mae/commit/d6a0db16d1b843824a3feba0e60f05bbecd88c47))
+- A watcher wait tells a late event from a lost one ([d3e5ddf](https://github.com/cuttlefisch/mae/commit/d3e5ddf79facfab80384b8dd403568ecf9f173ee))
 
 ### CI
 
