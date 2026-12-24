@@ -868,6 +868,29 @@ impl McpError {
         )
     }
 
+    /// A revision's value is not in the KB's approved vocabulary, or no
+    /// vocabulary is approved (ADR-113 C11, Amendment 7): `field` names the
+    /// property, `value` what the node holds.
+    pub fn vocabulary_violation(message: String, node_id: &str, field: &str, value: &str) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "vocabulary_violation",
+            serde_json::json!({ "node_id": node_id, "field": field, "value": value }),
+        )
+    }
+
+    /// A revision's node has no classification value, and the KB requires one
+    /// (ADR-113 Amendment 7, `classification_required`).
+    pub fn classification_missing(message: String, node_id: &str) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "classification_missing",
+            serde_json::json!({ "node_id": node_id }),
+        )
+    }
+
     /// The caller is not on the KB's reviewer list (ADR-113 D3).
     pub fn not_reviewer(message: String) -> Self {
         Self::kinded(-32603, message, "not_reviewer", serde_json::json!({}))
@@ -1112,6 +1135,8 @@ pub const ERROR_KINDS: &[&str] = &[
     "doc_code_taken",
     "performer_not_person",
     "group_performer_required",
+    "vocabulary_violation",
+    "classification_missing",
     "not_reviewer",
     "author_cannot_approve",
     "authors_unknown",
@@ -1355,6 +1380,8 @@ mod tests {
             McpError::doc_code_taken(m(), "n"),
             McpError::performer_not_person(m(), "SHA256:x"),
             McpError::group_performer_required(m(), "approvers", "SHA256:x"),
+            McpError::vocabulary_violation(m(), "n", "classification", "secret"),
+            McpError::classification_missing(m(), "n"),
             McpError::not_reviewer(m()),
             McpError::author_cannot_approve(m()),
             McpError::authors_unknown(m()),

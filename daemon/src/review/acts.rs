@@ -321,7 +321,8 @@ pub(super) async fn act(
     let satisfied = super::strength::floor(store, who)?;
     let rev = revision_of(store, kb_id, required_str(params, "revision_id")?).await?;
     let kind = required_str(params, "act")?.to_string();
-    if kind == "approved" || !g.policy.required_acts.contains(&kind) {
+    let lowering = lowering_acts_of(store, &rev).await?;
+    if kind == "approved" || !(g.policy.required_acts.contains(&kind) || lowering.contains(&kind)) {
         return Err(McpError::invalid_params(
             "act",
             "act must be one of this KB's required acts other than approved".into(),
@@ -389,6 +390,19 @@ pub(super) async fn act(
             })
             .await,
     )
+}
+
+/// The acts a lowering adds to `rev` (Amendment 7, K4), judged as `approve`
+/// will judge it; none when its value is refused, which `approve` reports.
+pub(super) async fn lowering_acts_of(
+    store: &DocStore,
+    rev: &Revision,
+) -> Result<Vec<String>, McpError> {
+    let r = rev.clone();
+    store
+        .review_read(move |c| super::classification::lowering_acts(c, &r))
+        .await
+        .map_err(storage_fault)
 }
 
 /// The members of a request still waiting for something, as ids.
@@ -480,25 +494,63 @@ fn awaiting(required: &[String], acts: &[(String, String)], principal: &str) -> 
 /// approved by `i.principal` now: in review, no other act of its by the
 /// approver (C3: one person performs one act, as `act` refuses a second;
 /// `awaiting` alone missed it, since two reviewers leave one of them free),
-/// and every required act done by someone else.
-fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<Revision> {
+/// its classification value declared (Amendment 7, K2), and every required
+/// act done by someone else, a lowering's extra acts included (K4). Returns
+/// the value to record with the approval.
+fn approvable(c: &sqlite::Connection, i: &ApproveInput) -> TxnResult<(Revision, Option<String>)> {
     let Some(r) = store::revision(c, &i.kb, &i.id)? else {
         return Ok(Err(McpError::unknown_revision("no such revision".into())));
     };
     if r.state != "in_review" {
         return Ok(Err(wrong_state(&r.state, "approve")));
     }
+    let judged = match super::classification::judge(c, &r)? {
+        Ok(j) => j,
+        Err(e) => return Ok(Err(e)),
+    };
+    let mut required = i.required.clone();
+    for a in judged.extra_acts {
+        if !required.contains(&a) {
+            required.push(a);
+        }
+    }
     let acts = store::acts_of(c, &i.id)?;
     let refusal = if acts.iter().any(|(_, p)| *p == i.principal) {
         "one person performs one act on a revision (C3)".to_string()
-    } else if let Some(missing) = awaiting(&i.required, &acts, &i.principal) {
+    } else if let Some(missing) = awaiting(&required, &acts, &i.principal) {
         format!("this revision is waiting for its {missing} act first")
     } else {
-        return Ok(Ok(r));
+        return Ok(Ok((r, judged.marking)));
     };
     Ok(Err(McpError::invalid_transition(
         refusal, &r.state, "approve", None,
     )))
+}
+
+/// Amendment 7, K2 at entry into force: when this approval completes a set
+/// that enters into force with it, every other member's value is checked
+/// again against the list approved now, before anything is written. A value
+/// removed from the list since its approval cannot enter force.
+fn completing_refusal(
+    c: &sqlite::Connection,
+    i: &ApproveInput,
+    r: &Revision,
+) -> Result<Option<McpError>, crate::storage::StorageError> {
+    let on = store::request(c, &i.kb, &r.request_id)?.is_some_and(|q| q.in_force_on_approval);
+    let others: Vec<Revision> = store::request_revisions(c, &r.request_id)?
+        .into_iter()
+        .filter(|m| m.revision_id != i.id)
+        .collect();
+    let completes = on
+        && i.gated_set
+        && r.approval_record != "signed_pdf"
+        && others
+            .iter()
+            .all(|m| m.state == "approved" && m.approval_record != "signed_pdf");
+    if !completes {
+        return Ok(None);
+    }
+    super::classification::entry_refusal(c, &others)
 }
 
 /// `approve`'s write: the revision approved with its number, its act and
@@ -511,10 +563,13 @@ fn record_approval(
     i: ApproveInput,
     at: i64,
 ) -> TxnResult<Value> {
-    let r = match approvable(c, &i)? {
+    let (r, marking) = match approvable(c, &i)? {
         Ok(r) => r,
         Err(e) => return Ok(Err(e)),
     };
+    if let Some(e) = completing_refusal(c, &i, &r)? {
+        return Ok(Err(e));
+    }
     let rendered = match super::attach::approval_binds(c, &i.id, &i.rendered, i.requires_rendered)?
     {
         Ok(b) => b,
@@ -522,6 +577,7 @@ fn record_approval(
     };
     let rev_no = store::next_rev_no(c, &i.kb, &r.node_id)?;
     store::approve_revision(c, &i.id, rev_no, at)?;
+    store::set_marking(c, &i.id, marking.as_deref())?;
     let payload = json!({ "revision_id": i.id, "rev": rev_no, "request_id": r.request_id,
         "override": i.ovr, "rendered_pdf_sha256": rendered });
     let seq = store::append_event(
@@ -717,6 +773,9 @@ pub(super) async fn enter_into_force(
                         "every member needs its signed PDF before entry into force".into(),
                         no_pdf,
                     )));
+                }
+                if let Some(e) = super::classification::entry_refusal(c, &members)? {
+                    return Ok(Err(e));
                 }
                 let seq = enter_into_force_now(
                     c,

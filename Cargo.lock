@@ -124,9 +124,9 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "ammonia"
-version = "4.2.5"
+version = "4.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b34ca49e407c06daac53f0c4debe8ff5df9cc2a4e9369d164a5d86ef8c219319"
+checksum = "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
 dependencies = [
  "cssparser",
  "html5ever",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "mae"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "mae-agent-cli"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3271,7 +3271,7 @@ dependencies = [
 
 [[package]]
 name = "mae-ai"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3296,11 +3296,11 @@ dependencies = [
 
 [[package]]
 name = "mae-babel"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-canvas"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "serde",
  "serde_json",
@@ -3308,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "mae-core"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "criterion",
  "hex",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "mae-dap"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "mae-core",
  "serde",
@@ -3391,11 +3391,11 @@ dependencies = [
 
 [[package]]
 name = "mae-effect-sandbox"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-export"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "mae-babel",
  "mae-org",
@@ -3406,11 +3406,11 @@ dependencies = [
 
 [[package]]
 name = "mae-format"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-gui"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "mae-core",
  "mae-renderer",
@@ -3424,7 +3424,7 @@ dependencies = [
 
 [[package]]
 name = "mae-kb"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "aho-corasick",
  "boon",
@@ -3464,14 +3464,14 @@ dependencies = [
 
 [[package]]
 name = "mae-lookup"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "mae-lsp"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "serde",
  "serde_json",
@@ -3481,14 +3481,14 @@ dependencies = [
 
 [[package]]
 name = "mae-make"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "mae-mcp"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3545,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "mae-renderer"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "crossterm",
  "mae-core",
@@ -3556,7 +3556,7 @@ dependencies = [
 
 [[package]]
 name = "mae-scheme"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3584,7 +3584,7 @@ dependencies = [
 
 [[package]]
 name = "mae-scheme-extra"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "mae-scheme",
  "parking_lot 0.13.0",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "mae-shell"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "alacritty_terminal",
  "libc",
@@ -3619,15 +3619,15 @@ dependencies = [
 
 [[package]]
 name = "mae-snippets"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-spell"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-sync"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "base64 0.23.1",
  "criterion",

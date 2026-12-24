@@ -30,6 +30,8 @@ struct Row {
     published_by: Option<String>,
     signed_pdf: Option<String>,
     imported: Option<super::import::ImportRecord>,
+    /// The classification value recorded at approval (Amendment 7, K4).
+    marking: Option<String>,
 }
 
 pub(super) async fn in_force(
@@ -58,6 +60,7 @@ pub(super) async fn in_force(
                     signed_pdf: super::attach_store::current(c, &rev.revision_id, "signed_pdf")?
                         .map(|a| a.sha256),
                     imported: super::import::record(c, &rev.revision_id)?,
+                    marking: store::marking(c, &rev.revision_id)?,
                     approved_by,
                     rev,
                 });
@@ -104,8 +107,9 @@ fn row(r: &Row, labels: &Labels) -> Value {
         "approver": approver,
         "publisher": r.published_by.as_deref().and_then(|p| labels.label(p)),
         "type": r.rev.doc_type,
-        // C10's marking is a property the KB names; no KB names one yet.
-        "marking": Value::Null,
+        // C10's marking: the value recorded at approval, never the working
+        // copy's (Amendment 7, K4).
+        "marking": r.marking,
         "node_id": r.rev.node_id,
         "revision_id": r.rev.revision_id,
         "imported": r.imported.is_some(),

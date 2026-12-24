@@ -12,7 +12,9 @@ export and every refusal kind pinned, with fixtures. Built so far (2026-11-25): 
 sequence, the revision record, the request and the event chain; everything else is still proposed. Amendment 5 (2026-11-28, proposed): a reader of a review-enabled KB has the
 published view only, on every surface, deny-by-default per read method. Amendment 6 (2026-12-07): the owner
 names on a KB's `draft_readers` list who reads drafts without the editor role: directory groups, read
-from the caller's sign-in, and on an organisation's KB groups only, on every list.
+from the caller's sign-in, and on an organisation's KB groups only, on every list. Amendment 7 (2026-12-22): a
+classification value per node, a property the KB names, checked at request and at approval against
+an ordered list in the KB's approved vocabulary node; lowering it can require extra acts.
 **Relates to:** ADR-106 (node version history is a local audit trail — revisions follow the same
 placement), ADR-101 / ADR-103 (agent-made links held for human review — becomes a case of this
 ADR), ADR-098 (durable identity; its service-account binding is where an agent principal is
@@ -656,7 +658,7 @@ Each ceiling change and each grant is an event in the chain (D7).
 `kb/review.in_force {kb_id}` answers, under the KB's own read access (`kb_access` Read), one entry
 per document with a revision in force: its code, title, revision number, state, in force since,
 approved by and put into force by, its document type, and its classification marking (a property
-the KB names). A deployment builds its master list of controlled documents from it. It is paged with
+the KB names; Amendment 7 pins it). A deployment builds its master list of controlled documents from it. It is paged with
 `kb/query.list`'s limits but an opaque `cursor` *(Amendment 4, E9)*.
 
 ### C11. Values come from the KB's vocabularies
@@ -1118,7 +1120,7 @@ wire (storage column names are the build's to choose):
 | `kb/review.pending` (read) | `kb_id, cursor?, limit?` | `{kb_id, requests, next_cursor}` | a reader of the KB |
 | `kb/review.in_force` (read) | `kb_id, cursor?, limit?` | `{kb_id, rows:[{code, title, rev, state, since, approver, publisher, type, marking, node_id, revision_id, imported}], next_cursor}` | a reader of the KB |
 | `kb/review.events` (read) | `kb_id, cursor?, limit?` | `{kb_id, header, events, head, next_cursor}` (E10) | the owner and ADR-117 D9's auditor |
-| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, draft_readers` (Amendment 6), `group_labels` (a group id's display name; the whole map), `approval_requires_mfa, forbid_self_approval` (ADR-124 D5: an author, or a revision whose authors are unknown, is refused `author_cannot_approve` even with the acknowledgement; read live at the act, off by default), `approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
+| `kb/review.set_policy` | `kb_id` and any of `review_enabled, in_force_on_approval, required_acts, reviewers, approvers, draft_readers` (Amendment 6), `group_labels` (a group id's display name; the whole map), `approval_requires_mfa, forbid_self_approval` (ADR-124 D5: an author, or a revision whose authors are unknown, is refused `author_cannot_approve` even with the acknowledgement; read live at the act, off by default), `approval_requires_rendered_pdf, approval_record, reauth_max_age_secs, attachment_retention_days, code_prefixes`, `classification_key, classification_required, classification_lowering_acts, vocabulary_node` (Amendment 7), and `reason`, required when `approval_record` changes (`invalid_params` without it; E3) (types: C1, PR-9) | `{event_id, policy}` (the whole policy after the change) | the owner |
 | `kb/review.policy` (read) | `kb_id` | `{kb_id, owner_kind, policy, you:{owner, may_set_policy, capacities}}`: the policy as `set_policy` answers it, except that a member who is not the owner reads each entry's `label` with `group: null` / `member: null` and no `group_labels` (ADR-117 D1); an entry with no label the daemon holds has no `label`, for the client to word. `owner_kind` is `daemon` or `person`; `capacities` (`reviewer`, `approver`, `draft_reader`, `document_control`) are decided by the gates' own tests. Served with review off; records nothing. Clients ignore keys they do not know | any member |
 | `kb/review.set_code` | `kb_id, node_id, doc_code` | `{event_id, doc_code}` | the owner |
 
@@ -1245,7 +1247,8 @@ other route kinds (`attachment_unsupported`, `attachment_too_many_pixels`, `atta
 | `performer_not_person` | `member` | `set_policy` | ADR-117 D8 |
 | `performer_not_satisfied` | `capacity`, `performer` | an act whose performer (C1) the caller does not satisfy | E11 (new, O12) |
 | `act_out_of_order` | `capacity`, `awaiting` | an act before the acts C1 orders before it | E11 (new, O12) |
-| `vocabulary_violation` | `node_id`, `field`, `value` | `request`, `approve` | C11 |
+| `vocabulary_violation` | `node_id`, `field`, `value` | `request`, `approve` | C11, Amendment 7 |
+| `classification_missing` | `node_id` | `request`, `approve`, with `classification_required` on | Amendment 7 (new) |
 | `mfa_required` | `accepted_amr` | controlled acts | B7, E8 |
 | `reauthentication_required` | `max_age`, `auth_time` | controlled acts | C4, E8 |
 | `second_factor_unconfigured` | — | controlled acts | ADR-117 D6, E8 |
@@ -1266,7 +1269,7 @@ other route kinds (`attachment_unsupported`, `attachment_too_many_pixels`, `atta
 | `import_overlap` | `node_id`, `latest_existing` | `kb import` | B6, E4 (new, O12) |
 | `manifest_mismatch` | `path`, `reason` (`hash`, `missing_line`, `unused_line`, `malformed_line`, `duplicate`) | `kb import` | E4 (new) |
 
-That is 40 kinds. **Grammar:** every refusal kind, and every event kind (E10), matches
+That is 41 kinds *(Amendment 7 added `classification_missing`)*. **Grammar:** every refusal kind, and every event kind (E10), matches
 `^[a-z][a-z0-9_]{0,63}$`; a client must accept digits (`e2e_unsupported`) and must carry an unknown
 kind through as a refusal it does not specialise. The import CLI prints its refusals as `{ok: false, error: {kind, …}}` with `--json`.
 
@@ -1523,6 +1526,172 @@ its published revision and a node never approved:
 
 Each test is shown to fail with the list ignored (a declared mutant). The change gets one independent
 review before merge.
+
+## Amendment 7 (2026-12-22): the classification field
+
+**The case.** C10 already lists each document's "classification marking (a property the KB
+names)" on `kb/review.in_force`, and E9's row carries a `marking` column, but nothing says which
+property it is, which values it may take, or how review treats a change to it. C11 already says
+that values come from the KB's vocabularies, and names classification as an example. This
+amendment pins down what C10 and C11 left implicit. It adds no second mechanism. The owner approved
+it on 2026-12-22.
+
+### K1. What it is
+
+Each node carries at most one classification value: the node property the KB names in
+`classification_key` (matched without regard to ASCII case, as Org reads property names). The
+permitted values are a per-KB **ordered** list, from least to most restricted, for example
+`public internal restricted`. The order is declared, so a consumer can say "at or below
+`internal`". A node holding the key twice (two spellings of its case) is refused
+`vocabulary_violation`, even when both spellings hold the same value. A value matches a listed one
+exactly, case-sensitively, after trimming surrounding whitespace: `Internal` is not `internal`.
+
+### K2. Validation
+
+`kb/review.request` and `kb/review.approve` check the value against the KB's **last approved**
+list, as C11 checks any declared property:
+- a value outside the list, or any value while no list is approved, is refused
+  `vocabulary_violation` (C11's kind) with `node_id`, `field` (the key) and `value`;
+- a node with no value is refused `classification_missing` (new, with `node_id`) when the KB's
+  `classification_required` is on. With it off, a missing value passes.
+
+`request` checks the working copy at the version named before it freezes anything, so a refused
+request leaves no frozen version behind (a freeze version no retention prunes, ADR-116 D5), and
+checks the frozen content again in the request's own transaction, so a list approved or replaced in
+between is the one applied; only that race leaves its freeze versions, as plain history, as a
+request that loses a race to another request does. `approve` checks the
+frozen content against the list approved at the moment of approval.
+
+The vocabulary node is requested on its own: a set holding it and any other node is refused
+`invalid_params` naming `nodes`, before anything is frozen, so no page is judged against the list
+its own set replaces.
+
+**Entry into force checks it again.** `enter_into_force`, the signed PDF that completes a set (O19)
+and the approval that completes a set entering into force on approval each check every member's
+frozen value against the list approved at that moment, before anything is written. A value removed
+from the list after its approval cannot enter force: it is refused `vocabulary_violation` (or
+`classification_missing`, with `classification_required` turned on since), and the request is
+withdrawn and its node requested again. So is a revision that has become a lowering since its
+approval (the list reordered, lowering acts newly set) and lacks an act in
+`classification_lowering_acts`: it is refused `invalid_transition` as `approve` refuses a missing
+act, since an approved revision takes no further act.
+
+**The vocabulary node is not checked against its own list:** it holds the list, and checking it
+would deadlock a KB whose list is not yet approved. It records no value. K1 still applies to it:
+a vocabulary node holding `<KEY>_ALL` twice is refused `vocabulary_violation` with `field`
+`<key>_all`, and such a revision's list counts for nothing. `set_policy` refuses turning
+`classification_required` on, or keeping it on while the key or `vocabulary_node` changes, while
+the vocabulary node has no approved list: `invalid_params` naming `classification_required`.
+
+With `classification_key` unset, classification is off: nothing is checked and `marking` is
+`null`.
+
+### K3. Where it lives
+
+The value is a **node property**, in the CRDT working copy (ADR-093's per-key `properties` map).
+A revision's frozen source and its `version` therefore cover it with no change to D2, and a restore
+from history or an export carries it as any other property.
+
+The list lives in the **vocabulary node** C11 already describes: the `<KEY>_ALL` property of the
+node named by the policy's `vocabulary_node`, whitespace-separated, in order (Org's own
+convention). Only that node's latest revision in state `approved` or `in_force` counts. Its working
+copy counts for nothing, so a list change takes effect only when its revision is approved.
+
+**A daemon table was rejected.** D1 and ADR-106 place a record outside the CRDT when it records
+what happened on this hub. A classification is content that travels with the page, and a table
+would make an export or a restore from history lose it.
+
+### K4. How review treats it
+
+- A change to the value is a change to the node, so it already needs a new revision: nothing is
+  reviewed more lightly than the text it labels.
+- A revision records the value when review is requested, and again at approval, beside the record
+  of approval (as E3 stamps `approval_record`). `kb/review.in_force` reports that recorded value as
+  `marking`; a later change to the working copy, the key or the list does not rewrite it.
+- **Lowering** the value (a revision whose value sits lower in the approved list than the old value,
+  or that drops the value, or whose old value is no longer in the list) is judged against the
+  stricter policy, as C1 judges a changed type: the revision needs every act in `required_acts` and
+  every act in `classification_lowering_acts`. That list is empty by default, so a mislabelled page
+  stays correctable by the ordinary acts; an owner who wants a lowering reviewed sets it. Raising the
+  value needs nothing extra. Only `reviewed` can be named today, since `approved` is always required.
+  `kb/review.status`, `kb/review.pending` and `kb/review.my_pending` show those acts as waited for.
+- `set_policy` refuses changing `vocabulary_node` or `classification_key` while any revision is in
+  review, or approved and not yet in force (`invalid_params` naming the field), so re-pointing them
+  never exempts a pending node from the list.
+- **The old value** is that of the node's revision most recently in force: in force now, or since
+  superseded or derogated, so a derogation followed by a lower value is still a lowering. It is the
+  value recorded for that revision; when none was recorded (it was approved with classification off,
+  or imported), it is the value that revision's frozen source holds under the current key; when that
+  cannot be told (the source does not verify, or holds the key twice), the change counts as a
+  lowering. A node never in force has no old value, so its first revision lowers nothing.
+
+### K5. Who sets the list and the policy
+
+- **The list** changes only through an approved revision of the vocabulary node (C11). Page
+  editors and agents may draft a change in its working copy; it takes effect only when its revision
+  is approved. It is approved by the KB's **vocabulary approver** (K5). Per-type policies (C1, PR-9)
+  are not built, so until they are that is the KB-wide approver list, under D3's rules: a listed
+  approver who is not an author of the revision, a person, never an agent. On a KB the daemon owns
+  (no person is its owner; ADR-117, Amendment 6 G2) the list therefore names groups only, as every
+  performer list there does. PR-9 gives the vocabulary node its own approvers.
+- **The policy fields** are set through `kb/review.set_policy`, by the owner only, under E8's
+  second factor where the KB requires one, never by an agent: a call naming any of them from a
+  principal that is not a person is refused `agent_forbidden`, the owner's own agent included
+  (principle #16, C9, ADR-118 D8). Each change is a `policy_changed` event in the chain (E10). On a
+  KB the daemon owns, the operator command sets them.
+
+**New fields on `kb/review.set_policy`**, read back by `kb/review.policy` (any member) and answered
+in the whole policy:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `classification_key` | string or `null` | `null` (off) | the property that holds the value; a letter, then letters, digits, `_` or `-`, at most 64; stored in lower case |
+| `classification_required` | bool | `false` | a node with no value is refused `classification_missing` |
+| `classification_lowering_acts` | array of acts | `[]` | the acts a lowering adds to `required_acts` (K4) |
+| `vocabulary_node` | node id or `null` | `null` | C11's vocabulary node, a node of this KB |
+
+`vocabulary_node` is C11's "named by id in the KB's settings" (PR-10's data), built here for the
+classification key only. The other values C11 covers (tags, TODO keywords, priorities, other
+declared properties) are still PR-10's.
+
+**Refusal kinds.** `vocabulary_violation` (C11, E11) is now raised for the classification value;
+`classification_missing` is new. E11 lists both.
+
+**Not built yet.** The reader filter, `classification_max` on `kb/review.in_force` and
+`kb/query.list` (it only narrows, never widens what the KB's gate allows), comes after the field and
+its display. An imported revision (E4) has no recorded value until its node is next approved.
+
+### K6. Tests this amendment adds
+
+Each is shown to fail with its check disabled (a declared mutant, `mutants/review-classification.toml`).
+1. An undeclared value is refused at `request` and again at `approve`, naming the field, also when
+   a peer wrote it directly into the CRDT; a missing value is refused only with
+   `classification_required` on.
+2. A list change drafted in the vocabulary node's working copy grants nothing; two editors adding
+   different values concurrently each stay unusable until a revision carrying it is approved.
+3. An editor, a reviewer who is not the owner, and an agent (the owner's own included) each try
+   `set_policy` for the classification fields: all refused; the owner's change is read back.
+4. A lowering after approval is judged under the stricter policy; raising and lowering are both new
+   revisions, and the old revision keeps its recorded value.
+5. With the filter: `classification_max` never returns a node the caller's gate refuses, and a
+   reader without draft access never sees a draft's value.
+6. A restore from history returns that version's value, and the frozen source round-trips byte for
+   byte with the value in it.
+7. Property test: random sequences of value changes, list changes and approvals never leave a
+   revision in force holding a value outside the list approved at its approval.
+8. The old value: a predecessor approved with classification off is read from its frozen source,
+   and one whose value cannot be told counts as a lowering; a derogation followed by a lower value
+   is a lowering; so are dropping the value and leaving a value the list no longer holds.
+9. A lowering's extra act shows in `status`, `pending` and `my_pending`.
+10. A value removed from the list after approval cannot enter force, by any of the three paths.
+11. The vocabulary node is exempt, and `classification_required` is refused before a list is
+    approved; a key, or the vocabulary node's list, written twice is refused.
+12. A listed approver who is not the owner approves the vocabulary node, and an agent never does;
+    an agent naming any classification field is
+    refused whatever the value (`null`, `false`, `[]`); a list replaced while a request is being
+    frozen is the one the request applies.
+
+A store from an earlier release opens with the new columns at their defaults: classification off.
 
 ## Build sequence (2026-11-16)
 

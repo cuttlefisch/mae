@@ -150,9 +150,9 @@ dependencies = [
 
 [[package]]
 name = "ammonia"
-version = "4.2.5"
+version = "4.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b34ca49e407c06daac53f0c4debe8ff5df9cc2a4e9369d164a5d86ef8c219319"
+checksum = "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
 dependencies = [
  "cssparser",
  "html5ever",
@@ -3228,7 +3228,7 @@ dependencies = [
 
 [[package]]
 name = "mae-daemon"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "age",
  "async-trait",
@@ -3286,11 +3286,11 @@ dependencies = [
 
 [[package]]
 name = "mae-effect-sandbox"
-version = "0.14.340"
+version = "0.14.342"
 
 [[package]]
 name = "mae-kb"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "aho-corasick",
  "cozo",
@@ -3325,7 +3325,7 @@ dependencies = [
 
 [[package]]
 name = "mae-mcp"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3381,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "mae-sync"
-version = "0.14.340"
+version = "0.14.342"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek 2.2.0",
