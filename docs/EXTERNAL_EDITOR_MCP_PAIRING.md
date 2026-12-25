@@ -344,7 +344,9 @@ these up expecting them to affect Copilot in any way.
   `execute_command`/`command_*` accept only
   commands that move, edit or arrange what is already open. It cannot change the KB
   registry either (`kb_register`, `kb_unregister`, `kb_init_project`, `kb_join`,
-  `kb_join_p2p`, `kb_set_ai_residency`): do those yourself.
+  `kb_join_p2p`, `kb_set_ai_residency`), nor widen who can read a KB (`kb_share`,
+  `kb_share_p2p`, `kb_add_member`, `kb_unblock_member`, `kb_approve`, `kb_set_policy`):
+  do those yourself.
 
 **What's irrelevant:** MAE's own `ai_provider`/`ai_model`/API-key settings, the embedded
 AI chat (`ai_chat_enabled`), and anything else that only affects the *built-in* `mae`
