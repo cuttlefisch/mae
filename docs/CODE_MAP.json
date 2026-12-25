@@ -259,11 +259,11 @@
         "mae-kb",
         "mae-lookup",
         "mae-make",
+        "mae-mcp",
         "mae-snippets",
         "mae-spell",
         "mae-sync",
-        "mae-syntax",
-        "mae-mcp"
+        "mae-syntax"
       ],
       "public_items": [
         {

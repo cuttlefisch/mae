@@ -75,10 +75,14 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Scan /tmp/mae-*.sock for a socket whose PID is still alive.
 /// Returns the most recently modified match.
 fn discover_socket() -> Option<String> {
-    let tmp = std::path::Path::new("/tmp");
+    discover_socket_in(std::path::Path::new("/tmp"))
+}
+
+/// [`discover_socket`] over `dir`, so tests never touch the real `/tmp`.
+fn discover_socket_in(dir: &std::path::Path) -> Option<String> {
     let mut candidates: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
 
-    let entries = std::fs::read_dir(tmp).ok()?;
+    let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
@@ -91,8 +95,7 @@ fn discover_socket() -> Option<String> {
             .and_then(|s| s.strip_suffix(".sock"));
         if let Some(pid_str) = pid_str {
             if let Ok(pid) = pid_str.parse::<u32>() {
-                let proc_path = format!("/proc/{}", pid);
-                if std::path::Path::new(&proc_path).exists() {
+                if mae_mcp::file_lock::is_process_alive(pid) {
                     if let Ok(meta) = entry.metadata() {
                         let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
                         candidates.push((entry.path(), mtime));
@@ -508,6 +511,30 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use tokio::net::UnixListener;
+
+    /// A live editor's socket is found (ours, and one we may not signal: PID
+    /// 1), and a newer socket left by an exited process is never chosen (#572).
+    #[cfg(unix)]
+    #[test]
+    fn discovery_picks_a_live_socket_over_a_newer_stale_one() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        for live in [std::process::id(), 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let live_sock = dir.path().join(format!("mae-{live}.sock"));
+            let old = std::fs::File::create(&live_sock).unwrap();
+            old.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
+                .unwrap();
+            std::fs::write(dir.path().join(format!("mae-{dead}.sock")), b"").unwrap();
+            std::fs::write(dir.path().join("mae-0.sock"), b"").unwrap();
+            assert_eq!(
+                discover_socket_in(dir.path()),
+                Some(live_sock.to_string_lossy().to_string()),
+                "live pid {live}"
+            );
+        }
+    }
 
     /// No path, no log: nothing is written anywhere by default.
     #[test]
