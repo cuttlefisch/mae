@@ -53,6 +53,9 @@ pub fn trust_file_path() -> Option<PathBuf> {
 /// is what makes the guard hold against `./a/../.mae/init.scm` and against a symlink
 /// pointing into the config directory — neither survives resolution.
 fn resolve(path: &Path) -> PathBuf {
+    // A dangling link does not canonicalize, and a write follows it (#577).
+    let followed = crate::atomic_file::follow_links(path);
+    let path = followed.as_deref().unwrap_or(path);
     if let Ok(c) = path.canonicalize() {
         return c;
     }

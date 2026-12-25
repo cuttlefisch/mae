@@ -229,11 +229,12 @@ impl Editor {
     /// `locked_files`. If another MAE instance holds the lock, a warning
     /// is logged and the status message is set — but the open is NOT blocked.
     pub fn acquire_file_lock(&mut self, path: &Path) {
-        let canonical = path.to_path_buf();
-        match file_lock::acquire_lock(path) {
+        // A save writes through a link, so lock the file it lands in.
+        let target = lock_target(path);
+        match file_lock::acquire_lock(&target) {
             Ok(()) => {
                 debug!(path = %path.display(), "advisory file lock acquired");
-                self.locked_files.insert(canonical);
+                self.locked_files.insert(target);
             }
             Err(info) => {
                 warn!(
@@ -254,8 +255,9 @@ impl Editor {
 
     /// Release the advisory file lock for the given path.
     pub fn release_file_lock(&mut self, path: &Path) {
-        file_lock::release_lock(path);
-        self.locked_files.remove(path);
+        let target = lock_target(path);
+        file_lock::release_lock(&target);
+        self.locked_files.remove(&target);
         debug!(path = %path.display(), "advisory file lock released");
     }
 
@@ -1696,6 +1698,11 @@ pub fn filename_at_offset(rope: &ropey::Rope, pos: usize) -> Option<String> {
         }
     }
     Some(rope.slice(start..end).to_string())
+}
+
+/// The file an advisory lock for `path` covers: the one a save writes.
+fn lock_target(path: &Path) -> PathBuf {
+    crate::atomic_file::follow_links(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]

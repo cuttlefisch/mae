@@ -40,6 +40,7 @@
 //! (LSP-compatible) with automatic fallback to line-based framing for
 //! backward compatibility with existing `mae-mcp-shim` clients.
 
+pub mod atomic_file;
 pub mod auth;
 pub mod broadcast;
 pub mod client;

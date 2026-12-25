@@ -460,6 +460,7 @@ Source: `shared/mcp/src/lib.rs`
 
 | Item | Kind |
 |------|------|
+| `atomic_file` | mod |
 | `auth` | mod |
 | `broadcast` | mod |
 | `client` | mod |

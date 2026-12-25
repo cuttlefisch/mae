@@ -769,19 +769,8 @@ impl KbRegistry {
         // daemon, or this process's own registry watcher reacting to the change
         // event — can read a partial or empty file and conclude the user has no
         // KBs. Writers coordinate through `with_locked_update`; readers take no
-        // lock at all, so the write itself has to be indivisible. The temp file
-        // must live in the SAME directory as the target: `rename` is only atomic
-        // within a filesystem, and `data_dir` is routinely a different mount from
-        // any system temp dir.
-        let tmp = path.with_extension(format!("toml.tmp.{}", std::process::id()));
-        std::fs::write(&tmp, content)?;
-        match std::fs::rename(&tmp, &path) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                Err(e)
-            }
-        }
+        // lock at all, so the write itself has to be indivisible.
+        mae_mcp::atomic_file::write_atomic(&path, |out| out.write_all(content.as_bytes()))
     }
 
     /// Reload-fresh -> mutate -> save, under a cross-process advisory lock, and
