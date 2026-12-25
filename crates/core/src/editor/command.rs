@@ -1402,6 +1402,13 @@ impl Editor {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("scratch");
+        // A topic is one file name: a separator, `..` or a leading dot would
+        // reach a file outside the help directory, one this command must not
+        // create or replace.
+        if topic.contains(['/', '\\']) || topic.contains("..") || topic.starts_with('.') {
+            self.set_status(format!("help-edit: '{topic}' is not a topic name"));
+            return;
+        }
         let help_dir = crate::workspace_trust::user_config_dir()
             .unwrap_or_else(|| std::path::PathBuf::from(".config/mae"))
             .join("help");
@@ -1414,7 +1421,15 @@ impl Editor {
             let _ = std::fs::create_dir_all(&help_dir);
             let template =
                 format!(":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n");
-            let _ = std::fs::write(&file_path, template);
+            // create_new: never replace a file that appeared since the check.
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file_path)
+            {
+                use std::io::Write as _;
+                let _ = f.write_all(template.as_bytes());
+            }
         }
         self.open_file(file_path.display().to_string());
     }

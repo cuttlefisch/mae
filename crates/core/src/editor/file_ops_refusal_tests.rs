@@ -461,3 +461,28 @@ fn an_agent_cannot_create_config_with_help_edit() {
         assert!(home.join("mae/help/mine.org").exists());
     });
 }
+
+/// A topic is a file name: `help-edit` never reaches, creates or replaces a
+/// file outside the help directory, for an agent or the human.
+#[test]
+fn help_edit_takes_a_topic_name_never_a_path() {
+    with_config_home(|home| {
+        let notes = home.join("notes.org");
+        std::fs::write(&notes, "* mine\n").unwrap();
+        for topic in ["../../notes", "../notes", "a/b", "a\\b", ".hidden", ".."] {
+            let mut editor = Editor::new();
+            editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command("help-edit", Some(topic)));
+            editor.dispatch_ex_command("help-edit", Some(topic));
+            assert_eq!(
+                std::fs::read_to_string(&notes).unwrap(),
+                "* mine\n",
+                "{topic}"
+            );
+            assert!(
+                editor.status_msg.contains("not a topic name"),
+                "{topic}: {}",
+                editor.status_msg
+            );
+        }
+    });
+}
