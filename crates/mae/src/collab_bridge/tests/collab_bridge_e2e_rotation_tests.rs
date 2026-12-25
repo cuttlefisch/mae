@@ -467,6 +467,18 @@ fn plan_reactive_member_rewraps_ignores_a_removed_members_rotation() {
 /// foreign root introduced.
 #[test]
 fn plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesis_introduced() {
+    planted_root_rewrap_case(false);
+}
+
+/// The same, with the held replica's owner field naming the planted root and
+/// the delta naming the owner again: the owner's editor still anchors on its
+/// own genesis, so the planted chain earns nothing.
+#[test]
+fn plan_reactive_member_rewraps_anchors_on_my_own_genesis_whatever_the_owner_field() {
+    planted_root_rewrap_case(true);
+}
+
+fn planted_root_rewrap_case(flip_owner_field: bool) {
     use super::collab_bridge_e2e_derive_encrypt_tests::plant_genesis;
     use mae_mcp::identity::Identity;
     use mae_sync::content_crypto::{wrap_public_for, wrap_to_member, ContentKey};
@@ -508,6 +520,9 @@ fn plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesis_introduced
 
         let mut polluted = KbCollectionDoc::from_bytes(&clean).unwrap();
         let root = plant_genesis(&mut polluted, "kb", &planter);
+        if flip_owner_field {
+            let _ = polluted.set_owner(&planter.fingerprint(), "planter");
+        }
         let mut admit = polluted.build_membership_op(
             "kb",
             MembershipAction::Admit,
@@ -527,6 +542,9 @@ fn plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesis_introduced
 
         // The delta: the honest member rotates, and so does the mole.
         let mut view = KbCollectionDoc::from_bytes(&base).unwrap();
+        if flip_owner_field {
+            let _ = view.set_owner(&ofp, "owner");
+        }
         view.author_rebind(
             "kb",
             &member.fingerprint(),

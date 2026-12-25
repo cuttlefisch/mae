@@ -4503,13 +4503,16 @@ pub(crate) fn plan_reactive_member_rewraps(
     if merged.encryption() != Encryption::E2e {
         return Vec::new();
     }
-    // The owner's genesis anchors the derive (drives find_wrapped_content_key); fall back
-    // to my own key if the op-log has none (legacy/owned-without-oplog). The owner is
-    // read from the replica I already hold, never from the inbound delta, and a foreign
-    // genesis-shaped record never anchors (#573).
-    let anchor =
-        mae_sync::membership::owner_anchor_pubkey(&merged.oplog_ops(kb_id), &base_coll.owner())
-            .unwrap_or_else(|| owner.public().to_bytes());
+    // The owner's genesis anchors the derive (drives find_wrapped_content_key). My own
+    // genesis comes first: the owner field is an unsigned collection field, so it only
+    // names the genesis for a rotated owner, whose genesis is its predecessor's. That
+    // field is read from the replica I already hold, never from the inbound delta; a
+    // foreign genesis-shaped record never anchors (#573). Last, my own key, if the op-log
+    // has no genesis (legacy/owned-without-oplog).
+    let ops = merged.oplog_ops(kb_id);
+    let anchor = mae_sync::membership::owner_anchor_pubkey(&ops, &owner_fp)
+        .or_else(|| mae_sync::membership::owner_anchor_pubkey(&ops, &base_coll.owner()))
+        .unwrap_or_else(|| owner.public().to_bytes());
     // I must currently speak for the owner to re-wrap: the genesis owner, ANY cross-signed
     // rotation successor (ADR-040 — after the owner itself rotates, the collection's meta
     // `owner()` still points at the GENESIS fingerprint, so a bare `owner() == owner_fp` check
