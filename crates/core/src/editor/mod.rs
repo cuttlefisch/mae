@@ -1606,9 +1606,12 @@ pub struct Editor {
     /// Pending package management commands (sync, upgrade, doctor).
     /// Drained by the binary crate in the event loop.
     pub pending_pkg_commands: Vec<String>,
-    /// Paths for which this editor instance holds advisory file locks.
-    /// Locks are acquired on file open and released on buffer close or exit.
-    pub locked_files: HashSet<PathBuf>,
+    /// Advisory file locks this editor holds: the path each was taken for,
+    /// mapped to the file it covers (where a save to that path writes), so it
+    /// is released there even after a link is retargeted. Taken and released
+    /// by `acquire_file_lock` / `release_file_lock`, which no open or close
+    /// path calls yet.
+    pub locked_files: HashMap<PathBuf, PathBuf>,
     /// When true, `:setup-all` is chaining through unconfigured sections.
     /// Each section's completion handler checks for the next unconfigured section.
     /// Cleared on Escape or when all sections are done.
@@ -1898,7 +1901,7 @@ impl Editor {
             pending_module_reloads: Vec::new(),
             pending_pkg_commands: Vec::new(),
             pending_git_diff: None,
-            locked_files: HashSet::new(),
+            locked_files: HashMap::new(),
             setup_all_pending: false,
             collab: CollabState::new(),
         }

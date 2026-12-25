@@ -234,7 +234,7 @@ impl Editor {
         match file_lock::acquire_lock(&target) {
             Ok(()) => {
                 debug!(path = %path.display(), "advisory file lock acquired");
-                self.locked_files.insert(target);
+                self.locked_files.insert(path.to_path_buf(), target);
             }
             Err(info) => {
                 warn!(
@@ -253,18 +253,24 @@ impl Editor {
         }
     }
 
-    /// Release the advisory file lock for the given path.
+    /// Release the advisory file lock taken for `path`: where it was taken,
+    /// even if a link at `path` has been retargeted since.
     pub fn release_file_lock(&mut self, path: &Path) {
-        let target = lock_target(path);
+        let Some(target) = self.locked_files.remove(path) else {
+            return;
+        };
         file_lock::release_lock(&target);
-        self.locked_files.remove(&target);
         debug!(path = %path.display(), "advisory file lock released");
     }
 
     /// Release all advisory file locks held by this editor instance.
     /// Called on editor exit to clean up lock files.
     pub fn release_all_file_locks(&mut self) {
-        let paths: Vec<PathBuf> = self.locked_files.drain().collect();
+        let paths: Vec<PathBuf> = self
+            .locked_files
+            .drain()
+            .map(|(_, target)| target)
+            .collect();
         for path in &paths {
             file_lock::release_lock(path);
             debug!(path = %path.display(), "advisory file lock released (exit cleanup)");
@@ -2101,7 +2107,7 @@ mod tests {
         let mut editor = Editor::new();
         editor.acquire_file_lock(&file);
 
-        assert!(editor.locked_files.contains(&file));
+        assert!(editor.locked_files.contains_key(&file));
         // Clean up
         editor.release_file_lock(&file);
     }
@@ -2114,7 +2120,7 @@ mod tests {
 
         let mut editor = Editor::new();
         editor.acquire_file_lock(&file);
-        assert!(editor.locked_files.contains(&file));
+        assert!(editor.locked_files.contains_key(&file));
 
         editor.release_file_lock(&file);
         assert!(editor.locked_files.is_empty());
@@ -2166,7 +2172,7 @@ mod tests {
         editor.acquire_file_lock(&file);
 
         // Lock should NOT be in our set (we didn't acquire it)
-        assert!(!editor.locked_files.contains(&file));
+        assert!(!editor.locked_files.contains_key(&file));
         // Status message should warn about contention
         assert!(editor.status_msg.contains("locked by"));
 

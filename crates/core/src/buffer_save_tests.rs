@@ -279,6 +279,32 @@ mod unix {
         assert!(!repo.join(".rc.mae.lock").exists());
     }
 
+    /// The link is retargeted while the file is open: the lock taken beside
+    /// the old target is the one released, and the editor forgets it.
+    #[test]
+    fn a_lock_is_released_where_it_was_taken_after_the_link_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+            fs::write(dir.path().join(name).join("rc"), "x").unwrap();
+        }
+        let link = dir.path().join("rc");
+        symlink("a/rc", &link).unwrap();
+
+        let mut editor = crate::Editor::new();
+        editor.acquire_file_lock(&link);
+        assert!(dir.path().join("a/.rc.mae.lock").exists());
+        fs::remove_file(&link).unwrap();
+        symlink("b/rc", &link).unwrap();
+        editor.release_file_lock(&link);
+
+        assert!(
+            !dir.path().join("a/.rc.mae.lock").exists(),
+            "the lock taken at open stayed behind"
+        );
+        assert!(editor.locked_files.is_empty());
+    }
+
     /// A dangling link into a `.mae` directory is config: writing to it (a save,
     /// or the agent's `create_file`) creates the config file it names.
     #[test]

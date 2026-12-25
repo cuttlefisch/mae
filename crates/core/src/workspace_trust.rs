@@ -53,12 +53,15 @@ pub fn trust_file_path() -> Option<PathBuf> {
 /// is what makes the guard hold against `./a/../.mae/init.scm` and against a symlink
 /// pointing into the config directory — neither survives resolution.
 fn resolve(path: &Path) -> PathBuf {
-    // A dangling link does not canonicalize, and a write follows it (#577).
-    let followed = crate::atomic_file::follow_links(path);
-    let path = followed.as_deref().unwrap_or(path);
     if let Ok(c) = path.canonicalize() {
         return c;
     }
+    resolve_keeping_name(path)
+}
+
+/// `path` with its deepest existing proper ancestor canonicalized and the rest
+/// kept as written: so a link at `path` itself is named, not followed.
+fn resolve_keeping_name(path: &Path) -> PathBuf {
     let mut suffix: Vec<&std::ffi::OsStr> = Vec::new();
     let mut cur = path;
     loop {
@@ -128,22 +131,69 @@ pub fn is_trusted(dir: &Path) -> bool {
 /// files that decide what the agent may do — the "hints may tighten, never loosen"
 /// ratchet. Resolution happens first, so `..` traversal and symlinks do not evade it.
 pub fn is_protected_config_path(path: &Path) -> bool {
-    let resolved = resolve(path);
+    let cfg = user_config_dir().map(|c| resolve(&c));
+    match write_landings(path) {
+        Some(places) => places
+            .iter()
+            .any(|place| is_config_location(place, cfg.as_deref())),
+        // A link chain that cannot be followed: the write's landing is unknown.
+        None => true,
+    }
+}
 
-    if let Some(cfg) = user_config_dir() {
-        let cfg = resolve(&cfg);
-        if resolved == cfg || resolved.starts_with(&cfg) {
+/// A write to `path` names one file and lands in another when `path` is a
+/// link (#577: a save follows links). The loader reads the name and the write
+/// changes the target, so either one being config makes the write config:
+/// `.mae/init.scm -> ../setup.scm` (dangling or not), and
+/// `~/.config/mae/init.scm -> ~/dotfiles/init.scm`.
+fn write_landings(path: &Path) -> Option<[PathBuf; 2]> {
+    let named = match path.file_name() {
+        Some(_) => resolve_keeping_name(path),
+        None => resolve(path),
+    };
+    let target = crate::atomic_file::follow_links(path).ok()?;
+    Some([named, resolve(&target)])
+}
+
+/// Is this resolved path, or a directory above it, MAE configuration? That
+/// includes what a config directory reaches through a link at its top level:
+/// `.mae` itself a link, or `.mae/init.scm -> ../setup.scm`, makes the target
+/// config by its own name too, since the loader reads it through the link.
+fn is_config_location(resolved: &Path, cfg: Option<&Path>) -> bool {
+    if let Some(cfg) = cfg {
+        if resolved.starts_with(cfg) || reached_through_a_link_in(cfg, resolved) {
             return true;
         }
     }
-
     // Any `.mae` directory anywhere in the resolved chain — project-local config.
     // Case-blind: on a case-insensitive filesystem (macOS, Windows) `.MAE/` IS
     // `.mae/`, and a not-yet-existing path cannot be resolved to its real case.
-    resolved.components().any(|c| {
-        c.as_os_str()
-            .to_str()
-            .is_some_and(|s| s.eq_ignore_ascii_case(".mae"))
+    let is_dot_mae =
+        |s: &std::ffi::OsStr| s.to_str().is_some_and(|s| s.eq_ignore_ascii_case(".mae"));
+    if resolved.components().any(|c| is_dot_mae(c.as_os_str())) {
+        return true;
+    }
+    resolved.ancestors().skip(1).any(|dir| {
+        let dot = dir.join(".mae");
+        match std::fs::symlink_metadata(&dot) {
+            Ok(m) if m.file_type().is_symlink() => resolved.starts_with(resolve(&dot)),
+            Ok(m) if m.is_dir() => reached_through_a_link_in(&dot, resolved),
+            _ => false,
+        }
+    })
+}
+
+/// Does a link among `dir`'s own entries lead to `resolved` or above it?
+/// Only the top level: a link nested deeper in a config directory is not
+/// followed back here.
+fn reached_through_a_link_in(dir: &Path, resolved: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_type().is_ok_and(|t| t.is_symlink())
+            && crate::atomic_file::follow_links(&entry.path())
+                .is_ok_and(|target| resolved.starts_with(resolve(&target)))
     })
 }
 
@@ -335,6 +385,102 @@ mod tests {
                 is_protected_config_path(&link.join("init.scm")),
                 "a symlink into the config dir must still be protected"
             );
+        });
+    }
+
+    // --- A config path that is itself a link (#577 review B1). A write to the
+    // path lands in the link's target, and the loader reads the path: both
+    // are config, whichever way the link points. ---
+
+    /// A repository ships `.mae/init.scm -> ../setup.scm` with `setup.scm`
+    /// missing. Following the link alone named `setup.scm`, outside `.mae`, and
+    /// the agent's write created the file project init then loads.
+    #[cfg(unix)]
+    #[test]
+    fn a_project_config_link_pointing_out_of_dot_mae_is_protected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        std::os::unix::fs::symlink("../setup.scm", proj.join(".mae/init.scm")).unwrap();
+        with_config_home(&tmp.path().join("cfg"), || {
+            assert!(
+                is_protected_config_path(&proj.join(".mae/init.scm")),
+                "dangling link out of .mae"
+            );
+            std::fs::write(proj.join("setup.scm"), ";; shipped\n").unwrap();
+            assert!(
+                is_protected_config_path(&proj.join(".mae/init.scm")),
+                "existing link out of .mae"
+            );
+            // The loader reads the target through the link, so it is config
+            // by its own name too; a neighbour is not.
+            assert!(is_protected_config_path(&proj.join("setup.scm")));
+            assert!(!is_protected_config_path(&proj.join("other.scm")));
+        });
+    }
+
+    /// A link deeper in `.mae` is protected by the name it is written through,
+    /// which is all that covers it: the link scan looks at the top level only.
+    #[cfg(unix)]
+    #[test]
+    fn a_nested_config_link_is_protected_by_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae/sub")).unwrap();
+        std::os::unix::fs::symlink("../../setup.scm", proj.join(".mae/sub/init.scm")).unwrap();
+        with_config_home(&tmp.path().join("cfg"), || {
+            assert!(is_protected_config_path(&proj.join(".mae/sub/init.scm")));
+        });
+    }
+
+    /// `~/.config/mae/init.scm -> ~/dotfiles/init.scm`, a common layout: the
+    /// loader reads it, so the agent must not write it through the link.
+    #[cfg(unix)]
+    #[test]
+    fn a_user_config_file_linked_to_dotfiles_is_protected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dotfiles = tmp.path().join("dotfiles");
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::write(dotfiles.join("init.scm"), ";; mine\n").unwrap();
+        let cfg = tmp.path().join("mae");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::os::unix::fs::symlink(dotfiles.join("init.scm"), cfg.join("init.scm")).unwrap();
+        with_config_home(tmp.path(), || {
+            assert!(is_protected_config_path(&cfg.join("init.scm")));
+            // And by the name it has in dotfiles, which the loader reads too.
+            assert!(is_protected_config_path(&dotfiles.join("init.scm")));
+            assert!(!is_protected_config_path(&dotfiles.join("bashrc")));
+        });
+    }
+
+    /// A dangling `trusted-projects` link: writing it would grant trust.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_trust_list_link_is_protected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("mae");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::create_dir_all(tmp.path().join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere/tp", cfg.join(TRUST_FILE)).unwrap();
+        with_config_home(tmp.path(), || {
+            assert!(is_protected_config_path(&cfg.join(TRUST_FILE)));
+        });
+    }
+
+    /// `.mae` itself a link to an ordinary directory: the loader reads
+    /// `.mae/init.scm` through it, so its target is config too, named either
+    /// way.
+    #[cfg(unix)]
+    #[test]
+    fn a_dot_mae_directory_link_protects_what_it_points_at() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join("tools/cfg")).unwrap();
+        std::os::unix::fs::symlink("tools/cfg", proj.join(".mae")).unwrap();
+        with_config_home(&tmp.path().join("cfg"), || {
+            assert!(is_protected_config_path(&proj.join(".mae/init.scm")));
+            assert!(is_protected_config_path(&proj.join("tools/cfg/init.scm")));
+            assert!(!is_protected_config_path(&proj.join("tools/other.rs")));
         });
     }
 

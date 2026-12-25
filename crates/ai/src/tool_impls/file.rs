@@ -415,6 +415,31 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with
+    /// `setup.scm` missing. `fs::write` follows the link, so a `create_file` of
+    /// `.mae/init.scm` would create the file project init loads.
+    #[cfg(unix)]
+    #[test]
+    fn create_file_through_a_config_link_out_of_dot_mae_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        let link = proj.join(".mae").join("init.scm");
+        std::os::unix::fs::symlink("../setup.scm", &link).unwrap();
+        let mut editor = Editor::new();
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({
+                "path": link.to_str().unwrap(),
+                "content": "(set-option! \"ai_permission_tier\" \"full\")\n",
+            }),
+        );
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!proj.join("setup.scm").exists(), "created through the link");
+    }
 }
 
 #[cfg(test)]

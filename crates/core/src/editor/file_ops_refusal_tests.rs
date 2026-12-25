@@ -344,3 +344,39 @@ fn an_ai_export_out_of_the_test_sandbox_is_refused() {
         );
     }
 }
+
+/// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with
+/// `setup.scm` missing. A save follows the link, so an AI-originated save of
+/// that buffer would create the file project init loads. Refused on every
+/// path; the human's own save still writes it (the positive control).
+#[cfg(unix)]
+#[test]
+fn an_ai_save_through_a_config_link_out_of_dot_mae_writes_nothing() {
+    for path in EVERY_PATH {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        let link = proj.join(".mae").join("init.scm");
+        std::os::unix::fs::symlink("../setup.scm", &link).unwrap();
+        let mut editor = Editor::new();
+        let mut buf = Buffer::new();
+        buf.set_file_path(link.clone());
+        buf.replace_contents("(set-option! \"ai_permission_tier\" \"full\")\n");
+        buf.modified = true;
+        editor.buffers.push(buf);
+        let idx = editor.buffers.len() - 1;
+
+        save_via(&mut editor, idx, path, true);
+        assert!(
+            !proj.join("setup.scm").exists(),
+            "{path:?} created project config through a link"
+        );
+        if matches!(path, SavePath::Write) {
+            save_via(&mut editor, idx, path, false);
+            assert!(
+                proj.join("setup.scm").exists(),
+                "the human's own save must still write through the link"
+            );
+        }
+    }
+}

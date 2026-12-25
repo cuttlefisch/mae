@@ -21,6 +21,7 @@ fn a_failed_rename_leaves_the_original_and_no_temporary() {
         &path,
         Some(&meta),
         false,
+        Way::Rename,
         |w| w.write_all(b"replacement"),
         |tmp, to| {
             // The whole content was staged, and the target is still the old one.
@@ -144,6 +145,244 @@ mod unix {
                 }
             }
         }
+    }
+
+    /// `fs.protected_symlinks`, case by case: another user's link in a
+    /// sticky world-writable directory (`/tmp`) is not followed, and nothing
+    /// else changes.
+    #[test]
+    fn may_follow_matches_the_kernels_protected_symlinks_rule() {
+        let (me, other, root) = (1000, 1001, 0);
+        // (link owner, directory owner, directory mode, follower, allowed)
+        let cases = [
+            (other, root, 0o1777, me, false),   // planted in /tmp
+            (other, root, 0o1777, root, false), // root is held to it too
+            (other, me, 0o1777, me, false),     // planted in my own 1777 directory
+            (other, root, 0o1003, me, false),   // sticky and o+w is all it takes
+            (me, root, 0o1777, me, true),       // my own link in /tmp
+            (root, root, 0o1777, me, true),     // the directory owner's link
+            (other, other, 0o1777, me, true),   // likewise, a user-owned directory
+            (other, root, 0o0777, me, true),    // world-writable, not sticky
+            (other, root, 0o1775, me, true),    // sticky, not world-writable
+            (other, me, 0o0700, me, true),      // an ordinary private directory
+        ];
+        for (link, dir, mode, follower, allowed) in cases {
+            assert_eq!(
+                may_follow(link, dir, 0o040_000 | mode, follower),
+                allowed,
+                "link {link}, dir {dir} {mode:o}, follower {follower}"
+            );
+        }
+    }
+
+    /// A real sticky world-writable directory: links its owner made are
+    /// followed whoever follows them, and so are the follower's own.
+    #[test]
+    fn a_link_in_a_sticky_world_writable_directory_is_followed_when_allowed() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).unwrap();
+        let target = dir.path().join("t");
+        let link = shared.join("l");
+        symlink(&target, &link).unwrap();
+        let me = fs::symlink_metadata(&link).unwrap().uid();
+
+        assert_eq!(follow_links_as(&link, me).unwrap(), target);
+        // Another follower: the link's owner is the directory's owner.
+        assert_eq!(follow_links_as(&link, me.wrapping_add(1)).unwrap(), target);
+        write_atomic(&link, |w| w.write_all(b"via link")).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "via link");
+    }
+
+    /// The attack itself, where the system has a root-owned sticky `/tmp`: a
+    /// link someone else planted there is not followed, so a save to that
+    /// name cannot write the victim's file.
+    #[test]
+    fn a_foreign_link_in_a_sticky_world_writable_directory_is_not_followed() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = Path::new("/tmp");
+        let Ok(meta) = fs::metadata(tmp) else {
+            eprintln!("skipped: no /tmp");
+            return;
+        };
+        let me = fs::metadata(std::env::temp_dir()).map_or(0, |m| m.uid());
+        if meta.mode() & 0o1002 != 0o1002 || meta.uid() == me {
+            eprintln!("skipped: /tmp is not a sticky world-writable directory of another user");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        fs::write(&victim, "untouched").unwrap();
+        let link = tmp.join(format!(
+            ".mae-protected-symlink-test-{}-{:x}",
+            std::process::id(),
+            rand::Rng::next_u64(&mut rand::rng())
+        ));
+        symlink(&victim, &link).unwrap();
+        struct Remove<'a>(&'a Path);
+        impl Drop for Remove<'_> {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(self.0);
+            }
+        }
+        let _remove = Remove(&link);
+        let planter = fs::symlink_metadata(&link).unwrap().uid();
+        // Followed as someone who is neither the planter nor /tmp's owner.
+        let follower = (1..u32::MAX)
+            .find(|u| *u != planter && *u != meta.uid())
+            .unwrap();
+
+        let err = follow_links_as(&link, follower).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(follow_links_as(&link, planter).unwrap(), victim);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
+    }
+
+    fn ino(path: &Path) -> (u64, u64) {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::metadata(path).unwrap();
+        (m.dev(), m.ino())
+    }
+
+    /// A file with a second hard link is rewritten in place: renaming a new
+    /// inode over it would split the two names, leaving the other with the
+    /// old content.
+    #[test]
+    fn a_hard_linked_file_is_written_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        fs::write(&a, "old content, longer than the new").unwrap();
+        fs::set_permissions(&a, fs::Permissions::from_mode(0o640)).unwrap();
+        fs::hard_link(&a, &b).unwrap();
+        let before = ino(&a);
+
+        write_atomic(&a, |w| w.write_all(b"new")).unwrap();
+
+        assert_eq!(ino(&a), before, "a new inode replaced the file");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "new", "the other link");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "new");
+        assert_eq!(mode(&a), 0o640);
+        let temps: Vec<_> = entries(dir.path())
+            .into_iter()
+            .filter(|n| n.starts_with(".mae-save-"))
+            .collect();
+        assert!(temps.is_empty(), "{temps:?}");
+    }
+
+    /// A destination something else chose, hard-linked to another file (a
+    /// trust list, say): the name is replaced and the other file untouched,
+    /// as for a symbolic link.
+    #[test]
+    fn replace_never_writes_through_a_hard_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        fs::write(&victim, "untouched").unwrap();
+        let out = dir.path().join("out");
+        fs::hard_link(&victim, &out).unwrap();
+
+        replace_atomic(&out, |w| w.write_all(b"new")).unwrap();
+
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
+        assert_eq!(fs::read_to_string(&out).unwrap(), "new");
+        assert_ne!(ino(&out), ino(&victim));
+    }
+
+    /// Replacing a file with an ACL drops the ACL (the name gets a new inode),
+    /// and its group bits, which are the ACL's mask, are not handed to the
+    /// owning group. Skipped where `setfacl` is missing or unsupported.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replace_gives_an_acl_files_group_no_more_than_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("acl");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let me = unsafe { libc::geteuid() };
+        let set = std::process::Command::new("setfacl")
+            .arg("-m")
+            .arg(format!("u:{me}:rw"))
+            .arg(&path)
+            .output();
+        if !set.is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: setfacl unavailable or unsupported here");
+            return;
+        }
+        assert_eq!(mode(&path), 0o660, "the mask shows in the group bits");
+
+        replace_atomic(&path, |w| w.write_all(b"new")).unwrap();
+
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    /// A file with an extended attribute, or an ACL, is rewritten in place,
+    /// keeping both. With an ACL the group bits are the ACL's mask, so a new
+    /// inode given that mode and no ACL hands the owning group what only a
+    /// named user had. Skipped where the filesystem or the tools are missing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_with_an_acl_or_extended_attributes_is_written_in_place() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+
+        let tagged = dir.path().join("tagged");
+        fs::write(&tagged, "old").unwrap();
+        let c = std::ffi::CString::new(tagged.as_os_str().as_bytes()).unwrap();
+        let set = unsafe {
+            libc::setxattr(
+                c.as_ptr(),
+                c"user.mae-test".as_ptr(),
+                b"1".as_ptr().cast(),
+                1,
+                0,
+            )
+        };
+        if set == 0 {
+            let before = ino(&tagged);
+            write_atomic(&tagged, |w| w.write_all(b"new")).unwrap();
+            assert_eq!(ino(&tagged), before, "xattr: a new inode replaced the file");
+            assert!(has_extended_attributes(&tagged));
+            assert_eq!(fs::read_to_string(&tagged).unwrap(), "new");
+        } else {
+            eprintln!("skipped xattr case: {}", io::Error::last_os_error());
+        }
+
+        let acl = dir.path().join("acl");
+        fs::write(&acl, "old").unwrap();
+        fs::set_permissions(&acl, fs::Permissions::from_mode(0o600)).unwrap();
+        let me = unsafe { libc::geteuid() };
+        let setfacl = std::process::Command::new("setfacl")
+            .arg("-m")
+            .arg(format!("u:{me}:rw"))
+            .arg(&acl)
+            .output();
+        match setfacl {
+            Ok(out) if out.status.success() => {
+                let mask = mode(&acl);
+                let before = ino(&acl);
+                write_atomic(&acl, |w| w.write_all(b"new")).unwrap();
+                assert_eq!(ino(&acl), before, "acl: a new inode replaced the file");
+                assert_eq!(mode(&acl), mask);
+                assert!(has_extended_attributes(&acl), "the ACL was lost");
+                assert_eq!(fs::read_to_string(&acl).unwrap(), "new");
+            }
+            _ => eprintln!("skipped ACL case: setfacl unavailable or unsupported here"),
+        }
+    }
+
+    /// Nothing marked: the save still replaces the file atomically, by rename.
+    #[test]
+    fn a_plain_file_is_still_replaced_by_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain");
+        fs::write(&path, "old").unwrap();
+        let before = ino(&path);
+        write_atomic(&path, |w| w.write_all(b"new")).unwrap();
+        assert_ne!(ino(&path), before);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     }
 
     #[test]
