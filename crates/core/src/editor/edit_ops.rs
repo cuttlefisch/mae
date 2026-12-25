@@ -275,11 +275,45 @@ impl Editor {
         let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
         self.vi.insert_start_offset = Some(offset);
         self.vi.insert_initiated_by = Some(command.to_string());
-        self.buffers[idx].begin_undo_group();
+        self.buffers[idx].begin_insert_group();
+        // Ends `begin_change`'s level; the session's stays open.
+        self.buffers[idx].end_undo_group();
         self.set_mode(Mode::Insert);
         if self.mode != Mode::Insert {
             // Refused by the buffer: no insert exit will close the group.
-            self.buffers[idx].end_undo_group();
+            self.buffers[idx].end_insert_group();
+        }
+    }
+
+    /// Keep each insert group with the focused insert session. Focus can leave
+    /// a session without ending it (mouse, window or buffer switch, an agent's
+    /// action); a group left behind would absorb later edits of that buffer.
+    pub(crate) fn reconcile_insert_groups(&mut self) {
+        // An agent dispatch moves focus for its own duration only.
+        if self.is_ai_originated_dispatch() {
+            return;
+        }
+        let active = self.active_buffer_idx();
+        // `C-o` leaves Insert mode for one command inside the session.
+        let live = self.mode == Mode::Insert || self.vi.insert_mode_oneshot_normal;
+        let mut moved = false;
+        for (i, buf) in self.buffers.iter_mut().enumerate() {
+            if buf.has_insert_group() && !(i == active && live) {
+                buf.end_insert_group();
+                buf.insert_suspended = true;
+                if i != active {
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            // Offsets and block rows of that session do not apply elsewhere.
+            self.vi.insert_start_offset = None;
+            self.vi.insert_initiated_by = None;
+            self.vi.pending_block_insert = None;
+        }
+        if self.mode == Mode::Insert && (moved || self.buffers[active].insert_suspended) {
+            self.buffers[active].begin_insert_group();
         }
     }
 
@@ -309,7 +343,10 @@ impl Editor {
                 }
             }
         }
-        self.buffers[idx].end_undo_group();
+        for buf in &mut self.buffers {
+            buf.end_insert_group();
+        }
+        self.buffers[idx].insert_suspended = false;
 
         let win = self.window_mgr.focused_window_mut();
         if win.cursor_col > 0 {
@@ -395,9 +432,11 @@ impl Editor {
 
         // The whole repeat is one undo entry, whatever it replays.
         let idx = self.active_buffer_idx();
-        let unit = self.buffers[idx].begin_undo_unit();
+        self.buffers[idx].begin_undo_group();
+        let session = self.buffers[idx].take_insert_group();
         self.replay_record(record);
-        self.buffers[idx].end_undo_unit(unit);
+        self.buffers[idx].restore_insert_group(session);
+        self.buffers[idx].end_undo_group();
     }
 
     fn replay_record(&mut self, record: EditRecord) {
@@ -407,49 +446,51 @@ impl Editor {
                     self.dispatch_char_motion("replace-char", ch);
                 }
             }
-            "change-line"
-            | "change-word-forward"
-            | "change-to-line-end"
-            | "change-to-line-start"
-            | "substitute-char"
-            | "change-next-match"
-            | "change-prev-match"
-            | "open-line-below"
-            | "open-line-above" => {
-                // A block insert still pending (`C-o .`) is not this repeat's.
-                let block = self.vi.pending_block_insert.take();
-                // Re-dispatch the change command (which enters insert mode)
-                self.dispatch_builtin(&record.command);
-                // Now we need to insert the recorded text and return to normal mode
-                if let Some(ref text) = record.inserted_text {
-                    let idx = self.active_buffer_idx();
-                    let win = self.window_mgr.focused_window();
-                    let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
-                    self.buffers[idx].insert_text_at(offset, text);
-                    // Move cursor past inserted text
-                    let new_offset = offset + text.chars().count();
-                    let rope = self.buffers[idx].rope();
-                    let new_row =
-                        rope.char_to_line(new_offset.min(rope.len_chars().saturating_sub(1)));
-                    let new_col = self.buffers[idx].byte_col_of_char_offset(new_row, new_offset);
-                    let win = self.window_mgr.focused_window_mut();
-                    win.cursor_row = new_row;
-                    win.cursor_col = new_col;
-                }
-                if self.mode == Mode::Insert {
-                    self.finish_insert_session();
-                }
-                self.set_mode(Mode::Normal);
-                self.vi.pending_block_insert = block;
-                // The session just finished recorded itself; keep the
-                // original record.
-                self.vi.last_edit = Some(record);
-            }
-            _ => {
-                // Simple commands: delete-line, delete-char-forward, paste-after, etc.
-                self.dispatch_builtin(&record.command);
-            }
+            _ => self.replay_command(record),
         }
+    }
+
+    /// Re-dispatch a recorded command. Whatever entered an insert mode is
+    /// finished here, so no session or group stays open.
+    fn replay_command(&mut self, record: EditRecord) {
+        // A block insert still pending (`C-o .`) is not this repeat's.
+        let block = self.vi.pending_block_insert.take();
+        let mode_before = self.mode;
+        self.dispatch_builtin(&record.command);
+        let entered = matches!(self.mode, Mode::Insert | Mode::ShellInsert)
+            && (self.mode != mode_before || record.inserted_text.is_some());
+        if entered {
+            self.finish_replayed_session(record);
+        }
+        self.vi.pending_block_insert = block;
+    }
+
+    /// Type the recorded text into the session just entered and leave it.
+    fn finish_replayed_session(&mut self, record: EditRecord) {
+        if self.mode == Mode::Insert {
+            if let Some(ref text) = record.inserted_text {
+                self.insert_replayed_text(text);
+            }
+            self.finish_insert_session();
+        }
+        self.set_mode(Mode::Normal);
+        // The session just finished recorded itself; keep the original record.
+        self.vi.last_edit = Some(record);
+    }
+
+    /// Type a repeated session's text at the cursor and move past it.
+    fn insert_replayed_text(&mut self, text: &str) {
+        let idx = self.active_buffer_idx();
+        let win = self.window_mgr.focused_window();
+        let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
+        self.buffers[idx].insert_text_at(offset, text);
+        let new_offset = offset + text.chars().count();
+        let rope = self.buffers[idx].rope();
+        let new_row = rope.char_to_line(new_offset.min(rope.len_chars().saturating_sub(1)));
+        let new_col = self.buffers[idx].byte_col_of_char_offset(new_row, new_offset);
+        let win = self.window_mgr.focused_window_mut();
+        win.cursor_row = new_row;
+        win.cursor_col = new_col;
     }
 
     /// Apply a pending operator after a motion has moved the cursor.

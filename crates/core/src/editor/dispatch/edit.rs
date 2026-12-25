@@ -278,7 +278,7 @@ impl Editor {
                 use crate::buffer_mode::BufferMode;
                 let mode = self.buffers[idx].kind.insert_mode();
                 if mode == Mode::Insert {
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -290,7 +290,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_right(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -302,7 +302,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_to_line_end(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -314,7 +314,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_to_first_non_blank(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -497,6 +497,7 @@ impl Editor {
                         win.clamp_cursor(&self.buffers[idx]);
                     }
                 }
+                self.begin_change();
                 self.enter_insert_for_change("reinsert-at-last-position");
             }
 

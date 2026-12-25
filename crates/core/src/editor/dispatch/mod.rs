@@ -32,6 +32,8 @@ impl Editor {
         let _cmd_start = std::time::Instant::now();
         let _cmd_name = name;
 
+        self.reconcile_insert_groups();
+
         // Mark a CRDT undo boundary before each dispatch so consecutive
         // normal-mode operations become separate undo items.  Inside an
         // explicit undo group (insert mode, compound ops) we skip this so
@@ -57,6 +59,7 @@ impl Editor {
         let pre_focused = self.window_mgr.focused_id();
         self.fire_hook("command-pre");
         let result = self.dispatch_builtin_inner(name);
+        self.reconcile_insert_groups();
         self.fire_hook("command-post");
         // Part C Phase 2 (KB graph view follow-current-node): fires on this
         // SAME command-post point, unconditionally — not gated behind the

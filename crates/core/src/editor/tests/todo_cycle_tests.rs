@@ -279,3 +279,20 @@ fn the_set_command_takes_a_sequence_with_spaces() {
     cycle_at(&mut editor, 0);
     assert_eq!(text(&editor), "* SHIPPED x\n");
 }
+
+/// An agent's cycle does not come through `dispatch_builtin`: it must still be
+/// its own undo step on a shared buffer.
+#[test]
+fn a_direct_todo_step_does_not_merge_into_the_edit_before_it() {
+    let mut editor = Editor::new();
+    editor.buffers[0].insert_text_at(0, "* Heading\nbody text\n");
+    editor.buffers[0].enable_sync(7);
+    editor.window_mgr.focused_window_mut().cursor_row = 1;
+    editor.dispatch_builtin("delete-char-forward");
+    let after_x = editor.buffers[0].text();
+    editor.window_mgr.focused_window_mut().cursor_row = 0;
+    editor.org_todo_step(true);
+    assert_ne!(editor.buffers[0].text(), after_x);
+    editor.dispatch_builtin("undo");
+    assert_eq!(editor.buffers[0].text(), after_x);
+}

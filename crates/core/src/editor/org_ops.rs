@@ -68,8 +68,9 @@ impl Editor {
         self.status_msg.clone()
     }
 
-    /// The TODO sequences in force in a buffer, as KB ingest reads them
-    /// (ADR-112): its `#+TODO:` lines, else the `org_todo_keywords` option.
+    /// The TODO sequences the editing commands use in a buffer: its `#+TODO:`
+    /// lines, else the `org_todo_keywords` option. KB ingest reads `#+TODO:`
+    /// too, but falls back to its own fixed states, never to the option.
     pub(crate) fn todo_sequences(&self, buf_idx: usize) -> Vec<TodoSequence> {
         let text = if self.syntax.language_of(buf_idx) == Some(Language::Markdown) {
             String::new()
@@ -174,11 +175,11 @@ impl Editor {
         let start = self.buffers[buf_idx].rope().line_to_char(row) + line[..slot].chars().count();
         let end = start + line[slot..slot + remove_len].chars().count();
         // One undo entry, the parents' statistics cookies included.
-        let unit = self.buffers[buf_idx].begin_undo_unit();
+        self.buffers[buf_idx].begin_undo_group();
         self.buffers[buf_idx].delete_range(start, end);
         self.buffers[buf_idx].insert_text_at(start, &insert);
         self.update_statistics_cookies(row);
-        self.buffers[buf_idx].end_undo_unit(unit);
+        self.buffers[buf_idx].end_undo_group();
         let status = next.unwrap_or_else(|| "none".to_string());
         self.set_status(status.clone());
         status

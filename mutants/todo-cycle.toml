@@ -87,10 +87,10 @@ ref = "the cookie undoes with the keyword"
 file = "crates/core/src/editor/org_ops.rs"
 find = '''
         self.update_statistics_cookies(row);
-        self.buffers[buf_idx].end_undo_unit(unit);
+        self.buffers[buf_idx].end_undo_group();
 '''
 replace = '''
-        self.buffers[buf_idx].end_undo_unit(unit);
+        self.buffers[buf_idx].end_undo_group();
         self.update_statistics_cookies(row);
 '''
 
@@ -126,3 +126,21 @@ ref = "# is a comment in org"
 file = "crates/core/src/editor/org_ops.rs"
 find = '''Some(Language::Org) => '*','''
 replace = '''Some(Language::Org) if line.is_empty() => '*','''
+
+[[mutant]]
+id = "todo-cycle/no-boundary-before-group"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_direct_todo_step_does_not_merge_into_the_edit_before_it)"
+ref = "a group starts its own undo step on a shared buffer"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            self.sync_undo_boundary();
+        }
+        self.undo_group_depth += 1;
+'''
+replace = '''
+        }
+        self.undo_group_depth += 1;
+'''

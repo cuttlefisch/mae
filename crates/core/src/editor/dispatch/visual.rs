@@ -72,7 +72,7 @@ impl Editor {
                     self.vi.insert_start_offset =
                         Some(self.buffers[idx].char_offset_at(min_row, min_col));
                     self.vi.insert_initiated_by = Some("block-visual-insert".to_string());
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                     self.set_mode(Mode::Insert);
                 }
             }
@@ -95,7 +95,7 @@ impl Editor {
                     self.vi.insert_start_offset =
                         Some(self.buffers[idx].char_offset_at(min_row, win.cursor_col));
                     self.vi.insert_initiated_by = Some("block-visual-append".to_string());
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                     self.set_mode(Mode::Insert);
                 }
             }

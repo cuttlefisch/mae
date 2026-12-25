@@ -1,23 +1,6 @@
 # Dot-repeat and change commands leave one undo entry (#576).
 
 [[mutant]]
-id = "dot-repeat-undo/no-unit"
-runner = "editor"
-targets = ["-p", "mae-core", "--lib"]
-filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
-ref = "a repeat is one undo entry"
-[[mutant.edit]]
-file = "crates/core/src/editor/edit_ops.rs"
-find = '''
-        let unit = self.buffers[idx].begin_undo_unit();
-        self.replay_record(record);
-        self.buffers[idx].end_undo_unit(unit);
-'''
-replace = '''
-        self.replay_record(record);
-'''
-
-[[mutant]]
 id = "dot-repeat-undo/begin-overwrites"
 runner = "editor"
 targets = ["-p", "mae-core", "--lib"]
@@ -31,21 +14,6 @@ find = '''
 replace = '''
         self.undo_group_acc = Some(Vec::new());
 '''
-
-[[mutant]]
-id = "dot-repeat-undo/unit-not-held"
-runner = "editor"
-targets = ["-p", "mae-core", "--lib"]
-filter = "test(dot_repeat_inside_an_open_insert_session_keeps_the_session_one_unit)"
-ref = "inner ends do not close a unit"
-[[mutant.edit]]
-file = "crates/core/src/buffer.rs"
-find = '''
-        if self.undo_group_held {
-            return;
-        }
-'''
-replace = ''''''
 
 [[mutant]]
 id = "dot-repeat-undo/change-opens-late"
@@ -65,3 +33,111 @@ replace = '''
     }
 
     /// Enter insert'''
+
+[[mutant]]
+id = "dot-repeat-undo/no-unit"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "a repeat is one undo entry"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.buffers[idx].begin_undo_group();
+        let session = self.buffers[idx].take_insert_group();
+        self.replay_record(record);
+        self.buffers[idx].restore_insert_group(session);
+        self.buffers[idx].end_undo_group();
+'''
+replace = '''
+        self.replay_record(record);
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/session-not-set-aside"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_inside_an_open_insert_session_keeps_the_session_one_unit)"
+ref = "a repeat does not end the session around it"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''let session = self.buffers[idx].take_insert_group();'''
+replace = '''let session = self.buffers[idx].has_insert_group();'''
+
+[[mutant]]
+id = "dot-repeat-undo/gi-left-in-insert"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "every command that enters insert is finished on replay"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''&& (self.mode != mode_before || record.inserted_text.is_some());'''
+replace = '''&& record.command != "reinsert-at-last-position"
+            && (self.mode != mode_before || record.inserted_text.is_some());'''
+
+[[mutant]]
+id = "dot-repeat-undo/flat-groups"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_grouped_command_inside_insert_keeps_the_session_one_unit)"
+ref = "a nested end does not close the outer group"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            if self.undo_group_depth > 0 {
+                return;
+            }
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/departed-group-kept"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "a departed session closes its group"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''if buf.has_insert_group() && !(i == active && live) {'''
+replace = '''if buf.has_insert_group() && !(i == active && live) && i == active {'''
+
+[[mutant]]
+id = "dot-repeat-undo/no-resume"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_resumed_insert_session_is_grouped_again)"
+ref = "a resumed session is grouped"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''if self.mode == Mode::Insert && (moved || self.buffers[active].insert_suspended) {'''
+replace = '''if self.mode == Mode::Insert && false {'''
+
+[[mutant]]
+id = "dot-repeat-undo/mouse-unreconciled"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "a mouse focus change closes the group"
+[[mutant.edit]]
+file = "crates/core/src/editor/mouse_ops.rs"
+find = '''
+                self.reconcile_insert_groups();
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/agent-unreconciled"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "an agent moving focus closes the group"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''
+        self.reconcile_insert_groups();
+        result'''
+replace = '''
+        result'''
