@@ -1485,7 +1485,9 @@ fn unbound_answer(id: serde_json::Value, method: &str, kind: &str) -> serde_json
 /// without it, a client that opens the TCP connection and then stalls the
 /// TLS handshake parks one task+socket per connection forever, the same
 /// failure class just at an earlier step than the P2P mesh's own
-/// post-handshake `accept_bi` timeout.
+/// post-handshake `accept_bi` timeout. After the handshake,
+/// `request_head_timeout` bounds every wait for a request head
+/// (`oauth_head_timeout`).
 /// Everything a request on this listener can need, shared by every connection.
 pub(crate) struct Listener {
     pub config: ResourceServerConfig,
@@ -1510,6 +1512,9 @@ pub(crate) struct Listener {
     /// ADR-120: the activity record, `Some` only when `[activity] enabled`.
     /// `None`: nothing is recorded and no response carries a session id.
     pub activity: Option<Arc<mae_daemon::activity::writer::ActivityRecord>>,
+    /// How long a connection may have no request in progress before it is
+    /// closed (`oauth_head_timeout`). Zero: no limit.
+    pub request_head_timeout: Duration,
 }
 
 impl Listener {
@@ -1531,6 +1536,12 @@ impl Listener {
         activity: Option<Arc<mae_daemon::activity::writer::ActivityRecord>>,
     ) -> Self {
         self.activity = activity;
+        self
+    }
+
+    /// `[oauth] request_head_timeout_secs`.
+    pub(crate) fn with_request_head_timeout(mut self, limit: Duration) -> Self {
+        self.request_head_timeout = limit;
         self
     }
 
@@ -1565,6 +1576,9 @@ impl Listener {
             binding_routes: None,
             blobs: None,
             activity: None,
+            request_head_timeout: Duration::from_secs(
+                crate::oauth_head_timeout::DEFAULT_REQUEST_HEAD_TIMEOUT_SECS,
+            ),
         })
     }
 }
@@ -1579,6 +1593,16 @@ pub async fn run_oauth_listener(
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls_config));
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(%bind, resource = %state.config.canonical_resource_uri, "OAuth HTTPS listener started");
+    accept_loop(state, listener, acceptor, limiter).await
+}
+
+/// Accept, cap, handshake and serve, on an already bound `listener`.
+pub(crate) async fn accept_loop(
+    state: Listener,
+    listener: tokio::net::TcpListener,
+    acceptor: tokio_rustls::TlsAcceptor,
+    limiter: ConnLimiter,
+) -> std::io::Result<()> {
     let state = Arc::new(state);
 
     loop {
@@ -1657,21 +1681,19 @@ pub(crate) async fn serve_connection<I>(
 {
     let requests =
         crate::oauth_activity::ConnRequests(ConnLimiter::new(MAX_REQUESTS_PER_CONNECTION as usize));
-    let service = hyper::service::service_fn(move |mut req: Request<Incoming>| {
+    let limit = state.request_head_timeout;
+    let handle = move |mut req: Request<Incoming>| {
         req.extensions_mut()
             .insert(crate::oauth_activity::PeerAddr(peer_addr));
         req.extensions_mut().insert(requests.clone());
         serve(req, Arc::clone(&state), Arc::clone(&guard))
-    });
+    };
     let mut builder =
         hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new());
     builder
         .http2()
         .max_concurrent_streams(MAX_REQUESTS_PER_CONNECTION);
-    if let Err(e) = builder
-        .serve_connection_with_upgrades(hyper_util::rt::TokioIo::new(io), service)
-        .await
-    {
+    if let Err(e) = crate::oauth_head_timeout::serve(&builder, io, limit, handle).await {
         tracing::debug!(error = %e, %peer_addr, "connection error");
     }
 }

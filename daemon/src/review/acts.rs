@@ -221,7 +221,8 @@ fn acknowledged(params: &Value, name: &str) -> bool {
 /// Returns that record, or `null` when nothing needed acknowledging.
 ///
 /// With the KB's `forbid_self_approval` (ADR-124 D5) the soft block is hard:
-/// no acknowledgement applies.
+/// no acknowledgement applies. Each refusal's `data.acknowledgeable` says
+/// which of the two it is.
 ///
 /// @ai-caution: [security] The soft block keeps "approver is not the author"
 /// as a recorded exception, never a silent one: every override must reach the
@@ -244,7 +245,7 @@ pub(super) async fn author_gate(
     // ADR-124 D5: under the policy no acknowledgement applies, to an author
     // or to authors that cannot be established (one may be the approver).
     if forbid_self_approval && (!authored.is_empty() || !unknown.is_empty()) {
-        return Err(McpError::author_cannot_approve(
+        return Err(McpError::self_approval_forbidden(
             "this KB's review policy forbids self-approval: an author, or a revision whose \
              authors cannot be established, cannot be approved by this caller, and no \
              acknowledgement applies"

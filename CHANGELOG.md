@@ -2,6 +2,44 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.343] - 2026-12-25
+
+
+
+
+### Bug Fixes
+
+- *(daemon)* Say if a self-approval refusal can be acknowledged ([ec926e8](https://github.com/cuttlefisch/mae/commit/ec926e8aea6f2b9bcc72e03789e761e61e98541c))
+- *(daemon)* Merge shared nodes and keep committed writes successful ([dea150b](https://github.com/cuttlefisch/mae/commit/dea150bac7df21b31334a2d9fdf99884262101c7))
+
+### Documentation
+
+- *(daemon)* The request-head limit's drain window, stated exactly ([8c6e76e](https://github.com/cuttlefisch/mae/commit/8c6e76e9baf10653a2133ab1e0f04f3748dd450b))
+
+### Testing
+
+- *(daemon)* Make quarantined timing tests deterministic ([067a3b5](https://github.com/cuttlefisch/mae/commit/067a3b54906226dd79ab492991771b598303a631))
+- *(daemon)* Bound the wait for a full activity queue ([e20d162](https://github.com/cuttlefisch/mae/commit/e20d16250c535d4bbb439431f0093e5d36932a06))
+- *(daemon)* A compare-and-swap loop instead of the deprecated fetch_update ([2c0d0c6](https://github.com/cuttlefisch/mae/commit/2c0d0c62baf8c648995974e5a63a39b4e28bbe18))
+
+### Daemon
+
+- Close HTTPS connections with no request in progress (#1018) ([6358c42](https://github.com/cuttlefisch/mae/commit/6358c4289ebdd68e9fada13e7e1190ffdea8f259))
+- Kb/share treats a KB stored on disk as existing ([3d55014](https://github.com/cuttlefisch/mae/commit/3d55014a549e3fdeba1be44b80b0bd7e25331bc3))
+- The mesh share treats a KB stored on disk as existing ([227d460](https://github.com/cuttlefisch/mae/commit/227d460148047f2ed5fa8c6e970a7a169ccfee84))
+- A share creates a KB once, and a failed lookup writes nothing ([c6d8f97](https://github.com/cuttlefisch/mae/commit/c6d8f977dedc524ee72e6a8d87568d71becc6e17))
+- Eviction keeps a legacy node document; a re-share merges a missing node ([d6b180c](https://github.com/cuttlefisch/mae/commit/d6b180cc4c3ca1d83f287908a4c5b5ef58255794))
+- A node the address migration cannot move stops the start ([61ce75e](https://github.com/cuttlefisch/mae/commit/61ce75e237c600786edeb6682ff1d50812dd81ed))
+- One tokio test-util dev-dependency after the merge ([c1af98e](https://github.com/cuttlefisch/mae/commit/c1af98e912a42b82de35ebca54f7b22d82fb9974))
+
+### Mutants
+
+- Exempt the export's test-only hook points ([d4dc5ff](https://github.com/cuttlefisch/mae/commit/d4dc5ff7c3f6d77c507d61e1c8373ace06829d42))
+
+### Review
+
+- Export the event chain from a running daemon ([34948bc](https://github.com/cuttlefisch/mae/commit/34948bcc9f2001384fd39a873fb9a5155eb436f8))
+
 ## [0.14.342] - 2026-12-23
 
 
@@ -28,6 +66,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous
 
 - Bump version to 0.14.341 ([b1ba5f2](https://github.com/cuttlefisch/mae/commit/b1ba5f25df3fcded21b0e0e5c92812881b5cdb07))
+- Bump version to 0.14.342 ([4a72833](https://github.com/cuttlefisch/mae/commit/4a728335ec01eb9963eb2ae02410ec454babdbaa))
 
 ### Deps
 
