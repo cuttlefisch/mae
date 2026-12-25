@@ -1,0 +1,243 @@
+# ADR-127 D1/D2: the claim hash, a stored-data invariant (other notes stamp it
+# into :LINK-CHECKED:, so it must never move on its own). One mutant per rule.
+# Tests: shared/kb/src/claim_tests.rs and shared/kbtypes/src/claim_tests.rs.
+
+[[mutant]]
+id = "claim-hash/stamp-counts-as-claim"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(stamping_link_checked_moves_no_claim_hash)"
+ref = "stamping a review never moves the hash others compare against"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''            !v.is_empty() && wanted.contains(k) && state.as_ref() != Some(k) && may_be_claim(k)'''
+replace = '''            !v.is_empty() && (wanted.contains(k) || k == "link-checked") && state.as_ref() != Some(k)'''
+
+[[mutant]]
+id = "claim-hash/every-property-counts"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_volatile_property_in_the_fixture_moves_nothing_and_a_claim_does)"
+ref = "only declared properties count; a volatile one moves nothing"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''            !v.is_empty() && wanted.contains(k) && state.as_ref() != Some(k) && may_be_claim(k)'''
+replace = '''            !v.is_empty() && state.as_ref() != Some(k) && may_be_claim(k)'''
+
+[[mutant]]
+id = "claim-hash/never-claim-list-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "an engine-written key never counts, even when declared"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''            !v.is_empty() && wanted.contains(k) && state.as_ref() != Some(k) && may_be_claim(k)'''
+replace = '''            !v.is_empty() && wanted.contains(k) && state.as_ref() != Some(k)'''
+
+[[mutant]]
+id = "claim-hash/continuation-left-out"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "the text is body then continuation, folded as detach folds it"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    if !continuation.is_empty() {
+        if !t.is_empty() && !t.ends_with('\n') {'''
+replace = '''    if false {
+        if !t.is_empty() && !t.ends_with('\n') {'''
+
+[[mutant]]
+id = "claim-hash/unknown-continuation-hashed-as-empty"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_node_whose_continuation_is_unknown_is_refused_not_hashed_as_empty)"
+ref = "a node not read from its store is refused, not given a second hash"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''        .as_deref()
+        .ok_or_else(|| ClaimError::ContinuationUnknown(node.id.clone()))?;'''
+replace = '''        .as_deref()
+        .unwrap_or("");'''
+
+[[mutant]]
+id = "claim-hash/trailing-blanks-kept"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "blanks at a line's end are not what a reader relies on"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''        .map(|l| l.trim_end_matches(LINE_BLANKS))
+        .collect();'''
+replace = '''        .collect();'''
+
+[[mutant]]
+id = "claim-hash/tags-in-written-order"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "tags are a set: order and duplicates never move the hash"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    let tags: BTreeSet<String> = tags
+        .into_iter()
+        .map(field)
+        .filter(|t| !t.is_empty())
+        .collect();'''
+replace = '''    let tags: Vec<String> = tags
+        .into_iter()
+        .map(field)
+        .filter(|t| !t.is_empty())
+        .collect();'''
+
+[[mutant]]
+id = "claim-hash/title-not-hashed"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(every_included_field_moves_it)"
+ref = "every included field moves the hash"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    ns(&mut out, field(title).as_bytes());'''
+replace = '''    ns(&mut out, b"");'''
+
+[[mutant]]
+id = "claim-hash/unframed-fields"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "fields are netstrings, so bytes moved between fields move the hash"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    out.extend_from_slice(b.len().to_string().as_bytes());
+    out.push(b':');
+    out.extend_from_slice(b);
+    out.push(b',');'''
+replace = '''    out.extend_from_slice(b);'''
+
+[[mutant]]
+id = "claim-hash/todo-in-claim"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_todo_keyword_moves_the_state_hash_and_not_the_claim_hash)"
+ref = "the todo state is the state hash's, never the claim hash's"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''        &node.title,'''
+replace = '''        &format!("{}{}", node.title, node.todo_state.as_deref().unwrap_or("")),'''
+
+[[mutant]]
+id = "claim-hash/state-key-in-claim"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_matches_the_outside_reference_vectors)"
+ref = "a kind's :STATE: property is never in the claim hash, even when listed"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''            !v.is_empty() && wanted.contains(k) && state.as_ref() != Some(k) && may_be_claim(k)'''
+replace = '''            !v.is_empty() && wanted.contains(k) && may_be_claim(k)'''
+
+[[mutant]]
+id = "claim-hash/state-hash-ignores-todo"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_todo_keyword_moves_the_state_hash_and_not_the_claim_hash)"
+ref = "the state hash moves with the todo state"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    ns(&mut out, field(todo_state.unwrap_or("")).as_bytes());'''
+replace = '''    let _ = todo_state;
+    ns(&mut out, b"");'''
+
+[[mutant]]
+id = "claim-hash/state-hash-ignores-state-property"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_question_answered_moves_its_state_hash_only)"
+ref = "the state hash moves with the kind's :STATE: property"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    if let Some(s) = spec.state_key.as_deref().map(key) {'''
+replace = '''    if let Some(s) = spec.state_key.as_deref().map(key).filter(|_| false) {'''
+
+[[mutant]]
+id = "claim-hash/state-may-be-claim"
+runner = "editor"
+targets = ["-p", "mae-kbtypes", "--lib"]
+filter = "test(a_kind_names_its_state_property_and_it_cannot_also_be_a_claim)"
+ref = "a type cannot declare its state property a claim"
+[[mutant.edit]]
+file = "shared/kbtypes/src/read.rs"
+find = '''            if row.key.trim().eq_ignore_ascii_case(state) {'''
+replace = '''            if false && row.key.trim().eq_ignore_ascii_case(state) {'''
+
+[[mutant]]
+id = "claim-hash/included-kind-ignored"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_kind_s_spec_comes_from_its_schema_what_it_includes_and_its_state)"
+ref = "a kind's claim keys include what it :INCLUDES:"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''                todo.extend(k.item.includes.iter().map(|i| (i.clone(), false)));'''
+replace = '''                let _ = &k.item.includes;'''
+
+[[mutant]]
+id = "claim-hash/refused-types-read-as-none"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_kb_whose_types_do_not_compose_gives_no_claim_hash)"
+ref = "a KB whose types do not compose gives no claim hash (ADR-121 D3)"
+[[mutant.edit]]
+file = "shared/kb/src/claim.rs"
+find = '''    if c.refused() {
+        return Err(ClaimError::TypeRefused {'''
+replace = '''    if false {
+        return Err(ClaimError::TypeRefused {'''
+
+[[mutant]]
+id = "claim-hash/reserved-claim-accepted"
+runner = "editor"
+targets = ["-p", "mae-kbtypes", "--lib"]
+filter = "test(an_engine_written_key_is_never_a_claim)"
+ref = "a type cannot declare the review trace a claim"
+[[mutant.edit]]
+file = "shared/kbtypes/src/tables.rs"
+find = '''            if NEVER_CLAIM_KEYS
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(key.trim())) =>'''
+replace = '''            if false =>'''
+
+# The store reads the claim hash and the queue go through (KbStore, ADR-127 M1).
+
+[[mutant]]
+id = "claim-hash/kind-index-unread"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(claim_hash_in_reads_the_kind_s_spec_from_the_store_s_type_notes)"
+ref = "the claim keys come from the store's own type notes"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''    fn ids_of_kind(&self, kind: &str) -> Result<Vec<String>, KbStoreError> {
+        CozoKbStore::ids_of_kind(self, kind)
+    }'''
+replace = '''    fn ids_of_kind(&self, kind: &str) -> Result<Vec<String>, KbStoreError> {
+        let _ = kind;
+        Ok(Vec::new())
+    }'''
+
+[[mutant]]
+id = "claim-hash/suggestion-queue-unread"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(suggestions_are_listed_bounded_and_counted)"
+ref = "the suggestion list is the store's queue, as stored"
+[[mutant.edit]]
+file = "shared/kb/src/cozo_store/kb_store_impl.rs"
+find = '''        CozoKbStore::list_suggestions(self, category, status)'''
+replace = '''        CozoKbStore::list_suggestions(self, category, status).map(|mut v| {
+            v.truncate(1);
+            v
+        })'''

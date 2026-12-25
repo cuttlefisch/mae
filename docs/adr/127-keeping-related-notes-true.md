@@ -1,0 +1,473 @@
+# ADR-127: Keeping related notes true when one changes
+
+**Status:** Proposed (design), 2026-12-25. Phased M1–M8 (below). M1 is built: the claim hash and
+the state hash (D1, D2), and `impact`, the two hashes and the suggestion queue as read-only Scheme
+primitives and MCP tools (D8). M2 onwards is design only.
+**Extends:** ADR-121 (KB types): a property schema gains a `claim` column and a kind a `:STATE:`
+(D2, built); a relation declaration gains `:PROPAGATES:` (with `on state`), `:SECTION:` and
+`:TRACE:` (D4, D5, M2).
+**Relates to:** ADR-029 (the CRDT is truth), ADR-030 (the inline link grammar), ADR-092 (one
+write path), ADR-093 (the node CRDT carries properties), ADR-101 (structured edges and their
+review), ADR-106 and ADR-116 (version history), ADR-048 (AI residency), ADR-086 (an empty answer
+is not a failure).
+**Evidence:** measured on a private corpus of about 4,500 notes and 1,200 commits. The figures
+below are cited only that way. The generic fixture KB is in
+`docs/verification/fixtures/propagation/`, and the claim hash's vectors are in
+`docs/verification/fixtures/claim-hash/vectors.json`.
+
+## Context
+
+A note is often written against another one: a procedure against the decision it applies, a
+summary against its sources. When the decision changes, the procedure goes on saying what the old
+decision said. Nothing in MAE notices. The pieces that could notice are there and unused:
+
+- ADR-121's typed traversal has an `impact` (the bounded reverse closure over named relations),
+  with no surface that returns it to a script;
+- the daemon keeps a suggestion queue (`hygiene_suggestions`) that only its own JSON-RPC lists;
+- the version hash (`NodeVersion::compute_hash_v2`) covers every property, so it moves when an
+  access stamp is written, and `updated_at` moves on every write. Neither can say "this note's
+  content changed since I last looked".
+
+The behaviour wanted: when a note changes, the engine knows which notes were written against its
+earlier content, says so on those notes until someone (a person or an agent) has looked, and
+re-derives by itself whatever is mechanically derived. It does this from stored state, so it is
+still right after the editor was closed, the watcher was paused or a peer synced a week of edits at
+once. Events only make it prompt.
+
+Five rules shape the design, each with its source:
+
+| # | Rule | Source |
+|---|---|---|
+| R1 | **Staleness is a query, not an event.** Each dependency stores the hash of the target it was last checked against (a verifying trace); stale means the target's hash differs now. | Mokhov, Mitchell and Peyton Jones, "Build Systems à la Carte" (verifying traces); the suspect links of requirements tools |
+| R2 | **Early cutoff.** A review that ends in "still true" updates the trace and nothing else, so nothing further becomes stale. Only an edit of the dependent makes its own dependents stale. | The same paper (early cutoff); Salsa's backdating |
+| R3 | **Only declared dependencies propagate.** A plain mention is not a dependency; the KB's type says which relations propagate. | de Kleer, "An Assumption-based TMS" (a TMS acts only along recorded justifications). Measured: the share of marks that pointed at a real change ranged from 2 % to 97 % by relation. |
+| R4 | **A second mechanism looks for what nobody declared**, and only suggests. | Measured: links alone found 7 % to 17 % of the notes that changed together. |
+| R5 | **Rules are measured and can go quiet.** | Wikidata's property-constraint history; alert fatigue |
+
+Marking every backlink was measured too: about 420 marks a day at a lift of 1.16 over chance, a
+flood. And the engine never rewrites prose by itself or marks a note "verified" because a model
+said so: a detector proposes, a reader decides.
+
+## Decision
+
+### D1. The claim hash: what a reader relies on, and nothing that moves on its own; the state apart
+
+`claim_hash(node)` hashes the node's **title, tags, the properties its KB type declares
+claim-bearing (D2), and its text (body, then continuation)**. It leaves out the item's state (the
+todo state, and the property its kind names as its `:STATE:`, D2), which `state_hash(node)` covers
+on its own; every other property (access stamps, the review trace, counters, the activity hash);
+the priority, the kind, the aliases, the source and every timestamp.
+
+**Why the state is apart.** Measured on the private corpus (59 dependents that a citation-based list
+raised and a reader then judged one by one): of 24 raised only because the target's status word had
+moved (a task started, a question asked or answered), none needed an edit; of 35 raised because the
+target's text had changed, 9 did. So a dependent compares against the claim hash, and only a
+relation declared `on state` (D4: a schedule that waits on a task, not prose that cites it) compares
+against the state hash too. It is computed over the node **as the store holds it**
+(the projection, ADR-029), so a file-backed KB and a native KB holding the same node give the same
+hash, and an outside implementation reproduces it from the fields alone.
+
+**The definition, normative.** `mae-claim/1`, prefix `c1:`:
+
+```
+claim_hash = "c1:" ‖ lowercase-hex(SHA-256(payload))[0..32]
+
+payload    = ns("mae-claim/1") ‖ ns(TITLE) ‖ ns(TAGS) ‖ ns(PROPS) ‖ ns(TEXT)
+ns(b)      = ASCII-decimal(len(b)) ‖ ":" ‖ b ‖ ","          (a netstring; len in bytes)
+TAGS       = ns(t1) ‖ ns(t2) ‖ …   for the tags, normalised, empty ones dropped, duplicates
+             (after normalising) dropped, sorted by their UTF-8 bytes (= by code point; never by
+             UTF-16 code unit)
+PROPS      = ns(k1) ‖ ns(v1) ‖ ns(k2) ‖ ns(v2) ‖ …   for the claim properties, duplicate pairs
+             (after normalising) dropped, sorted by key, then by value, each compared by its
+             UTF-8 bytes (never by the framed bytes: "aa" comes before "b")
+```
+
+Every string is UTF-8. The fields:
+
+- **lf(s)**: every `CR LF` becomes `LF`, then every remaining `CR` becomes `LF`.
+- **trim(s)**: remove leading and trailing characters that are TAB (U+0009), LF (U+000A), CR
+  (U+000D) or SPACE (U+0020). Only these four: "whitespace" differs between languages (Python's
+  `str.strip()` also strips U+001C–U+001F, Rust's `trim` does not).
+  No other character is trimmed anywhere: not FORM FEED, not U+001C–U+001F, not NO-BREAK SPACE.
+- **TITLE** = trim(lf(title)).
+- **A tag** = trim(lf(tag)).
+- **A claim property** is a pair (k, v) of the node's properties with k = ascii-lowercase(trim(key))
+  and v = trim(lf(value)), kept when v is not empty, k is one of the kind's claim keys (D2, compared
+  in ASCII lower case), k is not the kind's state key (D2), and k is not one of the keys that can
+  never be a claim: `id`, `custom_id`, `kind`, `aliases`, `link-checked`, `last-accessed`, `hash`.
+  The key is trimmed before it is compared; a value's line ends go through lf, so a `CR LF` inside
+  a value is one LF. ASCII lower case only: a non-ASCII letter in a key must match as written
+  (drawer keys are ASCII, ADR-121 D4).
+- **The rule is per kind.** Which keys are claims and which is the state is what the NODE's kind
+  declares (D2): a property named like another kind's state key is a claim on a node whose kind
+  declares it `claim: yes`.
+- **TEXT**, in this order: (1) start from the body; (2) if the continuation is not empty, append
+  it, first adding one LF only when the body is not empty and does not already end in LF (this is
+  exactly how `CozoKbStore::fold_continuations` folds it, so detach never moves a hash; a body
+  ending in LF gets none); (3) apply lf, so a lone CR anywhere is a line break; (4) split on LF;
+  (5) remove trailing TAB and SPACE, and only those, from every line, keeping its leading blanks
+  (indentation is content); (6) then drop the empty lines at the start and at the end, so a line
+  of blanks at an edge goes too; (7) join with LF. Empty lines inside are kept, and so is their
+  number: in Org two blank lines end a list.
+- **No Unicode normalisation.** `é` written as U+00E9 and as U+0065 U+0301 give different hashes.
+  The hash is a claim about the bytes a reader sees, and NFC would tie it to each implementation's
+  Unicode tables (two versions disagree on characters one of them does not have yet; `mae-names`
+  pins its Unicode crates exactly for this reason). MAE never re-normalises stored text.
+
+**The state hash, normative.** `mae-state/1`, prefix `s1:`, the same `ns`, lf and trim:
+
+```
+state_hash    = "s1:" ‖ lowercase-hex(SHA-256(state_payload))[0..32]
+state_payload = ns("mae-state/1") ‖ ns(TODO) ‖ ns(STATE)
+TODO          = trim(lf(todo state)), or empty when there is none
+STATE         = ns(s) ‖ ns(v) for each distinct non-empty v = trim(lf(value)) of a property whose
+                ascii-lowercase(trim(key)) is s, the kind's state key, distinct after trimming
+                (`open` and `open ` are one value), sorted by UTF-8 bytes; empty when the kind
+                names no state key or the node holds no such value
+```
+
+A node of a kind with no `:STATE:` has a state hash over its todo state alone; one with neither has
+the hash of an empty state, the same for every such node.
+
+**How the org text maps to the fields** (informative: the projection is ADR-112's, `org_ingest`):
+a node's property drawer is not in its body (the drawer is its properties); a file node's leading
+`#+` keywords are not in its body (`#+title` is the title, `#+filetags` the tags, `#+TODO_STATE`
+the todo state, a field of the state hash), while a `#+begin_…` block is body; a heading node's
+title is its heading text without stars, todo keyword, priority and tags; KB links are kept in store form
+(`[[TARGET?QUERY|DESCRIPTION]]`). **A node's text is its own:** a heading node inside a file is its
+own node with its own hash, and a change in it does not move the file node's hash (the test
+`a_heading_node_edit_moves_its_own_hash_not_its_file_nodes`).
+
+**Refusals.** No hash is given for a node whose continuation is not known (one materialised from its
+CRDT document and not yet read from its store: hashing it as empty would give a heading node a
+second, wrong hash), for a KB whose types do not compose (ADR-121 D3: type features are refused, and
+which properties are claims is not known), or for a kind that resolves to two declarations
+(ADR-114 D3). Each is an error with its reason, never a hash of a guess.
+
+**Why each choice.**
+- *Over fields, not over the file's text.* A native KB has no file; its node is CRDT state
+  (ADR-093). One definition must serve both, so it reads the projection. The reference
+  implementation that the specification's draft carried hashed the file's lines; it changes to this
+  definition, and the vectors are the reference.
+- *Netstrings.* An unambiguous frame that every language writes in three lines: no JSON escaping
+  rules to agree on (serde_json and Python's `json` differ on several), no separator a field could
+  contain. The vectors `framing` and `framing-shifted` pin that moving bytes between fields moves
+  the hash.
+- *128 bits.* A stamp is written once per dependency into a drawer a person reads, so the hash is
+  kept short; but a cross-KB stamp (M7) lets someone who can write the target and not the source
+  look for a second preimage, which at 64 bits is within reach of a determined party and at 128 is
+  not. The draft's 16 hex digits are rejected for that reason.
+- *Text normalisation, but only of what a reader does not see:* line endings, blanks at a line's
+  end, blank lines at the edges. Collapsing blank runs inside (as the draft did) is rejected: it
+  changes Org's reading of a list.
+- *A version prefix.* A change of any rule is a new scheme (`c2:`) with a new name, never an edit
+  of this one. A stamp of a scheme the engine does not compute reads as never checked (M2), and a
+  release that adds a scheme re-stamps each fresh pair (old hash equal to the target's old-scheme
+  hash) under the new one in the same pass.
+
+**Known limit.** The store form is computed file-wide, all or nothing (`org_ingest::checked_edits`):
+an edit elsewhere in a file can, in a pathological nesting of links, make the store refuse a
+rewrite and keep another node's links as written, which moves that node's stored body and its
+hash. It errs towards a mark that a reader dismisses, never towards a missed change.
+
+**Confidentiality.** A claim hash is unkeyed, so it confirms a guess at a short note's content
+(ADR-116 D3's reason for keying its own hash). It is therefore shown only where the node may be read:
+the `kb_claim_hash` tool is residency-gated on its node (ADR-048), a stamp lives in a note of the
+same KB, and a cross-KB stamp (M7) is written only into a KB whose readers may read the target. The
+daemon never computes one for an E2E KB (it is key-blind); the client does.
+
+### D2. Which properties are claims: a `claim` column in ADR-121's property schema
+
+A kind's property schema (ADR-121 D4) gains an optional column, `claim`: `yes`, `no`, or empty (no).
+Only `yes` counts; a schema without the column has no claim-bearing property, so every existing type
+note reads as before.
+
+```org
+* Kind decision
+:PROPERTIES:
+:DECL: kind
+:NAME: decision
+:END:
+| property | required | value  | claim |
+|----------+----------+--------+-------|
+| status   | yes      | string | yes   |
+| owner    | no       | string |       |
+```
+
+- A kind's claim keys are its own `claim: yes` rows and those of every kind it `:INCLUDES:`
+  (transitively), resolved through the composed schema (`mae_kb::claim::claim_spec`). A node whose
+  kind no type declares has none: only its title, tags and text count. A KB with no type
+  note has none either.
+- Claim keys are a type feature, so ADR-121 D3's refusal applies: while any of the KB's type notes
+  has a declaration error (a type that is in no map is one, D16), no claim hash is given for any of
+  its nodes. Hashing with the keys of a broken type would move every stamp when it is fixed.
+- `claim: yes` on a key in the never-claim list (D1) is a declaration error, `reserved-claim`:
+  stamping a review must never move the hash other notes compare against. `claim: yes` on a
+  property whose `location` is a table, or any other cell text, is `bad-claim` (a table field is
+  body text, which the hash covers already).
+- **A kind names its state property** with `:STATE: <key>` in its declaration's drawer (one key;
+  a kind without one inherits the `:STATE:` its included kinds agree on, and two that disagree are
+  refused). The state property is hashed by the state hash only: `claim: yes` on it is `bad-claim`,
+  and a `:STATE:` naming a never-claim key is `reserved-claim`.
+
+  ```org
+  * Kind question
+  :PROPERTIES:
+  :DECL: kind
+  :NAME: question
+  :STATE: answer-status
+  :END:
+  ```
+- **Consequence:** a type change that marks a property claim-bearing, or names another state
+  property, moves the hashes of every node of that kind that holds the property with a value. M2
+  reports such marks with the cause `type-changed`, so a reader can tell them from a content change.
+
+### D3. The review trace lives in the source note's own drawer
+
+Draft 1 of the specification kept the trace in a store-only sibling relation. **Decided instead
+(2026-12-24): for every KB, the trace is ONE property in the SOURCE node's drawer:**
+
+```org
+:LINK-CHECKED: decision-loan-period=c1:… fines-table=c1:…
+```
+
+- **Why in the note.** A file-backed KB rebuilds its store from its files, so a trace kept only in
+  the store would be lost at every rebuild and would not be under version control. In a native KB
+  the property is carried by the node CRDT (ADR-093), so it syncs and is in the node's history
+  (ADR-106, ADR-116). One place, for both kinds of KB.
+- **Why not inside the link.** Links are never rewritten. Outside tools read what follows `id:` as
+  the target (measured: 92 scripts on the private corpus do), and every "still true" would rewrite
+  a line of prose.
+- **Requirement 1: the trace is in the note itself.**
+- **Requirement 2: stamping never moves the hash other notes compare against.** `link-checked` is
+  on the never-claim list (D1), so a stamp changes the source's version hash and history, never its
+  claim hash: its own dependents are not marked by a review (R2, early cutoff). Pinned by
+  `stamping_link_checked_moves_no_claim_hash` (ingesting the fixture before and after a baseline)
+  and the property test `excluded_fields_never_move_it`.
+- **Requirement 3: a declared dependency with no stamp is reported as "never checked"**, apart from
+  "stale". A first baseline stamps them all; it is not a review and is not counted as one (M6).
+- **Format.** Pairs `DST=HASH`, separated by one SPACE, sorted by DST in byte order; DST is the
+  target's node id as the link names it (M7: identity-qualified across KBs). HASH is the target's
+  claim hash, or, when some propagating relation to it is declared `on state` (D4), its claim hash
+  and its state hash joined by `+` (`c1:…+s1:…`). Read by splitting on blanks, then at the last `=`
+  (a hash holds none). A link whose target id holds a blank cannot be stamped and is reported as
+  such.
+- **A pair whose link is gone is ignored, and dropped at the next stamp of that note.** One pair
+  per target, whatever the number of propagating relations to it.
+- **Who and when** are the note's history (ADR-116's editors) or its version control, not a second
+  property.
+- **Concurrent stamps fail safe.** The trace is one property value, so two peers stamping different
+  targets of one note at once keep one of the two (last writer wins per key); in git, the drawer line
+  conflicts. Either way a lost pair reads as stale or never checked again: a review is asked twice,
+  never skipped.
+
+### D4. What propagates (M2)
+
+A relation declaration (ADR-121 D5.6) gains `:PROPAGATES: target->source` (the source was written
+against the target) or `none`; `derived` adds that the source is produced by a generator (M5). An
+undeclared relation and an untyped link propagate nothing: a KB opts in (R3).
+
+**Content by default, state only when declared.** A propagating relation compares the claim hash.
+`:PROPAGATES: target->source on state` compares the state hash too, for a dependent that rests on
+the item's state (a schedule that waits on a task, a plan that waits on an answer), not prose that
+cites it. Measured: none of 24 marks raised by a status word alone needed an edit (D1).
+
+**A default relation per section.** `:SECTION: Rests on` on a relation declaration makes a link
+written with no `rel` key inside a section of that title take that relation. This fits ADR-121 D1
+(a type interprets the projection, never shapes it): the link stays a `references` edge in `links`,
+and the type layer reads it as the declared relation at query time, as it reads a bare reference
+(D5.8). It is also the form Emacs and org-roam can follow (`id:x?rel=r` is not, ADR-121 D5.3).
+
+- The section is the outermost heading that encloses the link inside the source node's own text
+  (for a file node, a level-1 heading; for a heading node, its child headings). A link before any
+  heading has no section. Titles compare through ADR-114 D3's match key.
+- A `rel` key written on the link always wins, `rel=references` included, so the projection must
+  record whether `rel` was written (the parsed link's default is `references` today and does not
+  say): part of M2.
+- Two relations declaring one section is a declaration error, never the first one read.
+
+### D5. Stale is a query; marks are its cached rows (M2)
+
+- `stale(src, dst, rel)` := `rel` propagates and the stamp for `dst` in `src`'s `:LINK-CHECKED:`
+  differs from `claim_hash(dst)` now. **States:** `fresh`, `stale`, `never-checked` (no stamp, or a
+  stamp of another scheme), `target-gone` (no node `dst`), `unknown` (the target's KB is not loaded:
+  never "clean", M7).
+- **One trace per dependency.** Where a KB type already keeps, by another means, a record that a
+  dependent was reviewed against its target's present content (a reviewed-against stamp in a
+  property, a review log), that record is the trace, and no `:LINK-CHECKED:` pair is written for
+  it. The relation declares `:TRACE: <hook>`: a hook registered in the user's or the KB's layer (as
+  M5's generators are, and as ADR-112 D6's derivation hooks are; the type only names it and is never
+  evaluated) that, given (src, dst), returns "checked against hash H" (a claim hash, or claim and
+  state for an `on state` relation) or "not checked", and optionally writes a review. The stale
+  query reads the hook's answer exactly as it reads a pair; "mark reviewed" calls the hook's writer
+  and is refused, saying so, when the hook has none. Measured: 8 of the 59 dependents were already
+  answered by such a stamp that a separate list did not read.
+- **"Mark reviewed"** stamps the target's current hash into the source, through the write path
+  (ADR-092), as a person or as an agent (recorded as the reviewer in history). One command; it
+  serves both "still true" and "updated".
+- **An edit of the dependent does not clear its own mark.** An edit is not evidence that the reader
+  looked at what changed; only "mark reviewed" stamps. (Kept from the reference implementation:
+  editing the lending-desk note after the decision changed leaves the pair as it was.)
+- The query runs over stored state, so a full pass after downtime finds every mark without any
+  event. Its rows are written to the suggestion queue, category `suspect-link`, keyed by
+  (node, category, cause) where the cause carries the target and the hash it changed to, so a
+  second change replaces the first row instead of being dropped as a duplicate. Each row carries
+  the old and new hash, when, a one-line summary of the change, and the rule that raised it. The
+  queue is a cache of the query: deleting it loses nothing.
+- Surfaces: an agenda filter `suspect`, and the rows through `kb_suggestions` (D8).
+- **Acceptance:** the reference implementation's expected states for the fixture
+  (`docs/verification/fixtures/propagation/expected-1..5.jsonl`: initial, after a baseline, a
+  decision changed, one dependent marked still true, that dependent edited) are the engine's,
+  row for row (`src`, `dst`, `rel`, `state`). `notes-after-baseline/` carries stamps in the
+  draft's 16-digit format: M1 uses it only to show that a stamp moves no claim hash; M2's test
+  stamps its own baseline.
+
+### D6. Change events, for promptness only (M3)
+
+One emit point covering the node mutator, file ingest and the daemon's projection, carrying
+`(kb, node id, cause, old claim hash, new claim hash)`; in the editor the existing `after-kb-change`
+hook with those values bound, in the daemon a handler on the change feed. The default handler
+computes the direct dependents (one reverse step over propagating relations, never the closure, by
+R2) and upserts their rows. A periodic full pass runs the same query, so a missed event costs time,
+not correctness. Marks are not node writes; a handler that writes a node is cut off after one
+generation per cause.
+
+### D7. Later milestones, in order
+
+- **M4, retired claims: supersession as an act.** The writer of a new fact declares, in the note's
+  own text (a property or a section the KB type names), the literal phrases it retires. Any node
+  still holding one is marked `retired-claim`, naming the note that retired it, by a state query
+  over full text, so a phrase that comes back later is caught too. Exempt: records (kinds the type
+  declares as records: logs, minutes, sources), sections the type declares as records (headings
+  such as a revision history inside a living note: every unit under such a heading), and the
+  declaring note. A record section is declared by heading title, compared through ADR-114 D3's
+  match key, as D4's `:SECTION:` is; it is read at query time and never shapes the projection.
+  Measured on 44 natural cases: with the phrase known, 23 were found (links found 3); in 21 of
+  those 23 the fact's home had never held the wrong value, so a sweep triggered by removal would
+  have fired in 2. The declaration is the missing act, which is why this comes before any
+  automatic sweep.
+- **M5, shown values first, then derived notes and quotations.** *Shown values* come first because
+  they need no trace: a node of a kind the type declares value-bearing holds one value in a declared
+  property, and a link to it whose text is a value must show that one. For each link to a
+  value-bearing node, the text is the value, the node's title, or words that carry no value;
+  anything else is marked `shown-value-differs` with both values. A state query, exact. Measured:
+  where a tool already compared (one folder), 815 of 815 such links were right; elsewhere nothing
+  compared, and 6 of the 19 links that showed a value showed an old one a month after it changed.
+  Then derived notes: a note with `derived-from` links and a registered generator
+  records its inputs' hashes (and the generator's own identity) when produced; stale when any
+  differs; rebuilt by the engine without asking, as the content is mechanical; marked like any
+  other when no generator is registered. A quotation with a link to its source is checked against
+  the source's text (`quote-missing`).
+- **M5b, helpers for the undeclared.** When a node of a kind the type declares decision-bearing
+  changes, its writer is offered the nearest unlinked notes as "check these" (a helper for M4,
+  never a mark; measured: a plain lexical search with the new text put a stale note in the first ten
+  for about 3 cases in 10). The automatic retired-value sweep (specific tokens that left the note and
+  still stand elsewhere) comes last, for renames and version changes.
+- **M6, yield.** Per relation and per sweep: raised, accepted, dismissed, open, median age; a rule
+  under a set yield after a set number of closed marks goes quiet; a new rule runs dry first.
+- **M7, where people read.** A count in the node's status ("needs review: N") for the web view;
+  cross-KB targets read through the federated layer.
+- **M8, co-change hints** from history: notes usually edited with this one, offered at save time.
+
+### D8. M1: three reads, for Scheme and MCP, returning values
+
+| MCP tool | Scheme | Returns |
+|---|---|---|
+| `kb_impact {id, spec, max_nodes?, kb?}` | `(kb-impact ID SPEC [MAX-NODES])` | `{id, spec, relations, depth, max_nodes, max_paths, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld}` |
+| `kb_claim_hash {id, kb?}` | `(kb-claim-hash ID)` | `{id, claim_hash, scheme, state_hash, state_scheme, kind, claim_keys, state_key}` |
+| `kb_suggestions {category?, status?, limit?, kb?}` | `(kb-suggestions [CATEGORY [STATUS [LIMIT]]])` | `{status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}]}` |
+
+- One payload per read, built in `mae_kb::propagation` and returned by both surfaces; Scheme gets
+  it as `(json-decode)` gives it (objects as alists, arrays as vectors), as `lsp_dap.rs` does.
+- `impact` is ADR-121 D8's one traversal core (`traverse::impact_kb_store`, now over any
+  `KbStore`), bounded by the spec's depth and by a node budget (`max_nodes`, clamped to the default
+  10,000, never raised). `truncated` says when a budget ran out; a missing node or a bad spec is an
+  error, never an empty impact (ADR-086).
+- The suggestion list is the store's `hygiene_suggestions`, the queue the daemon's hygiene scan
+  writes and `kb/hygiene_report` lists, through one row shape (`HygieneSuggestion::to_json`), at
+  most 1,000 rows a call (100 by default) with the total.
+- **All three are ReadOnly reads in the Knowledge category, and write nothing.** Residency:
+  `kb_claim_hash` is SingleTarget; `kb_impact` and `kb_suggestions` are SingleTargetFilterable,
+  withholding every node of a `LocalModelsOnly` KB that is not seed content from the walk (and any
+  path naming it) or the queue, and counting it in `withheld`. The Scheme primitives read the
+  primary store and have no per-call filter, so `eval_scheme` code naming them is refused while any
+  KB is restricted (`SENSITIVE_SCHEME_KB_PRIMITIVES`).
+
+## Consequences
+
+- A script can ask "who rests on this", "what does a dependent compare against" and "what is
+  marked", and get values, on both surfaces.
+- ADR-121's property schema has a seventh column; type notes without it read unchanged.
+- The KB's types now affect a hash that is stored in other notes: a change to a `claim` column is a
+  content-affecting change for the nodes it covers (D2), to be reported as such in M2.
+- `KbStore` gains five read methods (typed edges, the kind index, the suggestion queue), each
+  `NotSupported` by default and answered by `CozoKbStore`, so the editor's `dyn KbStore` and the
+  daemon read through one function each. The type-note reading moves from the daemon into
+  `mae_kb::types::type_note_reading`, shared by the floor model and the claim hash.
+
+## Rejected
+
+- **The todo state in the claim hash** (the specification's first drafts): a status word moving
+  marked every citing note, and none of 24 such marks needed an edit (D1).
+- **A second trace beside a type's own** (D5): two lists asking one question disagree, and the one
+  nobody reads goes stale.
+- **A store-only trace relation** (draft 1): lost at a file-backed KB's rebuild, outside version
+  control (D3).
+- **The trace inside the link** (`?checked=…`): rewrites prose on every review, and breaks every
+  outside reader of `id:` links (D3).
+- **The version hash as the claim hash:** it covers every property, so a stamp would move it and
+  mark every dependent of every reviewed note (R2 broken).
+- **A file node's hash covering the heading nodes inside it** (the draft reference
+  implementation's choice): a native KB has no such nesting, so the two kinds of KB would disagree;
+  and a change in one heading would mark every dependent of the file. A dependent that relies on a
+  heading links that heading.
+- **NFC, 64-bit truncation, collapsed blank runs, JSON framing:** D1.
+- **Marking every backlink:** a flood (measured, Context).
+
+## Phases
+
+Each starts with a test that fails.
+
+| # | Milestone | Proves |
+|---|---|---|
+| M1 | `claim_hash` and `state_hash` (D1, D2); `impact`, the hashes and the suggestion list as Scheme and MCP reads (D8) | a script can ask "who depends on this" and "what is marked" |
+| M2 | the `:LINK-CHECKED:` trace with the stale query and "mark reviewed"; relations declared as propagating (content by default, `on state` when declared), with a default per section; a type's own trace read through a `:TRACE:` hook; category `suspect-link`; the agenda filter (D3–D5) | staleness as a query, correct after downtime |
+| M3 | the change event with its five values, fired from the mutator, ingest and projection; the default handler (D6) | promptness; the hook is real |
+| M4 | retired claims: the declaration in the note, the state query over full text, the exemption of records (record kinds and record sections) | the commonest natural case |
+| M5 | shown values compared with their value-bearing target (first, no trace needed); derived notes: input traces, stale query, rebuild through a registered generator; the quotation sweep | the build graph |
+| M5b | related notes offered at the moment of writing; the automatic retired-value sweep | helpers for the undeclared |
+| M6 | yield per rule, the quiet threshold, dry-run for a new rule | rules that can be trusted |
+| M7 | the count in the node status for the web view; cross-KB targets | the mark is seen where people read |
+| M8 | co-change hints from history | |
+
+**Acceptance, every milestone:** a reference implementation outside the engine, written from this
+ADR, gives the expected answer for the fixture KB and for copies of real KBs, and the engine's
+equals it. **Re-derivation:** reimporting an unchanged KB moves no claim hash and raises no mark.
+**Downtime:** targets changed while the daemon is stopped are marked when it starts, with no event.
+**Early cutoff:** A rests on B rests on C; change C and only B is marked; mark B still true and A
+never is; edit B and A is. **Replacement:** C changed twice leaves B one row, with the second hash.
+**Flood budget and natural-case recall** are reported per rule; planted cases never stand in for
+natural ones.
+
+## Adversarial tests (principle #14), M1
+
+- `claim_hash_matches_the_outside_reference_vectors`: twenty-eight vectors (both hashes, both
+  payloads) computed by an implementation written from D1 alone, outside MAE, with pairs that must
+  be equal (normalisation, folding, excluded properties, a status word moved) and pairs that must
+  differ (NFC against NFD, bytes moved between fields, the state hash when the status moves, a key
+  that is one kind's state and another's claim). A second outside implementation, also from the
+  text alone, agrees on all of them; eleven of them were added to separate the readings of this
+  text that it found (trim sets, the order of the TEXT steps, sort order, lf in values).
+- `re_ingesting_unchanged_text_moves_no_claim_hash`, `a_crdt_round_trip_through_the_store_moves_no_claim_hash`:
+  re-derivation, on the fixture's real files.
+- `stamping_link_checked_moves_no_claim_hash`: the fixture before and after a baseline, with the
+  stamps checked present in a file node's drawer and a heading node's.
+- `excluded_fields_never_move_it`, `every_included_field_moves_it` and
+  `the_state_hash_moves_with_the_state_and_nothing_else`: property tests over generated nodes, in
+  every direction; `a_todo_keyword_moves_the_state_hash_and_not_the_claim_hash` through the real
+  ingest, and `a_question_answered_moves_its_state_hash_only` through a type's `:STATE:`.
+- The kbtypes `claim` column and `:STATE:`: `an_engine_written_key_is_never_a_claim`,
+  `a_table_field_cannot_be_a_claim`, `a_kind_names_its_state_property_and_it_cannot_also_be_a_claim`.
+- Residency: `kb_impact_withholds_restricted_non_seed_nodes_and_counts_them`, and the same for the
+  queue.
+- Declared mutants: `mutants/claim-hash.toml`, one per invariant.

@@ -267,6 +267,15 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         "kb_related" | "kb_neighborhood" | "kb_links_from" | "kb_links_to"
         | "kb_shortest_path" => SingleTargetFilterable,
 
+        // --- ADR-127 M1 reads of ONE store (the `kb` arg's, or the
+        // primary). kb_claim_hash answers about its one `id`: SingleTarget.
+        // kb_impact walks from its anchor to other nodes of that store, and
+        // kb_suggestions lists rows of many nodes: both post-filter every
+        // node of a restricted KB that is not seed content
+        // (tool_impls/kb_propagation.rs `shown`), counting it as `withheld`.
+        "kb_claim_hash" => SingleTarget,
+        "kb_impact" | "kb_suggestions" => SingleTargetFilterable,
+
         // --- PrimaryOnly: implementation only ever reads editor.kb.store,
         // AND runs arbitrary Datalog with no per-row node-identity to
         // filter -- structurally incapable of the seed exemption (#358) ---
@@ -404,6 +413,9 @@ const SENSITIVE_SCHEME_KB_PRIMITIVES: &[&str] = &[
     "kb-neighborhood",
     "kb-related",
     "kb-shortest-path",
+    "kb-impact",
+    "kb-claim-hash",
+    "kb-suggestions",
     "kb-links-typed",
     "kb-meta-members",
     "kb-get-block",

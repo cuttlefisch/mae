@@ -399,8 +399,10 @@ pub struct SplitTypeNote {
 impl CozoKbStore {
     /// Every type note an earlier ingest split. Reads only.
     pub fn split_type_notes(&self) -> Result<Vec<SplitTypeNote>, KbStoreError> {
-        let types: std::collections::BTreeSet<String> =
-            self.ids_of_kind("kb-type")?.into_iter().collect();
+        let types: std::collections::BTreeSet<String> = self
+            .ids_of_kind(crate::types::TYPE_KIND)?
+            .into_iter()
+            .collect();
         let mut out = Vec::new();
         for (file, _, _) in self.list_source_files()? {
             let ids = self.get_source_file_node_ids(&file)?;

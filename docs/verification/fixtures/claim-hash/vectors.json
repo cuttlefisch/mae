@@ -1,0 +1,584 @@
+{
+ "scheme": "mae-claim/1",
+ "state_scheme": "mae-state/1",
+ "adr": "docs/adr/127-keeping-related-notes-true.md, D1",
+ "note": "Expected values computed by an implementation written from ADR-127 D1 alone, outside MAE.",
+ "vectors": [
+  {
+   "name": "empty",
+   "why": "every field empty: the frame alone",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c303a2c",
+   "claim_hash": "c1:02d4279d5ae3b14b0c32d71339b1f35a",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "plain-note",
+   "why": "a title and a body",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Books are lent for 21 days. Renewal is allowed once.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c303a2c35323a426f6f6b7320617265206c656e7420666f7220323120646179732e2052656e6577616c20697320616c6c6f776564206f6e63652e2c",
+   "claim_hash": "c1:a72849604bac98609fa0698802fb6d08",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "blanks-and-line-ends",
+   "why": "CR LF and lone CR become LF; blanks at line ends and blank lines at the edges go; inner blank lines are kept with their count; the title is trimmed of TAB, LF, CR and SPACE only",
+   "input": {
+    "title": " \tDecision: the loan period\r\n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "\n\nBooks are lent for 21 days.  \r\n\r\n\r\nRenewal is allowed once.\t\r\n\n\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c303a2c35343a426f6f6b7320617265206c656e7420666f7220323120646179732e0a0a0a52656e6577616c20697320616c6c6f776564206f6e63652e2c",
+   "claim_hash": "c1:0c821db5315719ad28f29d1777aa7b06",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "tags-todo",
+   "why": "tags are a set: trimmed, empty dropped, deduplicated, sorted by code point; the todo state is in the state hash only, trimmed",
+   "input": {
+    "title": "Fines",
+    "todo_state": " TODO ",
+    "tags": [
+     "ref",
+     "Fines",
+     " ref",
+     "",
+     "école"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "One coin a day.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696e65732c32333a353a46696e65732c333a7265662c363ac3a9636f6c652c2c303a2c31353a4f6e6520636f696e2061206461792e2c",
+   "claim_hash": "c1:c89e81aeb388e6c0cd7654b5accefc11",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a544f444f2c303a2c",
+   "state_hash": "s1:4dd72e8587ef921403caa202e1ef4e44"
+  },
+  {
+   "name": "tags-done",
+   "why": "tags-todo with the task done: the same claim hash, another state hash",
+   "input": {
+    "title": "Fines",
+    "todo_state": "DONE",
+    "tags": [
+     "école",
+     "ref",
+     "Fines"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "One coin a day.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696e65732c32333a353a46696e65732c333a7265662c363ac3a9636f6c652c2c303a2c31353a4f6e6520636f696e2061206461792e2c",
+   "claim_hash": "c1:c89e81aeb388e6c0cd7654b5accefc11",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a444f4e452c303a2c",
+   "state_hash": "s1:7fec0339cec47eb6e28062887ca583ce"
+  },
+  {
+   "name": "state-property",
+   "why": "a kind's :STATE: property is in the state hash, never the claim hash, even when also listed as a claim key",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "Answer-Status": "asked",
+     "topic": "renewals"
+    },
+    "claim_keys": [
+     "topic",
+     "answer-status"
+    ],
+    "state_key": "ANSWER-STATUS",
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c31393a353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:d75fe564566449c7d38a605441d5be62",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c32353a31333a616e737765722d7374617475732c353a61736b65642c2c",
+   "state_hash": "s1:d81fa5cc851d3e213673784e3b1d3165"
+  },
+  {
+   "name": "state-property-moved",
+   "why": "state-property with the question answered: the same claim hash, another state hash",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "answer-status": "answered",
+     "TOPIC": "renewals"
+    },
+    "claim_keys": [
+     "topic"
+    ],
+    "state_key": "answer-status",
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c31393a353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:d75fe564566449c7d38a605441d5be62",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c32383a31333a616e737765722d7374617475732c383a616e7377657265642c2c",
+   "state_hash": "s1:3dd47176598061bec9c8ac93d49725d6"
+  },
+  {
+   "name": "claim-properties",
+   "why": "only declared keys count, compared ignoring ASCII case; engine-written keys never count even when declared; empty values are absent; keys lower-cased, pairs sorted",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "STATUS": "decided",
+     "owner": " circulation desk ",
+     "LINK-CHECKED": "a=c1:00",
+     "last-accessed": "2026-01-01",
+     "review": ""
+    },
+    "claim_keys": [
+     "status",
+     "Owner",
+     "link-checked",
+     "review"
+    ],
+    "state_key": null,
+    "body": "Books are lent for 21 days.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c34373a353a6f776e65722c31363a63697263756c6174696f6e206465736b2c363a7374617475732c373a646563696465642c2c32373a426f6f6b7320617265206c656e7420666f7220323120646179732e2c",
+   "claim_hash": "c1:6e1f8edba75ee5746621d74148ddda65",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "excluded-properties-only",
+   "why": "same note as claim-properties with every non-claim property removed and the claim ones re-cased: the same hash",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "status": "decided",
+     "OWNER": "circulation desk"
+    },
+    "claim_keys": [
+     "STATUS",
+     "owner"
+    ],
+    "state_key": null,
+    "body": "Books are lent for 21 days.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c34373a353a6f776e65722c31363a63697263756c6174696f6e206465736b2c363a7374617475732c373a646563696465642c2c32373a426f6f6b7320617265206c656e7420666f7220323120646179732e2c",
+   "claim_hash": "c1:6e1f8edba75ee5746621d74148ddda65",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation",
+   "why": "body, then continuation, joined with one LF when the body does not end in one: the hash of the folded node (body-continuation-folded) is the same",
+   "input": {
+    "title": "Exemptions",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Children are exempt.",
+    "continuation": "Text after the nested nodes.\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303a4578656d7074696f6e732c303a2c303a2c34393a4368696c6472656e20617265206578656d70742e0a5465787420616674657220746865206e6573746564206e6f6465732e2c",
+   "claim_hash": "c1:d496f99b37238a3d62e8e6861a029e23",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation-folded",
+   "why": "the node of the continuation vector after its continuation is folded into its body",
+   "input": {
+    "title": "Exemptions",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Children are exempt.\nText after the nested nodes.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303a4578656d7074696f6e732c303a2c303a2c34393a4368696c6472656e20617265206578656d70742e0a5465787420616674657220746865206e6573746564206e6f6465732e2c",
+   "claim_hash": "c1:d496f99b37238a3d62e8e6861a029e23",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "nfc",
+   "why": "U+00E9 in the title (composed)",
+   "input": {
+    "title": "Régimen",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a52c3a967696d656e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:a9eda71993b3b743aac78f961d3422f1",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "nfd",
+   "why": "U+0065 U+0301 in the title (decomposed): no Unicode normalisation, so a different hash from nfc",
+   "input": {
+    "title": "Régimen",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c393a5265cc8167696d656e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:943908690994ac7ca14313752188fe7d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "ascii-case-only",
+   "why": "keys compare ignoring ASCII case only: a declared non-ASCII letter must match as written",
+   "input": {
+    "title": "Ficha",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "ESTADO": "vigente",
+     "NOTA-É": "x"
+    },
+    "claim_keys": [
+     "estado",
+     "nota-é"
+    ],
+    "state_key": null,
+    "body": "y",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696368612c303a2c31393a363a65737461646f2c373a766967656e74652c2c313a792c",
+   "claim_hash": "c1:f3a537611efa4123e19c4e03e1d10bb6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "edge-blank-line-of-blanks",
+   "why": "line ends are trimmed before edge empty lines are dropped, so an edge line of blanks goes too",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  \nfirst\n\t\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c353a66697273742c",
+   "claim_hash": "c1:c1fc5b282da8a222f276aefed846ed13",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "only-four-blanks-trimmed",
+   "why": "a field is trimmed of TAB, LF, CR and SPACE only: U+001F and FORM FEED stay",
+   "input": {
+    "title": "\u001fTitle\f",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c373a1f5469746c650c2c303a2c303a2c313a782c",
+   "claim_hash": "c1:adf63ae6eb764d7c2bdf0ee8211e94fe",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "only-two-line-end-blanks",
+   "why": "a line end loses TAB and SPACE only: FORM FEED and NO-BREAK SPACE stay",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "line one\f\nline two \n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c32303a6c696e65206f6e650c0a6c696e652074776fc2a02c",
+   "claim_hash": "c1:66e4ee4484d25bdd190d954d2713f947",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation-after-lf",
+   "why": "no LF is added before the continuation when the body already ends in one: the same hash as lone-cr-is-a-break",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "a\n",
+    "continuation": "b"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c333a610a622c",
+   "claim_hash": "c1:04823a8621166e35a5a4e26e8916adfd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "props-sorted-by-key",
+   "why": "claim properties are sorted by key, then value, not by their framed bytes: aa before b",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "b": "1",
+     "aa": "2"
+    },
+    "claim_keys": [
+     "b",
+     "aa"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31373a323a61612c313a322c313a622c313a312c2c313a782c",
+   "claim_hash": "c1:6b40a99487e56bdd97968b979698439e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "tags-sorted-by-code-point",
+   "why": "tags sort by UTF-8 bytes (code point): U+FF5E before U+1F600, the reverse of UTF-16",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [
+     "～",
+     "😀"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c31333a333aefbd9e2c343af09f98802c2c303a2c313a782c",
+   "claim_hash": "c1:62657a1426fad3e3a6fdd2c9d7b3063f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "crlf-in-a-value",
+   "why": "a value goes through lf: CR LF inside it is one LF",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "owner": "Ana\r\nLuis"
+    },
+    "claim_keys": [
+     "owner"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31393a353a6f776e65722c383a416e610a4c7569732c2c313a782c",
+   "claim_hash": "c1:969a0d7e108a76c2829e8b1440e81b38",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "lone-cr-is-a-break",
+   "why": "a lone CR in the text is a line break: the same hash as continuation-after-lf",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "a\rb",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c333a610a622c",
+   "claim_hash": "c1:04823a8621166e35a5a4e26e8916adfd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "keys-trimmed",
+   "why": "a property key is trimmed before it is compared and framed",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     " owner ": "Ana"
+    },
+    "claim_keys": [
+     "owner"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31343a353a6f776e65722c333a416e612c2c313a782c",
+   "claim_hash": "c1:3fe9e2c62a59ca30c98bd5241b28a543",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "indentation-kept",
+   "why": "leading blanks of a line are content",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- a\n  - b\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c393a2d20610a20202d20622c",
+   "claim_hash": "c1:b9bb943ff7f6980006fa3867f7a011cc",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "state-values-distinct",
+   "why": "two values of the state key equal after trimming are one value",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "state": "open",
+     "STATE": "open "
+    },
+    "claim_keys": [],
+    "state_key": "state",
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c313a782c",
+   "claim_hash": "c1:32d5581812d2e9394963147f14e5282b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c31353a353a73746174652c343a6f70656e2c2c",
+   "state_hash": "s1:bf4c4d8149e328107676c1d3fcc64240"
+  },
+  {
+   "name": "claim-named-like-a-state",
+   "why": "the rule is per kind: answer-status is a claim on a node whose kind declares it claim: yes and names no state (compare state-property, where it is the kind's state)",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "answer-status": "asked",
+     "topic": "renewals"
+    },
+    "claim_keys": [
+     "topic",
+     "answer-status"
+    ],
+    "state_key": null,
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c34343a31333a616e737765722d7374617475732c353a61736b65642c353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:bd4009661312da399ddfd292b014302e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c303a2c",
+   "state_hash": "s1:dcf701a30a32fee55c7c175559cba8dc"
+  },
+  {
+   "name": "framing",
+   "why": "a comma, a colon and digits in fields cannot be mistaken for the frame: compare framing-shifted",
+   "input": {
+    "title": "1:a,",
+    "todo_state": null,
+    "tags": [
+     "b"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "2:c,",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a313a612c2c343a313a622c2c303a2c343a323a632c2c",
+   "claim_hash": "c1:5b0c1ca0499fb1ef81845356f0758c80",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "framing-shifted",
+   "why": "the same bytes moved between fields: a different hash",
+   "input": {
+    "title": "1:a,b",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "2:c,",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a313a612c622c303a2c303a2c343a323a632c2c",
+   "claim_hash": "c1:0349ebfd382bc1616fc1b820296d933d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  }
+ ]
+}

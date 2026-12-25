@@ -822,6 +822,53 @@ pub trait KbStore: Send + Sync {
         ))
     }
 
+    // --- ADR-127 M1: the reads behind impact, the claim hash and the
+    // suggestion list, so the editor's `dyn KbStore` and the daemon's store
+    // answer them through one function each. A backend without them says so
+    // (`NotSupported`); none answers "nothing" for "cannot tell". ---
+
+    /// Every typed edge with its origin (ADR-121 D8): what
+    /// [`crate::traverse::EdgeIndex`] indexes for a walk of many hops.
+    fn typed_edges_all(&self) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        Err(KbStoreError::NotSupported(
+            "typed edges require the CozoDB backend".into(),
+        ))
+    }
+
+    /// The typed edges out of `id`.
+    fn typed_edges_from(&self, _id: &str) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        Err(KbStoreError::NotSupported(
+            "typed edges require the CozoDB backend".into(),
+        ))
+    }
+
+    /// The typed edges into `id`.
+    fn typed_edges_to(&self, _id: &str) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        Err(KbStoreError::NotSupported(
+            "typed edges require the CozoDB backend".into(),
+        ))
+    }
+
+    /// The ids of the nodes whose kind matches `kind` caselessly (ADR-114 D3),
+    /// sorted: how a KB's type notes are found.
+    fn ids_of_kind(&self, _kind: &str) -> Result<Vec<String>, KbStoreError> {
+        Err(KbStoreError::NotSupported(
+            "a kind index requires the CozoDB backend".into(),
+        ))
+    }
+
+    /// The suggestion queue (`hygiene_suggestions`), by `status` (default
+    /// `pending`) and optionally `category`.
+    fn list_suggestions(
+        &self,
+        _category: Option<&str>,
+        _status: Option<&str>,
+    ) -> Result<Vec<crate::hygiene::HygieneSuggestion>, KbStoreError> {
+        Err(KbStoreError::NotSupported(
+            "the suggestion queue requires the CozoDB backend".into(),
+        ))
+    }
+
     // --- Lifecycle ---
 
     fn backend_name(&self) -> &str;

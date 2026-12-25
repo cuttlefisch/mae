@@ -751,6 +751,43 @@ pub(super) fn kb_property_tool_definitions() -> Vec<ToolDefinition> {
     ]
 }
 
+/// ADR-127 M1: the reads behind keeping related notes true. All three are
+/// ReadOnly, read one KB's store, and never write.
+pub(super) fn kb_propagation_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefBuilder::new(
+            "kb_impact",
+            "Who rests on a KB node: the bounded reverse closure over the relations a path spec names (ADR-121 D6.1, e.g. `over rests-on depth 3`). Returns {id, spec, relations, depth, max_nodes, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld}. `truncated` true means a budget ran out and the answer is incomplete. A missing node or a bad spec is an error, never an empty impact. Requires the CozoDB backend.",
+        )
+        .prop("id", "string", "The node whose dependents to find")
+        .prop("spec", "string", "Path spec: `over REL {, REL} [inverse] [depth N]` (depth 1 to 16, 1 when absent)")
+        .prop("max_nodes", "integer", "Node budget (default and maximum 10000)")
+        .prop("kb", "string", KB_STORE_TARGET)
+        .required(["id", "spec"])
+        .permission(PermissionTier::ReadOnly)
+        .build(),
+        ToolDefBuilder::new(
+            "kb_claim_hash",
+            "A KB node's claim hash and state hash (ADR-127). The claim hash covers what a reader relies on (title, tags, body and continuation, and the properties its KB type declares `claim: yes`) and is what a dependent stamps as `:LINK-CHECKED:`; it never moves when a review is stamped, a volatile property changes, or the item's state moves. The state hash covers the todo state and the property the kind names as its `:STATE:`. Returns {id, claim_hash, scheme, state_hash, state_scheme, kind, claim_keys, state_key}. Refused when the KB's types have declaration errors.",
+        )
+        .prop("id", "string", "KB node id")
+        .prop("kb", "string", KB_STORE_TARGET)
+        .required(["id"])
+        .permission(PermissionTier::ReadOnly)
+        .build(),
+        ToolDefBuilder::new(
+            "kb_suggestions",
+            "The KB's suggestion queue as stored (hygiene findings and, later, review marks). Returns {status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}]}. Read-only: accepting or dismissing is not done here.",
+        )
+        .prop("category", "string", "Only this category (e.g. orphan, broken_link)")
+        .prop("status", "string", "pending (default), accepted or dismissed")
+        .prop("limit", "integer", "Most rows to return (default 100, maximum 1000)")
+        .prop("kb", "string", KB_STORE_TARGET)
+        .permission(PermissionTier::ReadOnly)
+        .build(),
+    ]
+}
+
 fn kb_reimport_def() -> ToolDefinition {
     ToolDefBuilder::new(
         "kb_reimport",

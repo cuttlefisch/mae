@@ -41,6 +41,12 @@ pub enum DeclErrorKind {
     BadTable,
     /// `required` other than `yes` or `no`.
     BadRequired,
+    /// `claim` other than `yes`, `no` or empty, or `yes` on a property that
+    /// is not in the drawer (ADR-127).
+    BadClaim,
+    /// `claim: yes` on a key the engine writes or a node field
+    /// (`tables::NEVER_CLAIM_KEYS`, ADR-127 D2).
+    ReservedClaim,
     UnknownValueType,
     BadCardinality,
     /// `:IDENTIFIED_BY:` that is not a list of parenthesised key groups.
@@ -111,6 +117,8 @@ impl DeclErrorKind {
             ExtraCell => "extra-cell",
             BadTable => "bad-table",
             BadRequired => "bad-required",
+            BadClaim => "bad-claim",
+            ReservedClaim => "reserved-claim",
             UnknownValueType => "unknown-value-type",
             BadCardinality => "bad-cardinality",
             BadIdentifiedBy => "bad-identified-by",

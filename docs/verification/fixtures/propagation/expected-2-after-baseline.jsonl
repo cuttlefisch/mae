@@ -1,0 +1,5 @@
+{"dst": "decision-loan-period", "rel": "rests-on", "src": "fines-exemptions", "state": "fresh"}
+{"dst": "decision-loan-period", "rel": "rests-on", "src": "proc-lending-desk", "state": "fresh"}
+{"dst": "fines-table", "rel": "rests-on", "src": "proc-overdue-notices", "state": "fresh"}
+{"dst": "proc-lending-desk", "rel": "rests-on", "src": "proc-overdue-notices", "state": "fresh"}
+{"dst": "removed-note", "rel": "rests-on", "src": "proc-overdue-notices", "state": "target-gone"}

@@ -765,6 +765,30 @@ impl KbStore for CozoKbStore {
         CozoKbStore::id_title_pairs(self, prefix)
     }
 
+    fn typed_edges_all(&self) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        CozoKbStore::typed_edges_all(self)
+    }
+
+    fn typed_edges_from(&self, id: &str) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        CozoKbStore::typed_edges_from(self, id)
+    }
+
+    fn typed_edges_to(&self, id: &str) -> Result<Vec<crate::traverse::TypedEdge>, KbStoreError> {
+        CozoKbStore::typed_edges_to(self, id)
+    }
+
+    fn ids_of_kind(&self, kind: &str) -> Result<Vec<String>, KbStoreError> {
+        CozoKbStore::ids_of_kind(self, kind)
+    }
+
+    fn list_suggestions(
+        &self,
+        category: Option<&str>,
+        status: Option<&str>,
+    ) -> Result<Vec<crate::hygiene::HygieneSuggestion>, KbStoreError> {
+        CozoKbStore::list_suggestions(self, category, status)
+    }
+
     fn backend_name(&self) -> &str {
         "cozo"
     }

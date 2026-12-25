@@ -1,0 +1,13 @@
+:PROPERTIES:
+:ID: proc-lending-desk
+:LINK-CHECKED: decision-loan-period=1c19a35d9b959203
+:END:
+#+title: At the lending desk
+
+Stamp the return date 21 days ahead.
+
+* Rests on
+- [[id:decision-loan-period][the loan period]]
+
+* See also
+- [[id:history-of-the-library][how the library began]]

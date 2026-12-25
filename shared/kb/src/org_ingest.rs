@@ -301,8 +301,7 @@ fn split(text: &str, sem: &Semantics, edits: &[Edit]) -> OrgParseResult {
     }
 }
 
-/// The kind a type note is written with (ADR-121).
-const TYPE_KIND: &str = "kb-type";
+use crate::types::TYPE_KIND;
 
 /// The file node of a type note: a file whose own `:KIND:` is `kb-type`.
 fn type_note(sem: &Semantics) -> Option<&SemanticNode> {

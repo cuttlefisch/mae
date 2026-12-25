@@ -208,6 +208,8 @@ fn every_error_code_is_distinct_kebab_case() {
         ExtraCell,
         BadTable,
         BadRequired,
+        BadClaim,
+        ReservedClaim,
         UnknownValueType,
         BadCardinality,
         BadIdentifiedBy,
