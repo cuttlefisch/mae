@@ -53,6 +53,8 @@ use tokio::io::{split as io_split, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
+use mae_mcp::socket_owner;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 type LogHandle = Option<Arc<Mutex<std::fs::File>>>;
@@ -75,11 +77,11 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Scan /tmp/mae-*.sock for a socket whose PID is still alive.
 /// Returns the most recently modified match.
 fn discover_socket() -> Option<String> {
-    discover_socket_in(std::path::Path::new("/tmp"))
+    discover_socket_in(std::path::Path::new("/tmp"), socket_owner::current_uid())
 }
 
 /// [`discover_socket`] over `dir`, so tests never touch the real `/tmp`.
-fn discover_socket_in(dir: &std::path::Path) -> Option<String> {
+fn discover_socket_in(dir: &std::path::Path, me: u32) -> Option<String> {
     let mut candidates: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
 
     let entries = std::fs::read_dir(dir).ok()?;
@@ -87,6 +89,11 @@ fn discover_socket_in(dir: &std::path::Path) -> Option<String> {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         if !name_str.starts_with("mae-") || !name_str.ends_with(".sock") {
+            continue;
+        }
+        // @ai-caution: [security] /tmp is shared: another account can create a
+        // newer `mae-<pid>.sock`, and it would receive our tool traffic.
+        if !socket_owner::is_owned_entry(&entry.path(), me) {
             continue;
         }
         // Extract PID and check if alive.
@@ -204,7 +211,15 @@ async fn write_jsonl<W: AsyncWriteExt + Unpin>(
 async fn connect_and_verify(
     socket_path: &str,
 ) -> Result<BufReader<mae_mcp::local_ipc::LocalStream>, String> {
-    let stream = mae_mcp::local_ipc::connect(std::path::Path::new(socket_path))
+    connect_and_verify_as(socket_path, socket_owner::current_uid()).await
+}
+
+/// [`connect_and_verify`] as the account `me`.
+async fn connect_and_verify_as(
+    socket_path: &str,
+    me: u32,
+) -> Result<BufReader<mae_mcp::local_ipc::LocalStream>, String> {
+    let stream = mae_mcp::local_ipc::connect_as(std::path::Path::new(socket_path), me)
         .await
         .map_err(|e| format!("connect: {e}"))?;
     let mut stream = BufReader::new(stream);
@@ -529,7 +544,7 @@ mod tests {
             std::fs::write(dir.path().join(format!("mae-{dead}.sock")), b"").unwrap();
             std::fs::write(dir.path().join("mae-0.sock"), b"").unwrap();
             assert_eq!(
-                discover_socket_in(dir.path()),
+                discover_socket_in(dir.path(), socket_owner::current_uid()),
                 Some(live_sock.to_string_lossy().to_string()),
                 "live pid {live}"
             );
@@ -783,5 +798,53 @@ mod tests {
             !closed,
             "must return false once backoff elapses with the channel still open"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod discovery_owner_tests {
+    use super::{discover_socket_in, socket_owner};
+
+    #[test]
+    fn a_newer_symlink_planted_as_a_socket_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let pid = std::process::id();
+        let ours = dir.path().join(format!("mae-{pid}.sock"));
+        std::os::unix::net::UnixListener::bind(&ours).unwrap();
+        // The link's own mtime is the newest, and its name carries a live pid.
+        let target = elsewhere.path().join("other.sock");
+        std::os::unix::net::UnixListener::bind(&target).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let planted = dir.path().join(format!("mae-0{pid}.sock"));
+        std::os::unix::fs::symlink(&target, &planted).unwrap();
+
+        assert_eq!(
+            discover_socket_in(dir.path(), socket_owner::current_uid()),
+            Some(ours.to_string_lossy().to_string())
+        );
+    }
+
+    #[test]
+    fn discovery_finds_nothing_among_another_users_sockets() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours = dir.path().join(format!("mae-{}.sock", std::process::id()));
+        std::os::unix::net::UnixListener::bind(&ours).unwrap();
+        let other = socket_owner::current_uid().wrapping_add(1);
+        assert_eq!(discover_socket_in(dir.path(), other), None);
+    }
+
+    /// `MAE_MCP_SOCKET` names a path without any discovery: the connection
+    /// itself refuses another user's listener.
+    #[tokio::test]
+    async fn a_named_socket_served_by_another_user_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mae-1.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let other = socket_owner::current_uid().wrapping_add(1);
+        let err = super::connect_and_verify_as(&path.to_string_lossy(), other)
+            .await
+            .unwrap_err();
+        assert!(err.contains("another user"), "{err}");
     }
 }

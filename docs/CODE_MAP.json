@@ -1201,6 +1201,10 @@
           "kind": "mod"
         },
         {
+          "name": "socket_owner",
+          "kind": "mod"
+        },
+        {
           "name": "tls",
           "kind": "mod"
         },
