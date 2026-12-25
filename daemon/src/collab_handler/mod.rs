@@ -1454,7 +1454,7 @@ fn now_unix() -> u64 {
 /// can verify membership without trusting a relay. A no-op unless this daemon owns
 /// the KB — i.e. its key-mode signer's fingerprint equals the collection owner; the
 /// relay/hub (psk/none) path stays unsigned. Seeds the genesis owner self-admit
-/// first if the log is empty, then appends the op for `subject`, persisting +
+/// first if the log holds none the owner signed, then appends the op for `subject`, persisting +
 /// broadcasting each. The `epoch` is read back from the legacy `member_roles`
 /// mutation the caller already applied, so derived and legacy epochs agree.
 ///
@@ -1517,8 +1517,8 @@ async fn append_signed_membership(
     SignedAppend::Appended
 }
 
-/// Seed the genesis owner self-admit (the anchored root) when the log is
-/// empty. `signer` must be the KB's owner; the caller checks.
+/// Seed the genesis owner self-admit (the anchored root) when the log holds
+/// none the owner signed. `signer` must be the KB's owner; the caller checks.
 async fn seed_genesis(
     doc_store: &DocStore,
     broadcaster: &SharedBroadcaster,
@@ -1527,23 +1527,15 @@ async fn seed_genesis(
     coll: &mut KbCollectionDoc,
     signer: &mae_mcp::identity::Identity,
 ) -> Result<(), String> {
-    if coll.oplog_head(kb_id).is_some() {
-        return Ok(());
-    }
-    let owner = signer.fingerprint();
-    let g = coll.build_membership_op(
+    let Some(gupdate) = coll.seed_owner_genesis(
         kb_id,
-        MembershipAction::Admit,
-        &owner,
-        Some(SyncRole::Owner),
-        true,
-        &owner,
-        now_unix(),
+        &signer.secret_bytes(),
+        &signer.public().to_bytes(),
         None,
-        0,
-    );
-    let gsig = g.sign(&signer.secret_bytes());
-    let gupdate = coll.append_signed_op(&g, &gsig, &signer.public().to_bytes());
+        now_unix(),
+    ) else {
+        return Ok(());
+    };
     if let Err(e) =
         persist_and_broadcast_collection(doc_store, broadcaster, who, kb_id, &gupdate).await
     {

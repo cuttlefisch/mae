@@ -124,8 +124,9 @@ filter = "test(collection_kb_scope_tests::the_owner_switches_a_log_a_member_root
 ref = "#1111 review: a member-rooted log does not stop the owner's switch"
 [[mutant.edit]]
 file = "shared/sync/src/kb/collection_crypto.rs"
-find = '''        if unrooted {'''
-replace = '''        if self.oplog_head(kb_id).is_none() {'''
+find = '''        if crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
+replace = '''        if self.oplog_head(kb_id).is_some()
+            || crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
 
 [[mutant]]
 id = "e2e-switch-signed/genesis-only-on-an-empty-log-daemon"
@@ -135,8 +136,9 @@ filter = "test(the_owners_switch_lands_on_a_log_a_member_rooted)"
 ref = "#1111 review: on a member-rooted log the owner's switch lands on the daemon"
 [[mutant.edit]]
 file = "shared/sync/src/kb/collection_crypto.rs"
-find = '''        if unrooted {'''
-replace = '''        if self.oplog_head(kb_id).is_none() {'''
+find = '''        if crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
+replace = '''        if self.oplog_head(kb_id).is_some()
+            || crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
 
 [[mutant]]
 id = "e2e-switch-signed/head-off-the-rooted-chain"
@@ -224,3 +226,112 @@ replace = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
         if before.is_some_and(|b| signed_e2e_under(kb_id, b, &anchor)) {
             return None;
         }'''
+
+[[mutant]]
+id = "e2e-switch-signed/content-key-anchored-on-the-first-genesis"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(derive_kb_content_key_is_unmoved_by_foreign_genesis_records)"
+ref = "#1111 review: the content key derives from the owner's root, never the first one"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''    let anchor_owner_pubkey = mae_sync::membership::owner_anchor_pubkey(&ops, &coll.owner())?;'''
+replace = '''    let anchor_owner_pubkey = ops
+        .iter()
+        .find(|o| o.op.prev_hash.is_empty() && o.op.subject == o.op.author)
+        .map(|o| o.author_pubkey)?;'''
+
+[[mutant]]
+id = "e2e-switch-signed/rewrap-anchored-on-the-first-genesis"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesis_introduced)"
+ref = "#1111 review: no re-wrap of the content key to a key a foreign root admitted"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''    let anchor =
+        mae_sync::membership::owner_anchor_pubkey(&merged.oplog_ops(kb_id), &base_coll.owner())
+            .unwrap_or_else(|| owner.public().to_bytes());'''
+replace = '''    let _ = &base_coll;
+    let anchor = merged
+        .oplog_ops(kb_id)
+        .iter()
+        .find(|o| o.op.prev_hash.is_empty() && o.op.subject == o.op.author)
+        .map(|o| o.author_pubkey)
+        .unwrap_or_else(|| owner.public().to_bytes());'''
+
+[[mutant]]
+id = "e2e-switch-signed/replication-read-from-the-first-genesis"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(self_anchored_replication_readers_skip_a_foreign_root)"
+ref = "#1111 review: the replication signal is read from the owner's root"
+[[mutant.edit]]
+file = "shared/sync/src/membership.rs"
+find = '''    let anchor = owner_anchor_pubkey(ops, owner_fp)?;
+    replication_history(ops, &anchor, principal).last().copied()'''
+replace = '''    let _ = owner_fp;
+    let anchor = crypto_valid(ops)
+        .iter()
+        .find(|o| is_genesis_shaped(o))?
+        .author_pubkey;
+    replication_history(ops, &anchor, principal).last().copied()'''
+
+[[mutant]]
+id = "e2e-switch-signed/membership-change-seeds-only-an-empty-log"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_member_rooted_log_gets_the_owners_genesis_and_the_admits_derive)"
+ref = "#1111 review: a member-rooted log still gets the owner's genesis"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_crypto.rs"
+find = '''        if crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
+replace = '''        if self.oplog_head(kb_id).is_some()
+            || crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()'''
+
+[[mutant]]
+id = "e2e-switch-signed/genesis-chained-onto-the-head"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_member_rooted_log_gets_the_owners_genesis_and_the_admits_derive)"
+ref = "#1111 review: a seeded genesis is a root, whatever the log holds"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_crypto.rs"
+find = '''        g.prev_hash = String::new();
+        g.wrapped_key = wrapped_key;'''
+replace = '''        g.wrapped_key = wrapped_key;'''
+
+[[mutant]]
+id = "e2e-switch-signed/switch-refused-on-a-flagged-kb"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(rerunning_the_switch_on_a_flagged_kb_ships_the_genesis_and_the_switch)"
+ref = "#1111 review: re-running the switch is the repair for a flag-only KB"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''                                    Ok(mut coll) if coll.owner() == owner_fp => {
+                                        // F4 (ADR-039): E2e requires SingleOwner governance'''
+replace = '''                                    Ok(mut coll) if coll.owner() == owner_fp && coll.encryption() != mae_sync::kb::Encryption::E2e => {
+                                        // F4 (ADR-039): E2e requires SingleOwner governance'''
+
+[[mutant]]
+id = "e2e-switch-signed/rename-adds-a-genesis-beside-another-keys"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rename_no_peer_would_list_is_refused_not_reported_done)"
+ref = "#1111 review: a rename never adds a genesis beside another key's"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''    if !mae_sync::membership::has_genesis(&coll.oplog_ops(kb_id)) {'''
+replace = '''    if true {'''
+
+[[mutant]]
+id = "e2e-switch-signed/rename-on-a-member-rooted-log-unseeded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_rename_on_a_member_rooted_log_seeds_the_genesis_and_is_listed)"
+ref = "#1111 review: a rename on a member-rooted log writes the genesis"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_rename.rs"
+find = '''    if !mae_sync::membership::has_genesis(&coll.oplog_ops(kb_id)) {'''
+replace = '''    if coll.oplog_head(kb_id).is_none() {'''

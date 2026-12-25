@@ -1990,23 +1990,12 @@ fn derive_kb_content_key(
     // wrapped key, replayed into this collection by anyone able to write it,
     // would otherwise hand this KB that KB's content key.
     let ops = coll.oplog_ops(kb_id);
-    // Anchor: the genesis owner self-admit (mirror of `derive_governance` /
-    // `derive_content_key`). Without it there is no trust root and we derive nothing.
-    let anchor_owner_pubkey = ops
-        .iter()
-        .find(|o| {
-            o.op.prev_hash.is_empty()
-                && o.op.action == mae_sync::membership::MembershipAction::Admit
-                && o.op.subject == o.op.author
-        })
-        .map(|o| o.author_pubkey)?;
-    // F1/A3 (ADR-039): the genesis anchor MUST be the AUTHENTICATED owner — `COLL_OWNER_KEY`,
-    // which the daemon binds to the verified mTLS principal (ADR-018). This refuses a forged
-    // genesis a relay substituted (its key wouldn't match the daemon-attested owner) instead
-    // of TOFU-trusting whatever genesis the collection carries. (Mesh node-id pinning = #158.)
-    if mae_sync::membership::fingerprint_of(&anchor_owner_pubkey) != coll.owner() {
-        return None;
-    }
+    // F1/A3 (ADR-039): the trust root is the genesis signed by the AUTHENTICATED owner
+    // (`COLL_OWNER_KEY`, which the daemon binds to the verified mTLS principal, ADR-018).
+    // The ownership test is inside the search (#573): a foreign genesis-shaped record
+    // beside the owner's is skipped, and without the owner's we derive nothing.
+    // (Mesh node-id pinning = #158.)
+    let anchor_owner_pubkey = mae_sync::membership::owner_anchor_pubkey(&ops, &coll.owner())?;
     // F2 (ADR-039): the AUTHORITATIVE encryption mode is the SIGNED, monotonic op-log — NOT
     // the unsigned collection flag a relay could flip to `none`. Once it asserts E2e the key
     // is derived; the seal path (gated on the resulting `content_keys` entry) stays
@@ -4514,18 +4503,13 @@ pub(crate) fn plan_reactive_member_rewraps(
     if merged.encryption() != Encryption::E2e {
         return Vec::new();
     }
-    // The genesis owner pubkey anchors the derive (drives find_wrapped_content_key); fall
-    // back to my own key if the op-log has no genesis (legacy/owned-without-oplog).
-    let anchor = merged
-        .oplog_ops(kb_id)
-        .iter()
-        .find(|o| {
-            o.op.prev_hash.is_empty()
-                && o.op.action == MembershipAction::Admit
-                && o.op.subject == o.op.author
-        })
-        .map(|o| o.author_pubkey)
-        .unwrap_or_else(|| owner.public().to_bytes());
+    // The owner's genesis anchors the derive (drives find_wrapped_content_key); fall back
+    // to my own key if the op-log has none (legacy/owned-without-oplog). The owner is
+    // read from the replica I already hold, never from the inbound delta, and a foreign
+    // genesis-shaped record never anchors (#573).
+    let anchor =
+        mae_sync::membership::owner_anchor_pubkey(&merged.oplog_ops(kb_id), &base_coll.owner())
+            .unwrap_or_else(|| owner.public().to_bytes());
     // I must currently speak for the owner to re-wrap: the genesis owner, ANY cross-signed
     // rotation successor (ADR-040 — after the owner itself rotates, the collection's meta
     // `owner()` still points at the GENESIS fingerprint, so a bare `owner() == owner_fp` check

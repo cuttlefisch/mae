@@ -1111,6 +1111,15 @@ mae-daemon authorize mae-ed25519 <peer-daemon-pubkey> peerB   # trust the peer d
 
 A full-process two-daemon convergence test is CI-gated: `scripts/collab-p2p-mesh-e2e.sh`.
 
+### Upgrading: an E2E flag without a signed switch
+
+Only the owner's signed switch makes a KB E2E (ADR-039 D2). A KB whose E2E flag was set without
+one cannot be replicated to a **fresh** mesh replica: the replica refuses the flag
+(`signature_required`) and the session ends. To repair it, the owner runs the switch again from
+the editor (`:kb-set-encryption <kb> e2e`, one-way as before). Running it on an already-flagged KB
+is allowed and writes what is missing: the owner's genesis, if the log has none, and the signed
+`SetEncryption`.
+
 ---
 
 ## 4. Persistence, WAL & at-rest

@@ -223,6 +223,14 @@ and latch, and A's genesis and admits, where B had no genesis of its own, became
   from one, preferring the roots the collection's owner signed. An op chained onto a tip outside
   that chain (a member's self-`Rebind` on a log that had no genesis, a record that does not verify,
   another KB's op) would be orphaned: `causal_order` walks only from the genesis.
+- **A1.3 — One rule for seeding a genesis.** Every writer that seeds one (the owner's switch, the
+  daemon's signed membership changes and renames, a fresh mesh share) does so when the log holds no
+  genesis the owner signed, not only when the log is empty, and writes it as a root
+  (`KbCollectionDoc::seed_owner_genesis`). Ops signed before it on a log with no genesis stay
+  unreachable from it: on a KB where the log then governs, those members are admitted again. Every
+  reader that picks the root from the log itself (`owner_anchor_pubkey`) takes the one the owner
+  signed, never the first genesis-shaped record. One exception: a rename seeds only a log with no
+  genesis at all, and on a log rooted by another key it is refused with nothing written.
 - **What is not changed.** The owner-anchored `SetEncryption` latch (ADR-039 D2) still needs no
   causal position: the signature and the signed KB id bind it to its owner and its KB, and
   requiring reachability from the genesis would let any appender orphan the owner's switch. A
@@ -231,4 +239,6 @@ and latch, and A's genesis and admits, where B had no genesis of its own, became
   preference for the owner's root closes it wherever the owner has signed one.
 
 Tests: `shared/sync/src/kb/tests/collection_kb_scope_tests.rs`; the daemon's
-`doc_store_e2e_switch_signed_tests.rs` and `collab_handler_rebind_gate_tests.rs`.
+`doc_store_e2e_switch_signed_tests.rs`, `collab_handler_rebind_gate_tests.rs` and
+`collab_handler_transport_oplog_tests.rs`; the editor's `collab_bridge_e2e_derive_encrypt_tests.rs`
+and `collab_bridge_e2e_rotation_tests.rs`.

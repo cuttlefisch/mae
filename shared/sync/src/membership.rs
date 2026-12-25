@@ -1043,6 +1043,13 @@ pub fn has_anchored_genesis(ops: &[SignedMembershipOp], anchor_owner_pubkey: &[u
     anchored_genesis(&crypto_valid(ops), anchor_owner_pubkey).is_some()
 }
 
+/// Whether the log holds a genesis at all: a crypto-valid self-admit with no
+/// predecessor, by any key. It names no authority (see [`owner_anchor_pubkey`]
+/// for that); a writer uses it to decide whether a log is still unrooted.
+pub fn has_genesis(ops: &[SignedMembershipOp]) -> bool {
+    crypto_valid(ops).iter().any(|o| is_genesis_shaped(o))
+}
+
 /// Derive the KB's active [`Governance`] from the signed op-log (ADR-026 §A4).
 /// Owner-rooted + deterministic: the **latest** crypto-valid `SetGovernance` op
 /// authored by the anchored owner, in causal order, wins; absent/unparseable ⇒
@@ -1320,28 +1327,25 @@ pub fn had_full_replication_window(
     Some(earlier.contains(&ReplicationPolicy::Full))
 }
 
-/// As [`had_full_replication_window`], but resolves the anchor from the op-log's
-/// own self-consistent genesis (the first crypto-valid, empty-`prev_hash` self-
-/// Admit) instead of requiring the caller to already know it externally.
+/// As [`had_full_replication_window`], but resolves the anchor from the genesis
+/// `owner_fp` (the collection's declared owner) signed, via
+/// [`owner_anchor_pubkey`], instead of requiring the caller to know the key.
 /// Appropriate ONLY for a client reading its own locally-held collection replica
-/// for a KB it owns — a soft, informational owner-facing UI signal, not an
-/// access-control decision. Every other caller in this module threads a securely
-/// pre-established anchor (from the daemon's own `kb_anchor` record) specifically
-/// to defend against a malicious relay's forged second genesis; this convenience
-/// wrapper deliberately skips that defense because the caller IS the genesis
-/// author reading their own trusted local state, not a peer relying on a relay.
+/// — a soft, informational owner-facing UI signal, not an access-control
+/// decision, since the owner fingerprint comes from the collection itself. Every
+/// other caller in this module threads a securely pre-established anchor (from
+/// the daemon's own `kb_anchor` record).
 pub fn had_full_replication_window_self_anchored(
     ops: &[SignedMembershipOp],
+    owner_fp: &str,
     principal: &str,
 ) -> Option<bool> {
-    let crypto = crypto_valid(ops);
-    let genesis = crypto.iter().find(|o| is_genesis_shaped(o))?;
-    let anchor = genesis.author_pubkey;
+    let anchor = owner_anchor_pubkey(ops, owner_fp)?;
     had_full_replication_window(ops, &anchor, principal)
 }
 
-/// A principal's **current** replication policy, from the op-log's own
-/// self-consistent genesis.
+/// A principal's **current** replication policy, from the genesis the
+/// collection's declared owner signed.
 ///
 /// The introspection counterpart to [`had_full_replication_window_self_anchored`],
 /// and it exists because ADR-067's whole policy axis was **invisible** in the
@@ -1363,11 +1367,10 @@ pub fn had_full_replication_window_self_anchored(
 /// `Some(ReplicationPolicy::Full)`, which is a policy the log actually states.
 pub fn current_replication_self_anchored(
     ops: &[SignedMembershipOp],
+    owner_fp: &str,
     principal: &str,
 ) -> Option<ReplicationPolicy> {
-    let crypto = crypto_valid(ops);
-    let genesis = crypto.iter().find(|o| is_genesis_shaped(o))?;
-    let anchor = genesis.author_pubkey;
+    let anchor = owner_anchor_pubkey(ops, owner_fp)?;
     replication_history(ops, &anchor, principal).last().copied()
 }
 
@@ -2521,6 +2524,44 @@ mod tests {
             owner_anchor_pubkey(&ops, &owner.fp),
             None,
             "an attacker-authored genesis must not anchor the owner's KB"
+        );
+    }
+
+    /// A foreign genesis-shaped record ordered before the owner's never decides
+    /// what the self-anchored replication readers report.
+    #[test]
+    fn self_anchored_replication_readers_skip_a_foreign_root() {
+        let (owner, bob, mallory) = (id(1), id(2), id(3));
+        let g = genesis(&owner);
+        let admit = make(
+            &owner,
+            MembershipAction::Admit,
+            &bob.fp,
+            Some(Role::Editor),
+            false,
+            None,
+            &g.chain_hash(),
+        );
+        let mut restrict = make(
+            &owner,
+            MembershipAction::SetRole,
+            &bob.fp,
+            Some(Role::Viewer),
+            false,
+            None,
+            &admit.chain_hash(),
+        );
+        restrict.op.replication = ReplicationPolicy::QueryOnly;
+        restrict.sig = restrict.op.sign(&owner.secret);
+        let ops = vec![genesis(&mallory), g, admit, restrict];
+
+        assert_eq!(
+            current_replication_self_anchored(&ops, &owner.fp, &bob.fp),
+            Some(ReplicationPolicy::QueryOnly)
+        );
+        assert_eq!(
+            had_full_replication_window_self_anchored(&ops, &owner.fp, &bob.fp),
+            Some(true)
         );
     }
 

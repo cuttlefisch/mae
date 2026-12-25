@@ -423,3 +423,67 @@ fn receive_passthrough_without_key_and_idempotent_with_key() {
         "a duplicated op-set update materializes its op exactly once"
     );
 }
+
+/// Append `planter`'s own genesis-shaped self-admit (no predecessor) to `coll`,
+/// as anyone able to write the collection directly can. Returns its hash.
+pub(super) fn plant_genesis(
+    coll: &mut mae_sync::kb::KbCollectionDoc,
+    kb_id: &str,
+    planter: &mae_mcp::identity::Identity,
+) -> String {
+    let fp = planter.fingerprint();
+    let mut g = coll.build_membership_op(
+        kb_id,
+        mae_sync::membership::MembershipAction::Admit,
+        &fp,
+        Some(mae_sync::kb::Role::Owner),
+        true,
+        &fp,
+        0,
+        None,
+        0,
+    );
+    g.prev_hash = String::new();
+    let sig = g.sign(&planter.secret_bytes());
+    coll.append_signed_op(&g, &sig, &planter.public().to_bytes());
+    g.chain_hash(&sig)
+}
+
+/// Foreign genesis-shaped records beside the owner's, appended before or after
+/// it, never change which root the content key is derived under.
+#[test]
+fn derive_kb_content_key_is_unmoved_by_foreign_genesis_records() {
+    use mae_mcp::identity::Identity;
+    use mae_sync::content_crypto::ContentKey;
+    use mae_sync::kb::KbCollectionDoc;
+
+    let owner = Identity::generate("owner");
+    let member = Identity::generate("member");
+    let key = ContentKey::generate();
+    let clean = build_e2e_collection("kb1", &owner, &[&member], &key, true);
+
+    for round in 0..16 {
+        for owner_first in [true, false] {
+            let mut coll = if owner_first {
+                KbCollectionDoc::from_bytes(&clean).unwrap()
+            } else {
+                KbCollectionDoc::new_owned("kb1", &owner.fingerprint(), "owner")
+            };
+            for _ in 0..4 {
+                plant_genesis(&mut coll, "kb1", &Identity::generate("planter"));
+            }
+            if !owner_first {
+                // The owner's records, replayed after the planted ones.
+                let owners = KbCollectionDoc::from_bytes(&clean).unwrap();
+                for o in owners.oplog_ops("kb1") {
+                    coll.append_signed_op(&o.op, &o.sig, &o.author_pubkey);
+                }
+            }
+            assert_eq!(
+                derive_kb_content_key("kb1", &coll.encode_state(), &member).map(|k| *k.as_bytes()),
+                Some(*key.as_bytes()),
+                "round {round}, owner first {owner_first}: the key derives from the owner's root"
+            );
+        }
+    }
+}

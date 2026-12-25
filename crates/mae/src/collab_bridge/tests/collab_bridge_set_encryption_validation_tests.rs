@@ -8,7 +8,8 @@
 //! inline in `run_collab_task`'s match arms with no extractable pure-function seam.
 
 use super::collab_bridge_write_failure_tests::{
-    connect_client, owned_e2e_collection_state, recv_until, spawn_fake_daemon,
+    connect_client, owned_e2e_collection_state, recv_until, spawn_capturing_daemon,
+    spawn_fake_daemon,
 };
 use super::*;
 use mae_mcp::identity::Identity;
@@ -86,4 +87,60 @@ async fn non_owner_set_encryption_reports_a_visible_error() {
         }
         other => panic!("expected CollabEvent::Error, got {other:?}"),
     }
+}
+
+/// Re-running the switch on a KB whose flag is already set but whose log holds
+/// no owner-signed switch is allowed, and ships the genesis and the switch: the
+/// repair for such a KB.
+#[tokio::test]
+async fn rerunning_the_switch_on_a_flagged_kb_ships_the_genesis_and_the_switch() {
+    use mae_sync::kb::{Encryption, KbCollectionDoc};
+    use mae_sync::membership::{derive_encryption, has_anchored_genesis};
+
+    let client_id = Identity::generate("client");
+    let server_id = Identity::generate("daemon");
+    let (client_pub, server_pub) = (client_id.public(), server_id.public());
+    let owner_pubkey = client_pub.to_bytes();
+
+    let mut flagged = KbCollectionDoc::new_owned("kb-flagged", &client_id.fingerprint(), "owner");
+    flagged.set_encryption(Encryption::E2e);
+    let base = flagged.encode_state();
+
+    let (seen_tx, mut seen_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (addr, _hangup_tx, _daemon_handle) =
+        spawn_capturing_daemon(server_id, client_pub, Some(seen_tx)).await;
+    let (cmd_tx, _evt_rx) = connect_client(addr, client_id, server_pub).await;
+    cmd_tx
+        .send(CollabCommand::KbSetEncryption {
+            kb_id: "kb-flagged".to_string(),
+            mode: "e2e".to_string(),
+            collection_state: base.clone(),
+            node_states: Vec::new(),
+        })
+        .await
+        .unwrap();
+
+    let update = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = seen_rx.recv().await.expect("daemon closed early");
+            let msg: serde_json::Value = serde_json::from_str(&text).unwrap();
+            if msg["method"] == "kb/collection_op" {
+                return msg["params"]["update"].as_str().unwrap().to_string();
+            }
+        }
+    })
+    .await
+    .expect("the switch must be shipped as a collection op");
+
+    let mut replica = KbCollectionDoc::from_bytes(&base).unwrap();
+    replica
+        .apply_update(&mae_sync::encoding::base64_to_update(&update).unwrap())
+        .unwrap();
+    let ops = replica.oplog_ops("kb-flagged");
+    assert!(has_anchored_genesis(&ops, &owner_pubkey), "the genesis");
+    assert_eq!(
+        derive_encryption(&ops, &owner_pubkey),
+        Encryption::E2e,
+        "the owner's signed switch"
+    );
 }

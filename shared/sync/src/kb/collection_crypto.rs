@@ -32,34 +32,16 @@ impl KbCollectionDoc {
         now: u64,
     ) -> Vec<u8> {
         let sv = self.state_vector();
-        // Genesis self-admit (anchor) carrying the owner's wrapped key — only if the
-        // KB has none its owner signed. Not "only if the log is empty": a member's
-        // own self-`Rebind` appended to a KB with no genesis leaves a log with ops
-        // and no root, and the switch below counts only under a genesis
-        // (`derive_encryption`), so skipping it there would leave the owner a KB it
-        // can never switch (#1111 review). A rotated owner's KB keeps its
-        // original genesis (the collection's owner is still that one).
-        let ops = self.oplog_ops(kb_id);
-        let unrooted = crate::membership::owner_anchor_pubkey(&ops, owner_fp).is_none()
-            && crate::membership::owner_anchor_pubkey(&ops, &self.owner()).is_none();
-        if unrooted {
-            let mut g = self.build_membership_op(
-                kb_id,
-                MembershipAction::Admit,
-                owner_fp,
-                Some(Role::Owner),
-                true,
-                owner_fp,
-                now,
-                None,
-                0,
-            );
-            // A root, whatever the log already holds.
-            g.prev_hash = String::new();
-            g.wrapped_key = Some(self_wrapped_key);
-            let sig = g.sign(owner_secret);
-            self.append_signed_op(&g, &sig, owner_pubkey);
-        }
+        // Genesis self-admit (anchor) carrying the owner's wrapped key, only if
+        // the KB has none its owner signed: the switch below counts only under
+        // a genesis (`derive_encryption`).
+        self.seed_owner_genesis(
+            kb_id,
+            owner_secret,
+            owner_pubkey,
+            Some(self_wrapped_key),
+            now,
+        );
         // Signed SetEncryption(e2e); `build_membership_op` chains it onto the current head.
         let se = self.build_membership_op(
             kb_id,
@@ -80,6 +62,47 @@ impl KbCollectionDoc {
         let sv_d = yrs::StateVector::decode_v1(&sv).unwrap_or_default();
         let txn = self.doc.transact();
         txn.encode_state_as_update_v1(&sv_d)
+    }
+
+    /// Append `owner_secret`'s genesis self-admit to `kb_id`'s log unless the
+    /// log already holds one signed by that key or by the collection's owner (a
+    /// rotated owner's KB keeps its original genesis). `None` when it does.
+    /// The one rule for every writer that seeds a genesis.
+    ///
+    /// Not "only if the log is empty": a member's own self-`Rebind` appended to
+    /// a KB with no genesis leaves a log with ops and no root, and nothing the
+    /// owner signs afterwards derives without one (#1111 review). The genesis
+    /// is a root (no `prev_hash`) whatever the log already holds.
+    pub fn seed_owner_genesis(
+        &mut self,
+        kb_id: &str,
+        owner_secret: &[u8; 32],
+        owner_pubkey: &[u8; 32],
+        wrapped_key: Option<Vec<u8>>,
+        now: u64,
+    ) -> Option<Vec<u8>> {
+        let owner_fp = crate::membership::fingerprint_of(owner_pubkey);
+        let ops = self.oplog_ops(kb_id);
+        if crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()
+            || crate::membership::owner_anchor_pubkey(&ops, &self.owner()).is_some()
+        {
+            return None;
+        }
+        let mut g = self.build_membership_op(
+            kb_id,
+            MembershipAction::Admit,
+            &owner_fp,
+            Some(Role::Owner),
+            true,
+            &owner_fp,
+            now,
+            None,
+            0,
+        );
+        g.prev_hash = String::new();
+        g.wrapped_key = wrapped_key;
+        let sig = g.sign(owner_secret);
+        Some(self.append_signed_op(&g, &sig, owner_pubkey))
     }
 
     /// ADR-038: author a signed `Admit` of `subject` at `role`, carrying the content key

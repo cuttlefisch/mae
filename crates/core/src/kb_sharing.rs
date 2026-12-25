@@ -271,10 +271,12 @@ pub fn build_snapshot(collab: &CollabState) -> KbSharingSnapshot {
                         residual_replica_risk:
                             mae_sync::membership::had_full_replication_window_self_anchored(
                                 &oplog_ops,
+                                &coll.owner(),
                                 &m.fingerprint,
                             ),
                         replication: mae_sync::membership::current_replication_self_anchored(
                             &oplog_ops,
+                            &coll.owner(),
                             &m.fingerprint,
                         )
                         .map(|r| r.as_str().to_string()),

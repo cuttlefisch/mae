@@ -24,7 +24,7 @@ b111e80290f85becf719ff30be11d2d2d7766060135cfbc148ca5d5bf2012bd0  concept:adr-02
 9acbdff30b38292acfad2f213722e70472ffa285a5ac9b88e7f1818925b869e7  concept:adr-023-secure-write-access-for-membership-gated-kbs-epoch-fenced-rebase
 651217f1615abf8858ddfd7750bac2f54328d105507bf9c5e2225066ae83a970  concept:adr-024-notification-attention-bus
 2a80b018bcf8f832f31f33221948d314774e543cc6a65b04e8a35d53f88af13b  concept:adr-025-p2p-daemon-mesh-transport-iroh
-252039f73f7f1ea88e1fa31714df18e2401a2b366a19a81116bb09b02deabc34  concept:adr-026-peer-verifiable-kb-integrity-signed-membership-op-log-derived-validity
+86f1356207428df69566fc1ae446e50bbfb6e80708908911a06096c30c3caf8d  concept:adr-026-peer-verifiable-kb-integrity-signed-membership-op-log-derived-validity
 96c4c7731dfb8441f420b787e44933f5ba12053094c55baeb18ad86562dffab5  concept:adr-027-collaboration-p2p-observability
 fbf9fc300416195381cf9b8393d3e11aced3ea8c0422f8279ff2dcbe20281986  concept:adr-028-kb-data-lifecycle-signed-membership-checkpoints-compaction-rotation-backup-rollback
 f8303e55b53b6cad016525f8567f5ce67296092a12a0561ca1e7ef578d074cbc  concept:adr-029-kb-source-of-truth-crdt-cozodb-derived-projection

@@ -1109,25 +1109,17 @@ async fn establish_p2p_share(
         // peer-verifiable and not E2E-capable (`derive_valid_members` / `find_wrapped_content_key`
         // have no anchor). Closes the #237 p2p-no-genesis gap. `to_collection` / `new` produce an
         // empty op-log, so this always fires on a fresh share.
-        if coll.oplog_head(kb_id).is_none() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let g = coll.build_membership_op(
-                kb_id,
-                mae_sync::membership::MembershipAction::Admit,
-                &owner_fp,
-                Some(mae_sync::kb::Role::Owner),
-                true,
-                &owner_fp,
-                now,
-                None,
-                0,
-            );
-            let gsig = g.sign(&owner.secret_bytes());
-            coll.append_signed_op(&g, &gsig, &owner.public().to_bytes());
-        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        coll.seed_owner_genesis(
+            kb_id,
+            &owner.secret_bytes(),
+            &owner.public().to_bytes(),
+            None,
+            now,
+        );
         doc_store
             .share_doc(&collection_doc, &coll.encode_state(), CONTROL_SOCKET)
             .await
