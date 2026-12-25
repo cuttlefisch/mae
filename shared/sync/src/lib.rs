@@ -5,6 +5,7 @@
 //! between yrs YText and ropey Rope for rendering.
 
 pub mod awareness;
+pub mod collection_paging;
 /// ADR-037 content crypto. It lives in mae-crypto (no I/O, builds for wasm32)
 /// so the browser runs the same code; this path is kept for every caller.
 pub use mae_crypto::content_crypto;

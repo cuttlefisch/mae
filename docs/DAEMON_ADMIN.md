@@ -846,7 +846,10 @@ A whole KB moves in pages (ADR-022 Amendment 1), because no single message can b
   `max_message_bytes`, and adds `"next_after": "<node id>"` while nodes remain; the client repeats
   the join with `"after"` set to it, sending the same `node_svs`, until a reply has none. A node is
   subscribed when its page is served. Without `paged` (an older client) the reply carries every node,
-  as before.
+  as before. A client that also sends `"collection_paged": true` receives the collection state once,
+  after the nodes, as `collection_part` byte ranges named by their SHA-256 (with `collection_more`
+  while more follow), instead of whole on every page, so a KB whose collection state alone is over a
+  session's reply bound can still be joined (ADR-022 Amendment 2). The editor sends it.
 - **`kb/share` takes node batches**: each request carries the full `collection_state` and some of the
   node states; the daemon keeps the collection from the first and merges each node.
 - **`initialize` reports the limits** as `result.limits.{max_frame_bytes, max_outbound_bytes}`, so a
@@ -998,7 +1001,9 @@ mae-daemon token mint --config daemon.toml --sub 'SHA256:â€¦member-fingerprintâ€
 - **Limits.** A frame over `ws_max_frame_bytes` closes `1009`. A reply over `ws_max_outbound_bytes`
   closes `1011` with reason `response_too_large`; by default that bound holds one document at
   `max_document_size_bytes` as base64 plus 1 MiB (15,029,592 at the stock 10 MB), never less than
-  10 MiB, and `session/hello` advertises it as `limits.max_outbound_bytes`. `ws_max_open_docs` counts units: a
+  10 MiB, and `session/hello` advertises it as `limits.max_outbound_bytes`. Below the size of a KB's
+  collection state, that KB can be joined only by a client that asks for the collection in parts
+  (`collection_paged`); any other client's join closes `1011`. `ws_max_open_docs` counts units: a
   joined KB is one unit however many nodes it has, and any other document is one. A session at the
   cap is refused a request opening a new unit (`too_many_open_docs`). A client that stops reading for
   5 s is dropped. If an update for a document does not fit a session's event queue, that document
