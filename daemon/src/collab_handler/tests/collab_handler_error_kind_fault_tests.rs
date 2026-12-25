@@ -167,9 +167,20 @@ impl StorageBackend for ArmedBackend {
             }
         }
         if doc.starts_with("kbn:") {
+            // Take one if any remain. An explicit compare-and-swap loop:
+            // `fetch_update` is deprecated on current Rust and its replacement
+            // is newer than the MSRV (as in conn_limit.rs).
             let take = |n: &std::sync::atomic::AtomicUsize| {
-                n.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                    .is_ok()
+                let mut cur = n.load(Ordering::SeqCst);
+                loop {
+                    let Some(next) = cur.checked_sub(1) else {
+                        return false;
+                    };
+                    match n.compare_exchange_weak(cur, next, Ordering::SeqCst, Ordering::SeqCst) {
+                        Ok(_) => return true,
+                        Err(seen) => cur = seen,
+                    }
+                }
             };
             if !take(&self.kbn_exists_passes) && take(&self.kbn_exists_failures) {
                 return Err(StorageError::Io("simulated lookup failure".to_string()));
