@@ -53,6 +53,8 @@ use tokio::io::{split as io_split, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
+use mae_mcp::socket_owner;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 type LogHandle = Option<Arc<Mutex<std::fs::File>>>;
@@ -75,14 +77,23 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Scan /tmp/mae-*.sock for a socket whose PID is still alive.
 /// Returns the most recently modified match.
 fn discover_socket() -> Option<String> {
-    let tmp = std::path::Path::new("/tmp");
+    discover_socket_in(std::path::Path::new("/tmp"))
+}
+
+/// [`discover_socket`] over `dir`, so tests never touch the real `/tmp`.
+fn discover_socket_in(dir: &std::path::Path) -> Option<String> {
     let mut candidates: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
 
-    let entries = std::fs::read_dir(tmp).ok()?;
+    let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         if !name_str.starts_with("mae-") || !name_str.ends_with(".sock") {
+            continue;
+        }
+        // @ai-caution: [security] /tmp is shared: another account can create a
+        // newer `mae-<pid>.sock`, and it would receive our tool traffic.
+        if !socket_owner::is_owned_entry(&entry.path(), socket_owner::current_uid()) {
             continue;
         }
         // Extract PID and check if alive.
@@ -755,6 +766,31 @@ mod tests {
         assert!(
             !closed,
             "must return false once backoff elapses with the channel still open"
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod discovery_owner_tests {
+    use super::discover_socket_in;
+
+    #[test]
+    fn a_newer_symlink_planted_as_a_socket_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let pid = std::process::id();
+        let ours = dir.path().join(format!("mae-{pid}.sock"));
+        std::os::unix::net::UnixListener::bind(&ours).unwrap();
+        // The link's own mtime is the newest, and its name carries a live pid.
+        let target = elsewhere.path().join("other.sock");
+        std::os::unix::net::UnixListener::bind(&target).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let planted = dir.path().join(format!("mae-0{pid}.sock"));
+        std::os::unix::fs::symlink(&target, &planted).unwrap();
+
+        assert_eq!(
+            discover_socket_in(dir.path()),
+            Some(ours.to_string_lossy().to_string())
         );
     }
 }

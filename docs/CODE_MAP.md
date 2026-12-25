@@ -475,6 +475,7 @@ Source: `shared/mcp/src/lib.rs`
 | `protocol` | mod |
 | `ready` | mod |
 | `session` | mod |
+| `socket_owner` | mod |
 | `tls` | mod |
 | `MAX_MESSAGE_SIZE` | const |
 | `MAX_DAEMON_RESPONSE_SIZE` | const |

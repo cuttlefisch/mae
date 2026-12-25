@@ -55,6 +55,7 @@ pub mod local_ipc;
 pub mod protocol;
 pub mod ready;
 pub mod session;
+pub mod socket_owner;
 pub mod tls;
 
 use std::path::{Path, PathBuf};
@@ -242,12 +243,6 @@ impl McpServer {
     /// session and tokio task. Content-Length framing is used for responses;
     /// reads auto-detect Content-Length vs line-based framing.
     pub async fn run(self, tool_definitions: Vec<ToolInfo>) {
-        // Clean up stale socket file (Unix only -- a Windows named pipe has no
-        // filesystem entry to remove; `local_ipc::LocalListener::bind` needs no
-        // pre-cleanup step there).
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.socket_path);
-
         let mut listener = match local_ipc::LocalListener::bind(&self.socket_path) {
             Ok(l) => l,
             Err(e) => {
@@ -297,7 +292,9 @@ impl Drop for McpServer {
         // Unix only -- a Windows named pipe has no filesystem entry to remove; the
         // pipe namespace is cleaned up automatically when the last handle closes.
         #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.socket_path);
+        if socket_owner::is_owned_entry(&self.socket_path, socket_owner::current_uid()) {
+            let _ = std::fs::remove_file(&self.socket_path);
+        }
     }
 }
 

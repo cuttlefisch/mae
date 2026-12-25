@@ -15,6 +15,7 @@ use anyhow::{bail, Context, Result};
 use mae_mcp::auth::{AuthProvider, PskAuth};
 use mae_mcp::local_ipc::LocalStream;
 use mae_mcp::protocol::{JsonRpcRequest, JsonRpcResponse, ToolInfo};
+use mae_mcp::socket_owner;
 use tokio::io::{BufReader, ReadHalf, WriteHalf};
 #[cfg(all(test, unix))]
 use tokio::net::UnixStream;
@@ -97,11 +98,22 @@ fn discover_connection_in_with(
         let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
             continue;
         };
+        // @ai-caution: [security] /tmp is shared: only this user's own sockets
+        // and PSK files may receive the handshake and tool traffic.
+        let me = socket_owner::current_uid();
+        if !socket_owner::is_owned_entry(&path, me) {
+            continue;
+        }
 
         if let Some(pid_str) = rest.strip_suffix("-agent.sock") {
             if let Ok(pid) = pid_str.parse::<u32>() {
                 if is_alive(pid) {
                     let psk_path = base.join(format!("mae-{pid}.psk"));
+                    if psk_path.symlink_metadata().is_ok()
+                        && !socket_owner::is_private_file(&psk_path, me)
+                    {
+                        continue;
+                    }
                     let is_newer = agent_candidate.as_ref().is_none_or(|(t, ..)| modified > *t);
                     if is_newer {
                         agent_candidate = Some((modified, path.clone(), psk_path));
@@ -354,7 +366,8 @@ mod tests {
         let pid = std::process::id();
         std::fs::write(dir.path().join(format!("mae-{pid}.sock")), b"").unwrap();
         std::fs::write(dir.path().join(format!("mae-{pid}-agent.sock")), b"").unwrap();
-        std::fs::write(dir.path().join(format!("mae-{pid}.psk")), b"secret").unwrap();
+        mae_mcp::keystore::write_secure(&dir.path().join(format!("mae-{pid}.psk")), "secret")
+            .unwrap();
 
         let (sock, psk) = discover_connection_in(dir.path()).expect("should find agent socket");
         assert_eq!(sock, dir.path().join(format!("mae-{pid}-agent.sock")));
@@ -448,6 +461,51 @@ mod tests {
                 "newer other-pid socket should win over the older own-pid socket"
             );
         }
+    }
+
+    /// The PSK fixtures a client must not use: each leaves only the plain
+    /// socket eligible.
+    #[cfg(unix)]
+    #[test]
+    fn discover_connection_in_refuses_an_exposed_or_symlinked_psk() {
+        use std::os::unix::fs::PermissionsExt;
+        let pid = std::process::id();
+        for symlinked in [false, true] {
+            let dir = tempdir().unwrap();
+            let plain = dir.path().join(format!("mae-{pid}.sock"));
+            std::fs::write(&plain, b"").unwrap();
+            std::fs::write(dir.path().join(format!("mae-{pid}-agent.sock")), b"").unwrap();
+            let psk = dir.path().join(format!("mae-{pid}.psk"));
+            if symlinked {
+                let target = dir.path().join("target");
+                mae_mcp::keystore::write_secure(&target, "secret").unwrap();
+                std::os::unix::fs::symlink(&target, &psk).unwrap();
+            } else {
+                std::fs::write(&psk, b"secret").unwrap();
+                std::fs::set_permissions(&psk, std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
+
+            assert_eq!(
+                discover_connection_in(dir.path()),
+                Some((plain, None)),
+                "symlinked={symlinked}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_connection_in_skips_a_symlink_planted_as_a_socket() {
+        let dir = tempdir().unwrap();
+        let elsewhere = tempdir().unwrap();
+        let pid = std::process::id();
+        let target = elsewhere.path().join("other.sock");
+        std::fs::write(&target, b"").unwrap();
+        for name in [format!("mae-{pid}.sock"), format!("mae-{pid}-agent.sock")] {
+            std::os::unix::fs::symlink(&target, dir.path().join(name)).unwrap();
+        }
+
+        assert_eq!(discover_connection_in(dir.path()), None);
     }
 
     // ---- real transport, faked in-process (no real filesystem socket) ----

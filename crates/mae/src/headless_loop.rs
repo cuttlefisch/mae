@@ -163,8 +163,10 @@ async fn claim_stable_socket_at(path: std::path::PathBuf) -> io::Result<StableSo
             // extends the existing `cleanup_stale_mcp_sockets` philosophy to
             // this convention. `remove_file` is a harmless no-op error on
             // Windows (a named pipe isn't a filesystem entry); the result is
-            // already ignored.
-            let _ = std::fs::remove_file(&path);
+            // already ignored. Another account's file is left for `bind` to refuse.
+            if mae_mcp::socket_owner::is_owned_entry(&path, mae_mcp::socket_owner::current_uid()) {
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
     Ok(StableSocketClaim::Claimed(path))

@@ -1108,7 +1108,7 @@ fn main() -> io::Result<()> {
             let agent_socket_path = format!("/tmp/mae-{}-agent.sock", std::process::id());
             let psk_path = format!("/tmp/mae-{}.psk", std::process::id());
             let psk = mae_mcp::auth::generate_psk();
-            match mae_mcp::keystore::write_secure(std::path::Path::new(&psk_path), &psk) {
+            match mae_mcp::socket_owner::write_psk(std::path::Path::new(&psk_path), &psk) {
                 Ok(()) => {
                     let mut agent_server = mae_mcp::McpServer::new(
                         &agent_socket_path,

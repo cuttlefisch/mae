@@ -121,7 +121,9 @@ The legacy v0.6 fallbacks that loaded a bare `init.scm` or `scheme/init.scm` fro
 
 **No filesystem sandboxing** — The AI agent can read and write any file the user's process can access. There is no seccomp, landlock, or container-based isolation. If you run MAE with untrusted AI prompts or org files, run it inside a container (see below).
 
-**MCP socket** — The Unix socket at `/tmp/mae-{PID}.sock` is protected by filesystem permissions only. Any process running as the same user can connect. There is no per-client authentication or token-based auth.
+**MCP socket** — The Unix socket at `/tmp/mae-{PID}.sock` is protected by filesystem permissions only. Any process running as the same user can connect. There is no per-client authentication or token-based auth on it; a second socket (`/tmp/mae-{PID}-agent.sock`) additionally requires the per-process PSK in `/tmp/mae-{PID}.psk`.
+
+Because `/tmp` is shared between accounts, the sockets and the PSK file are created owner-only (0600), and `mae-mcp-shim`, `mae-agent` and the editor's startup cleanup act only on entries the current user owns, never on a symlink; `mae-agent` also refuses a PSK file that group or others can access. A socket named explicitly (`MAE_MCP_SOCKET`, `--socket`) is used as given.
 
 **Shell blocklist is bypassable** — The blocklist uses simple substring matching. Commands chained with `&&`, `||`, or `;` after the blocked pattern, or commands using variable expansion, can bypass it. This is by design — the blocklist catches accidental catastrophic commands, not adversarial input.
 
