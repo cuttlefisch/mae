@@ -126,20 +126,31 @@ pub fn kb_share_request(
 /// so an older daemon (or a first-ever join with no local nodes) still gets full
 /// state. The pairs use the canonical `{ "id", "sv" }` keys.
 /// A paged `kb/join` (ADR-022 Amendment 1 E2): [`kb_join_request`] plus
-/// `paged: true`, and `after` (the previous page's `next_after`) for every page
-/// but the first. A daemon that predates paging ignores both and answers the
-/// whole KB in one reply, with no `next_after`.
+/// `paged: true`, and `after` (the latest `next_after`) for every page but the
+/// first. A daemon that predates paging ignores both and answers the whole KB
+/// in one reply, with no `next_after`.
+///
+/// It also asks for the collection state once, in parts (Amendment 2,
+/// `collection_paged`), and names what it holds of it in `collection_from`
+/// once it holds a part. A daemon that predates that ignores both and puts
+/// the whole collection state on every page, as before.
 pub fn kb_join_page_request(
     id: u64,
     kb_id: &str,
     node_svs: &[(String, String)],
     after: Option<&str>,
+    collection_from: Option<&crate::collection_paging::CollectionCursor>,
 ) -> Value {
+    use crate::collection_paging::{COLLECTION_FROM, COLLECTION_PAGED};
     let mut req = kb_join_request(id, kb_id, node_svs);
     if let Some(p) = req.get_mut("params").and_then(|p| p.as_object_mut()) {
         p.insert("paged".to_string(), Value::Bool(true));
+        p.insert(COLLECTION_PAGED.to_string(), Value::Bool(true));
         if let Some(a) = after {
             p.insert("after".to_string(), Value::String(a.to_string()));
+        }
+        if let Some(c) = collection_from {
+            p.insert(COLLECTION_FROM.to_string(), c.to_json());
         }
     }
     req
@@ -319,11 +330,20 @@ mod paging_tests {
 
     #[test]
     fn a_page_request_is_a_join_with_paged_and_after_only_when_given() {
-        let first = kb_join_page_request(1, "k", &[], None);
+        let first = kb_join_page_request(1, "k", &[], None, None);
         assert_eq!(first["params"]["paged"], true);
+        assert_eq!(first["params"]["collection_paged"], true);
         assert!(first["params"].get("after").is_none());
-        let later = kb_join_page_request(2, "k", &[("n".into(), "sv".into())], Some("n07"));
+        assert!(first["params"].get("collection_from").is_none());
+        let cursor = crate::collection_paging::CollectionCursor {
+            digest: "ab".into(),
+            offset: 9,
+        };
+        let svs = [("n".into(), "sv".into())];
+        let later = kb_join_page_request(2, "k", &svs, Some("n07"), Some(&cursor));
         assert_eq!(later["params"]["after"], "n07");
+        assert_eq!(later["params"]["collection_from"]["digest"], "ab");
+        assert_eq!(later["params"]["collection_from"]["offset"], 9);
         assert_eq!(later["params"]["node_svs"][0]["id"], "n");
         assert_eq!(later["method"], "kb/join");
     }

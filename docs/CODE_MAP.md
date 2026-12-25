@@ -626,6 +626,7 @@ Source: `shared/sync/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `awareness` | mod |
+| `collection_paging` | mod |
 | `content_ops` | mod |
 | `encoding` | mod |
 | `kb` | mod |

@@ -20,7 +20,7 @@ cdb073131a38f8b5806d56d70ee21a0081ed927a52a3ecbe7539bafe38f5f94f  concept:adr-01
 c119e86af270c5f289a1d19014209aeef6a343407ae9a96b7f7e4a5fc7d1ff59  concept:adr-019-durable-reconstruction-capable-shared-kb-sync
 18132b8f3b9a4085b21086244832df40d5d41d99fd383f0a565bda0df18c2205  concept:adr-020-shared-kb-as-a-durable-replicated-crdt-artifact-management-ux
 b111e80290f85becf719ff30be11d2d2d7766060135cfbc148ca5d5bf2012bd0  concept:adr-021-durable-auditable-membership-policy-compliance-foundation
-3942cc4a09bf87c33b3b14aac3274dc2a0713fbdc26a53b2a1a5b0bddd8369c5  concept:adr-022-crash-safe-convergent-kb-sync-state-vector-reconcile-n-peers
+43050ef7f0fbae1644b497053176a1660a3bfe46768ab8b23a338ca5e26645fd  concept:adr-022-crash-safe-convergent-kb-sync-state-vector-reconcile-n-peers
 9acbdff30b38292acfad2f213722e70472ffa285a5ac9b88e7f1818925b869e7  concept:adr-023-secure-write-access-for-membership-gated-kbs-epoch-fenced-rebase
 651217f1615abf8858ddfd7750bac2f54328d105507bf9c5e2225066ae83a970  concept:adr-024-notification-attention-bus
 2a80b018bcf8f832f31f33221948d314774e543cc6a65b04e8a35d53f88af13b  concept:adr-025-p2p-daemon-mesh-transport-iroh

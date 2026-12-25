@@ -1584,6 +1584,10 @@
           "kind": "mod"
         },
         {
+          "name": "collection_paging",
+          "kind": "mod"
+        },
+        {
           "name": "content_ops",
           "kind": "mod"
         },

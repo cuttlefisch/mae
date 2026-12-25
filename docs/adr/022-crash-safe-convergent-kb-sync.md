@@ -3,7 +3,8 @@
 **Status:** Accepted (design). Supersedes the "kb/join SV-diff = deferred bandwidth optimization"
 framing in ADR-020 §Future Work D2 — it is not a bandwidth nicety, it is the **correctness +
 crash-safety** mechanism.
-**Amended:** Amendment 1 (2026-11-15) pages whole-KB transfers (`kb/share`, `kb/join`).
+**Amended:** Amendment 1 (2026-11-15) pages whole-KB transfers (`kb/share`, `kb/join`). Amendment 2
+(2026-12-25) sends a paged join's collection state once, in parts, to a client that asks.
 **Extends:** ADR-020 (replicated KB CRDT artifact; B-14 adopt-on-join, B-16 lineage/client_id, the
 durable pending queue).
 
@@ -210,3 +211,85 @@ past an unread body, so the session still ends; the error is what lets the clien
   byte over the derived bound is answered `request_too_large`.
 - Compatibility: a join without `paged` answers exactly today's shape.
 - Cost: a 2,000-node join stays within the default tenant budget.
+
+## Amendment 2 (2026-12-25): a paged join sends the collection state once, in parts
+
+### Why
+
+E2 has every page carry the whole collection state, and E3 covers one node but not the collection.
+A page's node budget is the reply bound less the collection state, so once the collection state alone
+is near or over the session's reply bound (a WebSocket with a low `ws_max_outbound_bytes`), every
+page is over the bound and the socket closes `1011 response_too_large` on the first one: the KB cannot
+be joined over that socket at any page size (#1010).
+
+Sending the collection only on the first page would not be enough, and would break deployed editors:
+they adopt the collection state of the **last** page, so a multi-page join would end with none, and
+a collection over the bound still fits no page. The collection is therefore cut into byte ranges, and
+a client asks for that.
+
+### F1. The client opts in
+
+A client adds `"collection_paged": true` to a `paged` join. A daemon that predates this ignores the
+field and answers as in E2, with `collection_state` on every page; a client that does not send it
+gets E2's replies unchanged, field for field. `collection_paged` without `paged` is ignored: a
+one-reply join always carries `collection_state`.
+
+### F2. The wire shape
+
+Request `params`, beside E2's `kb_id`, `paged`, `after` and `node_svs`:
+
+- `collection_paged: true`
+- `collection_from: {"digest": <hex>, "offset": <n>}`: what the client holds, the first `offset`
+  bytes of the state whose SHA-256 is `digest`. Absent until the client holds a part.
+
+Reply `result` (a full join, the opt-in honoured):
+
+- `collection_paged: true`, and no `collection_state`.
+- `nodes` and `next_after` as in E2: nodes first, in id order.
+- `collection_part: {"digest", "total", "offset", "data"}`: bytes `offset ..` of the encoded
+  collection state as read on this page, `data` in base64, `total` its whole length and `digest` its
+  lower-case hex SHA-256. It is present only once the nodes are done: on the page whose nodes end
+  (unless no room is left on it) and on every page after.
+- `collection_more: true` when more of the collection follows. On such a page `next_after` is the
+  node cursor still (the last node served, else the request's `after`), so no node is served twice.
+
+The client repeats `kb/join` while a reply has `next_after` or `collection_more`, with `after` the
+latest `next_after` received and `collection_from` its cursor. A part at offset 0 starts the state
+over; any other part must follow on from the bytes held, with the same `digest` and `total`. The join
+ends on a reply with neither field; the bytes held must then be `total` long and hash to `digest`,
+and they are the collection state, as `collection_state` was. The node-page budget no longer counts
+the collection.
+
+### F3. The daemon keeps nothing between pages
+
+Each page reads the collection afresh. A part follows on from `collection_from` only when its digest
+names the state just read and its offset is within it; otherwise it starts at 0, whether the
+collection changed between pages or the cursor is malformed. The join ends only on a page whose part
+completes the state as read on that page, so the client adopts the collection as of its last page,
+which is what E2's last page gave; a change after that read reaches it through the collection
+subscription, as with E2. This relies on an unchanged collection
+encoding to the same bytes on every read, which a test pins; a reload that re-encodes it differently
+costs one restart, not correctness.
+
+A change between pages restarts the collection, so a collection changed more often than the client
+can fetch it (`total` over the page room, in round trips) does not finish while the changes go on.
+The tenant budget bounds what that costs. A diff against the client's partial state was considered
+and rejected: yrs cannot bound a diff's size, and a diff alone cannot carry a replaced collection.
+
+### F4. Progress
+
+A page that carries no node carries at least 1 KiB of the collection, so the join progresses however
+small the bound. A page that already carries nodes and has less room than that leaves the
+collection to the next page. A single node over the bound is still E3's case.
+
+### Verification
+
+- A collection several times the bound joins in pages that each fit it, over the socket and the
+  session loop, and the parts reassemble exactly the stored state, sent once when it does not change.
+- Three members join while the owner adds members and lists and unlists nodes between their pages:
+  each ends with exactly the stored collection, no node is served twice, and a restart happened.
+- A cursor naming another state, an offset past the end, or a malformed cursor starts over at 0.
+- Parts reassemble the state at any room, and edits between pages end on the last page's state
+  (property tests); a gap, a foreign digest, an overrun or altered bytes are refused.
+- Compatibility: without `collection_paged`, every page is E2's shape with none of the new fields; an
+  editor against a daemon that predates this adopts the last page's `collection_state`.

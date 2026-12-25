@@ -24,3 +24,76 @@ filter = "test(a_sessions_reply_bound_lowers_pages_and_never_raises_them)"
 file = "daemon/src/collab_handler/kb_membership.rs"
 find = '''        let bound = doc_store.message_bound().min(reply_bound);'''
 replace = '''        let bound = doc_store.message_bound().max(reply_bound);'''
+
+# #1010 (ADR-022 Amendment 2): a client that sends `collection_paged` gets the
+# collection state once, in parts after the nodes, so a collection over the
+# session's reply bound still joins. Tests: the #1010 tests in
+# daemon/src/collab_handler/tests/collab_handler_paged_transfer_tests.rs,
+# daemon/tests/ws_session_e2e.rs, shared/sync/src/collection_paging_tests.rs
+# and crates/mae/src/collab_bridge/tests/collab_bridge_paged_transfer_tests.rs.
+
+[[mutant]]
+id = "daemon-kb-join-paging/collection-whole-on-every-page"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_collection_over_the_reply_bound_is_sent_once_in_parts_that_fit)"
+ref = "ADR-022 Amendment 2 F1: the opt-in takes the collection in parts"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''    if !page.collection_paged {'''
+replace = '''    if true {'''
+
+[[mutant]]
+id = "daemon-kb-join-paging/collection-cursor-digest-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(members_joining_while_the_collection_changes_converge_on_its_final_state)"
+ref = "ADR-022 Amendment 2 F3: a part follows on only from the state it names"
+[[mutant.edit]]
+file = "shared/sync/src/collection_paging.rs"
+find = '''        Some(c) if c.digest == digest && c.offset <= state.len() => c.offset,'''
+replace = '''        Some(c) if c.offset <= state.len() => c.offset,'''
+
+[[mutant]]
+id = "daemon-kb-join-paging/collection-cursor-unbounded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_cursor_that_does_not_match_the_state_starts_the_collection_over)"
+ref = "ADR-022 Amendment 2 F3: an offset past the end starts over"
+[[mutant.edit]]
+file = "shared/sync/src/collection_paging.rs"
+find = '''        Some(c) if c.digest == digest && c.offset <= state.len() => c.offset,'''
+replace = '''        Some(c) if c.digest == digest => c.offset,'''
+
+[[mutant]]
+id = "daemon-kb-join-paging/collection-more-drops-node-cursor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_collection_over_the_reply_bound_is_sent_once_in_parts_that_fit)"
+ref = "ADR-022 Amendment 2 F2: a collection page keeps the node cursor"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''        joined.next_after = last.map(str::to_string).or_else(|| page.after.clone());'''
+replace = '''        let _ = last;'''
+
+[[mutant]]
+id = "daemon-kb-join-paging/editor-ignores-collection-parts"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_collection_in_parts_is_reassembled_into_the_join)"
+ref = "ADR-022 Amendment 2 F2: the editor reassembles the parts"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''    if let Some(part) = result.get(cp::COLLECTION_PART) {'''
+replace = '''    if let Some(part) = None::<&serde_json::Value> {'''
+
+[[mutant]]
+id = "daemon-kb-join-paging/editor-adopts-partial-collection"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_collection_that_does_not_arrive_whole_fails_the_join)"
+ref = "ADR-022 Amendment 2 F2: a join whose collection did not arrive whole fails"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''            Err(e) => return join_failed(val, kb_id, &e.to_string()),'''
+replace = '''            Err(_) => {}'''
