@@ -380,3 +380,84 @@ fn an_ai_save_through_a_config_link_out_of_dot_mae_writes_nothing() {
         }
     }
 }
+
+/// Run `f` with the user config directory at `<home>/mae`.
+fn with_config_home<R>(f: impl FnOnce(&Path) -> R) -> R {
+    let _lock = mae_effect_sandbox::lock_env();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(home.join("mae")).unwrap();
+    let saved = std::env::var_os("XDG_CONFIG_HOME");
+    std::env::set_var("XDG_CONFIG_HOME", &home);
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&home)));
+    match saved {
+        Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+        None => std::env::remove_var("XDG_CONFIG_HOME"),
+    }
+    out.unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// An AI save of a buffer whose path detours through a missing directory is
+/// refused as config, not left to fail on the missing directory.
+#[test]
+fn an_ai_save_with_a_detour_into_config_is_refused() {
+    with_config_home(|home| {
+        for spelled in ["zz/../mae/init.scm", "a/b/../../mae/trusted-projects"] {
+            let mut editor = Editor::new();
+            let mut buf = Buffer::new();
+            buf.set_file_path(home.join(spelled));
+            buf.replace_contents("(planted)\n");
+            buf.modified = true;
+            editor.buffers.push(buf);
+            let idx = editor.buffers.len() - 1;
+            editor.ai.ai_dispatch_depth = 1;
+
+            let err = editor.save_buffer_force(idx).unwrap_err();
+
+            assert!(err.contains("MAE configuration"), "{spelled}: {err}");
+        }
+        assert!(std::fs::read_dir(home.join("mae"))
+            .unwrap()
+            .next()
+            .is_none());
+    });
+}
+
+/// `:ai-save` and `:record-save` take any path. Run by an agent they are held
+/// to the same refusal as a save; run by the human they write.
+#[test]
+fn an_agent_cannot_write_config_with_ai_save_or_record_save() {
+    with_config_home(|home| {
+        let project = home.join("proj/.mae");
+        std::fs::create_dir_all(&project).unwrap();
+        for command in ["ai-save", "record-save"] {
+            for file in [home.join("mae/init.scm"), project.join("init.scm")] {
+                std::fs::write(&file, ";; original\n").unwrap();
+                let mut editor = Editor::new();
+                editor.ensure_conversation_buffer_idx();
+                let arg = file.to_str().unwrap();
+
+                editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command(command, Some(arg)));
+
+                assert_eq!(on_disk(&file), ";; original\n", "{command} {arg}");
+                assert!(editor.status_msg.contains("Refused"), "{command}");
+
+                editor.dispatch_ex_command(command, Some(arg));
+                assert_ne!(on_disk(&file), ";; original\n", "human {command} {arg}");
+            }
+        }
+    });
+}
+
+/// `:help-edit` creates a file under the user config directory.
+#[test]
+fn an_agent_cannot_create_config_with_help_edit() {
+    with_config_home(|home| {
+        let mut editor = Editor::new();
+        editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command("help-edit", Some("planted")));
+        assert!(!home.join("mae/help/planted.org").exists());
+
+        editor.dispatch_ex_command("help-edit", Some("mine"));
+        assert!(home.join("mae/help/mine.org").exists());
+    });
+}

@@ -157,7 +157,8 @@ impl EventRecorder {
         });
         let s =
             serde_json::to_string_pretty(&json).map_err(|e| format!("serialize failed: {}", e))?;
-        std::fs::write(path, s).map_err(|e| format!("write failed: {}", e))?;
+        crate::atomic_file::write_atomic(path, |out| out.write_all(s.as_bytes()))
+            .map_err(|e| format!("write failed: {}", e))?;
         Ok(self.events.len())
     }
 

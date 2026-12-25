@@ -18,11 +18,16 @@
 //! The companion half is [`is_protected_config_path`], which keeps a write-tier agent
 //! from creating the files this module gates.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::collections::{HashSet, VecDeque};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
 /// Basename of the trust list inside the user's MAE config directory.
 const TRUST_FILE: &str = "trusted-projects";
+
+/// Dangling links expanded before a path counts as unresolvable (Linux's
+/// `MAXSYMLINKS`).
+const MAX_DANGLING_LINKS: usize = 40;
 
 /// XDG-first user config directory (`$XDG_CONFIG_HOME/mae`, else `~/.config/mae`).
 ///
@@ -46,41 +51,77 @@ pub fn trust_file_path() -> Option<PathBuf> {
     user_config_dir().map(|d| d.join(TRUST_FILE))
 }
 
-/// Resolve a path to its canonical form for comparison, tolerating non-existence.
-///
-/// Canonicalizes the deepest existing ancestor and re-joins the remainder, so a path
-/// that does not exist yet still has its symlinks and `..` components resolved. This
-/// is what makes the guard hold against `./a/../.mae/init.scm` and against a symlink
-/// pointing into the config directory — neither survives resolution.
+/// Resolve a path to its canonical form for comparison, tolerating non-existence;
+/// the path as written when it cannot be resolved.
 fn resolve(path: &Path) -> PathBuf {
-    if let Ok(c) = path.canonicalize() {
-        return c;
-    }
-    resolve_keeping_name(path)
+    try_resolve(path).unwrap_or_else(|| path.to_path_buf())
 }
 
-/// `path` with its deepest existing proper ancestor canonicalized and the rest
-/// kept as written: so a link at `path` itself is named, not followed.
-fn resolve_keeping_name(path: &Path) -> PathBuf {
-    let mut suffix: Vec<&std::ffi::OsStr> = Vec::new();
-    let mut cur = path;
-    loop {
-        match cur.parent() {
-            Some(parent) => {
-                if let Some(name) = cur.file_name() {
-                    suffix.push(name);
-                }
-                if let Ok(c) = parent.canonicalize() {
-                    let mut out = c;
-                    for part in suffix.iter().rev() {
-                        out.push(part);
-                    }
-                    return out;
-                }
-                cur = parent;
+/// Where the OS takes `path` once every missing directory on the way has been
+/// made, as a parent-creating write makes them. Component by component: what
+/// exists is canonicalized, so `..` is taken after a link is followed, a
+/// dangling link is expanded, and what is missing is kept by name until a `..`
+/// removes it. `None` when that cannot be told (a link loop, a file used as a
+/// directory, no permission to look).
+///
+/// @ai-caution: [security] Never drop a component that cannot be resolved:
+/// `missing/..` silently losing its `..` let a write reach MAE's config under a
+/// spelling the guard judged harmless.
+fn try_resolve(path: &Path) -> Option<PathBuf> {
+    if let Ok(c) = path.canonicalize() {
+        return Some(c);
+    }
+    let owned = |c: std::path::Component| PathBuf::from(c.as_os_str());
+    let mut todo: VecDeque<PathBuf> = std::path::absolute(path)
+        .ok()?
+        .components()
+        .map(owned)
+        .collect();
+    let mut out = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = todo.pop_front() {
+        match part.components().next()? {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
             }
-            None => return path.to_path_buf(),
+            Component::Prefix(_) | Component::RootDir => out.push(&part),
+            Component::Normal(_) => {
+                out.push(&part);
+                match out.canonicalize() {
+                    Ok(c) => out = c,
+                    Err(e) if e.kind() == ErrorKind::NotFound => match std::fs::read_link(&out) {
+                        // A dangling link: go on from what it names.
+                        Ok(to) => {
+                            links += 1;
+                            if links > MAX_DANGLING_LINKS {
+                                return None;
+                            }
+                            out.pop();
+                            for c in to.components().rev() {
+                                todo.push_front(owned(c));
+                            }
+                        }
+                        Err(e) if e.kind() == ErrorKind::NotFound => {}
+                        Err(_) => return None,
+                    },
+                    Err(_) => return None,
+                }
+            }
         }
+    }
+    Some(out)
+}
+
+/// `path` with its parent resolved and its own name kept as written: so a link
+/// at `path` itself is named, not followed.
+fn resolve_keeping_name(path: &Path) -> Option<PathBuf> {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            Some(try_resolve(parent)?.join(name))
+        }
+        (_, Some(name)) => Some(try_resolve(Path::new("."))?.join(name)),
+        _ => try_resolve(path),
     }
 }
 
@@ -136,7 +177,7 @@ pub fn is_protected_config_path(path: &Path) -> bool {
         Some(places) => places
             .iter()
             .any(|place| is_config_location(place, cfg.as_deref())),
-        // A link chain that cannot be followed: the write's landing is unknown.
+        // The write's landing is unknown.
         None => true,
     }
 }
@@ -147,12 +188,9 @@ pub fn is_protected_config_path(path: &Path) -> bool {
 /// `.mae/init.scm -> ../setup.scm` (dangling or not), and
 /// `~/.config/mae/init.scm -> ~/dotfiles/init.scm`.
 fn write_landings(path: &Path) -> Option<[PathBuf; 2]> {
-    let named = match path.file_name() {
-        Some(_) => resolve_keeping_name(path),
-        None => resolve(path),
-    };
+    let named = resolve_keeping_name(path)?;
     let target = crate::atomic_file::follow_links(path).ok()?;
-    Some([named, resolve(&target)])
+    Some([named, try_resolve(&target)?])
 }
 
 /// Is this resolved path, or a directory above it, MAE configuration? That
@@ -215,9 +253,7 @@ mod tests {
     /// Serialised because it mutates process-global env; parallel tests would
     /// otherwise observe each other's `XDG_CONFIG_HOME`.
     fn with_config_home<R>(dir: &Path, f: impl FnOnce() -> R) -> R {
-        use std::sync::Mutex;
-        static LOCK: Mutex<()> = Mutex::new(());
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = mae_effect_sandbox::lock_env();
         let saved = std::env::var("XDG_CONFIG_HOME").ok();
         unsafe { std::env::set_var("XDG_CONFIG_HOME", dir) };
         let out = f();
@@ -481,6 +517,92 @@ mod tests {
             assert!(is_protected_config_path(&proj.join(".mae/init.scm")));
             assert!(is_protected_config_path(&proj.join("tools/cfg/init.scm")));
             assert!(!is_protected_config_path(&proj.join("tools/other.rs")));
+        });
+    }
+
+    // --- `..` over components that do not exist yet. A tool that creates the
+    // parent directories then writes lands where the OS resolves the path, so
+    // the guard must judge that place and not the spelling. ---
+
+    #[test]
+    fn dot_dot_over_a_missing_directory_is_judged_where_it_lands() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("mae")).unwrap();
+        with_config_home(&home, || {
+            let above_root = format!(
+                "{}/zz/{}{}/mae/init.scm",
+                home.display(),
+                "../".repeat(64),
+                home.display()
+            );
+            for p in [
+                home.join("zz/../mae/init.scm"),
+                home.join("./mae/./init.scm"),
+                home.join("a/b/../../mae/trusted-projects"),
+                home.join("zz/yy/../../mae/new/dir/x.scm"),
+                PathBuf::from(above_root),
+            ] {
+                assert!(is_protected_config_path(&p), "{}", p.display());
+            }
+            // Controls: the same spellings that land elsewhere stay writable.
+            for p in ["zz/../other/init.scm", "mae/zz/../../notes.txt"] {
+                assert!(!is_protected_config_path(&home.join(p)), "{p}");
+            }
+        });
+    }
+
+    /// Every place a `missing/..` or `.` can be spliced into a config path.
+    #[test]
+    fn no_spliced_detour_hides_a_config_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("mae")).unwrap();
+        with_config_home(&home, || {
+            let target = home.join("mae/init.scm");
+            let parts: Vec<_> = target.components().collect();
+            for at in 1..parts.len() {
+                for detour in ["gone/..", "gone/deeper/../..", "."] {
+                    let mut p: PathBuf = parts[..at].iter().collect();
+                    p.push(detour);
+                    p.extend(&parts[at..]);
+                    assert!(is_protected_config_path(&p), "{}", p.display());
+                }
+            }
+        });
+    }
+
+    /// `..` is taken after a link is followed, as the OS takes it, including
+    /// a link that dangles until a parent-creating write makes its target.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_after_a_missing_directory_is_still_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("mae")).unwrap();
+        std::os::unix::fs::symlink("mae", home.join("alias")).unwrap();
+        std::os::unix::fs::symlink("mae/sub", home.join("hop")).unwrap();
+        with_config_home(&home, || {
+            for p in [
+                "zz/../alias/init.scm",
+                "mae/sub/../../hop/../init.scm",
+                "hop/../init.scm",
+            ] {
+                assert!(is_protected_config_path(&home.join(p)), "{p}");
+            }
+        });
+    }
+
+    /// Where a write to a link loop lands is unknown: refuse it.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_resolved_is_protected() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("b", tmp.path().join("a")).unwrap();
+        std::os::unix::fs::symlink("a", tmp.path().join("b")).unwrap();
+        with_config_home(&tmp.path().join("cfg"), || {
+            assert!(is_protected_config_path(&tmp.path().join("a")));
+            assert!(is_protected_config_path(&tmp.path().join("a/init.scm")));
         });
     }
 

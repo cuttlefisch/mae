@@ -139,7 +139,7 @@ pub fn write_atomic(
         Some(meta) if must_keep_inode(&target, meta) => Way::InPlace,
         _ => Way::Rename,
     };
-    commit(&target, existing.as_ref(), false, way, write, rename)
+    commit(&target, existing.as_ref(), false, way, write, &RealDisk)
 }
 
 /// Put a file holding what `write` produces at `path` itself. A regular file
@@ -154,7 +154,7 @@ pub fn replace_atomic(
         Some(_) if has_acl(path) => Way::RenameNarrowingGroup,
         _ => Way::Rename,
     };
-    commit(path, existing.as_ref(), false, way, write, rename)
+    commit(path, existing.as_ref(), false, way, write, &RealDisk)
 }
 
 /// [`replace_atomic`], but the file is readable by its owner only.
@@ -162,7 +162,7 @@ pub fn replace_private_atomic(
     path: &Path,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> io::Result<()> {
-    commit(path, None, true, Way::Rename, write, rename)
+    commit(path, None, true, Way::Rename, write, &RealDisk)
 }
 
 /// How the content reaches the target.
@@ -178,9 +178,31 @@ enum Way {
     InPlace,
 }
 
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
+/// The filesystem steps of a commit that a test can fail or observe.
+trait Disk {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+
+    /// The in-place copy of the temporary into the target.
+    fn copy(&self, from: &mut fs::File, to: &mut fs::File) -> io::Result<u64> {
+        io::copy(from, to)
+    }
+
+    /// Make the directory's entries durable. Best effort: not every platform
+    /// or filesystem can flush a directory.
+    fn sync_dir(&self, dir: &Path) {
+        #[cfg(unix)]
+        if let Ok(dir) = fs::File::open(dir) {
+            let _ = dir.sync_all();
+        }
+        #[cfg(not(unix))]
+        let _ = dir;
+    }
 }
+
+struct RealDisk;
+impl Disk for RealDisk {}
 
 fn parent_of(path: &Path) -> &Path {
     match path.parent() {
@@ -201,14 +223,14 @@ fn temp_path(target: &Path) -> PathBuf {
 }
 
 /// Write the temporary, give it its permissions, flush it, rename it over
-/// `target`. `publish` is the rename, a parameter so a test can fail it.
+/// `target`.
 fn commit(
     target: &Path,
     existing: Option<&fs::Metadata>,
     private: bool,
     way: Way,
     write: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    disk: &impl Disk,
 ) -> io::Result<()> {
     if target.file_name().is_none() {
         return Err(io::Error::new(
@@ -243,7 +265,7 @@ fn commit(
     let _ = (private, in_place, way);
     let file = options.open(&tmp)?;
 
-    let written = (|| {
+    let staged = (|| {
         let mut out = io::BufWriter::new(file);
         write(&mut out)?;
         let file = out.into_inner().map_err(io::IntoInnerError::into_error)?;
@@ -254,23 +276,25 @@ fn commit(
         if let Some(meta) = existing.filter(|_| !in_place) {
             carry_ownership_and_mode(&file, meta, way == Way::RenameNarrowingGroup)?;
         }
-        file.sync_all()?;
-        drop(file);
-        match existing {
-            #[cfg(unix)]
-            Some(meta) if in_place => copy_into(&tmp, target, meta),
-            _ => publish(&tmp, target),
-        }
+        file.sync_all()
     })();
-    if written.is_err() {
+    if staged.is_err() {
         let _ = fs::remove_file(&tmp);
-        return written;
+        return staged;
+    }
+    match existing {
+        // Removes the temporary itself, and only while that is safe.
+        #[cfg(unix)]
+        Some(meta) if in_place => copy_into(&tmp, target, meta, disk)?,
+        _ => {
+            if let Err(e) = disk.rename(&tmp, target) {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
     }
     // The rename is durable only once the directory is flushed.
-    #[cfg(unix)]
-    if let Ok(dir) = fs::File::open(parent_of(target)) {
-        let _ = dir.sync_all();
-    }
+    disk.sync_dir(parent_of(target));
     Ok(())
 }
 
@@ -339,23 +363,43 @@ fn has_acl(_path: &Path) -> bool {
 /// describes, or nothing is written. A failure part-way leaves `target`
 /// partly written: the new content is then kept beside it, and the error
 /// names where.
+///
+/// @ai-caution: [data-loss] Once the copy has started the temporary may be
+/// the only complete copy. Nothing removes it until the copy has succeeded.
 #[cfg(unix)]
-fn copy_into(tmp: &Path, target: &Path, expected: &fs::Metadata) -> io::Result<()> {
+fn copy_into(
+    tmp: &Path,
+    target: &Path,
+    expected: &fs::Metadata,
+    disk: &impl Disk,
+) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let mut from = fs::File::open(tmp)?;
-    let mut to = fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(target)?;
-    let now = to.metadata()?;
-    if (now.dev(), now.ino()) != (expected.dev(), expected.ino()) {
-        return Err(io::Error::other(format!(
-            "{} was replaced while being saved",
-            target.display()
-        )));
-    }
+    let opened = (|| {
+        let from = fs::File::open(tmp)?;
+        let to = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(target)?;
+        let now = to.metadata()?;
+        if (now.dev(), now.ino()) != (expected.dev(), expected.ino()) {
+            return Err(io::Error::other(format!(
+                "{} was replaced while being saved",
+                target.display()
+            )));
+        }
+        Ok((from, to))
+    })();
+    let (mut from, mut to) = match opened {
+        Ok(files) => files,
+        Err(e) => {
+            let _ = fs::remove_file(tmp);
+            return Err(e);
+        }
+    };
+    // The temporary's own name must survive a power loss during the copy.
+    disk.sync_dir(parent_of(target));
     let copied = (|| {
-        let len = io::copy(&mut from, &mut to)?;
+        let len = disk.copy(&mut from, &mut to)?;
         to.set_len(len)?;
         to.sync_all()
     })();
@@ -365,19 +409,21 @@ fn copy_into(tmp: &Path, target: &Path, expected: &fs::Metadata) -> io::Result<(
             std::process::id(),
             rand::Rng::next_u64(&mut rand::rng())
         ));
-        return Err(match fs::rename(tmp, &kept) {
-            Ok(()) => io::Error::new(
-                e.kind(),
-                format!(
-                    "{e}: {} may be partly written; the new content is in {}",
-                    target.display(),
-                    kept.display()
-                ),
+        let left = match disk.rename(tmp, &kept) {
+            Ok(()) => kept.as_path(),
+            Err(_) => tmp,
+        };
+        return Err(io::Error::new(
+            e.kind(),
+            format!(
+                "{e}: {} may be partly written; the new content is in {}",
+                target.display(),
+                left.display()
             ),
-            Err(_) => e,
-        });
+        ));
     }
-    fs::remove_file(tmp)
+    let _ = fs::remove_file(tmp);
+    Ok(())
 }
 
 #[cfg(unix)]

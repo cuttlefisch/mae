@@ -744,9 +744,18 @@ impl Editor {
             .conversation()
             .ok_or_else(|| "No conversation buffer to save".to_string())?;
         let json = conv.to_json()?;
-        std::fs::write(path, &json)
+        // `:ai-save` is a command an agent can dispatch with any path.
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        crate::atomic_file::write_atomic(path, |out| out.write_all(json.as_bytes()))
             .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
         Ok(conv.entries.len())
+    }
+
+    /// Save the event recording (`:record-save <path>`), held to the same
+    /// refusal as [`Self::ai_save`].
+    pub fn record_save(&self, path: &Path) -> Result<usize, String> {
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        self.event_recorder.save(path)
     }
 
     /// Load a JSON conversation transcript (`:ai-load <path>`). Creates

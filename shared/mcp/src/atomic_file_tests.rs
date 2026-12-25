@@ -17,18 +17,23 @@ fn a_failed_rename_leaves_the_original_and_no_temporary() {
     fs::write(&path, "original").unwrap();
     let meta = fs::metadata(&path).unwrap();
 
+    struct RenameFails;
+    impl Disk for RenameFails {
+        fn rename(&self, tmp: &Path, to: &Path) -> io::Result<()> {
+            // The whole content was staged, and the target is still the old one.
+            assert_eq!(fs::read_to_string(tmp)?, "replacement");
+            assert_eq!(fs::read_to_string(to)?, "original");
+            Err(io::Error::other("injected"))
+        }
+    }
+
     let result = commit(
         &path,
         Some(&meta),
         false,
         Way::Rename,
         |w| w.write_all(b"replacement"),
-        |tmp, to| {
-            // The whole content was staged, and the target is still the old one.
-            assert_eq!(fs::read_to_string(tmp)?, "replacement");
-            assert_eq!(fs::read_to_string(to)?, "original");
-            Err(io::Error::other("injected"))
-        },
+        &RenameFails,
     );
 
     assert!(result.is_err());
@@ -62,6 +67,130 @@ fn a_long_file_name_can_be_written() {
     let path = dir.path().join("n".repeat(250));
     write_atomic(&path, |w| w.write_all(b"ok")).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "ok");
+}
+
+/// The in-place copy: what survives when it fails, and what it checks first.
+#[cfg(unix)]
+mod in_place {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Records each step; the copy stops part-way and the rename that would
+    /// keep the temporary can be made to fail too.
+    #[derive(Default)]
+    struct Faulty {
+        copy_fails: bool,
+        rename_fails: bool,
+        steps: RefCell<Vec<&'static str>>,
+    }
+
+    impl Disk for Faulty {
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            self.steps.borrow_mut().push("rename");
+            if self.rename_fails {
+                return Err(io::Error::other("rename refused"));
+            }
+            fs::rename(from, to)
+        }
+
+        fn copy(&self, from: &mut fs::File, to: &mut fs::File) -> io::Result<u64> {
+            self.steps.borrow_mut().push("copy");
+            if self.copy_fails {
+                to.write_all(b"ha")?;
+                return Err(io::Error::other("disk full"));
+            }
+            io::copy(from, to)
+        }
+
+        fn sync_dir(&self, _: &Path) {
+            self.steps.borrow_mut().push("sync_dir");
+        }
+    }
+
+    fn save_in_place(path: &Path, content: &str, disk: &Faulty) -> io::Result<()> {
+        let meta = fs::metadata(path).unwrap();
+        commit(
+            path,
+            Some(&meta),
+            false,
+            Way::InPlace,
+            |w| w.write_all(content.as_bytes()),
+            disk,
+        )
+    }
+
+    /// Once the copy has started the temporary may be the only complete copy,
+    /// so no later failure removes it.
+    #[test]
+    fn a_partial_copy_never_loses_the_new_content() {
+        for rename_fails in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("f");
+            fs::write(&path, "original").unwrap();
+            let disk = Faulty {
+                copy_fails: true,
+                rename_fails,
+                ..Faulty::default()
+            };
+            let new = format!("the whole new content ({rename_fails})");
+
+            let err = save_in_place(&path, &new, &disk).unwrap_err().to_string();
+
+            let kept: Vec<String> = entries(dir.path())
+                .into_iter()
+                .filter(|n| n != "f")
+                .collect();
+            assert_eq!(kept.len(), 1, "rename_fails={rename_fails}: {kept:?}");
+            assert_eq!(fs::read_to_string(dir.path().join(&kept[0])).unwrap(), new);
+            assert!(err.contains(&kept[0]), "the error must name it: {err}");
+        }
+    }
+
+    /// The temporary's directory entry is durable before the target changes.
+    #[test]
+    fn the_directory_is_flushed_before_the_copy_begins() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, "original").unwrap();
+        let disk = Faulty::default();
+
+        save_in_place(&path, "new", &disk).unwrap();
+
+        let steps = disk.steps.borrow();
+        assert_eq!(steps[..2], ["sync_dir", "copy"], "{steps:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(entries(dir.path()), ["f"]);
+    }
+
+    /// Another file put at the name after it was inspected is not written.
+    #[test]
+    fn a_file_swapped_in_during_the_save_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let aside = dir.path().join("aside");
+        fs::write(&path, "original").unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let disk = Faulty::default();
+
+        let result = commit(
+            &path,
+            Some(&meta),
+            false,
+            Way::InPlace,
+            |w| {
+                // Kept under another name, so its inode number is not reused.
+                fs::rename(&path, &aside)?;
+                fs::write(&path, "someone else's")?;
+                w.write_all(b"new")
+            },
+            &disk,
+        );
+
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "someone else's");
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "original");
+        assert_eq!(entries(dir.path()), ["aside", "f"]);
+    }
 }
 
 #[cfg(unix)]
