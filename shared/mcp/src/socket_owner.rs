@@ -9,7 +9,8 @@
 //! Windows uses named pipes (ADR-066), not filesystem sockets: every check
 //! passes there and nothing changes.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::Path;
 
 /// The effective uid of this process (0 where there are no uids).
@@ -42,21 +43,61 @@ pub fn is_owned_entry(path: &Path, me: u32) -> bool {
     }
 }
 
-/// True when `path` is a PSK file a client may use: [`is_owned_entry`], a
-/// regular file, and no access for group or others.
-pub fn is_private_file(path: &Path, me: u32) -> bool {
+/// Open the PSK file at `path`, checking the descriptor that will be read: a
+/// regular file of `me`, no access for group or others, never a symlink.
+///
+/// @ai-caution: [security] Check the opened descriptor, not the path: a file
+/// can appear at the path after any check made by name.
+fn open_private(path: &Path, me: u32) -> io::Result<File> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        is_owned_entry(path, me)
-            && path
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o077 == 0)
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        // O_NONBLOCK: a FIFO planted at the path must not hang the open.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.uid() != me || meta.permissions().mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is not a private file of this user", path.display()),
+            ));
+        }
+        Ok(file)
     }
     #[cfg(not(unix))]
     {
-        is_owned_entry(path, me)
+        let _ = me;
+        File::open(path)
     }
+}
+
+/// True when `path` is a PSK file a client may use (see [`read_private_file`]).
+pub fn is_private_file(path: &Path, me: u32) -> bool {
+    open_private(path, me).is_ok()
+}
+
+/// Read a PSK file, from the same descriptor its owner and mode were checked on.
+pub fn read_private_file(path: &Path, me: u32) -> io::Result<String> {
+    let mut content = String::new();
+    open_private(path, me)?.read_to_string(&mut content)?;
+    Ok(content)
+}
+
+/// Refuse a connected socket whose server runs as `peer`, not `me`.
+///
+/// A path proves nothing about who answers on it (`MAE_MCP_SOCKET` and
+/// `--socket` name one directly, and a name can be taken over after it was
+/// checked); the kernel's peer credential does.
+pub fn check_peer(peer: u32, me: u32, path: &Path) -> io::Result<()> {
+    if peer == me {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("{} is served by another user", path.display()),
+    ))
 }
 
 /// Fail if something at `path` belongs to another account. Nothing there, or an

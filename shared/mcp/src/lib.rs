@@ -243,14 +243,26 @@ impl McpServer {
     /// session and tokio task. Content-Length framing is used for responses;
     /// reads auto-detect Content-Length vs line-based framing.
     pub async fn run(self, tool_definitions: Vec<ToolInfo>) {
-        let mut listener = match local_ipc::LocalListener::bind(&self.socket_path) {
-            Ok(l) => l,
+        match self.bind() {
+            Ok(listener) => self.serve(listener, tool_definitions).await,
             Err(e) => {
                 error!(path = %self.socket_path.display(), error = %e, "failed to bind MCP socket");
-                return;
             }
-        };
+        }
+    }
 
+    /// Claim the socket, for a caller that must know it is listening before it
+    /// advertises the path. Pass the listener to [`Self::serve`].
+    pub fn bind(&self) -> std::io::Result<local_ipc::LocalListener> {
+        local_ipc::LocalListener::bind(&self.socket_path)
+    }
+
+    /// Accept and serve clients on `listener` (the second half of [`Self::run`]).
+    pub async fn serve(
+        self,
+        mut listener: local_ipc::LocalListener,
+        tool_definitions: Vec<ToolInfo>,
+    ) {
         info!(path = %self.socket_path.display(), "MCP server listening (multi-client)");
 
         let tool_defs = Arc::new(tool_definitions);

@@ -729,11 +729,11 @@ fn extract_pid_from_mcp_file_name(name: &str) -> Option<u32> {
 /// from SIGKILL'd or crashed sessions don't accumulate — a stale `.psk` file is
 /// worth cleaning up promptly since it's a live secret, not just clutter.
 pub(crate) fn cleanup_stale_mcp_sockets() {
-    cleanup_stale_mcp_sockets_in(std::path::Path::new("/tmp"));
+    cleanup_stale_mcp_sockets_in(std::path::Path::new("/tmp"), socket_owner::current_uid());
 }
 
 /// [`cleanup_stale_mcp_sockets`] over `dir`, so tests never touch the real `/tmp`.
-fn cleanup_stale_mcp_sockets_in(dir: &std::path::Path) {
+fn cleanup_stale_mcp_sockets_in(dir: &std::path::Path, me: u32) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -744,7 +744,7 @@ fn cleanup_stale_mcp_sockets_in(dir: &std::path::Path) {
         };
         // @ai-caution: [security] Never delete another user's file, nor a
         // symlink planted under one of our names.
-        if !socket_owner::is_owned_entry(&entry.path(), socket_owner::current_uid()) {
+        if !socket_owner::is_owned_entry(&entry.path(), me) {
             continue;
         }
         let Some(pid) = extract_pid_from_mcp_file_name(name_str) else {
@@ -1005,12 +1005,32 @@ mod cleanup_owner_tests {
         let stale = dir.path().join(format!("mae-0{dead}.sock"));
         std::fs::write(&stale, b"").unwrap();
 
-        cleanup_stale_mcp_sockets_in(dir.path());
+        cleanup_stale_mcp_sockets_in(dir.path(), mae_mcp::socket_owner::current_uid());
 
         for link in &links {
             assert!(link.symlink_metadata().is_ok(), "{link:?} was deleted");
         }
         assert!(target.exists());
         assert!(!stale.exists());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod cleanup_foreign_tests {
+    use super::cleanup_stale_mcp_sockets_in;
+
+    #[test]
+    fn cleanup_leaves_another_users_entries() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join(format!("mae-{dead}.sock"));
+        std::fs::write(&stale, b"").unwrap();
+        let other = mae_mcp::socket_owner::current_uid().wrapping_add(1);
+
+        cleanup_stale_mcp_sockets_in(dir.path(), other);
+
+        assert!(stale.exists());
     }
 }

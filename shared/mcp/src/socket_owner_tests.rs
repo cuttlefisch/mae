@@ -128,3 +128,52 @@ async fn binding_over_another_users_path_is_refused() {
     };
     assert!(err.to_string().contains("another user"), "{err}");
 }
+
+/// The peer's uid decides, whatever the path said: ours connects, and seen from
+/// another account the same listener is refused before a byte is sent.
+#[tokio::test]
+async fn a_connection_to_another_users_listener_is_refused_with_nothing_sent() {
+    use tokio::io::AsyncReadExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mae-1.sock");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let me = current_uid();
+
+    crate::local_ipc::connect_as(&path, me).await.unwrap();
+    listener.accept().await.unwrap();
+
+    let other = me.wrapping_add(1);
+    let Err(err) = crate::local_ipc::connect_as(&path, other).await else {
+        panic!("connected to another user's listener");
+    };
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut sent = Vec::new();
+    stream.read_to_end(&mut sent).await.unwrap();
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn a_psk_is_read_only_from_a_private_regular_file_of_ours() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mae-1.psk");
+    let me = current_uid();
+    file_with_mode(&path, 0o600);
+    assert_eq!(read_private_file(&path, me).unwrap(), "secret");
+    assert!(read_private_file(&path, me.wrapping_add(1)).is_err());
+
+    let link = dir.path().join("link.psk");
+    symlink(&path, &link).unwrap();
+    assert!(read_private_file(&link, me).is_err());
+
+    file_with_mode(&path, 0o644);
+    assert!(read_private_file(&path, me).is_err());
+
+    let fifo = dir.path().join("fifo.psk");
+    let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(read_private_file(&fifo, me).is_err());
+
+    let absent = read_private_file(&dir.path().join("absent"), me).unwrap_err();
+    assert_eq!(absent.kind(), io::ErrorKind::NotFound);
+}

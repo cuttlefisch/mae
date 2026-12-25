@@ -220,14 +220,25 @@ fn bind_owner_only(path: &Path) -> io::Result<tokio::net::UnixListener> {
 /// client connecting to a given logical path always reaches the server that bound that
 /// same path, never a different pipe by accident.
 pub async fn connect(path: &Path) -> io::Result<LocalStream> {
+    connect_as(path, crate::socket_owner::current_uid()).await
+}
+
+/// [`connect`] as the account `me`: a Unix listener run by any other account is
+/// refused (`SO_PEERCRED` / `getpeereid`) before anything is sent to it.
+///
+/// @ai-caution: [security] Every client of the editor's sockets connects through
+/// here. Do not dial one with `UnixStream::connect` directly.
+pub async fn connect_as(path: &Path, me: u32) -> io::Result<LocalStream> {
     #[cfg(unix)]
     {
         let stream = tokio::net::UnixStream::connect(path).await?;
+        crate::socket_owner::check_peer(stream.peer_cred()?.uid(), me, path)?;
         Ok(LocalStream::Unix(stream))
     }
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ClientOptions;
+        let _ = me;
         let pipe_name = pipe_name_for(path);
         // ClientOptions::open is synchronous (opening a named-pipe client handle is a
         // single Win32 call, unlike the server side's async `.connect()` wait) --

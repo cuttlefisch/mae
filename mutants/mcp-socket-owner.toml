@@ -31,8 +31,8 @@ filter = "test(a_psk_readable_or_writable_by_others_is_refused)"
 ref = "a PSK others can read or write is refused"
 [[mutant.edit]]
 file = "shared/mcp/src/socket_owner.rs"
-find = '''m.permissions().mode() & 0o077 == 0'''
-replace = '''m.permissions().mode() & 0o000 == 0'''
+find = '''meta.permissions().mode() & 0o077 != 0'''
+replace = '''meta.permissions().mode() & 0o000 != 0'''
 
 [[mutant]]
 id = "mcp-socket-owner/foreign-path-reused"
@@ -88,7 +88,7 @@ filter = "test(a_newer_symlink_planted_as_a_socket_is_skipped)"
 ref = "the shim connects only to its user's socket"
 [[mutant.edit]]
 file = "shared/mcp/src/shim.rs"
-find = '''if !socket_owner::is_owned_entry(&entry.path(), socket_owner::current_uid()) '''
+find = '''if !socket_owner::is_owned_entry(&entry.path(), me) '''
 replace = '''if false '''
 
 [[mutant]]
@@ -121,5 +121,137 @@ filter = "test(cleanup_never_deletes_a_planted_symlink_or_its_target)"
 ref = "cleanup never deletes a planted symlink or a foreign file"
 [[mutant.edit]]
 file = "crates/mae/src/terminal_loop.rs"
-find = '''if !socket_owner::is_owned_entry(&entry.path(), socket_owner::current_uid()) '''
+find = '''if !socket_owner::is_owned_entry(&entry.path(), me) '''
 replace = '''if false '''
+
+[[mutant]]
+id = "mcp-socket-owner/peer-uid-unchecked"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_connection_to_another_users_listener_is_refused_with_nothing_sent)"
+ref = "a listener run by another account is refused"
+[[mutant.edit]]
+file = "shared/mcp/src/socket_owner.rs"
+find = '''if peer == me {'''
+replace = '''if peer == me || true {'''
+
+[[mutant]]
+id = "mcp-socket-owner/psk-owner-unchecked"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_psk_is_read_only_from_a_private_regular_file_of_ours)"
+ref = "the opened PSK must be ours"
+[[mutant.edit]]
+file = "shared/mcp/src/socket_owner.rs"
+find = '''meta.uid() != me'''
+replace = '''false'''
+
+[[mutant]]
+id = "mcp-socket-owner/psk-read-follows-symlink"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_psk_is_read_only_from_a_private_regular_file_of_ours)"
+ref = "the PSK is never read through a symlink"
+[[mutant.edit]]
+file = "shared/mcp/src/socket_owner.rs"
+find = '''libc::O_NOFOLLOW | libc::O_NONBLOCK'''
+replace = '''libc::O_NONBLOCK'''
+
+[[mutant]]
+id = "mcp-socket-owner/shim-peer-as-self"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--bin", "mae-mcp-shim"]
+filter = "test(a_named_socket_served_by_another_user_is_refused)"
+ref = "the shim checks who answers"
+[[mutant.edit]]
+file = "shared/mcp/src/shim.rs"
+find = '''mae_mcp::local_ipc::connect_as(std::path::Path::new(socket_path), me)'''
+replace = '''mae_mcp::local_ipc::connect_as(std::path::Path::new(socket_path), me.wrapping_sub(me) + socket_owner::current_uid())'''
+
+[[mutant]]
+id = "mcp-socket-owner/shim-discovery-any-caller"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--bin", "mae-mcp-shim"]
+filter = "test(discovery_finds_nothing_among_another_users_sockets)"
+ref = "shim discovery skips another account's socket"
+[[mutant.edit]]
+file = "shared/mcp/src/shim.rs"
+find = '''is_owned_entry(&entry.path(), me)'''
+replace = '''is_owned_entry(&entry.path(), me.wrapping_sub(me) + socket_owner::current_uid())'''
+
+[[mutant]]
+id = "mcp-socket-owner/agent-peer-as-self"
+runner = "editor"
+targets = ["-p", "mae-agent-cli", "--bin", "mae-agent"]
+filter = "test(connect_refuses_another_users_listener)"
+ref = "mae-agent checks who answers"
+[[mutant.edit]]
+file = "crates/agent-cli/src/mcp_client.rs"
+find = '''mae_mcp::local_ipc::connect_as(socket_path, me)'''
+replace = '''mae_mcp::local_ipc::connect_as(socket_path, me.wrapping_sub(me) + socket_owner::current_uid())'''
+
+[[mutant]]
+id = "mcp-socket-owner/agent-discovery-any-caller"
+runner = "editor"
+targets = ["-p", "mae-agent-cli", "--bin", "mae-agent"]
+filter = "test(discover_connection_in_finds_nothing_among_another_users_sockets)"
+ref = "mae-agent discovery skips another account's socket"
+[[mutant.edit]]
+file = "crates/agent-cli/src/mcp_client.rs"
+find = '''is_owned_entry(&path, me)'''
+replace = '''is_owned_entry(&path, me.wrapping_sub(me) + socket_owner::current_uid())'''
+
+[[mutant]]
+id = "mcp-socket-owner/agent-psk-read-unchecked"
+runner = "editor"
+targets = ["-p", "mae-agent-cli", "--bin", "mae-agent"]
+filter = "test(a_psk_planted_after_discovery_is_refused)"
+ref = "mae-agent reads the PSK it checked"
+[[mutant.edit]]
+file = "crates/agent-cli/src/mcp_client.rs"
+find = '''match socket_owner::read_private_file(path, me) {'''
+replace = '''match std::fs::read_to_string(path) {'''
+
+[[mutant]]
+id = "mcp-socket-owner/cleanup-any-caller"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(cleanup_leaves_another_users_entries)"
+ref = "cleanup leaves another account's files"
+[[mutant.edit]]
+file = "crates/mae/src/terminal_loop.rs"
+find = '''is_owned_entry(&entry.path(), me)'''
+replace = '''is_owned_entry(&entry.path(), me.wrapping_sub(me) + socket_owner::current_uid())'''
+
+[[mutant]]
+id = "mcp-socket-owner/editor-psk-write-follows-symlink"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(the_agent_psk_is_never_written_through_a_planted_symlink)"
+ref = "the editor writes its PSK with write_psk"
+[[mutant.edit]]
+file = "crates/mae/src/mcp_listen.rs"
+find = '''mae_mcp::socket_owner::write_psk(psk_path, psk)?;'''
+replace = '''mae_mcp::keystore::write_secure(psk_path, psk)?;'''
+
+[[mutant]]
+id = "mcp-socket-owner/unbound-socket-advertised"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_listener_that_cannot_bind_is_reported_as_not_listening)"
+ref = "a failed bind advertises nothing"
+[[mutant.edit]]
+file = "crates/mae/src/mcp_listen.rs"
+find = '''            String::new()'''
+replace = '''            path'''
+
+[[mutant]]
+id = "mcp-socket-owner/shell-env-without-listener"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_shell_is_given_no_mcp_address_when_nothing_is_listening)"
+ref = "no address is injected when not listening"
+[[mutant.edit]]
+file = "crates/mae/src/shell_lifecycle.rs"
+find = '''if !mcp_socket_path.is_empty() {'''
+replace = '''if true {'''

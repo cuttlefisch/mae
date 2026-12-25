@@ -71,7 +71,11 @@ pub fn discover_connection() -> Option<(PathBuf, Option<PathBuf>)> {
 /// newest-wins / agent-socket-preferred logic is testable against a tempdir
 /// of fixture files instead of the real `/tmp`.
 fn discover_connection_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    discover_connection_in_with(base, mae_mcp::file_lock::is_process_alive)
+    discover_connection_in_with(
+        base,
+        mae_mcp::file_lock::is_process_alive,
+        socket_owner::current_uid(),
+    )
 }
 
 /// `discover_connection_in`, further parameterized on the liveness check
@@ -82,6 +86,7 @@ fn discover_connection_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
 fn discover_connection_in_with(
     base: &Path,
     is_alive: impl Fn(u32) -> bool,
+    me: u32,
 ) -> Option<(PathBuf, Option<PathBuf>)> {
     let entries = std::fs::read_dir(base).ok()?;
     let mut agent_candidate: Option<(std::time::SystemTime, PathBuf, PathBuf)> = None;
@@ -100,7 +105,6 @@ fn discover_connection_in_with(
         };
         // @ai-caution: [security] /tmp is shared: only this user's own sockets
         // and PSK files may receive the handshake and tool traffic.
-        let me = socket_owner::current_uid();
         if !socket_owner::is_owned_entry(&path, me) {
             continue;
         }
@@ -139,6 +143,19 @@ fn discover_connection_in_with(
     plain_candidate.map(|(_, sock)| (sock, None))
 }
 
+/// The PSK in the file discovery paired with the socket, read as `me`.
+/// No file is no key; one that is not private to `me` is an error.
+pub fn load_psk(path: Option<&Path>, me: u32) -> Result<Option<String>> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    match socket_owner::read_private_file(path, me) {
+        Ok(psk) => Ok(Some(psk.trim().to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
 /// Extract a `tools/call` outcome from its raw JSON-RPC `result` value:
 /// `isError` (default `false`) and `content[0].text` (default `""`).
 fn parse_tool_call_result(result: &serde_json::Value) -> ToolCallOutcome {
@@ -171,7 +188,18 @@ impl McpClient {
         psk: Option<&str>,
         declared_provider: Option<&str>,
     ) -> Result<Self> {
-        let stream = mae_mcp::local_ipc::connect(socket_path)
+        let me = socket_owner::current_uid();
+        Self::connect_as(socket_path, psk, declared_provider, me).await
+    }
+
+    /// [`Self::connect`] as the account `me`.
+    async fn connect_as(
+        socket_path: &Path,
+        psk: Option<&str>,
+        declared_provider: Option<&str>,
+        me: u32,
+    ) -> Result<Self> {
+        let stream = mae_mcp::local_ipc::connect_as(socket_path, me)
             .await
             .with_context(|| format!("connecting to {}", socket_path.display()))?;
         Self::from_stream(stream, psk, declared_provider).await
@@ -431,7 +459,8 @@ mod tests {
             );
 
             let (sock, _psk) =
-                discover_connection_in_with(dir.path(), is_alive).expect("should find a candidate");
+                discover_connection_in_with(dir.path(), is_alive, socket_owner::current_uid())
+                    .expect("should find a candidate");
             assert_eq!(
                 sock,
                 dir.path().join(format!("mae-{own_pid}-agent.sock")),
@@ -454,7 +483,8 @@ mod tests {
             );
 
             let (sock, _psk) =
-                discover_connection_in_with(dir.path(), is_alive).expect("should find a candidate");
+                discover_connection_in_with(dir.path(), is_alive, socket_owner::current_uid())
+                    .expect("should find a candidate");
             assert_eq!(
                 sock,
                 dir.path().join(format!("mae-{other_pid}-agent.sock")),
@@ -491,6 +521,58 @@ mod tests {
                 "symlinked={symlinked}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_connection_in_finds_nothing_among_another_users_sockets() {
+        let dir = tempdir().unwrap();
+        let pid = std::process::id();
+        std::fs::write(dir.path().join(format!("mae-{pid}.sock")), b"").unwrap();
+        std::fs::write(dir.path().join(format!("mae-{pid}-agent.sock")), b"").unwrap();
+        let other = socket_owner::current_uid().wrapping_add(1);
+        assert_eq!(
+            discover_connection_in_with(dir.path(), |_| true, other),
+            None
+        );
+    }
+
+    /// The `--socket` path skips discovery: the connection refuses another
+    /// user's listener before the handshake.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn connect_refuses_another_users_listener() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("mae-1.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let other = socket_owner::current_uid().wrapping_add(1);
+        let attempt = McpClient::connect_as(&path, None, None, other);
+        let Ok(Err(err)) = tokio::time::timeout(WRITE_TIMEOUT, attempt).await else {
+            panic!("talked to another user's listener");
+        };
+        assert!(format!("{err:#}").contains("another user"), "{err:#}");
+    }
+
+    /// The key is checked on the descriptor it is read from, so one that
+    /// appears after discovery looked is refused too.
+    #[cfg(unix)]
+    #[test]
+    fn a_psk_planted_after_discovery_is_refused() {
+        let dir = tempdir().unwrap();
+        let me = socket_owner::current_uid();
+        let psk = dir.path().join("mae-1.psk");
+        assert_eq!(load_psk(Some(&psk), me).unwrap(), None);
+        assert_eq!(load_psk(None, me).unwrap(), None);
+
+        let target = dir.path().join("target");
+        mae_mcp::keystore::write_secure(&target, "planted").unwrap();
+        std::os::unix::fs::symlink(&target, &psk).unwrap();
+        assert!(load_psk(Some(&psk), me).is_err());
+        assert!(load_psk(Some(&target), me.wrapping_add(1)).is_err());
+        assert_eq!(
+            load_psk(Some(&target), me).unwrap().as_deref(),
+            Some("planted")
+        );
     }
 
     #[cfg(unix)]
