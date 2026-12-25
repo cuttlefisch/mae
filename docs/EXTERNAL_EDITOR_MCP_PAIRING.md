@@ -342,7 +342,9 @@ these up expecting them to affect Copilot in any way.
   While any KB is `local_models_only`, such an agent also cannot run `eval_scheme`, babel
   blocks, hooks, link follows or mouse events, or open a node from the graph view, and
   `execute_command`/`command_*` accept only
-  commands that move, edit or arrange what is already open.
+  commands that move, edit or arrange what is already open. It cannot change the KB
+  registry either (`kb_register`, `kb_unregister`, `kb_init_project`, `kb_join`,
+  `kb_join_p2p`, `kb_set_ai_residency`): do those yourself.
 
 **What's irrelevant:** MAE's own `ai_provider`/`ai_model`/API-key settings, the embedded
 AI chat (`ai_chat_enabled`), and anything else that only affects the *built-in* `mae`

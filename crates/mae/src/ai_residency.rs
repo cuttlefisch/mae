@@ -204,6 +204,14 @@ enum ToolResidencyShape {
     /// (#361), the same pattern `ScopedFederatedScanFilterable` uses for
     /// `kb_search`.
     UnscopedFederatedContentFilterable,
+    /// Adds, removes or re-labels a KB registry row. The row is what carries
+    /// the residency policy, and a new one is `Open`: registering a restricted
+    /// KB's files again (or a parent or a copy of them), or dropping its row,
+    /// lifts the restriction. Refused while ANY KB is restricted (ADR-048).
+    ///
+    /// @ai-caution: [security] A tool that creates, removes or re-points a
+    /// registry row belongs here, not in [`Self::NonContent`].
+    Registry,
     /// Meta/administrative only — no node titles/bodies/links/content ever
     /// leaves this tool (membership/policy/lifecycle actions, or pure
     /// view-state manipulation of an already-rendered scene). Never gated.
@@ -347,28 +355,33 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         | "kb_sync_status"
         | "kb_instances"
         | "kb_preview_dismiss"
-        | "kb_register"
-        | "kb_unregister"
-        // --- NonContent: per-project provisioning lifecycle (ADR-058) — registers/
-        // declines a project-scoped instance, never reads/returns node content ---
-        | "kb_init_project"
+        // --- NonContent: records that a project wants no KB; adds no row ---
         | "kb_decline_project_provisioning"
-        // --- NonContent: sharing/membership/policy lifecycle actions —
-        // mutate collaboration state, never read/return node content ---
+        // --- NonContent: sharing/membership actions that only narrow who can
+        // read a KB, or report on it; they never read or return node content ---
         | "kb_sharing_status"
-        | "kb_share"
-        | "kb_share_p2p"
-        | "kb_join"
-        | "kb_join_p2p"
         | "kb_leave"
-        | "kb_add_member"
         | "kb_remove_member"
         | "kb_block_member"
+        | "kb_set_encryption" => NonContent,
+
+        // --- Registry: `kb_init_project` registers `<root>/.mae-kb` for any
+        // `root`; a join adds a row for content that may already be here under
+        // a restricted one. Sharing and membership acts that WIDEN who can read
+        // a KB are here too: a hosted model must not be able to send a
+        // restricted KB to a peer it chooses. ---
+        "kb_register"
+        | "kb_unregister"
+        | "kb_init_project"
+        | "kb_join"
+        | "kb_join_p2p"
+        | "kb_set_ai_residency"
+        | "kb_share"
+        | "kb_share_p2p"
+        | "kb_add_member"
         | "kb_unblock_member"
         | "kb_approve"
-        | "kb_set_policy"
-        | "kb_set_encryption"
-        | "kb_set_ai_residency" => NonContent,
+        | "kb_set_policy" => Registry,
 
         // --- GuidanceKbTarget: reads ai_guidance_kb's content, target
         // resolved from editor state rather than a tool argument ---
@@ -451,6 +464,19 @@ pub fn check_kb_residency(
 
     match shape {
         ToolResidencyShape::NonContent => ResidencyDecision::Allow,
+
+        ToolResidencyShape::Registry => {
+            if let Some(label) = any_restricted_kb_label(editor) {
+                return ResidencyDecision::Deny(format!(
+                    "AI-residency policy: KB '{label}' is set to local_models_only, and this \
+                     session's AI provider ({}) isn't a local model. '{tool_name}' changes the \
+                     KB registry, which decides what is restricted, or widens who can read a \
+                     KB, so only a local model or the user may run it.",
+                    requester_provider.unwrap_or("none/unauthenticated")
+                ));
+            }
+            ResidencyDecision::Allow
+        }
 
         ToolResidencyShape::GuidanceKbTarget => {
             if editor.ai_guidance_kb.is_empty() {
@@ -1314,25 +1340,15 @@ mod tests {
     }
 
     #[test]
-    fn membership_and_policy_lifecycle_tools_never_gated() {
+    fn membership_acts_that_only_narrow_access_are_never_gated() {
         let editor = editor_with_restricted_primary();
         for tool in [
             "kb_sharing_status",
-            "kb_share",
-            "kb_share_p2p",
-            "kb_join",
-            "kb_join_p2p",
             "kb_leave",
-            "kb_add_member",
             "kb_remove_member",
             "kb_block_member",
-            "kb_unblock_member",
-            "kb_approve",
-            "kb_set_policy",
             "kb_set_encryption",
-            "kb_set_ai_residency",
-            "kb_register",
-            "kb_unregister",
+            "kb_decline_project_provisioning",
             "kb_preview_dismiss",
             "kb_sync_status",
         ] {
@@ -1341,6 +1357,40 @@ mod tests {
                 ResidencyDecision::Allow,
                 "{tool} must never be gated (administrative/lifecycle, not content)"
             );
+        }
+    }
+
+    #[test]
+    fn registry_tools_are_withheld_only_while_a_kb_is_restricted() {
+        let restricted = editor_with_restricted_primary();
+        let open = Editor::new();
+        for tool in [
+            "kb_register",
+            "kb_unregister",
+            "kb_init_project",
+            "kb_join",
+            "kb_join_p2p",
+            "kb_set_ai_residency",
+            // Widen who can read a KB: a restricted KB must not reach a peer a
+            // hosted model chooses.
+            "kb_share",
+            "kb_share_p2p",
+            "kb_add_member",
+            "kb_unblock_member",
+            "kb_approve",
+            "kb_set_policy",
+        ] {
+            let check = |editor, provider| {
+                check_kb_residency(editor, tool, &serde_json::json!({}), provider)
+            };
+            for provider in [Some("claude"), None] {
+                assert!(
+                    matches!(check(&restricted, provider), ResidencyDecision::Deny(_)),
+                    "{tool} {provider:?}"
+                );
+            }
+            assert_eq!(check(&restricted, Some("ollama")), ResidencyDecision::Allow);
+            assert_eq!(check(&open, Some("claude")), ResidencyDecision::Allow);
         }
     }
 

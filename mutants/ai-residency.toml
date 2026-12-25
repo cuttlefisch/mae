@@ -136,3 +136,154 @@ replace = '''Some(_) if false => unreachable!(),
                         Some(provider.as_str()),
                         None,
                     ),'''
+
+[[mutant]]
+id = "ai-residency/registry-ungated"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(re_registering_cannot_reopen_a_restricted_kb)"
+ref = "#1266: unregister and re-register must not lift a restriction"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_set_ai_residency" => Registry,'''
+replace = '''| "kb_set_ai_residency" => NonContent,'''
+
+[[mutant]]
+id = "ai-residency/registry-ungated-classifier"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(registry_tools_are_withheld_only_while_a_kb_is_restricted)"
+ref = "#1266: registry tools are withheld while a KB is restricted"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_set_ai_residency" => Registry,'''
+replace = '''| "kb_set_ai_residency" => NonContent,'''
+
+[[mutant]]
+id = "ai-residency/register-parent-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_parent_of_a_restricted_org_dir_cannot_be_registered)"
+ref = "#1266: a parent of a restricted org dir is not registrable"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''"kb_register"
+        | "kb_unregister"'''
+replace = '''"kb_unregister"'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_register"
+'''
+
+[[mutant]]
+id = "ai-residency/unregister-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(unregistering_the_only_restricted_kb_cannot_reopen_the_withheld_routes)"
+ref = "#1266: dropping the restricted row reopens the withheld routes"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_unregister"
+        | "kb_init_project"'''
+replace = '''| "kb_init_project"'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_unregister"
+'''
+
+[[mutant]]
+id = "ai-residency/init-project-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_parent_of_a_restricted_org_dir_cannot_be_registered)"
+ref = "#1266: kb_init_project registers a directory too"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_init_project"
+        | "kb_join"
+'''
+replace = '''| "kb_join"
+'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_init_project"
+'''
+
+[[mutant]]
+id = "ai-residency/join-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(no_other_registry_tool_is_left_to_a_hosted_model)"
+ref = "#1266: a join adds an unrestricted row"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_join"
+        | "kb_join_p2p"
+        | "kb_set_ai_residency" => Registry'''
+replace = '''| "kb_join_p2p"
+        | "kb_set_ai_residency" => Registry'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_join"
+'''
+
+[[mutant]]
+id = "ai-residency/join-p2p-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(no_other_registry_tool_is_left_to_a_hosted_model)"
+ref = "#1266: a P2P join adds an unrestricted row"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_join_p2p"
+        | "kb_set_ai_residency" => Registry'''
+replace = '''| "kb_set_ai_residency" => Registry'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_join_p2p"
+'''
+
+[[mutant]]
+id = "ai-residency/set-residency-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(no_other_registry_tool_is_left_to_a_hosted_model)"
+ref = "#1266: a hosted model cannot lift the policy it is under"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''
+        | "kb_set_ai_residency" => Registry,'''
+replace = ''' => Registry,'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_set_ai_residency"
+'''
+
+[[mutant]]
+id = "ai-residency/registry-refuses-local"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_local_model_still_manages_the_registry)"
+ref = "#1266: a local model keeps the registry tools"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''if requester_provider.is_some_and(is_local_provider) {'''
+replace = '''if false {'''

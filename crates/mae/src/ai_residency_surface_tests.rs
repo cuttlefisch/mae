@@ -18,6 +18,15 @@ fn restricted_editor() -> Editor {
 
 /// One `tools/call` from an authenticated external client on a hosted model.
 fn call(editor: &mut Editor, tool: &str, arguments: serde_json::Value) -> mae_mcp::McpToolResult {
+    call_as(editor, "claude", tool, arguments)
+}
+
+fn call_as(
+    editor: &mut Editor,
+    provider: &str,
+    tool: &str,
+    arguments: serde_json::Value,
+) -> mae_mcp::McpToolResult {
     let mut scheme = mae_scheme::SchemeRuntime::new().unwrap();
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let req = mae_mcp::McpToolRequest {
@@ -27,7 +36,7 @@ fn call(editor: &mut Editor, tool: &str, arguments: serde_json::Value) -> mae_mc
         requester: mae_mcp::RequesterContext {
             session_id: 1,
             psk_authenticated: true,
-            declared_provider: Some("claude".to_string()),
+            declared_provider: Some(provider.to_string()),
             ..Default::default()
         },
     };
@@ -946,3 +955,135 @@ const KB_FREE_TOOLS: &[&str] = &[
     "collab_register_recovery_key",
     "collab_recover_identity",
 ];
+
+// The KB registry decides what is restricted, so a hosted model that can change
+// it can lift the restriction.
+
+/// A restricted, registered org KB at `<root>/project/.mae-kb/private`, set up
+/// by the human.
+struct RestrictedOrgKb {
+    editor: Editor,
+    tmp: tempfile::TempDir,
+}
+
+impl RestrictedOrgKb {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("project/.mae-kb/private");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("secret.org"),
+            format!(":PROPERTIES:\n:ID: secret-node\n:END:\n#+title: Secret\n\n{SECRET}\n"),
+        )
+        .unwrap();
+        let mut editor = Editor::new();
+        editor.data_dir_override = Some(tmp.path().join("data"));
+        editor.kb_register("Private", &dir).expect("registered");
+        editor
+            .kb_set_ai_residency("Private", mae_kb::federation::AiResidency::LocalModelsOnly)
+            .unwrap();
+        Self { editor, tmp }
+    }
+
+    fn path(&self, rel: &str) -> String {
+        self.tmp.path().join(rel).display().to_string()
+    }
+
+    fn rows(&self) -> Vec<(String, mae_kb::federation::AiResidency)> {
+        self.editor
+            .kb
+            .registry
+            .instances
+            .iter()
+            .map(|i| (i.name.clone(), i.ai_residency))
+            .collect()
+    }
+
+    /// A registry call from a hosted model is refused and changes nothing.
+    fn assert_refused(&mut self, tool: &str, args: serde_json::Value) {
+        let before = self.rows();
+        let ran = call(&mut self.editor, tool, args.clone());
+        assert!(
+            !ran.success && ran.output.contains("KB registry"),
+            "{tool} {args} was not refused: {}",
+            ran.output
+        );
+        assert_eq!(self.rows(), before, "{tool} {args}");
+    }
+
+    fn assert_unreadable(&mut self) {
+        for (tool, args) in [
+            ("kb_get", serde_json::json!({"id": "secret-node"})),
+            ("kb_search", serde_json::json!({"query": "zebra"})),
+        ] {
+            let ran = call(&mut self.editor, tool, args);
+            assert!(!ran.output.contains(SECRET), "{tool}: {}", ran.output);
+        }
+    }
+}
+
+#[test]
+fn re_registering_cannot_reopen_a_restricted_kb() {
+    use serde_json::json;
+    let mut kb = RestrictedOrgKb::new();
+    let dir = kb.path("project/.mae-kb/private");
+    let first = call(&mut kb.editor, "kb_unregister", json!({"name": "Private"}));
+    let second = call(
+        &mut kb.editor,
+        "kb_register",
+        json!({"name": "Again", "path": dir}),
+    );
+    kb.assert_unreadable();
+    assert!(!first.success && !second.success);
+}
+
+#[test]
+fn a_parent_of_a_restricted_org_dir_cannot_be_registered() {
+    use serde_json::json;
+    let mut kb = RestrictedOrgKb::new();
+    let parent = kb.path("project");
+    kb.assert_refused("kb_register", json!({"name": "Wider", "path": parent}));
+    // The same thing by another tool: it registers `<root>/.mae-kb`.
+    kb.assert_refused("kb_init_project", json!({"root": parent}));
+    kb.assert_unreadable();
+}
+
+#[test]
+fn unregistering_the_only_restricted_kb_cannot_reopen_the_withheld_routes() {
+    use serde_json::json;
+    let mut kb = RestrictedOrgKb::new();
+    kb.assert_refused("kb_unregister", json!({"name": "Private"}));
+    let ran = call(&mut kb.editor, "eval_scheme", json!({"code": "(+ 1 2)"}));
+    assert!(!ran.success && ran.output.contains("local_models_only"));
+}
+
+#[test]
+fn no_other_registry_tool_is_left_to_a_hosted_model() {
+    use serde_json::json;
+    let mut kb = RestrictedOrgKb::new();
+    kb.assert_refused(
+        "kb_set_ai_residency",
+        json!({"kb": "Private", "policy": "open"}),
+    );
+    // Joining adds an unrestricted row, over what may be a copy of the KB.
+    kb.assert_refused("kb_join", json!({"kb_id": "Private-copy"}));
+    kb.assert_refused("kb_join_p2p", json!({"ticket": "mae://join/deadbeef"}));
+    assert!(kb.editor.collab.pending_intent.is_none());
+    kb.assert_unreadable();
+}
+
+#[test]
+fn a_local_model_still_manages_the_registry() {
+    use serde_json::json;
+    let mut kb = RestrictedOrgKb::new();
+    let other = kb.path("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for (tool, args) in [
+        ("kb_register", json!({"name": "Other", "path": other})),
+        ("kb_unregister", json!({"name": "Other"})),
+    ] {
+        let ran = call_as(&mut kb.editor, "ollama", tool, args);
+        assert!(ran.success, "{tool}: {}", ran.output);
+    }
+    assert_eq!(kb.rows().len(), 1);
+}

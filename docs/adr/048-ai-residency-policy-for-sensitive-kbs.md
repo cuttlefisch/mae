@@ -322,3 +322,23 @@ Known gaps:
 - `read_transcript` and `ai_load` are not gated. A transcript from an earlier local-model session
   may hold restricted text.
 
+## Implementation note (the KB registry, #1266)
+
+Residency is a field on a registry row, a new row is `Open`, and the gate only sees registered
+KBs. A tool that changes the registry can therefore lift a restriction without touching the
+residency field: unregister a restricted KB and register its directory again, register a parent
+or a copy of that directory under another name, or unregister the only restricted KB so that the
+withheld routes reopen.
+
+So while any KB is `local_models_only`, the registry is one of the controls CLAUDE.md principle
+#16 keeps from the agent: a requester that is not a local model cannot run `kb_register`,
+`kb_unregister`, `kb_init_project` (it registers `<root>/.mae-kb` for a root of the caller's
+choosing), `kb_join`/`kb_join_p2p` (a new `Open` row for content that may already be held under
+a restricted one) or `kb_set_ai_residency`. The same holds for the sharing and membership acts
+that widen who can read a KB: `kb_share`, `kb_share_p2p`, `kb_add_member`, `kb_unblock_member`,
+`kb_approve` and `kb_set_policy`. Otherwise a hosted model could send a restricted KB to a peer it
+chooses. The acts that only narrow access (`kb_leave`, `kb_remove_member`, `kb_block_member`) and
+`kb_sharing_status` stay open. This replaces their `NonContent` class in Decision §5, and narrows
+Decision §6 for `kb_set_ai_residency`. The commands and Scheme primitives that
+do the same are already withheld as routes; the user's own use is unaffected. With no KB
+restricted, the tool permission tiers alone govern these tools.
