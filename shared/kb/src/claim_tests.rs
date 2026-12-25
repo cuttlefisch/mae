@@ -102,6 +102,17 @@ fn org_sources_project_to_their_vectors_inputs_and_dump_back_to_the_same_hash() 
             c.hash,
             "{name}"
         );
+        if let Some(kind) = v["kind"].as_str() {
+            assert_eq!(node.kind_str(), kind, "{name}: kind");
+        }
+        // Every link vector says whether it gives an edge, so ADR-127 D1a's
+        // edge table is data an outside implementation can check.
+        let link_vector = name.starts_with("link-") || name.starts_with("noexport");
+        assert_eq!(
+            v["edge_to_t"].is_boolean(),
+            link_vector,
+            "{name}: edge_to_t"
+        );
         if let Some(want) = v["edge_to_t"].as_bool() {
             store
                 .insert_node(&Node::new("t", "t", crate::NodeKind::Note, "x"))

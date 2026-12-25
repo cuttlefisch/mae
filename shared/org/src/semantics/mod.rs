@@ -18,7 +18,7 @@
 //!   The file's property drawer always precedes its keywords (Org reads a
 //!   drawer only at the top), so `#+kind` and `#+aliases` win over `:KIND:`
 //!   and `:ALIASES:`. Org's own keywords follow Org (see `keywords`): the
-//!   title is `org-get-title`'s, every `#+title` line joined; FILETAGS add
+//!   title is every `#+title` keyword joined (`org-collect-keywords`); FILETAGS add
 //!   up, read from the zeroth section only (Org reads them buffer-wide);
 //! - list items with their own property drawer are nodes (see `items`);
 //! - `#+TRANSCLUDE: MEMBER [ROLE]`, and org-transclusion's

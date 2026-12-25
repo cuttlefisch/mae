@@ -746,6 +746,31 @@ mod tests {
         assert!(matches!(decision, ResidencyDecision::Deny(_)));
     }
 
+    /// ADR-127 D1: a claim hash is unkeyed, so it confirms a guess at a
+    /// short note; a hosted requester gets none for a note of a
+    /// local_models_only KB.
+    #[test]
+    fn kb_claim_hash_is_denied_to_a_hosted_requester_on_a_restricted_kb() {
+        let mut editor = editor_with_restricted_primary();
+        editor
+            .kb_create_node(
+                "user:private-note",
+                "Private",
+                "body",
+                mae_kb::NodeKind::Note,
+            )
+            .unwrap();
+        let args = serde_json::json!({"id": "user:private-note"});
+        for requester in [Some("claude"), Some("openai"), None] {
+            let d = check_kb_residency(&editor, "kb_claim_hash", &args, requester);
+            assert!(matches!(d, ResidencyDecision::Deny(_)), "{requester:?}");
+        }
+        assert_eq!(
+            check_kb_residency(&editor, "kb_claim_hash", &args, Some("ollama")),
+            ResidencyDecision::Allow
+        );
+    }
+
     #[test]
     fn unauthenticated_requester_treated_as_non_local() {
         let mut editor = editor_with_restricted_primary();

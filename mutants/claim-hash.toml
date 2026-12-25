@@ -315,3 +315,42 @@ file = "shared/kb/src/propagation.rs"
 find = '''                .map(|(text, reason)| json!({"id": id, "text": text, "reason": reason})),'''
 replace = '''                .map(|(text, reason)| json!({"id": id, "text": text, "reason": reason}))
                 .take(0),'''
+
+[[mutant]]
+id = "claim-hash/title-scans-block-lines"
+runner = "editor"
+targets = ["-p", "mae-org", "--test", "semantics"]
+filter = "test(the_file_title_is_every_real_title_keyword)"
+ref = "only #+title keywords make the title; a sample line in a block does not move the hash"
+[[mutant.edit]]
+file = "shared/org/src/semantics/keywords.rs"
+find = '''    for k in doc.syntax().descendants().filter_map(Keyword::cast) {
+        if crate::chars::fold(&k.key()) == "title" {
+            joined.push(' ');
+            joined.push_str(org_trim(&k.value()));
+        }
+    }'''
+replace = '''    let all = keyword_value(crate::text::source_of(&doc.syntax()).split('\n'), "title", true);
+    joined.push_str(&all.unwrap_or_default());'''
+
+[[mutant]]
+id = "claim-hash/dump-into-the-notes-directory"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_dump_output_is_never_in_the_notes_directory_nor_an_existing_file)"
+ref = "--dump-inputs writes nothing inside the directory it reads"
+[[mutant.edit]]
+file = "shared/kb/src/propagation.rs"
+find = '''    if parent.canonicalize()?.starts_with(notes.canonicalize()?) {'''
+replace = '''    if parent.canonicalize()?.starts_with(notes.canonicalize()?) && false {'''
+
+[[mutant]]
+id = "claim-hash/dump-truncates-an-existing-file"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_dump_output_is_never_in_the_notes_directory_nor_an_existing_file)"
+ref = "--dump-inputs never truncates an existing file, a link to a note included"
+[[mutant.edit]]
+file = "shared/kb/src/propagation.rs"
+find = '''    std::fs::File::create_new(out)'''
+replace = '''    std::fs::File::create(out)'''

@@ -24,6 +24,27 @@ use crate::KbStore;
 pub const MAX_SUGGESTIONS: usize = 1_000;
 pub const DEFAULT_SUGGESTIONS: usize = 100;
 
+/// Create the file `--dump-inputs` of the `propagation_m1` example writes.
+/// It holds notes' titles and text, so it is a NEW file (never one that
+/// exists: a symlink or hard link to a note would be truncated through) and
+/// not inside `notes`, the directory the example reads, by any spelling.
+pub fn create_dump_file(
+    notes: &std::path::Path,
+    out: &std::path::Path,
+) -> std::io::Result<std::fs::File> {
+    let parent = match out.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    if parent.canonicalize()?.starts_with(notes.canonicalize()?) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the output is inside the notes directory",
+        ));
+    }
+    std::fs::File::create_new(out)
+}
+
 /// An impact query, parsed and bounded.
 #[derive(Debug, Clone)]
 pub struct ImpactQuery {

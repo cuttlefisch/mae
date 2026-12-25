@@ -297,3 +297,43 @@ fn a_procedure_note_is_rewritten_unless_its_heading_is_excluded() {
         assert_eq!(links_kept_as_written(&nodes[0]), vec![], "{body:?}");
     }
 }
+
+/// `--dump-inputs` writes notes' titles and text, and truncating a file is not
+/// undone: the output is never inside the directory it reads, by any route,
+/// and never an existing file (a hard link or symlink to a note is one).
+#[test]
+fn the_dump_output_is_never_in_the_notes_directory_nor_an_existing_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    let out = tmp.path().join("out");
+    std::fs::create_dir_all(notes.join("sub")).unwrap();
+    std::fs::create_dir(&out).unwrap();
+    let note = notes.join("n.org");
+    std::fs::write(&note, "the note").unwrap();
+    std::fs::hard_link(&note, out.join("hard")).unwrap();
+    let mut refused = vec![
+        note.clone(),
+        notes.join("new.jsonl"),
+        notes.join("sub/new.jsonl"),
+        out.join("../notes/new.jsonl"),
+        out.join("hard"),
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&notes, out.join("dirlink")).unwrap();
+        std::os::unix::fs::symlink(&note, out.join("filelink")).unwrap();
+        std::os::unix::fs::symlink(notes.join("later.jsonl"), out.join("dangling")).unwrap();
+        refused.extend(["dirlink/new.jsonl", "filelink", "dangling"].map(|p| out.join(p)));
+    }
+    for path in &refused {
+        assert!(create_dump_file(&notes, path).is_err(), "{path:?}");
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "the note");
+    }
+    for name in ["new.jsonl", "sub/new.jsonl", "later.jsonl"] {
+        assert!(!notes.join(name).exists(), "{name} was created");
+    }
+    // Outside it, a new file is written; a sibling whose name starts like the
+    // directory's is outside it.
+    assert!(create_dump_file(&notes, &out.join("in.jsonl")).is_ok());
+    assert!(create_dump_file(&notes, &tmp.path().join("notes-dump.jsonl")).is_ok());
+}

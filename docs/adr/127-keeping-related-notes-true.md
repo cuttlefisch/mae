@@ -96,8 +96,9 @@ Every string is UTF-8. The fields:
   in ASCII lower case), k is not the kind's state key (D2), and k is not one of the keys that can
   never be a claim: `id`, `custom_id`, `kind`, `aliases`, `link-checked`, `last-accessed`, `hash`.
   The key is trimmed before it is compared; a value's line ends go through lf, so a `CR LF` inside
-  a value is one LF. ASCII lower case only: a non-ASCII letter in a key must match as written
-  (drawer keys are ASCII, ADR-121 D4).
+  a value is one LF. The comparison lowers ASCII letters only, while the stored key is already
+  case-folded beyond ASCII (`properties`, below), so a claim key with a non-ASCII letter is
+  declared in lower case (vector `non-ascii-claim-key`).
 - **The rule is per kind.** Which keys are claims and which is the state is what the NODE's kind
   declares (D2): a property named like another kind's state key is a claim on a node whose kind
   declares it `claim: yes`.
@@ -133,8 +134,7 @@ the hash of an empty state, the same for every such node.
 states what of it an implementation needs to reproduce the hashed fields from org text.
 
 - A node's property drawer is not in its body (the drawer is its properties, as written: links in
-  its values are not rewritten). A file node's `#+title` is the title, `#+filetags` the tags,
-  `#+todo_state` the todo state. A heading node's title is its heading text without stars, todo
+  its values are not rewritten). A heading node's title is its heading text without stars, todo
   keyword, priority, `COMMENT` marker and tags; the keyword is its todo state.
 - **A title is plain text** (a heading's, a `#+title`, a list item's): a link reads as its
   description (else the store form's, else its path); the marks of all six kinds of emphasis,
@@ -142,6 +142,25 @@ states what of it an implementation needs to reproduce the hashed fields from or
   contents kept; everything else (an entity, a macro, a timestamp, `x^2`) stays as written; then
   each run of blanks and line ends is one space and the ends are trimmed. This is what a reader of
   the rendered note reads, so adding emphasis to a title moves no hash.
+- **A file node's title** is the value of **every `#+title:` keyword in the file** (any letter
+  case), each trimmed, joined by one space, the whole trimmed, then read as plain text (which makes each run of blanks one space): one under
+  a heading, in a quote or center block, in a drawer or in a `COMMENT` subtree counts too. A line
+  inside a `src`, `example`, `comment`, `export` or `verse` block is that block's content and no
+  keyword (vectors `title-every-keyword`, `title-sample-in-a-src-block`). As Org reads a keyword
+  line, the key runs to the last colon of the word after `#+`, so `#+title:x: y` is another
+  keyword. This is `org-collect-keywords`'s reading (Org 9.7.11; Org's export and org-roam use
+  it), which ADR-112 D5's org-element rule gives. `org-get-title` is a regexp scan that also
+  counts lines inside blocks; MAE followed it until this decision, so a sample `#+title:` in a
+  src block renamed its note.
+- **Without a title** (no `#+title:`, or only empty ones) a file node's title is its id; a heading
+  node without heading text has the empty title (vectors `title-absent`, `title-empty`,
+  `title-empty-heading`).
+- **File keywords.** `#+filetags:`, `#+todo_state:` and `#+kind:` count in the zeroth section
+  (before the first heading) only. `#+filetags:` lines accumulate, each split on blanks and `:`,
+  a tag kept once. Of `#+todo_state:` and of `#+kind:` the last line wins, and an empty last value
+  leaves none. A `#+kind:` line replaces the drawer's `:KIND:`, an empty one too (the node is then
+  a `note`). The todo state is the node's `#+todo_state:`, none without one (vectors
+  `file-keywords`, `file-keywords-empty-last`).
 - **Todo keywords** of a heading are those of the file's own `#+TODO:`, `#+SEQ_TODO:` and
   `#+TYP_TODO:` lines when it has any, and otherwise the fixed set `TODO`, `NEXT`, `WAIT`, `DONE`,
   `CANCELLED`, `DEFERRED` (case-sensitive); a KB's declared vocabulary plays no part. A keyword
@@ -154,17 +173,20 @@ states what of it an implementation needs to reproduce the hashed fields from or
   from, so leaving inherited tags out would give one node two hashes, one before and one after its
   KB stops reading files. The cost, accepted: editing `#+filetags` moves the claim hash of every
   heading and list item node of that file, so their dependents are marked.
-- **`properties`** are the node's drawer lines, keys lower-cased (ASCII). A repeated key keeps its
-  last value, then every `KEY+` value in order, joined by one space; a value of exactly `nil` is no
-  value, and a key left with none is absent. **The node's own `ID` is never among them.** A file
+- **`properties`** are the node's drawer lines, keys case-folded to lower case, non-ASCII letters
+  too, one character to one character, as Emacs's `case-fold-search` folds them (`:NÚMERO:` is
+  `número`). A repeated key keeps its last value, then every `KEY+` value in order, joined by one
+  space; a value of exactly `nil` is no value, and a key left with none is absent (vector
+  `property-key-reading`). **The node's own `ID` is never among them.** A file
   node's `KIND` and `ALIASES` are not either (they are fields, not properties); a heading or list
   item node keeps `kind` and `aliases` among its properties as well. Neither is ever a claim (D1's
   never-claim list).
 - **The body of a file node** starts after its *leading block* and runs to the first node nested in
   it (a heading or list item with an `:ID:`), or to the end. The leading block is the run, from the
   start of the file, of comment lines, the property drawer, `#+KEY: value` keyword lines, and the
-  blank lines among them. It ends at the first other element: text, a heading, a table, a list, or
-  any `#+begin_…` block, a comment block included.
+  blank lines among them. It ends at the first other element: text, a heading, a table, a list,
+  any `#+begin_…` block (a comment block included), a `#+BEGIN:` dynamic block, or a `#+call:`
+  line, which is a babel call and no keyword (vector `call-ends-the-leading-block`).
 - **Affiliated keywords** are Org's: `#+caption:`, `#+data:`, `#+header:`, `#+headers:`,
   `#+label:`, `#+name:`, `#+plot:`, `#+resname:`, `#+result:`, `#+results:`, `#+source:`,
   `#+srcname:`, `#+tblname:` and `#+attr_…:`, in any letter case; with an element right under them
@@ -195,7 +217,9 @@ states what of it an implementation needs to reproduce the hashed fields from or
   continuation, so they are in the claim hash (and in search). ADR-112 D2 decides that an
   excluded-tag or `COMMENT` subtree contributes **no node and no link**: a heading in it with an
   `:ID:` is not a node, and its links give no edge and are kept as written (D1a). So `impact` does
-  not follow them, although the note's claim hash moves with them. The stored edges are derived
+  not follow them, although the note's claim hash moves with them. The same holds for the other
+  content Org does not export (D1a lists it: an `:ARCHIVE:` heading's contents, unselected
+  content under `#+SELECT_TAGS:`): it is text and hashed, but no node is read in it. The stored edges are derived
   from the stored body and continuation read alone, so what excludes a subtree there is a
   `:noexport:` (or `COMMENT`) on a heading inside that text.
 - Links are kept in store form (D1a).
@@ -228,6 +252,18 @@ The places:
   blank lines, so it can hold more than its line);
 - a drawer other than a property drawer;
 - a `COMMENT` subtree or an excluded-tag (`:noexport:`) subtree;
+- what is under a heading whose own tags include `ARCHIVE` (that exact case): its drawer, its text
+  and its subheadings, none of which is a node, nor is the heading itself. The heading's own line
+  is read (vectors `link-archive`, `link-archive-title`);
+- content left out by selection. When the file has `#+SELECT_TAGS:` lines (outside `COMMENT`
+  subtrees) and some heading or file tag carries one of those tags, only headings carrying one,
+  everything under them and their ancestors are read; every other heading is unread, and so is
+  the zeroth section, apart from its property drawer (vectors `link-select-tags-in-the-body`,
+  `link-select-tags-outside-the-body`);
+- the value of a `ROAM_REFS` (or `ROAM_REFS+`) property, in any drawer, as org-roam reads it
+  (vectors `link-roam-refs`, `link-roam-refs-own-drawer`);
+- a footnote definition Org does not use: of several definitions of one label it uses the last
+  one outside unread content, else the first inside (vector `link-footnote-overridden`);
 - the value of an affiliated keyword other than `#+caption:`, attached to its element;
 - the value of a `#+transclude:` or `#+link:` line, or of an export back-end keyword (`#+ascii:`,
   `#+beamer:`, `#+html:`, `#+html_head:`, `#+html_head_extra:`, `#+latex:`, `#+latex_header:`,
@@ -235,14 +271,26 @@ The places:
 
 A link anywhere else is rewritten: in running text, markup (`*…*`), lists, quote, verse, center
 and dynamic blocks, headings
-of the body that are not nodes, footnote definitions, the property drawers of such headings, a
-`#+caption:`, and the other keyword lines.
+of the body that are not nodes, footnote definitions, the property drawers of such headings
+(`ROAM_REFS` excepted, as above), a `#+caption:`, and the other keyword lines.
 
 **How far `=verbatim=` and `~code~` run** (Org's `org-element--parse-generic-emphasis`, which
 ADR-112 follows). The mark opens after a line start, a blank or one of `-('"{`, with a non-blank
-after it. It closes at the **first** such mark that has a non-blank before it and a blank, one of
-`-.,;:!?'")}\[`, or the line end after it, however many lines on, within the text of one element (a
-paragraph, a heading's title, a table cell). There is no limit of one line end: that limit is
+after it. It closes at the **first** such mark that has a non-blank before it and, after it, the
+line end, a blank, or one of `- . , ; : ! ? ' " ) } \ [`, however many lines on, **but never past
+the end of its element**, as ADR-112's parser bounds it. A heading's title and a table cell are
+one line's text. A paragraph ends at a blank line, a heading (stars at column 0), the start of a
+list item, a table row, a keyword line, a comment line, a fixed-width line, a horizontal rule, a
+`#+begin_…` block, and a drawer that has its `:END:` (a `:NAME:` line with none is text), among
+Org's other element starts; a plain line break ends nothing. A mark still open there is text, and
+the links after it are read (vectors `link-verbatim-stops-at-a-…`,
+`link-verbatim-ends-at-a-blank-line`). That set is the closing regexp of
+`org-element--parse-generic-emphasis`, the same as the post-match entry of
+`org-emphasis-regexp-components` (Org 9.7.11). **No other character lets a mark close**, however
+much it looks like punctuation: not U+2026 (…), not a typographic quote or dash, not `>` or `]`.
+So a mark followed by one stays open, and the span runs on to a later mark, taking the links
+between with it (vector `link-verbatim-not-closed-before-an-ellipsis`). A blank is Emacs's
+whitespace syntax: TAB, LF, FF, CR, SPACE, U+00A0, U+2000–U+200B, U+202F, U+205F and U+3000. There is no limit of one line end: that limit is
 `org-emphasis-regexp-components`, which Org's highlighting reads and its parser does not. With no
 such close, it is not verbatim and a link after it is read.
 
@@ -304,7 +352,8 @@ does this), **none** of that text's links is rewritten.
 
 **Kept as written is not the same as no edge.** An edge is a KB link Org renders as one, read from
 the stored text. For each place a link is kept byte for byte (test
-`each_place_a_link_is_kept_as_written_says_whether_it_is_an_edge`):
+`each_place_a_link_is_kept_as_written_says_whether_it_is_an_edge`; every link vector with a
+`source` carries `edge_to_t`, and a `link-edge-…` vector pins one row alone):
 
 | kept as written in | edge |
 |---|---|
@@ -312,13 +361,27 @@ the stored text. For each place a link is kept byte for byte (test
 | a plain or angle link (`id:node`, `<id:node>`; a plain link needs two characters of path, so a bare `id:x` is text) | **yes** |
 | a web address, brackets in it included (`https://[[id:x][host]]/path`) | no |
 | a text whose whole rewrite was refused, or a link whose store form would not read back | **yes** |
-| the node's own property drawer, or that of a heading that is no node | **yes**, of the relation the drawer key names, not `references` (ADR-121 D5) |
-| a `:noexport:` or `COMMENT` subtree | no |
+| the node's own property drawer | **yes**, of the relation the drawer key names, not `references` (ADR-121 D5) |
+| the property drawer of a heading that is no node | such a link is rewritten, not kept: **yes**, of the key's relation, and also a `references` edge, because the drawer is in the stored body |
+| a `ROAM_REFS` value | no |
+| a `:noexport:` or `COMMENT` subtree; under an `:ARCHIVE:` heading; content left out by selection | no |
 | a comment line; a comment, export, `src` or `example` block; a fixed-width line | no |
 | `=verbatim=`, `~code~`, an export snippet, an inline source block, a macro call, a LaTeX fragment | no |
-| a drawer other than a property drawer; a footnote definition nothing references | no |
+| a drawer other than a property drawer; a footnote definition nothing references or Org does not use | no |
 | the value of `#+name:`, `#+results:`, `#+header:` and the other affiliated keywords but `#+caption:`; of an export back-end keyword; of `#+link:` | no |
 | the value of `#+transclude:` | no link edge (it is a transclusion, ADR-112 D2) |
+
+The places where a link is rewritten give an edge too, among them a paragraph, a list item under
+an ordinary heading, a footnote definition something references, and a keyword line in the body
+(`#+USES: …`); the vectors `link-edge-paragraph`, `-list-item`, `-footnote` and `-keyword-line`
+pin these.
+
+**A drawer other than the property drawer gives no edge, by choice and not by Org's grammar.**
+org-element parses the contents of any drawer as elements, and Org's export writes every drawer
+but `LOGBOOK` by default. ADR-112 D2 decides that a non-property drawer contributes no node,
+title, tag or link (logs, notes, machine state; one rule for the graph and the page, listed in the
+render divergence register), so a `:USES:` drawer is text that is hashed and kept as written, and
+nothing depends on it. A dependency is stated in prose or in the property drawer.
 
 A link that is not in the stored text at all (in a heading's line, or in a keyword of a file node's
 leading block) gives no edge from that node. A link that is not a KB link gives none anywhere.
@@ -335,13 +398,16 @@ not listed.
 
 **Two passes.** The rule, its all-or-nothing check included, is applied to the whole file, with what
 the file declares, and then again to each node's body and to each continuation piece read alone, with
-only the default settings (excluded tag `noexport`, no `#+LINK:` abbreviations). The second pass is what a later reader of the
+only the default settings (excluded tag `noexport`, no selection tags, no `#+LINK:`
+abbreviations; a line that declares one and is in the text itself counts). The second pass is what a later reader of the
 stored body sees; it changes something only where the first could not: when the file-wide rewrite
 was refused as a whole, and where a declaration outside the body (`#+filetags:`,
 `#+EXCLUDE_TAGS:`) had kept a link unread that reads as a link in the body alone. So under
 `#+EXCLUDE_TAGS: private` both are rewritten: a link under a `:noexport:` heading by the first pass
 (the file says `noexport` is not excluded), a link under `:private:` by the second (the body alone
-does not say `private` is).
+does not say `private` is). Likewise a `#+SELECT_TAGS:` line in the leading block is not in the
+body, so what it left unread is rewritten by the second pass and gives edges; written further down,
+it is part of the body, and both passes leave that content unread.
 
 **What the vectors pin.** The vectors with a `source` pin these rules, the all-or-nothing
 read-back and a list item node among them, one case each: a vector is evidence for its case, not

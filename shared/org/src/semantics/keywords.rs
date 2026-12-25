@@ -14,9 +14,9 @@
 //!   are those outside COMMENT subtrees when there is one, and otherwise
 //!   every `#+LINK` keyword, COMMENT subtrees included (as `org-mode` read
 //!   them).
-//! - `#+TITLE`: `org-get-title` (see [`title`]): every line that starts
-//!   `#+TITLE:`, in any context (a COMMENT subtree, a block), the values
-//!   joined with a space. This is Org's rule, not MAE's.
+//! - `#+TITLE`: every `#+title` keyword element (see [`title`]), a COMMENT
+//!   subtree's and a drawer's included, the values joined with a space; a
+//!   line inside a src, example, comment or verse block is no keyword.
 //! - `#+SETUPFILE`: `org-mode` reads it wherever it is, and it can declare
 //!   TODO keywords that change the parse itself: diagnosed wherever it is a
 //!   keyword (see `semantics`).
@@ -27,7 +27,6 @@ use crate::chars::{is_alnum, is_space};
 use crate::kind::SyntaxNode;
 use crate::link_grammar::org_trim;
 use crate::seeded::{HashMap, HashSet};
-use crate::text::LineEnding;
 use crate::views::{Headline, Keyword, LinkAbbrevs};
 use crate::Document;
 use rowan::WalkEvent;
@@ -249,20 +248,25 @@ fn alist_to_groups(alist: &[Token]) -> Vec<(String, Vec<String>)> {
     groups
 }
 
-/// The file's title as `org-get-title` gives it (Emacs 30.2): every line
-/// of the buffer that starts with `#+TITLE:` (blanks before it, any case),
-/// in ANY context, read as `org-element-keyword-parser` reads a keyword
-/// line (the key runs to the last colon of its first word); the values
-/// joined with one space each, then `org-trim`med. `None` when there is
-/// no such line or the result is empty: so `#+title: a` then `#+title:`
-/// is `a`, and an empty value does not clear the title.
+/// The file's title: the values of every `#+title` KEYWORD element, joined
+/// with one space each, then `org-trim`med, as `org-collect-keywords` reads
+/// them (Org's export and org-roam). `None` when there is none or the result
+/// is empty: so `#+title: a` then `#+title:` is `a`, and an empty value does
+/// not clear the title.
+///
+/// A line inside a src, example, comment or verse block is that block's
+/// content, not a keyword (org-element). `org-get-title` is a regexp scan
+/// that counts such lines too; it is not followed (ADR-112 D5: a sample in a
+/// block would rename the node).
 pub(crate) fn title(doc: &Document) -> Option<String> {
-    let text = crate::text::source_of(&doc.syntax());
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let lines = buffer_lines(text, doc.line_ending());
-    keyword_value(lines.into_iter(), "title", true)
-        .map(|t| org_trim(&t).to_string())
-        .filter(|t| !t.is_empty())
+    let mut joined = String::new();
+    for k in doc.syntax().descendants().filter_map(Keyword::cast) {
+        if crate::chars::fold(&k.key()) == "title" {
+            joined.push(' ');
+            joined.push_str(org_trim(&k.value()));
+        }
+    }
+    Some(org_trim(&joined).to_string()).filter(|t| !t.is_empty())
 }
 
 /// `org-macro--find-keyword-value`: the value of the first `#+NAME:` line
@@ -300,15 +304,6 @@ pub(crate) fn keyword_value<'a>(
         j.push_str(value);
     }
     joined.map(|j| org_trim(&j).to_string())
-}
-
-/// The lines of `text` as Emacs's buffer holds them under `eol`.
-pub(crate) fn buffer_lines(text: &str, eol: LineEnding) -> Vec<&str> {
-    match eol {
-        LineEnding::Lf => text.split('\n').collect(),
-        LineEnding::CrLf => text.split("\r\n").collect(),
-        LineEnding::Cr => text.split('\r').collect(),
-    }
 }
 
 #[cfg(test)]

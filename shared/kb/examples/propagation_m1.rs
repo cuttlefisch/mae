@@ -30,11 +30,13 @@
 
 use mae_kb::federation::{import_org_dir_to_store, IngestMode};
 use mae_kb::propagation::{
-    claim_input_json, claim_json, links_kept_as_written, suggestions_json, ImpactQuery,
+    claim_input_json, claim_json, create_dump_file, links_kept_as_written, suggestions_json,
+    ImpactQuery,
 };
 use mae_kb::KbStore as _;
 use serde_json::json;
 use std::io::Write as _;
+use std::path::Path;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -52,16 +54,14 @@ fn main() {
         std::process::exit(2);
     };
     let store = mae_kb::CozoKbStore::open_mem().expect("an in-memory store");
-    import_org_dir_to_store(std::path::Path::new(dir), &store, &IngestMode::Full).unwrap_or_else(
-        |e| {
-            eprintln!("propagation_m1: ingest of {dir} failed: {e}");
-            std::process::exit(1);
-        },
-    );
+    import_org_dir_to_store(Path::new(dir), &store, &IngestMode::Full).unwrap_or_else(|e| {
+        eprintln!("propagation_m1: ingest of {dir} failed: {e}");
+        std::process::exit(1);
+    });
     let mut ids = store.list_ids(None).expect("node ids");
     ids.sort();
     let mut dump = dump.map(|f| {
-        let file = std::fs::File::create(&f).unwrap_or_else(|e| {
+        let file = create_dump_file(Path::new(dir), Path::new(&f)).unwrap_or_else(|e| {
             eprintln!("propagation_m1: cannot write {f}: {e}");
             std::process::exit(1);
         });
