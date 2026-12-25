@@ -132,6 +132,9 @@
 use mae_core::ai_residency::{is_local_provider, is_residency_exempt};
 use mae_core::Editor;
 
+#[path = "ai_residency_surface.rs"]
+mod surface;
+
 /// Argument keys, across [`ToolResidencyShape::SingleTarget`] tools, that hold
 /// a node id or an explicit KB instance name/uuid worth resolving.
 const TARGET_ARG_KEYS: &[&str] = &["id", "src", "dst", "from", "to", "kb", "name"];
@@ -374,59 +377,6 @@ pub enum ResidencyDecision {
     Deny(String),
 }
 
-/// KB-reading Scheme primitives with no MCP-tool sibling for `classify_kb_tool`
-/// to gate — the exact bypass #478 reported: `eval_scheme` is not `kb_*`-prefixed,
-/// so `classify_kb_tool` never sees it, and an AI agent could call
-/// `(eval_scheme "(kb-graph-view-state)")` (or any of these siblings) to read
-/// fully unfiltered content from a `LocalModelsOnly`-restricted KB, bypassing
-/// the MCP-layer gate entirely. `mae-scheme`'s `SharedState` has no requester
-/// identity field at all (used identically for AI and human evals), so the
-/// primitives themselves are structurally unable to self-gate — this is why
-/// the fix lives here, at the `eval_scheme` call itself, not inside each
-/// primitive (would mean duplicating this module's logic N times with no
-/// requester context to gate on — CLAUDE.md principle #8).
-///
-/// Every one of these genuinely reads/exposes KB-derived data (node ids,
-/// titles, link targets, raw body text, or block/member counts that confirm
-/// node existence) — conservatively includes `kb-block-count`/`kb-pending`/
-/// `kb-compose-meta` even though their exposure is narrower, since "fail
-/// closed" is cheaper than auditing each one's exact leak surface.
-const SENSITIVE_SCHEME_KB_PRIMITIVES: &[&str] = &[
-    "kb-graph-view-state",
-    "kb-preview-show",
-    "kb-agenda",
-    "kb-history",
-    "kb-restore",
-    "kb-raw-query",
-    "kb-links-from",
-    "kb-links-to",
-    "kb-graph",
-    "kb-neighborhood",
-    "kb-related",
-    "kb-shortest-path",
-    "kb-links-typed",
-    "kb-meta-members",
-    "kb-get-block",
-    "kb-block-count",
-    "kb-pending",
-    "kb-compose-meta",
-];
-
-/// If `code` references any [`SENSITIVE_SCHEME_KB_PRIMITIVES`] name, return it
-/// (the first match, for the deny message). A plain substring scan, not a
-/// real Scheme parse — deliberately: a false positive (the name appearing in
-/// a string literal or comment that would never actually execute) is the
-/// SAFE failure direction for a security gate, not a bug worth chasing down,
-/// and arbitrary Scheme code can call a primitive conditionally, in a loop,
-/// or build it dynamically, so there's no reliable static "will this actually
-/// run" analysis to do instead.
-fn scheme_code_references_sensitive_primitive(code: &str) -> Option<&'static str> {
-    SENSITIVE_SCHEME_KB_PRIMITIVES
-        .iter()
-        .find(|name| code.contains(*name))
-        .copied()
-}
-
 /// Check whether `requester_provider` may run `tool_name` with `arguments`,
 /// given the KBs' current AI-residency policies. `requester_provider` is
 /// `None` when the requester has no trusted provider identity at all (an
@@ -441,35 +391,17 @@ pub fn check_kb_residency(
         return ResidencyDecision::Allow;
     }
 
-    // #478: eval_scheme is not kb_*-prefixed, so classify_kb_tool below never
-    // sees it and this gate would otherwise always Allow regardless of what
-    // KB-reading Scheme primitives the queued code calls. Denies the WHOLE
-    // call (not a post-hoc result filter, unlike the *Filterable MCP-tool
-    // shapes above) whenever the code references a sensitive primitive AND
-    // any registered KB is currently residency-restricted — coarser than the
-    // equivalent direct MCP tool call (which can post-filter a typed result),
-    // but arbitrary Scheme code has no equivalent post-hoc filtering point:
-    // it could call a primitive conditionally, in a loop, or construct its
-    // result programmatically, so there's no clean way to filter an opaque
-    // return value the way a typed MCP response can be. Fails closed per
-    // ADR-048, matching this module's existing UnscopedFederatedContent
-    // precedent (deny outright when a shape has no way to scope/filter).
-    if tool_name == "eval_scheme" {
-        if let Some(code) = arguments.get("code").and_then(|v| v.as_str()) {
-            if let Some(primitive) = scheme_code_references_sensitive_primitive(code) {
-                if let Some(label) = any_restricted_kb_label(editor) {
-                    return ResidencyDecision::Deny(format!(
-                        "AI-residency policy: KB '{label}' is set to local_models_only, and \
-                         this session's AI provider ({}) isn't a local model. This eval_scheme \
-                         call references '{primitive}', a KB-reading Scheme primitive with no \
-                         per-call residency filter — denied outright (not partially run) since \
-                         arbitrary Scheme code has no reliable post-hoc result filter the way a \
-                         direct MCP tool call does. Use the equivalent kb_* MCP tool instead (it \
-                         can filter/scope its result), or switch to a local (Ollama) provider.",
-                        requester_provider.unwrap_or("none/unauthenticated")
-                    ));
-                }
-            }
+    // #478, #1266: a command or code can render KB content into a buffer that
+    // `buffer_read` returns. See `surface`.
+    if let Some(route) = surface::withheld_route(editor, tool_name, arguments) {
+        if let Some(label) = any_restricted_kb_label(editor) {
+            return ResidencyDecision::Deny(format!(
+                "AI-residency policy: KB '{label}' is set to local_models_only, and this \
+                 session's AI provider ({}) isn't a local model. {route} can put KB content \
+                 where it is read back unfiltered, so it is not run. Use a kb_* or buffer \
+                 tool instead, or switch to a local (Ollama) provider.",
+                requester_provider.unwrap_or("none/unauthenticated")
+            ));
         }
     }
 
@@ -659,7 +591,7 @@ mod tests {
     }
 
     /// A registered, open (non-restricted) instance named `name`.
-    fn open_instance(name: &str, uuid: &str) -> mae_kb::federation::KbInstance {
+    pub(super) fn open_instance(name: &str, uuid: &str) -> mae_kb::federation::KbInstance {
         mae_kb::federation::KbInstance {
             uuid: uuid.into(),
             name: name.into(),
@@ -1563,18 +1495,16 @@ mod tests {
     }
 
     #[test]
-    fn eval_scheme_allows_unrelated_code_even_with_a_restricted_kb() {
-        // No false-positive: an eval_scheme call that never references any
-        // sensitive primitive must still work normally, even while a KB is
-        // restricted -- the gate must not become a blanket eval_scheme ban.
+    fn eval_scheme_denies_code_that_builds_a_primitive_name_at_run_time() {
+        // No scan of the source can tell what code will call (#1266).
         let editor = editor_with_restricted_primary();
         let decision = check_kb_residency(
             &editor,
             "eval_scheme",
-            &serde_json::json!({"code": "(+ 1 2)"}),
+            &serde_json::json!({"code": "(run-command (string-append \"kb-\" \"health\"))"}),
             Some("claude"),
         );
-        assert_eq!(decision, ResidencyDecision::Allow);
+        assert!(matches!(decision, ResidencyDecision::Deny(_)));
     }
 
     #[test]
@@ -1659,3 +1589,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "ai_residency_surface_tests.rs"]
+mod surface_tests;

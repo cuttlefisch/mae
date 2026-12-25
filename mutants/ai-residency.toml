@@ -1,0 +1,91 @@
+# AI residency (ADR-048): a hosted model is not given a route that runs a
+# command or code while a KB is local_models_only.
+
+[[mutant]]
+id = "ai-residency/routes-not-gated"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(no_dispatch_route_brings_restricted_content_into_a_readable_buffer)"
+ref = "#1266: the gate consults the withheld routes"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''surface::withheld_route(editor, tool_name, arguments) {'''
+replace = '''None::<String> {'''
+
+[[mutant]]
+id = "ai-residency/eval-scheme-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(eval_scheme_denies_code_that_builds_a_primitive_name_at_run_time)"
+ref = "#1266: eval_scheme is withheld whatever its source says"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''"eval_scheme" | "babel_execute"'''
+replace = '''"babel_execute"'''
+
+[[mutant]]
+id = "ai-residency/link-follow-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_link_follow_cannot_open_a_restricted_node)"
+ref = "#1266: following a link is withheld"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''| "org_open_link" '''
+replace = ''''''
+
+[[mutant]]
+id = "ai-residency/mirror-not-resolved"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(every_command_off_the_list_is_refused_on_both_surfaces)"
+ref = "#1266: a command_* mirror is judged by the command it names"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''Some(suffix) => mae_ai::unsanitize_command_name(suffix),'''
+replace = '''Some(_suffix) => "save".to_string(),'''
+
+[[mutant]]
+id = "ai-residency/scheme-override-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_scheme_command_or_tool_is_refused_whatever_its_name)"
+ref = "#1266: a Scheme redefinition of a listed name is refused"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''.is_some_and(|c| c.source == CommandSource::Builtin)'''
+replace = '''.is_some()'''
+
+[[mutant]]
+id = "ai-residency/scheme-tool-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_scheme_command_or_tool_is_refused_whatever_its_name)"
+ref = "#1266: a Scheme-registered tool is refused"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''return scheme_tool.then('''
+replace = '''return (scheme_tool && false).then('''
+
+[[mutant]]
+id = "ai-residency/new-command-unclassified"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(every_builtin_command_is_classified_for_residency)"
+ref = "#1266: a new built-in command fails until classified"
+[[mutant.edit]]
+file = "crates/core/src/commands.rs"
+find = '''reg.register_builtin("kb-instances", "List all registered KB instances");'''
+replace = '''reg.register_builtin("kb-instances", "List all registered KB instances");
+    reg.register_builtin("kb-unclassified-probe", "probe");'''
+
+[[mutant]]
+id = "ai-residency/new-tool-unclassified"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(every_tool_is_classified_for_residency)"
+ref = "#1266: a tool that is neither gated nor listed fails"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''| "babel_execute" '''
+replace = ''''''

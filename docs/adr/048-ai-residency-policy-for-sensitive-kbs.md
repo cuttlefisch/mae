@@ -296,3 +296,21 @@ Verified the deny-path tests genuinely fail against the pre-fix code (temporaril
 new `if` block, confirmed 4/7 tests failed with the exact leaked content visible in the
 end-to-end test's own failure output, restored the fix, confirmed all 7 pass) — not asserting a
 trivially-true condition.
+
+## Implementation note (command and code routes, #1266)
+
+Classifying `kb_*` tools bounds what those tools return. It does not bound a command that renders
+KB content into a buffer (`execute_command`, a `command_*` mirror, a link follow, a mouse click)
+or code that does (`eval_scheme`, a babel block, a hook, a Scheme-registered tool): `buffer_read`
+then returns that buffer unfiltered. So while any KB is `local_models_only`, a requester that is
+not a local model is not given these routes (`crates/mae/src/ai_residency_surface.rs`). The only
+exception is a list of built-in commands that move, edit or arrange what is already open; a
+command not on it is refused, and so is a Scheme redefinition of a name on it.
+
+This supersedes the source scan of the 2026-07-29 note above. `eval_scheme` is now refused
+whatever its code says, because a scan cannot follow a name built at run time or a command run
+through `run-command`. Drift tests fail when a new built-in command or tool is unclassified.
+
+Not covered: a buffer the human already opened on restricted content is still readable with
+`buffer_read`, and file and process tools read the disk under their permission tiers only.
+
