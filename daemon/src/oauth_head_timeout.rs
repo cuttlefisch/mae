@@ -14,7 +14,8 @@
 //!
 //! A request is in progress from the moment its head is complete until hyper
 //! has taken the last of its response body, so this never cuts off a handler
-//! at work, a slow download or an upgraded WebSocket. It does not bound a
+//! at work or an upgraded WebSocket, and a download only once its last bytes
+//! are with the transport (it then has the limit to drain). It does not bound a
 //! request body that stops arriving, or a response the client stops reading.
 
 use std::convert::Infallible;

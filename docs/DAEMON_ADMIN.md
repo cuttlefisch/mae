@@ -278,8 +278,9 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 - **A connection with no request in progress is closed** after `request_head_timeout_secs`, so a
   client that never finishes a request cannot keep one of the `max_connections` slots. This covers
   a request head still arriving (HTTP/1 or HTTP/2; bytes trickling in do not restart the clock) and
-  a kept-alive connection between requests. A request being served, a response still being sent and
-  an upgraded WebSocket are not cut off. The TLS handshake has its own fixed bound of 10 s. The
+  a kept-alive connection between requests. A request being served and an upgraded WebSocket are not
+  cut off; a response is not cut off until it has been handed to the transport, after which the
+  connection has this limit to drain it, so only a client reading very slowly can lose its end. The TLS handshake has its own fixed bound of 10 s. The
   default, 75 s, outlasts the 60 s for which a reverse proxy commonly keeps an upstream connection,
   so the proxy closes first; keep it above your proxy's figure. It does **not** bound a request
   body that stops arriving (only attachment uploads have their own timeouts) or a response the
