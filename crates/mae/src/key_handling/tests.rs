@@ -703,3 +703,49 @@ fn a_scheme_undo_closes_a_departed_group_first() {
     human_eval(&mut editor, &mut scheme, "(buffer-undo)");
     assert!(!editor.buffers[0].in_undo_group());
 }
+
+#[test]
+fn an_agent_closing_the_session_buffer_leaves_nothing_to_repeat() {
+    let mut scheme = require_scheme!();
+    for block in [true, false] {
+        let mut editor = two_insert_windows();
+        editor.buffers[0].insert_text_at(0, "zeroth\n");
+        editor.buffers[1].insert_text_at(0, "alpha\nbeta\n");
+        feed(&mut editor, &mut scheme, &typed("dd"));
+        editor.switch_to_buffer(1);
+        if block {
+            let mut keys = vec![make_ctrl('v')];
+            keys.extend(typed("jIab"));
+            feed(&mut editor, &mut scheme, &keys);
+            assert!(editor.vi.pending_block_insert.is_some());
+        } else {
+            feed(&mut editor, &mut scheme, &typed("oab"));
+        }
+        assert_eq!(editor.mode, Mode::Insert, "block={block}");
+        let call = mae_ai::ToolCall {
+            id: "close".into(),
+            name: "close_buffer".into(),
+            arguments: serde_json::json!({"name": "b", "force": true}),
+        };
+        let mut tools = mae_ai::tools_from_registry(&mae_core::CommandRegistry::with_builtins());
+        tools.extend(mae_ai::ai_specific_tools(&mae_core::OptionRegistry::new()));
+        let policy = mae_ai::PermissionPolicy {
+            auto_approve_up_to: mae_core::PermissionTier::Privileged,
+            ..mae_ai::PermissionPolicy::default()
+        };
+        editor.with_ai_dispatch_scope(|e| match mae_ai::execute_tool(e, &call, &tools, &policy) {
+            mae_ai::ExecuteResult::Immediate(r) => assert!(r.success, "{}", r.output),
+            _ => panic!("close_buffer did not run"),
+        });
+        assert!(editor.buffers.iter().all(|b| b.name != "b"));
+        assert_eq!(editor.mode, Mode::Insert, "block={block}");
+        let win = editor.window_mgr.focused_window_mut();
+        (win.cursor_row, win.cursor_col) = (0, 0);
+        let want = format!("zz {}", editor.buffers[0].text());
+        feed(&mut editor, &mut scheme, &typed("zz "));
+        feed(&mut editor, &mut scheme, &[make_key(KeyCode::Esc)]);
+        assert_eq!(editor.buffers[0].text(), want, "Esc: block={block}");
+        feed(&mut editor, &mut scheme, &typed("j."));
+        assert_eq!(editor.buffers[0].text(), want, "dot: block={block}");
+    }
+}

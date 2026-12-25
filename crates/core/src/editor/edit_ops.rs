@@ -1,6 +1,7 @@
 use crate::Mode;
 
 use super::{EditRecord, Editor};
+use crate::buffer::Buffer;
 
 impl Editor {
     /// Insert text after the current cursor line. Used by `:read` and `:r`.
@@ -273,10 +274,7 @@ impl Editor {
         }
         let win = self.window_mgr.focused_window();
         let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
-        self.vi.insert_start_offset = Some(offset);
-        self.vi.insert_start_len = self.buffers[idx].rope().len_chars();
-        self.vi.insert_initiated_by = Some(command.to_string());
-        self.buffers[idx].begin_insert_group();
+        self.begin_recorded_session(command, offset);
         // Ends `begin_change`'s level; the session's stays open.
         self.buffers[idx].end_undo_group();
         self.set_mode(Mode::Insert);
@@ -284,6 +282,17 @@ impl Editor {
             // Refused by the buffer: no insert exit will close the group.
             self.buffers[idx].end_insert_group();
         }
+    }
+
+    /// Start the insert session `.` will record: where typing begins, in
+    /// which window, and the undo group it types into.
+    pub(crate) fn begin_recorded_session(&mut self, command: &str, offset: usize) {
+        let idx = self.active_buffer_idx();
+        self.vi.insert_start_offset = Some(offset);
+        self.vi.insert_start_len = self.buffers[idx].rope().len_chars();
+        self.vi.insert_window = Some(self.window_mgr.focused_id());
+        self.vi.insert_initiated_by = Some(command.to_string());
+        self.buffers[idx].begin_insert_group();
     }
 
     /// Keep each insert group with the focused insert session. Focus can leave
@@ -314,7 +323,9 @@ impl Editor {
             self.vi.insert_start_offset = None;
             self.vi.pending_block_insert = None;
         }
-        if self.mode == Mode::Insert && (moved || self.buffers[active].insert_suspended) {
+        let orphaned = std::mem::take(&mut self.vi.insert_session_orphaned);
+        if self.mode == Mode::Insert && (moved || orphaned || self.buffers[active].insert_suspended)
+        {
             self.buffers[active].begin_insert_group();
         }
     }
@@ -330,24 +341,40 @@ impl Editor {
         }
     }
 
-    /// Call after removing a buffer outside an insert exit. If it held the
-    /// session, the change in progress is gone and the session moves on.
-    pub fn after_buffer_killed(&mut self, held_session: bool) {
-        if held_session {
+    /// Remove a buffer from the list. Every removal goes through here, so the
+    /// index-keyed state is rekeyed and an insert session it held is dropped.
+    /// The caller retargets windows, then `reconcile_insert_groups` moves the
+    /// session on.
+    pub fn remove_buffer(&mut self, idx: usize) -> Buffer {
+        let gone = self.buffers.remove(idx);
+        self.notify_buffer_removed(idx);
+        self.release_session_of(&gone);
+        gone
+    }
+
+    /// Put a new buffer in an existing slot (revert, a regenerated view).
+    pub fn replace_buffer(&mut self, idx: usize, buffer: Buffer) {
+        let gone = std::mem::replace(&mut self.buffers[idx], buffer);
+        self.release_session_of(&gone);
+    }
+
+    /// The change in progress is gone with its buffer: its offsets and block
+    /// rows apply nowhere else, and `.` must not replay an older change.
+    fn release_session_of(&mut self, gone: &Buffer) {
+        if gone.has_insert_group() {
             self.vi.insert_start_offset = None;
             self.vi.insert_initiated_by = None;
             self.vi.pending_block_insert = None;
             self.vi.last_edit = None;
-            let idx = self.active_buffer_idx();
-            self.buffers[idx].insert_suspended = true;
+            self.vi.insert_session_orphaned = true;
         }
-        self.reconcile_insert_groups();
     }
 
     /// The dot-repeat record a normal insert exit would leave, for a session
     /// focus has already left. Its end is known from how much the buffer grew,
-    /// and trusted only if a window's cursor for that buffer is there; failing
-    /// that, `.` repeats nothing rather than an older change.
+    /// and trusted only if the session's own window has its cursor for that
+    /// buffer there; failing that, `.` repeats nothing rather than an older
+    /// change.
     fn finalize_departed_insert(&mut self, idx: usize) {
         let Some(command) = self.vi.insert_initiated_by.take() else {
             return;
@@ -364,17 +391,20 @@ impl Editor {
                 .checked_sub(self.vi.insert_start_len)?;
             Some(start + typed)
         });
+        let session = self.vi.insert_window;
         let cursor = self
             .window_mgr
             .iter_windows()
-            .flat_map(|w| {
-                let shown = (w.buffer_idx == idx).then_some((w.cursor_row, w.cursor_col));
-                let saved = w.saved_view_states.get(&idx);
-                shown
-                    .into_iter()
-                    .chain(saved.map(|s| (s.cursor_row, s.cursor_col)))
+            .find(|w| Some(w.id) == session)
+            .and_then(|w| {
+                if w.buffer_idx == idx {
+                    Some((w.cursor_row, w.cursor_col))
+                } else {
+                    let saved = w.saved_view_states.get(&idx);
+                    saved.map(|s| (s.cursor_row, s.cursor_col))
+                }
             })
-            .find(|&(row, col)| {
+            .filter(|&(row, col)| {
                 row < buf.line_count() && Some(buf.char_offset_at(row, col)) == end
             });
         let (Some(start), Some(end), Some((row, col))) = (start, end, cursor) else {

@@ -585,9 +585,7 @@ impl SchemeRuntime {
         if let Some(name) = state.pending_kill_buffer.take() {
             if let Some(idx) = editor.buffers.iter().position(|b| b.name == name) {
                 if editor.buffers.len() > 1 {
-                    let held_session = editor.buffers[idx].has_insert_group();
-                    editor.buffers.remove(idx);
-                    editor.notify_buffer_removed(idx);
+                    editor.remove_buffer(idx);
                     for w in editor.window_mgr.iter_windows_mut() {
                         if w.buffer_idx == idx {
                             w.buffer_idx = 0;
@@ -595,7 +593,7 @@ impl SchemeRuntime {
                             w.buffer_idx -= 1;
                         }
                     }
-                    editor.after_buffer_killed(held_session);
+                    editor.reconcile_insert_groups();
                 }
             }
         }

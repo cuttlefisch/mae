@@ -280,8 +280,7 @@ pub fn manage_shell_lifecycle(
                 }
             }
 
-            editor.buffers.remove(buf_idx);
-            editor.notify_buffer_removed(buf_idx);
+            editor.remove_buffer(buf_idx);
             // Safety-net: retarget any windows still pointing at removed index,
             // and adjust indices above the removed buffer.
             for win in editor.window_mgr.iter_windows_mut() {
@@ -471,8 +470,7 @@ pub fn health_check(
                 }
             }
 
-            editor.buffers.remove(buf_idx);
-            editor.notify_buffer_removed(buf_idx);
+            editor.remove_buffer(buf_idx);
             for win in editor.window_mgr.iter_windows_mut() {
                 if win.buffer_idx == buf_idx {
                     win.buffer_idx = buf_idx.min(editor.buffers.len().saturating_sub(1));

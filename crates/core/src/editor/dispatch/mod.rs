@@ -564,6 +564,7 @@ impl Editor {
                 let new_idx = self.active_buffer_idx();
                 let name = self.buffers[new_idx].name.clone();
                 self.set_status(format!("Conversation closed — now: {}", name));
+                self.reconcile_insert_groups();
                 return;
             }
         }
@@ -580,7 +581,7 @@ impl Editor {
         }
         if self.buffers.len() <= 1 {
             self.lsp_notify_did_close_for_buffer(0);
-            self.buffers[0] = Buffer::new();
+            self.replace_buffer(0, Buffer::new());
             self.syntax.remove(0);
             let win = self.window_mgr.focused_window_mut();
             win.cursor_row = 0;
@@ -594,8 +595,7 @@ impl Editor {
                 }
             }
             self.lsp_notify_did_close_for_buffer(idx);
-            self.buffers.remove(idx);
-            self.notify_buffer_removed(idx);
+            self.remove_buffer(idx);
             // Collect dedicated window IDs before mutable iteration.
             let dedicated: Vec<crate::window::WindowId> = self
                 .window_mgr
@@ -623,6 +623,7 @@ impl Editor {
             let name = self.buffers[new_idx].name.clone();
             self.set_status(format!("Buffer killed — now: {}", name));
         }
+        self.reconcile_insert_groups();
     }
 
     /// Remove a buffer at index and adjust all window references. Shared by
@@ -641,8 +642,7 @@ impl Editor {
             );
         }
         self.lsp_notify_did_close_for_buffer(idx);
-        self.buffers.remove(idx);
-        self.notify_buffer_removed(idx);
+        self.remove_buffer(idx);
         for win in self.window_mgr.iter_windows_mut() {
             if win.buffer_idx == idx {
                 win.buffer_idx = find_replacement_buffer(&self.buffers, idx);

@@ -92,8 +92,7 @@ impl Editor {
                             win.cursor_col = 0;
                         }
                     }
-                    self.buffers.remove(idx);
-                    self.notify_buffer_removed(idx);
+                    self.remove_buffer(idx);
                     for win in self.window_mgr.iter_windows_mut() {
                         if win.buffer_idx > idx {
                             win.buffer_idx -= 1;

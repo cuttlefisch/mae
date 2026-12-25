@@ -111,8 +111,8 @@ filter = "test(a_resumed_insert_session_is_grouped_again)"
 ref = "a resumed session is grouped"
 [[mutant.edit]]
 file = "crates/core/src/editor/edit_ops.rs"
-find = '''if self.mode == Mode::Insert && (moved || self.buffers[active].insert_suspended) {'''
-replace = '''if self.mode == Mode::Insert && false {'''
+find = '''(moved || orphaned || self.buffers[active].insert_suspended)'''
+replace = '''false'''
 
 [[mutant]]
 id = "dot-repeat-undo/mouse-unreconciled"
@@ -195,11 +195,11 @@ find = '''
             self.vi.insert_start_offset = None;
             self.vi.pending_block_insert = None;
         }
-        if self.mode'''
+        let orphaned'''
 replace = '''
             self.vi.insert_start_offset = None;
         }
-        if self.mode'''
+        let orphaned'''
 
 [[mutant]]
 id = "dot-repeat-undo/oneshot-unreconciled"
@@ -223,9 +223,9 @@ ref = "a killed session's change is forgotten"
 file = "crates/core/src/editor/edit_ops.rs"
 find = '''
             self.vi.last_edit = None;
-            let idx'''
+            self.vi.insert_session_orphaned = true;'''
 replace = '''
-            let idx'''
+            self.vi.insert_session_orphaned = true;'''
 
 [[mutant]]
 id = "dot-repeat-undo/kill-unreconciled"
@@ -235,8 +235,27 @@ filter = "test(a_scheme_kill_of_the_session_buffer_regroups_and_forgets_the_chan
 ref = "a Scheme kill regroups the session"
 [[mutant.edit]]
 file = "crates/scheme/src/runtime/state_sync_apply.rs"
-find = '''editor.after_buffer_killed(held_session);'''
-replace = '''let _ = held_session;'''
+find = '''
+                    editor.remove_buffer(idx);
+                    for w in editor.window_mgr.iter_windows_mut() {
+                        if w.buffer_idx == idx {
+                            w.buffer_idx = 0;
+                        } else if w.buffer_idx > idx {
+                            w.buffer_idx -= 1;
+                        }
+                    }
+                    editor.reconcile_insert_groups();
+'''
+replace = '''
+                    editor.remove_buffer(idx);
+                    for w in editor.window_mgr.iter_windows_mut() {
+                        if w.buffer_idx == idx {
+                            w.buffer_idx = 0;
+                        } else if w.buffer_idx > idx {
+                            w.buffer_idx -= 1;
+                        }
+                    }
+'''
 
 [[mutant]]
 id = "dot-repeat-undo/scheme-drain-unreconciled"
@@ -286,3 +305,30 @@ find = '''
 '''
 replace = '''
 '''
+
+[[mutant]]
+id = "dot-repeat-undo/removal-keeps-session"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(losing_the_session_buffer_leaves_nothing_to_repeat)"
+ref = "a removed buffer takes its insert session with it"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.release_session_of(&gone);
+        gone
+'''
+replace = '''
+        gone
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/any-window-vouches"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(another_windows_cursor_does_not_vouch_for_the_typed_text)"
+ref = "only the session's window vouches for the typed range"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''.find(|w| Some(w.id) == session)'''
+replace = '''.find(|w| Some(w.id) != session)'''

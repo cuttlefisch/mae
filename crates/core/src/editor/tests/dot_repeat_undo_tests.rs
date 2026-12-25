@@ -416,3 +416,149 @@ fn a_departed_block_insert_touches_no_other_buffer() {
     };
     assert_eq!(run(true), run(false));
 }
+
+/// How the buffer holding a live insert session can go away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Gone {
+    Killed,
+    KilledLast,
+    Reverted,
+}
+
+/// A live session's offsets and block rows must not outlive its buffer:
+/// neither the Esc that follows nor `.` may act on them elsewhere.
+#[test]
+fn losing_the_session_buffer_leaves_nothing_to_repeat() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("on-disk.txt");
+    std::fs::write(&path, TEXT).unwrap();
+    for how in [Gone::Killed, Gone::KilledLast, Gone::Reverted] {
+        for block in [true, false] {
+            let case = format!("{how:?} block={block}");
+            let mut editor = two_windows(false);
+            editor.dispatch_builtin("delete-line");
+            match how {
+                Gone::Killed => {
+                    editor.buffers[1].insert_text_at(0, TEXT);
+                    editor.switch_to_buffer(1);
+                }
+                Gone::KilledLast => {
+                    editor.dispatch_builtin("force-kill-buffer");
+                    assert_eq!(editor.buffers.len(), 1, "{case}");
+                    editor.buffers[0].insert_text_at(0, TEXT);
+                }
+                Gone::Reverted => {
+                    editor.buffers[0] = crate::Buffer::from_file(&path).unwrap();
+                }
+            }
+            go(&mut editor, 0, 0);
+            if block {
+                editor.set_mode(Mode::Visual(crate::VisualType::Block));
+                editor.vi.visual_anchor_row = 0;
+                editor.vi.visual_anchor_col = 0;
+                go(&mut editor, 2, 0);
+                editor.dispatch_builtin("block-visual-insert");
+                assert!(editor.vi.pending_block_insert.is_some(), "{case}");
+            } else {
+                editor.dispatch_builtin("change-word-forward");
+            }
+            type_text(&mut editor, "gone ");
+            match how {
+                Gone::Reverted => editor.dispatch_builtin("revert-buffer"),
+                _ => editor.dispatch_builtin("force-kill-buffer"),
+            };
+            assert_eq!(editor.mode, Mode::Insert, "{case}");
+            go(&mut editor, 0, 0);
+            let others: Vec<String> = editor.buffers.iter().map(|b| b.text()).collect();
+            let idx = editor.active_buffer_idx();
+            type_text(&mut editor, "zz ");
+            editor.dispatch_builtin("enter-normal-mode");
+            let mut want = others;
+            want[idx].insert_str(0, "zz ");
+            let texts = |e: &Editor| e.buffers.iter().map(|b| b.text()).collect::<Vec<_>>();
+            assert_eq!(texts(&editor), want, "Esc: {case}");
+            go(&mut editor, 1, 0);
+            editor.dispatch_builtin("dot-repeat");
+            assert_eq!(texts(&editor), want, "dot: {case}");
+        }
+    }
+}
+
+/// Another window's cursor at `start + growth` says nothing about where the
+/// session's typing ended: here it typed as much as it deleted.
+#[test]
+fn another_windows_cursor_does_not_vouch_for_the_typed_text() {
+    for other_shows_the_buffer in [true, false] {
+        let case = format!("other_shows_the_buffer={other_shows_the_buffer}");
+        let mut editor = two_windows(false);
+        let session = editor.window_mgr.focused_id();
+        for win in editor.window_mgr.iter_windows_mut() {
+            if win.id == session {
+                continue;
+            }
+            if other_shows_the_buffer {
+                win.buffer_idx = 0;
+            } else {
+                win.saved_view_states.insert(
+                    0,
+                    crate::window::BufferViewState {
+                        cursor_row: 0,
+                        cursor_col: 0,
+                        scroll_offset: 0,
+                        col_offset: 0,
+                    },
+                );
+            }
+        }
+        editor.dispatch_builtin("delete-line");
+        go(&mut editor, 0, 0);
+        editor.dispatch_builtin("change-word-forward");
+        type_text(&mut editor, "XY");
+        for _ in 0..2 {
+            let win = editor.window_mgr.focused_window_mut();
+            editor.buffers[0].delete_char_forward(win);
+        }
+        editor.switch_to_buffer(1);
+        editor.switch_to_buffer(0);
+        editor.dispatch_builtin("enter-normal-mode");
+        go(&mut editor, 1, 0);
+        let before = editor.buffers[0].text();
+        editor.dispatch_builtin("dot-repeat");
+        assert_eq!(editor.buffers[0].text(), before, "{case}");
+    }
+}
+
+/// Every removal or in-place replacement of a buffer must release the insert
+/// session it held, so only `remove_buffer`/`replace_buffer` may do either.
+#[test]
+fn no_buffer_leaves_the_list_behind_the_sessions_back() {
+    fn scan(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if name != "tests" {
+                    scan(&path, found);
+                }
+            } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
+                for line in source.lines() {
+                    let line = line.trim();
+                    let replaces = line.contains(".buffers[") && line.contains("] = ");
+                    if !line.starts_with("//") && (replaces || line.contains(".buffers.remove(")) {
+                        found.push(format!("{}: {line}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for krate in ["core", "scheme", "ai", "mae"] {
+        scan(&crates.join(krate).join("src"), &mut found);
+    }
+    // The two inside the shared helpers themselves.
+    found.retain(|f| !f.contains("edit_ops.rs"));
+    assert_eq!(found, Vec::<String>::new());
+}

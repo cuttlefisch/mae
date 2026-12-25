@@ -69,10 +69,8 @@ impl Editor {
                     win.cursor_row = min_row;
                     win.cursor_col = min_col;
                     let idx = self.active_buffer_idx();
-                    self.vi.insert_start_offset =
-                        Some(self.buffers[idx].char_offset_at(min_row, min_col));
-                    self.vi.insert_initiated_by = Some("block-visual-insert".to_string());
-                    self.buffers[idx].begin_insert_group();
+                    let offset = self.buffers[idx].char_offset_at(min_row, min_col);
+                    self.begin_recorded_session("block-visual-insert", offset);
                     self.set_mode(Mode::Insert);
                 }
             }
@@ -92,10 +90,8 @@ impl Editor {
                     let win = self.window_mgr.focused_window_mut();
                     win.cursor_row = min_row;
                     win.cursor_col = append_col.min(line_len);
-                    self.vi.insert_start_offset =
-                        Some(self.buffers[idx].char_offset_at(min_row, win.cursor_col));
-                    self.vi.insert_initiated_by = Some("block-visual-append".to_string());
-                    self.buffers[idx].begin_insert_group();
+                    let offset = self.buffers[idx].char_offset_at(min_row, win.cursor_col);
+                    self.begin_recorded_session("block-visual-append", offset);
                     self.set_mode(Mode::Insert);
                 }
             }
