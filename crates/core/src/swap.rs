@@ -181,30 +181,13 @@ pub fn find_orphaned_swaps(custom_dir: Option<&Path>) -> Vec<(PathBuf, SwapHeade
             continue;
         }
         if let Ok((header, _)) = read_swap(&path) {
-            if !is_pid_alive(header.pid) {
+            if !mae_mcp::file_lock::is_process_alive(header.pid) {
                 orphans.push((path, header));
             }
         }
     }
 
     orphans
-}
-
-/// Check if a process with the given PID is still alive.
-pub fn is_pid_alive(pid: u32) -> bool {
-    // /proc/<pid> check on Linux.
-    if Path::new(&format!("/proc/{}", pid)).exists() {
-        return true;
-    }
-    // Fallback: kill(pid, 0) — signal 0 checks existence without sending a signal.
-    #[cfg(unix)]
-    {
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
 }
 
 /// Append an entry to the session recovery index (`.saves-PID`).

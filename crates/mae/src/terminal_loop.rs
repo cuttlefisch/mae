@@ -728,7 +728,12 @@ fn extract_pid_from_mcp_file_name(name: &str) -> Option<u32> {
 /// from SIGKILL'd or crashed sessions don't accumulate — a stale `.psk` file is
 /// worth cleaning up promptly since it's a live secret, not just clutter.
 pub(crate) fn cleanup_stale_mcp_sockets() {
-    let Ok(entries) = std::fs::read_dir("/tmp") else {
+    cleanup_stale_mcp_sockets_in(std::path::Path::new("/tmp"));
+}
+
+/// [`cleanup_stale_mcp_sockets`] over `dir`, so tests never touch the real `/tmp`.
+fn cleanup_stale_mcp_sockets_in(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -739,8 +744,9 @@ pub(crate) fn cleanup_stale_mcp_sockets() {
         let Some(pid) = extract_pid_from_mcp_file_name(name_str) else {
             continue;
         };
-        // Check if the process is still alive via /proc
-        if !std::path::Path::new(&format!("/proc/{}", pid)).exists() {
+        // @ai-caution: [security] This deletes a socket and its PSK. Only the
+        // portable check may decide it: there is no /proc on macOS (#572).
+        if !mae_mcp::file_lock::is_process_alive(pid) {
             let path = entry.path();
             if std::fs::remove_file(&path).is_ok() {
                 info!(path = %path.display(), "removed stale MCP socket/key file");
@@ -928,7 +934,48 @@ pub(crate) async fn run_headless_self_test(
 
 #[cfg(test)]
 mod tests {
-    use super::extract_pid_from_mcp_file_name;
+    use super::{cleanup_stale_mcp_sockets_in, extract_pid_from_mcp_file_name};
+
+    /// The files startup cleanup deletes hold a live editor's socket and PSK
+    /// (#572): every file of a running process stays, including one we may not
+    /// signal (PID 1); only those of an exited process go.
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_deletes_only_the_files_of_exited_processes() {
+        use std::collections::BTreeSet;
+        use std::process::{Command, Stdio};
+        let mut dead_child = Command::new("true").spawn().unwrap();
+        let dead = dead_child.id();
+        dead_child.wait().unwrap();
+        // Another live process of ours, blocked reading its stdin.
+        let mut other = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+
+        let files = |pid: u32| {
+            ["sock", "psk"]
+                .map(|ext| format!("mae-{pid}.{ext}"))
+                .into_iter()
+                .chain([format!("mae-{pid}-agent.sock")])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut keep: BTreeSet<String> = [std::process::id(), other.id(), 1]
+            .into_iter()
+            .flat_map(files)
+            .collect();
+        keep.insert(format!("unrelated-{dead}.sock"));
+        for name in keep.iter().cloned().chain(files(dead)) {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+
+        cleanup_stale_mcp_sockets_in(dir.path());
+
+        let left: BTreeSet<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        drop(other.stdin.take());
+        other.wait().unwrap();
+        assert_eq!(left, keep);
+    }
 
     #[test]
     fn extracts_pid_from_plain_socket() {

@@ -1527,7 +1527,7 @@ impl Editor {
                     if crate::swap::swap_exists(fp, custom_dir) {
                         let swap_path = crate::swap::swap_path_for(fp, custom_dir);
                         if let Ok((header, _)) = crate::swap::read_swap(&swap_path) {
-                            if crate::swap::is_pid_alive(header.pid) {
+                            if mae_mcp::file_lock::is_process_alive(header.pid) {
                                 self.set_status(format!(
                                     "Warning: {} is being edited by PID {}",
                                     name, header.pid

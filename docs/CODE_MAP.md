@@ -40,11 +40,11 @@ graph TD
     mae_core --> mae_kb
     mae_core --> mae_lookup
     mae_core --> mae_make
+    mae_core --> mae_mcp
     mae_core --> mae_snippets
     mae_core --> mae_spell
     mae_core --> mae_sync
     mae_core --> mae_syntax
-    mae_core --> mae_mcp
     mae_crypto[mae-crypto]
     mae_crypto_wasm --> mae_crypto
     mae_crypto_wasm --> mae_sync
