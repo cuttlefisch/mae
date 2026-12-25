@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// How long after this process wrote a KB store or `kb-registry.toml` a change
+/// to it is taken as that write's own echo and not reloaded. The registry stamp
+/// is taken after the write lands (`kb_adopt_registry`), so the span covers the
+/// watcher's delay in reporting it, not the write itself.
+pub(crate) const LOCAL_WRITE_ECHO_COOLDOWN: std::time::Duration =
+    std::time::Duration::from_millis(1500);
+
 impl Editor {
     /// Every KB background drain, in one call — the set an event loop owes the
     /// KB once per tick, regardless of which frontend it is.
@@ -136,7 +143,7 @@ impl Editor {
         // Suppress reloads caused by our OWN recent writes: their file events are
         // drained above and ignored here, so we don't churn on local edits.
         if let Some(t) = self.kb.last_local_store_write {
-            if t.elapsed() < std::time::Duration::from_millis(1500) {
+            if t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {
                 return;
             }
         }
@@ -173,7 +180,7 @@ impl Editor {
         // Suppress reloads caused by our OWN recent writes (KbRegistry::update
         // stamps this on every registry-mutating call in this process).
         if let Some(t) = self.kb.last_local_registry_write {
-            if t.elapsed() < std::time::Duration::from_millis(1500) {
+            if t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {
                 return;
             }
         }
