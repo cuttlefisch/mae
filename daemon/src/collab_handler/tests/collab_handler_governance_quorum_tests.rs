@@ -28,7 +28,7 @@ async fn set_governance_signs_oplog_and_derive_reads_quorum() {
     // The default (no SetGovernance op) is single-owner.
     let coll = load_coll(&store, "kbg").await;
     assert_eq!(
-        derive_governance(&coll.oplog_ops(), &owner_pubkey),
+        derive_governance(&coll.oplog_ops("kbg"), &owner_pubkey),
         Governance::SingleOwner
     );
 
@@ -45,7 +45,7 @@ async fn set_governance_signs_oplog_and_derive_reads_quorum() {
     assert!(resp.error.is_none(), "set_governance: {:?}", resp.error);
     let coll = load_coll(&store, "kbg").await;
     assert_eq!(
-        derive_governance(&coll.oplog_ops(), &owner_pubkey),
+        derive_governance(&coll.oplog_ops("kbg"), &owner_pubkey),
         Governance::Quorum { threshold: 2 }
     );
 

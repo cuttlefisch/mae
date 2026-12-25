@@ -632,11 +632,12 @@ pub(crate) async fn trusted_encryption(
     kb_id: &str,
     coll: &KbCollectionDoc,
 ) -> Encryption {
-    match collab_handler::resolve_content_anchor_with_coll(doc_store, kb_id, Some(coll)).await {
-        Some(anchor) => membership::derive_encryption(&coll.oplog_ops(), &anchor),
-        // No anchor at all (never anchored, not owned by this daemon either)
-        // means no signed genesis exists to latch E2e from.
-        None => Encryption::None,
+    // No anchor at all (never anchored, not owned by this daemon either)
+    // means no signed genesis exists to latch E2e from.
+    if doc_store.signed_e2e(kb_id, coll).await {
+        Encryption::E2e
+    } else {
+        Encryption::None
     }
 }
 
@@ -1059,7 +1060,7 @@ async fn my_wrapped_key(
     // to `principal`'s own fingerprint, never another member's, and `None`
     // (not an error) for a real member with no wrapped-key op targeting them
     // yet — e.g. mid E2E setup before the owner has re-wrapped to them.
-    let wrapped = membership::find_wrapped_content_key(&coll.oplog_ops(), &anchor, principal);
+    let wrapped = membership::find_wrapped_content_key(&coll.oplog_ops(kb_id), &anchor, principal);
     Ok(json!({
         "kb_id": kb_id,
         "applicable": true,

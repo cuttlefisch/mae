@@ -199,7 +199,11 @@ async fn the_write_that_integrates_a_pending_switch_is_checked() {
     let switch = signed_switch_only(&mut coll, "kb", &owner);
     let late = edit_switch_record(&coll);
     s.apply_update(&kbc("kb"), &late, None, BY).await.unwrap();
-    assert_eq!(collection(&s, "kb").await.oplog_ops().len(), 0, "pending");
+    assert_eq!(
+        collection(&s, "kb").await.oplog_ops("kb").len(),
+        0,
+        "pending"
+    );
     let pk = owner.public().to_bytes();
     assert!(matches!(
         s.record_kb_anchor_if_absent("kb", pk).await,
@@ -211,7 +215,7 @@ async fn the_write_that_integrates_a_pending_switch_is_checked() {
         "{r:?}"
     );
     assert!(!is_e2e(&s, "kb").await);
-    assert_eq!(collection(&s, "kb").await.oplog_ops().len(), 0);
+    assert_eq!(collection(&s, "kb").await.oplog_ops("kb").len(), 0);
 }
 
 /// An edit inside the record of `coll`'s `SetEncryption` op: an update that
@@ -220,7 +224,7 @@ async fn the_write_that_integrates_a_pending_switch_is_checked() {
 fn edit_switch_record(coll: &KbCollectionDoc) -> Vec<u8> {
     use mae_sync::yrs::{Map, Out, Transact};
     let head = coll
-        .oplog_ops()
+        .oplog_ops("kb")
         .into_iter()
         .find(|o| o.op.action == MembershipAction::SetEncryption)
         .unwrap()

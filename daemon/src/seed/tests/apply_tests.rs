@@ -261,7 +261,7 @@ async fn the_collection_is_daemon_owned_literal_and_signed() {
     );
     assert_eq!(coll.owner(), owner.fingerprint());
     assert!(
-        coll.oplog_head().is_some(),
+        coll.oplog_head(KB).is_some(),
         "the owner genesis is signed into the op-log"
     );
     assert_eq!(coll.list_nodes().len(), plan.nodes.len());

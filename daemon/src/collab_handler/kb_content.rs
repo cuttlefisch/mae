@@ -748,7 +748,7 @@ async fn verify_rebirth_binding(
             &loaded
         }
     };
-    let rebirths = mae_sync::membership::derive_rebirths(&coll.oplog_ops(), &anchor);
+    let rebirths = mae_sync::membership::derive_rebirths(&coll.oplog_ops(kb_id), &anchor);
     let (_epoch, signed_hash) = rebirths.get(node_id).ok_or_else(|| {
         unverified(format!(
             "rebirth: no owner-signed Rebirth op for node '{node_id}' in KB '{kb_id}'              -- author the op first, or this is not a rebirth"
@@ -928,6 +928,7 @@ pub(super) async fn handle_kb_collection_op(
         }
         Err(
             e @ (crate::storage::StorageError::E2eSwitchRefused { .. }
+            | crate::storage::StorageError::UnsignedE2eSwitch { .. }
             | crate::storage::StorageError::NodeHasRevisions { .. }
             | crate::storage::StorageError::UnsignedNodeListChange { .. }
             | crate::storage::StorageError::InBin { .. }

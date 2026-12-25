@@ -16,19 +16,19 @@ fn kb_collection_is_e2e_reads_signed_mode_not_the_flippable_flag() {
     );
     let mut coll = mae_sync::kb::KbCollectionDoc::new_owned("KB", &ofp, "owner");
     assert!(
-        !kb_collection_is_e2e(&coll.encode_state()),
+        !kb_collection_is_e2e("KB", &coll.encode_state()),
         "a plain (un-genesis'd) KB is not e2e"
     );
     let k = mae_sync::content_crypto::ContentKey::generate();
     let wrap = mae_sync::content_crypto::wrap_to_member(&k, &opk).unwrap();
     coll.author_e2e_genesis("KB", &ofp, &osec, &opk, wrap, 1000);
     assert!(
-        kb_collection_is_e2e(&coll.encode_state()),
+        kb_collection_is_e2e("KB", &coll.encode_state()),
         "after a SIGNED enable the KB is e2e (read from the op-log)"
     );
     coll.set_encryption(mae_sync::kb::Encryption::None);
     assert!(
-        kb_collection_is_e2e(&coll.encode_state()),
+        kb_collection_is_e2e("KB", &coll.encode_state()),
         "the unsigned flag is ignored — the SIGNED monotonic mode still says e2e"
     );
 }
@@ -81,7 +81,7 @@ fn injected_genesis_records_cannot_promote_a_plain_kb_to_e2e() {
     coll.append_signed_op(&op, &op.sign(&msec), &mpk);
 
     assert!(
-        !kb_collection_is_e2e(&coll.encode_state()),
+        !kb_collection_is_e2e("KB", &coll.encode_state()),
         "a KB with no owner-signed enable is plaintext; an attacker must not be \
          able to assert encryption on the owner's behalf either"
     );

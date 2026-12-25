@@ -69,6 +69,20 @@ pub(crate) async fn spawn_fake_daemon(
     tokio::sync::oneshot::Sender<()>,
     tokio::task::JoinHandle<()>,
 ) {
+    spawn_capturing_daemon(server_identity, client_pubkey, None).await
+}
+
+/// [`spawn_fake_daemon`], also handing every message it reads after
+/// `initialize` to `seen`.
+pub(crate) async fn spawn_capturing_daemon(
+    server_identity: Identity,
+    client_pubkey: mae_mcp::identity::PublicKey,
+    seen: Option<mpsc::UnboundedSender<String>>,
+) -> (
+    std::net::SocketAddr,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<()>,
+) {
     // `#[tokio::test]` defaults to a current-thread (single-worker) runtime, so the
     // address handoff below MUST be a real `.await` (not a blocking `std::sync::mpsc`
     // recv) — a synchronous block here would starve the executor and deadlock, since
@@ -134,7 +148,11 @@ pub(crate) async fn spawn_fake_daemon(
             tokio::select! {
                 msg = mae_mcp::read_message(&mut sr) => {
                     match msg {
-                        Ok(Some(_)) => continue,
+                        Ok(Some(text)) => {
+                            if let Some(seen) = &seen {
+                                let _ = seen.send(text);
+                            }
+                        }
                         _ => break,
                     }
                 }

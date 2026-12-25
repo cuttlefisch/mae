@@ -390,6 +390,21 @@ changes that sign nothing were refused when they should not be:
   held, an unsigned flip to E2E is accepted, and its writer can then blank every title (the second
   review, 2026-11-29). Requiring the KB to have been E2E before the write would only force a second
   write.
+- **Closed** *(#1111)*: the fix went into the switch itself, under ADR-039 D2 (the mode is the owner's
+  signed `SetEncryption`, the flag display only). A write that sets the collection's `encryption`
+  flag is refused `signature_required` (`UnsignedE2eSwitch`) when the KB's content anchor is known
+  and the signed op-log the write leaves does not hold the owner's switch: the flag alone, a member's
+  own signed op and one forged in the owner's name are all refused, on the hub, on the mesh (where it
+  ends the session) and on every replace path. The owner's real switch (`author_e2e_genesis`) writes
+  the op and the flag in one update and lands. The blank exemption above now reads the signed log
+  alone, never the flag, which also covers a KB whose anchor is unknown (no owner signature can be
+  verified there, so a flag is left to the plaintext guard and grants nothing) and a flag written
+  before the check. So do the other decisions that grant or skip something because a KB is E2E: the
+  published view's reader test (a viewer of a review-enabled KB would otherwise get the drafts) and
+  the node field-type check. Decisions that withhold on E2E (keep no plaintext version, refuse a
+  review) keep reading the log or the flag, failing closed. Only the switched KB's own signed op
+  counts (ADR-026 Amendment 1). Tests: `doc_store_e2e_switch_signed_tests.rs`,
+  `dialer_manifest_tests.rs`; mutants: `mutants/e2e-switch-signed.toml`.
 
 **Creation.** `kb/share`, which creates the KB with its node list in the owner's own session, is not
 a change to an existing list and stays as it is (F3's open item).

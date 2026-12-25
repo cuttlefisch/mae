@@ -102,7 +102,7 @@ async fn member_self_service_update_cannot_delete_an_existing_oplog_op() {
 
     // (2) The op-log now has a record to attack.
     let mut coll = load_coll(&store, "kbdel").await;
-    let ops = coll.oplog_ops();
+    let ops = coll.oplog_ops("kbdel");
     assert!(
         !ops.is_empty(),
         "precondition: the accepted rebind left an op-log record to attack"
@@ -135,7 +135,10 @@ async fn member_self_service_update_cannot_delete_an_existing_oplog_op() {
     // (4) The rejected delete left the daemon's op-log intact.
     let after = load_coll(&store, "kbdel").await;
     assert!(
-        after.oplog_ops().iter().any(|o| o.chain_hash() == victim),
+        after
+            .oplog_ops("kbdel")
+            .iter()
+            .any(|o| o.chain_hash() == victim),
         "the rejected delete must not have removed the op from the daemon's store"
     );
 }

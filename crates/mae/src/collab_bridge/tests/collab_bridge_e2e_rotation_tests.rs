@@ -66,7 +66,7 @@ fn plan_owner_rotation_rotates_owned_e2e_kb_and_skips_unowned() {
         peer.apply_update(d).unwrap();
     }
     let nfp = new.fingerprint();
-    let m = derive_valid_members(&peer.oplog_ops(), &opk, 3000);
+    let m = derive_valid_members(&peer.oplog_ops("kb-a"), &opk, 3000);
     assert!(!m.contains_key(&ofp), "predecessor owner retired");
     assert_eq!(
         m.get(&nfp).map(|x| x.role),
@@ -74,12 +74,12 @@ fn plan_owner_rotation_rotates_owned_e2e_kb_and_skips_unowned() {
         "the new key is Owner"
     );
     assert_eq!(
-        derive_encryption(&peer.oplog_ops(), &opk),
+        derive_encryption(&peer.oplog_ops("kb-a"), &opk),
         Encryption::E2e,
         "still e2e after rotation (owner chain)"
     );
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &nfp, &new.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb-a"), &opk, &nfp, &new.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the rotated owner decrypts with the NEW key on a peer replica"
@@ -166,7 +166,7 @@ fn plan_member_rotation_rebinds_member_kbs_only() {
     let mut peer = KbCollectionDoc::from_bytes(&kb_collections["kb-m"]).unwrap();
     peer.apply_update(&plan.deltas[0]).unwrap();
     let nfp = new.fingerprint();
-    let derived = derive_valid_members(&peer.oplog_ops(), &opk, 3000);
+    let derived = derive_valid_members(&peer.oplog_ops("kb-m"), &opk, 3000);
     assert!(!derived.contains_key(&mfp), "predecessor member retired");
     assert_eq!(
         derived.get(&nfp).map(|x| x.role),
@@ -244,7 +244,7 @@ fn plan_reactive_member_rewraps_delivers_key_to_a_members_successor() {
     peer.apply_update(&rebind).unwrap();
     peer.apply_update(&rewraps[0]).unwrap();
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &sfp, &succ.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb"), &opk, &sfp, &succ.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the rotated member's successor decrypts with its NEW key"
@@ -375,7 +375,7 @@ fn plan_reactive_member_rewraps_works_after_the_owner_has_itself_rotated() {
     peer.apply_update(&rebind).unwrap();
     peer.apply_update(&rewraps[0]).unwrap();
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &sfp, &succ.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb"), &opk, &sfp, &succ.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the member's successor decrypts even though the owner had itself rotated first"
@@ -459,4 +459,141 @@ fn plan_reactive_member_rewraps_ignores_a_removed_members_rotation() {
         plan_reactive_member_rewraps("kb", &base, &rebind, &k2, &owner, 2001).is_empty(),
         "the owner must not re-admit a removed member's successor"
     );
+}
+
+/// A planter roots its own chain in the owner's collection (its genesis, a
+/// "mole" it admits, the mole's rotation). The owner's editor re-wraps the
+/// content key for the honest member's successor only, never for a key the
+/// foreign root introduced.
+#[test]
+fn plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesis_introduced() {
+    planted_root_rewrap_case(false);
+}
+
+/// The same, with the held replica's owner field naming the planted root and
+/// the delta naming the owner again: the owner's editor still anchors on its
+/// own genesis, so the planted chain earns nothing.
+#[test]
+fn plan_reactive_member_rewraps_anchors_on_my_own_genesis_whatever_the_owner_field() {
+    planted_root_rewrap_case(true);
+}
+
+fn planted_root_rewrap_case(flip_owner_field: bool) {
+    use super::collab_bridge_e2e_derive_encrypt_tests::plant_genesis;
+    use mae_mcp::identity::Identity;
+    use mae_sync::content_crypto::{wrap_public_for, wrap_to_member, ContentKey};
+    use mae_sync::kb::{KbCollectionDoc, Role};
+    use mae_sync::membership::{derive_content_key, MembershipAction};
+
+    let owner = Identity::generate("owner");
+    let member = Identity::generate("member");
+    let succ = Identity::generate("succ");
+    let (ofp, opk, osec) = (
+        owner.fingerprint(),
+        owner.public().to_bytes(),
+        owner.secret_bytes(),
+    );
+    let k = ContentKey::generate();
+    let mut kb = KbCollectionDoc::new_owned("M", &ofp, "owner");
+    let self_wrap = wrap_to_member(&k, &wrap_public_for(&osec)).unwrap();
+    kb.author_e2e_genesis("kb", &ofp, &osec, &opk, self_wrap, 1000);
+    let member_wrap = wrap_to_member(&k, &wrap_public_for(&member.secret_bytes())).unwrap();
+    kb.author_member_admit(
+        "kb",
+        &member.fingerprint(),
+        &member.public().to_bytes(),
+        &wrap_public_for(&member.secret_bytes()),
+        Role::Editor,
+        "member",
+        member_wrap,
+        &ofp,
+        &osec,
+        &opk,
+        1001,
+    );
+    let clean = kb.encode_state();
+
+    for round in 0..16 {
+        let planter = Identity::generate("planter");
+        let mole = Identity::generate("mole");
+        let mole2 = Identity::generate("mole2");
+
+        let mut polluted = KbCollectionDoc::from_bytes(&clean).unwrap();
+        let root = plant_genesis(&mut polluted, "kb", &planter);
+        if flip_owner_field {
+            let _ = polluted.set_owner(&planter.fingerprint(), "planter");
+        }
+        let mut admit = polluted.build_membership_op(
+            "kb",
+            MembershipAction::Admit,
+            &mole.fingerprint(),
+            Some(Role::Editor),
+            false,
+            &planter.fingerprint(),
+            1500,
+            None,
+            0,
+        );
+        admit.prev_hash = root;
+        let sig = admit.sign(&planter.secret_bytes());
+        polluted.append_signed_op(&admit, &sig, &planter.public().to_bytes());
+        let admit_hash = admit.chain_hash(&sig);
+        let base = polluted.encode_state();
+
+        // The delta: the honest member rotates, and so does the mole.
+        let mut view = KbCollectionDoc::from_bytes(&base).unwrap();
+        if flip_owner_field {
+            let _ = view.set_owner(&ofp, "owner");
+        }
+        view.author_rebind(
+            "kb",
+            &member.fingerprint(),
+            &succ.fingerprint(),
+            &succ.public().to_bytes(),
+            &wrap_public_for(&succ.secret_bytes()),
+            &member.secret_bytes(),
+            &member.public().to_bytes(),
+            2000,
+        );
+        let mut rebind = view.build_membership_op(
+            "kb",
+            MembershipAction::Rebind,
+            &mole2.fingerprint(),
+            None,
+            false,
+            &mole.fingerprint(),
+            2000,
+            None,
+            0,
+        );
+        rebind.prev_hash = admit_hash;
+        rebind.new_pubkey = Some(mole2.public().to_bytes());
+        rebind.new_wrap_pubkey = Some(wrap_public_for(&mole2.secret_bytes()));
+        let sig = rebind.sign(&mole.secret_bytes());
+        view.append_signed_op(&rebind, &sig, &mole.public().to_bytes());
+        let delta = view.encode_state();
+
+        let rewraps = plan_reactive_member_rewraps("kb", &base, &delta, &k, &owner, 2001);
+        let mut peer = KbCollectionDoc::from_bytes(&delta).unwrap();
+        for r in &rewraps {
+            peer.apply_update(r).unwrap();
+        }
+        let ops = peer.oplog_ops("kb");
+        assert!(
+            !ops.iter()
+                .any(|o| o.op.author == ofp && o.op.subject == mole2.fingerprint()),
+            "round {round}: the owner signed nothing for the planted chain's key"
+        );
+        assert_eq!(
+            rewraps.len(),
+            1,
+            "round {round}: exactly the honest member's successor is re-wrapped"
+        );
+        assert_eq!(
+            derive_content_key(&ops, &opk, &succ.fingerprint(), &succ.secret_bytes())
+                .map(|c| *c.as_bytes()),
+            Some(*k.as_bytes()),
+            "round {round}: the honest successor receives the key"
+        );
+    }
 }

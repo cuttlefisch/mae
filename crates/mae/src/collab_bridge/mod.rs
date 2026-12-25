@@ -1916,11 +1916,13 @@ fn build_kb_node_update_request(
 /// encrypted KB. Reads `derive_encryption` (the SIGNED, monotonic mode), never the
 /// relay-flippable unsigned `coll.encryption()` flag, so a downgrade can't trick us into
 /// shipping plaintext. `false` on a malformed/un-anchored/unencrypted collection.
-fn kb_collection_is_e2e(collection_state: &[u8]) -> bool {
+fn kb_collection_is_e2e(kb_id: &str, collection_state: &[u8]) -> bool {
     let Ok(coll) = mae_sync::kb::KbCollectionDoc::from_bytes(collection_state) else {
         return false;
     };
-    let ops = coll.oplog_ops();
+    // `kb_id`'s own ops only: the owner's switch of another of its KBs, replayed
+    // into this collection, is not this KB's (#1111 review).
+    let ops = coll.oplog_ops(kb_id);
     // F1 (#573): resolve the anchor with the ownership test bound INSIDE the search.
     //
     // This used to take the FIRST genesis-shaped record and only then compare it to
@@ -1978,29 +1980,22 @@ fn select_share_node_states(
 /// the genesis owner self-admit is the trust anchor, and the latest owner-authored
 /// `wrapped_key` targeting me (causal order) is unwrapped with my Ed25519 secret.
 fn derive_kb_content_key(
+    kb_id: &str,
     collection_state: &[u8],
     identity: &mae_mcp::identity::Identity,
 ) -> Option<mae_sync::content_crypto::ContentKey> {
     let me = identity.fingerprint();
     let coll = mae_sync::kb::KbCollectionDoc::from_bytes(collection_state).ok()?;
-    let ops = coll.oplog_ops();
-    // Anchor: the genesis owner self-admit (mirror of `derive_governance` /
-    // `derive_content_key`). Without it there is no trust root and we derive nothing.
-    let anchor_owner_pubkey = ops
-        .iter()
-        .find(|o| {
-            o.op.prev_hash.is_empty()
-                && o.op.action == mae_sync::membership::MembershipAction::Admit
-                && o.op.subject == o.op.author
-        })
-        .map(|o| o.author_pubkey)?;
-    // F1/A3 (ADR-039): the genesis anchor MUST be the AUTHENTICATED owner — `COLL_OWNER_KEY`,
-    // which the daemon binds to the verified mTLS principal (ADR-018). This refuses a forged
-    // genesis a relay substituted (its key wouldn't match the daemon-attested owner) instead
-    // of TOFU-trusting whatever genesis the collection carries. (Mesh node-id pinning = #158.)
-    if mae_sync::membership::fingerprint_of(&anchor_owner_pubkey) != coll.owner() {
-        return None;
-    }
+    // `kb_id`'s own ops only (#1111 review): another KB's genesis, switch and
+    // wrapped key, replayed into this collection by anyone able to write it,
+    // would otherwise hand this KB that KB's content key.
+    let ops = coll.oplog_ops(kb_id);
+    // F1/A3 (ADR-039): the trust root is the genesis signed by the AUTHENTICATED owner
+    // (`COLL_OWNER_KEY`, which the daemon binds to the verified mTLS principal, ADR-018).
+    // The ownership test is inside the search (#573): a foreign genesis-shaped record
+    // beside the owner's is skipped, and without the owner's we derive nothing.
+    // (Mesh node-id pinning = #158.)
+    let anchor_owner_pubkey = mae_sync::membership::owner_anchor_pubkey(&ops, &coll.owner())?;
     // F2 (ADR-039): the AUTHORITATIVE encryption mode is the SIGNED, monotonic op-log — NOT
     // the unsigned collection flag a relay could flip to `none`. Once it asserts E2e the key
     // is derived; the seal path (gated on the resulting `content_keys` entry) stays
@@ -2860,7 +2855,7 @@ async fn run_collab_task(
                             // we have no op-set for rather than leak its plaintext (its content
                             // is either pre-encryption — already on the daemon — or arrives via
                             // a sealed node_update). The unencrypted path stays byte-identical.
-                            let e2e = kb_collection_is_e2e(&collection_state);
+                            let e2e = kb_collection_is_e2e(&kb_id, &collection_state);
                             info!(kb = %kb_id, nodes = node_states.len(), e2e, "sharing KB");
                             if let Some(ref mut w) = writer {
                                 let nodes =
@@ -3113,7 +3108,7 @@ async fn run_collab_task(
                                                 .duration_since(std::time::UNIX_EPOCH)
                                                 .map(|d| d.as_secs())
                                                 .unwrap_or(0);
-                                            let ops = coll.oplog_ops();
+                                            let ops = coll.oplog_ops(&kb_id);
                                             let gov = mae_sync::membership::derive_governance(
                                                 &ops,
                                                 &owner_pubkey,
@@ -3194,6 +3189,7 @@ async fn run_collab_task(
                                                 kb_collections
                                                     .insert(kb_id.clone(), coll.encode_state());
                                                 let winner = derive_kb_content_key(
+                                                    &kb_id,
                                                     &coll.encode_state(),
                                                     id,
                                                 )
@@ -3520,7 +3516,7 @@ async fn run_collab_task(
                                         // F4 (ADR-039): E2e requires SingleOwner governance
                                         // (a quorum-removable owner would freeze the key).
                                         let gov = mae_sync::membership::derive_governance(
-                                            &coll.oplog_ops(), &owner_pubkey,
+                                            &coll.oplog_ops(&kb_id), &owner_pubkey,
                                         );
                                         if gov != mae_sync::membership::Governance::SingleOwner {
                                             warn!(kb = %kb_id, "kb/set_encryption: E2e requires SingleOwner governance — refused");
@@ -4507,24 +4503,22 @@ pub(crate) fn plan_reactive_member_rewraps(
     if merged.encryption() != Encryption::E2e {
         return Vec::new();
     }
-    // The genesis owner pubkey anchors the derive (drives find_wrapped_content_key); fall
-    // back to my own key if the op-log has no genesis (legacy/owned-without-oplog).
-    let anchor = merged
-        .oplog_ops()
-        .iter()
-        .find(|o| {
-            o.op.prev_hash.is_empty()
-                && o.op.action == MembershipAction::Admit
-                && o.op.subject == o.op.author
-        })
-        .map(|o| o.author_pubkey)
+    // The owner's genesis anchors the derive (drives find_wrapped_content_key). My own
+    // genesis comes first: the owner field is an unsigned collection field, so it only
+    // names the genesis for a rotated owner, whose genesis is its predecessor's. That
+    // field is read from the replica I already hold, never from the inbound delta; a
+    // foreign genesis-shaped record never anchors (#573). Last, my own key, if the op-log
+    // has no genesis (legacy/owned-without-oplog).
+    let ops = merged.oplog_ops(kb_id);
+    let anchor = mae_sync::membership::owner_anchor_pubkey(&ops, &owner_fp)
+        .or_else(|| mae_sync::membership::owner_anchor_pubkey(&ops, &base_coll.owner()))
         .unwrap_or_else(|| owner.public().to_bytes());
     // I must currently speak for the owner to re-wrap: the genesis owner, ANY cross-signed
     // rotation successor (ADR-040 — after the owner itself rotates, the collection's meta
     // `owner()` still points at the GENESIS fingerprint, so a bare `owner() == owner_fp` check
     // wrongly skips a rotated owner reacting to a member's rebind), or the meta owner field
     // itself (a legacy/owned KB with no anchored genesis). The daemon re-validates each op.
-    if !mae_sync::membership::is_owner_principal(&merged.oplog_ops(), &anchor, &owner_fp)
+    if !mae_sync::membership::is_owner_principal(&merged.oplog_ops(kb_id), &anchor, &owner_fp)
         && merged.owner() != owner_fp
     {
         return Vec::new();
@@ -4533,7 +4527,7 @@ pub(crate) fn plan_reactive_member_rewraps(
     // Collect the NEW, fresh, fingerprint-bound member Rebinds (subject ≠ me) before
     // authoring, so the immutable scan doesn't clash with the mutable re-wrap authoring.
     let base_hashes: std::collections::HashSet<String> = base_coll
-        .oplog_ops()
+        .oplog_ops(kb_id)
         .iter()
         .map(|o| o.chain_hash())
         .collect();
@@ -4542,7 +4536,7 @@ pub(crate) fn plan_reactive_member_rewraps(
     // signed by a removed member's old key, a retired key, or a non-member — would turn it
     // into a fresh owner-signed admission and undo the removal. Honored ⇔ the successor is a
     // derived member of the merged log.
-    let merged_ops = merged.oplog_ops();
+    let merged_ops = merged.oplog_ops(kb_id);
     let honored = mae_sync::membership::derive_valid_members_governed(
         &merged_ops,
         &anchor,
@@ -4650,7 +4644,7 @@ pub(crate) fn refresh_kb_content_key_on_collection_delta(
         kb.pending_collection_ops.push((kb_id.to_string(), delta));
     }
     // Re-derive the (possibly rotated) key from the advanced collection.
-    if let Some(new_key) = derive_kb_content_key(&merged, id) {
+    if let Some(new_key) = derive_kb_content_key(kb_id, &merged, id) {
         let changed = kb
             .content_keys
             .get(kb_id)
@@ -5267,7 +5261,8 @@ fn handle_response(
                         .insert(kb_id.clone(), collection_state.clone());
                     // B2: persist the seeded op-log (durability + recovery precondition).
                     persist_collection(&kb_id, &collection_state);
-                    if let Some(content_key) = derive_kb_content_key(&collection_state, id) {
+                    if let Some(content_key) = derive_kb_content_key(&kb_id, &collection_state, id)
+                    {
                         kb.content_keys.insert(kb_id.clone(), content_key);
                         debug!(kb = %kb_id, "ADR-037: derived owner content key on share");
                     }
@@ -5436,7 +5431,8 @@ fn handle_response(
                         .insert(kb_id.clone(), collection_state.clone());
                     // B2: persist the seeded op-log (durability + recovery precondition).
                     persist_collection(&kb_id, &collection_state);
-                    if let Some(content_key) = derive_kb_content_key(&collection_state, id) {
+                    if let Some(content_key) = derive_kb_content_key(&kb_id, &collection_state, id)
+                    {
                         for n in &mut nodes {
                             kb.node_to_kb.insert(n.id.clone(), kb_id.clone());
                             // JOIN-DECRYPT: on an E2e KB the join snapshot is the SEALED

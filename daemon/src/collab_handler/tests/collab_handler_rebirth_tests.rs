@@ -351,7 +351,7 @@ async fn append_op(
         .await
         .expect("collection loads");
     let prev = coll
-        .oplog_ops()
+        .oplog_ops("kb1")
         .last()
         .map(|o| o.op.chain_hash(&o.sig))
         .unwrap_or_default();
