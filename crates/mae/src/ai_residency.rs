@@ -2,7 +2,8 @@
 //! having its content read/written by a hosted/cloud AI provider — only a
 //! locally-classified provider (Ollama) may touch it.
 //!
-//! Two call sites enforce this, both funneling through [`check_kb_residency`]:
+//! Every dispatch loop enforces this through [`residency_refusal`], which calls
+//! [`check_kb_residency`]:
 //! - `ai_event_handler::handle_ai_event` (embedded/`delegate()` sessions), keyed
 //!   on the authoritative `editor.ai.provider` — MAE constructed that provider
 //!   itself, it can't be lying.
@@ -10,6 +11,8 @@
 //!   PSK-authenticated `RequesterContext` threaded from `shared/mcp` — an
 //!   unauthenticated client's self-declared provider is never trusted (see
 //!   `shared/mcp/src/lib.rs`'s `initialize` handler).
+//! - `terminal_loop::run_headless_self_test` (`--self-test`), keyed on
+//!   `editor.ai.provider` like the embedded path.
 //!
 //! ## Classification, not a hand-maintained allowlist (#350/#351 follow-up)
 //!
@@ -77,7 +80,8 @@
 //!   policy.
 //! - `kb_graph_view_open`/`kb_graph_view_refresh` (`UnscopedFederatedContent`):
 //!   their own responses are counts only (no per-node content at these two
-//!   entry points).
+//!   entry points). `kb_graph_view_select_current` shares the shape because it
+//!   renders a node into a buffer.
 //!
 //! `kb_related`/`kb_graph` are now handled (#361, `SingleTargetFilterable`/
 //! `UnscopedFederatedContentFilterable` above) — the shared-trait extension
@@ -313,9 +317,14 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         // path isn't filterable yet -- #366's explicitly-scoped-out down
         // payment, see module doc); kb_links_to moved to
         // SingleTargetFilterable above (#366) ---
-        "kb_graph_view_open" | "kb_graph_view_refresh" | "kb_list" | "kb_id_audit" => {
-            UnscopedFederatedContent
-        }
+        // kb_graph_view_select_current renders the selected node's body into
+        // the companion window, where buffer_read returns it, so it is
+        // withheld rather than checked per node (#1266).
+        "kb_graph_view_open"
+        | "kb_graph_view_refresh"
+        | "kb_graph_view_select_current"
+        | "kb_list"
+        | "kb_id_audit" => UnscopedFederatedContent,
 
         // --- UnscopedFederatedContentFilterable: same unscoped multi-instance
         // scan, AND the tool impl post-filters its real per-node results
@@ -324,12 +333,11 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         // seed exemption (#361) ---
         "kb_graph" | "kb_health" | "kb_graph_view_state" => UnscopedFederatedContentFilterable,
 
-        // --- NonContent: pure view/camera-state manipulation of an
-        // already-rendered graph scene (no new cross-KB content fetched by
-        // these calls themselves) ---
+        // --- NonContent: view state of an already-open graph scene. None of
+        // these writes node text into a buffer or returns node content; a
+        // tool that does either does not belong here. ---
         "kb_graph_view_close"
         | "kb_graph_view_navigate"
-        | "kb_graph_view_select_current"
         | "kb_graph_view_zoom_to"
         | "kb_graph_view_set_pinned"
         | "kb_graph_view_toggle_overlay"
@@ -375,6 +383,24 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
 pub enum ResidencyDecision {
     Allow,
     Deny(String),
+}
+
+/// The result to answer with, instead of running `call`, when the policy
+/// refuses it.
+pub fn residency_refusal(
+    editor: &Editor,
+    call: &mae_ai::ToolCall,
+    requester_provider: Option<&str>,
+) -> Option<mae_ai::ToolResult> {
+    match check_kb_residency(editor, &call.name, &call.arguments, requester_provider) {
+        ResidencyDecision::Allow => None,
+        ResidencyDecision::Deny(output) => Some(mae_ai::ToolResult {
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            success: false,
+            output,
+        }),
+    }
 }
 
 /// Check whether `requester_provider` may run `tool_name` with `arguments`,
@@ -1274,7 +1300,6 @@ mod tests {
         for tool in [
             "kb_graph_view_close",
             "kb_graph_view_navigate",
-            "kb_graph_view_select_current",
             "kb_graph_view_zoom_to",
             "kb_graph_view_set_pinned",
             "kb_graph_view_toggle_overlay",

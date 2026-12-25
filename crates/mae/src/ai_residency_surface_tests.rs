@@ -100,6 +100,121 @@ fn a_link_follow_cannot_open_a_restricted_node() {
     assert!(!ran.success && ran.output.contains("local_models_only"));
 }
 
+/// An already-open graph view is the one way left to reach a node: move the
+/// selection onto it, then have the companion window render it.
+#[test]
+fn an_open_graph_view_cannot_render_a_restricted_node() {
+    use serde_json::json;
+    let mut editor = restricted_editor();
+    // The human opened the graph; the agent finds it that way.
+    editor.kb_graph_view_open(Some("user:secret".to_string()), Some(1));
+    for direction in ["right", "down", "left", "up"] {
+        call(
+            &mut editor,
+            "kb_graph_view_navigate",
+            json!({"direction": direction}),
+        );
+    }
+    let selected = editor
+        .buffers
+        .iter()
+        .find_map(|b| b.graph_view())
+        .and_then(|gv| gv.scene.selected_node())
+        .map(|n| n.id.clone());
+    assert_eq!(selected.as_deref(), Some("user:secret"), "precondition");
+
+    let ran = call(&mut editor, "kb_graph_view_select_current", json!({}));
+    assert!(
+        !read_every_buffer(&mut editor).contains(SECRET),
+        "the node body reached a buffer"
+    );
+    assert!(!ran.success && ran.output.contains("local_models_only"));
+
+    // The view-only calls stay usable, and none of them renders text either.
+    for (tool, args) in [
+        ("kb_graph_view_set_depth", json!({"depth": 2})),
+        ("kb_graph_view_zoom_to", json!({"zoom": 1.5})),
+        ("kb_graph_view_toggle_overlay", json!({})),
+        (
+            "kb_graph_view_set_pinned",
+            json!({"id": "user:secret", "pinned": true}),
+        ),
+        ("kb_graph_view_close", json!({})),
+    ] {
+        let ran = call(&mut editor, tool, args);
+        assert!(ran.success, "{tool}: {}", ran.output);
+        assert!(!read_every_buffer(&mut editor).contains(SECRET), "{tool}");
+    }
+}
+
+/// `command_list` is a tool of its own, not the mirror of a command `list`.
+#[test]
+fn a_real_tool_named_like_a_mirror_is_not_withheld() {
+    let mut editor = restricted_editor();
+    let ran = call(&mut editor, "command_list", serde_json::json!({}));
+    assert!(ran.success, "{}", ran.output);
+    let tools = mae_ai::tools::ai_specific_tools(&editor.option_registry);
+    for tool in tools.iter().filter(|t| t.name.starts_with("command_")) {
+        assert!(
+            super::surface::withheld_route(&editor, &tool.name, &serde_json::json!({})).is_none(),
+            "{} is judged as a command mirror: exempt it in withheld_route or decide to withhold it",
+            tool.name
+        );
+    }
+}
+
+/// `--self-test` dispatches the model's tool calls on its own loop.
+#[tokio::test]
+async fn the_self_test_loop_goes_through_the_same_gate() {
+    for (provider, allowed) in [("claude", false), ("ollama", true)] {
+        let mut editor = restricted_editor();
+        editor.ai.provider = provider.to_string();
+        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(4);
+        let (command_tx, _command_rx) = tokio::sync::mpsc::channel(4);
+        let (lsp_tx, _lsp_rx) = tokio::sync::mpsc::channel(4);
+        let (reply, mut reply_rx) = tokio::sync::oneshot::channel();
+        event_tx
+            .send(mae_ai::AiEvent::ToolCallRequest {
+                call: mae_ai::ToolCall {
+                    id: "1".into(),
+                    name: "execute_command".into(),
+                    arguments: serde_json::json!({"command": "help", "args": "user:secret"}),
+                },
+                reply,
+                approved_tier: None,
+            })
+            .await
+            .unwrap();
+        event_tx
+            .send(mae_ai::AiEvent::SessionComplete {
+                text: String::new(),
+                target_buffer: None,
+                transcript_path: None,
+            })
+            .await
+            .unwrap();
+        let mut tools = mae_ai::tools_from_registry(&editor.commands);
+        tools.extend(mae_ai::tools::ai_specific_tools(&editor.option_registry));
+        let policy = mae_ai::PermissionPolicy {
+            auto_approve_up_to: mae_ai::PermissionTier::Privileged,
+            ..mae_ai::PermissionPolicy::default()
+        };
+        crate::terminal_loop::run_headless_self_test(
+            &mut editor,
+            &mut event_rx,
+            &command_tx,
+            &lsp_tx,
+            &tools,
+            &policy,
+            "",
+        )
+        .await;
+        let result = reply_rx.try_recv().expect("the tool call was answered");
+        assert_eq!(result.success, allowed, "{provider}: {}", result.output);
+        assert_eq!(!result.output.contains("local_models_only"), allowed);
+    }
+}
+
 fn denied(editor: &Editor, tool: &str, arguments: serde_json::Value) -> bool {
     matches!(
         super::check_kb_residency(editor, tool, &arguments, Some("claude")),
@@ -701,6 +816,7 @@ const KB_FREE_TOOLS: &[&str] = &[
     "create_plan",
     "update_plan",
     "ai_permissions",
+    "command_list",
     "buffer_read",
     "buffer_write",
     "cursor_info",

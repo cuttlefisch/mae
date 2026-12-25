@@ -340,7 +340,8 @@ these up expecting them to affect Copilot in any way.
   `local_models_only`, `kb_export_guidance` is denied for a non-local requester (a paired
   external agent counts), exactly like a direct `kb_get` against that KB would be.
   While any KB is `local_models_only`, such an agent also cannot run `eval_scheme`, babel
-  blocks, hooks, link follows or mouse events, and `execute_command`/`command_*` accept only
+  blocks, hooks, link follows or mouse events, or open a node from the graph view, and
+  `execute_command`/`command_*` accept only
   commands that move, edit or arrange what is already open.
 
 **What's irrelevant:** MAE's own `ai_provider`/`ai_model`/API-key settings, the embedded

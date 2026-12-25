@@ -89,3 +89,50 @@ ref = "#1266: a tool that is neither gated nor listed fails"
 file = "crates/mae/src/ai_residency_surface.rs"
 find = '''| "babel_execute" '''
 replace = ''''''
+
+[[mutant]]
+id = "ai-residency/graph-select-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(an_open_graph_view_cannot_render_a_restricted_node)"
+ref = "#1266: opening a node from the graph view is withheld"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_graph_view_select_current"
+        | "kb_list"'''
+replace = '''| "kb_list"'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_graph_view_zoom_to"'''
+replace = '''| "kb_graph_view_zoom_to"
+        | "kb_graph_view_select_current"'''
+
+[[mutant]]
+id = "ai-residency/command-list-as-mirror"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_real_tool_named_like_a_mirror_is_not_withheld)"
+ref = "#1266: command_list is a tool, not the mirror of a command"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''"command_list" => return None,'''
+replace = ''''''
+
+[[mutant]]
+id = "ai-residency/self-test-not-gated"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(the_self_test_loop_goes_through_the_same_gate)"
+ref = "#1266: --self-test dispatches through the gate"
+[[mutant.edit]]
+file = "crates/mae/src/terminal_loop.rs"
+find = '''Some(refused) => ExecuteResult::Immediate(refused),'''
+replace = '''Some(_) if false => unreachable!(),
+                    Some(_) => execute_tool_with_requester(
+                        editor,
+                        &call,
+                        all_tools,
+                        permission_policy,
+                        Some(provider.as_str()),
+                        None,
+                    ),'''

@@ -136,6 +136,8 @@ pub(super) fn withheld_route(
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
+        // A tool of its own, not the mirror of a command named `list`.
+        "command_list" => return None,
         name => match name.strip_prefix("command_") {
             Some(suffix) => mae_ai::unsanitize_command_name(suffix),
             None => {

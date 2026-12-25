@@ -307,10 +307,18 @@ not a local model is not given these routes (`crates/mae/src/ai_residency_surfac
 exception is a list of built-in commands that move, edit or arrange what is already open; a
 command not on it is refused, and so is a Scheme redefinition of a name on it.
 
+`kb_graph_view_select_current` renders the selected node into the companion window, so it is
+withheld too; the graph-view tools that only move, zoom or pin stay available. All three dispatch
+loops (embedded, external MCP, `--self-test`) go through the same gate.
+
 This supersedes the source scan of the 2026-07-29 note above. `eval_scheme` is now refused
 whatever its code says, because a scan cannot follow a name built at run time or a command run
 through `run-command`. Drift tests fail when a new built-in command or tool is unclassified.
 
-Not covered: a buffer the human already opened on restricted content is still readable with
-`buffer_read`, and file and process tools read the disk under their permission tiers only.
+Known gaps:
+
+- A buffer the human already opened on restricted content is still readable with `buffer_read`.
+- File and process tools read the disk under their permission tiers only.
+- `read_transcript` and `ai_load` are not gated. A transcript from an earlier local-model session
+  may hold restricted text.
 
