@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.342"
+version = "0.14.343"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -146,6 +146,9 @@ libc = "0.2"
 
 [dev-dependencies]
 hex = "0.4"
+# `tokio::time::pause`: the request-head timeout tests pause and advance the
+# clock, and the activity and blob tests expire a timeout instead of waiting.
+tokio = { version = "1", features = ["test-util"] }
 # Signing evidence captures in the verify tests the way a collector does
 # (sshsig, Ed25519); already in this lock through mae-mcp and mae-verify.
 ssh-key = { version = "0.6", default-features = false, features = ["ed25519", "alloc", "std"] }

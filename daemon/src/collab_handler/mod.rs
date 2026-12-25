@@ -1267,10 +1267,15 @@ pub(crate) async fn refuse_mistyped_node_update(
     // on disk, not in memory (`has_doc` would say "new" and the check would
     // pass a delta the real apply then lands on the reloaded document). One
     // that exists and cannot be read is refused, never checked as empty.
-    let stored = if doc_store.has_durable_doc(node_doc).await {
-        Some(doc_store.encode_state(node_doc).await)
-    } else {
-        None
+    // A failed lookup is refused too: the node may exist.
+    let stored = match doc_store.try_has_durable_doc(node_doc).await {
+        Ok(true) => Some(doc_store.encode_state(node_doc).await),
+        Ok(false) => None,
+        Err(e) => {
+            return Err(McpError::internal_fault(format!(
+                "node '{node_doc}' could not be looked up to check: {e}"
+            )))
+        }
     };
     // A replacement is the update alone, judged against what it replaces: a
     // rebirth carries the node's attachments root raw, legacy entries too.

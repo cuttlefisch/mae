@@ -164,12 +164,8 @@ impl DocStore {
     /// by a review request from its E2E re-check to its commit. Striped, so it
     /// stays bounded; two KBs on one stripe only wait on each other.
     pub(crate) async fn e2e_switch_gate(&self, kb_id: &str) -> MutexGuard<'_, ()> {
-        let hash = kb_id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
-        });
-        self.e2e_switch_gates[hash as usize % self.e2e_switch_gates.len()]
-            .lock()
-            .await
+        let stripe = super::stripe_of(kb_id, self.e2e_switch_gates.len());
+        self.e2e_switch_gates[stripe].lock().await
     }
 
     /// For a `kbc:` document: its KB, and that KB's switch gate, held.

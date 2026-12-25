@@ -235,6 +235,8 @@ pub struct DocStore {
     /// every write to a `kbc:` document holds its KB's stripe, and so does a
     /// review request from its E2E re-check to its commit.
     e2e_switch_gates: Box<[Mutex<()>]>,
+    /// Striped per-KB gates for a first share (see [`Self::first_share_gate`]).
+    first_share_gates: Box<[Mutex<()>]>,
     /// Writes and anchors refused for switching a KB to E2E over plaintext.
     e2e_switches_refused: std::sync::atomic::AtomicU64,
     /// The per-KB rate limit on those refusals' warnings.
@@ -273,10 +275,28 @@ pub(crate) struct Pauses {
     /// `purge_binned` (ADR-125 D5), between dropping the document from memory
     /// and the purge's transaction.
     pub purge: std::sync::Mutex<Option<Pause>>,
+    /// The review chain's export, inside its read transaction, between
+    /// reading the events and reading the last one. A closure, not a
+    /// [`Pause`]: a transaction cannot await.
+    pub between_export_reads: std::sync::Mutex<Option<ReadHook>>,
 }
+
+#[cfg(test)]
+pub(crate) type ReadHook = Box<dyn FnOnce() + Send>;
 
 /// Number of [`DocStore::replace_gates`] stripes.
 const REPLACE_GATE_STRIPES: usize = 64;
+
+/// Number of [`DocStore::first_share_gates`] stripes.
+const FIRST_SHARE_GATE_STRIPES: usize = 64;
+
+/// The stripe of `key` among `stripes` (FNV-1a), for the striped gates.
+fn stripe_of(key: &str, stripes: usize) -> usize {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+    });
+    hash as usize % stripes
+}
 
 /// A one-shot pause (see `DocStore::pauses`): the paused task signals
 /// `reached` and waits for `proceed`.
@@ -498,6 +518,9 @@ impl DocStore {
             e2e_switch_gates: (0..e2e_switch::SWITCH_GATE_STRIPES)
                 .map(|_| Mutex::new(()))
                 .collect(),
+            first_share_gates: (0..FIRST_SHARE_GATE_STRIPES)
+                .map(|_| Mutex::new(()))
+                .collect(),
             e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
             e2e_refusal_log: e2e_switch::RefusalLog::default(),
             unsigned_e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
@@ -535,10 +558,21 @@ impl DocStore {
 
     /// The gate for `doc_name` (see `replace_gates`).
     fn replace_gate(&self, doc_name: &str) -> &RwLock<()> {
-        let hash = doc_name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
-        });
-        &self.replace_gates[hash as usize % self.replace_gates.len()]
+        &self.replace_gates[stripe_of(doc_name, self.replace_gates.len())]
+    }
+
+    /// The first-share gate of `kb_id`. A share holds it from its check of
+    /// whether the KB exists to the write that creates the KB, so a second
+    /// share of the same KB sees it as existing and is checked as a re-share.
+    /// The hub's `kb/share` and the control socket's mesh share both take it.
+    ///
+    /// @ai-caution: [sync] Taken before any other lock of this store, only by
+    /// those two share paths, never twice in one task and never across
+    /// network I/O. Striped, so it stays bounded; two KBs on one stripe only
+    /// wait on each other's first share.
+    pub async fn first_share_gate(&self, kb_id: &str) -> tokio::sync::MutexGuard<'_, ()> {
+        let stripe = stripe_of(kb_id, self.first_share_gates.len());
+        self.first_share_gates[stripe].lock().await
     }
 
     /// Arm a one-shot pause at the seam `which` picks out of [`Pauses`].
@@ -2074,8 +2108,12 @@ impl DocStore {
         drop((gate, switch)); // before compacting, which takes the gate again
 
         if should_compact {
-            self.compact(doc_name).await?;
-            debug!(doc = doc_name, "apply_update: compacted");
+            // Logged, never an error: the write has committed, and its WAL
+            // rows stay the record until a later compaction.
+            match self.compact(doc_name).await {
+                Ok(()) => debug!(doc = doc_name, "apply_update: compacted"),
+                Err(e) => warn!(doc = doc_name, error = %e, "apply_update: compaction skipped"),
+            }
         }
 
         // Notify the projector (ADR-029 B2) — covers hub + p2p (both land here).
@@ -2333,6 +2371,14 @@ impl DocStore {
         if self.has_doc(name).await {
             return Ok(true);
         }
+        self.storage.doc_exists(name).await
+    }
+
+    /// Whether storage holds `name` (a snapshot or WAL rows). A document in
+    /// memory that was never written, such as the empty one a member's fetch
+    /// of a listed node brings into memory, is not stored. A failed lookup is
+    /// an error, not an absent document.
+    pub async fn try_is_stored(&self, name: &str) -> Result<bool, StorageError> {
         self.storage.doc_exists(name).await
     }
 

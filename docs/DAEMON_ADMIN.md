@@ -257,6 +257,8 @@ kb_query_enabled = true                         # the kb/query.* surface (needs 
 self_issued_tokens_enabled = true               # accept this daemon's own tokens (key mode only)
 self_issued_token_ttl_secs = 3600               # default lifetime of `token mint`
 self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` refuses to exceed
+# max_connections = 256                        # connections held at once; 0 = unlimited
+# request_head_timeout_secs = 75               # longest with no request in progress; 0 = off (below)
 # kb_query_max_scan_nodes = 500                 # links/titles/agenda/health scan cap — see below
 # kb_query_search_max_nodes = 10000            # kb/query.search scan bound — see below
 # kb_query_max_model_nodes = 25000              # kb/query.floor_model refuses above this — see below
@@ -273,6 +275,17 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 # webview_enabled: deprecated and ignored (ADR-119 Amendment 2 B4)
 ```
 
+- **A connection with no request in progress is closed** after `request_head_timeout_secs`, so a
+  client that never finishes a request cannot keep one of the `max_connections` slots. This covers
+  a request head still arriving (HTTP/1 or HTTP/2; bytes trickling in do not restart the clock) and
+  a kept-alive connection between requests. A request being served and an upgraded WebSocket are not
+  cut off; a response is not cut off until it has been handed to the transport, after which the
+  connection has this limit to drain it, so only a client reading very slowly can lose its end. The TLS handshake has its own fixed bound of 10 s. The
+  default, 75 s, outlasts the 60 s for which a reverse proxy commonly keeps an upstream connection,
+  so the proxy closes first; keep it above your proxy's figure. It does **not** bound a request
+  body that stops arriving (only attachment uploads have their own timeouts) or a response the
+  client stops reading, and there is no per-address limit: a client that reconnects can take slots
+  again, so put untrusted exposure behind a proxy that limits connections per address.
 - **The JWKS fetch needs CA certificates.** By default it trusts the system's roots. An image with
   none (a minimal container) gets a startup error naming `jwks_url` and this fix, and the OAuth
   listener stays off: the daemon no longer panics. Install CA certificates, or set `jwks_ca_file` to
@@ -385,10 +398,16 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   requester saw, keeps its own copy of the frozen source and cuts a `review_freeze` history version
   that is never pruned. Every change is an event, hash-chained and signed with the daemon's identity
   (the key history heads use), so a daemon in `collab.auth.mode = "key"` is required to record any.
-  `mae-daemon kb review export --kb-id <id> --out <file>` writes the chain (daemon stopped);
+  `mae-daemon kb review export --kb-id <id> [--out <file>]` writes the chain, to stdout without
+  `--out`, never over an existing file. It works with the daemon running (it asks over the
+  operator socket, so run it as the daemon's account) or stopped (it reads the store); both write
+  the same header and event lines, and each signs the head at the time of the export. A running
+  daemon holds its signing identity only in `collab.auth.mode = "key"`; in `psk` or `none` mode it
+  refuses the export (`signer_unavailable`), so stop it and export from the store, which loads the
+  identity itself.
   `mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]` checks it with no
-  configuration or database. Keep the head line an export prints somewhere the daemon's key and
-  database do not reach: only `--against` it shows the chain's last events removed. A KB holding any
+  configuration or database. Keep the head line (printed with `--out`, else the last line) somewhere
+  the daemon's key and database do not reach: only `--against` it shows the chain's last events removed. A KB holding any
   revision cannot be switched to E2E (`revisions_hold_plaintext`), on any path, a mesh peer's
   included; a KB that needs E2E is created encrypted. A request names at most 50 nodes, and a
   `reason` is at most 2,048 bytes.
@@ -798,8 +817,8 @@ keyed on codes sees no change, but the code does not distinguish refusals; `kind
 | `invalid_transition` | The act is not allowed from the revision's state (ADR-113 E1): a request for a node already in review, a withdrawal of an ended request, an act out of order. Also the delete guard (E7): removing a node that holds a revision, on any path, is `act: "delete"`, `reason: "has_revisions"` (no `from`). | the `kb/review.*` acts, `kb/collection_node_remove`, any write to the KB's collection | `from`, `act`, `reason` |
 | `not_approver` | The caller is not on the KB's approver list (a named member or an IdP group their sign-in carries). | `kb/review.approve`, `.reject`, `.enter_into_force`, `.derogate`, `.withdraw` | — |
 | `not_reviewer` | The caller is not on the KB's reviewer list. | `kb/review.act` | — |
-| `author_cannot_approve` | The caller is an author of the revision (an editor since its last approval, or its requester). A soft block: acknowledged with `acknowledge_self_approval: true` and an `override_reason`, the act goes ahead and records the override. With the KB's `forbid_self_approval` on (ADR-124 D5), no acknowledgement applies to `act`, `approve`, `enter_into_force` or the completing attach, and `kb/review.my_pending` offers none; `reject` and `derogate` keep the soft rule. | every `kb/review.*` act | — |
-| `authors_unknown` | Who wrote the revision cannot be established (an unattested seed or another unattributed write). A soft block: `acknowledge_unknown_authors: true` and an `override_reason`. | every `kb/review.*` act | — |
+| `author_cannot_approve` | The caller is an author of the revision (an editor since its last approval, or its requester). A soft block (`acknowledgeable: true`): acknowledged with `acknowledge_self_approval: true` and an `override_reason`, the act goes ahead and records the override. With the KB's `forbid_self_approval` on (ADR-124 D5), `act`, `approve`, `enter_into_force` and the completing attach refuse with `acknowledgeable: false` and `policy: "forbid_self_approval"`, for an author and for unknown authors alike: no acknowledgement applies, and `kb/review.my_pending` offers none; `reject` and `derogate` keep the soft rule. | every `kb/review.*` act | `acknowledgeable`, `policy` |
+| `authors_unknown` | Who wrote the revision cannot be established (an unattested seed or another unattributed write). A soft block (`acknowledgeable: true`): `acknowledge_unknown_authors: true` and an `override_reason`. Where `forbid_self_approval` applies, this case is refused as `author_cannot_approve` instead. | every `kb/review.*` act | `acknowledgeable` |
 | `agent_forbidden` | An agent never acts on a revision, acknowledged or not. | every `kb/review.*` act | — |
 | `performer_not_person` | A named member on a reviewer, approver or draft-reader list is not bound as a person. | `kb/review.set_policy` | `member` |
 | `group_performer_required` | A KB this daemon owns is an organisation's: its reviewer, approver and draft-reader lists name directory groups only, and a named member is refused (ADR-113 Amendment 6). | `kb/review.set_policy`, `mae-daemon kb review set-policy` | `list`, `member` |
@@ -1967,6 +1986,11 @@ mae-daemon kb member add    --kb-id notes --member SHA256:… --role viewer   # 
 mae-daemon kb member remove --kb-id notes --member SHA256:…
 mae-daemon kb member list   --kb-id notes
 ```
+
+`add` and `remove` print the change as JSON: `member`, `action` (`add` or `remove`), and on a
+removal `removed`. `added` is kept for existing scripts. The command refuses to remove a key that is
+not a member; the owner's `kb/remove_member` call accepts it and answers `removed: false`. `list`
+prints the owner once.
 
 The operator's bridge until ADR-098. It changes membership of a KB **this daemon owns** (a seeded KB),
 through the same write path as `kb/add_member`, and signs the change into the KB's membership op-log

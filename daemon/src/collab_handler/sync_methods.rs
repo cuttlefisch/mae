@@ -612,6 +612,15 @@ pub(super) async fn handle_sync_resync(
     // RESOLVED name has to be checked too — otherwise the gate above is
     // bypassable by asking for "notes.org" instead of "kb:notes.org".
     if doc_name != raw_name {
+        // A KB-namespace name that is no KB address (a legacy `kb:` document)
+        // passes `deny_kb_doc_read`, so it is refused here, by the name asked.
+        if super::method_authz::malformed_kb_name(&doc_name) {
+            warn!(session = session_id, doc = %doc_name, "sync/resync denied (resolved)");
+            return JsonRpcResponse::error(
+                id,
+                McpError::doc_unavailable(format!("document '{raw_name}' is not available")),
+            );
+        }
         if let Err(msg) = deny_kb_doc_read(doc_store, &doc_name, auth_principal, transport).await {
             warn!(session = session_id, doc = %doc_name, reason = %msg, "sync/resync denied (resolved)");
             return JsonRpcResponse::error(id, msg.into());
