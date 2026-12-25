@@ -254,12 +254,21 @@ impl Editor {
         }
     }
 
+    /// Open the undo group of a change command. Called before its first
+    /// mutation, so the removed text and the typed text are one undo entry;
+    /// `enter_insert_for_change` must follow.
+    pub(crate) fn begin_change(&mut self) {
+        let idx = self.active_buffer_idx();
+        self.buffers[idx].begin_undo_group();
+    }
+
     /// Enter insert mode from a change command, recording state for dot-repeat.
     /// If the current buffer is a Shell buffer, enters ShellInsert instead.
     pub(crate) fn enter_insert_for_change(&mut self, command: &str) {
         let idx = self.active_buffer_idx();
         if self.buffers[idx].kind == crate::BufferKind::Shell {
             self.set_mode(Mode::ShellInsert);
+            self.buffers[idx].end_undo_group();
             return;
         }
         let win = self.window_mgr.focused_window();
@@ -268,6 +277,46 @@ impl Editor {
         self.vi.insert_initiated_by = Some(command.to_string());
         self.buffers[idx].begin_undo_group();
         self.set_mode(Mode::Insert);
+        if self.mode != Mode::Insert {
+            // Refused by the buffer: no insert exit will close the group.
+            self.buffers[idx].end_undo_group();
+        }
+    }
+
+    /// Everything leaving an insert session does short of switching mode:
+    /// the one path for `enter-normal-mode` and dot-repeat.
+    pub(crate) fn finish_insert_session(&mut self) {
+        self.finalize_insert_for_repeat();
+
+        let idx = self.active_buffer_idx();
+        if let Some((min_row, max_row, col)) = self.vi.pending_block_insert.take() {
+            if let Some(ref edit) = self.vi.last_edit {
+                if let Some(ref text) = edit.inserted_text {
+                    if !text.is_empty() {
+                        for row in (min_row + 1..=max_row).rev() {
+                            if row < self.buffers[idx].line_count() {
+                                let line_start = self.buffers[idx].rope().line_to_char(row);
+                                let line_len = self.buffers[idx]
+                                    .line_text(row)
+                                    .trim_end_matches('\n')
+                                    .chars()
+                                    .count();
+                                let ins_col = col.min(line_len);
+                                self.buffers[idx].insert_text_at(line_start + ins_col, text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.buffers[idx].end_undo_group();
+
+        let win = self.window_mgr.focused_window_mut();
+        if win.cursor_col > 0 {
+            win.cursor_col -= 1;
+        }
+        let w = self.window_mgr.focused_window();
+        self.vi.last_insert_pos = Some((idx, w.cursor_row, w.cursor_col));
     }
 
     /// Called when exiting insert mode to finalize the dot-repeat record.
@@ -344,6 +393,14 @@ impl Editor {
         // dispatch uses the same count as the original.
         self.vi.count_prefix = record.count;
 
+        // The whole repeat is one undo entry, whatever it replays.
+        let idx = self.active_buffer_idx();
+        let unit = self.buffers[idx].begin_undo_unit();
+        self.replay_record(record);
+        self.buffers[idx].end_undo_unit(unit);
+    }
+
+    fn replay_record(&mut self, record: EditRecord) {
         match record.command.as_str() {
             "replace-char" => {
                 if let Some(ch) = record.char_arg {
@@ -356,7 +413,11 @@ impl Editor {
             | "change-to-line-start"
             | "substitute-char"
             | "change-next-match"
-            | "change-prev-match" => {
+            | "change-prev-match"
+            | "open-line-below"
+            | "open-line-above" => {
+                // A block insert still pending (`C-o .`) is not this repeat's.
+                let block = self.vi.pending_block_insert.take();
                 // Re-dispatch the change command (which enters insert mode)
                 self.dispatch_builtin(&record.command);
                 // Now we need to insert the recorded text and return to normal mode
@@ -375,33 +436,13 @@ impl Editor {
                     win.cursor_row = new_row;
                     win.cursor_col = new_col;
                 }
-                // Exit insert mode without recording (would overwrite the repeat record)
-                self.set_mode(Mode::Normal);
-                self.vi.insert_initiated_by = None;
-                self.vi.insert_start_offset = None;
-                // Restore the last_edit since dispatch_builtin would have set up
-                // insert_initiated_by, and we need to preserve the original record
-                self.vi.last_edit = Some(record);
-            }
-            "open-line-below" | "open-line-above" => {
-                self.dispatch_builtin(&record.command);
-                if let Some(ref text) = record.inserted_text {
-                    let idx = self.active_buffer_idx();
-                    let win = self.window_mgr.focused_window();
-                    let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
-                    self.buffers[idx].insert_text_at(offset, text);
-                    let new_offset = offset + text.chars().count();
-                    let rope = self.buffers[idx].rope();
-                    let new_row =
-                        rope.char_to_line(new_offset.min(rope.len_chars().saturating_sub(1)));
-                    let new_col = self.buffers[idx].byte_col_of_char_offset(new_row, new_offset);
-                    let win = self.window_mgr.focused_window_mut();
-                    win.cursor_row = new_row;
-                    win.cursor_col = new_col;
+                if self.mode == Mode::Insert {
+                    self.finish_insert_session();
                 }
                 self.set_mode(Mode::Normal);
-                self.vi.insert_initiated_by = None;
-                self.vi.insert_start_offset = None;
+                self.vi.pending_block_insert = block;
+                // The session just finished recorded itself; keep the
+                // original record.
                 self.vi.last_edit = Some(record);
             }
             _ => {
@@ -494,6 +535,7 @@ impl Editor {
                 self.record_edit("operator-delete");
             }
             "c" => {
+                self.begin_change();
                 self.buffers[idx].delete_range(from, to);
                 self.save_delete(text);
                 // Position cursor at start of deleted range

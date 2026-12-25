@@ -20,7 +20,7 @@ impl Editor {
                 self.org_cycle();
             }
             "org-todo-next" | "org-todo-prev" => {
-                self.org_todo_cycle();
+                self.org_todo_step(name == "org-todo-next");
             }
             "org-open-link" | "smart-enter" => {
                 self.smart_enter();

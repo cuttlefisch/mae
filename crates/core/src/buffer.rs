@@ -220,6 +220,13 @@ impl BufferLocalOptions {
     }
 }
 
+/// The state `Buffer::begin_undo_unit` found, restored by `end_undo_unit`.
+#[must_use]
+pub(crate) struct UndoUnit {
+    joined: bool,
+    held: bool,
+}
+
 /// Rope-backed text buffer with undo history.
 ///
 /// Emacs lesson: point (cursor) is per-window, not per-buffer. Two windows can
@@ -246,6 +253,9 @@ pub struct Buffer {
     /// When non-None, edits accumulate here instead of the undo stack directly.
     /// `end_undo_group()` flushes them as a single `EditAction::Group`.
     undo_group_acc: Option<Vec<EditAction>>,
+    /// While set, `end_undo_group()` leaves the group open: see
+    /// `begin_undo_unit()`.
+    undo_group_held: bool,
     /// Undo stack depth at last save. When undo/redo brings the stack back to
     /// this depth, the buffer is considered unmodified (Vim/Emacs behavior).
     /// `None` means never saved (new buffer) — only explicit save clears modified.
@@ -419,6 +429,7 @@ impl Buffer {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             undo_group_acc: None,
+            undo_group_held: false,
             saved_undo_depth: None,
             saved_content_hash: None,
             file_mtime: None,
@@ -1290,8 +1301,10 @@ impl Buffer {
 
     /// Begin accumulating edits into a single undo group.
     /// Call `end_undo_group()` to flush as one `EditAction::Group`.
+    ///
+    /// Joins a group that is already open: what it holds is never dropped.
     pub fn begin_undo_group(&mut self) {
-        self.undo_group_acc = Some(Vec::new());
+        self.undo_group_acc.get_or_insert_with(Vec::new);
         // No-op on CRDT side: yrs groups by capture_timeout (0ms = every txn),
         // reset() is called in end_undo_group to mark the boundary.
     }
@@ -1309,8 +1322,31 @@ impl Buffer {
         }
     }
 
+    /// Make everything up to `end_undo_unit()` one undo entry, including
+    /// commands that open and close groups of their own.
+    pub(crate) fn begin_undo_unit(&mut self) -> UndoUnit {
+        let unit = UndoUnit {
+            joined: self.in_undo_group(),
+            held: self.undo_group_held,
+        };
+        self.begin_undo_group();
+        self.undo_group_held = true;
+        unit
+    }
+
+    /// Close a unit. A group that was open before it stays open.
+    pub(crate) fn end_undo_unit(&mut self, unit: UndoUnit) {
+        self.undo_group_held = unit.held;
+        if !unit.joined {
+            self.end_undo_group();
+        }
+    }
+
     /// Flush the accumulated edits as a single undo entry.
     pub fn end_undo_group(&mut self) {
+        if self.undo_group_held {
+            return;
+        }
         if let Some(actions) = self.undo_group_acc.take() {
             if actions.len() == 1 {
                 // Unwrap single-action groups for simplicity.

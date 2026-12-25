@@ -1,7 +1,47 @@
 //! Org-mode specific operations: cycle, TODO, priority, tags, links, export.
 
 use super::Editor;
+use crate::syntax::Language;
+use mae_kb::org_ingest::{org_options, DONE_STATES, TODO_STATES};
+use mae_org::TodoSequence;
 use tracing::info;
+
+/// Parses an `org_todo_keywords` value with the parser `#+TODO:` lines use,
+/// refusing what that parser would silently read as something else.
+pub(crate) fn parse_todo_keywords(value: &str) -> Result<TodoSequence, String> {
+    let sequence = TodoSequence::parse(value);
+    let words: Vec<&String> = sequence.todo.iter().chain(&sequence.done).collect();
+    let bars = value.split_ascii_whitespace().filter(|w| *w == "|").count();
+    let why = if words.is_empty() {
+        "it names no keyword"
+    } else if bars > 1 {
+        "it has more than one |"
+    } else if words.iter().any(|w| w.contains('|')) {
+        "| must be separated from the keywords by spaces"
+    } else if sequence.done.is_empty() {
+        "it has no done state after the |"
+    } else if (1..words.len()).any(|i| words[..i].contains(&words[i])) {
+        "it repeats a keyword"
+    } else {
+        return Ok(sequence);
+    };
+    Err(format!(
+        "Invalid org_todo_keywords '{value}': {why} (expected e.g. \"TODO | DONE\")"
+    ))
+}
+
+/// The TODO sequence of `sequences` that declares `word`, if any.
+fn declares(sequences: &[TodoSequence], word: &str) -> bool {
+    sequences
+        .iter()
+        .any(|s| s.todo.iter().chain(&s.done).any(|k| k == word))
+}
+
+/// Whether `word` in a heading's keyword place is a TODO keyword: a declared
+/// state, or one MAE's KB recognises even when this buffer does not declare it.
+pub(crate) fn is_todo_keyword(sequences: &[TodoSequence], word: &str) -> bool {
+    declares(sequences, word) || TODO_STATES.contains(&word) || DONE_STATES.contains(&word)
+}
 
 impl Editor {
     /// Three-state org heading cycle (TAB).
@@ -12,7 +52,7 @@ impl Editor {
     pub fn org_cycle(&mut self) -> String {
         let buf_idx = self.active_buffer_idx();
         let lang = self.syntax.language_of(buf_idx);
-        if lang != Some(crate::syntax::Language::Org) {
+        if lang != Some(Language::Org) {
             return "Not an org buffer".to_string();
         }
         // Tab on a table line → cell navigation instead of heading fold.
@@ -24,75 +64,134 @@ impl Editor {
             // bug) there's no clobber risk here.
             return self.status_msg.clone();
         }
-        self.heading_cycle(crate::syntax::Language::Org);
+        self.heading_cycle(Language::Org);
         self.status_msg.clone()
     }
 
-    /// Cycle TODO state for org/markdown headings: none→TODO→DONE→TODO.
+    /// The TODO sequences in force in a buffer, as KB ingest reads them
+    /// (ADR-112): its `#+TODO:` lines, else the `org_todo_keywords` option.
+    pub(crate) fn todo_sequences(&self, buf_idx: usize) -> Vec<TodoSequence> {
+        let text = if self.syntax.language_of(buf_idx) == Some(Language::Markdown) {
+            String::new()
+        } else {
+            self.buffers[buf_idx].rope().to_string()
+        };
+        // The option is validated when set; a field written directly and
+        // unreadable declares nothing.
+        let fallback = parse_todo_keywords(&self.org_todo_keywords);
+        let options = org_options()
+            .parse
+            .clone()
+            .with_todo_sequences(fallback.into_iter().collect());
+        mae_org::parse(&text, &options).todo_sequences().to_vec()
+    }
+
+    /// Where a heading's keyword goes (a byte offset into `line`) and the word
+    /// there now. `None` when `line` is not a heading in this buffer.
+    pub(crate) fn heading_keyword_slot<'a>(
+        &self,
+        buf_idx: usize,
+        line: &'a str,
+    ) -> Option<(usize, &'a str)> {
+        let marker = match self.syntax.language_of(buf_idx) {
+            Some(Language::Org) => '*',
+            _ if line.starts_with('#') => '#',
+            _ => '*',
+        };
+        let after = line.trim_start_matches(marker);
+        if after.len() == line.len() || !after.starts_with(' ') {
+            return None;
+        }
+        let title = after.trim_start_matches(' ');
+        let end = title.find([' ', '\r', '\n']).unwrap_or(title.len());
+        Some((line.len() - title.len(), &title[..end]))
+    }
+
+    /// Cycle the TODO state of an org/markdown heading through its declared
+    /// sequence: none → first state → … → last state → none.
     pub fn org_todo_cycle(&mut self) -> String {
+        self.org_todo_step(true)
+    }
+
+    /// `org_todo_cycle`, in either direction.
+    pub fn org_todo_step(&mut self, forward: bool) -> String {
         let buf_idx = self.active_buffer_idx();
 
         info!(buf_idx, "org todo cycle");
         let row = self.window_mgr.focused_window().cursor_row;
-        let line = self.buffers[buf_idx].rope().line(row);
-        let line_str: String = line.chars().collect();
+        let line: String = self.buffers[buf_idx].rope().line(row).chars().collect();
 
-        let (new_line, status) = if line_str.contains("TODO ") {
-            (line_str.replacen("TODO ", "DONE ", 1), "DONE")
-        } else if line_str.contains("DONE ") {
-            (line_str.replacen("DONE ", "TODO ", 1), "TODO")
-        } else {
-            // Find the start of the heading text (after stars or hashes)
-            let mut prefix_end = 0;
-            let mut found = false;
-            for (i, ch) in line_str.chars().enumerate() {
-                if ch == '*' || ch == '#' {
-                    found = true;
-                } else if found && ch == ' ' {
-                    prefix_end = i + 1;
-                    break;
-                } else {
-                    break;
-                }
+        // The status is returned on every path, so a caller never reads one
+        // left over from an earlier command (#304).
+        let Some((slot, word)) = self.heading_keyword_slot(buf_idx, &line) else {
+            return "Not a heading".to_string();
+        };
+        let sequences = self.todo_sequences(buf_idx);
+        // Backward is forward over the reversed states.
+        let states = |s: &TodoSequence| {
+            let mut states = [s.todo.as_slice(), s.done.as_slice()].concat();
+            if !forward {
+                states.reverse();
             }
-
-            if found && prefix_end > 0 {
-                let mut next = line_str.clone();
-                next.insert_str(prefix_end, "TODO ");
-                (next, "TODO")
-            } else {
-                (line_str.clone(), "Not a heading")
+            states
+        };
+        if sequences.iter().flat_map(states).next().is_none() {
+            return "No TODO states declared".to_string();
+        }
+        let current = sequences.iter().find_map(|s| {
+            let states = states(s);
+            let at = states.iter().position(|k| k == word)?;
+            Some(states.get(at + 1).cloned())
+        });
+        let (remove, next) = match current {
+            Some(next) => (word.len(), next),
+            // A state the KB recognises but this buffer does not declare is
+            // replaced, never doubled: by where its done-ness puts it.
+            None if is_todo_keyword(&sequences, word) => {
+                let done = DONE_STATES.contains(&word);
+                let next = match (forward, done) {
+                    (true, false) => sequences.iter().find_map(|s| s.done.first()),
+                    (false, true) => sequences.iter().find_map(|s| s.todo.last()),
+                    _ => None,
+                };
+                (word.len(), next.cloned())
             }
+            None => (0, sequences.iter().flat_map(states).next()),
         };
 
-        if new_line != line_str {
-            let start = self.buffers[buf_idx].rope().line_to_char(row);
-            let end = start + line.len_chars();
-            self.buffers[buf_idx].begin_undo_group();
-            self.buffers[buf_idx].delete_range(start, end);
-            self.buffers[buf_idx].insert_text_at(start, &new_line);
-            self.buffers[buf_idx].end_undo_group();
-            self.set_status(status);
-            // Update parent heading's statistics cookies ([/] or [%])
-            self.update_statistics_cookies(row);
-        }
-        // Previously `set_status` (and thus the returned status) was only
-        // reached inside the `if new_line != line_str` block above, so a
-        // non-heading line silently returned whatever status happened to be
-        // set before this call (#304's exact anti-pattern, one level up) —
-        // returning `status` unconditionally fixes that too, not just the
-        // wrapper-level staleness.
-        status.to_string()
+        // Edit the keyword only, never the rest of the line.
+        let mut remove_len = remove;
+        let insert = match (&next, remove) {
+            (Some(k), 0) => format!("{k} "),
+            (Some(k), _) => k.clone(),
+            (None, _) => {
+                if line[slot + remove..].starts_with(' ') {
+                    remove_len += 1;
+                }
+                String::new()
+            }
+        };
+        let start = self.buffers[buf_idx].rope().line_to_char(row) + line[..slot].chars().count();
+        let end = start + line[slot..slot + remove_len].chars().count();
+        // One undo entry, the parents' statistics cookies included.
+        let unit = self.buffers[buf_idx].begin_undo_unit();
+        self.buffers[buf_idx].delete_range(start, end);
+        self.buffers[buf_idx].insert_text_at(start, &insert);
+        self.update_statistics_cookies(row);
+        self.buffers[buf_idx].end_undo_unit(unit);
+        let status = next.unwrap_or_else(|| "none".to_string());
+        self.set_status(status.clone());
+        status
     }
 
     /// Promote Org heading (thin wrapper).
     pub fn org_promote(&mut self) {
-        self.heading_promote(crate::syntax::Language::Org);
+        self.heading_promote(Language::Org);
     }
 
     /// Demote Org heading (thin wrapper).
     pub fn org_demote(&mut self) {
-        self.heading_demote(crate::syntax::Language::Org);
+        self.heading_demote(Language::Org);
     }
 
     /// Cycle org heading priority up: none → [#A] → [#B] → [#C] → none.
@@ -106,29 +205,28 @@ impl Editor {
     }
 
     fn org_priority_cycle(&mut self, up: bool) {
-        use regex::Regex;
-        use std::sync::OnceLock;
-
-        static HEADING_PRI: OnceLock<Regex> = OnceLock::new();
-        let re = HEADING_PRI.get_or_init(|| {
-            Regex::new(
-                r"^(\*+ )(?:(TODO|DONE|NEXT|WAIT|CANCELLED|DEFERRED) )?(?:\[#([A-C])\] )?(.*)",
-            )
-            .unwrap()
-        });
-
         let buf_idx = self.active_buffer_idx();
         let row = self.window_mgr.focused_window().cursor_row;
         let line: String = self.buffers[buf_idx].rope().line(row).chars().collect();
-        let Some(cap) = re.captures(&line) else {
+        let Some((slot, word)) = self
+            .heading_keyword_slot(buf_idx, &line)
+            .filter(|_| line.starts_with('*'))
+        else {
             self.set_status("Not a heading");
             return;
         };
-
-        let stars = cap.get(1).unwrap().as_str();
-        let keyword = cap.get(2).map(|m| m.as_str());
-        let current_pri = cap.get(3).map(|m| m.as_str());
-        let rest = cap.get(4).map(|m| m.as_str()).unwrap_or("");
+        let keyword = is_todo_keyword(&self.todo_sequences(buf_idx), word);
+        let before = if keyword { slot + word.len() } else { slot };
+        let tail = line[before..].trim_end_matches(['\r', '\n']);
+        let tail = if keyword {
+            tail.strip_prefix(' ').unwrap_or(tail)
+        } else {
+            tail
+        };
+        let current_pri = ["A", "B", "C"]
+            .into_iter()
+            .find(|p| tail.starts_with(&format!("[#{p}] ")));
+        let rest = &tail[current_pri.map_or(0, |_| "[#A] ".len())..];
 
         let new_pri = if up {
             match current_pri {
@@ -146,9 +244,8 @@ impl Editor {
             }
         };
 
-        let mut new_line = String::from(stars);
-        if let Some(kw) = keyword {
-            new_line.push_str(kw);
+        let mut new_line = line[..before].to_string();
+        if keyword {
             new_line.push(' ');
         }
         if let Some(pri) = new_pri {
@@ -213,20 +310,20 @@ impl Editor {
     /// first line of the next sibling (same or higher level) or EOF.
     pub fn org_subtree_range(&self, row: usize) -> Option<(usize, usize)> {
         let buf_idx = self.active_buffer_idx();
-        if self.syntax.language_of(buf_idx) != Some(crate::syntax::Language::Org) {
+        if self.syntax.language_of(buf_idx) != Some(Language::Org) {
             return None;
         }
-        self.heading_subtree_range(row, crate::syntax::Language::Org)
+        self.heading_subtree_range(row, Language::Org)
     }
 
     /// Move org subtree down (thin wrapper).
     pub fn org_move_subtree_down(&mut self) {
-        self.heading_move_subtree_down(crate::syntax::Language::Org);
+        self.heading_move_subtree_down(Language::Org);
     }
 
     /// Move org subtree up (thin wrapper).
     pub fn org_move_subtree_up(&mut self) {
-        self.heading_move_subtree_up(crate::syntax::Language::Org);
+        self.heading_move_subtree_up(Language::Org);
     }
 
     /// Open the Org link at the cursor.
@@ -243,7 +340,7 @@ impl Editor {
     /// of a grammar that was never wired up.
     pub fn org_open_link(&mut self) -> String {
         let buf_idx = self.active_buffer_idx();
-        if self.syntax.language_of(buf_idx) != Some(crate::syntax::Language::Org) {
+        if self.syntax.language_of(buf_idx) != Some(Language::Org) {
             return "Not an org buffer".to_string();
         }
 
@@ -649,16 +746,14 @@ mod tests {
         let mut editor = org_editor("* TODO Heading\n");
         editor.window_mgr.focused_window_mut().cursor_row = 0;
         editor.org_todo_cycle();
-        assert!(editor.buffers[0].text().contains("DONE"));
-        assert!(!editor.buffers[0].text().contains("TODO"));
+        assert_eq!(editor.buffers[0].text(), "* DONE Heading\n");
     }
 
     #[test]
-    fn todo_cycle_done_to_todo() {
+    fn todo_cycle_done_to_none() {
         let mut editor = org_editor("* DONE Heading\n");
         editor.window_mgr.focused_window_mut().cursor_row = 0;
         editor.org_todo_cycle();
-        assert!(editor.buffers[0].text().contains("TODO"));
-        assert!(!editor.buffers[0].text().contains("DONE"));
+        assert_eq!(editor.buffers[0].text(), "* Heading\n");
     }
 }

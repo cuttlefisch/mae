@@ -1,0 +1,67 @@
+# Dot-repeat and change commands leave one undo entry (#576).
+
+[[mutant]]
+id = "dot-repeat-undo/no-unit"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "a repeat is one undo entry"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        let unit = self.buffers[idx].begin_undo_unit();
+        self.replay_record(record);
+        self.buffers[idx].end_undo_unit(unit);
+'''
+replace = '''
+        self.replay_record(record);
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/begin-overwrites"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "an open group keeps what it holds"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+        self.undo_group_acc.get_or_insert_with(Vec::new);
+'''
+replace = '''
+        self.undo_group_acc = Some(Vec::new());
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/unit-not-held"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_inside_an_open_insert_session_keeps_the_session_one_unit)"
+ref = "inner ends do not close a unit"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+        if self.undo_group_held {
+            return;
+        }
+'''
+replace = ''''''
+
+[[mutant]]
+id = "dot-repeat-undo/change-opens-late"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "a change command's removal is in its group"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.buffers[idx].begin_undo_group();
+    }
+
+    /// Enter insert'''
+replace = '''
+        let _ = idx;
+    }
+
+    /// Enter insert'''

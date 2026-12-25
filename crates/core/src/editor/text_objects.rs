@@ -179,6 +179,7 @@ impl Editor {
             }
             let idx = self.active_buffer_idx();
             let text = self.buffers[idx].text_range(start, end);
+            self.begin_change();
             self.buffers[idx].delete_range(start, end);
             self.save_delete(text);
             // Move cursor to start of deleted range
