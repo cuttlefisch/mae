@@ -249,10 +249,10 @@ filter = "test(plan_reactive_member_rewraps_never_targets_a_key_a_foreign_genesi
 ref = "#1111 review: no re-wrap of the content key to a key a foreign root admitted"
 [[mutant.edit]]
 file = "crates/mae/src/collab_bridge/mod.rs"
-find = '''    let anchor =
-        mae_sync::membership::owner_anchor_pubkey(&merged.oplog_ops(kb_id), &base_coll.owner())
-            .unwrap_or_else(|| owner.public().to_bytes());'''
-replace = '''    let _ = &base_coll;
+find = '''    let anchor = mae_sync::membership::owner_anchor_pubkey(&ops, &owner_fp)
+        .or_else(|| mae_sync::membership::owner_anchor_pubkey(&ops, &base_coll.owner()))
+        .unwrap_or_else(|| owner.public().to_bytes());'''
+replace = '''    let _ = (&base_coll, &ops, &owner_fp);
     let anchor = merged
         .oplog_ops(kb_id)
         .iter()
@@ -335,3 +335,16 @@ ref = "#1111 review: a rename on a member-rooted log writes the genesis"
 file = "daemon/src/collab_handler/kb_rename.rs"
 find = '''    if !mae_sync::membership::has_genesis(&coll.oplog_ops(kb_id)) {'''
 replace = '''    if coll.oplog_head(kb_id).is_none() {'''
+
+[[mutant]]
+id = "e2e-switch-signed/rewrap-planner-anchors-on-the-owner-field-first"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(plan_reactive_member_rewraps_anchors_on_my_own_genesis_whatever_the_owner_field)"
+ref = "the re-wrap planner prefers the local identity's own genesis as its anchor"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/mod.rs"
+find = '''    let anchor = mae_sync::membership::owner_anchor_pubkey(&ops, &owner_fp)
+        .or_else(|| mae_sync::membership::owner_anchor_pubkey(&ops, &base_coll.owner()))'''
+replace = '''    let anchor = mae_sync::membership::owner_anchor_pubkey(&ops, &base_coll.owner())
+        .or_else(|| mae_sync::membership::owner_anchor_pubkey(&ops, &owner_fp))'''
