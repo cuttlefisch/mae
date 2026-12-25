@@ -172,10 +172,19 @@ async fn move_one(doc_store: &DocStore, legacy_name: &str, scoped_name: &str) ->
     // wrote that name. Both are left; the legacy one is evicted, and so
     // deleted, when idle. This also leaves the duplicate a crash between
     // the copy and the delete below would make: the copy is the KB's.
-    if doc_store.has_durable_doc(scoped_name).await {
-        warn!(from = %legacy_name, to = %scoped_name,
-              "ADR-105 migration: the node already exists; the legacy document is left in place");
-        return false;
+    // A failed lookup stops this move too: the node may exist.
+    match doc_store.try_has_durable_doc(scoped_name).await {
+        Ok(false) => {}
+        Ok(true) => {
+            warn!(from = %legacy_name, to = %scoped_name,
+                  "ADR-105 migration: the node already exists; the legacy document is left in place");
+            return false;
+        }
+        Err(e) => {
+            warn!(from = %legacy_name, to = %scoped_name, error = %e,
+                  "ADR-105 migration: could not look up the node; the legacy document is left in place");
+            return false;
+        }
     }
     let state = match doc_store.encode_state_and_sv_authorized(legacy_name).await {
         Ok((s, _sv)) => s,
