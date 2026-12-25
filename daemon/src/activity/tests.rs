@@ -950,7 +950,12 @@ async fn a_full_queue_refuses_at_the_timeout() {
             rec.wait_batches_taken(1).await;
         }
     }
+    // Bounded, so a regression that never fills the queue fails here
+    // instead of hanging the test.
+    let mut spins = 0u32;
     while rec.queue_free() > 0 {
+        spins += 1;
+        assert!(spins < 100_000, "the queue never filled");
         tokio::task::yield_now().await;
     }
     assert_eq!(rec.status().queue_depth, n + 1);
