@@ -1241,8 +1241,8 @@ other route kinds (`attachment_unsupported`, `attachment_too_many_pixels`, `atta
 | `doc_code_taken` | `holder` | `set_code` | D2 |
 | `not_reviewer` | — | `act`, `reject` | D3 |
 | `not_approver` | — | `approve`, `reject`, `withdraw`, `derogate`, attach methods | D3, B3 |
-| `author_cannot_approve` | — | every act by an author | D3 |
-| `authors_unknown` | — | every act, when the author record is incomplete | A3 |
+| `author_cannot_approve` | `acknowledgeable`, and `policy` when false | every act by an author; under `forbid_self_approval`, also unknown authors | D3, ADR-124 D5 |
+| `authors_unknown` | `acknowledgeable` (always `true`) | every act, when the author record is incomplete | A3 |
 | `agent_forbidden` | — | every act, by an agent | D3, C3 |
 | `performer_not_person` | `member` | `set_policy` | ADR-117 D8 |
 | `performer_not_satisfied` | `capacity`, `performer` | an act whose performer (C1) the caller does not satisfy | E11 (new, O12) |
@@ -1268,6 +1268,11 @@ other route kinds (`attachment_unsupported`, `attachment_too_many_pixels`, `atta
 | `blob_hash_mismatch` | — | blob upload | ADR-115 D3, O3 |
 | `import_overlap` | `node_id`, `latest_existing` | `kb import` | B6, E4 (new, O12) |
 | `manifest_mismatch` | `path`, `reason` (`hash`, `missing_line`, `unused_line`, `malformed_line`, `duplicate`) | `kb import` | E4 (new) |
+
+`acknowledgeable` is `true` when the same call with the matching acknowledgement and an
+`override_reason` passes that check, and `false` when the KB's policy forbids it (`policy:
+"forbid_self_approval"`, ADR-124 D5). A client reads the field, never the message; a daemon that
+predates it sends neither.
 
 That is 41 kinds *(Amendment 7 added `classification_missing`)*. **Grammar:** every refusal kind, and every event kind (E10), matches
 `^[a-z][a-z0-9_]{0,63}$`; a client must accept digits (`e2e_unsupported`) and must carry an unknown
