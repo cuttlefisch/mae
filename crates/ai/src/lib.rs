@@ -27,7 +27,8 @@ pub use claude::ClaudeProvider;
 pub use connectivity::ConnectivityResult;
 pub use context_limits::{lookup as lookup_context_limit, ModelVerification};
 pub use executor::{
-    execute_tool, execute_tool_with_requester, ApprovalRequest, DeferredKind, ExecuteResult,
+    execute_tool, execute_tool_with_requester, unsanitize_command_name, ApprovalRequest,
+    DeferredKind, ExecuteResult,
 };
 pub use gemini::GeminiProvider;
 pub use guardrail::{GuardrailProvider, StagePolicy, ToolStage};
