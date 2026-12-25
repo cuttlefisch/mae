@@ -257,6 +257,8 @@ kb_query_enabled = true                         # the kb/query.* surface (needs 
 self_issued_tokens_enabled = true               # accept this daemon's own tokens (key mode only)
 self_issued_token_ttl_secs = 3600               # default lifetime of `token mint`
 self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` refuses to exceed
+# max_connections = 256                        # connections held at once; 0 = unlimited
+# request_head_timeout_secs = 75               # longest with no request in progress; 0 = off (below)
 # kb_query_max_scan_nodes = 500                 # links/titles/agenda/health scan cap — see below
 # kb_query_search_max_nodes = 10000            # kb/query.search scan bound — see below
 # kb_query_max_model_nodes = 25000              # kb/query.floor_model refuses above this — see below
@@ -273,6 +275,17 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
 # webview_enabled: deprecated and ignored (ADR-119 Amendment 2 B4)
 ```
 
+- **A connection with no request in progress is closed** after `request_head_timeout_secs`, so a
+  client that never finishes a request cannot keep one of the `max_connections` slots. This covers
+  a request head still arriving (HTTP/1 or HTTP/2; bytes trickling in do not restart the clock) and
+  a kept-alive connection between requests. A request being served and an upgraded WebSocket are not
+  cut off; a response is not cut off until it has been handed to the transport, after which the
+  connection has this limit to drain it, so only a client reading very slowly can lose its end. The TLS handshake has its own fixed bound of 10 s. The
+  default, 75 s, outlasts the 60 s for which a reverse proxy commonly keeps an upstream connection,
+  so the proxy closes first; keep it above your proxy's figure. It does **not** bound a request
+  body that stops arriving (only attachment uploads have their own timeouts) or a response the
+  client stops reading, and there is no per-address limit: a client that reconnects can take slots
+  again, so put untrusted exposure behind a proxy that limits connections per address.
 - **The JWKS fetch needs CA certificates.** By default it trusts the system's roots. An image with
   none (a minimal container) gets a startup error naming `jwks_url` and this fix, and the OAuth
   listener stays off: the daemon no longer panics. Install CA certificates, or set `jwks_ca_file` to
