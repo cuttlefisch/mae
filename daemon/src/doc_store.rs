@@ -269,7 +269,14 @@ pub(crate) struct Pauses {
     /// `purge_binned` (ADR-125 D5), between dropping the document from memory
     /// and the purge's transaction.
     pub purge: std::sync::Mutex<Option<Pause>>,
+    /// The review chain's export, inside its read transaction, between
+    /// reading the events and reading the last one. A closure, not a
+    /// [`Pause`]: a transaction cannot await.
+    pub between_export_reads: std::sync::Mutex<Option<ReadHook>>,
 }
+
+#[cfg(test)]
+pub(crate) type ReadHook = Box<dyn FnOnce() + Send>;
 
 /// Number of [`DocStore::replace_gates`] stripes.
 const REPLACE_GATE_STRIPES: usize = 64;

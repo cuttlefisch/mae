@@ -24,6 +24,8 @@ mod classification_gap_tests;
 mod classification_tests;
 mod cross_kb_target_tests;
 mod draft_reader_tests;
+#[cfg(unix)]
+mod export_live_tests;
 mod fixture_shape_tests;
 mod forbid_self_approval_tests;
 mod freeze_race_tests;

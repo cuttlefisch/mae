@@ -385,10 +385,16 @@ self_issued_token_max_ttl_secs = 86400          # ceiling `token mint --ttl` ref
   requester saw, keeps its own copy of the frozen source and cuts a `review_freeze` history version
   that is never pruned. Every change is an event, hash-chained and signed with the daemon's identity
   (the key history heads use), so a daemon in `collab.auth.mode = "key"` is required to record any.
-  `mae-daemon kb review export --kb-id <id> --out <file>` writes the chain (daemon stopped);
+  `mae-daemon kb review export --kb-id <id> [--out <file>]` writes the chain, to stdout without
+  `--out`, never over an existing file. It works with the daemon running (it asks over the
+  operator socket, so run it as the daemon's account) or stopped (it reads the store); both write
+  the same header and event lines, and each signs the head at the time of the export. A running
+  daemon holds its signing identity only in `collab.auth.mode = "key"`; in `psk` or `none` mode it
+  refuses the export (`signer_unavailable`), so stop it and export from the store, which loads the
+  identity itself.
   `mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]` checks it with no
-  configuration or database. Keep the head line an export prints somewhere the daemon's key and
-  database do not reach: only `--against` it shows the chain's last events removed. A KB holding any
+  configuration or database. Keep the head line (printed with `--out`, else the last line) somewhere
+  the daemon's key and database do not reach: only `--against` it shows the chain's last events removed. A KB holding any
   revision cannot be switched to E2E (`revisions_hold_plaintext`), on any path, a mesh peer's
   included; a KB that needs E2E is created encrypted. A request names at most 50 nodes, and a
   `reason` is at most 2,048 bytes.

@@ -416,12 +416,20 @@ pub(crate) async fn chain_page(
 ) -> Result<(Value, Vec<Value>, bool, Value), McpError> {
     let kb = kb_id.to_string();
     let fetch = if limit == 0 { 0 } else { limit + 1 };
+    #[cfg(test)]
+    let hook = store.take_between_export_reads();
+    // @ai-caution: [sync] One snapshot for both reads: the head signs `last`,
+    // so it must be the last of the events read, not of a chain an act has
+    // extended since.
     let (rows, last) = store
         .review_read(move |c| {
-            Ok((
-                store::events(c, &kb, after, fetch)?,
-                store::last_event(c, &kb)?,
-            ))
+            let rows = store::events(c, &kb, after, fetch)?;
+            #[cfg(test)]
+            if let Some(hook) = hook {
+                hook();
+            }
+            let last = store::last_event(c, &kb)?;
+            Ok((rows, last))
         })
         .await
         .map_err(storage_fault)?;
@@ -464,6 +472,16 @@ pub async fn export_lines(store: &DocStore, kb_id: &str) -> Result<Vec<Value>, M
     out.extend(events);
     out.push(head);
     Ok(out)
+}
+
+/// [`export_lines`] as the file holds it: what `kb review export` writes,
+/// whether it reads the stopped store or the running daemon answers it.
+pub async fn export_text(store: &DocStore, kb_id: &str) -> Result<String, McpError> {
+    Ok(export_lines(store, kb_id)
+        .await?
+        .iter()
+        .map(|l| l.to_string() + "\n")
+        .collect())
 }
 
 /// `kb/review.events {kb_id, cursor?, limit?}` (E9, E10): the chain, paged,
