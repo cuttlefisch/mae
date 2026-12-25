@@ -773,18 +773,17 @@ fn a_window_whose_first_failed_is_closed_and_keeps_its_count() {
 /// A held writer and a full queue: a sweep returns within the commit timeout
 /// and keeps the window's count; once the writer is released the next sweep
 /// queues it, and the stored counts sum to what was counted.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "quarantined: races the writer's recovery under load (#1076)"]
+#[tokio::test]
 async fn a_held_writer_delays_a_swept_count_and_never_drops_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
-    let rec = ActivityRecord::start(&path, settings(1, 200), SessionKey::generate());
+    let rec = ActivityRecord::start(&path, settings(1, NEVER_MS), SessionKey::generate());
     let held = Held::new(&path);
     // One is taken into the stalled batch; one more fills the queue.
-    for _ in 0..2 {
-        rec.submit(read_entry()).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    rec.submit(read_entry()).await.unwrap();
+    rec.wait_batches_taken(1).await;
+    rec.submit(read_entry()).await.unwrap();
+    assert_eq!(rec.queue_free(), 0);
     let t = super::now_us();
     assert!(rec.coalescer().admit(&bad_token(t), t, false).commit);
     for i in 1..=3 {
@@ -795,13 +794,14 @@ async fn a_held_writer_delays_a_swept_count_and_never_drops_it() {
         );
     }
     let ended = t + 3_600_000_000;
-    let started = Instant::now();
-    let back = tokio::time::timeout(Duration::from_secs(5), rec.flush_coalesced(ended))
+    // The clock is paused: it moves only to the next timer, the sweep's own.
+    tokio::time::pause();
+    let back = tokio::time::timeout(2 * NEVER, rec.flush_coalesced(ended))
         .await
         .expect("the sweep never stalls on a held writer");
     assert_eq!(back, 1);
-    assert!(started.elapsed() < Duration::from_secs(2));
-    drop(held);
+    tokio::time::resume();
+    release(&rec, held).await;
     assert_eq!(rec.flush_coalesced(ended).await, 0);
     rec.shutdown(Event::daemon(EventKind::DaemonStop, super::now_us()))
         .await;
@@ -882,25 +882,44 @@ impl Drop for Held {
     }
 }
 
+/// A commit timeout no load reaches: it elapses only when a test pauses the
+/// clock, which then jumps to it.
+const NEVER_MS: u64 = 60_000;
+const NEVER: Duration = Duration::from_millis(NEVER_MS);
+
+/// Release the held writer and wait until it has caught up. The writer is
+/// made to stall with the lock in hand, the schedule a loaded machine gives:
+/// nothing after this may depend on how soon it runs.
+async fn release(rec: &ActivityRecord, held: Held) {
+    rec.pause_before_append_for_test(500);
+    drop(held);
+    tokio::time::timeout(NEVER, rec.until_drained())
+        .await
+        .expect("the released writer commits what it holds");
+    rec.pause_before_append_for_test(0);
+}
+
 /// While the writer is held, a commit is refused at the timeout and nothing
 /// is acknowledged early; once released, the next commit goes through, and
 /// the refused one is stored as the refusal its caller received.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "quarantined: races the writer's recovery under load (#1076)"]
+#[tokio::test]
 async fn a_held_writer_refuses_at_the_timeout_and_recovers() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
-    let rec = ActivityRecord::start(&path, settings(4, 300), SessionKey::generate());
+    let rec = ActivityRecord::start(&path, settings(4, NEVER_MS), SessionKey::generate());
     rec.commit(read_entry()).await.unwrap();
     let held = Held::new(&path);
-    let started = Instant::now();
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
     assert_eq!(
         rec.commit(read_entry()).await,
         Err(super::writer::Unavailable)
     );
-    assert!(started.elapsed() >= Duration::from_millis(280));
+    // At the timeout, not before it and not at some later timer.
+    assert!((NEVER..2 * NEVER).contains(&started.elapsed()));
+    tokio::time::resume();
     assert!(!rec.healthy());
-    drop(held);
+    release(&rec, held).await;
     rec.commit(read_entry()).await.unwrap();
     assert!(rec.healthy());
     let db = ActivityDb::open_read_only(&path).unwrap();
@@ -913,31 +932,47 @@ async fn a_held_writer_refuses_at_the_timeout_and_recovers() {
 
 /// With capacity N and the writer held, request N+1 waits for space and is
 /// refused at the timeout without ever entering the queue.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "quarantined: races a wall-clock budget under load (#1076)"]
+#[tokio::test]
 async fn a_full_queue_refuses_at_the_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(super::DB_FILE);
     let n = 3;
-    let rec = ActivityRecord::start(&path, settings(n, 400), SessionKey::generate());
+    let rec = ActivityRecord::start(&path, settings(n, NEVER_MS), SessionKey::generate());
     let held = Held::new(&path);
     // One is taken into the stalled batch; N more fill the queue.
     let mut waiting = Vec::new();
-    for _ in 0..=n {
-        let rec = Arc::clone(&rec);
-        waiting.push(tokio::spawn(async move { rec.commit(read_entry()).await }));
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    for i in 0..=n {
+        let rec_i = Arc::clone(&rec);
+        waiting.push(tokio::spawn(
+            async move { rec_i.commit(read_entry()).await },
+        ));
+        if i == 0 {
+            rec.wait_batches_taken(1).await;
+        }
+    }
+    while rec.queue_free() > 0 {
+        tokio::task::yield_now().await;
     }
     assert_eq!(rec.status().queue_depth, n + 1);
-    let started = Instant::now();
-    assert!(rec.commit(read_entry()).await.is_err());
-    let waited = started.elapsed();
-    assert!(waited >= Duration::from_millis(380), "{waited:?}");
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    // The outer bound fails a wait for space that has none of its own.
+    let refused = tokio::time::timeout(2 * NEVER, rec.commit(read_entry()))
+        .await
+        .expect("the wait for space is bounded");
+    assert!(refused.is_err());
+    // At the timeout, not before it and not at some later timer.
+    assert!((NEVER..2 * NEVER).contains(&started.elapsed()));
     for w in waiting {
         assert!(w.await.unwrap().is_err());
     }
-    drop(held);
+    tokio::time::resume();
+    release(&rec, held).await;
     rec.commit(read_entry()).await.unwrap();
+    // The N+1st never entered the queue: only the others, and this last one.
+    let db = ActivityDb::open_read_only(&path).unwrap();
+    let b = bodies(&db);
+    assert_eq!(b.len(), n + 2, "{b:#?}");
 }
 
 /// A real I/O failure in the writer (here SQLite refusing every insert)

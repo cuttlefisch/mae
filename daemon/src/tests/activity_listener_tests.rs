@@ -542,7 +542,7 @@ async fn a_held_writer_refuses_a_read_and_sends_none_of_it() {
         !text.contains(SECRET) && !text.contains("Title One"),
         "{text}"
     );
-    drop(held);
+    release(&h, held).await;
     let r = h.rpc(Some(&token), "kb/query.get", get).await;
     assert_eq!(r.status, 200);
     assert!(String::from_utf8_lossy(&r.body).contains(SECRET));
@@ -1072,13 +1072,16 @@ async fn a_result_of_ten_thousand_ids_records_a_bounded_body_and_the_true_count(
 
 // --- refusals during an outage (D5/D6) ----------------------------------------
 
-/// Wait until `GET /api/health` answers 200, within five seconds.
-async fn until_healthy(h: &Harness) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while health(h).await.0 != 200 {
-        assert!(Instant::now() < deadline, "the record never recovered");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+/// Release the held writer and wait until it has committed what it holds. Its
+/// recovery takes a busy wait or a retry pause: the next request must not
+/// race it, nor be bounded by the short timeout the outage was forced with.
+async fn release(h: &Harness, held: Held) {
+    let record = h.record.as_ref().unwrap();
+    record.set_commit_timeout_for_test(60_000);
+    drop(held);
+    tokio::time::timeout(Duration::from_secs(60), record.until_drained())
+        .await
+        .expect("the released writer commits what it holds");
 }
 
 /// With the writer held, a refusal whose first could not be recorded leaves
@@ -1093,8 +1096,7 @@ async fn after_a_failed_first_refusal_the_next_meets_the_records_refusal_too() {
         assert_eq!(r.status, 503, "{label}");
         assert_eq!(r.kind(), "activity_record_unavailable", "{label}");
     }
-    drop(held);
-    until_healthy(&h).await;
+    release(&h, held).await;
     let r = h.send("POST", "/", Some("not.a.token"), "", "").await;
     assert_eq!(r.status, 401);
 }
@@ -1137,9 +1139,8 @@ async fn the_records_503_carries_the_routes_cors_header() {
         .await;
     assert_eq!(r.status, 503);
     assert_eq!(r.header("access-control-allow-origin"), None);
-    drop(held);
+    release(&h, held).await;
     // The route's own answer, for comparison: the same header.
-    until_healthy(&h).await;
     let r = h
         .send(
             "POST",
@@ -1372,8 +1373,7 @@ async fn a_bad_token_flood_during_an_outage_queues_a_bounded_number() {
     }
     let depth = record.status().queue_depth;
     assert!(depth <= 1, "only the first is queued, {depth} events");
-    drop(held);
-    until_healthy(&h).await;
+    release(&h, held).await;
     record
         .shutdown(Event::daemon(
             EventKind::DaemonStop,

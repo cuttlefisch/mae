@@ -153,6 +153,8 @@ tempfile = "3"
 # `seed` round-trip properties (generated org files); already a dev-dependency of
 # the editor workspace (`shared/org`).
 proptest = "1"
+# `tokio::time::pause`: a test expires a timeout instead of waiting it out.
+tokio = { version = "1", features = ["test-util"] }
 # ADR-062 Phase D e2e: drives a real `RemoteHubQueryLayer` (client side) against a real
 # spawned mae-daemon OAuth+kb_query listener (server side) — the daemon already links
 # mae-kb, so this reuses that same dependency rather than adding a new one; `remote-hub`
